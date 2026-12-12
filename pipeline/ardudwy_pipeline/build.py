@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 from .backdrop import build_backdrop
+from .barriers import build_barriers
 from .buildings import build_buildings
 from .config import WorldConfig
 from .fetch import Source
@@ -23,6 +24,7 @@ ROADS_FILE = "roads.json"
 CASTLE_FILE = "structures/castle.bin"
 BUILDINGS_FILE = "buildings.json"
 WATER_FILE = "water.json"
+BARRIERS_FILE = "barriers.json"
 OSM_LICENCE = "ODbL-1.0 https://opendatacommons.org/licenses/odbl/1-0/"
 OSM_SOURCE = "© OpenStreetMap contributors https://www.openstreetmap.org/copyright"
 
@@ -119,6 +121,12 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
             encoding="utf-8",
         )
         manifest["water"] = {"file": WATER_FILE}
+        barriers = {"licence": OSM_LICENCE, "source": OSM_SOURCE, "barriers": build_barriers(snapshot, cfg)}
+        (out_dir / BARRIERS_FILE).write_text(
+            json.dumps(barriers, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+        manifest["barriers"] = {"file": BARRIERS_FILE}
     if snapshot is not None and dsm is not None:
         plants = build_vegetation(snapshot, cfg, dsm, dtm)
         manifest["vegetation"] = {}

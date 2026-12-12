@@ -143,6 +143,7 @@ def extras(tmp_path):
         "ways": [
             {"id": 9, "tags": {"highway": "residential", "name": "Stryd Fawr"},
              "points": [[258100, 331250], [258150, 331250]]},
+            {"id": 11, "tags": {"barrier": "wall"}, "points": [[258110, 331200], [258160, 331200]]},
             {"id": 8, "tags": {"landuse": "farmland"},
              "points": [[257950, 331300], [258250, 331300], [258250, 331100], [257950, 331100], [257950, 331300]]},
             {"id": 7, "tags": {"natural": "wood"},
@@ -176,6 +177,9 @@ def test_build_writes_roads_and_castle_when_given_osm_and_dsm(tmp_path, rasters,
     doc = json.loads((dest / "roads.json").read_text())
     assert "opendatacommons.org/licenses/odbl" in doc["licence"]
     assert "openstreetmap.org/copyright" in doc["source"]
+    assert m["barriers"] == {"file": "barriers.json"}
+    bars = json.loads((dest / "barriers.json").read_text())
+    assert [b["id"] for b in bars["barriers"]] == ["11:0"] and "opendatacommons" in bars["licence"]
     assert m["cover"] == {"classes": list(CLASSES), "samples": 129, "step": 2}
     tile = next(t for t in m["tiles"] if (t["tx"], t["tz"]) == (0, 0))
     assert tile["cover"] == "tiles/0_0/cover.bin"
@@ -205,10 +209,10 @@ def test_build_with_roads_and_castle_is_deterministic(tmp_path, rasters, extras)
     a, b = tmp_path / "a", tmp_path / "b"
     for d in (a, b):
         build_world(SMALL, rasters[0], rasters[1], SOURCES, d, osm=extras[0], dsm=extras[1])
-    assert hashes(a) == hashes(b) and len(hashes(a)) == 16
+    assert hashes(a) == hashes(b) and len(hashes(a)) == 17
 
 
 def test_build_without_osm_has_no_roads_or_structures(out):
     m = json.loads((out / "manifest.json").read_text())
-    assert "roads" not in m and "structures" not in m and "buildings" not in m and "water" not in m and "vegetation" not in m and "cover" not in m
+    assert "roads" not in m and "structures" not in m and "buildings" not in m and "water" not in m and "vegetation" not in m and "cover" not in m and "barriers" not in m
     assert all("cover" not in t for t in m["tiles"])

@@ -96,6 +96,7 @@ def test_overpass_query_asks_for_highways_and_castles_in_the_box():
     assert 'way["natural"](52.10000,-4.20000,52.30000,-4.00000)' in q
     assert 'way["leisure"](52.10000,-4.20000,52.30000,-4.00000)' in q
     assert 'way["golf"](52.10000,-4.20000,52.30000,-4.00000)' in q
+    assert 'way["barrier"](52.10000,-4.20000,52.30000,-4.00000)' in q
     assert q.endswith("out geom;")
 
 

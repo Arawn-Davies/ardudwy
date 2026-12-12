@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { BARRIER_KINDS, buildBarrierGeometry, parseBarriers } from "./barriers";
 import { buildBuildingGeometries, parseBuildings } from "./buildings";
 import { type Chunk, groupByChunk } from "./chunks";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
@@ -57,6 +58,7 @@ const ROAD_RANGE = 1200; // roads are draped on fine terrain; beyond this the te
 const BUILDING_RANGE = 3500;
 const TREE_RANGE = 1500;
 const BUSH_RANGE = 700;
+const BARRIER_RANGE = 600;
 
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -270,6 +272,28 @@ export async function loadWorld(
       } catch (e) {
         failed.push({ key: `vegetation:${name}`, reason: reasonOf(e) });
       }
+    }
+  }
+
+  if (manifest.barriers) {
+    try {
+      const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.barriers.file));
+      const all = parseBarriers(JSON.parse(text));
+      const barrierGroup = new THREE.Group();
+      barrierGroup.name = "barriers";
+      for (const [kind, spec] of Object.entries(BARRIER_KINDS)) {
+        const material = new THREE.MeshStandardMaterial({ color: spec.colour, roughness: 1 });
+        const some = all.filter((b) => b.kind === kind);
+        for (const [key, list] of groupByChunk(some, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize)) {
+          const mesh = new THREE.Mesh(buildBarrierGeometry(list, kind, groundHeight), material);
+          mesh.name = `barriers:${kind}:${key}`;
+          barrierGroup.add(mesh);
+          chunks.push({ object: mesh, ...chunkCentre(key), range: BARRIER_RANGE });
+        }
+      }
+      group.add(barrierGroup);
+    } catch (e) {
+      failed.push({ key: "barriers", reason: reasonOf(e) });
     }
   }
 

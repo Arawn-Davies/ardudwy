@@ -26,6 +26,7 @@ export type WorldManifest = {
   roads?: { file: string };
   buildings?: { file: string };
   water?: { file: string };
+  barriers?: { file: string };
   /** Land-cover classes, and the size and spacing (in height samples) of each tile's cover grid. */
   cover?: { classes: string[]; samples: number; step: number };
   vegetation?: { trees: PlantFile; bushes: PlantFile };
@@ -72,6 +73,8 @@ export function parseManifest(json: unknown): WorldManifest {
   const roads = m.roads === undefined ? undefined : { file: str(obj(m.roads, "roads"), "file", "roads") };
   const buildings =
     m.buildings === undefined ? undefined : { file: str(obj(m.buildings, "buildings"), "file", "buildings") };
+  const barriers =
+    m.barriers === undefined ? undefined : { file: str(obj(m.barriers, "barriers"), "file", "barriers") };
   const coverBlock = m.cover === undefined ? undefined : obj(m.cover, "cover");
   const cover = coverBlock
     ? {
@@ -123,6 +126,7 @@ export function parseManifest(json: unknown): WorldManifest {
     ...(buildings ? { buildings } : {}),
     ...(water ? { water } : {}),
     ...(cover ? { cover } : {}),
+    ...(barriers ? { barriers } : {}),
     ...(vegetation ? { vegetation } : {}),
     structures,
   };

@@ -76,3 +76,8 @@ test("parseManifest reads the land cover block and each tile's cover file", () =
   expect(parseManifest(good).cover).toBeUndefined();
   expect(parseManifest(good).tiles[0].cover).toBeUndefined();
 });
+
+test("parseManifest reads the optional barriers file", () => {
+  expect(parseManifest({ ...good, barriers: { file: "barriers.json" } }).barriers).toEqual({ file: "barriers.json" });
+  expect(parseManifest(good).barriers).toBeUndefined();
+});

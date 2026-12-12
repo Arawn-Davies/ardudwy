@@ -396,3 +396,22 @@ test("a missing cover file is reported and the tile is still drawn", async () =>
   expect(failed).toEqual([{ key: "cover:0_0", reason: "HTTP 404" }]);
   expect(group.getObjectByName("tile:0_0")).toBeDefined();
 });
+
+test("loadWorld draws walls, hedges and fences in chunks, and reports a bad file", async () => {
+  const fenced: WorldManifest = { ...manifest, barriers: { file: "barriers.json" } };
+  const bars = JSON.stringify({
+    barriers: [
+      { id: "1:0", kind: "wall", points: [1, 1, 3, 1] },
+      { id: "2:0", kind: "hedge", points: [5, 1, 7, 1] },
+    ],
+  });
+  const { group, chunks, failed } = await loadWorld(fenced, "world/", async (url) =>
+    url.endsWith("barriers.json") ? text(bars) : grid(5),
+  );
+  expect(failed).toEqual([]);
+  expect(group.getObjectByName("barriers:wall:0_0")).toBeDefined();
+  expect(group.getObjectByName("barriers:hedge:1_0")).toBeDefined();
+  expect(chunks.some((c) => c.object.name === "barriers:wall:0_0")).toBe(true);
+  const bad = await loadWorld(fenced, "world/", async (url) => (url.endsWith("barriers.json") ? text("{}") : grid(5)));
+  expect(bad.failed.map((f) => f.key)).toEqual(["barriers"]);
+});
