@@ -3,7 +3,7 @@ import { parseStartView } from "./camera/startView";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { MAX_POLICE, createCombat } from "./combat/session";
 import type { Actor } from "./npc/behaviour";
-import { buildPedestrianMesh, updatePedestrianMesh } from "./npc/pedestrianMesh";
+import { buildHumanFigure, createCrowd, strideAfter } from "./npc/human";
 import {
   type Pedestrian,
   type WalkGraph,
@@ -77,13 +77,13 @@ async function start(): Promise<void> {
   const camera = new THREE.PerspectiveCamera(60, 1, 1, 80000);
   // The floor is solid: the terrain, or the sea where the terrain is under water.
   let floorAt = (_x: number, _z: number) => SEA_LEVEL;
-  // A plain stand-in figure for the walker until there is a character model.
-  const figure = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.28, 1.2, 4, 10).translate(0, 0.88, 0),
-    new THREE.MeshStandardMaterial({ color: 0xc8502e, roughness: 0.8 }),
-  );
+  // The player is a figure like everyone else, in clothes of their own.
+  const player = buildHumanFigure(4242);
+  const figure = player.group;
   figure.name = "figure";
   scene.add(figure);
+  let stride = 0;
+  const lastFigure = new THREE.Vector3(NaN, 0, 0);
   const carMesh = buildCarMesh();
   scene.add(carMesh);
   let obstacles: ObstacleIndex | undefined;
@@ -126,15 +126,15 @@ async function start(): Promise<void> {
 
   const walkGraph = buildWalkGraph(world.roads);
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
-  const pedestrianMesh = buildPedestrianMesh(pedestrians.length, pedestrians.length + MAX_POLICE);
-  scene.add(pedestrianMesh);
+  const figures = createCrowd(pedestrians.length + MAX_POLICE);
+  scene.add(figures.group);
   crowd = { pedestrians, graph: walkGraph };
   const combat = createCombat({
     scene,
     camera,
     actors: pedestrians,
     graph: walkGraph,
-    mesh: pedestrianMesh,
+    crowd: figures,
     groundHeight: (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL),
     obstacles: () => obstacles,
     controls,
@@ -151,7 +151,7 @@ async function start(): Promise<void> {
   if (import.meta.env.DEV) {
     // for checking things by hand while developing: where everyone is, as grid references
     (window as unknown as { ardudwyDebug: unknown }).ardudwyDebug = {
-      pedestrianMesh,
+      figures,
       camera,
       controls,
       combat: () => combat,
@@ -182,14 +182,18 @@ async function start(): Promise<void> {
     updateVisibility(world.chunks, camera.position.x, camera.position.z);
     combat.update(dt, now / 1000);
     stepPedestrians(pedestrians, walkGraph, dt);
-    const peopleNear = updatePedestrianMesh(
-      pedestrianMesh,
+    const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(figure.position.x - lastFigure.x, figure.position.z - lastFigure.z);
+    lastFigure.copy(figure.position);
+    if (moved < 3) stride = strideAfter(stride, moved);
+    player.animate(moved > 1e-4 ? stride : 0);
+    const peopleNear = figures.update(
       pedestrians,
       walkGraph,
       (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL),
       camera.position.x,
       camera.position.z,
       PEDESTRIAN_RANGE,
+      dt,
     );
     renderer.render(scene, camera);
 

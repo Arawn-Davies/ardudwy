@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import { type Actor, type CombatEvent, alarm, damage, newPlayer, spawnPolice, stepBehaviour } from "../npc/behaviour";
-import { dressPedestrian } from "../npc/pedestrianMesh";
 import { type WalkGraph, knockDown, pedestrianPose } from "../npc/pedestrians";
 import type { Car } from "../player/car";
 import { type ObstacleIndex, resolve } from "../world/obstacles";
@@ -45,14 +44,15 @@ export function createCombat(opts: {
   camera: THREE.Camera;
   actors: Actor[];
   graph: WalkGraph;
-  mesh: THREE.InstancedMesh;
+  /** The figures: how many there is room for, and how to put one in uniform. */
+  crowd: { capacity: number; dress(i: number, police: boolean): void };
   groundHeight: (x: number, z: number) => number;
   obstacles: () => ObstacleIndex | undefined;
   controls: Controls;
   respawnAt: { x: number; z: number };
   message: (text: string) => void;
 }) {
-  const { scene, camera, actors, graph, mesh, groundHeight, controls } = opts;
+  const { scene, camera, actors, graph, crowd, groundHeight, controls } = opts;
   const arsenal: Arsenal = newArsenal();
   const wanted = newWanted();
   const start = controls.player();
@@ -199,9 +199,9 @@ export function createCombat(opts: {
       if (police.length < wantedPolice) {
         const fresh = spawnPolice(graph, player.x, player.z, wantedPolice - police.length, policeSeed++);
         for (const p of fresh) {
-          if (actors.length >= mesh.instanceMatrix.count) break;
+          if (actors.length >= crowd.capacity) break;
           actors.push(p);
-          dressPedestrian(mesh, actors.length - 1, true);
+          crowd.dress(actors.length - 1, true);
         }
       }
       if (wanted.level === 0 && police.length > 0) {

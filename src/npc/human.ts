@@ -1,0 +1,183 @@
+import * as THREE from "three";
+import { type Pedestrian, type WalkGraph, pedestrianPose } from "./pedestrians";
+
+/**
+ * Plain human figures: head and hair, torso, arms and legs, about 1.77 m tall,
+ * standing at the origin and facing -Z. Generic stand-ins, not anyone in
+ * particular.
+ */
+
+type Part = {
+  name: string;
+  /** Joint the part turns about when walking. */
+  pivot: [number, number, number];
+  make: () => THREE.BufferGeometry;
+  /** +1 swings forward when the left leg does, -1 opposite, 0 not at all. */
+  swing: number;
+  /** How far it swings, radians. */
+  reach: number;
+  look: "skin" | "hair" | "coat" | "trousers";
+};
+
+const box = (w: number, h: number, d: number, dy: number) => () => new THREE.BoxGeometry(w, h, d).translate(0, dy, 0);
+
+const PARTS: Part[] = [
+  { name: "leftLeg", pivot: [-0.1, 0.9, 0], make: box(0.15, 0.9, 0.17, -0.45), swing: 1, reach: 0.5, look: "trousers" },
+  { name: "rightLeg", pivot: [0.1, 0.9, 0], make: box(0.15, 0.9, 0.17, -0.45), swing: -1, reach: 0.5, look: "trousers" },
+  { name: "torso", pivot: [0, 0.9, 0], make: box(0.42, 0.62, 0.24, 0.31), swing: 0, reach: 0, look: "coat" },
+  { name: "leftArm", pivot: [-0.27, 1.47, 0], make: box(0.11, 0.64, 0.12, -0.32), swing: -1, reach: 0.4, look: "coat" },
+  { name: "rightArm", pivot: [0.27, 1.47, 0], make: box(0.11, 0.64, 0.12, -0.32), swing: 1, reach: 0.4, look: "coat" },
+  {
+    name: "head",
+    pivot: [0, 1.52, 0],
+    make: () => new THREE.SphereGeometry(0.12, 14, 10).translate(0, 0.13, 0),
+    swing: 0,
+    reach: 0,
+    look: "skin",
+  },
+  {
+    name: "hair",
+    pivot: [0, 1.52, 0],
+    make: () => new THREE.SphereGeometry(0.126, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.15, 0.005),
+    swing: 0,
+    reach: 0,
+    look: "hair",
+  },
+];
+
+const LOOKS = {
+  skin: [0xf1c9a5, 0xe0ac86, 0xc68e64, 0x9a6844, 0x6b4630, 0xf5d5bc],
+  hair: [0x2a1e16, 0x4a3222, 0x7a5a36, 0xb08a52, 0x8a8a88, 0x1a1a1a, 0x9c4a24],
+  coat: [0x2f4a6b, 0x6b2f3a, 0x3d5a3a, 0x6a5a3c, 0x4a4a52, 0x7a6a8a, 0x8a5a2a, 0x2a5a5a, 0xb0a890, 0x3a3a3a],
+  trousers: [0x23262e, 0x2e3a52, 0x3e3a34, 0x55504a, 0x1c1c1c, 0x4a4238],
+};
+const POLICE = { coat: 0x16213d, trousers: 0x16213d };
+
+/** A repeatable pick from a list for person `seed` and part of the outfit `salt`. */
+function pick<T>(list: T[], seed: number, salt: number): T {
+  const h = Math.imul((seed + 1) * 2654435761 ^ (salt * 40503), 0x45d9f3b) >>> 0;
+  return list[(h >>> 8) % list.length];
+}
+
+function colourFor(look: Part["look"], seed: number, police: boolean): number {
+  if (police && (look === "coat" || look === "trousers")) return POLICE[look];
+  const salt = { skin: 1, hair: 2, coat: 3, trousers: 4 }[look];
+  return pick(LOOKS[look], seed, salt);
+}
+
+const STRIDE = 1.5; // metres per full cycle of the legs
+
+/** One figure as a scene object, for the player; `animate` poses it at a point in its stride. */
+export function buildHumanFigure(seed: number): { group: THREE.Group; animate: (phase: number) => void } {
+  const group = new THREE.Group();
+  const joints: { joint: THREE.Object3D; part: Part }[] = [];
+  for (const part of PARTS) {
+    const joint = new THREE.Group();
+    joint.position.set(...part.pivot);
+    const mesh = new THREE.Mesh(
+      part.make(),
+      new THREE.MeshStandardMaterial({ color: colourFor(part.look, seed, false), roughness: 0.85 }),
+    );
+    mesh.name = part.name;
+    joint.add(mesh);
+    group.add(joint);
+    joints.push({ joint, part });
+  }
+  return {
+    group,
+    animate(phase: number) {
+      for (const { joint, part } of joints) joint.rotation.x = part.swing * Math.sin(phase) * part.reach;
+    },
+  };
+}
+
+/** How far along its stride a figure is after walking `distance` metres. */
+export function strideAfter(phase: number, distance: number): number {
+  return (phase + (distance / STRIDE) * Math.PI * 2) % (Math.PI * 2);
+}
+
+const LIE_LIFT = 0.12; // metres: half the body's depth, so a fallen figure lies on the ground
+
+/** Every pedestrian as a figure, one instanced mesh per body part, room for `capacity`. */
+export function createCrowd(capacity: number) {
+  const group = new THREE.Group();
+  group.name = "crowd";
+  const cap = Math.max(capacity, 1);
+  const meshes = PARTS.map((part) => {
+    const mesh = new THREE.InstancedMesh(part.make(), new THREE.MeshStandardMaterial({ roughness: 0.85 }), cap);
+    mesh.name = `crowd:${part.name}`;
+    mesh.frustumCulled = false; // they move, so the mesh's bounds are never right for long
+    group.add(mesh);
+    return mesh;
+  });
+  const colour = new THREE.Color();
+  const dress = (i: number, police: boolean) => {
+    PARTS.forEach((part, k) => {
+      meshes[k].setColorAt(i, colour.setHex(colourFor(part.look, i, police)));
+      if (meshes[k].instanceColor) meshes[k].instanceColor.needsUpdate = true;
+    });
+  };
+  for (let i = 0; i < cap; i++) dress(i, false);
+
+  const phase = new Float32Array(cap);
+  const lastX = new Float32Array(cap).fill(NaN);
+  const lastZ = new Float32Array(cap).fill(NaN);
+  const body = new THREE.Matrix4();
+  const joint = new THREE.Matrix4();
+  const swing = new THREE.Matrix4();
+  const out = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const turn = new THREE.Quaternion();
+  const tip = new THREE.Quaternion();
+  const one = new THREE.Vector3(1, 1, 1);
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  const up = new THREE.Vector3(0, 1, 0);
+  const across = new THREE.Vector3(1, 0, 0);
+
+  return {
+    group,
+    capacity: cap,
+    dress,
+    /** Pose everyone; those beyond `range` of the viewer are not drawn. Returns how many are drawn. */
+    update(
+      peds: Pedestrian[],
+      graph: WalkGraph,
+      groundHeight: (x: number, z: number) => number,
+      viewerX: number,
+      viewerZ: number,
+      range: number,
+      _dt: number,
+    ): number {
+      const count = Math.min(peds.length, cap);
+      let drawn = 0;
+      for (const m of meshes) m.count = count;
+      for (let i = 0; i < count; i++) {
+        const pose = pedestrianPose(peds[i], graph);
+        const near = Math.hypot(pose.x - viewerX, pose.z - viewerZ) <= range;
+        if (!near) {
+          for (const m of meshes) m.setMatrixAt(i, zero);
+          lastX[i] = NaN;
+          continue;
+        }
+        drawn++;
+        const moved = Number.isNaN(lastX[i]) ? 0 : Math.hypot(pose.x - lastX[i], pose.z - lastZ[i]);
+        if (moved < 3 && pose.fallen === 0) phase[i] = strideAfter(phase[i], moved);
+        lastX[i] = pose.x;
+        lastZ[i] = pose.z;
+        pos.set(pose.x, groundHeight(pose.x, pose.z) + LIE_LIFT * pose.fallen, pose.z);
+        quat.copy(turn.setFromAxisAngle(up, pose.heading)).multiply(tip.setFromAxisAngle(across, (-Math.PI / 2) * pose.fallen));
+        body.compose(pos, quat, one);
+        const walking = pose.fallen === 0 && moved > 1e-4 ? 1 : 0;
+        PARTS.forEach((part, k) => {
+          joint.makeTranslation(part.pivot[0], part.pivot[1], part.pivot[2]);
+          swing.makeRotationX(part.swing * Math.sin(phase[i]) * part.reach * walking);
+          out.multiplyMatrices(body, joint).multiply(swing);
+          meshes[k].setMatrixAt(i, out);
+        });
+      }
+      for (const m of meshes) m.instanceMatrix.needsUpdate = true;
+      return drawn;
+    },
+  };
+}
