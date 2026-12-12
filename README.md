@@ -72,6 +72,12 @@ where's worth seeing, might spare a pound or two, and may take offence;
 dealers tell you what they have and sell it; police say whether you are in
 trouble, and being rude to them is a crime.
 
+Time passes at a minute every two seconds, so a day lasts 48 minutes; the
+clock and the weather are shown under the mini-map. The sun rises about six
+and sets about six. The weather turns between clear, cloudy, rain and fog.
+Street lamps, lit windows and car headlights come on after dark or when the
+weather closes in.
+
 M shows or hides the mini-map: north-up, 400 m across, with packets, cash,
 dealers (green diamonds), police (blue) and your car (red).
 

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { Sky } from "three/addons/objects/Sky.js";
+import { clockText, lightingAt, newWeather, placeStreetLights, stepClock, stepWeather, sunAt } from "./world/sky";
 import { parseStartView } from "./camera/startView";
 import { SAVE_KEY, parseSave, serialiseSave } from "./save";
 import { collect, scatterPickups } from "./items/pickups";
@@ -77,7 +78,7 @@ async function start(): Promise<void> {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   // An afternoon sun from the south-west, 35 degrees up.
-  const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(55), THREE.MathUtils.degToRad(225));
+  const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(55), THREE.MathUtils.degToRad(225)); // updated by the clock
   const sky = new Sky();
   sky.scale.setScalar(70000);
   const skyUniforms = sky.material.uniforms;
@@ -88,7 +89,8 @@ async function start(): Promise<void> {
   skyUniforms.sunPosition.value.copy(SUN_DIR);
   scene.add(sky);
   scene.fog = new THREE.FogExp2(SKY, 0.000032);
-  scene.add(new THREE.HemisphereLight(0xcfe3f5, 0x4a5236, 0.9));
+  const skyLight = new THREE.HemisphereLight(0xcfe3f5, 0x4a5236, 0.9);
+  scene.add(skyLight);
   const sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -108,7 +110,7 @@ async function start(): Promise<void> {
   /** Keep the sun's shadow box centred on whatever the camera is looking at. */
   const followSun = (x: number, y: number, z: number) => {
     sun.target.position.set(x, y, z);
-    sun.position.set(x + SUN_DIR.x * 500, y + SUN_DIR.y * 500, z + SUN_DIR.z * 500);
+    sun.position.set(x + SUN_DIR.x * 500, y + SUN_DIR.y * 500, z + SUN_DIR.z * 500); // SUN_DIR follows the clock
   };
 
   const sea = new THREE.Mesh(
@@ -334,6 +336,59 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyM" && !e.repeat) minimap.toggle();
   });
+
+  // Time of day and weather: two real seconds to a game minute.
+  const clock = { minutes: 9 * 60 };
+  const weather = newWeather();
+  const clockEl = document.createElement("div");
+  clockEl.style.cssText =
+    "position:fixed;top:312px;right:8px;width:220px;text-align:center;font:bold 16px ui-monospace,Menlo,monospace;" +
+    "color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;";
+  document.body.appendChild(clockEl);
+  const daySky = new THREE.Color(SKY);
+  const nightSky = new THREE.Color(0x1a2840);
+  const greySky = new THREE.Color(0x8a939b);
+  const fogColour = new THREE.Color();
+
+  // Street lamps: posts along the lit roads; their heads glow at night and the nearest few really light the street.
+  const lamps = placeStreetLights(world.roads);
+  const postGeo = new THREE.CylinderGeometry(0.07, 0.09, 6, 6).translate(0, 3, 0);
+  const posts = new THREE.InstancedMesh(postGeo, new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.7 }), lamps.length);
+  const headMaterial = new THREE.MeshStandardMaterial({ color: 0x777064, emissive: 0x000000 });
+  const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.15, 0.25).translate(0, 6, 0), headMaterial, lamps.length);
+  const m4 = new THREE.Matrix4();
+  lamps.forEach((l, i) => {
+    m4.makeTranslation(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL), l.z);
+    posts.setMatrixAt(i, m4);
+    heads.setMatrixAt(i, m4);
+  });
+  posts.castShadow = true;
+  posts.name = "lamps";
+  scene.add(posts, heads);
+  const lampLights = Array.from({ length: 8 }, () => {
+    const l = new THREE.PointLight(0xffc98a, 0, 28, 1.6);
+    scene.add(l);
+    return l;
+  });
+  const headlight = new THREE.SpotLight(0xfff2d8, 0, 60, 0.55, 0.5, 1.2);
+  headlight.position.set(0, 0.7, -1.5);
+  headlight.target.position.set(0, 0, -20);
+  carMesh.add(headlight, headlight.target);
+
+  // Rain: streaks falling round the camera.
+  const DROPS = 1600;
+  const rainPos = new Float32Array(DROPS * 6);
+  for (let i = 0; i < DROPS; i++) {
+    rainPos[i * 6] = (Math.random() - 0.5) * 60;
+    rainPos[i * 6 + 1] = Math.random() * 30;
+    rainPos[i * 6 + 2] = (Math.random() - 0.5) * 60;
+  }
+  const rainGeo = new THREE.BufferGeometry();
+  rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPos, 3));
+  const rainLines = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0xaab8c4, transparent: true, opacity: 0 }));
+  rainLines.frustumCulled = false;
+  scene.add(rainLines);
+  let windowMaterials: THREE.MeshStandardMaterial[] | undefined;
   const PACKET_CSS: Record<string, string> = Object.fromEntries(
     Object.entries(PACKET_COLOURS).map(([k, v]) => [k, `#${v.toString(16).padStart(6, "0")}`]),
   );
@@ -362,10 +417,12 @@ async function start(): Promise<void> {
     for (const [id, n] of Object.entries(saved.stash ?? {})) habit.stash[id as SubstanceId] = n;
     if (saved.sanity !== undefined) habit.sanity = saved.sanity;
     if (saved.cash !== undefined) wallet.cash = saved.cash;
+    if (saved.minutes !== undefined) clock.minutes = saved.minutes;
+    if (saved.weather) weather.kind = weather.next = saved.weather;
   }
   const save = () => {
     try {
-      localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...controls.snapshot(), ...combat.snapshot(), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash }));
+      localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...controls.snapshot(), ...combat.snapshot(), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash, minutes: clock.minutes, weather: weather.blend >= 1 ? weather.kind : weather.next }));
     } catch {
       // storage full or blocked: the game goes on unsaved
     }
@@ -468,6 +525,8 @@ async function start(): Promise<void> {
       wallet: () => wallet,
       dealers: () => [...dealers],
       pickups: () => pickups,
+      clock: () => clock,
+      weather: () => weather,
       flights: () => flights,
       controls,
       combat: () => combat,
@@ -597,6 +656,72 @@ async function start(): Promise<void> {
         .filter(Boolean)
         .join("   "),
     );
+
+    // the clock, the weather and the light
+    stepClock(clock, dt);
+    stepWeather(weather, dt, Math.random);
+    const light = lightingAt(clock.minutes, weather);
+    const sunNow = sunAt(clock.minutes);
+    if (sunNow.y > -0.05) SUN_DIR.set(sunNow.x, Math.max(sunNow.y, 0.02), sunNow.z);
+    else SUN_DIR.set(-sunNow.x, -sunNow.y, -sunNow.z); // the moon, opposite
+    skyUniforms.sunPosition.value.set(sunNow.x, sunNow.y, sunNow.z);
+    skyUniforms.turbidity.value = 4 + 8 * light.rain + (1 - light.sun / 2.6) * 4;
+    sun.intensity = sunNow.y > -0.05 ? light.sun : 0.5;
+    sun.color.setHex(sunNow.y > -0.05 ? 0xfff0d8 : 0x9fb4d8);
+    sun.castShadow = sun.intensity > 0.2;
+    skyLight.intensity = light.ambient;
+    fogColour.copy(daySky).lerp(greySky, Math.min(1, light.fog * 900)).lerp(nightSky, light.night);
+    (scene.fog as THREE.FogExp2).color.copy(fogColour);
+    (scene.fog as THREE.FogExp2).density = light.fog * (1 + light.night * 0.5);
+    renderer.toneMappingExposure = 0.9 + 0.2 * light.night; // let the eye adjust a little at night
+    clockEl.textContent = `${clockText(clock.minutes)} · ${{ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next]}`;
+
+    headMaterial.emissive.setHex(light.lampsOn ? 0xffc070 : 0x000000);
+    headMaterial.emissiveIntensity = light.lampsOn ? 2 : 0;
+    if (light.lampsOn) {
+      const c = camera.position;
+      const near = lamps
+        .map((l, i) => ({ i, d: (l.x - c.x) ** 2 + (l.z - c.z) ** 2 }))
+        .sort((a, b) => a.d - b.d)
+        .slice(0, lampLights.length);
+      near.forEach(({ i }, k) => {
+        const l = lamps[i];
+        lampLights[k].position.set(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL) + 5.8, l.z);
+        lampLights[k].intensity = 30;
+      });
+    } else for (const l of lampLights) l.intensity = 0;
+    headlight.intensity = light.lampsOn && controls.car() ? 40 : 0;
+    if (!windowMaterials) {
+      windowMaterials = [];
+      world.group.traverse((o) => {
+        if (o.name.startsWith("buildings:glass")) {
+          const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
+          if (!windowMaterials!.includes(m)) windowMaterials!.push(m);
+        }
+      });
+    }
+    for (const m of windowMaterials) {
+      m.emissive.setHex(0xffb860);
+      m.emissiveIntensity = light.lampsOn ? 0.15 + 0.6 * light.night : 0;
+    }
+
+    const rainMat = rainLines.material as THREE.LineBasicMaterial;
+    rainMat.opacity = 0.55 * light.rain;
+    rainLines.visible = light.rain > 0.03 && !indoors;
+    if (rainLines.visible) {
+      const c = camera.position;
+      const fall = 14 * dt;
+      for (let i = 0; i < DROPS; i++) {
+        let y = rainPos[i * 6 + 1] - fall;
+        if (y < -15) y += 30;
+        rainPos[i * 6 + 1] = y;
+        rainPos[i * 6 + 3] = rainPos[i * 6];
+        rainPos[i * 6 + 4] = y + 0.6;
+        rainPos[i * 6 + 5] = rainPos[i * 6 + 2];
+      }
+      rainLines.position.set(c.x, c.y, c.z);
+      rainGeo.attributes.position.needsUpdate = true;
+    }
 
     // planes
     const secs = now / 1000;

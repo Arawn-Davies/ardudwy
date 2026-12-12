@@ -47,3 +47,11 @@ test("cash is saved, never negative", () => {
   expect(parseSave(JSON.stringify({ ...state, cash: -5 }))!.cash).toBe(0);
   expect(parseSave(serialiseSave(state))!.cash).toBeUndefined();
 });
+
+test("the time of day and the weather are saved", () => {
+  const t = parseSave(serialiseSave({ ...state, minutes: 1234.5, weather: "rain" }))!;
+  expect(t.minutes).toBeCloseTo(1234.5);
+  expect(t.weather).toBe("rain");
+  expect(parseSave(JSON.stringify({ ...state, minutes: 99999, weather: "snow" }))!.weather).toBeUndefined();
+  expect(parseSave(JSON.stringify({ ...state, minutes: 99999 }))!.minutes).toBeLessThan(1440);
+});

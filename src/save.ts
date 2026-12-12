@@ -19,6 +19,10 @@ export type SaveState = {
   sanity?: number;
   /** Pounds in your pocket. */
   cash?: number;
+  /** Game time, minutes past midnight. */
+  minutes?: number;
+  /** The weather. */
+  weather?: "clear" | "cloudy" | "rain" | "fog";
 };
 
 export const SAVE_KEY = "ardudwy.save";
@@ -57,6 +61,8 @@ export function parseSave(text: string | null): SaveState | undefined {
     weapon: o.weapon as number,
   };
   if (o.car !== undefined) s.car = o.car as SaveState["car"];
+  if (finite(o.minutes)) s.minutes = ((o.minutes % 1440) + 1440) % 1440;
+  if (o.weather === "clear" || o.weather === "cloudy" || o.weather === "rain" || o.weather === "fog") s.weather = o.weather;
   if (finite(o.cash)) s.cash = Math.max(0, Math.round(o.cash));
   if (finite(o.sanity)) s.sanity = Math.min(100, Math.max(1, o.sanity));
   if (typeof o.stash === "object" && o.stash !== null) {
