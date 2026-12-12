@@ -70,7 +70,10 @@ On foot, C talks to whoever is next to you; they stop while you talk, and 1
 to 4 choose your reply (C or Escape ends it). Locals greet you, tell you
 where's worth seeing, might spare a pound or two, and may take offence;
 dealers tell you what they have and sell it; police say whether you are in
-trouble, and being rude to them is a crime.
+trouble, and being rude to them is a crime. Drunk or high, you talk
+differently and people notice: slurring after a few pints, telling everyone
+you love them on MDMA, insisting the castle is breathing on LSD, and the
+police will ask what you've taken.
 
 Time passes at a minute every two seconds, so a day lasts 48 minutes; the
 clock and the weather are shown under the mini-map. The sun rises about six

@@ -578,7 +578,8 @@ async function start(): Promise<void> {
     const at = pedestrianPose(p, walkGraph);
     const kind = p.police ? "police" : dealers.has(who) ? "dealer" : "local";
     const offer = dealerOffer(who);
-    talk = { who, node: "start", tree: treeFor(kind, who, { offer: substance(offer).name, price: PRICES[offer] }) };
+    const mind = { drunk: drunkWobble(drunk), on: habit.active.filter((h) => !h.down).map((h) => h.id) };
+    talk = { who, node: "start", tree: treeFor(kind, who, { offer: substance(offer).name, price: PRICES[offer], mind }) };
     if (!p.police) p.free = { x: at.x, z: at.z, heading: Math.atan2(-(me.x - at.x), -(me.z - at.z)) }; // they stop and face you
     showTalk();
   };
