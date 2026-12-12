@@ -1,4 +1,4 @@
-import { type Car, type CarInput, stepCar } from "./car";
+import { type Car, type CarInput, type Surface, stepCar } from "./car";
 
 const CONTACT = 1e-3; // metres: smaller corrections are rounding, not a collision
 const MAX_STEPS = 64;
@@ -18,12 +18,13 @@ export function driveStep(
   floorAt: (x: number, z: number) => number,
   solidAt: (x: number, z: number, radius: number) => { x: number; z: number },
   radius: number,
+  surfaceAt?: (x: number, z: number) => Surface,
 ): void {
   const reach = (Math.abs(car.speed) + 10 * dt) * dt; // generous: speed can rise during the frame
   const steps = Math.min(MAX_STEPS, Math.max(1, Math.ceil(reach / (radius * 0.4))));
   const h = dt / steps;
   for (let s = 0; s < steps; s++) {
-    stepCar(car, input, h, floorAt);
+    stepCar(car, input, h, floorAt, surfaceAt);
     const clear = solidAt(car.x, car.z, radius);
     const dx = clear.x - car.x;
     const dz = clear.z - car.z;

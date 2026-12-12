@@ -3,7 +3,7 @@ import { buildBuildingGeometries, parseBuildings } from "./buildings";
 import { type Chunk, groupByChunk } from "./chunks";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
-import { type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
+import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry } from "./structures";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
@@ -25,6 +25,8 @@ export type LoadResult = {
   chunks: Chunk[];
   /** Footprints that cannot be walked or driven through (flattened x, z corners). */
   solid: number[][];
+  /** The roads and paths that were read, in world coordinates. */
+  roads: Road[];
 };
 
 const TILE_STRIDE = 2; // the nearest, finest level: also the surface things stand on
@@ -67,6 +69,7 @@ export async function loadWorld(
   const chunks: Chunk[] = [];
   const solid: number[][] = [];
   let paths: number[][] = []; // every road and path, as flattened x, z points
+  let roadList: Road[] = [];
   const tileHeights = new Map<string, Float32Array>();
   const { tileSize, samples, height } = manifest;
   const spacing = tileSize / (samples - 1);
@@ -182,6 +185,7 @@ export async function loadWorld(
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.roads.file));
       const roads = parseRoads(JSON.parse(text));
       paths = roads.map((r) => r.points);
+      roadList = roads;
       const roadGroup = new THREE.Group();
       roadGroup.name = "roads";
       for (const surface of ["paved", "track", "path"] as const) {
@@ -335,5 +339,5 @@ export async function loadWorld(
     }
   }
 
-  return { group, failed, groundHeight, floorHeight, chunks, solid };
+  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList };
 }

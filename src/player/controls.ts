@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { keepAboveGround, stepFly } from "../camera/flyCamera";
-import { type Car, newCar, stepCar } from "./car";
+import { type Car, type Surface, newCar, stepCar } from "./car";
 import { driveStep } from "./drive";
 import { type Walker, followCamera, stepWalker } from "./walker";
 
@@ -37,7 +37,9 @@ export function attachControls(
   floorAt: (x: number, z: number) => number,
   /** Where a body of `radius` asked to be at (x, z) can actually be, given what is solid. */
   solidAt: (x: number, z: number, radius: number) => { x: number; z: number },
-): { update(dt: number): void; mode(): Mode; mph(): number } {
+  /** What the car's wheels are on at (x, z). */
+  surfaceAt: (x: number, z: number) => Surface,
+): { update(dt: number): void; mode(): Mode; mph(): number; car(): Car | undefined } {
   let yaw = start.yaw;
   let pitch = start.pitch;
   let mode: Mode = "fly";
@@ -113,6 +115,7 @@ export function attachControls(
   return {
     mode: () => mode,
     mph: () => (car ? Math.abs(car.speed) * MPH : 0),
+    car: () => car,
     update(dt: number) {
       const p = camera.position;
       if (car) {
@@ -124,6 +127,7 @@ export function attachControls(
             floorAt,
             solidAt,
             CAR_RADIUS,
+            surfaceAt,
           );
         } else {
           stepCar(car, { throttle: 0, steer: 0, handbrake: true }, dt, floorAt); // parked

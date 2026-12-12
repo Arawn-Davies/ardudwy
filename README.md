@@ -34,7 +34,14 @@ A car is parked beside you the first time you walk; V brings it to you again.
 E gets in when you are next to it and out again. Driving, W and S accelerate
 and brake or reverse, A and D steer, and Space is the handbrake. The car is a
 simple model that follows the terrain and feels the slope; it is not yet a
-full physics simulation.
+full physics simulation. It does 90 mph flat out on a level road and takes
+about 12 seconds to reach 60. Off the road it has half the grip and far more
+drag, so it is slower and gives up on hills it would climb on tarmac, and
+nothing drives up a cliff.
+
+People walk the streets and paths. On foot you cannot walk through them; hit
+one with the car and they are knocked down, lie there a few seconds, then
+get up and carry on.
 
 Buildings and the castle walls are solid on foot and in the car: the car
 stops against a wall it hits square on and slides along one it grazes. Where

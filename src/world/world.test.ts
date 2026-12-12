@@ -357,3 +357,9 @@ test("castle cells away from any path stay solid", async () => {
   const rows = solid.map((f) => Math.min(f[1], f[3], f[5], f[7])).sort((a, b) => a - b);
   expect(rows).toEqual([0, 1, 2, 6, 7, 8]); // rows 3, 4 and 5 are the gateway
 });
+
+test("loadWorld hands back the roads it read, for whoever walks them", async () => {
+  const { roads } = await loadWorld(withExtras, "world/", extrasFetch);
+  expect(roads.map((r) => r.id)).toEqual(["1:0"]);
+  expect((await loadWorld(manifest, "world/", okFetch)).roads).toEqual([]);
+});
