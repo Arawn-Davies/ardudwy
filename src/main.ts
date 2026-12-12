@@ -4,6 +4,7 @@ import { createOverlay, showFatal } from "./debug/overlay";
 import { buildCarMesh } from "./player/carMesh";
 import { attachControls } from "./player/controls";
 import { updateVisibility } from "./world/chunks";
+import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
 import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { loadWorld } from "./world/world";
@@ -69,7 +70,16 @@ async function start(): Promise<void> {
   scene.add(figure);
   const carMesh = buildCarMesh();
   scene.add(carMesh);
-  const controls = attachControls(camera, canvas, figure, carMesh, START, (x, z) => floorAt(x, z));
+  let obstacles: ObstacleIndex | undefined;
+  const controls = attachControls(
+    camera,
+    canvas,
+    figure,
+    carMesh,
+    START,
+    (x, z) => floorAt(x, z),
+    (x, z, radius) => (obstacles ? resolve(x, z, radius, obstacles) : { x, z }),
+  );
   const overlay = createOverlay(manifest.attribution);
 
   const resize = () => {
@@ -88,6 +98,7 @@ async function start(): Promise<void> {
   const world = await loadWorld(manifest, WORLD_URL, fetchBuf);
   scene.add(world.group);
   floorAt = (x, z) => Math.max(world.floorHeight(x, z), SEA_LEVEL);
+  obstacles = buildObstacleIndex(world.solid, manifest.tileSize);
   for (const f of world.failed) {
     const what = /^-?\d+_-?\d+$/.test(f.key)
       ? `Tile ${f.key}`

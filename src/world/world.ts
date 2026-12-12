@@ -23,6 +23,8 @@ export type LoadResult = {
   floorHeight: (x: number, z: number) => number;
   /** Roads, buildings and plants, one piece per tile-sized area, each with its draw distance. */
   chunks: Chunk[];
+  /** Footprints that cannot be walked or driven through (flattened x, z corners). */
+  solid: number[][];
 };
 
 const TILE_STRIDE = 2; // the nearest, finest level: also the surface things stand on
@@ -61,6 +63,7 @@ export async function loadWorld(
   const group = new THREE.Group();
   const failed: LoadResult["failed"] = [];
   const chunks: Chunk[] = [];
+  const solid: number[][] = [];
   const tileHeights = new Map<string, Float32Array>();
   const { tileSize, samples, height } = manifest;
   const spacing = tileSize / (samples - 1);
@@ -249,6 +252,7 @@ export async function loadWorld(
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.buildings.file));
       const all = parseBuildings(JSON.parse(text));
+      for (const building of all) solid.push(building.points);
       const buildingGroup = new THREE.Group();
       buildingGroup.name = "buildings";
       const wallMaterial = new THREE.MeshStandardMaterial({ color: WALL_COLOUR, roughness: 1 });
@@ -281,6 +285,14 @@ export async function loadWorld(
         buildStructureGeometry(heights, s.cols, s.rows, s.cell, baseAt),
         structureMaterial,
       );
+      for (let j = 0; j < s.rows; j++) {
+        for (let i = 0; i < s.cols; i++) {
+          if (Number.isNaN(heights[j * s.cols + i])) continue;
+          const x0 = s.x + i * s.cell;
+          const z0 = s.z + j * s.cell;
+          solid.push([x0, z0, x0 + s.cell, z0, x0 + s.cell, z0 + s.cell, x0, z0 + s.cell]);
+        }
+      }
       mesh.name = `structure:${s.name}`;
       mesh.position.set(s.x, 0, s.z);
       group.add(mesh);
@@ -289,5 +301,5 @@ export async function loadWorld(
     }
   }
 
-  return { group, failed, groundHeight, floorHeight, chunks };
+  return { group, failed, groundHeight, floorHeight, chunks, solid };
 }

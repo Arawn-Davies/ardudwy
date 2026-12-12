@@ -12,6 +12,8 @@ const FOLLOW_DISTANCE = 5; // metres the camera trails the walker
 const CAMERA_CLEARANCE = 0.4; // metres the follow camera stays above the floor
 const CHASE_DISTANCE = 8; // metres the camera trails the car
 const REACH = 5; // metres within which the walker can get into the car
+const WALKER_RADIUS = 0.35; // metres
+const CAR_RADIUS = 1.2;
 const MPH = 2.23694; // metres per second to miles per hour
 
 /**
@@ -32,6 +34,8 @@ export function attachControls(
   carMesh: THREE.Object3D,
   start: { yaw: number; pitch: number },
   floorAt: (x: number, z: number) => number,
+  /** Where a body of `radius` asked to be at (x, z) can actually be, given what is solid. */
+  solidAt: (x: number, z: number, radius: number) => { x: number; z: number },
 ): { update(dt: number): void; mode(): Mode; mph(): number } {
   let yaw = start.yaw;
   let pitch = start.pitch;
@@ -118,6 +122,13 @@ export function attachControls(
             dt,
             floorAt,
           );
+          const clear = solidAt(car.x, car.z, CAR_RADIUS);
+          if (clear.x !== car.x || clear.z !== car.z) {
+            // hit something solid: stop against it
+            car.x = clear.x;
+            car.z = clear.z;
+            car.speed = 0;
+          }
         } else {
           stepCar(car, { throttle: 0, steer: 0, handbrake: true }, dt, floorAt); // parked
         }
@@ -146,6 +157,9 @@ export function attachControls(
           dt,
           floorAt,
         );
+        const clear = solidAt(walker.pos.x, walker.pos.z, WALKER_RADIUS);
+        walker.pos.x = clear.x;
+        walker.pos.z = clear.z;
         figure.position.copy(walker.pos);
         figure.rotation.y = yaw;
         p.copy(followCamera(walker.pos, yaw, pitch, FOLLOW_DISTANCE));

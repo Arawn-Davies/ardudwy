@@ -301,3 +301,17 @@ test("the backdrop is split into pieces so what is behind the viewer is not draw
   );
   expect(cells).toBeGreaterThanOrEqual(16 * 16); // every cell of the grid is covered (skirts add more)
 });
+
+test("loadWorld lists what is solid: building footprints and castle cells", async () => {
+  const { solid } = await loadWorld(withExtras, "world/", extrasFetch);
+  // one building (1,1)-(2,2) and one filled castle cell at grid origin (1,1), 1 m square
+  expect(solid).toContainEqual([1, 1, 2, 1, 2, 2, 1, 2]);
+  expect(solid).toHaveLength(2);
+  const cell = solid.find((f) => f !== solid[0])!;
+  expect([Math.min(...cell.filter((_, i) => i % 2 === 0)), Math.max(...cell.filter((_, i) => i % 2 === 0))]).toEqual([1, 2]);
+});
+
+test("loadWorld with no buildings or castle has nothing solid", async () => {
+  const { solid } = await loadWorld(manifest, "world/", okFetch);
+  expect(solid).toEqual([]);
+});

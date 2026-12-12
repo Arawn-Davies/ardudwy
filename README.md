@@ -34,7 +34,10 @@ A car is parked beside you the first time you walk; V brings it to you again.
 E gets in when you are next to it and out again. Driving, W and S accelerate
 and brake or reverse, A and D steer, and Space is the handbrake. The car is a
 simple model that follows the terrain and feels the slope; it is not yet a
-full physics simulation, and buildings are not solid.
+full physics simulation.
+
+Buildings and the castle walls are solid on foot and in the car (the car
+stops dead against them). Trees, bushes and water are not.
 
 Only what is near and in view is drawn: terrain gets coarser with distance,
 and roads, buildings and plants are drawn in tile-sized pieces within a set
