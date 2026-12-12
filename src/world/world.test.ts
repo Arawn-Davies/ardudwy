@@ -166,3 +166,37 @@ test("loadWorld reports unreadable water and keeps the terrain", async () => {
   expect(failed.map((f) => f.key)).toEqual(["water"]);
   expect(group.getObjectByName("tile:0_0")).toBeDefined();
 });
+
+test("loadWorld plants trees and bushes on the ground", async () => {
+  const withPlants: WorldManifest = {
+    ...manifest,
+    vegetation: {
+      trees: { file: "vegetation/trees.bin", count: 2 },
+      bushes: { file: "vegetation/bushes.bin", count: 0 },
+    },
+  };
+  const { group, failed } = await loadWorld(withPlants, "world/", async (url) => {
+    if (url.endsWith("trees.bin")) return new Float32Array([1, 1, 8, 2, 2, 9]).buffer;
+    if (url.endsWith("bushes.bin")) return new ArrayBuffer(0);
+    return grid(5);
+  });
+  expect(failed).toEqual([]);
+  expect((group.getObjectByName("vegetation:trees") as { count: number }).count).toBe(2);
+  expect(group.getObjectByName("vegetation:bushes")).toBeUndefined();
+});
+
+test("loadWorld reports a plant file that does not match its count", async () => {
+  const withPlants: WorldManifest = {
+    ...manifest,
+    vegetation: {
+      trees: { file: "vegetation/trees.bin", count: 5 },
+      bushes: { file: "vegetation/bushes.bin", count: 0 },
+    },
+  };
+  const { failed } = await loadWorld(withPlants, "world/", async (url) => {
+    if (url.endsWith("trees.bin")) return new Float32Array([1, 1, 8]).buffer;
+    if (url.endsWith("bushes.bin")) return new ArrayBuffer(0);
+    return grid(5);
+  });
+  expect(failed).toEqual([{ key: "vegetation:trees", reason: "expected 5 plants, got 1" }]);
+});

@@ -5,6 +5,7 @@ import type { WorldManifest } from "./manifest";
 import { type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry } from "./structures";
 import { buildTerrainGeometry } from "./terrainMesh";
+import { buildVegetationMesh, decodePlants } from "./vegetation";
 import { buildWaterGeometry, parseWater } from "./water";
 import { tileKey, tileOf, tileOrigin } from "./tileGrid";
 
@@ -144,6 +145,24 @@ export async function loadWorld(
       group.add(mesh);
     } catch (e) {
       failed.push({ key: "water", reason: reasonOf(e) });
+    }
+  }
+
+  if (manifest.vegetation) {
+    for (const [kind, name] of [["tree", "trees"], ["bush", "bushes"]] as const) {
+      const entry = manifest.vegetation[name];
+      try {
+        const plants = decodePlants(await fetchBuf(baseUrl + entry.file));
+        if (plants.length / 3 !== entry.count) {
+          throw new Error(`expected ${entry.count} plants, got ${plants.length / 3}`);
+        }
+        if (entry.count === 0) continue;
+        const mesh = buildVegetationMesh(plants, groundHeight, kind);
+        mesh.name = `vegetation:${name}`;
+        group.add(mesh);
+      } catch (e) {
+        failed.push({ key: `vegetation:${name}`, reason: reasonOf(e) });
+      }
     }
   }
 

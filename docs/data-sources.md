@@ -43,6 +43,9 @@ its URL, checksum, licence and attribution. Downloads are cached in
 - Castell Harlech: where the surface stands 1.5 m or more above the ground
   inside the castle's OpenStreetMap outline, that height becomes a 1 m column
   of the castle model.
+- Trees and bushes: the height of each plant is the surface-minus-ground
+  reading where it stands (trees 3 m to 25 m, 8 m where nothing shows; bushes
+  0.8 m to 3 m, 1.5 m where nothing shows).
 - Buildings: each OpenStreetMap footprint is raised to the 80th percentile of
   surface-minus-ground over the cells inside it (2.2 m to 25 m; 5 m where
   the LiDAR shows nothing standing).
@@ -52,6 +55,10 @@ its URL, checksum, licence and attribution. Downloads are cached in
 - Roads, tracks, paths and steps, building footprints, still water
   (reservoirs and ponds) and the outline of Castell Harlech. Each body of
   water is drawn flat at the median LiDAR ground height inside its outline.
+- Woods, forestry and scrub outlines. The plants inside them are generated,
+  not surveyed: one tree per 7 m cell of a wood and one bush per 4 m cell of
+  scrub, jittered by a hash of the area's id so every build plants the same
+  wood.
 - Fetched from the Overpass API (`https://overpass-api.de/api/interpreter`)
   for the detailed tiles plus a 50 m margin, and kept in the repository as
   `pipeline/data/osm-harlech.json`, so builds are reproducible and do not
@@ -67,7 +74,8 @@ its URL, checksum, licence and attribution. Downloads are cached in
 - Licence: Open Database Licence (ODbL) 1.0,
   <https://opendatacommons.org/licenses/odbl/1-0/>. Copyright and
   attribution: <https://www.openstreetmap.org/copyright>. The snapshot and the
-  `roads.json`, `buildings.json` and `water.json` the build derives from it are OpenStreetMap data and stay
+  `roads.json`, `buildings.json`, `water.json` and `vegetation/*.bin` the
+  build derives from it are OpenStreetMap data and stay
   under ODbL.
 - Attribution shown in the game: "Map data © OpenStreetMap contributors
   (openstreetmap.org/copyright), under the Open Database Licence

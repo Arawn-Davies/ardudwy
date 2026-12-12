@@ -15,7 +15,7 @@ OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 USER_AGENT = "ardudwy-pipeline"
 ALLOWED_TAGS = (
     "access", "bridge", "building", "foot", "footway", "highway", "historic",
-    "lanes", "layer", "name", "name:cy", "name:en", "natural", "oneway", "ref", "service",
+    "landuse", "lanes", "layer", "name", "name:cy", "name:en", "natural", "oneway", "ref", "service",
     "step_count", "surface", "tracktype", "tunnel", "water", "width",
 )  # fmt: skip
 
@@ -24,7 +24,7 @@ def overpass_query(south: float, west: float, north: float, east: float) -> str:
     bbox = f"{south:.5f},{west:.5f},{north:.5f},{east:.5f}"
     return (
         "[out:json][timeout:90];"
-        f'(way["highway"]({bbox});way["historic"="castle"]({bbox});way["building"]({bbox});way["natural"="water"]({bbox}););'
+        f'(way["highway"]({bbox});way["historic"="castle"]({bbox});way["building"]({bbox});way["natural"~"^(water|wood|scrub)$"]({bbox});way["landuse"="forest"]({bbox}););'
         "out geom;"
     )
 

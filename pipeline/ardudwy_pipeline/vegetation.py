@@ -1,0 +1,93 @@
+"""Trees and bushes scattered inside OpenStreetMap woods and scrub.
+
+Positions are generated, not surveyed: one plant per grid cell of the area,
+jittered by a hash of the way id and the cell, so every build plants the same
+wood. Heights come from the LiDAR canopy (surface minus ground) at each plant.
+"""
+
+import math
+import struct
+from pathlib import Path
+
+import numpy as np
+
+from .config import WorldConfig
+from .grid import bng_to_world
+from .roads import EDGE_MARGIN, tile_extent
+from .structures import _inside
+from .terrain import sample_grid
+
+# spacing (m), minimum, default and maximum height (m)
+TREE = {"spacing": 7.0, "min": 3.0, "default": 8.0, "max": 25.0}
+BUSH = {"spacing": 4.0, "min": 0.8, "default": 1.5, "max": 3.0}
+CANOPY = 1.0  # LiDAR must show at least this much standing to be trusted
+
+
+def _kind(tags: dict) -> str | None:
+    if tags.get("natural") == "wood" or tags.get("landuse") == "forest":
+        return "trees"
+    if tags.get("natural") == "scrub":
+        return "bushes"
+    return None
+
+
+def _jitter(way_id: int, i: int, j: int) -> tuple[float, float]:
+    h = (way_id * 73856093) ^ (i * 19349663) ^ (j * 83492791)
+    h = (h ^ (h >> 13)) * 0x5BD1E995 & 0xFFFFFFFF
+    h ^= h >> 15
+    return ((h & 0xFFFF) / 65536.0, ((h >> 16) & 0xFFFF) / 65536.0)
+
+
+def _plant(way_id: int, polygon, rule: dict, dsm: Path, dtm: Path):
+    """(e, n, height) for every plant of one area, in BNG."""
+    s = rule["spacing"]
+    es = [p[0] for p in polygon]
+    ns = [p[1] for p in polygon]
+    i0, i1 = math.floor(min(es) / s), math.floor(max(es) / s)
+    j0, j1 = math.floor(min(ns) / s), math.floor(max(ns) / s)
+    pts = []
+    for j in range(j0, j1 + 1):
+        for i in range(i0, i1 + 1):
+            u, v = _jitter(way_id, i, j)
+            pts.append(((i + u) * s, (j + v) * s))
+    e = np.array([p[0] for p in pts])
+    n = np.array([p[1] for p in pts])
+    keep = _inside(polygon, e, n)
+    e, n = e[keep], n[keep]
+    if e.size == 0:
+        return []
+    e_min, n_max = math.floor(min(es)), math.ceil(max(ns))
+    cols = max(1, math.ceil(max(es)) - e_min)
+    rows = max(1, n_max - math.floor(min(ns)))
+    args = (e_min + 0.5, n_max - 0.5, 1.0, cols, rows)
+    canopy = sample_grid(dsm, *args) - sample_grid(dtm, *args)
+    ci = np.clip((e - e_min).astype(int), 0, cols - 1)
+    cj = np.clip((n_max - n).astype(int), 0, rows - 1)
+    h = canopy[cj, ci]
+    h = np.where(np.isnan(h) | (h < CANOPY), rule["default"], h)
+    h = np.clip(h, rule["min"], rule["max"])
+    return list(zip(e.tolist(), n.tolist(), h.tolist()))
+
+
+def build_vegetation(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> dict:
+    """{"trees": [(x, z, height)], "bushes": [...]} in world metres, inside the tiles."""
+    x_min, z_min, x_max, z_max = tile_extent(cfg)
+    lo_x, lo_z = x_min + EDGE_MARGIN, z_min + EDGE_MARGIN
+    hi_x, hi_z = x_max - EDGE_MARGIN, z_max - EDGE_MARGIN
+    out: dict[str, list] = {"trees": [], "bushes": []}
+    for way in sorted(snapshot["ways"], key=lambda w: w["id"]):
+        kind = _kind(way["tags"])
+        pts = [tuple(p) for p in way["points"]]
+        if kind is None or len(pts) < 4 or pts[0] != pts[-1]:
+            continue
+        rule = TREE if kind == "trees" else BUSH
+        for e, n, h in _plant(way["id"], pts, rule, dsm, dtm):
+            x, z = bng_to_world(e, n, cfg)
+            if lo_x <= x <= hi_x and lo_z <= z <= hi_z:
+                out[kind].append((round(x, 2), round(z, 2), round(h, 2)))
+    return out
+
+
+def pack(plants: list) -> bytes:
+    """Little-endian float32 x, z, height per plant."""
+    return b"".join(struct.pack("<3f", *p) for p in plants)

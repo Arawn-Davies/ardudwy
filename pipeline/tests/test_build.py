@@ -142,6 +142,8 @@ def extras(tmp_path):
         "ways": [
             {"id": 9, "tags": {"highway": "residential", "name": "Stryd Fawr"},
              "points": [[258100, 331250], [258150, 331250]]},
+            {"id": 7, "tags": {"natural": "wood"},
+             "points": [[258000, 331150], [258060, 331150], [258060, 331210], [258000, 331210], [258000, 331150]]},
             {"id": 6, "tags": {"natural": "water"},
              "points": [[258060, 331290], [258070, 331290], [258070, 331300], [258060, 331300], [258060, 331290]]},
             {"id": 5, "tags": {"building": "house"},
@@ -171,6 +173,10 @@ def test_build_writes_roads_and_castle_when_given_osm_and_dsm(tmp_path, rasters,
     doc = json.loads((dest / "roads.json").read_text())
     assert "opendatacommons.org/licenses/odbl" in doc["licence"]
     assert "openstreetmap.org/copyright" in doc["source"]
+    veg = m["vegetation"]
+    assert veg["trees"]["file"] == "vegetation/trees.bin" and veg["bushes"]["count"] == 0
+    assert (dest / veg["trees"]["file"]).stat().st_size == veg["trees"]["count"] * 12
+    assert 30 <= veg["trees"]["count"] <= 110  # a 60 x 60 m wood
     assert m["water"] == {"file": "water.json"}
     wdoc = json.loads((dest / "water.json").read_text())
     assert [w["id"] for w in wdoc["water"]] == [6] and "opendatacommons" in wdoc["licence"]
@@ -191,9 +197,9 @@ def test_build_with_roads_and_castle_is_deterministic(tmp_path, rasters, extras)
     a, b = tmp_path / "a", tmp_path / "b"
     for d in (a, b):
         build_world(SMALL, rasters[0], rasters[1], SOURCES, d, osm=extras[0], dsm=extras[1])
-    assert hashes(a) == hashes(b) and len(hashes(a)) == 10
+    assert hashes(a) == hashes(b) and len(hashes(a)) == 12
 
 
 def test_build_without_osm_has_no_roads_or_structures(out):
     m = json.loads((out / "manifest.json").read_text())
-    assert "roads" not in m and "structures" not in m and "buildings" not in m and "water" not in m
+    assert "roads" not in m and "structures" not in m and "buildings" not in m and "water" not in m and "vegetation" not in m

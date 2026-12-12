@@ -13,6 +13,7 @@ export type StructureEntry = {
   x: number;
   z: number;
 };
+export type PlantFile = { file: string; count: number };
 export type WorldManifest = {
   version: 1;
   origin: Origin;
@@ -25,6 +26,7 @@ export type WorldManifest = {
   roads?: { file: string };
   buildings?: { file: string };
   water?: { file: string };
+  vegetation?: { trees: PlantFile; bushes: PlantFile };
   structures: StructureEntry[];
 };
 
@@ -69,6 +71,12 @@ export function parseManifest(json: unknown): WorldManifest {
   const buildings =
     m.buildings === undefined ? undefined : { file: str(obj(m.buildings, "buildings"), "file", "buildings") };
   const water = m.water === undefined ? undefined : { file: str(obj(m.water, "water"), "file", "water") };
+  const plantFile = (parent: Rec, key: string): PlantFile => {
+    const o = obj(parent[key], `vegetation.${key}`);
+    return { file: str(o, "file", `vegetation.${key}`), count: num(o, "count", `vegetation.${key}`) };
+  };
+  const veg = m.vegetation === undefined ? undefined : obj(m.vegetation, "vegetation");
+  const vegetation = veg ? { trees: plantFile(veg, "trees"), bushes: plantFile(veg, "bushes") } : undefined;
   const structures = (m.structures === undefined ? [] : arr(m, "structures")).map((s, i) => {
     const path = `structures[${i}]`;
     const o = obj(s, path);
@@ -102,6 +110,7 @@ export function parseManifest(json: unknown): WorldManifest {
     ...(roads ? { roads } : {}),
     ...(buildings ? { buildings } : {}),
     ...(water ? { water } : {}),
+    ...(vegetation ? { vegetation } : {}),
     structures,
   };
 }

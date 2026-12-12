@@ -12,6 +12,7 @@ from .grid import slice_tiles
 from .osm import load_snapshot
 from .roads import build_roads
 from .structures import CELL, build_structure, castle_polygon, structure_window
+from .vegetation import build_vegetation, pack
 from .water import build_water
 from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, build_tile
 
@@ -102,6 +103,13 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
         )
         manifest["water"] = {"file": WATER_FILE}
     if snapshot is not None and dsm is not None:
+        plants = build_vegetation(snapshot, cfg, dsm, dtm)
+        manifest["vegetation"] = {}
+        for kind in ("trees", "bushes"):
+            rel = f"vegetation/{kind}.bin"
+            (out_dir / rel).parent.mkdir(parents=True, exist_ok=True)
+            (out_dir / rel).write_bytes(pack(plants[kind]))
+            manifest["vegetation"][kind] = {"file": rel, "count": len(plants[kind])}
         buildings = {
             "licence": OSM_LICENCE,
             "source": OSM_SOURCE,
