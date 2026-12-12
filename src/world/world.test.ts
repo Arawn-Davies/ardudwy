@@ -104,7 +104,7 @@ test("loadWorld adds roads draped on the terrain", async () => {
   const { group, failed } = await loadWorld(withExtras, "world/", extrasFetch);
   expect(failed).toEqual([]);
   const roads = group.getObjectByName("roads")!;
-  expect(roads.getObjectByName("roads:paved")).toBeDefined();
+  expect(roads.children.map((c) => c.name)).toEqual(["roads:paved:0_0"]);
 });
 
 test("loadWorld places a structure at its world position", async () => {
@@ -134,8 +134,7 @@ test("loadWorld without roads or structures adds neither", async () => {
 test("loadWorld adds building walls and roofs", async () => {
   const { group } = await loadWorld(withExtras, "world/", extrasFetch);
   const buildings = group.getObjectByName("buildings")!;
-  expect(buildings.getObjectByName("buildings:walls")).toBeDefined();
-  expect(buildings.getObjectByName("buildings:roofs")).toBeDefined();
+  expect(buildings.children.map((c) => c.name)).toEqual(["buildings:walls:0_0", "buildings:roofs:0_0"]);
 });
 
 // A backdrop that slopes: sample (j, i) of the 5 x 5, 50 m grid is 10 m * i + 1 m * j,
@@ -210,8 +209,8 @@ test("loadWorld plants trees and bushes on the ground", async () => {
     return grid(5);
   });
   expect(failed).toEqual([]);
-  expect((group.getObjectByName("vegetation:trees") as { count: number }).count).toBe(2);
-  expect(group.getObjectByName("vegetation:bushes")).toBeUndefined();
+  expect((group.getObjectByName("vegetation:trees:0_0") as unknown as { count: number }).count).toBe(2);
+  expect(group.getObjectByName("vegetation")!.children).toHaveLength(1);
 });
 
 test("loadWorld reports a plant file that does not match its count", async () => {
@@ -228,4 +227,77 @@ test("loadWorld reports a plant file that does not match its count", async () =>
     return grid(5);
   });
   expect(failed).toEqual([{ key: "vegetation:trees", reason: "expected 5 plants, got 1" }]);
+});
+
+test("loadWorld splits roads, buildings and plants by chunk and gives each a draw distance", async () => {
+  const spread: WorldManifest = {
+    ...manifest,
+    roads: { file: "roads.json" },
+    buildings: { file: "buildings.json" },
+    vegetation: {
+      trees: { file: "vegetation/trees.bin", count: 2 },
+      bushes: { file: "vegetation/bushes.bin", count: 0 },
+    },
+  };
+  const roads = JSON.stringify({
+    roads: [
+      { id: "1:0", kind: "residential", width: 2, points: [1, 1, 3, 1] },
+      { id: "2:0", kind: "residential", width: 2, points: [5, 1, 7, 1] },
+    ],
+  });
+  const buildings = JSON.stringify({
+    buildings: [
+      { id: 1, base: 0, top: 6, points: [1, 1, 2, 1, 2, 2, 1, 2] },
+      { id: 2, base: 0, top: 6, points: [-3, 1, -2, 1, -2, 2, -3, 2] },
+    ],
+  });
+  const { group, chunks, failed } = await loadWorld(spread, "world/", async (url) => {
+    if (url.endsWith("roads.json")) return text(roads);
+    if (url.endsWith("buildings.json")) return text(buildings);
+    if (url.endsWith("trees.bin")) return new Float32Array([1, 1, 8, 6, 2, 9]).buffer;
+    if (url.endsWith("bushes.bin")) return new ArrayBuffer(0);
+    return grid(5);
+  });
+  expect(failed).toEqual([]);
+  // tiles (and so chunks) are 4 m in this manifest
+  expect(group.getObjectByName("roads")!.children.map((c) => c.name).sort()).toEqual([
+    "roads:paved:0_0",
+    "roads:paved:1_0",
+  ]);
+  expect(group.getObjectByName("buildings:walls:-1_0")).toBeDefined();
+  expect(group.getObjectByName("buildings:walls:0_0")).toBeDefined();
+  expect(group.getObjectByName("vegetation:trees:1_0")).toBeDefined();
+  const byName = new Map(chunks.map((c) => [c.object.name, c]));
+  expect(byName.get("buildings:walls:-1_0")).toMatchObject({ x: -2, z: 2 }); // the chunk's centre
+  expect(byName.get("vegetation:trees:0_0")!.range).toBeLessThan(byName.get("buildings:walls:0_0")!.range);
+  expect(chunks.every((c) => Number.isFinite(c.range) && c.range > 0)).toBe(true);
+});
+
+test("each tile is drawn coarser the further away it is", async () => {
+  const big: WorldManifest = { ...manifest, tileSize: 16, samples: 17, tiles: [{ tx: 0, tz: 0, file: "t" }] };
+  const { group } = await loadWorld(big, "world/", async (url) =>
+    url.includes("backdrop") ? grid(5) : grid(17),
+  );
+  const tile = group.getObjectByName("tile:0_0") as unknown as {
+    levels: { distance: number; object: { geometry: { getIndex(): { count: number } } } }[];
+  };
+  const triangles = tile.levels.map((l) => l.object.geometry.getIndex().count / 3);
+  expect(tile.levels.map((l) => l.distance)).toEqual([0, 400, 1000]);
+  expect(triangles[0]).toBeGreaterThan(triangles[1]);
+  expect(triangles[1]).toBeGreaterThan(triangles[2]);
+});
+
+test("the backdrop is split into pieces so what is behind the viewer is not drawn", async () => {
+  const wide: WorldManifest = { ...manifest, backdrop: { file: "backdrop/height.bin", samples: 17, spacing: 50 } };
+  const { group } = await loadWorld(wide, "world/", async (url) =>
+    url.includes("backdrop") ? grid(17) : grid(5),
+  );
+  const backdrop = group.getObjectByName("backdrop")!;
+  expect([backdrop.position.x, backdrop.position.z]).toEqual([-400, -400]);
+  expect(backdrop.children.length).toBe(64);
+  const cells = backdrop.children.reduce(
+    (n, c) => n + (c as unknown as { geometry: { getIndex(): { count: number } } }).geometry.getIndex().count / 6,
+    0,
+  );
+  expect(cells).toBeGreaterThanOrEqual(16 * 16); // every cell of the grid is covered (skirts add more)
 });

@@ -1,7 +1,8 @@
 import * as THREE from "three";
-import { attachFlyControls } from "./camera/flyCamera";
 import { parseStartView } from "./camera/startView";
 import { createOverlay, showFatal } from "./debug/overlay";
+import { attachControls } from "./player/controls";
+import { updateVisibility } from "./world/chunks";
 import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { loadWorld } from "./world/world";
@@ -58,7 +59,14 @@ async function start(): Promise<void> {
   const camera = new THREE.PerspectiveCamera(60, 1, 1, 80000);
   // The floor is solid: the terrain, or the sea where the terrain is under water.
   let floorAt = (_x: number, _z: number) => SEA_LEVEL;
-  const controls = attachFlyControls(camera, canvas, START.yaw, START.pitch, (x, z) => floorAt(x, z));
+  // A plain stand-in figure for the walker until there is a character model.
+  const figure = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.28, 1.2, 4, 10).translate(0, 0.88, 0),
+    new THREE.MeshStandardMaterial({ color: 0xc8502e, roughness: 0.8 }),
+  );
+  figure.name = "figure";
+  scene.add(figure);
+  const controls = attachControls(camera, canvas, figure, START, (x, z) => floorAt(x, z));
   const overlay = createOverlay(manifest.attribution);
 
   const resize = () => {
@@ -92,13 +100,14 @@ async function start(): Promise<void> {
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
     controls.update(dt);
+    updateVisibility(world.chunks, camera.position.x, camera.position.z);
     renderer.render(scene, camera);
 
     frames++;
     if (now - windowStart >= 500) {
       const ms = (now - windowStart) / frames;
       const { e, n } = worldToBng(camera.position.x, camera.position.z, manifest.origin);
-      overlay.setStats(1000 / ms, ms, e, n, camera.position.y);
+      overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles);
       frames = 0;
       windowStart = now;
     }

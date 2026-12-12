@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { buildBuildingGeometries, parseBuildings } from "./buildings";
+import { type Chunk, groupByChunk } from "./chunks";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
@@ -20,9 +21,19 @@ export type LoadResult = {
    * drops below the tiles' edge.
    */
   floorHeight: (x: number, z: number) => number;
+  /** Roads, buildings and plants, one piece per tile-sized area, each with its draw distance. */
+  chunks: Chunk[];
 };
 
-const TILE_STRIDE = 2;
+const TILE_STRIDE = 2; // the nearest, finest level: also the surface things stand on
+// Coarser levels of each tile and the distance (m) beyond which each is used.
+const TILE_LEVELS = [
+  { stride: 2, distance: 0 },
+  { stride: 4, distance: 400 },
+  { stride: 8, distance: 1000 },
+];
+const SKIRT_PER_STRIDE = 1.5; // metres of skirt per metre of cell, hiding gaps between levels
+const BACKDROP_PIECES = [8, 4, 2, 1]; // pieces per side, the largest that divides the grid
 const BACKDROP_STRIDE = 1;
 
 const ROAD_LIFT = 0.15; // metres above the terrain
@@ -34,6 +45,12 @@ const WALL_COLOUR = 0xa39c8f;
 const ROOF_COLOUR = 0x4a4f57; // slate
 const STRUCTURE_FOOTING = 0.5; // metres the walls continue below ground
 
+// How far away each kind of detail is still drawn, in metres.
+const ROAD_RANGE = 2500;
+const BUILDING_RANGE = 3500;
+const TREE_RANGE = 1500;
+const BUSH_RANGE = 700;
+
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export async function loadWorld(
@@ -43,6 +60,7 @@ export async function loadWorld(
 ): Promise<LoadResult> {
   const group = new THREE.Group();
   const failed: LoadResult["failed"] = [];
+  const chunks: Chunk[] = [];
   const tileHeights = new Map<string, Float32Array>();
   const { tileSize, samples, height } = manifest;
   const spacing = tileSize / (samples - 1);
@@ -52,10 +70,14 @@ export async function loadWorld(
 
   const tileJobs = manifest.tiles.map(async (t) => {
     const heights = decodeHeights(await fetchBuf(baseUrl + t.file), samples, height);
-    const mesh = new THREE.Mesh(
-      buildTerrainGeometry(heights, samples, spacing, TILE_STRIDE),
-      tileMaterial,
-    );
+    const mesh = new THREE.LOD();
+    for (const level of TILE_LEVELS) {
+      if ((samples - 1) % level.stride !== 0) continue;
+      const geometry = buildTerrainGeometry(heights, samples, spacing, level.stride, {
+        skirt: spacing * level.stride * SKIRT_PER_STRIDE,
+      });
+      mesh.addLevel(new THREE.Mesh(geometry, tileMaterial), level.distance);
+    }
     const o = tileOrigin(t.tx, t.tz, tileSize);
     mesh.name = `tile:${tileKey(t.tx, t.tz)}`;
     mesh.position.set(o.x, 0, o.z);
@@ -65,10 +87,23 @@ export async function loadWorld(
   const b = manifest.backdrop;
   const backdropJob = (async () => {
     const heights = decodeHeights(await fetchBuf(baseUrl + b.file), b.samples, height);
-    const mesh = new THREE.Mesh(
-      buildTerrainGeometry(heights, b.samples, b.spacing, BACKDROP_STRIDE),
-      backdropMaterial,
-    );
+    // Split into pieces so the renderer can skip the ones out of view.
+    const cells = b.samples - 1;
+    const perSide = BACKDROP_PIECES.find((n) => cells % (n * BACKDROP_STRIDE) === 0) ?? 1;
+    const size = cells / perSide;
+    const mesh = new THREE.Group();
+    for (let pj = 0; pj < perSide; pj++) {
+      for (let pi = 0; pi < perSide; pi++) {
+        const piece = new THREE.Mesh(
+          buildTerrainGeometry(heights, b.samples, b.spacing, BACKDROP_STRIDE, {
+            window: { i0: pi * size, j0: pj * size, ni: size, nj: size },
+          }),
+          backdropMaterial,
+        );
+        piece.name = `backdrop:${pi}_${pj}`;
+        mesh.add(piece);
+      }
+    }
     const half = ((b.samples - 1) / 2) * b.spacing;
     mesh.name = "backdrop";
     mesh.position.set(-half, 0, -half);
@@ -128,6 +163,11 @@ export async function loadWorld(
     return Math.max(far, tileSurface(cx, cz) ?? far);
   };
 
+  const chunkCentre = (key: string) => {
+    const [cx, cz] = key.split("_").map(Number);
+    return { x: (cx + 0.5) * tileSize, z: (cz + 0.5) * tileSize };
+  };
+
   if (manifest.roads) {
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.roads.file));
@@ -136,19 +176,20 @@ export async function loadWorld(
       roadGroup.name = "roads";
       for (const surface of ["paved", "track", "path"] as const) {
         const some = roads.filter((r) => surfaceOf(r.kind) === surface);
-        if (some.length === 0) continue;
-        const mesh = new THREE.Mesh(
-          buildRoadGeometry(some, groundHeight, ROAD_LIFT),
-          new THREE.MeshStandardMaterial({
-            color: ROAD_COLOURS[surface],
-            roughness: 1,
-            polygonOffset: true,
-            polygonOffsetFactor: -2,
-            polygonOffsetUnits: -2,
-          }),
-        );
-        mesh.name = `roads:${surface}`;
-        roadGroup.add(mesh);
+        const material = new THREE.MeshStandardMaterial({
+          color: ROAD_COLOURS[surface],
+          roughness: 1,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        });
+        const byChunk = groupByChunk(some, (r) => ({ x: r.points[0], z: r.points[1] }), tileSize);
+        for (const [key, list] of byChunk) {
+          const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT), material);
+          mesh.name = `roads:${surface}:${key}`;
+          roadGroup.add(mesh);
+          chunks.push({ object: mesh, ...chunkCentre(key), range: ROAD_RANGE });
+        }
       }
       group.add(roadGroup);
     } catch (e) {
@@ -177,6 +218,9 @@ export async function loadWorld(
   }
 
   if (manifest.vegetation) {
+    const vegetationGroup = new THREE.Group();
+    vegetationGroup.name = "vegetation";
+    group.add(vegetationGroup);
     for (const [kind, name] of [["tree", "trees"], ["bush", "bushes"]] as const) {
       const entry = manifest.vegetation[name];
       try {
@@ -185,9 +229,16 @@ export async function loadWorld(
           throw new Error(`expected ${entry.count} plants, got ${plants.length / 3}`);
         }
         if (entry.count === 0) continue;
-        const mesh = buildVegetationMesh(plants, groundHeight, kind);
-        mesh.name = `vegetation:${name}`;
-        group.add(mesh);
+        const records = Array.from({ length: entry.count }, (_, i) => i);
+        const byChunk = groupByChunk(records, (i) => ({ x: plants[i * 3], z: plants[i * 3 + 1] }), tileSize);
+        for (const [key, list] of byChunk) {
+          const some = new Float32Array(list.length * 3);
+          list.forEach((i, k) => some.set(plants.subarray(i * 3, i * 3 + 3), k * 3));
+          const mesh = buildVegetationMesh(some, groundHeight, kind);
+          mesh.name = `vegetation:${name}:${key}`;
+          vegetationGroup.add(mesh);
+          chunks.push({ object: mesh, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE });
+        }
       } catch (e) {
         failed.push({ key: `vegetation:${name}`, reason: reasonOf(e) });
       }
@@ -197,14 +248,23 @@ export async function loadWorld(
   if (manifest.buildings) {
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.buildings.file));
-      const { walls, roofs } = buildBuildingGeometries(parseBuildings(JSON.parse(text)), STRUCTURE_FOOTING);
+      const all = parseBuildings(JSON.parse(text));
       const buildingGroup = new THREE.Group();
       buildingGroup.name = "buildings";
-      const wallMesh = new THREE.Mesh(walls, new THREE.MeshStandardMaterial({ color: WALL_COLOUR, roughness: 1 }));
-      wallMesh.name = "buildings:walls";
-      const roofMesh = new THREE.Mesh(roofs, new THREE.MeshStandardMaterial({ color: ROOF_COLOUR, roughness: 0.9 }));
-      roofMesh.name = "buildings:roofs";
-      buildingGroup.add(wallMesh, roofMesh);
+      const wallMaterial = new THREE.MeshStandardMaterial({ color: WALL_COLOUR, roughness: 1 });
+      const roofMaterial = new THREE.MeshStandardMaterial({ color: ROOF_COLOUR, roughness: 0.9 });
+      const byChunk = groupByChunk(all, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
+      for (const [key, list] of byChunk) {
+        const { walls, roofs } = buildBuildingGeometries(list, STRUCTURE_FOOTING);
+        const wallMesh = new THREE.Mesh(walls, wallMaterial);
+        wallMesh.name = `buildings:walls:${key}`;
+        const roofMesh = new THREE.Mesh(roofs, roofMaterial);
+        roofMesh.name = `buildings:roofs:${key}`;
+        buildingGroup.add(wallMesh, roofMesh);
+        for (const object of [wallMesh, roofMesh]) {
+          chunks.push({ object, ...chunkCentre(key), range: BUILDING_RANGE });
+        }
+      }
       group.add(buildingGroup);
     } catch (e) {
       failed.push({ key: "buildings", reason: reasonOf(e) });
@@ -229,5 +289,5 @@ export async function loadWorld(
     }
   }
 
-  return { group, failed, groundHeight, floorHeight };
+  return { group, failed, groundHeight, floorHeight, chunks };
 }

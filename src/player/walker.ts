@@ -1,0 +1,70 @@
+import * as THREE from "three";
+
+export type Walker = { pos: THREE.Vector3; vy: number; grounded: boolean };
+export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean };
+
+const WALK_SPEED = 2.5; // metres per second
+const RUN_SPEED = 6;
+const GRAVITY = 20; // metres per second squared
+const JUMP_SPEED = 6; // about 0.9 m high
+const STEP_DOWN = 0.6; // metres the walker will step down without falling
+const HEAD_HEIGHT = 1.6;
+
+/**
+ * Advance a walker one frame. `pos` is where their feet are. Heading 0 faces
+ * north (-Z); positive yaw turns left. `floorAt` is the solid ground.
+ */
+export function stepWalker(
+  w: Walker,
+  input: WalkInput,
+  yaw: number,
+  dt: number,
+  floorAt: (x: number, z: number) => number,
+): void {
+  let f = input.forward;
+  let r = input.right;
+  const len = Math.hypot(f, r);
+  if (len > 1) {
+    f /= len;
+    r /= len;
+  }
+  const d = (input.run ? RUN_SPEED : WALK_SPEED) * dt;
+  w.pos.x += (-Math.sin(yaw) * f + Math.cos(yaw) * r) * d;
+  w.pos.z += (-Math.cos(yaw) * f - Math.sin(yaw) * r) * d;
+  const floor = floorAt(w.pos.x, w.pos.z);
+
+  if (w.grounded && input.jump) {
+    w.vy = JUMP_SPEED;
+    w.grounded = false;
+  }
+  if (w.grounded) {
+    if (floor >= w.pos.y - STEP_DOWN) {
+      w.pos.y = floor; // up a rise or down a step: stay on the ground
+      return;
+    }
+    w.grounded = false; // walked off an edge
+    w.vy = 0;
+  }
+  w.vy -= GRAVITY * dt;
+  w.pos.y += w.vy * dt;
+  if (w.pos.y <= floor) {
+    w.pos.y = floor;
+    w.vy = 0;
+    w.grounded = true;
+  }
+}
+
+/** Camera position `distance` metres behind a walker's head, on the line they are looking along. */
+export function followCamera(
+  feet: THREE.Vector3,
+  yaw: number,
+  pitch: number,
+  distance: number,
+): THREE.Vector3 {
+  const cp = Math.cos(pitch);
+  return new THREE.Vector3(
+    feet.x + Math.sin(yaw) * cp * distance,
+    feet.y + HEAD_HEIGHT - Math.sin(pitch) * distance,
+    feet.z + Math.cos(yaw) * cp * distance,
+  );
+}

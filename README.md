@@ -26,8 +26,14 @@ npm run dev
 ```
 
 Then open the address Vite prints. Click the view to look around; W A S D
-move, Space and C go up and down, Shift is fast, Esc releases the mouse. The
-ground and the sea are solid: the camera cannot go below them.
+move, Shift is fast, Esc releases the mouse. You start flying (Space and C go
+up and down); press F to drop to the ground and walk (Shift runs, Space
+jumps), and F again to fly. The ground and the sea are solid.
+
+Only what is near and in view is drawn: terrain gets coarser with distance,
+and roads, buildings and plants are drawn in tile-sized pieces within a set
+range. The readout in the top-left shows the frame rate and how many
+triangles are being drawn.
 
 To start somewhere else, add a grid reference to the address, for example
 `?e=258480&n=331046&h=140&heading=90&pitch=-30` (easting, northing, height in
