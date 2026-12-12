@@ -5,7 +5,7 @@ import { parseStartView } from "./camera/startView";
 import { SAVE_KEY, parseSave, serialiseSave } from "./save";
 import { collect, scatterPickups } from "./items/pickups";
 import { type CashDrop, dropCash, pickUpCash } from "./items/cash";
-import { PRICES, chooseDealers, deal, dealerOffer } from "./items/dealers";
+import { PRICES, chooseDealers, deal, dealerCorners, dealerOffer } from "./items/dealers";
 import { createMinimap, type MapMarker } from "./ui/minimap";
 import { type Plane, newFlight, stepPlane } from "./air/planes";
 import { buildPlaneMesh } from "./air/planeMesh";
@@ -50,7 +50,8 @@ const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
 const PEDESTRIANS = 600; // people walking the streets and paths
 const PEDESTRIAN_RANGE = 500; // metres within which they are drawn
-const SEA_LEVEL = 0.4; // placeholder sea until the real one (spec step 5)
+const SEA_LEVEL = 0.4;
+const STARTING_CASH = 100; // pounds in your pocket at the start of a new game // placeholder sea until the real one (spec step 5)
 // Start south-west of the castle, level with its towers, looking north-east at it.
 const DEFAULT_START = { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 };
 
@@ -235,11 +236,20 @@ async function start(): Promise<void> {
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   const figures = createCrowd(pedestrians.length + MAX_POLICE);
   // Money, and the dealers among the crowd.
-  const wallet = { cash: 0 };
+  const wallet = { cash: STARTING_CASH };
   const cashDrops: CashDrop[] = [];
   let dropSeed = 1;
   const dealers = chooseDealers(pedestrians.length, 31);
   for (const i of dealers) figures.dress(i, false, true);
+  // Dealers work street corners: each stands at their own, facing into the junction.
+  const corners = new Map<number, { x: number; z: number; heading: number }>();
+  const cornerList = dealerCorners(walkGraph, dealers.size, 77);
+  [...dealers].forEach((i, k) => {
+    const c = cornerList[k];
+    if (!c || !pedestrians[i]) return;
+    corners.set(i, { x: c.x, z: c.z, heading: c.heading });
+    pedestrians[i].free = { x: c.x, z: c.z, heading: c.heading };
+  });
   const dealerBooks = new Map<number, { freeAt?: number }>();
   const DEALER_REACH = 1.8;
   const nearestDealer = (x: number, z: number) => {
@@ -555,7 +565,12 @@ async function start(): Promise<void> {
     overlay.setDialogue(`"${n.say}"\n\n` + n.choices.map((c, i) => `${i + 1}. ${c.text}`).join("\n"));
   };
   const endTalk = () => {
-    if (talk) delete pedestrians[talk.who]?.free;
+    if (talk) {
+      const corner = corners.get(talk.who);
+      const p = pedestrians[talk.who];
+      if (corner && p) p.free = { ...corner }; // back to watching the corner
+      else delete p?.free;
+    }
     talk = undefined;
     showTalk();
   };
@@ -737,6 +752,14 @@ async function start(): Promise<void> {
       lastFilter = high.filter;
     }
     stepDrunk(drunk, dt);
+    // a dealer scared off their corner goes back to it once they've calmed down and you're not watching
+    for (const [i, c] of corners) {
+      const p = pedestrians[i];
+      if (!p || p.down || p.mood || p.free || talk?.who === i) continue;
+      const at = pedestrianPose(p, walkGraph);
+      const me = controls.player();
+      if (Math.hypot(at.x - me.x, at.z - me.z) > 80 && Math.hypot(c.x - me.x, c.z - me.z) > 80) p.free = { ...c };
+    }
     for (const sg of signs) sg.visible = !indoors;
     if (ordering && !atBar()) {
       ordering = false;

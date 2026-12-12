@@ -58,6 +58,9 @@ greys the view and spoils your aim, and at none you black out. Taking anything w
 see is a crime.
 
 About one person in thirty is a dealer, in a dark hoodie and grey joggers.
+Each works a street corner of their own, standing just off a junction and
+watching it; scare one off and they drift back once things are quiet. You
+start a new game with £100.
 Press E next to one to buy what they sell (cannabis £10 up to cocaine £50).
 With no cash at all they give you one free, once every two minutes. Anyone
 you knock out drops some cash (£5 to £40); walk over it to pick it up.

@@ -1,4 +1,4 @@
-import { draw } from "../npc/pedestrians";
+import { type WalkGraph, draw } from "../npc/pedestrians";
 import { type Habit, SUBSTANCE_IDS, type SubstanceId } from "./substances";
 
 /** Street prices, pounds. */
@@ -60,4 +60,56 @@ export function deal(
   wallet.cash -= price;
   habit.stash[offer] += 1;
   return { kind: "bought", id: offer, price };
+}
+
+/** Metres kept between the corners dealers work. */
+export const CORNER_APART = 110;
+const STAND_OFF = 3.2; // metres from the middle of the junction
+
+/**
+ * Street corners for `count` dealers: junctions of three or more ways in
+ * town, at least CORNER_APART apart, chosen by `seed`. Each dealer stands a
+ * little off the junction, on the side away from the ways that meet there,
+ * facing into it. With more dealers than corners, corners are shared.
+ */
+export function dealerCorners(graph: WalkGraph, count: number, seed: number): { node: number; x: number; z: number; heading: number }[] {
+  const junctions = graph.streets.filter((n) => graph.neighbours(n).length >= 3);
+  // shuffle them the same way every time
+  let s = seed | 0;
+  let r: number;
+  const order = junctions.slice();
+  for (let i = order.length - 1; i > 0; i--) {
+    [r, s] = draw(s);
+    const j = Math.floor(r * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  const chosen: number[] = [];
+  for (const n of order) {
+    if (chosen.length >= count) break;
+    if (chosen.every((m) => Math.hypot(graph.x(m) - graph.x(n), graph.z(m) - graph.z(n)) >= CORNER_APART)) chosen.push(n);
+  }
+  if (chosen.length === 0) return [];
+  return Array.from({ length: count }, (_, k) => {
+    const node = chosen[k % chosen.length];
+    const share = Math.floor(k / chosen.length); // a second dealer on a corner stands round from the first
+    const x0 = graph.x(node);
+    const z0 = graph.z(node);
+    let ax = 0;
+    let az = 0;
+    for (const m of graph.neighbours(node)) {
+      const dx = graph.x(m) - x0;
+      const dz = graph.z(m) - z0;
+      const d = Math.hypot(dx, dz) || 1;
+      ax += dx / d;
+      az += dz / d;
+    }
+    let away = Math.atan2(-ax, -az); // the side with fewest ways coming in
+    if (Math.hypot(ax, az) < 1e-6) away = Math.PI / 4; // a crossroads: stand on a corner
+    away += share * (Math.PI / 2);
+    const x = x0 + Math.sin(away) * STAND_OFF;
+    const z = z0 + Math.cos(away) * STAND_OFF;
+    // heading 0 faces north (-z), positive turns left: face back towards the junction
+    const heading = Math.atan2(-(x0 - x), -(z0 - z));
+    return { node, x, z, heading };
+  });
 }
