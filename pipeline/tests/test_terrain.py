@@ -61,3 +61,16 @@ def test_neighbouring_tiles_share_edge(cfg, plane, flat50):
     a = build_tile(0, 0, cfg, plane, flat50)
     b = build_tile(1, 0, cfg, plane, flat50)
     assert (a[:, 256] == b[:, 0]).all()
+
+
+def test_tile_void_percent_full_coverage_is_zero(cfg, tmp_path):
+    from ardudwy_pipeline.terrain import tile_void_percent
+
+    full = write_geotiff(tmp_path / "full.tif", 258090, 331260, 1.0, np.ones((276, 276)))
+    assert tile_void_percent(0, 0, cfg, full) == 0.0
+
+
+def test_tile_void_percent_no_coverage_is_hundred(cfg, plane):
+    from ardudwy_pipeline.terrain import tile_void_percent
+
+    assert tile_void_percent(-6, -5, cfg, plane) == 100.0

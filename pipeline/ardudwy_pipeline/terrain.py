@@ -65,3 +65,10 @@ def build_tile(tx: int, tz: int, cfg: WorldConfig, dtm: Path, fallback: Path) ->
     primary = sample_grid(dtm, e0, n0, 1.0, n, n)
     secondary = sample_grid(fallback, e0, n0, 1.0, n, n)
     return encode_heights(fill_voids(primary, secondary))
+
+
+def tile_void_percent(tx: int, tz: int, cfg: WorldConfig, dtm: Path) -> float:
+    """Percentage of the tile's samples with no DTM data, before any filling."""
+    e0, n0 = tile_origin_bng(tx, tz, cfg)
+    n = cfg.tile_size + 1
+    return round(float(np.isnan(sample_grid(dtm, e0, n0, 1.0, n, n)).mean()) * 100.0, 1)

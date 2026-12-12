@@ -42,3 +42,11 @@ def test_slice_tiles_cover_bounds():
 def test_tile_origin_bng():
     assert tile_origin_bng(0, 0, CFG) == (258100, 331250)
     assert tile_origin_bng(-6, -5, CFG) == (256564, 332530)
+
+
+def test_grid_ref_10km():
+    from ardudwy_pipeline.grid import grid_ref_10km
+
+    assert grid_ref_10km(258100, 331250) == "sh53"
+    assert grid_ref_10km(538000, 181000) == "tq38"
+    assert grid_ref_10km(0, 0) == "sv00"

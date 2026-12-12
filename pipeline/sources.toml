@@ -1,0 +1,22 @@
+# Every external dataset the pipeline reads. See docs/data-sources.md.
+#
+# sha256 is of the downloaded file, except for sources with a `window`
+# ([e_min, n_min, e_max, n_max], British National Grid): those are read as a
+# window of a large remote raster and the checksum is of the pixel values.
+
+[[source]]
+name = "wales-dtm-1m-harlech"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [256500, 329900, 259500, 332600]
+sha256 = "5604ad2ea4ec1212b16e79de48866980527e8d6c39e407631cecfec21ec61e4b"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "terrain50"
+kind = "terrain50"
+url = "https://api.os.uk/downloads/v1/products/Terrain50/downloads?area=GB&format=ASCII+Grid+and+GML+%28Grid%29&redirect"
+sha256 = "d03e91d3adcf5927b2f2e2ef0d7b6ccf18a2e63728d6ebef83c6c9aa2a3c64a7"
+licence = "OGL-UK-3.0"
+attribution = "Contains OS data © Crown copyright and database right 2026."

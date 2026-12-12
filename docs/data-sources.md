@@ -1,0 +1,58 @@
+# Data sources
+
+Every dataset the pipeline reads is listed in `pipeline/sources.toml` with
+its URL, checksum, licence and attribution. Downloads are cached in
+`data/cache/` (git-ignored) and verified against the checksum on every run.
+
+## Wales 1 m LiDAR DTM
+
+- Publisher: Welsh Government (Geography & Technology), via DataMapWales.
+  Survey flown 2020–2023; national 1 m mosaic.
+- Found at: the DataMapWales LiDAR viewer, <https://datamap.gov.wales/maps/lidar-viewer/>,
+  which lists the cloud-optimised GeoTIFF
+  `https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif`.
+  A matching surface model (`wales_dsm_32bit_cog.tif`) is published alongside it.
+- Format: one 191007 × 233000 pixel Float32 GeoTIFF for all of Wales,
+  EPSG:27700, nodata -9999. The pipeline reads only the window
+  E 256500–259500, N 329900–332600 over HTTP range requests; the checksum in
+  `sources.toml` is of that window's pixel values.
+- Licence: Open Government Licence v3.0,
+  <https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/>.
+- Attribution: the publisher's metadata gives no attribution statement, so
+  the licence's default wording is used: "Contains public sector information
+  licensed under the Open Government Licence v3.0 (Welsh Government 1 m
+  LiDAR, DataMapWales)."
+
+## OS Terrain 50
+
+- Publisher: Ordnance Survey (OS OpenData).
+- Found at: the OS Downloads API, <https://api.os.uk/downloads/v1/products/Terrain50/downloads>,
+  "ASCII Grid and GML (Grid)", area GB (`terr50_gagg_gb.zip`, 161706566 bytes,
+  publisher MD5 `feba9008db55cdcb5c5e5b7896e3428b`, May 2026 release).
+- Format: one zip of per-10 km-square zips, each holding a 200 × 200 ASCII
+  grid at 50 m. The pipeline reads the 21 squares under the backdrop in
+  place; squares that are entirely sea are not published.
+- Licence: Open Government Licence v3.0.
+- Attribution: "Contains OS data © Crown copyright and database right 2026."
+
+## LiDAR coverage of the Harlech slice
+
+Percentage of each tile's samples with no LiDAR height, before filling.
+Columns are tiles west to east (tx -6 to 4), rows north to south (tz -5 to 4).
+Recorded 2026-12-12.
+
+```
+ -5   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0
+ -4   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0
+ -3   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0
+ -2   0.3   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0
+ -1  32.2   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0
+  0  77.5   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0
+  1  99.9  14.7   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0
+  2 100.0  50.8   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0
+  3 100.0  80.6   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0
+  4 100.0  94.6   7.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0
+```
+
+Every void is open sea at the south-west corner of the slice. All land
+tiles, including the town and the castle, have complete coverage.
