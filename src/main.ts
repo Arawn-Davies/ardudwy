@@ -8,7 +8,8 @@ import { PRICES, chooseDealers, deal, dealerOffer } from "./items/dealers";
 import { createMinimap, type MapMarker } from "./ui/minimap";
 import { type Plane, newFlight, stepPlane } from "./air/planes";
 import { buildPlaneMesh } from "./air/planeMesh";
-import { damage } from "./npc/behaviour";
+import { alarm, damage } from "./npc/behaviour";
+import { type Tree, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { MAX_POLICE, createCombat } from "./combat/session";
@@ -375,7 +376,85 @@ async function start(): Promise<void> {
   canvas.addEventListener("mousedown", (e) => {
     if (e.button === 0 && document.pointerLockElement === canvas) combat.attack(performance.now() / 1000);
   });
+  // Talking: C next to someone on foot; 1 to 4 to reply; C or Escape to stop.
+  let talk: { who: number; tree: Tree; node: string } | undefined;
+  const showTalk = () => {
+    if (!talk) return overlay.setDialogue(undefined);
+    const n = talk.tree[talk.node];
+    overlay.setDialogue(`"${n.say}"\n\n` + n.choices.map((c, i) => `${i + 1}. ${c.text}`).join("\n"));
+  };
+  const endTalk = () => {
+    if (talk) delete pedestrians[talk.who]?.free;
+    talk = undefined;
+    showTalk();
+  };
+  const startTalk = () => {
+    const me = controls.player();
+    let who: number | undefined;
+    let best = 2.5;
+    pedestrians.forEach((p, i) => {
+      if (p.down) return;
+      const at = pedestrianPose(p, walkGraph);
+      const d = Math.hypot(at.x - me.x, at.z - me.z);
+      if (d < best) {
+        best = d;
+        who = i;
+      }
+    });
+    if (who === undefined) return overlay.say("There's nobody close enough to talk to.");
+    const p = pedestrians[who];
+    if (p.mood && !p.police) return overlay.say("They're in no mood to chat.");
+    const at = pedestrianPose(p, walkGraph);
+    const kind = p.police ? "police" : dealers.has(who) ? "dealer" : "local";
+    const offer = dealerOffer(who);
+    talk = { who, node: "start", tree: treeFor(kind, who, { offer: substance(offer).name, price: PRICES[offer] }) };
+    if (!p.police) p.free = { x: at.x, z: at.z, heading: Math.atan2(-(me.x - at.x), -(me.z - at.z)) }; // they stop and face you
+    showTalk();
+  };
+  const act = (action: string) => {
+    if (!talk) return;
+    const who = talk.who;
+    const p = pedestrians[who];
+    endTalk();
+    if (action === "beg") {
+      if (Math.random() < 0.3) {
+        const n = 1 + Math.floor(Math.random() * 5);
+        wallet.cash += n;
+        overlay.say(`"Here, have £${n}."`);
+      } else overlay.say(`"${["Get a job.", "Sorry, I've got nothing on me.", "Not today, love."][Math.floor(Math.random() * 3)]}"`);
+    } else if (action === "insult") {
+      if (p.police) {
+        combat.offend(1);
+        overlay.say(`"Right. You're coming with me."`);
+      } else alarm([p], walkGraph, pedestrianPose(p, walkGraph).x, pedestrianPose(p, walkGraph).z, 5, Math.random);
+    } else if (action === "buy") {
+      const offer = dealerOffer(who);
+      const book = dealerBooks.get(who) ?? {};
+      dealerBooks.set(who, book);
+      const d = deal(wallet, habit, offer, performance.now() / 1000, book);
+      const name = substance(offer).name;
+      overlay.say(
+        d.kind === "free" ? `"Have that one on me."` : d.kind === "bought" ? `You buy ${name.toLowerCase()} for £${d.price}.` : d.kind === "short" ? `"That's £${d.price}. Come back when you've got it."` : `"Come back when you've got some cash."`,
+      );
+    } else if (action === "wanted") {
+      overlay.say(combat.view().wanted === 0 ? `"Not that I know of. Mind how you go."` : `"You're in a lot of trouble, sunshine."`);
+    }
+  };
   window.addEventListener("keydown", (e) => {
+    if (talk) {
+      const n = ["Digit1", "Digit2", "Digit3", "Digit4"].indexOf(e.code);
+      if (n >= 0) {
+        const r = choose(talk.tree, talk.node, n);
+        if (r.node) {
+          talk.node = r.node;
+          showTalk();
+        } else if (r.action) act(r.action);
+        return;
+      }
+      if (e.code === "KeyC" || e.code === "Escape") endTalk();
+      return;
+    }
+    if (e.code === "KeyC" && !e.repeat && controls.mode() === "walk") startTalk();
     if (e.code === "Digit1") combat.select(1);
     if (e.code === "Digit2") combat.select(2);
   });
@@ -557,6 +636,12 @@ async function start(): Promise<void> {
         b.mesh.geometry.dispose();
         blasts.splice(i, 1);
       }
+    }
+
+    if (talk) {
+      const me = controls.player();
+      const at = pedestrianPose(pedestrians[talk.who], walkGraph);
+      if (controls.mode() !== "walk" || pedestrians[talk.who].down || Math.hypot(at.x - me.x, at.z - me.z) > 4) endTalk();
     }
 
     combat.update(dt, now / 1000);

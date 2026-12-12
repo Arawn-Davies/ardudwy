@@ -27,6 +27,8 @@ export function createOverlay(attribution: string[]): {
   say(text: string): void;
   /** What you carry and what you are on. */
   setItems(text: string): void;
+  /** The conversation in progress, or undefined to hide it. */
+  setDialogue(text: string | undefined): void;
 } {
   const stats = box("top:8px;left:8px;");
   const errors = box("top:8px;right:8px;max-width:50vw;white-space:pre-wrap;color:#ffb4a8;");
@@ -37,7 +39,7 @@ export function createOverlay(attribution: string[]): {
     "Flying: Space/C up/down · Walking: Space jumps · F switches between flying and walking\n" +
     "V brings the car · E gets in and out · Driving: W/S go and brake, A/D steer, Space handbrake\n" +
     "On foot: click to punch or shoot · 1 fists · 2 pistol · T choose what to take · G take it\n" +
-    "M map · E next to a dealer (dark hoodie) to buy; with no cash they give you one";
+    "M map · E next to a dealer (dark hoodie) to buy; with no cash they give you one · C talk to someone (on foot)";
   const credits = box("bottom:8px;right:8px;max-width:60vw;white-space:pre-wrap;font-size:10px;");
   credits.textContent = attribution.join("\n");
 
@@ -50,6 +52,10 @@ export function createOverlay(attribution: string[]): {
     "top:38%;left:50%;transform:translateX(-50%);font-size:18px;padding:10px 16px;display:none;white-space:normal;",
   );
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  const talk = box(
+    "bottom:110px;left:50%;transform:translateX(-50%);font-size:15px;padding:12px 16px;max-width:640px;white-space:pre-wrap;",
+  );
+  talk.style.display = "none";
   const items = box("top:44px;left:50%;transform:translateX(-50%);font-size:13px;text-align:center;");
   items.style.display = "none";
 
@@ -60,6 +66,10 @@ export function createOverlay(attribution: string[]): {
       combat.textContent = `Iechyd ${bar(health)}   Sanity ${bar(sanity)}   Heddlu ${stars}   £${cash}   ${weapon}`;
       combat.style.color = wanted > 0 ? "#ffd0c8" : "#fff";
       crosshair.style.display = aiming ? "block" : "none";
+    },
+    setDialogue(text) {
+      talk.style.display = text ? "block" : "none";
+      if (text) talk.textContent = text;
     },
     setItems(text) {
       items.style.display = text ? "block" : "none";

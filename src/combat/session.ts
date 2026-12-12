@@ -126,6 +126,11 @@ export function createCombat(opts: {
       lastHurt = now;
     },
 
+    /** A crime of `seriousness` that someone saw. */
+    offend(seriousness: number) {
+      crime(wanted, seriousness, true);
+    },
+
     /** Taking something where the police can see is a crime. */
     reportUse() {
       const me = controls.player();

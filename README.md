@@ -66,6 +66,12 @@ Light aircraft take off from Llanbedr airfield, about 5 km south, fly a
 circuit over Harlech and the bay, and land again; three are about at a time.
 One flight in a hundred dives on wherever you are.
 
+On foot, C talks to whoever is next to you; they stop while you talk, and 1
+to 4 choose your reply (C or Escape ends it). Locals greet you, tell you
+where's worth seeing, might spare a pound or two, and may take offence;
+dealers tell you what they have and sell it; police say whether you are in
+trouble, and being rude to them is a crime.
+
 M shows or hides the mini-map: north-up, 400 m across, with packets, cash,
 dealers (green diamonds), police (blue) and your car (red).
 
