@@ -94,13 +94,15 @@ export type Pedestrian = {
   /** Their own run of random choices. */
   seed: number;
   /** Set while they are on the ground after being hit: where they lie and for how long so far. */
-  down?: { x: number; z: number; heading: number; elapsed: number };
+  down?: { x: number; z: number; heading: number; elapsed: number; lasts?: number };
+  /** Set while they have left their way (running off, or coming at you): where they are. */
+  free?: { x: number; z: number; heading: number };
   /** Where they are drawn: follows their place on the way without ever jumping. */
   shown?: { x: number; z: number };
 };
 
 /** A repeatable random number in [0, 1) and the seed for the next one. */
-function draw(seed: number): [number, number] {
+export function draw(seed: number): [number, number] {
   const s = (seed + 0x6d2b79f5) | 0;
   let t = Math.imul(s ^ (s >>> 15), 1 | s);
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
@@ -108,6 +110,21 @@ function draw(seed: number): [number, number] {
 }
 
 /** Scatter `count` pedestrians over the network; the same seed gives the same crowd. */
+/** The point of the network nearest (x, z). */
+export function nearestNode(graph: WalkGraph, x: number, z: number): number | undefined {
+  let best: number | undefined;
+  let bestD = Infinity;
+  for (let n = 0; n < graph.count; n++) {
+    if (graph.neighbours(n).length === 0) continue;
+    const d = (graph.x(n) - x) ** 2 + (graph.z(n) - z) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = n;
+    }
+  }
+  return best;
+}
+
 export function spawnPedestrians(graph: WalkGraph, count: number, seed: number): Pedestrian[] {
   const out: Pedestrian[] = [];
   const anywhere = Array.from({ length: graph.count }, (_, n) => n).filter((n) => graph.neighbours(n).length > 0);
@@ -137,7 +154,11 @@ export function stepPedestrians(peds: Pedestrian[], graph: WalkGraph, dt: number
     if (p.down) {
       p.down.elapsed += dt;
       p.shown = { x: p.down.x, z: p.down.z };
-      if (p.down.elapsed >= DOWN_TIME) delete p.down; // up again; they walk back to their way
+      if (p.down.elapsed >= (p.down.lasts ?? DOWN_TIME)) delete p.down; // up again; they walk back to their way
+      continue;
+    }
+    if (p.free) {
+      p.shown = { x: p.free.x, z: p.free.z }; // moved by their behaviour, not along a way
       continue;
     }
     let remaining = p.speed * dt;
@@ -185,6 +206,7 @@ export function pedestrianPose(
   if (p.down) {
     return { x: p.down.x, z: p.down.z, heading: p.down.heading, fallen: Math.min(1, p.down.elapsed / FALL_TIME) };
   }
+  if (p.free) return { x: p.free.x, z: p.free.z, heading: p.free.heading, fallen: 0 };
   const on = placeOnWay(p, graph);
   const at = p.shown ?? on;
   return { x: at.x, z: at.z, heading: on.heading, fallen: 0 };
@@ -244,6 +266,8 @@ export function knockDown(
   car: { x: number; z: number; heading: number; speed: number },
   /** Where something asked to land at (x, z) can be, given what is solid. */
   clear: (x: number, z: number) => { x: number; z: number } = (x, z) => ({ x, z }),
+  /** Told about each person knocked down, after they have been. */
+  onHit: (p: Pedestrian) => void = () => {},
 ): number {
   if (Math.abs(car.speed) < BUMP_SPEED) return 0;
   const fx = -Math.sin(car.heading);
@@ -269,6 +293,7 @@ export function knockDown(
       elapsed: 0,
     };
     hit++;
+    onHit(p);
   }
   return hit;
 }

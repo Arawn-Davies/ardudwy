@@ -1,13 +1,14 @@
 import * as THREE from "three";
 import { parseStartView } from "./camera/startView";
 import { createOverlay, showFatal } from "./debug/overlay";
+import { MAX_POLICE, createCombat } from "./combat/session";
+import type { Actor } from "./npc/behaviour";
 import { buildPedestrianMesh, updatePedestrianMesh } from "./npc/pedestrianMesh";
 import {
   type Pedestrian,
   type WalkGraph,
   avoidPedestrians,
   buildWalkGraph,
-  knockDown,
   pedestrianPose,
   spawnPedestrians,
   stepPedestrians,
@@ -26,7 +27,7 @@ const WORLD_URL = "world/";
 const MAX_RENDER_WIDTH = 1920;
 const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
-const PEDESTRIANS = 250; // people walking the streets and paths
+const PEDESTRIANS = 600; // people walking the streets and paths
 const PEDESTRIAN_RANGE = 500; // metres within which they are drawn
 const SEA_LEVEL = 0.4; // placeholder sea until the real one (spec step 5)
 // Start south-west of the castle, level with its towers, looking north-east at it.
@@ -124,15 +125,36 @@ async function start(): Promise<void> {
   obstacles = buildObstacleIndex(world.solid, manifest.tileSize);
 
   const walkGraph = buildWalkGraph(world.roads);
-  const pedestrians = spawnPedestrians(walkGraph, PEDESTRIANS, 2026);
-  const pedestrianMesh = buildPedestrianMesh(pedestrians.length);
+  const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
+  const pedestrianMesh = buildPedestrianMesh(pedestrians.length, pedestrians.length + MAX_POLICE);
   scene.add(pedestrianMesh);
   crowd = { pedestrians, graph: walkGraph };
+  const combat = createCombat({
+    scene,
+    camera,
+    actors: pedestrians,
+    graph: walkGraph,
+    mesh: pedestrianMesh,
+    groundHeight: (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL),
+    obstacles: () => obstacles,
+    controls,
+    respawnAt: { x: DEFAULT_START.x, z: DEFAULT_START.z },
+    message: (text) => overlay.say(text),
+  });
+  canvas.addEventListener("mousedown", (e) => {
+    if (e.button === 0 && document.pointerLockElement === canvas) combat.attack(performance.now() / 1000);
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Digit1") combat.select(1);
+    if (e.code === "Digit2") combat.select(2);
+  });
   if (import.meta.env.DEV) {
     // for checking things by hand while developing: where everyone is, as grid references
     (window as unknown as { ardudwyDebug: unknown }).ardudwyDebug = {
       pedestrianMesh,
       camera,
+      controls,
+      combat: () => combat,
       people: () =>
         pedestrians.map((p) => {
           const at = pedestrianPose(p, walkGraph);
@@ -158,10 +180,7 @@ async function start(): Promise<void> {
     last = now;
     controls.update(dt);
     updateVisibility(world.chunks, camera.position.x, camera.position.z);
-    const car = controls.car();
-    if (car && controls.mode() === "drive") {
-      knockDown(pedestrians, walkGraph, car, (x, z) => (obstacles ? resolve(x, z, 0.5, obstacles) : { x, z }));
-    }
+    combat.update(dt, now / 1000);
     stepPedestrians(pedestrians, walkGraph, dt);
     const peopleNear = updatePedestrianMesh(
       pedestrianMesh,
@@ -178,6 +197,7 @@ async function start(): Promise<void> {
     if (now - windowStart >= 500) {
       const ms = (now - windowStart) / frames;
       const { e, n } = worldToBng(camera.position.x, camera.position.z, manifest.origin);
+      overlay.setCombat(combat.view());
       overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles, controls.mph(), peopleNear);
       frames = 0;
       windowStart = now;

@@ -92,3 +92,9 @@ test("the follow camera swings round with the heading", () => {
   expect(cam.x).toBeCloseTo(-5);
   expect(cam.z).toBeCloseTo(0);
 });
+
+test("the follow camera can sit over the walker's right shoulder", () => {
+  const cam = followCamera(new THREE.Vector3(0, 10, 0), 0, 0, 5, 0.8); // facing north
+  expect(cam.x).toBeCloseTo(0.8); // east is their right
+  expect(cam.z).toBeCloseTo(5);
+});

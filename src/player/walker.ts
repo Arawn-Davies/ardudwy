@@ -54,17 +54,21 @@ export function stepWalker(
   }
 }
 
-/** Camera position `distance` metres behind a walker's head, on the line they are looking along. */
+/**
+ * Camera position `distance` metres behind a walker's head, on the line they
+ * are looking along, and `shoulder` metres to their right.
+ */
 export function followCamera(
   feet: THREE.Vector3,
   yaw: number,
   pitch: number,
   distance: number,
+  shoulder = 0,
 ): THREE.Vector3 {
   const cp = Math.cos(pitch);
   return new THREE.Vector3(
-    feet.x + Math.sin(yaw) * cp * distance,
+    feet.x + Math.sin(yaw) * cp * distance + Math.cos(yaw) * shoulder,
     feet.y + HEAD_HEIGHT - Math.sin(pitch) * distance,
-    feet.z + Math.cos(yaw) * cp * distance,
+    feet.z + Math.cos(yaw) * cp * distance - Math.sin(yaw) * shoulder,
   );
 }

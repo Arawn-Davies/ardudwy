@@ -39,9 +39,18 @@ about 12 seconds to reach 60. Off the road it has half the grip and far more
 drag, so it is slower and gives up on hills it would climb on tarmac, and
 nothing drives up a cliff.
 
-People walk the streets and paths. On foot you cannot walk through them; hit
-one with the car and they are knocked down, lie there a few seconds, then
-get up and carry on.
+People walk the streets and paths, 600 of them. On foot you cannot walk
+through them; hit one with the car and they are knocked down.
+
+On foot, click to use your weapon: 1 is fists, 2 a pistol. The camera sits
+over your right shoulder and shots go through the crosshair. People who see
+or hear trouble run, and about one in four comes at you with their fists.
+Witnessed crimes raise your wanted level (Heddlu, up to five); the police
+turn out in proportion, coming to grab you at one and shooting from two.
+Stay out of their sight for 20 seconds to drop a level. Your health (Iechyd)
+recovers when you are left alone; at none you come round by the castle with
+the slate wiped clean. Knocked-out people are back on their feet elsewhere
+after 25 seconds.
 
 Buildings and the castle walls are solid on foot and in the car: the car
 stops against a wall it hits square on and slides along one it grazes. Where

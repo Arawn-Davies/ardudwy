@@ -4,16 +4,24 @@ import { type Pedestrian, type WalkGraph, pedestrianPose } from "./pedestrians";
 // Plain coat colours; the figures are generic stand-ins, not anyone in particular.
 const COATS = [0x2f4a6b, 0x6b2f3a, 0x3d5a3a, 0x6a5a3c, 0x4a4a52, 0x7a6a8a, 0x8a5a2a, 0x2a5a5a];
 
-/** One instanced figure per pedestrian, the same stand-in shape as the player. */
-export function buildPedestrianMesh(count: number): THREE.InstancedMesh {
+const POLICE_COAT = 0x16213d;
+
+/** Give figure `i` a police uniform, or its ordinary coat. */
+export function dressPedestrian(mesh: THREE.InstancedMesh, i: number, police: boolean): void {
+  mesh.setColorAt(i, new THREE.Color(police ? POLICE_COAT : COATS[i % COATS.length]));
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+}
+
+/** One instanced figure per pedestrian, the same stand-in shape as the player; room for `capacity`. */
+export function buildPedestrianMesh(count: number, capacity = count): THREE.InstancedMesh {
   const geometry = new THREE.CapsuleGeometry(0.26, 1.15, 4, 8).translate(0, 0.83, 0);
   const material = new THREE.MeshStandardMaterial({ roughness: 0.85 });
-  const mesh = new THREE.InstancedMesh(geometry, material, Math.max(count, 1));
+  const mesh = new THREE.InstancedMesh(geometry, material, Math.max(capacity, 1));
   mesh.count = count;
   mesh.name = "pedestrians";
   mesh.frustumCulled = false; // they move, so the mesh's bounds are never right for long
   const colour = new THREE.Color();
-  for (let i = 0; i < count; i++) mesh.setColorAt(i, colour.setHex(COATS[i % COATS.length]));
+  for (let i = 0; i < Math.max(capacity, 1); i++) mesh.setColorAt(i, colour.setHex(COATS[i % COATS.length]));
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   return mesh;
 }
@@ -42,7 +50,8 @@ export function updatePedestrianMesh(
   range: number,
 ): number {
   let drawn = 0;
-  for (let i = 0; i < peds.length; i++) {
+  mesh.count = Math.min(peds.length, mesh.instanceMatrix.count);
+  for (let i = 0; i < mesh.count; i++) {
     const pose = pedestrianPose(peds[i], graph);
     const near = Math.hypot(pose.x - viewerX, pose.z - viewerZ) <= range;
     if (near) drawn++;

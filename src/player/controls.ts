@@ -9,7 +9,8 @@ export type Mode = "fly" | "walk" | "drive";
 const LOOK_SENSITIVITY = 0.002; // radians per pixel
 const MAX_PITCH = Math.PI / 2 - 0.01;
 const EYE_CLEARANCE = 1.7; // metres the flying camera stays above the floor
-const FOLLOW_DISTANCE = 5; // metres the camera trails the walker
+const FOLLOW_DISTANCE = 4.5; // metres the camera trails the walker
+const SHOULDER = 0.9; // metres to their right, so the crosshair is not hidden behind them
 const CAMERA_CLEARANCE = 0.4; // metres the follow camera stays above the floor
 const CHASE_DISTANCE = 8; // metres the camera trails the car
 const REACH = 5; // metres within which the walker can get into the car
@@ -39,7 +40,20 @@ export function attachControls(
   solidAt: (x: number, z: number, radius: number) => { x: number; z: number },
   /** What the car's wheels are on at (x, z). */
   surfaceAt: (x: number, z: number) => Surface,
-): { update(dt: number): void; mode(): Mode; mph(): number; car(): Car | undefined } {
+): {
+  update(dt: number): void;
+  mode(): Mode;
+  mph(): number;
+  car(): Car | undefined;
+  /** Where you are on the ground: the walker, the car, or under the flying camera. */
+  player(): { x: number; y: number; z: number };
+  /** Which way you face (0 north, positive turns left). */
+  heading(): number;
+  /** Put you on foot at (x, z), out of the car. */
+  respawn(x: number, z: number): void;
+  /** Turn to look along `yaw` and `pitch`. */
+  look(yaw: number, pitch: number): void;
+} {
   let yaw = start.yaw;
   let pitch = start.pitch;
   let mode: Mode = "fly";
@@ -114,6 +128,22 @@ export function attachControls(
 
   return {
     mode: () => mode,
+    player: () => {
+      if (mode === "walk") return { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z };
+      if (mode === "drive" && car) return { x: car.x, y: car.y, z: car.z };
+      const p = camera.position;
+      return { x: p.x, y: floorAt(p.x, p.z), z: p.z };
+    },
+    heading: () => yaw,
+    look: (y: number, p: number) => {
+      yaw = y;
+      pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, p));
+    },
+    respawn: (x: number, z: number) => {
+      if (car) car.speed = 0;
+      startWalking(x, floorAt(x, z), z);
+      figure.visible = true;
+    },
     mph: () => (car ? Math.abs(car.speed) * MPH : 0),
     car: () => car,
     update(dt: number) {
@@ -162,7 +192,7 @@ export function attachControls(
         walker.pos.z = clear.z;
         figure.position.copy(walker.pos);
         figure.rotation.y = yaw;
-        p.copy(followCamera(walker.pos, yaw, pitch, FOLLOW_DISTANCE));
+        p.copy(followCamera(walker.pos, yaw, pitch, FOLLOW_DISTANCE, SHOULDER));
         keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
       }
       camera.rotation.set(pitch, yaw, 0);
