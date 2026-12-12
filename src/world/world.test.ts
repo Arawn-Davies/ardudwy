@@ -137,3 +137,32 @@ test("loadWorld adds building walls and roofs", async () => {
   expect(buildings.getObjectByName("buildings:walls")).toBeDefined();
   expect(buildings.getObjectByName("buildings:roofs")).toBeDefined();
 });
+
+test("groundHeight falls back to the backdrop outside the detailed tiles", async () => {
+  // tiles cover x -4..8, z 0..4; the backdrop (5 samples, 50 m) covers +-100 m at 40 m
+  const { groundHeight } = await loadWorld(manifest, "world/", async (url) =>
+    url.includes("backdrop") ? new Uint16Array(25).fill(7000).buffer : grid(5),
+  );
+  expect(groundHeight(60, 60)).toBeCloseTo(40);
+  expect(groundHeight(1, 1)).toBeCloseTo(0); // a tile wins where there is one
+  expect(groundHeight(9999, 9999)).toBe(0); // beyond everything
+});
+
+test("loadWorld adds still water", async () => {
+  const withWater: WorldManifest = { ...manifest, water: { file: "water.json" } };
+  const waterJson = JSON.stringify({ water: [{ id: 3, level: 1, points: [1, 1, 2, 1, 2, 2] }] });
+  const { group, failed } = await loadWorld(withWater, "world/", async (url) =>
+    url.endsWith("water.json") ? text(waterJson) : grid(5),
+  );
+  expect(failed).toEqual([]);
+  expect(group.getObjectByName("water")).toBeDefined();
+});
+
+test("loadWorld reports unreadable water and keeps the terrain", async () => {
+  const withWater: WorldManifest = { ...manifest, water: { file: "water.json" } };
+  const { group, failed } = await loadWorld(withWater, "world/", async (url) =>
+    url.endsWith("water.json") ? text("{}") : grid(5),
+  );
+  expect(failed.map((f) => f.key)).toEqual(["water"]);
+  expect(group.getObjectByName("tile:0_0")).toBeDefined();
+});

@@ -24,6 +24,7 @@ export type WorldManifest = {
   attribution: string[];
   roads?: { file: string };
   buildings?: { file: string };
+  water?: { file: string };
   structures: StructureEntry[];
 };
 
@@ -67,6 +68,7 @@ export function parseManifest(json: unknown): WorldManifest {
   const roads = m.roads === undefined ? undefined : { file: str(obj(m.roads, "roads"), "file", "roads") };
   const buildings =
     m.buildings === undefined ? undefined : { file: str(obj(m.buildings, "buildings"), "file", "buildings") };
+  const water = m.water === undefined ? undefined : { file: str(obj(m.water, "water"), "file", "water") };
   const structures = (m.structures === undefined ? [] : arr(m, "structures")).map((s, i) => {
     const path = `structures[${i}]`;
     const o = obj(s, path);
@@ -99,6 +101,7 @@ export function parseManifest(json: unknown): WorldManifest {
     attribution: arr(m, "attribution").map((a) => String(a)),
     ...(roads ? { roads } : {}),
     ...(buildings ? { buildings } : {}),
+    ...(water ? { water } : {}),
     structures,
   };
 }

@@ -36,6 +36,6 @@ attribution = "Contains public sector information licensed under the Open Govern
 name = "osm-harlech"
 kind = "osm"
 url = "pipeline/data/osm-harlech.json"
-sha256 = "9991fd3465d217ece36eef1714a39ed71b977fbc175efb124bbab2a9e1139f27"
+sha256 = "a98a53dedfcfe3f240231e3e9ce684d36ae2fbd6bfd6a2cceaefcf52e729742f"
 licence = "ODbL-1.0"
 attribution = "Map data © OpenStreetMap contributors (openstreetmap.org/copyright), under the Open Database Licence (opendatacommons.org/licenses/odbl/1-0)."

@@ -40,6 +40,15 @@ def test_normalise_keeps_only_allowed_tags():
     assert snap["ways"][0]["tags"] == {"historic": "castle", "name:cy": "Castell Harlech"}
 
 
+def test_normalise_keeps_water_tags():
+    raw = {"elements": [{"type": "way", "id": 1, "tags": {"natural": "water", "water": "reservoir"},
+                         "geometry": [{"lat": 1.0, "lon": 2.0}]}]}  # fmt: skip
+    assert normalise(raw, fake_to_bng, "2026-12-12")["ways"][0]["tags"] == {
+        "natural": "water",
+        "water": "reservoir",
+    }
+
+
 def test_normalise_records_provenance():
     snap = normalise(RAW, fake_to_bng, "2026-12-12")
     assert snap["crs"] == "EPSG:27700"
@@ -77,6 +86,7 @@ def test_overpass_query_asks_for_highways_and_castles_in_the_box():
     assert 'way["highway"](52.10000,-4.20000,52.30000,-4.00000)' in q
     assert 'way["historic"="castle"](52.10000,-4.20000,52.30000,-4.00000)' in q
     assert 'way["building"](52.10000,-4.20000,52.30000,-4.00000)' in q
+    assert 'way["natural"="water"](52.10000,-4.20000,52.30000,-4.00000)' in q
     assert q.endswith("out geom;")
 
 

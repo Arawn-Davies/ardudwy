@@ -5,12 +5,13 @@ import type { WorldManifest } from "./manifest";
 import { type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry } from "./structures";
 import { buildTerrainGeometry } from "./terrainMesh";
+import { buildWaterGeometry, parseWater } from "./water";
 import { tileKey, tileOf, tileOrigin } from "./tileGrid";
 
 export type LoadResult = {
   group: THREE.Group;
   failed: { key: string; reason: string }[];
-  /** Terrain height under a world position; 0 where no detailed tile is loaded. */
+  /** Terrain height under a world position: detailed tiles, else the backdrop, else 0. */
   groundHeight: (x: number, z: number) => number;
 };
 
@@ -20,6 +21,8 @@ const BACKDROP_STRIDE = 1;
 const ROAD_LIFT = 0.15; // metres above the terrain
 const ROAD_COLOURS: Record<Surface, number> = { paved: 0x3c3f42, track: 0x8a7a5e, path: 0xb5a98c };
 const STRUCTURE_COLOUR = 0x8d877a;
+const WATER_COLOUR = 0x3f6478;
+const WATER_LIFT = 0.05;
 const WALL_COLOUR = 0xa39c8f;
 const ROOF_COLOUR = 0x4a4f57; // slate
 const STRUCTURE_FOOTING = 0.5; // metres the walls continue below ground
@@ -62,7 +65,7 @@ export async function loadWorld(
     const half = ((b.samples - 1) / 2) * b.spacing;
     mesh.name = "backdrop";
     mesh.position.set(-half, 0, -half);
-    return mesh;
+    return { mesh, heights, half };
   })();
 
   const [tiles, backdrop] = await Promise.all([
@@ -79,13 +82,19 @@ export async function loadWorld(
       failed.push({ key: tileKey(t.tx, t.tz), reason: reasonOf(r.reason) });
     }
   });
-  if (backdrop[0].status === "fulfilled") group.add(backdrop[0].value);
-  else failed.push({ key: "backdrop", reason: reasonOf(backdrop[0].reason) });
+  let far: { heights: Float32Array; half: number } | undefined;
+  if (backdrop[0].status === "fulfilled") {
+    group.add(backdrop[0].value.mesh);
+    far = backdrop[0].value;
+  } else failed.push({ key: "backdrop", reason: reasonOf(backdrop[0].reason) });
 
   const groundHeight = (x: number, z: number) => {
     const { tx, tz } = tileOf(x, z, tileSize);
     const heights = tileHeights.get(tileKey(tx, tz));
-    if (!heights) return 0;
+    if (!heights) {
+      if (!far || Math.abs(x) > far.half || Math.abs(z) > far.half) return 0;
+      return sampleHeight(far.heights, b.samples, b.spacing, x + far.half, z + far.half);
+    }
     const o = tileOrigin(tx, tz, tileSize);
     return sampleHeight(heights, samples, spacing, x - o.x, z - o.z);
   };
@@ -115,6 +124,26 @@ export async function loadWorld(
       group.add(roadGroup);
     } catch (e) {
       failed.push({ key: "roads", reason: reasonOf(e) });
+    }
+  }
+
+  if (manifest.water) {
+    try {
+      const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.water.file));
+      const mesh = new THREE.Mesh(
+        buildWaterGeometry(parseWater(JSON.parse(text)), WATER_LIFT),
+        new THREE.MeshStandardMaterial({
+          color: WATER_COLOUR,
+          roughness: 0.35,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        }),
+      );
+      mesh.name = "water";
+      group.add(mesh);
+    } catch (e) {
+      failed.push({ key: "water", reason: reasonOf(e) });
     }
   }
 

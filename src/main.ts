@@ -53,7 +53,9 @@ async function start(): Promise<void> {
   scene.add(sea);
 
   const camera = new THREE.PerspectiveCamera(60, 1, 1, 80000);
-  const controls = attachFlyControls(camera, canvas, START.yaw, START.pitch);
+  // The floor is solid: the terrain, or the sea where the terrain is under water.
+  let floorAt = (_x: number, _z: number) => SEA_LEVEL;
+  const controls = attachFlyControls(camera, canvas, START.yaw, START.pitch, (x, z) => floorAt(x, z));
   const overlay = createOverlay(manifest.attribution);
 
   const resize = () => {
@@ -71,6 +73,7 @@ async function start(): Promise<void> {
 
   const world = await loadWorld(manifest, WORLD_URL, fetchBuf);
   scene.add(world.group);
+  floorAt = (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
   for (const f of world.failed) {
     const what = /^-?\d+_-?\d+$/.test(f.key)
       ? `Tile ${f.key}`

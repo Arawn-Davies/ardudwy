@@ -12,6 +12,7 @@ from .grid import slice_tiles
 from .osm import load_snapshot
 from .roads import build_roads
 from .structures import CELL, build_structure, castle_polygon, structure_window
+from .water import build_water
 from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, build_tile
 
 MANIFEST_VERSION = 1
@@ -19,6 +20,7 @@ BACKDROP_FILE = "backdrop/height.bin"
 ROADS_FILE = "roads.json"
 CASTLE_FILE = "structures/castle.bin"
 BUILDINGS_FILE = "buildings.json"
+WATER_FILE = "water.json"
 OSM_LICENCE = "ODbL-1.0 https://opendatacommons.org/licenses/odbl/1-0/"
 OSM_SOURCE = "© OpenStreetMap contributors https://www.openstreetmap.org/copyright"
 
@@ -92,6 +94,13 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
             encoding="utf-8",
         )
         manifest["roads"] = {"file": ROADS_FILE}
+    if snapshot is not None:
+        water = {"licence": OSM_LICENCE, "source": OSM_SOURCE, "water": build_water(snapshot, cfg, dtm)}
+        (out_dir / WATER_FILE).write_text(
+            json.dumps(water, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+        manifest["water"] = {"file": WATER_FILE}
     if snapshot is not None and dsm is not None:
         buildings = {
             "licence": OSM_LICENCE,

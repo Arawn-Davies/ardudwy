@@ -37,12 +37,14 @@ test("parseManifest reads optional roads and structures", () => {
     ...good,
     roads: { file: "roads.json" },
     buildings: { file: "buildings.json" },
+    water: { file: "water.json" },
     structures: [
       { name: "Castell Harlech", file: "structures/castle.bin", cols: 71, rows: 82, cell: 1, x: -37, z: -37 },
     ],
   });
   expect(m.roads).toEqual({ file: "roads.json" });
   expect(m.buildings).toEqual({ file: "buildings.json" });
+  expect(m.water).toEqual({ file: "water.json" });
   expect(m.structures[0]).toEqual({
     name: "Castell Harlech", file: "structures/castle.bin", cols: 71, rows: 82, cell: 1, x: -37, z: -37,
   });

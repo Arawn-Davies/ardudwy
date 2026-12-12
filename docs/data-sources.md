@@ -49,8 +49,9 @@ its URL, checksum, licence and attribution. Downloads are cached in
 
 ## OpenStreetMap
 
-- Roads, tracks, paths and steps, building footprints, and the outline of
-  Castell Harlech.
+- Roads, tracks, paths and steps, building footprints, still water
+  (reservoirs and ponds) and the outline of Castell Harlech. Each body of
+  water is drawn flat at the median LiDAR ground height inside its outline.
 - Fetched from the Overpass API (`https://overpass-api.de/api/interpreter`)
   for the detailed tiles plus a 50 m margin, and kept in the repository as
   `pipeline/data/osm-harlech.json`, so builds are reproducible and do not
@@ -66,7 +67,7 @@ its URL, checksum, licence and attribution. Downloads are cached in
 - Licence: Open Database Licence (ODbL) 1.0,
   <https://opendatacommons.org/licenses/odbl/1-0/>. Copyright and
   attribution: <https://www.openstreetmap.org/copyright>. The snapshot and the
-  `roads.json` and `buildings.json` the build derives from it are OpenStreetMap data and stay
+  `roads.json`, `buildings.json` and `water.json` the build derives from it are OpenStreetMap data and stay
   under ODbL.
 - Attribution shown in the game: "Map data © OpenStreetMap contributors
   (openstreetmap.org/copyright), under the Open Database Licence
