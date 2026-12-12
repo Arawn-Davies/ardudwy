@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { type Building, rectangleOf } from "./buildings";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { type Opening, facadeLayout } from "./facades";
+import { STOREY, type Stairs, floorLevel, planOf } from "./storeys";
 
 /**
  * Going into buildings: a room the shape of the footprint, with a floor,
@@ -9,7 +11,7 @@ import { type Opening, facadeLayout } from "./facades";
  */
 
 const DOOR_REACH = 1.5; // metres from the door you can go in or out
-const CEILING = 2.8; // metres above the floor, at most
+const CEILING = 2.6; // metres above the top floor, at most
 const INSET = 0.9; // metres furniture keeps from the walls
 const LINING = 0.15; // metres the inner walls stand in from the outer ones
 
@@ -112,32 +114,45 @@ const PUBS = new Set(["pub", "hotel", "hostel"]);
 const CHAPELS = new Set(["church", "chapel", "cathedral"]);
 
 /** Floor level inside: the highest ground under the building, so no slope shows through. */
-export function interiorFloor(b: Building, groundHeight: (x: number, z: number) => number): number {
-  const poly = corners(b.points);
-  let high = b.base;
-  for (const p of poly) high = Math.max(high, groundHeight(p.x, p.z));
-  const c = poly.reduce((s, p) => ({ x: s.x + p.x / poly.length, z: s.z + p.z / poly.length }), { x: 0, z: 0 });
-  high = Math.max(high, groundHeight(c.x, c.z));
-  return high + 0.03;
-}
+export const interiorFloor = floorLevel;
 
-/** The room inside a building, in world coordinates, with its floor at `floorY`. */
-export function buildInterior(
-  b: Building,
-  floorY = b.base + 0.02,
-  groundHeight: (x: number, z: number) => number = () => b.base,
-): THREE.Group {
+/** Spots in a furnished room where people go: behind the bar, at the tables. */
+export type Spots = { bar?: { x: number; z: number; yaw: number }; tables: { x: number; z: number }[] };
+
+/**
+ * The rooms inside a building, in world coordinates: a floor and ceiling per
+ * storey with a stairwell, the stairs, walls lined just inside the outer ones
+ * with the same windows and door as the outside, furniture and lights.
+ * `room.userData.plan` holds the floors and stairs, `room.userData.spots` where people go.
+ */
+export function buildInterior(b: Building, groundHeight: (x: number, z: number) => number = () => b.base): THREE.Group {
   const room = new THREE.Group();
   room.name = `interior:${b.id}`;
+  const plan = planOf(b, groundHeight);
+  room.userData.plan = plan;
   const poly = corners(b.points);
-  const ceilY = Math.max(floorY + 2.3, Math.min(floorY + CEILING, b.top - 0.3));
+  const floorY = plan.floor0;
+  const top = floorY + (plan.storeys - 1) * STOREY;
+  const ceilY = top + Math.min(CEILING, Math.max(2.3, b.top - 0.3 - top));
   const contour = poly.map((p) => new THREE.Vector2(p.x, p.z));
-  const tris = THREE.ShapeUtils.triangulateShape(contour, []);
+  const st = plan.stairs;
+  // the stairwell: the stairs' footprint, a little wider, cut out of every floor above the ground
+  const well = st
+    ? [
+        [0, -1],
+        [1, -1],
+        [1, 1],
+        [0, 1],
+      ].map(([t, w]) => new THREE.Vector2(st.x + st.ux * (t * st.run) + st.vx * w * (st.width / 2 + 0.05), st.z + st.uz * (t * st.run) + st.vz * w * (st.width / 2 + 0.05)))
+    : undefined;
 
-  const flat = (y: number, up: boolean) => {
+  const flat = (y: number, up: boolean, hole: boolean) => {
+    const holes = hole && well ? [well] : [];
+    const all = [...contour, ...holes.flat()];
+    const tris = THREE.ShapeUtils.triangulateShape(contour, holes);
     const pos: number[] = [];
     for (const [i, j, k] of tris) {
-      let [a, c, d] = [contour[i], contour[j], contour[k]];
+      let [a, c, d] = [all[i], all[j], all[k]];
       const faceUp = (c.y - a.y) * (d.x - a.x) - (c.x - a.x) * (d.y - a.y) > 0;
       if (faceUp !== up) [c, d] = [d, c];
       pos.push(a.x, y, a.y, c.x, y, c.y, d.x, y, d.y);
@@ -147,12 +162,20 @@ export function buildInterior(
     g.computeVertexNormals();
     return g;
   };
-  const floor = new THREE.Mesh(flat(floorY, true), new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.8 }));
-  floor.name = "floor";
-  const ceiling = new THREE.Mesh(flat(ceilY, false), new THREE.MeshStandardMaterial({ color: 0xf2eee6, roughness: 1 }));
-  ceiling.name = "ceiling";
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.8 });
+  const ceilMat = new THREE.MeshStandardMaterial({ color: 0xf2eee6, roughness: 1 });
+  for (let k = 0; k < plan.storeys; k++) {
+    const f = new THREE.Mesh(flat(floorY + k * STOREY, true, k > 0), floorMat);
+    f.name = k === 0 ? "floor" : `floor:${k}`;
+    room.add(f);
+    const last = k === plan.storeys - 1;
+    const c = new THREE.Mesh(flat(last ? ceilY : floorY + (k + 1) * STOREY - 0.05, false, !last), ceilMat);
+    c.name = last ? "ceiling" : `ceiling:${k}`;
+    room.add(c);
+  }
+  if (st) room.add(buildStairs(st, floorY, plan.storeys));
 
-  // the same windows and door as the outside; those on this floor become openings
+  // the same windows and door as the outside, on every storey
   const layout = facadeLayout(b, groundHeight);
   const openings: (Opening & { door: boolean })[] = [
     ...layout.windows.filter((w) => w.y0 < ceilY).map((w) => ({ ...w, door: false })),
@@ -184,26 +207,34 @@ export function buildInterior(
     const ux = (ic.x - ia.x) / len;
     const uz = (ic.z - ia.z) / len;
 
-    // the wall as rectangles (s0..s1 along it, y0..y1 up it), leaving holes for the openings
-    const holes = openings
-      .filter((o) => o.wall === i)
-      .map((o) => {
-        const centre = (o.x - ia.x) * ux + (o.z - ia.z) * uz; // where it falls along the lining
-        return { s0: centre - o.w / 2, s1: centre + o.w / 2, y0: Math.max(o.y0, low), y1: Math.min(o.y1, ceilY) };
-      })
-      .sort((p, q) => p.s0 - q.s0);
+    // the wall as rectangles (s0..s1 along it, y0..y1 up it), leaving holes for the openings, storey by storey
     const rects: [number, number, number, number][] = [];
-    let cursor = 0;
-    for (const h of holes) {
-      const s0 = Math.max(h.s0, cursor);
-      const s1 = Math.min(h.s1, len);
-      if (s1 <= s0) continue;
-      if (s0 > cursor) rects.push([cursor, s0, low, ceilY]);
-      if (h.y0 > low) rects.push([s0, s1, low, h.y0]);
-      if (h.y1 < ceilY) rects.push([s0, s1, h.y1, ceilY]);
-      cursor = s1;
+    const bands: [number, number][] = [];
+    for (let k = 0; k < plan.storeys; k++) {
+      const y0 = k === 0 ? low : floorY + k * STOREY;
+      const y1 = k === plan.storeys - 1 ? ceilY : floorY + (k + 1) * STOREY;
+      bands.push([y0, y1]);
     }
-    if (cursor < len) rects.push([cursor, len, low, ceilY]);
+    for (const [lo, hi] of bands) {
+      const holes = openings
+        .filter((o) => o.wall === i && o.y0 < hi && o.y1 > lo)
+        .map((o) => {
+          const centre = (o.x - ia.x) * ux + (o.z - ia.z) * uz; // where it falls along the lining
+          return { s0: centre - o.w / 2, s1: centre + o.w / 2, y0: Math.max(o.y0, lo), y1: Math.min(o.y1, hi) };
+        })
+        .sort((p, q) => p.s0 - q.s0);
+      let cursor = 0;
+      for (const h of holes) {
+        const s0 = Math.max(h.s0, cursor);
+        const s1 = Math.min(h.s1, len);
+        if (s1 <= s0) continue;
+        if (s0 > cursor) rects.push([cursor, s0, lo, hi]);
+        if (h.y0 > lo) rects.push([s0, s1, lo, h.y0]);
+        if (h.y1 < hi) rects.push([s0, s1, h.y1, hi]);
+        cursor = s1;
+      }
+      if (cursor < len) rects.push([cursor, len, lo, hi]);
+    }
 
     for (const [s0, s1, y0, y1] of rects) {
       const p0 = [ia.x + ux * s0, y0, ia.z + uz * s0];
@@ -228,7 +259,7 @@ export function buildInterior(
   wg.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(wallNor), 3));
   const walls = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: 0xe6dccb, roughness: 1 }));
   walls.name = "walls";
-  room.add(floor, ceiling, walls);
+  room.add(walls);
 
   // see-through glass in the window openings, and a glazed front door, on the wall line
   const pane = (list: Opening[]) => {
@@ -266,16 +297,60 @@ export function buildInterior(
     room.add(door);
   }
 
-  furnish(room, b, poly, floorY, ceilY);
-
-  const light = new THREE.PointLight(0xffe2b8, 14, 20, 1.6);
+  const clear = (x: number, z: number, half: number) => {
+    if (!st) return true;
+    const along = (x - st.x) * st.ux + (z - st.z) * st.uz;
+    const across = (x - st.x) * st.vx + (z - st.z) * st.vz;
+    return !(along > -half - 1.0 && along < st.run + half + 1.0 && Math.abs(across) < st.width / 2 + half + 0.2);
+  };
   const centre = poly.reduce((s, p) => ({ x: s.x + p.x / poly.length, z: s.z + p.z / poly.length }), { x: 0, z: 0 });
-  light.position.set(centre.x, ceilY - 0.3, centre.z);
-  room.add(light);
+  room.userData.spots = furnish(room, b, poly, floorY, b.kind ?? "yes", clear);
+  for (let k = 0; k < plan.storeys; k++) {
+    const y = floorY + k * STOREY;
+    if (k > 0) furnish(room, b, poly, y, HOMES.has(b.kind ?? "yes") ? "bedroom" : "office", clear);
+    if (k < 3) {
+      const light = new THREE.PointLight(0xffe2b8, 14, 20, 1.6);
+      light.position.set(centre.x, (k === plan.storeys - 1 ? ceilY : y + STOREY - 0.05) - 0.3, centre.z);
+      room.add(light);
+    }
+  }
   return room;
 }
 
-function furnish(room: THREE.Group, b: Building, poly: Pt[], floorY: number, ceilY: number): void {
+const RISE = 0.18; // metres per step
+
+/** The flights of stairs, one per storey, stacked over the same footprint. */
+function buildStairs(st: Stairs, floorY: number, storeys: number): THREE.Mesh {
+  const steps = Math.round(STOREY / RISE);
+  const rise = STOREY / steps;
+  const tread = st.run / steps;
+  const parts: THREE.BufferGeometry[] = [];
+  const yaw = Math.atan2(-st.uz, st.ux);
+  for (let k = 0; k < storeys - 1; k++) {
+    const f = floorY + k * STOREY;
+    for (let i = 0; i < steps; i++) {
+      const h = (i + 1) * rise;
+      const g = new THREE.BoxGeometry(tread, h, st.width);
+      g.rotateY(yaw);
+      const along = (i + 0.5) * tread;
+      g.translate(st.x + st.ux * along, f + h / 2, st.z + st.uz * along);
+      parts.push(g);
+    }
+  }
+  const mesh = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ color: 0x7a5a3c, roughness: 0.8 }));
+  mesh.name = "stairs";
+  return mesh;
+}
+
+function furnish(
+  room: THREE.Group,
+  b: Building,
+  poly: Pt[],
+  floorY: number,
+  kind: string,
+  clear: (x: number, z: number, half: number) => boolean,
+): Spots {
+  const spots: Spots = { tables: [] };
   const n = poly.length;
   const px = (i: number) => poly[i % n].x;
   const pz = (i: number) => poly[i % n].z;
@@ -283,7 +358,7 @@ function furnish(room: THREE.Group, b: Building, poly: Pt[], floorY: number, cei
   for (let i = 0; i < n; i++) area += px(i) * pz(i + 1) - px(i + 1) * pz(i);
   const r = rectangleOf(px, pz, n, area / 2);
   const a0 = r.a0 + INSET, a1 = r.a1 - INSET, b0 = r.b0 + INSET, b1 = r.b1 - INSET;
-  if (a1 <= a0 || b1 <= b0) return;
+  if (a1 <= a0 || b1 <= b0) return spots;
   const yaw = Math.atan2(-r.u[2], r.u[0]);
   const wood = new THREE.MeshStandardMaterial({ color: 0x6e4a2c, roughness: 0.7 });
   const cloth = new THREE.MeshStandardMaterial({ color: 0x55606e, roughness: 1 });
@@ -297,17 +372,18 @@ function furnish(room: THREE.Group, b: Building, poly: Pt[], floorY: number, cei
     if (door && Math.hypot(x - door.x, z - door.z) < 1.6) return; // keep the doorway clear
     const half = Math.hypot(w, d) / 2;
     for (const p of poly) if (Math.hypot(p.x - x, p.z - z) < half * 0.5) return;
+    if (!clear(x, z, half * 0.7)) return; // and the stairs
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.name = name;
     m.position.set(x, floorY + h / 2, z);
     m.rotation.y = yaw;
     room.add(m);
+    return { x, z };
   };
   const ma = (a0 + a1) / 2;
   const mb = (b0 + b1) / 2;
   const len = a1 - a0;
   const dep = b1 - b0;
-  const kind = b.kind ?? "yes";
 
   if (SHOPS.has(kind)) {
     piece("counter", a0 + Math.min(1.5, len / 4), mb, 0.7, Math.min(2.6, dep * 0.6), 1.0, wood);
@@ -316,14 +392,28 @@ function furnish(room: THREE.Group, b: Building, poly: Pt[], floorY: number, cei
       piece("shelf", a, b1 - 0.25, 1.2, 0.45, 1.8, steel);
     }
   } else if (PUBS.has(kind)) {
-    piece("bar", ma, b0 + 0.4, Math.min(4, len * 0.6), 0.7, 1.1, wood);
-    for (let a = a0 + 1; a < a1 - 0.5; a += 2.2) piece("table", a, b1 - 1, 0.8, 0.8, 0.75, wood);
+    const barLen = Math.min(4, len * 0.6);
+    const bar = piece("bar", ma, b0 + 0.4, barLen, 0.7, 1.1, wood);
+    if (bar) {
+      const [bx, , bz] = r.at(ma, b0 - 0.35, 0);
+      spots.bar = { x: bx, z: bz, yaw: Math.atan2(-r.v[0], -r.v[2]) + Math.PI };
+      const bottles = new THREE.MeshStandardMaterial({ color: 0x3d6a3a, roughness: 0.2, metalness: 0.2 });
+      piece("backbar", ma, b0 - 0.6, barLen, 0.25, 1.9, bottles);
+      for (let a = ma - barLen / 2 + 0.4; a < ma + barLen / 2; a += 0.8) piece("stool", a, b0 + 1.15, 0.35, 0.35, 0.75, wood);
+    }
+    for (let a = a0 + 1; a < a1 - 0.5; a += 2.2) {
+      const t = piece("table", a, b1 - 1, 0.8, 0.8, 0.75, wood);
+      if (t) spots.tables.push(t);
+    }
   } else if (CHAPELS.has(kind)) {
     for (let a = a0 + 1.5; a < a1 - 0.5; a += 1.1) {
       piece("pew", a, b0 + dep * 0.27, 0.45, dep * 0.38, 0.9, wood);
       piece("pew", a, b1 - dep * 0.27, 0.45, dep * 0.38, 0.9, wood);
     }
     piece("altar", a0 + 0.4, mb, 0.8, 1.6, 1.0, cloth);
+  } else if (kind === "bedroom") {
+    piece("bed", ma, b1 - 1.0, 2.0, 1.5, 0.55, cloth);
+    piece("wardrobe", a0 + 0.3, b0 + 0.3, 1.0, 0.6, 1.9, wood);
   } else if (HOMES.has(kind)) {
     piece("table", ma, mb, Math.min(1.6, len * 0.4), Math.min(0.9, dep * 0.4), 0.75, wood);
     piece("sofa", ma, b1 - 0.35, Math.min(2.0, len * 0.5), 0.8, 0.8, cloth);
@@ -333,5 +423,5 @@ function furnish(room: THREE.Group, b: Building, poly: Pt[], floorY: number, cei
       for (let bb = b0 + 0.6; bb < b1 - 0.3; bb += 1.6) piece("desk", a, bb, 1.2, 0.7, 0.75, wood);
     }
   }
-  void ceilY;
+  return spots;
 }

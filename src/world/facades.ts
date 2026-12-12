@@ -1,12 +1,12 @@
 import * as THREE from "three";
 import { type Building, roofOf } from "./buildings";
+import { STOREY, floorLevel } from "./storeys";
 
 /**
  * The fronts of buildings: a front door where the building's door is, and
  * framed windows along every wall, one row per storey up to the eaves.
  */
 
-const STOREY = 2.7; // metres floor to floor
 const SILL = 0.9; // metres above the floor
 const WINDOW_W = 1.0;
 const WINDOW_H = 1.2;
@@ -85,7 +85,7 @@ export function facadeLayout(
   for (let i = 0; i < n; i++) area += px(i) * pz(i + 1) - px(i + 1) * pz(i);
   const sign = area >= 0 ? 1 : -1;
   const { eaves } = roofOf(b);
-  const floorAt = (x: number, z: number) => Math.max(b.base, groundHeight(x, z));
+  const floor0 = floorLevel(b, groundHeight); // one level for the whole building, the same as inside
   const windows: Opening[] = [];
   let door: Opening | undefined;
 
@@ -120,7 +120,7 @@ export function facadeLayout(
     const nz = (-sign * ex) / len;
 
     if (i === doorWall && b.door) {
-      const y0 = floorAt(b.door[0], b.door[1]);
+      const y0 = floor0;
       door = { x: b.door[0], z: b.door[1], ux, uz, nx, nz, w: DOOR_W, y0, y1: y0 + DOOR_H, wall: i, along: doorAlong };
     }
 
@@ -131,7 +131,6 @@ export function facadeLayout(
       const along = count === 1 ? len / 2 : MARGIN + WINDOW_W / 2 + ((usable - WINDOW_W) * k) / (count - 1);
       const wx = px(i) + ux * along;
       const wz = pz(i) + uz * along;
-      const floor0 = floorAt(wx, wz);
       for (let storey = 0; ; storey++) {
         const sill = floor0 + storey * STOREY + SILL;
         if (sill + WINDOW_H > eaves - 0.3) break;
@@ -156,6 +155,20 @@ export function buildFacadeGeometries(
     const { windows, door } = facadeLayout(b, groundHeight);
     if (door) {
       const { x, z, ux, uz, nx, nz, w, y0, y1 } = door;
+      const below = Math.max(b.base, groundHeight(x + nx * 0.5, z + nz * 0.5));
+      if (y0 - below > 0.08) {
+        // a stone step up to the door: its front and its top
+        const out = 0.45;
+        upright(frames, x + nx * out, z + nz * out, ux, uz, nx, nz, w + 0.4, below - 0.1, y0);
+        const base = frames.pos.length / 3;
+        const hx = (ux * (w + 0.4)) / 2;
+        const hz = (uz * (w + 0.4)) / 2;
+        frames.pos.push(x - hx, y0, z - hz, x + hx, y0, z + hz, x + hx + nx * out, y0, z + hz + nz * out, x - hx + nx * out, y0, z - hz + nz * out);
+        for (let k = 0; k < 4; k++) frames.nor.push(0, 1, 0);
+        const up = (2 * hx) * (nz * out) - (2 * hz) * (nx * out); // y of (b - a) x (d - a)
+        if (up < 0) frames.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        else frames.index.push(base, base + 2, base + 1, base, base + 3, base + 2);
+      }
       colour.setHex(DOOR_COLOURS[(b.id >>> 0) % DOOR_COLOURS.length]);
       upright(doors, x + nx * PROUD.door, z + nz * PROUD.door, ux, uz, nx, nz, w, y0, y1, colour);
     }

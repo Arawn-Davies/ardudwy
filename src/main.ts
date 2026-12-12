@@ -30,9 +30,12 @@ import { buildCarMesh } from "./player/carMesh";
 import { attachControls } from "./player/controls";
 import { updateVisibility } from "./world/chunks";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
-import { buildInterior, doorNear, interiorFloor, keepInside, stepInside, stepOutside } from "./world/interiors";
+import { type Spots, buildInterior, doorNear, keepInside, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import type { Building } from "./world/buildings";
+import { type Plan, floorUnder } from "./world/storeys";
+import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, planVisit, stepDrunk } from "./items/pubs";
+import { cheer, smash } from "./ui/sound";
 import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { loadWorld } from "./world/world";
@@ -143,7 +146,8 @@ async function start(): Promise<void> {
   carMesh.add(driver.group);
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
-  let indoors: { building: Building; room: THREE.Object3D; floor: number } | undefined;
+  type PubVisit = { name: string; dropAt?: number; since: number; dropped: boolean; crowd: ReturnType<typeof buildHumanFigure>[]; bar?: Spots["bar"] };
+  let indoors: { building: Building; room: THREE.Object3D; plan: Plan; pub?: PubVisit } | undefined;
   let roadIndex: RoadIndex | undefined;
   let crowd: { pedestrians: Pedestrian[]; graph: WalkGraph } | undefined;
   const ON_FOOT = 0.5; // metres: bodies narrower than this are people (the car is wider)
@@ -187,7 +191,40 @@ async function start(): Promise<void> {
     o.castShadow = caster;
     o.receiveShadow = !name.startsWith("backdrop");
   });
-  floorAt = (x, z) => (indoors ? indoors.floor : Math.max(world.floorHeight(x, z), SEA_LEVEL));
+  floorAt = (x, z) => (indoors ? floorUnder(indoors.plan, x, z, controls.player().y) : Math.max(world.floorHeight(x, z), SEA_LEVEL));
+  // The pubs and bars, where OpenStreetMap has them, under made-up names, with a sign over the door.
+  const pubNames = new Map<number, string>();
+  const signs: THREE.Sprite[] = [];
+  for (const pub of PUBS) {
+    const b = world.buildings.find((x) => x.id === pub.building);
+    if (!b) continue;
+    b.kind = "pub";
+    pubNames.set(b.id, pub.name);
+    if (!b.door) continue;
+    const sign = document.createElement("canvas");
+    sign.width = 512;
+    sign.height = 128;
+    const g = sign.getContext("2d")!;
+    g.fillStyle = "#1d2a1f";
+    g.fillRect(0, 0, 512, 128);
+    g.strokeStyle = "#c9a24a";
+    g.lineWidth = 8;
+    g.strokeRect(6, 6, 500, 116);
+    g.fillStyle = "#e8c66a";
+    g.font = "bold 64px Georgia, serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(pub.name, 256, 68);
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(sign), fog: true }));
+    sprite.scale.set(3.2, 0.8, 1);
+    const out = stepOutside(b); // just outside the door: hang the sign out over the pavement
+    const ox = (out.x - b.door[0]) / 1.2;
+    const oz = (out.z - b.door[1]) / 1.2;
+    sprite.position.set(b.door[0] + ox * 0.6, Math.max(world.groundHeight(b.door[0], b.door[1]), b.base) + 3.0, b.door[1] + oz * 0.6);
+    sprite.name = `sign:${pub.name}`;
+    scene.add(sprite);
+    signs.push(sprite);
+  }
   obstacles = buildObstacleIndex(world.solid, manifest.tileSize);
 
   const walkGraph = buildWalkGraph(world.roads);
@@ -237,7 +274,7 @@ async function start(): Promise<void> {
     if (controls.mode() !== "walk") return false;
     const me = controls.player();
     if (indoors) {
-      if (!doorNear(me.x, me.z, [indoors.building])) return false;
+      if (me.y > indoors.plan.floor0 + 1 || !doorNear(me.x, me.z, [indoors.building])) return false;
       const out = stepOutside(indoors.building);
       scene.remove(indoors.room);
       indoors = undefined;
@@ -260,20 +297,44 @@ async function start(): Promise<void> {
     }
     const b = doorNear(me.x, me.z, world.buildings);
     if (!b) return false;
-    const floor = interiorFloor(b, world.groundHeight);
-    const room = buildInterior(b, floor, world.groundHeight);
+    const room = buildInterior(b, world.groundHeight);
     scene.add(room);
-    indoors = { building: b, room, floor };
+    const plan = room.userData.plan as Plan;
+    indoors = { building: b, room, plan };
+    const name = pubNames.get(b.id);
+    if (name) {
+      // the barman behind the bar, and the regulars at the tables and the bar
+      const spots = room.userData.spots as Spots;
+      const crowd: ReturnType<typeof buildHumanFigure>[] = [];
+      const put = (seed: number, x: number, z: number, yaw: number) => {
+        const f = buildHumanFigure(seed);
+        f.group.position.set(x, plan.floor0, z);
+        f.group.rotation.y = yaw;
+        f.group.traverse((o) => (o.castShadow = true));
+        room.add(f.group);
+        crowd.push(f);
+      };
+      if (spots.bar) put(b.id % 997, spots.bar.x, spots.bar.z, spots.bar.yaw);
+      spots.tables.forEach((t, i) => {
+        put(b.id + i * 31, t.x + 0.7, t.z, Math.PI / 2);
+        if (i % 2 === 0) put(b.id + i * 57, t.x - 0.7, t.z, -Math.PI / 2);
+      });
+      indoors.pub = { name, ...planVisit(Math.random), since: performance.now() / 1000, dropped: false, crowd, bar: spots.bar };
+    }
     controls.setIndoors(b.points);
     const at = stepInside(b);
     controls.respawn(at.x, at.z);
-    overlay.say(`Inside: ${(b.kind ?? "building").replace(/_/g, " ")}. E at the door to leave.`);
+    overlay.say(
+      name
+        ? `${name}. Go to the bar and press C to order. E at the door to leave.`
+        : `Inside: ${(b.kind ?? "building").replace(/_/g, " ")}${plan.storeys > 1 ? `, ${plan.storeys} floors; the stairs are along a side wall` : ""}. E at the door to leave.`,
+    );
     return true;
   });
 
   // Substances: packets lying about, picked up by walking over them; T chooses, G takes.
   const habit = newHabit();
-  const pickups = scatterPickups(walkGraph, 80, 99);
+  const pickups = scatterPickups(walkGraph, 450, 99);
   const PACKET_COLOURS: Record<SubstanceId, number> = {
     cannabis: 0x4e8a3a, cocaine: 0xf4f4f4, speed: 0xe8d6a0, mdma: 0xd070c8,
     ketamine: 0xb8d8f0, heroin: 0x7a5a3a, lsd: 0xf0e040, mushrooms: 0xa07850,
@@ -332,9 +393,24 @@ async function start(): Promise<void> {
     roads: world.roads,
     buildings: world.buildings,
     water: [],
+    key: [
+      ...SUBSTANCES.map((sub) => ({ colour: `#${PACKET_COLOURS[sub.id].toString(16).padStart(6, "0")}`, shape: "dot" as const, text: `${sub.name} (packet)` })),
+      { colour: "#7ee07a", shape: "square" as const, text: "Cash dropped" },
+      { colour: "#c8ff3c", shape: "diamond" as const, text: "Dealer" },
+      { colour: "#1c3fb0", shape: "pig" as const, text: "Police officer" },
+      { colour: "#e0a020", shape: "pint" as const, text: "Pub or bar" },
+      { colour: "#ff3b3b", shape: "weapon" as const, text: "Weapon" },
+      { colour: "#ffffff", shape: "plane" as const, text: "Aircraft" },
+      { colour: "#d02a30", shape: "square" as const, text: "Your car" },
+      { line: "#d9d6cf", width: 5, text: "Road" },
+      { line: "#b9ad8a", width: 2, text: "Footpath or track" },
+      { area: "#8a857c", text: "Building" },
+      { area: "#3d6a8a", text: "Water" },
+    ],
   });
   window.addEventListener("keydown", (e) => {
-    if (e.code === "KeyM" && !e.repeat) minimap.toggle();
+    if (e.code === "KeyM" && !e.repeat) minimap.toggleBig();
+    if (e.code === "KeyN" && !e.repeat) minimap.toggle();
   });
 
   // Time of day and weather: two real seconds to a game minute.
@@ -497,7 +573,42 @@ async function start(): Promise<void> {
       overlay.say(combat.view().wanted === 0 ? `"Not that I know of. Mind how you go."` : `"You're in a lot of trouble, sunshine."`);
     }
   };
+  // Ordering at the bar: C near the barman; 1 to 9 and 0 to buy; C or Escape to stop.
+  const drunk = newDrunk();
+  let ordering = false;
+  const atBar = () => {
+    const bar = indoors?.pub?.bar;
+    if (!bar || controls.mode() !== "walk") return false;
+    const me = controls.player();
+    return Math.hypot(me.x - bar.x, me.z - bar.z) < 2.6 && me.y < indoors!.plan.floor0 + 1;
+  };
+  const showMenu = () =>
+    overlay.setDialogue(
+      ordering
+        ? `"What can I get you?"   (you have £${wallet.cash.toFixed(2)})\n\n` +
+            DRINKS.map((d, i) => `${(i + 1) % 10}. ${d.name}  £${d.price.toFixed(2)}`).join("\n") +
+            "\n\nC: that's all"
+        : undefined,
+    );
   window.addEventListener("keydown", (e) => {
+    if (ordering) {
+      const n = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Digit0"].indexOf(e.code);
+      if (n >= 0 && n < DRINKS.length) {
+        const d = DRINKS[n];
+        if (buyDrink(wallet, drunk, d) === "bought") overlay.say(`${d.name}, £${d.price.toFixed(2)}. Iechyd da!`);
+        else overlay.say(`"That's £${d.price.toFixed(2)}, and you've not got it."`);
+        showMenu();
+      } else if (e.code === "KeyC" || e.code === "Escape") {
+        ordering = false;
+        showMenu();
+      }
+      return;
+    }
+    if (e.code === "KeyC" && !e.repeat && !talk && atBar()) {
+      ordering = true;
+      showMenu();
+      return;
+    }
     if (talk) {
       const n = ["Digit1", "Digit2", "Digit3", "Digit4"].indexOf(e.code);
       if (n >= 0) {
@@ -526,6 +637,7 @@ async function start(): Promise<void> {
       dealers: () => [...dealers],
       pickups: () => pickups,
       clock: () => clock,
+      indoors: () => indoors,
       weather: () => weather,
       flights: () => flights,
       controls,
@@ -584,10 +696,29 @@ async function start(): Promise<void> {
       canvas.style.filter = high.filter;
       lastFilter = high.filter;
     }
-    if (high.wobble > 0) {
+    stepDrunk(drunk, dt);
+    for (const sg of signs) sg.visible = !indoors;
+    if (ordering && !atBar()) {
+      ordering = false;
+      showMenu();
+    }
+    const pub = indoors?.pub;
+    if (pub) {
+      const inFor = now / 1000 - pub.since;
+      if (pub.dropAt !== undefined && !pub.dropped && inFor >= pub.dropAt) {
+        pub.dropped = true;
+        smash();
+        cheer(Math.max(4, pub.crowd.length + 3));
+        pub.crowd.forEach((f, i) => i > 0 && f.cheer(true));
+        overlay.say(`CRASH. The barman drops a glass, and the whole of ${pub.name} roars: "WAHEYYYY!"`);
+      }
+      if (pub.dropped && pub.dropAt !== undefined && inFor > pub.dropAt + 3) pub.crowd.forEach((f) => f.cheer(false));
+    }
+    const sway = Math.min(1, high.wobble + drunkWobble(drunk));
+    if (sway > 0) {
       const t = now / 1000;
-      camera.rotation.z += Math.sin(t * 1.1) * 0.035 * high.wobble;
-      camera.fov = baseFov + Math.sin(t * 0.6) * 5 * high.wobble;
+      camera.rotation.z += Math.sin(t * 1.1) * 0.035 * sway;
+      camera.fov = baseFov + Math.sin(t * 0.6) * 5 * sway;
       camera.updateProjectionMatrix();
     } else if (camera.fov !== baseFov) {
       camera.fov = baseFov;
@@ -622,8 +753,12 @@ async function start(): Promise<void> {
     notes.count = n;
     notes.instanceMatrix.needsUpdate = true;
 
-    if (minimap.visible()) {
+    if (minimap.visible() || minimap.bigOpen()) {
       const marks: MapMarker[] = [];
+      for (const pub of PUBS) {
+        const b = world.buildings.find((x) => x.id === pub.building);
+        if (b?.door) marks.push({ x: b.door[0], z: b.door[1], colour: "#e0a020", size: 4, shape: "pint", label: pub.name });
+      }
       for (const p of pickups) if (!p.taken) marks.push({ x: p.x, z: p.z, colour: PACKET_CSS[p.id], size: 2.5 });
       for (const d of cashDrops) if (!d.taken) marks.push({ x: d.x, z: d.z, colour: "#7ee07a", size: 2.5, shape: "square" });
       for (const i of dealers) {
@@ -635,13 +770,14 @@ async function start(): Promise<void> {
       for (const a of pedestrians) {
         if (!a.police || a.down) continue;
         const at = pedestrianPose(a, walkGraph);
-        marks.push({ x: at.x, z: at.z, colour: "#4a7dff", size: 3.5 });
+        marks.push({ x: at.x, z: at.z, colour: "#1c3fb0", size: 3.5, shape: "pig" });
       }
-      for (const f of flights) if (f.mesh.visible) marks.push({ x: f.plane.x, z: f.plane.z, colour: "#ffffff", size: 3, shape: "diamond" });
+      for (const f of flights) if (f.mesh.visible) marks.push({ x: f.plane.x, z: f.plane.z, colour: "#ffffff", size: 3.5, shape: "plane" });
       const car = controls.car();
       if (car && controls.mode() !== "drive") marks.push({ x: car.x, z: car.z, colour: "#d02a30", size: 3, shape: "square" });
       const me = controls.player();
       minimap.draw(me, controls.heading(), marks);
+      minimap.drawBig(me, controls.heading(), marks);
     }
     const have = carried();
     const nearDealer = controls.mode() === "walk" ? nearestDealer(controls.player().x, controls.player().z) : undefined;
@@ -653,6 +789,8 @@ async function start(): Promise<void> {
     overlay.setItems(
       [have.length ? `Holding: ${have[chosen % have.length].name} ×${habit.stash[have[chosen % have.length].id]} (T to change, G to take)` : "", on.join(" · ")]
         .concat(dealerLine)
+        .concat(drunk.units >= 0.5 ? `Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}` : "")
+        .concat(atBar() && !ordering ? "C: order at the bar" : "")
         .filter(Boolean)
         .join("   "),
     );

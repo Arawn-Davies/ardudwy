@@ -39,7 +39,7 @@ export function createOverlay(attribution: string[]): {
     "Flying: Space/C up/down · Walking: Space jumps · F switches between flying and walking\n" +
     "V brings the car · E gets in and out · Driving: W/S go and brake, A/D steer, Space handbrake\n" +
     "On foot: click to punch or shoot · 1 fists · 2 pistol · T choose what to take · G take it\n" +
-    "M map · E next to a dealer (dark hoodie) to buy; with no cash they give you one · C talk to someone (on foot)";
+    "M large map · N corner map · E next to a dealer (dark hoodie) to buy; with no cash they give you one · C talk to someone (on foot)";
   const credits = box("bottom:8px;right:8px;max-width:60vw;white-space:pre-wrap;font-size:10px;");
   credits.textContent = attribution.join("\n");
 
@@ -63,7 +63,7 @@ export function createOverlay(attribution: string[]): {
     setCombat({ health, wanted, weapon, aiming, sanity = 100, cash = 0 }) {
       const bar = (v: number) => "█".repeat(Math.ceil(v / 10)).padEnd(10, "░");
       const stars = "●".repeat(wanted) + "○".repeat(5 - wanted);
-      combat.textContent = `Iechyd ${bar(health)}   Sanity ${bar(sanity)}   Heddlu ${stars}   £${cash}   ${weapon}`;
+      combat.textContent = `Iechyd ${bar(health)}   Sanity ${bar(sanity)}   Heddlu ${stars}   £${Number.isInteger(cash) ? cash : cash.toFixed(2)}   ${weapon}`;
       combat.style.color = wanted > 0 ? "#ffd0c8" : "#fff";
       crosshair.style.display = aiming ? "block" : "none";
     },

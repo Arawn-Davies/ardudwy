@@ -77,6 +77,8 @@ export function buildHumanFigure(seed: number): {
   animate: (phase: number) => void;
   /** Pose as if sitting in a car seat: legs forward, hands out to the wheel. */
   sit: () => void;
+  /** Both arms up in the air, or back down. */
+  cheer: (up: boolean) => void;
 } {
   const group = new THREE.Group();
   group.scale.setScalar(FIGURE_SCALE);
@@ -97,6 +99,14 @@ export function buildHumanFigure(seed: number): {
     group,
     animate(phase: number) {
       for (const { joint, part } of joints) joint.rotation.x = part.swing * Math.sin(phase) * part.reach;
+    },
+    cheer(up: boolean) {
+      for (const { joint, part } of joints) {
+        if (part.name.endsWith("Arm")) {
+          joint.rotation.x = up ? Math.PI * 0.95 : 0;
+          joint.rotation.z = up ? (part.name.startsWith("left") ? 0.25 : -0.25) : 0;
+        }
+      }
     },
     sit() {
       for (const { joint, part } of joints) {

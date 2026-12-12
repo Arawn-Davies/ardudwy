@@ -55,10 +55,10 @@ test("an interior has a floor the shape of the building and a ceiling under the 
   floor.geometry.computeBoundingBox();
   const fb = floor.geometry.boundingBox!;
   expect([fb.min.x, fb.max.x, fb.min.z, fb.max.z]).toEqual([0, 10, 0, 6]);
-  expect(fb.max.y).toBeCloseTo(5.02);
+  expect(fb.max.y).toBeCloseTo(5.03);
   const ceiling = room.getObjectByName("ceiling") as THREE.Mesh;
   ceiling.geometry.computeBoundingBox();
-  expect(ceiling.geometry.boundingBox!.max.y).toBeLessThanOrEqual(5 + 3);
+  expect(ceiling.geometry.boundingBox!.max.y).toBeLessThanOrEqual(house.top);
 });
 
 test("its walls face into the room", () => {
@@ -103,7 +103,7 @@ test("on sloping ground the floor is level with the highest ground under the bui
 });
 
 test("a room can be built on a raised floor, with the ceiling above it", () => {
-  const room = buildInterior(house, 7.03);
+  const room = buildInterior(house, (x) => 5 + x * 0.2);
   const floor = room.getObjectByName("floor") as THREE.Mesh;
   floor.geometry.computeBoundingBox();
   expect(floor.geometry.boundingBox!.max.y).toBeCloseTo(7.03);
@@ -140,17 +140,54 @@ const wallArea = (room: THREE.Object3D) => {
   return area;
 };
 
-test("the inside walls have openings where the outside has ground-floor windows and the door", () => {
+test("the inside walls have openings where the outside has windows, on every storey, and the door", () => {
   const layout = facadeLayout(house, () => 0);
-  const ground = layout.windows.filter((w) => w.y0 < house.base + 3);
-  expect(ground.length).toBeGreaterThan(0);
-  const holes = ground.reduce((s, w) => s + w.w * (w.y1 - w.y0), 0) + layout.door!.w * (layout.door!.y1 - layout.door!.y0);
-  // the lining runs 0.15 m inside a 10 x 6 m footprint, from 0.1 m below the base to a ceiling 2.8 m above the floor
-  const solid = 2 * (9.7 + 5.7) * (0.1 + 0.02 + 2.8);
-  expect(wallArea(buildInterior(house))).toBeCloseTo(solid - holes, 1);
+  expect(new Set(layout.windows.map((w) => w.y0.toFixed(2))).size).toBe(2); // two rows: two storeys
+  const holes = layout.windows.reduce((s, w) => s + w.w * (w.y1 - w.y0), 0) + layout.door!.w * (layout.door!.y1 - layout.door!.y0);
+  // the lining runs 0.15 m inside a 10 x 6 m footprint, from 0.1 m below the base to the top ceiling
+  const room = buildInterior(house);
+  const walls = room.getObjectByName("walls") as THREE.Mesh;
+  walls.geometry.computeBoundingBox();
+  const h = walls.geometry.boundingBox!.max.y - walls.geometry.boundingBox!.min.y;
+  expect(wallArea(room)).toBeCloseTo(2 * (9.7 + 5.7) * h - holes, 1);
 });
 
-test("each ground-floor window has a pane of see-through glass inside, where the outside glass is", () => {
+test("each storey's windows sit at the same height inside as outside", () => {
+  const room = buildInterior(house);
+  const plan = room.userData.plan;
+  const rows = [...new Set(facadeLayout(house, () => 0).windows.map((w) => +w.y0.toFixed(3)))].sort();
+  expect(rows).toHaveLength(plan.storeys);
+  rows.forEach((y, k) => expect(y).toBeCloseTo(plan.floor0 + k * 2.7 + 0.9));
+});
+
+test("a two-storey house has stairs up to an upper floor with a stairwell cut in it", () => {
+  const room = buildInterior(house);
+  expect(room.userData.plan.storeys).toBe(2);
+  const stairs = room.getObjectByName("stairs") as THREE.Mesh;
+  expect(stairs).toBeDefined();
+  stairs.geometry.computeBoundingBox();
+  expect(stairs.geometry.boundingBox!.max.y).toBeCloseTo(5.03 + 2.7, 1);
+  const upper = room.getObjectByName("floor:1") as THREE.Mesh;
+  upper.geometry.computeBoundingBox();
+  expect(upper.geometry.boundingBox!.max.y).toBeCloseTo(5.03 + 2.7);
+  const area = (m: THREE.Mesh) => wallArea(Object.assign(new THREE.Group(), { children: [] }).add(Object.assign(m.clone(), { name: "walls" })));
+  expect(area(upper)).toBeLessThan(area(room.getObjectByName("floor") as THREE.Mesh) - 3); // minus the stairwell
+});
+
+test("a bungalow has no stairs", () => {
+  const room = buildInterior({ ...house, top: 8.6 });
+  expect(room.userData.plan.storeys).toBe(1);
+  expect(room.getObjectByName("stairs")).toBeUndefined();
+});
+
+test("a pub has a bar with somewhere for the barman to stand behind it", () => {
+  const room = buildInterior({ ...house, kind: "pub", points: [0, 0, 16, 0, 16, 10, 0, 10], door: [8, 10] });
+  const spots = room.userData.spots;
+  expect(spots.bar).toBeDefined();
+  expect(spots.tables.length).toBeGreaterThan(0);
+});
+
+test("each window has a pane of see-through glass inside, where the outside glass is", () => {
   const room = buildInterior(house);
   const panes = room.getObjectByName("panes") as THREE.Mesh;
   expect((panes.material as THREE.Material).transparent).toBe(true);
@@ -162,7 +199,7 @@ test("each ground-floor window has a pane of see-through glass inside, where the
   expect(inside.min.x).toBeGreaterThanOrEqual(outside.boundingBox!.min.x - 0.1);
   expect(inside.max.x).toBeLessThanOrEqual(outside.boundingBox!.max.x + 0.1);
   const count = panes.geometry.getAttribute("position").count / 4;
-  expect(count).toBe(facadeLayout(house, () => 0).windows.filter((w) => w.y0 < house.base + 3).length);
+  expect(count).toBe(facadeLayout(house, () => 0).windows.length);
 });
 
 test("the front door is glazed, so you can see out through it", () => {

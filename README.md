@@ -78,8 +78,20 @@ and sets about six. The weather turns between clear, cloudy, rain and fog.
 Street lamps, lit windows and car headlights come on after dark or when the
 weather closes in.
 
-M shows or hides the mini-map: north-up, 400 m across, with packets, cash,
-dealers (green diamonds), police (blue) and your car (red).
+N shows or hides the corner map; M opens a large map with a key to every
+symbol: drug packets by colour, cash, dealers, police (a pig in a blue hat),
+pubs (a pint), weapons, aircraft and your car.
+
+Buildings have a storey for every row of windows, and the floors inside line
+up with the windows outside; houses of more than one storey have stairs
+along a side wall up to each floor.
+
+There are pubs and bars wherever OpenStreetMap has one in Harlech, under
+made-up names and with a sign over the door: Yr Hebog at the crossroads,
+Tafarn y Graig down the hill, Y Llong Lwyd and Bar y Seren. Go to the bar
+and press C to order from ten drinks; drink makes the world sway and wears
+off at a unit an hour. On 44% of visits the barman drops a glass, and the
+whole pub cheers.
 
 Most buildings have a front door on the wall facing the nearest road. Press E
 at it to go in: a room the shape of the building, with a floor, walls, a

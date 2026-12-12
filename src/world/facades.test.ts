@@ -30,7 +30,7 @@ test("a house has its front door where the door is, about 2 m tall", () => {
   expect(d[0].z).toBeGreaterThan(6); // just proud of the south wall
   expect(d[0].z).toBeLessThan(6.1);
   expect(d[0].h).toBeCloseTo(2.05);
-  expect(d[0].y).toBeCloseTo(2.05 / 2);
+  expect(d[0].y).toBeCloseTo(0.03 + 2.05 / 2); // on the floor level, a hair above the ground
 });
 
 test("windows sit on every wall, on each floor up to the eaves", () => {
