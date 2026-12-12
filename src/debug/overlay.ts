@@ -22,7 +22,7 @@ export function createOverlay(attribution: string[]): {
   setStats(fps: number, ms: number, e: number, n: number, height: number, mode: string, triangles: number, mph: number, people: number): void;
   showError(message: string): void;
   /** Health, wanted level, weapon, and the crosshair while on foot. */
-  setCombat(view: { health: number; wanted: number; weapon: string; aiming: boolean; sanity?: number }): void;
+  setCombat(view: { health: number; wanted: number; weapon: string; aiming: boolean; sanity?: number; cash?: number }): void;
   /** A message in the middle of the screen for a few seconds. */
   say(text: string): void;
   /** What you carry and what you are on. */
@@ -36,7 +36,8 @@ export function createOverlay(attribution: string[]): {
     "Click to look around · W A S D move · Shift fast · Esc release\n" +
     "Flying: Space/C up/down · Walking: Space jumps · F switches between flying and walking\n" +
     "V brings the car · E gets in and out · Driving: W/S go and brake, A/D steer, Space handbrake\n" +
-    "On foot: click to punch or shoot · 1 fists · 2 pistol · T choose what to take · G take it";
+    "On foot: click to punch or shoot · 1 fists · 2 pistol · T choose what to take · G take it\n" +
+    "M map · E next to a dealer (dark hoodie) to buy; with no cash they give you one";
   const credits = box("bottom:8px;right:8px;max-width:60vw;white-space:pre-wrap;font-size:10px;");
   credits.textContent = attribution.join("\n");
 
@@ -53,10 +54,10 @@ export function createOverlay(attribution: string[]): {
   items.style.display = "none";
 
   return {
-    setCombat({ health, wanted, weapon, aiming, sanity = 100 }) {
+    setCombat({ health, wanted, weapon, aiming, sanity = 100, cash = 0 }) {
       const bar = (v: number) => "█".repeat(Math.ceil(v / 10)).padEnd(10, "░");
       const stars = "●".repeat(wanted) + "○".repeat(5 - wanted);
-      combat.textContent = `Iechyd ${bar(health)}   Sanity ${bar(sanity)}   Heddlu ${stars}   ${weapon}`;
+      combat.textContent = `Iechyd ${bar(health)}   Sanity ${bar(sanity)}   Heddlu ${stars}   £${cash}   ${weapon}`;
       combat.style.color = wanted > 0 ? "#ffd0c8" : "#fff";
       crosshair.style.display = aiming ? "block" : "none";
     },

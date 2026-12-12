@@ -3,6 +3,9 @@ import { Sky } from "three/addons/objects/Sky.js";
 import { parseStartView } from "./camera/startView";
 import { SAVE_KEY, parseSave, serialiseSave } from "./save";
 import { collect, scatterPickups } from "./items/pickups";
+import { type CashDrop, dropCash, pickUpCash } from "./items/cash";
+import { PRICES, chooseDealers, deal, dealerOffer } from "./items/dealers";
+import { createMinimap, type MapMarker } from "./ui/minimap";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { MAX_POLICE, createCombat } from "./combat/session";
@@ -184,6 +187,29 @@ async function start(): Promise<void> {
   const walkGraph = buildWalkGraph(world.roads);
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   const figures = createCrowd(pedestrians.length + MAX_POLICE);
+  // Money, and the dealers among the crowd.
+  const wallet = { cash: 0 };
+  const cashDrops: CashDrop[] = [];
+  let dropSeed = 1;
+  const dealers = chooseDealers(pedestrians.length, 31);
+  for (const i of dealers) figures.dress(i, false, true);
+  const dealerBooks = new Map<number, { freeAt?: number }>();
+  const DEALER_REACH = 1.8;
+  const nearestDealer = (x: number, z: number) => {
+    let best: number | undefined;
+    let bestD = DEALER_REACH;
+    for (const i of dealers) {
+      const p = pedestrians[i];
+      if (!p || p.down) continue;
+      const at = pedestrianPose(p, walkGraph);
+      const d = Math.hypot(at.x - x, at.z - z);
+      if (d <= bestD) {
+        best = i;
+        bestD = d;
+      }
+    }
+    return best;
+  };
   scene.add(figures.group);
   figures.group.traverse((o) => (o.castShadow = true));
   crowd = { pedestrians, graph: walkGraph };
@@ -198,6 +224,7 @@ async function start(): Promise<void> {
     controls,
     respawnAt: { x: DEFAULT_START.x, z: DEFAULT_START.z },
     message: (text) => overlay.say(text),
+    onKnockOut: (x, z) => dropCash(cashDrops, x, z, dropSeed++),
   });
   // Doors: E within reach of one goes in, and E at it from inside comes out.
   controls.setUse(() => {
@@ -210,6 +237,19 @@ async function start(): Promise<void> {
       indoors = undefined;
       controls.setIndoors(undefined);
       controls.respawn(out.x, out.z);
+      return true;
+    }
+    const dealerAt = nearestDealer(me.x, me.z);
+    if (dealerAt !== undefined) {
+      const offer = dealerOffer(dealerAt);
+      const book = dealerBooks.get(dealerAt) ?? {};
+      dealerBooks.set(dealerAt, book);
+      const d = deal(wallet, habit, offer, performance.now() / 1000, book);
+      const name = substance(offer).name;
+      if (d.kind === "free") overlay.say(`The dealer slips you some ${name.toLowerCase()}. "First one's on me."`);
+      else if (d.kind === "bought") overlay.say(`You buy ${name.toLowerCase()} for £${d.price}.`);
+      else if (d.kind === "short") overlay.say(`${name} is £${d.price}. You have £${wallet.cash}.`);
+      else overlay.say(`"Come back when you've got some cash."`);
       return true;
     }
     const b = doorNear(me.x, me.z, world.buildings);
@@ -241,6 +281,37 @@ async function start(): Promise<void> {
   pickups.forEach((p, i) => packets.setColorAt(i, new THREE.Color(PACKET_COLOURS[p.id])));
   scene.add(packets);
   let chosen = 0;
+
+  // Cash lying where people fell.
+  const notes = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.3, 0.03, 0.16),
+    new THREE.MeshStandardMaterial({ color: 0x5ea55a, emissive: 0x1a3a18, roughness: 0.7 }),
+    256,
+  );
+  notes.name = "cash";
+  notes.count = 0;
+  scene.add(notes);
+
+  // The mini-map, toggled with M.
+  const txs = manifest.tiles.map((t) => t.tx);
+  const tzs = manifest.tiles.map((t) => t.tz);
+  const minimap = createMinimap({
+    extent: {
+      x0: Math.min(...txs) * manifest.tileSize,
+      z0: Math.min(...tzs) * manifest.tileSize,
+      x1: (Math.max(...txs) + 1) * manifest.tileSize,
+      z1: (Math.max(...tzs) + 1) * manifest.tileSize,
+    },
+    roads: world.roads,
+    buildings: world.buildings,
+    water: [],
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "KeyM" && !e.repeat) minimap.toggle();
+  });
+  const PACKET_CSS: Record<string, string> = Object.fromEntries(
+    Object.entries(PACKET_COLOURS).map(([k, v]) => [k, `#${v.toString(16).padStart(6, "0")}`]),
+  );
   const carried = () => SUBSTANCES.filter((s) => habit.stash[s.id] > 0);
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyT") chosen += 1;
@@ -265,10 +336,11 @@ async function start(): Promise<void> {
     combat.restore(saved);
     for (const [id, n] of Object.entries(saved.stash ?? {})) habit.stash[id as SubstanceId] = n;
     if (saved.sanity !== undefined) habit.sanity = saved.sanity;
+    if (saved.cash !== undefined) wallet.cash = saved.cash;
   }
   const save = () => {
     try {
-      localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...controls.snapshot(), ...combat.snapshot(), stash: { ...habit.stash }, sanity: habit.sanity }));
+      localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...controls.snapshot(), ...combat.snapshot(), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash }));
     } catch {
       // storage full or blocked: the game goes on unsaved
     }
@@ -290,6 +362,8 @@ async function start(): Promise<void> {
       camera,
       buildings: () => world.buildings,
       habit: () => habit,
+      wallet: () => wallet,
+      dealers: () => [...dealers],
       pickups: () => pickups,
       controls,
       combat: () => combat,
@@ -358,6 +432,8 @@ async function start(): Promise<void> {
     }
     if (controls.mode() === "walk") {
       const me = controls.player();
+      const found = pickUpCash(cashDrops, wallet, me.x, me.z, 1.0);
+      if (found > 0) overlay.say(`Picked up £${found}.`);
       for (const id of collect(pickups, me.x, me.z, 0.9)) {
         habit.stash[id] += 1;
         overlay.say(`Picked up: ${substance(id).name}`);
@@ -374,10 +450,45 @@ async function start(): Promise<void> {
       packets.setMatrixAt(i, spin);
     });
     packets.instanceMatrix.needsUpdate = true;
+    let n = 0;
+    for (const d of cashDrops) {
+      if (d.taken || n >= 256) continue;
+      spin.makeRotationY(d.amount).setPosition(d.x, Math.max(world.groundHeight(d.x, d.z), SEA_LEVEL) + 0.05, d.z);
+      notes.setMatrixAt(n++, spin);
+    }
+    notes.count = n;
+    notes.instanceMatrix.needsUpdate = true;
+
+    if (minimap.visible()) {
+      const marks: MapMarker[] = [];
+      for (const p of pickups) if (!p.taken) marks.push({ x: p.x, z: p.z, colour: PACKET_CSS[p.id], size: 2.5 });
+      for (const d of cashDrops) if (!d.taken) marks.push({ x: d.x, z: d.z, colour: "#7ee07a", size: 2.5, shape: "square" });
+      for (const i of dealers) {
+        const p = pedestrians[i];
+        if (!p || p.down) continue;
+        const at = pedestrianPose(p, walkGraph);
+        marks.push({ x: at.x, z: at.z, colour: "#c8ff3c", size: 4, shape: "diamond" });
+      }
+      for (const a of pedestrians) {
+        if (!a.police || a.down) continue;
+        const at = pedestrianPose(a, walkGraph);
+        marks.push({ x: at.x, z: at.z, colour: "#4a7dff", size: 3.5 });
+      }
+      const car = controls.car();
+      if (car && controls.mode() !== "drive") marks.push({ x: car.x, z: car.z, colour: "#d02a30", size: 3, shape: "square" });
+      const me = controls.player();
+      minimap.draw(me, controls.heading(), marks);
+    }
     const have = carried();
+    const nearDealer = controls.mode() === "walk" ? nearestDealer(controls.player().x, controls.player().z) : undefined;
+    const dealerLine =
+      nearDealer === undefined
+        ? ""
+        : `E: buy ${substance(dealerOffer(nearDealer)).name} from the dealer, £${PRICES[dealerOffer(nearDealer)]}${wallet.cash === 0 ? " (or one free with no cash)" : ""}`;
     const on = habit.active.map((a) => `${substance(a.id).name}${a.down ? " (coming down)" : ""} ${Math.ceil(a.left)}s`);
     overlay.setItems(
       [have.length ? `Holding: ${have[chosen % have.length].name} ×${habit.stash[have[chosen % have.length].id]} (T to change, G to take)` : "", on.join(" · ")]
+        .concat(dealerLine)
         .filter(Boolean)
         .join("   "),
     );
@@ -403,7 +514,7 @@ async function start(): Promise<void> {
     if (now - windowStart >= 500) {
       const ms = (now - windowStart) / frames;
       const { e, n } = worldToBng(camera.position.x, camera.position.z, manifest.origin);
-      overlay.setCombat({ ...combat.view(), sanity: habit.sanity });
+      overlay.setCombat({ ...combat.view(), sanity: habit.sanity, cash: wallet.cash });
       overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles, controls.mph(), peopleNear);
       frames = 0;
       windowStart = now;

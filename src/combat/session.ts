@@ -53,6 +53,8 @@ export function createCombat(opts: {
   controls: Controls;
   respawnAt: { x: number; z: number };
   message: (text: string) => void;
+  /** Told whenever someone is knocked out, where they fell. */
+  onKnockOut?: (x: number, z: number) => void;
 }) {
   const { scene, camera, actors, graph, crowd, groundHeight, controls } = opts;
   const arsenal: Arsenal = newArsenal();
@@ -92,6 +94,7 @@ export function createCombat(opts: {
   const hurt = (a: Actor, amount: number, now: number) => {
     const from = { x: player.x, z: player.z };
     const out = damage(a, amount, from, graph);
+    if (out && a.down) opts.onKnockOut?.(a.down.x, a.down.z);
     const loud = arsenal.current.loud;
     let seriousness: number = a.police ? CRIME.policeAssault : out ? CRIME.killing : CRIME.assault;
     if (loud) seriousness = Math.max(seriousness, CRIME.shooting);
@@ -223,7 +226,10 @@ export function createCombat(opts: {
         knockDown(actors, graph, car, clear, (p) => {
           const a = p as Actor;
           a.health = Math.max(0, a.health - speed * CAR_DAMAGE);
-          if (a.health === 0 && a.down) a.down.lasts = Infinity;
+          if (a.health === 0 && a.down) {
+            a.down.lasts = Infinity;
+            opts.onKnockOut?.(a.down.x, a.down.z);
+          }
           const seriousness = a.police ? CRIME.policeAssault : a.health === 0 ? CRIME.killing : CRIME.assault;
           crime(wanted, seriousness, witnessed(car.x, car.z, false));
           alarm(actors, graph, car.x, car.z, 20, Math.random);

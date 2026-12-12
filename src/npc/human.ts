@@ -52,6 +52,7 @@ const LOOKS = {
   trousers: [0x23262e, 0x2e3a52, 0x3e3a34, 0x55504a, 0x1c1c1c, 0x4a4238],
 };
 const POLICE = { coat: 0x16213d, trousers: 0x16213d };
+const DEALER = { coat: 0x101010, trousers: 0x4a4a4a }; // dark hoodie, grey joggers
 
 /** A repeatable pick from a list for person `seed` and part of the outfit `salt`. */
 function pick<T>(list: T[], seed: number, salt: number): T {
@@ -59,8 +60,9 @@ function pick<T>(list: T[], seed: number, salt: number): T {
   return list[(h >>> 8) % list.length];
 }
 
-function colourFor(look: Part["look"], seed: number, police: boolean): number {
+function colourFor(look: Part["look"], seed: number, police: boolean, dealer = false): number {
   if (police && (look === "coat" || look === "trousers")) return POLICE[look];
+  if (dealer && (look === "coat" || look === "trousers")) return DEALER[look];
   const salt = { skin: 1, hair: 2, coat: 3, trousers: 4 }[look];
   return pick(LOOKS[look], seed, salt);
 }
@@ -126,9 +128,9 @@ export function createCrowd(capacity: number) {
     return mesh;
   });
   const colour = new THREE.Color();
-  const dress = (i: number, police: boolean) => {
+  const dress = (i: number, police: boolean, dealer = false) => {
     PARTS.forEach((part, k) => {
-      meshes[k].setColorAt(i, colour.setHex(colourFor(part.look, i, police)));
+      meshes[k].setColorAt(i, colour.setHex(colourFor(part.look, i, police, dealer)));
       if (meshes[k].instanceColor) meshes[k].instanceColor.needsUpdate = true;
     });
   };

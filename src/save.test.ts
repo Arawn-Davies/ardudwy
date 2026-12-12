@@ -41,3 +41,9 @@ test("what you carry is saved too, and an old save without it still loads", () =
   expect(parseSave(serialiseSave(state))!.stash).toBeUndefined();
   expect(parseSave(JSON.stringify({ ...state, stash: { cocaine: "x", lsd: 1, bogus: 3 } }))!.stash).toEqual({ lsd: 1 });
 });
+
+test("cash is saved, never negative", () => {
+  expect(parseSave(serialiseSave({ ...state, cash: 42 }))!.cash).toBe(42);
+  expect(parseSave(JSON.stringify({ ...state, cash: -5 }))!.cash).toBe(0);
+  expect(parseSave(serialiseSave(state))!.cash).toBeUndefined();
+});

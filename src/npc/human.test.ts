@@ -93,3 +93,12 @@ test("people can be dressed as police", () => {
   torso.getColorAt(1, c);
   expect(c.getHexString()).toBe(new THREE.Color(0x16213d).getHexString());
 });
+
+test("dealers can be told apart by their dark clothes", () => {
+  const crowd = createCrowd(3);
+  crowd.dress(2, false, true);
+  const torso = crowd.group.getObjectByName("crowd:torso") as THREE.InstancedMesh;
+  const c = new THREE.Color();
+  torso.getColorAt(2, c);
+  expect(c.getHexString()).toBe(new THREE.Color(0x101010).getHexString());
+});

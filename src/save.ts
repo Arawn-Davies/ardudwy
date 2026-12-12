@@ -17,6 +17,8 @@ export type SaveState = {
   stash?: Record<string, number>;
   /** 0 to 100. */
   sanity?: number;
+  /** Pounds in your pocket. */
+  cash?: number;
 };
 
 export const SAVE_KEY = "ardudwy.save";
@@ -55,6 +57,7 @@ export function parseSave(text: string | null): SaveState | undefined {
     weapon: o.weapon as number,
   };
   if (o.car !== undefined) s.car = o.car as SaveState["car"];
+  if (finite(o.cash)) s.cash = Math.max(0, Math.round(o.cash));
   if (finite(o.sanity)) s.sanity = Math.min(100, Math.max(1, o.sanity));
   if (typeof o.stash === "object" && o.stash !== null) {
     const kept: Record<string, number> = {};

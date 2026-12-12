@@ -57,6 +57,14 @@ the come-down knocks a little off and lets it slip. Low sanity sways and
 greys the view and spoils your aim, and at none you black out. Taking anything where the police can
 see is a crime.
 
+About one person in thirty is a dealer, in a dark hoodie and grey joggers.
+Press E next to one to buy what they sell (cannabis £10 up to cocaine £50).
+With no cash at all they give you one free, once every two minutes. Anyone
+you knock out drops some cash (£5 to £40); walk over it to pick it up.
+
+M shows or hides the mini-map: north-up, 400 m across, with packets, cash,
+dealers (green diamonds), police (blue) and your car (red).
+
 Most buildings have a front door on the wall facing the nearest road. Press E
 at it to go in: a room the shape of the building, with a floor, walls, a
 ceiling light and furniture to suit it (a counter and shelves in a shop, a
