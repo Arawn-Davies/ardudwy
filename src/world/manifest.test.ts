@@ -31,3 +31,26 @@ test("parseManifest rejects a non-numeric height scale", () =>
   expect(() => parseManifest({ ...good, height: { offset: -100, scale: "x" } })).toThrow(
     /height\.scale/,
   ));
+
+test("parseManifest reads optional roads and structures", () => {
+  const m = parseManifest({
+    ...good,
+    roads: { file: "roads.json" },
+    structures: [
+      { name: "Castell Harlech", file: "structures/castle.bin", cols: 71, rows: 82, cell: 1, x: -37, z: -37 },
+    ],
+  });
+  expect(m.roads).toEqual({ file: "roads.json" });
+  expect(m.structures[0]).toEqual({
+    name: "Castell Harlech", file: "structures/castle.bin", cols: 71, rows: 82, cell: 1, x: -37, z: -37,
+  });
+});
+test("parseManifest defaults to no roads and no structures", () => {
+  const m = parseManifest(good);
+  expect(m.roads).toBeUndefined();
+  expect(m.structures).toEqual([]);
+});
+test("parseManifest rejects a structure without a size", () =>
+  expect(() => parseManifest({ ...good, structures: [{ name: "x", file: "f", cell: 1, x: 0, z: 0 }] })).toThrow(
+    /structures\[0\]\.cols/,
+  ));

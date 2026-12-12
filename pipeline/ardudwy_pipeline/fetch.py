@@ -122,6 +122,17 @@ def cached_path(source: Source, cache_dir: Path) -> Path:
 
 def fetch(source: Source, cache_dir: Path) -> Path:
     """Return the cached file for `source`, downloading it if needed."""
+    if "://" not in source.url and source.window is None:
+        # A file kept in the repository: verify it where it is, never delete it.
+        local = Path(source.url)
+        if not local.exists():
+            raise FetchError(f"source {source.name}: {local} does not exist")
+        got = _sha256(local)
+        if got != source.sha256:
+            raise ChecksumError(
+                f"source {source.name}: sha256 {got} does not match expected {source.sha256}"
+            )
+        return local
     cache_dir.mkdir(parents=True, exist_ok=True)
     if source.window is not None:
         return _fetch_window(source, cache_dir)

@@ -15,6 +15,20 @@ const manifest: WorldManifest = {
   ],
   backdrop: { file: "backdrop/height.bin", samples: 5, spacing: 50 },
   attribution: [],
+  structures: [],
+};
+
+const withExtras: WorldManifest = {
+  ...manifest,
+  roads: { file: "roads.json" },
+  structures: [{ name: "Castell", file: "structures/castle.bin", cols: 2, rows: 1, cell: 1, x: 1, z: 1 }],
+};
+const roadsJson = JSON.stringify({ roads: [{ id: "1:0", kind: "residential", width: 2, points: [1, 1, 3, 1] }] });
+const text = (s: string) => new TextEncoder().encode(s).buffer as ArrayBuffer;
+const extrasFetch = async (url: string) => {
+  if (url.endsWith("roads.json")) return text(roadsJson);
+  if (url.includes("castle")) return new Uint16Array([8000, 0]).buffer;
+  return grid(5);
 };
 
 const grid = (n: number) => new Uint16Array(n * n).fill(5000).buffer;
@@ -79,4 +93,33 @@ test("groundHeight returns terrain height under a world position", async () => {
   expect(groundHeight(1, 1)).toBeCloseTo(20);
   expect(groundHeight(-1, 1)).toBeCloseTo(0);
   expect(groundHeight(9999, 9999)).toBe(0);
+});
+
+test("loadWorld adds roads draped on the terrain", async () => {
+  const { group, failed } = await loadWorld(withExtras, "world/", extrasFetch);
+  expect(failed).toEqual([]);
+  const roads = group.getObjectByName("roads")!;
+  expect(roads.getObjectByName("roads:paved")).toBeDefined();
+});
+
+test("loadWorld places a structure at its world position", async () => {
+  const { group } = await loadWorld(withExtras, "world/", extrasFetch);
+  const castle = group.getObjectByName("structure:Castell")!;
+  expect([castle.position.x, castle.position.z]).toEqual([1, 1]);
+});
+
+test("loadWorld reports failed roads and structures and keeps the terrain", async () => {
+  const { group, failed } = await loadWorld(withExtras, "world/", async (url) => {
+    if (url.endsWith("roads.json")) return text("<html>");
+    if (url.includes("castle")) throw new Error("HTTP 404");
+    return grid(5);
+  });
+  expect(failed.map((f) => f.key)).toEqual(["roads", "structure:Castell"]);
+  expect(failed[1].reason).toBe("HTTP 404");
+  expect(group.getObjectByName("tile:0_0")).toBeDefined();
+});
+
+test("loadWorld without roads or structures adds neither", async () => {
+  const { group } = await loadWorld(manifest, "world/", okFetch);
+  expect(group.getObjectByName("roads")).toBeUndefined();
 });

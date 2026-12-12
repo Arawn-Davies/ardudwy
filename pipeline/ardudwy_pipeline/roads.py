@@ -1,0 +1,105 @@
+"""Roads and paths from the OpenStreetMap snapshot, in world coordinates."""
+
+from .config import WorldConfig
+from .grid import bng_to_world, slice_tiles
+
+# Carriageway width in metres by OSM highway value. Anything else is not drawn.
+ROAD_WIDTHS = {
+    "primary": 6.5,
+    "secondary": 6.0,
+    "tertiary": 5.5,
+    "residential": 5.0,
+    "unclassified": 4.5,
+    "living_street": 4.5,
+    "pedestrian": 4.0,
+    "service": 3.0,
+    "track": 2.5,
+    "cycleway": 2.0,
+    "bridleway": 1.5,
+    "footway": 1.5,
+    "steps": 1.5,
+    "path": 1.0,
+}
+EDGE_MARGIN = 4.0  # metres kept clear inside the tile extent, so road edges stay on tiles
+
+
+def tile_extent(cfg: WorldConfig) -> tuple[float, float, float, float]:
+    """(x_min, z_min, x_max, z_max) of the detailed tiles in world metres."""
+    tiles = slice_tiles(cfg)
+    s = cfg.tile_size
+    return (
+        min(t[0] for t in tiles) * s,
+        min(t[1] for t in tiles) * s,
+        (max(t[0] for t in tiles) + 1) * s,
+        (max(t[1] for t in tiles) + 1) * s,
+    )
+
+
+def _clip_segment(p, q, box):
+    """Liang-Barsky: the part of segment p->q inside box, or None."""
+    x_min, z_min, x_max, z_max = box
+    dx, dz = q[0] - p[0], q[1] - p[1]
+    t0, t1 = 0.0, 1.0
+    for d, lo, hi, start in ((dx, x_min, x_max, p[0]), (dz, z_min, z_max, p[1])):
+        if d == 0:
+            if start < lo or start > hi:
+                return None
+            continue
+        a, b = (lo - start) / d, (hi - start) / d
+        if a > b:
+            a, b = b, a
+        t0, t1 = max(t0, a), min(t1, b)
+        if t0 > t1:
+            return None
+    return (
+        (p[0] + dx * t0, p[1] + dz * t0),
+        (p[0] + dx * t1, p[1] + dz * t1),
+        t0 > 0.0,
+        t1 < 1.0,
+    )
+
+
+def _clip_polyline(points, box):
+    runs, current = [], []
+    for p, q in zip(points, points[1:]):
+        hit = _clip_segment(p, q, box)
+        if hit is None:
+            if len(current) > 1:
+                runs.append(current)
+            current = []
+            continue
+        a, b, entered, left = hit
+        if entered or not current:
+            if len(current) > 1:
+                runs.append(current)
+            current = [a]
+        if b != current[-1]:
+            current.append(b)
+        if left:
+            if len(current) > 1:
+                runs.append(current)
+            current = []
+    if len(current) > 1:
+        runs.append(current)
+    return runs
+
+
+def build_roads(snapshot: dict, cfg: WorldConfig) -> list[dict]:
+    x_min, z_min, x_max, z_max = tile_extent(cfg)
+    box = (x_min + EDGE_MARGIN, z_min + EDGE_MARGIN, x_max - EDGE_MARGIN, z_max - EDGE_MARGIN)
+    roads = []
+    for way in sorted(snapshot["ways"], key=lambda w: w["id"]):
+        tags = way["tags"]
+        kind = tags.get("highway")
+        if kind not in ROAD_WIDTHS:
+            continue
+        world = [bng_to_world(e, n, cfg) for e, n in way["points"]]
+        for run_index, run in enumerate(_clip_polyline(world, box)):
+            road = {"id": f"{way['id']}:{run_index}", "kind": kind, "width": ROAD_WIDTHS[kind]}
+            if "name" in tags:
+                road["name"] = tags["name"]
+            if "name:cy" in tags:
+                road["nameCy"] = tags["name:cy"]
+            road["points"] = [round(v, 2) + 0.0 for xz in run for v in xz]
+            roads.append(road)
+    return roads

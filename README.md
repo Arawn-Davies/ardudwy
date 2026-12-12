@@ -2,8 +2,8 @@
 
 An open-world sandbox game set in Harlech, Gwynedd, built from open geodata
 and playable in a desktop browser. Early work in progress: at the moment you
-can fly a camera over the real terrain of Harlech with the mountains of Eryri
-on the horizon.
+can fly a camera over the real terrain of Harlech, with its roads and paths, a
+first blocky model of the castle, and the mountains of Eryri on the horizon.
 
 The design is in `docs/superpowers/specs/`.
 
@@ -48,7 +48,11 @@ Sources, licences and checksums are in `pipeline/sources.toml` and
 - Contains public sector information licensed under the Open Government
   Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales).
 - Contains OS data © Crown copyright and database right 2026.
+- Map data © OpenStreetMap contributors, available under the Open Database
+  Licence. `pipeline/data/osm-harlech.json` and the generated `roads.json`
+  are OpenStreetMap data under ODbL.
 
 ## Licence
 
-Code: MIT, see `LICENSE`. The data keeps its own licences, above.
+Code: MIT, see `LICENSE`. The data keeps its own licences, above; the MIT
+licence does not cover `pipeline/data/`.

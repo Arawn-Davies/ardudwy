@@ -155,3 +155,22 @@ def test_fetch_window_repairs_a_corrupt_cached_file(plane, tmp_path, junk):
     good.write_bytes(data[: len(data) // 2] if junk is None else junk)
     again = fetch(window_source(plane, sha), cache)
     assert window_sha256(again, window) == sha
+
+
+def test_fetch_local_repo_file_is_verified_in_place(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data").mkdir()
+    f = tmp_path / "data" / "snap.json"
+    f.write_bytes(b"{}")
+    sha = hashlib.sha256(b"{}").hexdigest()
+    got = fetch(Source("osm", "data/snap.json", sha, "ODbL-1.0", "x", "osm"), tmp_path / "cache")
+    assert got.resolve() == f.resolve()
+
+
+def test_fetch_local_repo_file_mismatch_raises_and_keeps_the_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    f = tmp_path / "snap.json"
+    f.write_bytes(b"{}")
+    with pytest.raises(ChecksumError, match="osm"):
+        fetch(Source("osm", "snap.json", "0" * 64, "ODbL-1.0", "x", "osm"), tmp_path / "cache")
+    assert f.exists()

@@ -1,6 +1,8 @@
 import * as THREE from "three";
-import { decodeHeights, sampleHeight } from "./heightmap";
+import { decodeGrid, decodeHeights, sampleHeight } from "./heightmap";
 import type { WorldManifest } from "./manifest";
+import { type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
+import { buildStructureGeometry } from "./structures";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { tileKey, tileOf, tileOrigin } from "./tileGrid";
 
@@ -13,6 +15,11 @@ export type LoadResult = {
 
 const TILE_STRIDE = 2;
 const BACKDROP_STRIDE = 1;
+
+const ROAD_LIFT = 0.15; // metres above the terrain
+const ROAD_COLOURS: Record<Surface, number> = { paved: 0x3c3f42, track: 0x8a7a5e, path: 0xb5a98c };
+const STRUCTURE_COLOUR = 0x8d877a;
+const STRUCTURE_FOOTING = 0.5; // metres the walls continue below ground
 
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -79,6 +86,52 @@ export async function loadWorld(
     const o = tileOrigin(tx, tz, tileSize);
     return sampleHeight(heights, samples, spacing, x - o.x, z - o.z);
   };
+
+  if (manifest.roads) {
+    try {
+      const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.roads.file));
+      const roads = parseRoads(JSON.parse(text));
+      const roadGroup = new THREE.Group();
+      roadGroup.name = "roads";
+      for (const surface of ["paved", "track", "path"] as const) {
+        const some = roads.filter((r) => surfaceOf(r.kind) === surface);
+        if (some.length === 0) continue;
+        const mesh = new THREE.Mesh(
+          buildRoadGeometry(some, groundHeight, ROAD_LIFT),
+          new THREE.MeshStandardMaterial({
+            color: ROAD_COLOURS[surface],
+            roughness: 1,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+          }),
+        );
+        mesh.name = `roads:${surface}`;
+        roadGroup.add(mesh);
+      }
+      group.add(roadGroup);
+    } catch (e) {
+      failed.push({ key: "roads", reason: reasonOf(e) });
+    }
+  }
+
+  const structureMaterial = new THREE.MeshStandardMaterial({ color: STRUCTURE_COLOUR, roughness: 1 });
+  for (const s of manifest.structures) {
+    try {
+      const heights = decodeGrid(await fetchBuf(baseUrl + s.file), s.cols, s.rows, height);
+      const baseAt = (i: number, j: number) =>
+        groundHeight(s.x + (i + 0.5) * s.cell, s.z + (j + 0.5) * s.cell) - STRUCTURE_FOOTING;
+      const mesh = new THREE.Mesh(
+        buildStructureGeometry(heights, s.cols, s.rows, s.cell, baseAt),
+        structureMaterial,
+      );
+      mesh.name = `structure:${s.name}`;
+      mesh.position.set(s.x, 0, s.z);
+      group.add(mesh);
+    } catch (e) {
+      failed.push({ key: `structure:${s.name}`, reason: reasonOf(e) });
+    }
+  }
 
   return { group, failed, groundHeight };
 }

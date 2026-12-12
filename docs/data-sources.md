@@ -35,6 +35,33 @@ its URL, checksum, licence and attribution. Downloads are cached in
 - Licence: Open Government Licence v3.0.
 - Attribution: "Contains OS data © Crown copyright and database right 2026."
 
+## Wales 1 m LiDAR DSM (castle only)
+
+- Same publisher, licence and attribution as the DTM above; the surface
+  model `wales_dsm_32bit_cog.tif` from the same DataMapWales page.
+- The pipeline reads the window E 258040–258160, N 331180–331310 around
+  Castell Harlech. Where the surface stands 1.5 m or more above the ground
+  inside the castle's OpenStreetMap outline, that height becomes a 1 m column
+  of the castle model.
+
+## OpenStreetMap
+
+- Roads, tracks, paths and steps, and the outline of Castell Harlech.
+- Fetched from the Overpass API (`https://overpass-api.de/api/interpreter`)
+  for the box 52.8440, -4.1360 to 52.8700, -4.0880 on 2026-12-12 and kept in
+  the repository as `pipeline/data/osm-harlech.json`, so builds are
+  reproducible and do not depend on the live map. `ardudwy_pipeline.osm.refresh`
+  rewrites it.
+- Coordinates are stored in British National Grid metres, converted with the
+  OSTN15 grid. Without the grid the conversion is about 1.8 m out at Harlech;
+  the refresh checks a control point and refuses to run without it.
+- Only the tags the game uses are kept.
+- Licence: Open Database Licence (ODbL) 1.0. The snapshot and the
+  `roads.json` the build derives from it are OpenStreetMap data and stay
+  under ODbL.
+- Attribution: "Map data © OpenStreetMap contributors, available under the
+  Open Database Licence."
+
 ## LiDAR coverage of the Harlech slice
 
 Percentage of each tile's samples with no LiDAR height, before filling.

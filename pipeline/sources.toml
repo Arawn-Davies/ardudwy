@@ -20,3 +20,21 @@ url = "https://api.os.uk/downloads/v1/products/Terrain50/downloads?area=GB&forma
 sha256 = "d03e91d3adcf5927b2f2e2ef0d7b6ccf18a2e63728d6ebef83c6c9aa2a3c64a7"
 licence = "OGL-UK-3.0"
 attribution = "Contains OS data © Crown copyright and database right 2026."
+
+[[source]]
+name = "wales-dsm-1m-castle"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [258040, 331180, 258160, 331310]
+sha256 = "ab03700889d60ddba54a23bf10696410021946d43682fbdfe6ffec95680686d2"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+# A snapshot kept in the repository; refresh it with pipeline/ardudwy_pipeline/osm.py.
+[[source]]
+name = "osm-harlech"
+kind = "osm"
+url = "pipeline/data/osm-harlech.json"
+sha256 = "c052e0a089bc3000c49c33e6dc95c6c628edd09a42c1b44103ea9b06d81447bf"
+licence = "ODbL-1.0"
+attribution = "Map data © OpenStreetMap contributors, available under the Open Database Licence."

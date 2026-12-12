@@ -10,7 +10,8 @@ const MAX_RENDER_WIDTH = 1920;
 const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
 const SEA_LEVEL = 0.4; // placeholder sea until the real one (spec step 5)
-const START_HEIGHT_ABOVE_GROUND = 150;
+// Start south-west of the castle, level with its towers, looking north-east at it.
+const START = { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 };
 
 async function fetchBuf(url: string): Promise<ArrayBuffer> {
   const res = await fetch(url);
@@ -52,7 +53,7 @@ async function start(): Promise<void> {
   scene.add(sea);
 
   const camera = new THREE.PerspectiveCamera(60, 1, 1, 80000);
-  const controls = attachFlyControls(camera, canvas);
+  const controls = attachFlyControls(camera, canvas, START.yaw, START.pitch);
   const overlay = createOverlay(manifest.attribution);
 
   const resize = () => {
@@ -71,13 +72,12 @@ async function start(): Promise<void> {
   const world = await loadWorld(manifest, WORLD_URL, fetchBuf);
   scene.add(world.group);
   for (const f of world.failed) {
-    overlay.showError(
-      f.key === "backdrop"
-        ? `Backdrop failed to load: ${f.reason}`
-        : `Tile ${f.key} failed to load: ${f.reason}`,
-    );
+    const what = /^-?\d+_-?\d+$/.test(f.key)
+      ? `Tile ${f.key}`
+      : f.key.charAt(0).toUpperCase() + f.key.slice(1);
+    overlay.showError(`${what} failed to load: ${f.reason}`);
   }
-  camera.position.set(0, world.groundHeight(0, 0) + START_HEIGHT_ABOVE_GROUND, 0);
+  camera.position.set(START.x, Math.max(START.y, world.groundHeight(START.x, START.z) + 20), START.z);
 
   let last = performance.now();
   let frames = 0;

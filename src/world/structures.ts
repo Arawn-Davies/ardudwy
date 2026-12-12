@@ -1,0 +1,57 @@
+import * as THREE from "three";
+
+/**
+ * Columns for a grid of structure heights (NaN = empty cell), local to the
+ * grid's north-west corner. Each filled cell gets a top; a wall is drawn on
+ * every side that stands above its neighbour, down to that neighbour's top or,
+ * at the outside, to `baseAt(i, j)`.
+ */
+export function buildStructureGeometry(
+  heights: Float32Array,
+  cols: number,
+  rows: number,
+  cell: number,
+  baseAt: (i: number, j: number) => number,
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  type V = [number, number, number];
+  const quad = (a: V, b: V, c: V, d: V, n: V) => {
+    positions.push(...a, ...b, ...c, ...a, ...c, ...d);
+    for (let k = 0; k < 6; k++) normals.push(...n);
+  };
+  const at = (i: number, j: number) =>
+    i < 0 || j < 0 || i >= cols || j >= rows ? NaN : heights[j * cols + i];
+
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const h = at(i, j);
+      if (Number.isNaN(h)) continue;
+      const x0 = i * cell;
+      const x1 = x0 + cell;
+      const z0 = j * cell;
+      const z1 = z0 + cell;
+      quad([x0, h, z0], [x0, h, z1], [x1, h, z1], [x1, h, z0], [0, 1, 0]);
+
+      const base = baseAt(i, j);
+      const foot = (ni: number, nj: number) => {
+        const nh = at(ni, nj);
+        return Number.isNaN(nh) ? base : nh;
+      };
+      let lo = foot(i - 1, j);
+      if (lo < h) quad([x0, lo, z0], [x0, lo, z1], [x0, h, z1], [x0, h, z0], [-1, 0, 0]);
+      lo = foot(i + 1, j);
+      if (lo < h) quad([x1, lo, z1], [x1, lo, z0], [x1, h, z0], [x1, h, z1], [1, 0, 0]);
+      lo = foot(i, j - 1);
+      if (lo < h) quad([x1, lo, z0], [x0, lo, z0], [x0, h, z0], [x1, h, z0], [0, 0, -1]);
+      lo = foot(i, j + 1);
+      if (lo < h) quad([x0, lo, z1], [x1, lo, z1], [x1, h, z1], [x0, h, z1], [0, 0, 1]);
+    }
+  }
+
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(normals), 3));
+  g.computeBoundingSphere();
+  return g;
+}

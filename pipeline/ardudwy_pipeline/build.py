@@ -8,10 +8,15 @@ from .backdrop import build_backdrop
 from .config import WorldConfig
 from .fetch import Source
 from .grid import slice_tiles
+from .osm import load_snapshot
+from .roads import build_roads
+from .structures import CELL, build_structure, castle_polygon, structure_window
 from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, build_tile
 
 MANIFEST_VERSION = 1
 BACKDROP_FILE = "backdrop/height.bin"
+ROADS_FILE = "roads.json"
+CASTLE_FILE = "structures/castle.bin"
 
 
 def _write_heights(path: Path, values) -> None:
@@ -20,12 +25,18 @@ def _write_heights(path: Path, values) -> None:
 
 
 def build_world(
-    cfg: WorldConfig, dtm: Path, terrain50: Path, sources: list[Source], out_dir: Path
+    cfg: WorldConfig,
+    dtm: Path,
+    terrain50: Path,
+    sources: list[Source],
+    out_dir: Path,
+    osm: Path | None = None,
+    dsm: Path | None = None,
 ) -> None:
     """Build into a temporary directory and swap it in, so a failed build
     never destroys the world that was there before."""
-    for src in (dtm, terrain50):
-        if not Path(src).exists():
+    for src in (dtm, terrain50, osm, dsm):
+        if src is not None and not Path(src).exists():
             raise FileNotFoundError(f"{src} is missing: run `fetch` before `build`")
     final_dir = out_dir
     out_dir = final_dir.with_name(f".{final_dir.name}.building")
@@ -33,7 +44,7 @@ def build_world(
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
     try:
-        _write_world(cfg, dtm, terrain50, sources, out_dir)
+        _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm)
     except BaseException:
         shutil.rmtree(out_dir, ignore_errors=True)
         raise
@@ -42,9 +53,7 @@ def build_world(
     out_dir.rename(final_dir)
 
 
-def _write_world(
-    cfg: WorldConfig, dtm: Path, terrain50: Path, sources: list[Source], out_dir: Path
-) -> None:
+def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
     tiles = []
     for tx, tz in slice_tiles(cfg):
         rel = f"tiles/{tx}_{tz}/height.bin"
@@ -67,5 +76,30 @@ def _write_world(
         "tiles": tiles,
         "version": MANIFEST_VERSION,
     }
+    snapshot = load_snapshot(osm) if osm is not None else None
+    if snapshot is not None:
+        roads = {"roads": build_roads(snapshot, cfg)}
+        (out_dir / ROADS_FILE).write_text(
+            json.dumps(roads, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+        manifest["roads"] = {"file": ROADS_FILE}
+    polygon = castle_polygon(snapshot) if snapshot is not None else None
+    if polygon is not None and dsm is not None:
+        window = structure_window(polygon)
+        grid = build_structure(polygon, dsm, dtm, window)
+        _write_heights(out_dir / CASTLE_FILE, grid)
+        manifest["structures"] = [
+            {
+                "name": "Castell Harlech",
+                "file": CASTLE_FILE,
+                "cols": int(grid.shape[1]),
+                "rows": int(grid.shape[0]),
+                "cell": CELL,
+                "x": window[0] - cfg.origin_e,
+                "z": cfg.origin_n - window[3],
+            }
+        ]
+
     text = json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
     (out_dir / "manifest.json").write_text(text, encoding="utf-8")

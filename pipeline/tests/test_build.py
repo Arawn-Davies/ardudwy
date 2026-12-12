@@ -131,3 +131,53 @@ def test_build_that_fails_part_way_keeps_the_existing_world(tmp_path, rasters):
         build_world(SMALL, bad, rasters[1], SOURCES, dest)
     assert hashes(dest) == before
     assert [p.name for p in tmp_path.iterdir() if p.name.startswith("world")] == ["world"]
+
+
+@pytest.fixture
+def extras(tmp_path):
+    import json as _json
+
+    snap = {
+        "crs": "EPSG:27700",
+        "ways": [
+            {"id": 9, "tags": {"highway": "residential", "name": "Stryd Fawr"},
+             "points": [[258100, 331250], [258150, 331250]]},
+            {"id": 3, "tags": {"historic": "castle", "name:cy": "Castell Harlech"},
+             "points": [[258090, 331240], [258110, 331240], [258110, 331260], [258090, 331260], [258090, 331240]]},
+        ],
+    }  # fmt: skip
+    osm = tmp_path / "osm.json"
+    osm.write_text(_json.dumps(snap))
+    cols = rows = 700
+    e_centres = 257750 + np.arange(cols) + 0.5
+    n_centres = 331600 - np.arange(rows) - 0.5
+    surface = 0.1 * (e_centres - 258100)[None, :] + 0.05 * (331250 - n_centres)[:, None]
+    surface[345:355, 345:355] += 12.0  # masonry E 258095-258105, N 331245-331255
+    dsm = write_geotiff(tmp_path / "dsm.tif", 257750, 331600, 1.0, surface)
+    return osm, dsm
+
+
+def test_build_writes_roads_and_castle_when_given_osm_and_dsm(tmp_path, rasters, extras):
+    dest = tmp_path / "world"
+    build_world(SMALL, rasters[0], rasters[1], SOURCES, dest, osm=extras[0], dsm=extras[1])
+    m = json.loads((dest / "manifest.json").read_text())
+    assert m["roads"] == {"file": "roads.json"}
+    roads = json.loads((dest / "roads.json").read_text())["roads"]
+    assert roads[0]["id"] == "9:0" and roads[0]["points"] == [0.0, 0.0, 50.0, 0.0]
+    s = m["structures"][0]
+    assert s == {"cell": 1, "cols": 32, "file": "structures/castle.bin", "name": "Castell Harlech",
+                 "rows": 32, "x": -16, "z": -16}  # fmt: skip
+    raw = np.frombuffer((dest / s["file"]).read_bytes(), dtype="<u2").reshape(32, 32)
+    assert int((raw > 0).sum()) == 100
+
+
+def test_build_with_roads_and_castle_is_deterministic(tmp_path, rasters, extras):
+    a, b = tmp_path / "a", tmp_path / "b"
+    for d in (a, b):
+        build_world(SMALL, rasters[0], rasters[1], SOURCES, d, osm=extras[0], dsm=extras[1])
+    assert hashes(a) == hashes(b) and len(hashes(a)) == 8
+
+
+def test_build_without_osm_has_no_roads_or_structures(out):
+    m = json.loads((out / "manifest.json").read_text())
+    assert "roads" not in m and "structures" not in m
