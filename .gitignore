@@ -1,0 +1,9 @@
+data/
+public/world/
+node_modules/
+dist/
+__pycache__/
+.pytest_cache/
+.superpowers/
+photos/
+.DS_Store
