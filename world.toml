@@ -4,4 +4,4 @@ tile_size = 256
 bounds_e = [256800, 259200]
 bounds_n = [330200, 332400]
 backdrop_spacing = 50
-backdrop_samples = 801
+backdrop_samples = 1601

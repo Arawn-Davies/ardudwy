@@ -1,8 +1,9 @@
-"""Command line: python -m ardudwy_pipeline fetch | coverage"""
+"""Command line: python -m ardudwy_pipeline fetch | build | coverage"""
 
 import sys
 from pathlib import Path
 
+from .build import build_world
 from .config import load_config
 from .fetch import build_vrt, fetch, load_sources, terrain50_members
 from .grid import slice_tiles
@@ -13,6 +14,7 @@ SOURCES = Path("pipeline/sources.toml")
 CACHE = Path("data/cache")
 DTM_VRT = CACHE / "dtm.vrt"
 TERRAIN50_VRT = CACHE / "terrain50.vrt"
+OUT = Path("public/world")
 
 
 def cmd_fetch() -> None:
@@ -42,7 +44,13 @@ def cmd_coverage() -> None:
     print(f"overall   {total / len(tiles):6.1f}")
 
 
-COMMANDS = {"fetch": cmd_fetch, "coverage": cmd_coverage}
+def cmd_build() -> None:
+    cfg = load_config(CONFIG)
+    build_world(cfg, DTM_VRT, TERRAIN50_VRT, load_sources(SOURCES), OUT)
+    print(f"built {len(slice_tiles(cfg))} tiles into {OUT}")
+
+
+COMMANDS = {"fetch": cmd_fetch, "build": cmd_build, "coverage": cmd_coverage}
 
 
 def main(argv: list[str]) -> int:

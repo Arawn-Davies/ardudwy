@@ -63,6 +63,8 @@ def build_tile(tx: int, tz: int, cfg: WorldConfig, dtm: Path, fallback: Path) ->
     e0, n0 = tile_origin_bng(tx, tz, cfg)
     n = cfg.tile_size + 1
     primary = sample_grid(dtm, e0, n0, 1.0, n, n)
+    if not np.isnan(primary).any():
+        return encode_heights(primary)
     secondary = sample_grid(fallback, e0, n0, 1.0, n, n)
     return encode_heights(fill_voids(primary, secondary))
 
