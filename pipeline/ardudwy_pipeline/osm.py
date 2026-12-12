@@ -24,7 +24,7 @@ def overpass_query(south: float, west: float, north: float, east: float) -> str:
     bbox = f"{south:.5f},{west:.5f},{north:.5f},{east:.5f}"
     return (
         "[out:json][timeout:90];"
-        f'(way["highway"]({bbox});way["historic"="castle"]({bbox}););'
+        f'(way["highway"]({bbox});way["historic"="castle"]({bbox});way["building"]({bbox}););'
         "out geom;"
     )
 

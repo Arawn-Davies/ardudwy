@@ -1,0 +1,75 @@
+import numpy as np
+import pytest
+
+from ardudwy_pipeline.buildings import build_buildings
+from fixtures import write_geotiff
+
+
+def way(wid, pts, **tags):
+    return {"id": wid, "tags": tags, "points": [[258100 + x, 331250 - z] for x, z in pts]}
+
+
+def snap(*ways):
+    return {"crs": "EPSG:27700", "ways": list(ways)}
+
+
+def square(x, z, size=10):
+    return [(x, z), (x + size, z), (x + size, z + size), (x, z + size), (x, z)]
+
+
+@pytest.fixture
+def rasters(tmp_path):
+    """Ground slopes down to the south: 50 m at Z=-100 falling 0.1 m per metre."""
+    rows = cols = 200  # covers X -100..100, Z -100..100
+    z_centres = -100 + np.arange(rows) + 0.5
+    ground = np.tile((50.0 - 0.1 * (z_centres + 100))[:, None], (1, cols))
+    surface = ground.copy()
+    surface[100:110, 100:110] += 8.0  # an 8 m building on X 0..10, Z 0..10
+    dtm = write_geotiff(tmp_path / "dtm.tif", 258000, 331350, 1.0, ground)
+    dsm = write_geotiff(tmp_path / "dsm.tif", 258000, 331350, 1.0, surface)
+    return dsm, dtm
+
+
+def test_building_takes_its_height_from_the_surface_model(cfg, rasters):
+    b = build_buildings(snap(way(7, square(0, 0), building="house")), cfg, *rasters)[0]
+    assert b["id"] == 7
+    assert b["points"] == [0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0]
+    # ground under it runs 39.95 (north) down to 39.05 (south); median 39.5
+    assert b["base"] == pytest.approx(39.05, abs=0.01)
+    assert b["top"] == pytest.approx(47.5, abs=0.01)
+
+
+def test_building_with_no_measurable_height_gets_the_default(cfg, rasters):
+    b = build_buildings(snap(way(8, square(40, 40), building="yes")), cfg, *rasters)[0]
+    assert b["top"] - b["base"] == pytest.approx(5.0 + 0.45, abs=0.02)
+
+
+def test_building_height_is_capped(cfg, tmp_path):
+    ground = np.full((200, 200), 10.0)
+    surface = ground.copy()
+    surface[100:110, 100:110] += 90.0
+    dtm = write_geotiff(tmp_path / "dtm.tif", 258000, 331350, 1.0, ground)
+    dsm = write_geotiff(tmp_path / "dsm.tif", 258000, 331350, 1.0, surface)
+    b = build_buildings(snap(way(9, square(0, 0), building="yes")), cfg, dsm, dtm)[0]
+    assert b["top"] == pytest.approx(10.0 + 25.0)
+
+
+def test_things_that_are_not_whole_buildings_in_the_slice_are_dropped(cfg, rasters):
+    out = build_buildings(
+        snap(
+            way(1, square(0, 0), highway="residential"),
+            way(2, [(0, 0), (10, 0), (10, 10)], building="yes"),  # not closed
+            way(3, square(1275, 0), building="yes"),  # crosses the tile edge
+            way(4, [(0, 0), (5, 0), (0, 0)], building="yes"),  # no area
+        ),
+        cfg,
+        *rasters,
+    )
+    assert out == []
+
+
+def test_buildings_are_sorted_by_id(cfg, rasters):
+    out = build_buildings(
+        snap(way(30, square(20, 20), building="yes"), way(4, square(0, 0), building="yes")), cfg, *rasters
+    )
+    assert [b["id"] for b in out] == [4, 30]

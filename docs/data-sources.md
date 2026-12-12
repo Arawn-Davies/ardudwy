@@ -35,18 +35,22 @@ its URL, checksum, licence and attribution. Downloads are cached in
 - Licence: Open Government Licence v3.0.
 - Attribution: "Contains OS data © Crown copyright and database right 2026."
 
-## Wales 1 m LiDAR DSM (castle only)
+## Wales 1 m LiDAR DSM
 
 - Same publisher, licence and attribution as the DTM above; the surface
-  model `wales_dsm_32bit_cog.tif` from the same DataMapWales page.
-- The pipeline reads the window E 258040–258160, N 331180–331310 around
-  Castell Harlech. Where the surface stands 1.5 m or more above the ground
+  model `wales_dsm_32bit_cog.tif` from the same DataMapWales page, read over
+  the same window as the DTM.
+- Castell Harlech: where the surface stands 1.5 m or more above the ground
   inside the castle's OpenStreetMap outline, that height becomes a 1 m column
   of the castle model.
+- Buildings: each OpenStreetMap footprint is raised to the 80th percentile of
+  surface-minus-ground over the cells inside it (2.2 m to 25 m; 5 m where
+  the LiDAR shows nothing standing).
 
 ## OpenStreetMap
 
-- Roads, tracks, paths and steps, and the outline of Castell Harlech.
+- Roads, tracks, paths and steps, building footprints, and the outline of
+  Castell Harlech.
 - Fetched from the Overpass API (`https://overpass-api.de/api/interpreter`)
   for the detailed tiles plus a 50 m margin, and kept in the repository as
   `pipeline/data/osm-harlech.json`, so builds are reproducible and do not
@@ -62,7 +66,7 @@ its URL, checksum, licence and attribution. Downloads are cached in
 - Licence: Open Database Licence (ODbL) 1.0,
   <https://opendatacommons.org/licenses/odbl/1-0/>. Copyright and
   attribution: <https://www.openstreetmap.org/copyright>. The snapshot and the
-  `roads.json` the build derives from it are OpenStreetMap data and stay
+  `roads.json` and `buildings.json` the build derives from it are OpenStreetMap data and stay
   under ODbL.
 - Attribution shown in the game: "Map data © OpenStreetMap contributors
   (openstreetmap.org/copyright), under the Open Database Licence

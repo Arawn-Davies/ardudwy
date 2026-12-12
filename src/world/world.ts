@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { buildBuildingGeometries, parseBuildings } from "./buildings";
 import { decodeGrid, decodeHeights, sampleHeight } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
@@ -19,6 +20,8 @@ const BACKDROP_STRIDE = 1;
 const ROAD_LIFT = 0.15; // metres above the terrain
 const ROAD_COLOURS: Record<Surface, number> = { paved: 0x3c3f42, track: 0x8a7a5e, path: 0xb5a98c };
 const STRUCTURE_COLOUR = 0x8d877a;
+const WALL_COLOUR = 0xa39c8f;
+const ROOF_COLOUR = 0x4a4f57; // slate
 const STRUCTURE_FOOTING = 0.5; // metres the walls continue below ground
 
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -112,6 +115,23 @@ export async function loadWorld(
       group.add(roadGroup);
     } catch (e) {
       failed.push({ key: "roads", reason: reasonOf(e) });
+    }
+  }
+
+  if (manifest.buildings) {
+    try {
+      const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.buildings.file));
+      const { walls, roofs } = buildBuildingGeometries(parseBuildings(JSON.parse(text)), STRUCTURE_FOOTING);
+      const buildingGroup = new THREE.Group();
+      buildingGroup.name = "buildings";
+      const wallMesh = new THREE.Mesh(walls, new THREE.MeshStandardMaterial({ color: WALL_COLOUR, roughness: 1 }));
+      wallMesh.name = "buildings:walls";
+      const roofMesh = new THREE.Mesh(roofs, new THREE.MeshStandardMaterial({ color: ROOF_COLOUR, roughness: 0.9 }));
+      roofMesh.name = "buildings:roofs";
+      buildingGroup.add(wallMesh, roofMesh);
+      group.add(buildingGroup);
+    } catch (e) {
+      failed.push({ key: "buildings", reason: reasonOf(e) });
     }
   }
 

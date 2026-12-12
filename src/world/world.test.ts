@@ -21,12 +21,17 @@ const manifest: WorldManifest = {
 const withExtras: WorldManifest = {
   ...manifest,
   roads: { file: "roads.json" },
+  buildings: { file: "buildings.json" },
   structures: [{ name: "Castell", file: "structures/castle.bin", cols: 2, rows: 1, cell: 1, x: 1, z: 1 }],
 };
 const roadsJson = JSON.stringify({ roads: [{ id: "1:0", kind: "residential", width: 2, points: [1, 1, 3, 1] }] });
 const text = (s: string) => new TextEncoder().encode(s).buffer as ArrayBuffer;
+const buildingsJson = JSON.stringify({
+  buildings: [{ id: 1, base: 0, top: 6, points: [1, 1, 2, 1, 2, 2, 1, 2] }],
+});
 const extrasFetch = async (url: string) => {
   if (url.endsWith("roads.json")) return text(roadsJson);
+  if (url.endsWith("buildings.json")) return text(buildingsJson);
   if (url.includes("castle")) return new Uint16Array([8000, 0]).buffer;
   return grid(5);
 };
@@ -111,15 +116,24 @@ test("loadWorld places a structure at its world position", async () => {
 test("loadWorld reports failed roads and structures and keeps the terrain", async () => {
   const { group, failed } = await loadWorld(withExtras, "world/", async (url) => {
     if (url.endsWith("roads.json")) return text("<html>");
+    if (url.endsWith("buildings.json")) return text('{"buildings":[{"id":1}]}');
     if (url.includes("castle")) throw new Error("HTTP 404");
     return grid(5);
   });
-  expect(failed.map((f) => f.key)).toEqual(["roads", "structure:Castell"]);
-  expect(failed[1].reason).toBe("HTTP 404");
+  expect(failed.map((f) => f.key)).toEqual(["roads", "buildings", "structure:Castell"]);
+  expect(failed[1].reason).toMatch(/buildings\[0\]\.base/);
+  expect(failed[2].reason).toBe("HTTP 404");
   expect(group.getObjectByName("tile:0_0")).toBeDefined();
 });
 
 test("loadWorld without roads or structures adds neither", async () => {
   const { group } = await loadWorld(manifest, "world/", okFetch);
   expect(group.getObjectByName("roads")).toBeUndefined();
+});
+
+test("loadWorld adds building walls and roofs", async () => {
+  const { group } = await loadWorld(withExtras, "world/", extrasFetch);
+  const buildings = group.getObjectByName("buildings")!;
+  expect(buildings.getObjectByName("buildings:walls")).toBeDefined();
+  expect(buildings.getObjectByName("buildings:roofs")).toBeDefined();
 });

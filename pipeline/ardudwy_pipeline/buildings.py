@@ -1,0 +1,73 @@
+"""Buildings: OpenStreetMap footprints with heights from the LiDAR surface model."""
+
+import math
+from pathlib import Path
+
+import numpy as np
+
+from .config import WorldConfig
+from .grid import bng_to_world
+from .roads import EDGE_MARGIN, tile_extent
+from .structures import _inside
+from .terrain import sample_grid
+
+DEFAULT_HEIGHT = 5.0  # metres, where LiDAR shows nothing standing
+MIN_HEIGHT = 2.2
+MAX_HEIGHT = 25.0
+STANDING = 1.0  # a cell counts as building if the surface is this far above ground
+HEIGHT_PERCENTILE = 80
+
+
+def _area(points) -> float:
+    return 0.5 * sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:]))
+
+
+def _measure(polygon, dsm: Path, dtm: Path) -> tuple[float, float, float]:
+    """(lowest ground, typical ground, height) for a BNG footprint."""
+    es = [p[0] for p in polygon]
+    ns = [p[1] for p in polygon]
+    e_min, n_max = math.floor(min(es)), math.ceil(max(ns))
+    cols = max(1, math.ceil(max(es)) - e_min)
+    rows = max(1, n_max - math.floor(min(ns)))
+    args = (e_min + 0.5, n_max - 0.5, 1.0, cols, rows)
+    ground = sample_grid(dtm, *args)
+    surface = sample_grid(dsm, *args)
+    ee, nn = np.meshgrid(e_min + 0.5 + np.arange(cols), n_max - 0.5 - np.arange(rows))
+    inside = _inside(polygon, ee, nn) & ~np.isnan(ground)
+    if not inside.any():
+        # smaller than a cell: use the nearest ground sample
+        centre = sample_grid(dtm, float(np.mean(es[:-1])), float(np.mean(ns[:-1])), 1.0, 1, 1)
+        g = float(np.nan_to_num(centre, nan=0.0)[0, 0])
+        return g, g, DEFAULT_HEIGHT
+    g = ground[inside]
+    above = (surface - ground)[inside]
+    standing = above[~np.isnan(above) & (above >= STANDING)]
+    height = float(np.percentile(standing, HEIGHT_PERCENTILE)) if standing.size >= 4 else DEFAULT_HEIGHT
+    return float(g.min()), float(np.median(g)), min(max(height, MIN_HEIGHT), MAX_HEIGHT)
+
+
+def build_buildings(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> list[dict]:
+    """Closed building ways lying wholly inside the detailed tiles."""
+    x_min, z_min, x_max, z_max = tile_extent(cfg)
+    lo_x, lo_z = x_min + EDGE_MARGIN, z_min + EDGE_MARGIN
+    hi_x, hi_z = x_max - EDGE_MARGIN, z_max - EDGE_MARGIN
+    out = []
+    for way in sorted(snapshot["ways"], key=lambda w: w["id"]):
+        if "building" not in way["tags"]:
+            continue
+        pts = [tuple(p) for p in way["points"]]
+        if len(pts) < 4 or pts[0] != pts[-1] or abs(_area(pts)) < 1.0:
+            continue
+        world = [bng_to_world(e, n, cfg) for e, n in pts[:-1]]
+        if not all(lo_x <= x <= hi_x and lo_z <= z <= hi_z for x, z in world):
+            continue
+        base, typical, height = _measure(pts, dsm, dtm)
+        out.append(
+            {
+                "id": way["id"],
+                "base": round(base, 2),
+                "top": round(typical + height, 2),
+                "points": [round(v, 2) + 0.0 for xz in world for v in xz],
+            }
+        )
+    return out

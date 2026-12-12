@@ -23,6 +23,7 @@ export type WorldManifest = {
   backdrop: { file: string; samples: number; spacing: number };
   attribution: string[];
   roads?: { file: string };
+  buildings?: { file: string };
   structures: StructureEntry[];
 };
 
@@ -64,6 +65,8 @@ export function parseManifest(json: unknown): WorldManifest {
   const height = obj(m.height, "height");
   const backdrop = obj(m.backdrop, "backdrop");
   const roads = m.roads === undefined ? undefined : { file: str(obj(m.roads, "roads"), "file", "roads") };
+  const buildings =
+    m.buildings === undefined ? undefined : { file: str(obj(m.buildings, "buildings"), "file", "buildings") };
   const structures = (m.structures === undefined ? [] : arr(m, "structures")).map((s, i) => {
     const path = `structures[${i}]`;
     const o = obj(s, path);
@@ -95,6 +98,7 @@ export function parseManifest(json: unknown): WorldManifest {
     },
     attribution: arr(m, "attribution").map((a) => String(a)),
     ...(roads ? { roads } : {}),
+    ...(buildings ? { buildings } : {}),
     structures,
   };
 }

@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 from .backdrop import build_backdrop
+from .buildings import build_buildings
 from .config import WorldConfig
 from .fetch import Source
 from .grid import slice_tiles
@@ -17,6 +18,9 @@ MANIFEST_VERSION = 1
 BACKDROP_FILE = "backdrop/height.bin"
 ROADS_FILE = "roads.json"
 CASTLE_FILE = "structures/castle.bin"
+BUILDINGS_FILE = "buildings.json"
+OSM_LICENCE = "ODbL-1.0 https://opendatacommons.org/licenses/odbl/1-0/"
+OSM_SOURCE = "© OpenStreetMap contributors https://www.openstreetmap.org/copyright"
 
 
 def _write_heights(path: Path, values) -> None:
@@ -79,8 +83,8 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
     snapshot = load_snapshot(osm) if osm is not None else None
     if snapshot is not None:
         roads = {
-            "licence": "ODbL-1.0 https://opendatacommons.org/licenses/odbl/1-0/",
-            "source": "© OpenStreetMap contributors https://www.openstreetmap.org/copyright",
+            "licence": OSM_LICENCE,
+            "source": OSM_SOURCE,
             "roads": build_roads(snapshot, cfg),
         }
         (out_dir / ROADS_FILE).write_text(
@@ -88,6 +92,17 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
             encoding="utf-8",
         )
         manifest["roads"] = {"file": ROADS_FILE}
+    if snapshot is not None and dsm is not None:
+        buildings = {
+            "licence": OSM_LICENCE,
+            "source": OSM_SOURCE,
+            "buildings": build_buildings(snapshot, cfg, dsm, dtm),
+        }
+        (out_dir / BUILDINGS_FILE).write_text(
+            json.dumps(buildings, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+        manifest["buildings"] = {"file": BUILDINGS_FILE}
     polygon = castle_polygon(snapshot) if snapshot is not None else None
     if polygon is not None and dsm is not None:
         window = structure_window(polygon)

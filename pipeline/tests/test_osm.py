@@ -76,6 +76,7 @@ def test_overpass_query_asks_for_highways_and_castles_in_the_box():
     q = overpass_query(52.1, -4.2, 52.3, -4.0)
     assert 'way["highway"](52.10000,-4.20000,52.30000,-4.00000)' in q
     assert 'way["historic"="castle"](52.10000,-4.20000,52.30000,-4.00000)' in q
+    assert 'way["building"](52.10000,-4.20000,52.30000,-4.00000)' in q
     assert q.endswith("out geom;")
 
 
