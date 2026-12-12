@@ -192,11 +192,25 @@ test("the handbrake cannot hold the car on a slope too steep for its tyres", () 
   expect(car.z).toBeGreaterThan(1); // it slides back down
 });
 
-test("accelerating while rolling backwards fights the roll instead of braking", () => {
+test("pressing W while rolling backwards brakes, then pulls away up the hill", () => {
   const car = newCar(0, 0, 0);
   car.speed = -3;
   runOn(car, { ...coast, throttle: 1 }, 3, hill(0.2), ROAD);
   expect(car.speed).toBeGreaterThan(1); // it has stopped the roll and is climbing
+});
+
+test("a car running away backwards down Pen Llech can be stopped with W", () => {
+  const car = newCar(0, 0, 0);
+  car.speed = -16;
+  runOn(car, { ...coast, throttle: 1 }, 4, hill(0.37), ROAD);
+  expect(car.speed).toBeGreaterThan(-0.5);
+});
+
+test("W stops a car reversing on the flat about as quickly as S stops one going forwards", () => {
+  const back = newCar(0, 0, 0);
+  back.speed = -8;
+  runOn(back, { ...coast, throttle: 1 }, 1.2, flat, ROAD);
+  expect(back.speed).toBeGreaterThanOrEqual(0);
 });
 
 test("ground covered along a slope is less on the map than along the level", () => {

@@ -85,8 +85,12 @@ export function stepCar(
   let braking = input.handbrake ? HANDBRAKE : 0;
   if (!input.handbrake) {
     if (input.throttle > 0) {
-      const pull = Math.min(ENGINE, POWER / Math.max(Math.abs(car.speed), 1e-6));
-      drive = Math.min(pull * input.throttle, traction);
+      if (car.speed < -STILL) {
+        braking += BRAKE * input.throttle; // rolling backwards: W is the brake first
+      } else {
+        const pull = Math.min(ENGINE, POWER / Math.max(Math.abs(car.speed), 1e-6));
+        drive = Math.min(pull * input.throttle, traction);
+      }
     } else if (input.throttle < 0) {
       if (car.speed > STILL) braking += BRAKE * -input.throttle;
       else if (car.speed > -MAX_REVERSE) drive = -Math.min(REVERSE_ENGINE * -input.throttle, traction);

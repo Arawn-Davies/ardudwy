@@ -159,13 +159,15 @@ async function start(): Promise<void> {
     controls.update(dt);
     updateVisibility(world.chunks, camera.position.x, camera.position.z);
     const car = controls.car();
-    if (car && controls.mode() === "drive") knockDown(pedestrians, walkGraph, car);
+    if (car && controls.mode() === "drive") {
+      knockDown(pedestrians, walkGraph, car, (x, z) => (obstacles ? resolve(x, z, 0.5, obstacles) : { x, z }));
+    }
     stepPedestrians(pedestrians, walkGraph, dt);
     const peopleNear = updatePedestrianMesh(
       pedestrianMesh,
       pedestrians,
       walkGraph,
-      world.groundHeight,
+      (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL),
       camera.position.x,
       camera.position.z,
       PEDESTRIAN_RANGE,

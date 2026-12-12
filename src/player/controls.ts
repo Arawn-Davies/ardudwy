@@ -130,7 +130,7 @@ export function attachControls(
             surfaceAt,
           );
         } else {
-          stepCar(car, { throttle: 0, steer: 0, handbrake: true }, dt, floorAt); // parked
+          stepCar(car, { throttle: 0, steer: 0, handbrake: true }, dt, floorAt, surfaceAt); // parked
         }
         carMesh.position.set(car.x, car.y, car.z);
         carMesh.rotation.set(car.pitch, car.heading, -car.roll);
