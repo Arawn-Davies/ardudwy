@@ -6,6 +6,9 @@ import { collect, scatterPickups } from "./items/pickups";
 import { type CashDrop, dropCash, pickUpCash } from "./items/cash";
 import { PRICES, chooseDealers, deal, dealerOffer } from "./items/dealers";
 import { createMinimap, type MapMarker } from "./ui/minimap";
+import { type Plane, newFlight, stepPlane } from "./air/planes";
+import { buildPlaneMesh } from "./air/planeMesh";
+import { damage } from "./npc/behaviour";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { MAX_POLICE, createCombat } from "./combat/session";
@@ -292,6 +295,27 @@ async function start(): Promise<void> {
   notes.count = 0;
   scene.add(notes);
 
+  // Light aircraft out of Llanbedr: three about at a time, staggered.
+  const flights: { plane: Plane; mesh: THREE.Group; waitUntil: number }[] = [];
+  for (let k = 0; k < 3; k++) {
+    const mesh = buildPlaneMesh();
+    mesh.visible = false;
+    scene.add(mesh);
+    flights.push({ plane: newFlight(k, Math.random), mesh, waitUntil: performance.now() / 1000 + k * 90 });
+  }
+  const blasts: { mesh: THREE.Mesh; light: THREE.PointLight; born: number }[] = [];
+  const explode = (x: number, y: number, z: number, at: number) => {
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 16, 12),
+      new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.9 }),
+    );
+    mesh.position.set(x, y + 1, z);
+    const light = new THREE.PointLight(0xffa040, 60, 80, 1.5);
+    light.position.copy(mesh.position);
+    scene.add(mesh, light);
+    blasts.push({ mesh, light, born: at });
+  };
+
   // The mini-map, toggled with M.
   const txs = manifest.tiles.map((t) => t.tx);
   const tzs = manifest.tiles.map((t) => t.tz);
@@ -365,6 +389,7 @@ async function start(): Promise<void> {
       wallet: () => wallet,
       dealers: () => [...dealers],
       pickups: () => pickups,
+      flights: () => flights,
       controls,
       combat: () => combat,
       people: () =>
@@ -474,6 +499,7 @@ async function start(): Promise<void> {
         const at = pedestrianPose(a, walkGraph);
         marks.push({ x: at.x, z: at.z, colour: "#4a7dff", size: 3.5 });
       }
+      for (const f of flights) if (f.mesh.visible) marks.push({ x: f.plane.x, z: f.plane.z, colour: "#ffffff", size: 3, shape: "diamond" });
       const car = controls.car();
       if (car && controls.mode() !== "drive") marks.push({ x: car.x, z: car.z, colour: "#d02a30", size: 3, shape: "square" });
       const me = controls.player();
@@ -492,6 +518,46 @@ async function start(): Promise<void> {
         .filter(Boolean)
         .join("   "),
     );
+
+    // planes
+    const secs = now / 1000;
+    const me3 = controls.player();
+    const meY = controls.mode() === "fly" ? camera.position.y : me3.y;
+    for (const f of flights) {
+      if (secs < f.waitUntil) continue;
+      const ev = stepPlane(f.plane, dt, { x: me3.x, y: meY, z: me3.z }, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL));
+      f.mesh.visible = f.plane.phase !== "wreck" && f.plane.phase !== "landed";
+      f.mesh.position.set(f.plane.x, f.plane.y + 1.2, f.plane.z);
+      f.mesh.rotation.set(f.plane.phase === "dive" ? -0.5 : 0, f.plane.heading, 0);
+      if (ev === "crash") {
+        explode(f.plane.x, f.plane.y, f.plane.z, secs);
+        if (Math.hypot(f.plane.x - me3.x, f.plane.z - me3.z) < 15) {
+          combat.hurt(100, secs);
+          overlay.say("A plane came down on top of you.");
+        }
+        for (const a of pedestrians) {
+          const at = pedestrianPose(a, walkGraph);
+          if (Math.hypot(at.x - f.plane.x, at.z - f.plane.z) < 12) damage(a, 200, { x: f.plane.x, z: f.plane.z }, walkGraph);
+        }
+      }
+      if (f.plane.phase === "landed" || f.plane.phase === "wreck") {
+        f.plane = newFlight(0, Math.random);
+        f.waitUntil = secs + (ev === "crash" ? 60 : 20);
+        f.mesh.visible = false;
+      }
+    }
+    for (let i = blasts.length - 1; i >= 0; i--) {
+      const b = blasts[i];
+      const age = secs - b.born;
+      b.mesh.scale.setScalar(2 + age * 14);
+      (b.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 - age * 0.6);
+      b.light.intensity = Math.max(0, 60 - age * 50);
+      if (age > 1.6) {
+        scene.remove(b.mesh, b.light);
+        b.mesh.geometry.dispose();
+        blasts.splice(i, 1);
+      }
+    }
 
     combat.update(dt, now / 1000);
     stepPedestrians(pedestrians, walkGraph, dt);

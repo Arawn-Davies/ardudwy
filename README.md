@@ -62,6 +62,10 @@ Press E next to one to buy what they sell (cannabis £10 up to cocaine £50).
 With no cash at all they give you one free, once every two minutes. Anyone
 you knock out drops some cash (£5 to £40); walk over it to pick it up.
 
+Light aircraft take off from Llanbedr airfield, about 5 km south, fly a
+circuit over Harlech and the bay, and land again; three are about at a time.
+One flight in a hundred dives on wherever you are.
+
 M shows or hides the mini-map: north-up, 400 m across, with packets, cash,
 dealers (green diamonds), police (blue) and your car (red).
 
