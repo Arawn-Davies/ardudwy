@@ -57,6 +57,92 @@ function geometry(q: Quads, colours: boolean): THREE.BufferGeometry {
   return g;
 }
 
+/** A window or door in a wall: its centre on the wall line, the wall's direction and outward normal, size and height. */
+export type Opening = {
+  x: number;
+  z: number;
+  ux: number;
+  uz: number;
+  nx: number;
+  nz: number;
+  w: number;
+  y0: number;
+  y1: number;
+  /** Which wall (footprint edge) it is in, and how far along it its centre is. */
+  wall: number;
+  along: number;
+};
+
+/** Where a building's windows and front door go: shared by the outside and the rooms inside. */
+export function facadeLayout(
+  b: Building,
+  groundHeight: (x: number, z: number) => number,
+): { windows: Opening[]; door?: Opening } {
+  const n = b.points.length / 2;
+  const px = (i: number) => b.points[(i % n) * 2];
+  const pz = (i: number) => b.points[(i % n) * 2 + 1];
+  let area = 0;
+  for (let i = 0; i < n; i++) area += px(i) * pz(i + 1) - px(i + 1) * pz(i);
+  const sign = area >= 0 ? 1 : -1;
+  const { eaves } = roofOf(b);
+  const floorAt = (x: number, z: number) => Math.max(b.base, groundHeight(x, z));
+  const windows: Opening[] = [];
+  let door: Opening | undefined;
+
+  // which wall the door is in, and where along it
+  let doorWall = -1;
+  let doorAlong = 0;
+  if (b.door) {
+    let best = Infinity;
+    for (let i = 0; i < n; i++) {
+      const ex = px(i + 1) - px(i);
+      const ez = pz(i + 1) - pz(i);
+      const len2 = ex * ex + ez * ez;
+      if (len2 === 0) continue;
+      const t = Math.min(1, Math.max(0, ((b.door[0] - px(i)) * ex + (b.door[1] - pz(i)) * ez) / len2));
+      const d = Math.hypot(b.door[0] - px(i) - ex * t, b.door[1] - pz(i) - ez * t);
+      if (d < best) {
+        best = d;
+        doorWall = i;
+        doorAlong = t * Math.sqrt(len2);
+      }
+    }
+  }
+
+  for (let i = 0; i < n; i++) {
+    const ex = px(i + 1) - px(i);
+    const ez = pz(i + 1) - pz(i);
+    const len = Math.hypot(ex, ez);
+    if (len === 0) continue;
+    const ux = ex / len;
+    const uz = ez / len;
+    const nx = (sign * ez) / len;
+    const nz = (-sign * ex) / len;
+
+    if (i === doorWall && b.door) {
+      const y0 = floorAt(b.door[0], b.door[1]);
+      door = { x: b.door[0], z: b.door[1], ux, uz, nx, nz, w: DOOR_W, y0, y1: y0 + DOOR_H, wall: i, along: doorAlong };
+    }
+
+    const usable = len - 2 * MARGIN;
+    if (usable < WINDOW_W) continue;
+    const count = Math.floor((usable - WINDOW_W) / SPACING) + 1;
+    for (let k = 0; k < count; k++) {
+      const along = count === 1 ? len / 2 : MARGIN + WINDOW_W / 2 + ((usable - WINDOW_W) * k) / (count - 1);
+      const wx = px(i) + ux * along;
+      const wz = pz(i) + uz * along;
+      const floor0 = floorAt(wx, wz);
+      for (let storey = 0; ; storey++) {
+        const sill = floor0 + storey * STOREY + SILL;
+        if (sill + WINDOW_H > eaves - 0.3) break;
+        if (storey === 0 && i === doorWall && Math.abs(along - doorAlong) < DOOR_CLEAR + WINDOW_W / 2) continue;
+        windows.push({ x: wx, z: wz, ux, uz, nx, nz, w: WINDOW_W, y0: sill, y1: sill + WINDOW_H, wall: i, along });
+      }
+    }
+  }
+  return { windows, door };
+}
+
 /** Merged glass, frames and doors for `buildings`, in world coordinates. */
 export function buildFacadeGeometries(
   buildings: Building[],
@@ -66,71 +152,16 @@ export function buildFacadeGeometries(
   const frames = empty();
   const doors = empty();
   const colour = new THREE.Color();
-
   for (const b of buildings) {
-    const n = b.points.length / 2;
-    const px = (i: number) => b.points[(i % n) * 2];
-    const pz = (i: number) => b.points[(i % n) * 2 + 1];
-    let area = 0;
-    for (let i = 0; i < n; i++) area += px(i) * pz(i + 1) - px(i + 1) * pz(i);
-    const sign = area >= 0 ? 1 : -1;
-    const { eaves } = roofOf(b);
-    const floorAt = (x: number, z: number) => Math.max(b.base, groundHeight(x, z));
-
-    // which wall the door is in, and where along it
-    let doorWall = -1;
-    let doorAlong = 0;
-    if (b.door) {
-      let best = Infinity;
-      for (let i = 0; i < n; i++) {
-        const ex = px(i + 1) - px(i);
-        const ez = pz(i + 1) - pz(i);
-        const len2 = ex * ex + ez * ez;
-        if (len2 === 0) continue;
-        const t = Math.min(1, Math.max(0, ((b.door[0] - px(i)) * ex + (b.door[1] - pz(i)) * ez) / len2));
-        const d = Math.hypot(b.door[0] - px(i) - ex * t, b.door[1] - pz(i) - ez * t);
-        if (d < best) {
-          best = d;
-          doorWall = i;
-          doorAlong = t * Math.sqrt(len2);
-        }
-      }
+    const { windows, door } = facadeLayout(b, groundHeight);
+    if (door) {
+      const { x, z, ux, uz, nx, nz, w, y0, y1 } = door;
+      colour.setHex(DOOR_COLOURS[(b.id >>> 0) % DOOR_COLOURS.length]);
+      upright(doors, x + nx * PROUD.door, z + nz * PROUD.door, ux, uz, nx, nz, w, y0, y1, colour);
     }
-
-    for (let i = 0; i < n; i++) {
-      const ex = px(i + 1) - px(i);
-      const ez = pz(i + 1) - pz(i);
-      const len = Math.hypot(ex, ez);
-      if (len === 0) continue;
-      const ux = ex / len;
-      const uz = ez / len;
-      const nx = (sign * ez) / len;
-      const nz = (-sign * ex) / len;
-
-      if (i === doorWall && b.door) {
-        const x = b.door[0] + nx * PROUD.door;
-        const z = b.door[1] + nz * PROUD.door;
-        const y0 = floorAt(b.door[0], b.door[1]);
-        colour.setHex(DOOR_COLOURS[(b.id >>> 0) % DOOR_COLOURS.length]);
-        upright(doors, x, z, ux, uz, nx, nz, DOOR_W, y0, y0 + DOOR_H, colour);
-      }
-
-      const usable = len - 2 * MARGIN;
-      if (usable < WINDOW_W) continue;
-      const count = Math.floor((usable - WINDOW_W) / SPACING) + 1;
-      for (let k = 0; k < count; k++) {
-        const along = count === 1 ? len / 2 : MARGIN + WINDOW_W / 2 + ((usable - WINDOW_W) * k) / (count - 1);
-        const wx = px(i) + ux * along;
-        const wz = pz(i) + uz * along;
-        const floor0 = floorAt(wx, wz);
-        for (let storey = 0; ; storey++) {
-          const sill = floor0 + storey * STOREY + SILL;
-          if (sill + WINDOW_H > eaves - 0.3) break;
-          if (storey === 0 && i === doorWall && Math.abs(along - doorAlong) < DOOR_CLEAR + WINDOW_W / 2) continue;
-          upright(frames, wx + nx * PROUD.frame, wz + nz * PROUD.frame, ux, uz, nx, nz, WINDOW_W + 2 * FRAME, sill - FRAME, sill + WINDOW_H + FRAME);
-          upright(glass, wx + nx * PROUD.glass, wz + nz * PROUD.glass, ux, uz, nx, nz, WINDOW_W, sill, sill + WINDOW_H);
-        }
-      }
+    for (const { x, z, ux, uz, nx, nz, w, y0, y1 } of windows) {
+      upright(frames, x + nx * PROUD.frame, z + nz * PROUD.frame, ux, uz, nx, nz, w + 2 * FRAME, y0 - FRAME, y1 + FRAME);
+      upright(glass, x + nx * PROUD.glass, z + nz * PROUD.glass, ux, uz, nx, nz, w, y0, y1);
     }
   }
   return { glass: geometry(glass, false), frames: geometry(frames, false), doors: geometry(doors, true) };

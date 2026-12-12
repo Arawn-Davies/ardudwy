@@ -121,3 +121,56 @@ test("the inner walls stand a little in from the outer ones, so the two never fl
   expect(b.min.z).toBeCloseTo(0.15);
   expect(b.max.z).toBeCloseTo(5.85);
 });
+
+// --- windows and the door, matching the outside ---
+import { buildFacadeGeometries, facadeLayout } from "./facades";
+
+const wallArea = (room: THREE.Object3D) => {
+  const g = (room.getObjectByName("walls") as THREE.Mesh).geometry;
+  const p = g.getAttribute("position");
+  const idx = g.getIndex();
+  let area = 0;
+  const tri = (a: number, b: number, c: number) => {
+    const u = new THREE.Vector3().subVectors(new THREE.Vector3().fromBufferAttribute(p, b), new THREE.Vector3().fromBufferAttribute(p, a));
+    const v = new THREE.Vector3().subVectors(new THREE.Vector3().fromBufferAttribute(p, c), new THREE.Vector3().fromBufferAttribute(p, a));
+    area += u.cross(v).length() / 2;
+  };
+  if (idx) for (let t = 0; t < idx.count; t += 3) tri(idx.getX(t), idx.getX(t + 1), idx.getX(t + 2));
+  else for (let t = 0; t < p.count; t += 3) tri(t, t + 1, t + 2);
+  return area;
+};
+
+test("the inside walls have openings where the outside has ground-floor windows and the door", () => {
+  const layout = facadeLayout(house, () => 0);
+  const ground = layout.windows.filter((w) => w.y0 < house.base + 3);
+  expect(ground.length).toBeGreaterThan(0);
+  const holes = ground.reduce((s, w) => s + w.w * (w.y1 - w.y0), 0) + layout.door!.w * (layout.door!.y1 - layout.door!.y0);
+  // the lining runs 0.15 m inside a 10 x 6 m footprint, from 0.1 m below the base to a ceiling 2.8 m above the floor
+  const solid = 2 * (9.7 + 5.7) * (0.1 + 0.02 + 2.8);
+  expect(wallArea(buildInterior(house))).toBeCloseTo(solid - holes, 1);
+});
+
+test("each ground-floor window has a pane of see-through glass inside, where the outside glass is", () => {
+  const room = buildInterior(house);
+  const panes = room.getObjectByName("panes") as THREE.Mesh;
+  expect((panes.material as THREE.Material).transparent).toBe(true);
+  expect((panes.material as THREE.MeshStandardMaterial).opacity).toBeLessThan(0.5);
+  const inside = new THREE.Box3().setFromBufferAttribute(panes.geometry.getAttribute("position") as THREE.BufferAttribute);
+  const outside = buildFacadeGeometries([house], () => 0).glass;
+  outside.computeBoundingBox();
+  // the panes sit within the outer glass's extent, on the same walls
+  expect(inside.min.x).toBeGreaterThanOrEqual(outside.boundingBox!.min.x - 0.1);
+  expect(inside.max.x).toBeLessThanOrEqual(outside.boundingBox!.max.x + 0.1);
+  const count = panes.geometry.getAttribute("position").count / 4;
+  expect(count).toBe(facadeLayout(house, () => 0).windows.filter((w) => w.y0 < house.base + 3).length);
+});
+
+test("the front door is glazed, so you can see out through it", () => {
+  const room = buildInterior(house);
+  const door = room.getObjectByName("door") as THREE.Mesh;
+  expect((door.material as THREE.Material).transparent).toBe(true);
+  door.geometry.computeBoundingBox();
+  const b = door.geometry.boundingBox!;
+  expect((b.min.x + b.max.x) / 2).toBeCloseTo(5);
+  expect(b.max.z).toBeCloseTo(6, 1);
+});

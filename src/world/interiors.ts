@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { type Building, rectangleOf } from "./buildings";
+import { type Opening, facadeLayout } from "./facades";
 
 /**
  * Going into buildings: a room the shape of the footprint, with a floor,
@@ -121,7 +122,11 @@ export function interiorFloor(b: Building, groundHeight: (x: number, z: number) 
 }
 
 /** The room inside a building, in world coordinates, with its floor at `floorY`. */
-export function buildInterior(b: Building, floorY = b.base + 0.02): THREE.Group {
+export function buildInterior(
+  b: Building,
+  floorY = b.base + 0.02,
+  groundHeight: (x: number, z: number) => number = () => b.base,
+): THREE.Group {
   const room = new THREE.Group();
   room.name = `interior:${b.id}`;
   const poly = corners(b.points);
@@ -147,8 +152,16 @@ export function buildInterior(b: Building, floorY = b.base + 0.02): THREE.Group 
   const ceiling = new THREE.Mesh(flat(ceilY, false), new THREE.MeshStandardMaterial({ color: 0xf2eee6, roughness: 1 }));
   ceiling.name = "ceiling";
 
+  // the same windows and door as the outside; those on this floor become openings
+  const layout = facadeLayout(b, groundHeight);
+  const openings: (Opening & { door: boolean })[] = [
+    ...layout.windows.filter((w) => w.y0 < ceilY).map((w) => ({ ...w, door: false })),
+    ...(layout.door ? [{ ...layout.door, door: true }] : []),
+  ];
+
   const wallPos: number[] = [];
   const wallNor: number[] = [];
+  const low = Math.min(b.base, floorY) - 0.1;
   for (let i = 0; i < poly.length; i++) {
     const a = poly[i];
     const c = poly[(i + 1) % poly.length];
@@ -166,23 +179,48 @@ export function buildInterior(b: Building, floorY = b.base + 0.02): THREE.Group 
     };
     const ia = corner(a, wp, w);
     const ic = corner(c, w, wn);
-    const low = Math.min(b.base, floorY) - 0.1;
-    const quad = [
-      [ia.x, low, ia.z],
-      [ic.x, low, ic.z],
-      [ic.x, ceilY, ic.z],
-      [ia.x, ceilY, ia.z],
-    ];
-    // wind each triangle to face the room
-    for (const [p, q, r] of [
-      [quad[0], quad[1], quad[2]],
-      [quad[0], quad[2], quad[3]],
-    ]) {
-      const ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2];
-      const vx = r[0] - p[0], vy = r[1] - p[1], vz = r[2] - p[2];
-      const facing = (uy * vz - uz * vy) * w.nx + (ux * vy - uy * vx) * w.nz;
-      wallPos.push(...p, ...(facing >= 0 ? q : r), ...(facing >= 0 ? r : q));
-      for (let k = 0; k < 3; k++) wallNor.push(w.nx, 0, w.nz);
+    const len = Math.hypot(ic.x - ia.x, ic.z - ia.z);
+    if (len === 0) continue;
+    const ux = (ic.x - ia.x) / len;
+    const uz = (ic.z - ia.z) / len;
+
+    // the wall as rectangles (s0..s1 along it, y0..y1 up it), leaving holes for the openings
+    const holes = openings
+      .filter((o) => o.wall === i)
+      .map((o) => {
+        const centre = (o.x - ia.x) * ux + (o.z - ia.z) * uz; // where it falls along the lining
+        return { s0: centre - o.w / 2, s1: centre + o.w / 2, y0: Math.max(o.y0, low), y1: Math.min(o.y1, ceilY) };
+      })
+      .sort((p, q) => p.s0 - q.s0);
+    const rects: [number, number, number, number][] = [];
+    let cursor = 0;
+    for (const h of holes) {
+      const s0 = Math.max(h.s0, cursor);
+      const s1 = Math.min(h.s1, len);
+      if (s1 <= s0) continue;
+      if (s0 > cursor) rects.push([cursor, s0, low, ceilY]);
+      if (h.y0 > low) rects.push([s0, s1, low, h.y0]);
+      if (h.y1 < ceilY) rects.push([s0, s1, h.y1, ceilY]);
+      cursor = s1;
+    }
+    if (cursor < len) rects.push([cursor, len, low, ceilY]);
+
+    for (const [s0, s1, y0, y1] of rects) {
+      const p0 = [ia.x + ux * s0, y0, ia.z + uz * s0];
+      const p1 = [ia.x + ux * s1, y0, ia.z + uz * s1];
+      const p2 = [ia.x + ux * s1, y1, ia.z + uz * s1];
+      const p3 = [ia.x + ux * s0, y1, ia.z + uz * s0];
+      // wind each triangle to face the room
+      for (const [p, q, r] of [
+        [p0, p1, p2],
+        [p0, p2, p3],
+      ]) {
+        const vx = q[0] - p[0], vy = q[1] - p[1], vz = q[2] - p[2];
+        const wx = r[0] - p[0], wy = r[1] - p[1], wz = r[2] - p[2];
+        const facing = (vy * wz - vz * wy) * w.nx + (vx * wy - vy * wx) * w.nz;
+        wallPos.push(...p, ...(facing >= 0 ? q : r), ...(facing >= 0 ? r : q));
+        for (let k = 0; k < 3; k++) wallNor.push(w.nx, 0, w.nz);
+      }
     }
   }
   const wg = new THREE.BufferGeometry();
@@ -191,6 +229,42 @@ export function buildInterior(b: Building, floorY = b.base + 0.02): THREE.Group 
   const walls = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: 0xe6dccb, roughness: 1 }));
   walls.name = "walls";
   room.add(floor, ceiling, walls);
+
+  // see-through glass in the window openings, and a glazed front door, on the wall line
+  const pane = (list: Opening[]) => {
+    const pos: number[] = [];
+    const nor: number[] = [];
+    const idx: number[] = [];
+    for (const o of list) {
+      const base = pos.length / 3;
+      const hx = (o.ux * o.w) / 2;
+      const hz = (o.uz * o.w) / 2;
+      const y0 = Math.max(o.y0, low);
+      const y1 = Math.min(o.y1, ceilY);
+      pos.push(o.x - hx, y0, o.z - hz, o.x + hx, y0, o.z + hz, o.x + hx, y1, o.z + hz, o.x - hx, y1, o.z - hz);
+      for (let k = 0; k < 4; k++) nor.push(-o.nx, 0, -o.nz);
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(nor), 3));
+    g.setIndex(idx);
+    return g;
+  };
+  const panes = new THREE.Mesh(
+    pane(openings.filter((o) => !o.door)),
+    new THREE.MeshStandardMaterial({ color: 0xbcd4e0, roughness: 0.05, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }),
+  );
+  panes.name = "panes";
+  room.add(panes);
+  if (layout.door) {
+    const door = new THREE.Mesh(
+      pane([layout.door]),
+      new THREE.MeshStandardMaterial({ color: 0x9a7a52, roughness: 0.4, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    door.name = "door";
+    room.add(door);
+  }
 
   furnish(room, b, poly, floorY, ceilY);
 

@@ -255,7 +255,7 @@ async function start(): Promise<void> {
     const b = doorNear(me.x, me.z, world.buildings);
     if (!b) return false;
     const floor = interiorFloor(b, world.groundHeight);
-    const room = buildInterior(b, floor);
+    const room = buildInterior(b, floor, world.groundHeight);
     scene.add(room);
     indoors = { building: b, room, floor };
     controls.setIndoors(b.points);
