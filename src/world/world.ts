@@ -31,8 +31,8 @@ const TILE_STRIDE = 2; // the nearest, finest level: also the surface things sta
 // Coarser levels of each tile and the distance (m) beyond which each is used.
 const TILE_LEVELS = [
   { stride: 2, distance: 0 },
-  { stride: 4, distance: 400 },
-  { stride: 8, distance: 1000 },
+  { stride: 4, distance: 600 },
+  { stride: 8, distance: 1200 },
 ];
 const SKIRT_PER_STRIDE = 1.5; // metres of skirt per metre of cell, hiding gaps between levels
 const BACKDROP_PIECES = [8, 4, 2, 1]; // pieces per side, the largest that divides the grid
@@ -45,10 +45,12 @@ const WATER_COLOUR = 0x3f6478;
 const WATER_LIFT = 0.05;
 const WALL_COLOUR = 0xa39c8f;
 const ROOF_COLOUR = 0x4a4f57; // slate
-const STRUCTURE_FOOTING = 0.5; // metres the walls continue below ground
+const STRUCTURE_FOOTING = 0.5; // metres the castle walls continue below ground
+const BUILDING_FOOTING = 2.5; // deeper for buildings, which are also seen on coarser distant terrain
+const PASSAGE = 1.3; // metres either side of a mapped path that stay open through a structure
 
 // How far away each kind of detail is still drawn, in metres.
-const ROAD_RANGE = 2500;
+const ROAD_RANGE = 1200; // roads are draped on fine terrain; beyond this the terrain is too coarse for them
 const BUILDING_RANGE = 3500;
 const TREE_RANGE = 1500;
 const BUSH_RANGE = 700;
@@ -64,6 +66,7 @@ export async function loadWorld(
   const failed: LoadResult["failed"] = [];
   const chunks: Chunk[] = [];
   const solid: number[][] = [];
+  let paths: number[][] = []; // every road and path, as flattened x, z points
   const tileHeights = new Map<string, Float32Array>();
   const { tileSize, samples, height } = manifest;
   const spacing = tileSize / (samples - 1);
@@ -79,11 +82,14 @@ export async function loadWorld(
       const geometry = buildTerrainGeometry(heights, samples, spacing, level.stride, {
         skirt: spacing * level.stride * SKIRT_PER_STRIDE,
       });
-      mesh.addLevel(new THREE.Mesh(geometry, tileMaterial), level.distance);
+      const levelMesh = new THREE.Mesh(geometry, tileMaterial);
+      levelMesh.position.set(-tileSize / 2, 0, -tileSize / 2);
+      mesh.addLevel(levelMesh, level.distance);
     }
+    // Anchored at the tile's centre, because that is where the level's distance is measured from.
     const o = tileOrigin(t.tx, t.tz, tileSize);
     mesh.name = `tile:${tileKey(t.tx, t.tz)}`;
-    mesh.position.set(o.x, 0, o.z);
+    mesh.position.set(o.x + tileSize / 2, 0, o.z + tileSize / 2);
     return { key: tileKey(t.tx, t.tz), mesh, heights };
   });
 
@@ -175,6 +181,7 @@ export async function loadWorld(
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.roads.file));
       const roads = parseRoads(JSON.parse(text));
+      paths = roads.map((r) => r.points);
       const roadGroup = new THREE.Group();
       roadGroup.name = "roads";
       for (const surface of ["paved", "track", "path"] as const) {
@@ -259,7 +266,7 @@ export async function loadWorld(
       const roofMaterial = new THREE.MeshStandardMaterial({ color: ROOF_COLOUR, roughness: 0.9 });
       const byChunk = groupByChunk(all, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
       for (const [key, list] of byChunk) {
-        const { walls, roofs } = buildBuildingGeometries(list, STRUCTURE_FOOTING);
+        const { walls, roofs } = buildBuildingGeometries(list, BUILDING_FOOTING);
         const wallMesh = new THREE.Mesh(walls, wallMaterial);
         wallMesh.name = `buildings:walls:${key}`;
         const roofMesh = new THREE.Mesh(roofs, roofMaterial);
@@ -285,11 +292,38 @@ export async function loadWorld(
         buildStructureGeometry(heights, s.cols, s.rows, s.cell, baseAt),
         structureMaterial,
       );
+      // Where a mapped path runs through the structure (a gateway), it can be walked through.
+      const reach = PASSAGE + s.cell;
+      const through = paths.filter((p) => {
+        for (let k = 0; k < p.length; k += 2) {
+          if (
+            p[k] >= s.x - reach &&
+            p[k] <= s.x + s.cols * s.cell + reach &&
+            p[k + 1] >= s.z - reach &&
+            p[k + 1] <= s.z + s.rows * s.cell + reach
+          ) {
+            return true;
+          }
+        }
+        return false;
+      });
+      const onPath = (x: number, z: number) =>
+        through.some((p) => {
+          for (let k = 0; k + 3 < p.length; k += 2) {
+            const ex = p[k + 2] - p[k];
+            const ez = p[k + 3] - p[k + 1];
+            const len2 = ex * ex + ez * ez;
+            const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, ((x - p[k]) * ex + (z - p[k + 1]) * ez) / len2));
+            if (Math.hypot(x - p[k] - ex * t, z - p[k + 1] - ez * t) <= PASSAGE) return true;
+          }
+          return false;
+        });
       for (let j = 0; j < s.rows; j++) {
         for (let i = 0; i < s.cols; i++) {
           if (Number.isNaN(heights[j * s.cols + i])) continue;
           const x0 = s.x + i * s.cell;
           const z0 = s.z + j * s.cell;
+          if (onPath(x0 + s.cell / 2, z0 + s.cell / 2)) continue;
           solid.push([x0, z0, x0 + s.cell, z0, x0 + s.cell, z0 + s.cell, x0, z0 + s.cell]);
         }
       }

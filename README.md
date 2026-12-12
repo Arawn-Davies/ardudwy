@@ -36,8 +36,10 @@ and brake or reverse, A and D steer, and Space is the handbrake. The car is a
 simple model that follows the terrain and feels the slope; it is not yet a
 full physics simulation.
 
-Buildings and the castle walls are solid on foot and in the car (the car
-stops dead against them). Trees, bushes and water are not.
+Buildings and the castle walls are solid on foot and in the car: the car
+stops against a wall it hits square on and slides along one it grazes. Where
+a mapped path runs through the castle walls you can walk through, which is
+how you reach the inner ward. Trees, bushes and water are not solid.
 
 Only what is near and in view is drawn: terrain gets coarser with distance,
 and roads, buildings and plants are drawn in tile-sized pieces within a set

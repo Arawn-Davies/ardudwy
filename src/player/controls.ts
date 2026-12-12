@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { keepAboveGround, stepFly } from "../camera/flyCamera";
 import { type Car, newCar, stepCar } from "./car";
+import { driveStep } from "./drive";
 import { type Walker, followCamera, stepWalker } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive";
@@ -116,19 +117,14 @@ export function attachControls(
       const p = camera.position;
       if (car) {
         if (mode === "drive") {
-          stepCar(
+          driveStep(
             car,
             { throttle: axis("KeyW", "KeyS"), steer: axis("KeyD", "KeyA"), handbrake: held.has("Space") },
             dt,
             floorAt,
+            solidAt,
+            CAR_RADIUS,
           );
-          const clear = solidAt(car.x, car.z, CAR_RADIUS);
-          if (clear.x !== car.x || clear.z !== car.z) {
-            // hit something solid: stop against it
-            car.x = clear.x;
-            car.z = clear.z;
-            car.speed = 0;
-          }
         } else {
           stepCar(car, { throttle: 0, steer: 0, handbrake: true }, dt, floorAt); // parked
         }

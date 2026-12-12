@@ -42,9 +42,12 @@ const okFetch = async (url: string) => (url.includes("backdrop") ? grid(5) : gri
 test("loadWorld positions each tile at its origin", async () => {
   const { group, failed } = await loadWorld(manifest, "world/", okFetch);
   expect(failed).toEqual([]);
+  // each tile's detail is chosen by distance from its centre, so that is where it is anchored
   const west = group.getObjectByName("tile:-1_0")!;
-  expect([west.position.x, west.position.y, west.position.z]).toEqual([-4, 0, 0]);
-  expect(group.getObjectByName("tile:1_0")!.position.x).toBe(4);
+  expect([west.position.x, west.position.y, west.position.z]).toEqual([-2, 0, 2]);
+  expect(group.getObjectByName("tile:1_0")!.position.x).toBe(6);
+  const level = (west as unknown as { levels: { object: { position: { x: number; z: number } } }[] }).levels[0].object;
+  expect([level.position.x, level.position.z]).toEqual([-2, -2]); // so its corner is still at the tile's origin
 });
 
 test("loadWorld requests files relative to the base url", async () => {
@@ -282,7 +285,7 @@ test("each tile is drawn coarser the further away it is", async () => {
     levels: { distance: number; object: { geometry: { getIndex(): { count: number } } } }[];
   };
   const triangles = tile.levels.map((l) => l.object.geometry.getIndex().count / 3);
-  expect(tile.levels.map((l) => l.distance)).toEqual([0, 400, 1000]);
+  expect(tile.levels.map((l) => l.distance)).toEqual([0, 600, 1200]);
   expect(triangles[0]).toBeGreaterThan(triangles[1]);
   expect(triangles[1]).toBeGreaterThan(triangles[2]);
 });
@@ -299,11 +302,12 @@ test("the backdrop is split into pieces so what is behind the viewer is not draw
     (n, c) => n + (c as unknown as { geometry: { getIndex(): { count: number } } }).geometry.getIndex().count / 6,
     0,
   );
-  expect(cells).toBeGreaterThanOrEqual(16 * 16); // every cell of the grid is covered (skirts add more)
+  expect(cells).toBe(16 * 16); // every cell of the grid, once
 });
 
 test("loadWorld lists what is solid: building footprints and castle cells", async () => {
-  const { solid } = await loadWorld(withExtras, "world/", extrasFetch);
+  const { roads: _noRoads, ...noPaths } = withExtras; // no path here, so the castle cell stays solid
+  const { solid } = await loadWorld(noPaths, "world/", extrasFetch);
   // one building (1,1)-(2,2) and one filled castle cell at grid origin (1,1), 1 m square
   expect(solid).toContainEqual([1, 1, 2, 1, 2, 2, 1, 2]);
   expect(solid).toHaveLength(2);
@@ -314,4 +318,42 @@ test("loadWorld lists what is solid: building footprints and castle cells", asyn
 test("loadWorld with no buildings or castle has nothing solid", async () => {
   const { solid } = await loadWorld(manifest, "world/", okFetch);
   expect(solid).toEqual([]);
+});
+
+test("a castle cell that a mapped path runs through is not solid", async () => {
+  const gate: WorldManifest = {
+    ...manifest,
+    roads: { file: "roads.json" },
+    structures: [{ name: "Castell", file: "structures/castle.bin", cols: 3, rows: 3, cell: 1, x: 0, z: 0 }],
+  };
+  // a wall three cells thick across rows 0..2 of column 1, and a path through its middle row
+  const wall = new Uint16Array([0, 8000, 0, 0, 8000, 0, 0, 8000, 0]).buffer;
+  const path = JSON.stringify({ roads: [{ id: "9:0", kind: "path", width: 1, points: [0.2, 1.5, 2.8, 1.5] }] });
+  const { solid } = await loadWorld(gate, "world/", async (url) => {
+    if (url.endsWith("roads.json")) return text(path);
+    if (url.includes("castle")) return wall;
+    return grid(5);
+  });
+  const rowsOfSolidCells = solid.map((f) => Math.min(f[1], f[3], f[5], f[7])).sort();
+  expect(rowsOfSolidCells).toEqual([]); // every cell is within reach of the path here
+});
+
+test("castle cells away from any path stay solid", async () => {
+  const gate: WorldManifest = {
+    ...manifest,
+    tileSize: 16,
+    samples: 17,
+    tiles: [{ tx: 0, tz: 0, file: "t" }],
+    roads: { file: "roads.json" },
+    structures: [{ name: "Castell", file: "structures/castle.bin", cols: 1, rows: 9, cell: 1, x: 4, z: 0 }],
+  };
+  const wall = new Uint16Array(9).fill(8000).buffer; // a wall 9 cells long at x 4..5
+  const path = JSON.stringify({ roads: [{ id: "9:0", kind: "path", width: 1, points: [2, 4.5, 8, 4.5] }] });
+  const { solid } = await loadWorld(gate, "world/", async (url) => {
+    if (url.endsWith("roads.json")) return text(path);
+    if (url.includes("castle")) return wall;
+    return url.includes("backdrop") ? grid(5) : grid(17);
+  });
+  const rows = solid.map((f) => Math.min(f[1], f[3], f[5], f[7])).sort((a, b) => a - b);
+  expect(rows).toEqual([0, 1, 2, 6, 7, 8]); // rows 3, 4 and 5 are the gateway
 });
