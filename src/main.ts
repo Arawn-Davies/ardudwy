@@ -73,7 +73,7 @@ async function start(): Promise<void> {
 
   const world = await loadWorld(manifest, WORLD_URL, fetchBuf);
   scene.add(world.group);
-  floorAt = (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
+  floorAt = (x, z) => Math.max(world.floorHeight(x, z), SEA_LEVEL);
   for (const f of world.failed) {
     const what = /^-?\d+_-?\d+$/.test(f.key)
       ? `Tile ${f.key}`

@@ -14,7 +14,7 @@ import numpy as np
 from .config import WorldConfig
 from .grid import bng_to_world
 from .roads import EDGE_MARGIN, tile_extent
-from .structures import _inside
+from .geometry import inside as _inside
 from .terrain import sample_grid
 
 # spacing (m), minimum, default and maximum height (m)

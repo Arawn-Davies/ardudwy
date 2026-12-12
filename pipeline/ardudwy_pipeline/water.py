@@ -5,25 +5,47 @@ from pathlib import Path
 
 import numpy as np
 
-from .buildings import _area
+from .geometry import area as _area
 from .config import WorldConfig
 from .grid import bng_to_world
 from .roads import EDGE_MARGIN, tile_extent
-from .structures import _inside
+from .geometry import inside as _inside
 from .terrain import sample_grid
 
 
+MAX_FALL = 3.0  # metres of ground above the level inside an outline before it is not a pond
+
+
 def _level(polygon, dtm: Path) -> float | None:
-    """Median terrain height inside the outline: the water surface the LiDAR saw."""
+    """Water level: the lowest point of the outline, so the surface never overhangs a bank.
+
+    None where there is no LiDAR, or where the outline lies across a slope.
+    """
     es = [p[0] for p in polygon]
     ns = [p[1] for p in polygon]
     e_min, n_max = math.floor(min(es)), math.ceil(max(ns))
     cols = max(1, math.ceil(max(es)) - e_min)
     rows = max(1, n_max - math.floor(min(ns)))
     ground = sample_grid(dtm, e_min + 0.5, n_max - 0.5, 1.0, cols, rows)
+
+    rim = []
+    for (e1, n1), (e2, n2) in zip(polygon, polygon[1:]):
+        steps = max(1, math.ceil(math.hypot(e2 - e1, n2 - n1)))
+        for k in range(steps + 1):
+            e, n = e1 + (e2 - e1) * k / steps, n1 + (n2 - n1) * k / steps
+            i = min(max(int(e - e_min), 0), cols - 1)
+            j = min(max(int(n_max - n), 0), rows - 1)
+            rim.append(ground[j, i])
+    rim = np.array(rim)
+    if np.isnan(rim).all():
+        return None
+    level = float(np.nanmin(rim))
+
     ee, nn = np.meshgrid(e_min + 0.5 + np.arange(cols), n_max - 0.5 - np.arange(rows))
-    inside = _inside(polygon, ee, nn) & ~np.isnan(ground)
-    return float(np.median(ground[inside])) if inside.any() else None
+    within = _inside(polygon, ee, nn) & ~np.isnan(ground)
+    if within.any() and float(ground[within].max()) - level > MAX_FALL:
+        return None
+    return level
 
 
 def build_water(snapshot: dict, cfg: WorldConfig, dtm: Path) -> list[dict]:

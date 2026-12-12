@@ -21,13 +21,23 @@ def square(x, z, size=10):
 def dtm(tmp_path):
     ground = np.full((200, 200), 30.0)
     ground[100:110, 100:110] = 27.4  # a basin on X 0..10, Z 0..10
-    ground[100:102, 100:110] = 29.0  # with a bank along its north side
+    ground[98:100, 98:112] = 29.0  # a bank along its north side
+    ground[110:112, 98:112] = 28.2  # a lower lip (the dam) along its south side
     return write_geotiff(tmp_path / "dtm.tif", 258000, 331350, 1.0, ground)
 
 
-def test_water_surface_sits_at_the_typical_lidar_level_inside_the_outline(cfg, dtm):
-    w = build_water(snap(way(3, square(0, 0), natural="water", water="reservoir")), cfg, dtm)
-    assert w == [{"id": 3, "level": 27.4, "points": [0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0]}]
+def test_water_level_is_the_lowest_point_of_its_rim(cfg, dtm):
+    # outline drawn just outside the basin, on the banks: the water can be no
+    # higher than the lowest bank, or it would overhang it
+    w = build_water(snap(way(3, square(-1, -1, 12), natural="water", water="reservoir")), cfg, dtm)
+    assert w == [{"id": 3, "level": 28.2, "points": [-1.0, -1.0, 11.0, -1.0, 11.0, 11.0, -1.0, 11.0]}]
+
+
+def test_water_mapped_across_a_steep_slope_is_skipped(cfg, tmp_path):
+    rows = np.arange(200, dtype=np.float64)
+    ground = np.tile((60.0 - 0.5 * rows)[:, None], (1, 200))  # falls 0.5 m per metre southwards
+    steep = write_geotiff(tmp_path / "steep.tif", 258000, 331350, 1.0, ground)
+    assert build_water(snap(way(3, square(0, 0), natural="water")), cfg, steep) == []
 
 
 def test_only_closed_water_areas_inside_the_slice_are_kept(cfg, dtm):
@@ -50,6 +60,6 @@ def test_water_with_no_lidar_under_it_is_skipped(cfg, dtm):
 
 def test_water_is_sorted_by_id(cfg, dtm):
     out = build_water(
-        snap(way(9, square(30, 30), natural="water"), way(2, square(0, 0), natural="water")), cfg, dtm
+        snap(way(9, square(30, 30), natural="water"), way(2, square(-1, -1, 12), natural="water")), cfg, dtm
     )
     assert [w["id"] for w in out] == [2, 9]

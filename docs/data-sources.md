@@ -47,14 +47,18 @@ its URL, checksum, licence and attribution. Downloads are cached in
   reading where it stands (trees 3 m to 25 m, 8 m where nothing shows; bushes
   0.8 m to 3 m, 1.5 m where nothing shows).
 - Buildings: each OpenStreetMap footprint is raised to the 80th percentile of
-  surface-minus-ground over the cells inside it (2.2 m to 25 m; 5 m where
-  the LiDAR shows nothing standing).
+  surface-minus-ground over the cells inside it (2.2 m to 25 m). Where the
+  LiDAR shows nothing standing, a building is drawn 2.2 m high and a ruin is
+  not drawn; 5 m is used only where the surface model has no data.
 
 ## OpenStreetMap
 
 - Roads, tracks, paths and steps, building footprints, still water
   (reservoirs and ponds) and the outline of Castell Harlech. Each body of
-  water is drawn flat at the median LiDAR ground height inside its outline.
+  water is drawn flat at the lowest LiDAR ground height along its outline, so
+  it never overhangs a bank, and the terrain inside the outline is lowered to
+  0.3 m under that level. Outlines lying across more than 3 m of slope are
+  not drawn.
 - Woods, forestry and scrub outlines. The plants inside them are generated,
   not surveyed: one tree per 7 m cell of a wood and one bush per 4 m cell of
   scrub, jittered by a hash of the area's id so every build plants the same
@@ -76,7 +80,8 @@ its URL, checksum, licence and attribution. Downloads are cached in
   attribution: <https://www.openstreetmap.org/copyright>. The snapshot and the
   `roads.json`, `buildings.json`, `water.json` and `vegetation/*.bin` the
   build derives from it are OpenStreetMap data and stay
-  under ODbL.
+  under ODbL. The heights and levels in those files come from the Welsh
+  Government LiDAR above (OGL v3).
 - Attribution shown in the game: "Map data © OpenStreetMap contributors
   (openstreetmap.org/copyright), under the Open Database Licence
   (opendatacommons.org/licenses/odbl/1-0)."

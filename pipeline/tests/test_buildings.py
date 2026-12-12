@@ -39,9 +39,38 @@ def test_building_takes_its_height_from_the_surface_model(cfg, rasters):
     assert b["top"] == pytest.approx(47.5, abs=0.01)
 
 
-def test_building_with_no_measurable_height_gets_the_default(cfg, rasters):
+def test_building_with_nothing_standing_is_drawn_low(cfg, rasters):
+    # the LiDAR looked and saw nothing 1 m tall: a low structure, not a 5 m block
     b = build_buildings(snap(way(8, square(40, 40), building="yes")), cfg, *rasters)[0]
-    assert b["top"] - b["base"] == pytest.approx(5.0 + 0.45, abs=0.02)
+    assert b["top"] - b["base"] == pytest.approx(2.2 + 0.45, abs=0.02)
+
+
+def test_ruin_with_nothing_standing_is_not_drawn(cfg, rasters):
+    assert build_buildings(snap(way(8, square(40, 40), building="ruins")), cfg, *rasters) == []
+
+
+def test_ruin_that_still_stands_is_drawn_at_its_height(cfg, rasters):
+    b = build_buildings(snap(way(7, square(0, 0), building="ruins")), cfg, *rasters)[0]
+    assert b["top"] == pytest.approx(47.5, abs=0.01)
+
+
+def test_building_where_the_surface_model_has_no_data_gets_the_default(cfg, tmp_path):
+    ground = np.full((200, 200), 10.0)
+    dtm = write_geotiff(tmp_path / "dtm.tif", 258000, 331350, 1.0, ground)
+    dsm = write_geotiff(tmp_path / "dsm.tif", 258000, 331350, 1.0, np.full((200, 200), -9999.0))
+    b = build_buildings(snap(way(9, square(0, 0), building="yes")), cfg, dsm, dtm)[0]
+    assert b["top"] == pytest.approx(15.0)
+
+
+def test_height_is_the_80th_percentile_of_what_stands(cfg, tmp_path):
+    ground = np.full((200, 200), 10.0)
+    surface = ground.copy()
+    surface[100:110, 100:108] += 4.0  # 80 cells at 4 m
+    surface[100:110, 108:110] += 9.0  # 20 cells at 9 m (a chimney stack or a tree)
+    dtm = write_geotiff(tmp_path / "dtm.tif", 258000, 331350, 1.0, ground)
+    dsm = write_geotiff(tmp_path / "dsm.tif", 258000, 331350, 1.0, surface)
+    b = build_buildings(snap(way(9, square(0, 0), building="yes")), cfg, dsm, dtm)[0]
+    assert 14.0 <= b["top"] <= 15.1  # 4 m, not the 9 m outlier
 
 
 def test_building_height_is_capped(cfg, tmp_path):

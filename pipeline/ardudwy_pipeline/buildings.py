@@ -6,24 +6,24 @@ from pathlib import Path
 import numpy as np
 
 from .config import WorldConfig
+from .geometry import area as _area
 from .grid import bng_to_world
 from .roads import EDGE_MARGIN, tile_extent
-from .structures import _inside
+from .geometry import inside as _inside
 from .terrain import sample_grid
 
-DEFAULT_HEIGHT = 5.0  # metres, where LiDAR shows nothing standing
+DEFAULT_HEIGHT = 5.0  # metres, where the surface model has no data at all
 MIN_HEIGHT = 2.2
 MAX_HEIGHT = 25.0
 STANDING = 1.0  # a cell counts as building if the surface is this far above ground
 HEIGHT_PERCENTILE = 80
 
 
-def _area(points) -> float:
-    return 0.5 * sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:]))
+def _measure(polygon, dsm: Path, dtm: Path) -> tuple[float, float, float | None]:
+    """(lowest ground, typical ground, height) for a BNG footprint.
 
-
-def _measure(polygon, dsm: Path, dtm: Path) -> tuple[float, float, float]:
-    """(lowest ground, typical ground, height) for a BNG footprint."""
+    Height is None where the LiDAR looked and found nothing standing.
+    """
     es = [p[0] for p in polygon]
     ns = [p[1] for p in polygon]
     e_min, n_max = math.floor(min(es)), math.ceil(max(ns))
@@ -42,8 +42,13 @@ def _measure(polygon, dsm: Path, dtm: Path) -> tuple[float, float, float]:
     g = ground[inside]
     above = (surface - ground)[inside]
     standing = above[~np.isnan(above) & (above >= STANDING)]
-    height = float(np.percentile(standing, HEIGHT_PERCENTILE)) if standing.size >= 4 else DEFAULT_HEIGHT
-    return float(g.min()), float(np.median(g)), min(max(height, MIN_HEIGHT), MAX_HEIGHT)
+    if standing.size >= 4:
+        height = min(max(float(np.percentile(standing, HEIGHT_PERCENTILE)), MIN_HEIGHT), MAX_HEIGHT)
+    elif np.isnan(above).all():
+        height = DEFAULT_HEIGHT
+    else:
+        height = None
+    return float(g.min()), float(np.median(g)), height
 
 
 def build_buildings(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> list[dict]:
@@ -62,6 +67,10 @@ def build_buildings(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> l
         if not all(lo_x <= x <= hi_x and lo_z <= z <= hi_z for x, z in world):
             continue
         base, typical, height = _measure(pts, dsm, dtm)
+        if height is None:
+            if way["tags"]["building"] == "ruins":
+                continue  # a ruin with nothing left standing is an outline on the ground
+            height = MIN_HEIGHT
         out.append(
             {
                 "id": way["id"],

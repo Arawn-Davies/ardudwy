@@ -138,14 +138,43 @@ test("loadWorld adds building walls and roofs", async () => {
   expect(buildings.getObjectByName("buildings:roofs")).toBeDefined();
 });
 
+// A backdrop that slopes: sample (j, i) of the 5 x 5, 50 m grid is 10 m * i + 1 m * j,
+// so height = 22 + x / 5 + z / 50 for world x, z in -100..100.
+const slopedBackdrop = () => {
+  const raw = new Uint16Array(25);
+  for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) raw[j * 5 + i] = 5000 + (10 * i + j) * 50;
+  return raw.buffer;
+};
+const slopedFetch = async (url: string) => (url.includes("backdrop") ? slopedBackdrop() : grid(5));
+
 test("groundHeight falls back to the backdrop outside the detailed tiles", async () => {
-  // tiles cover x -4..8, z 0..4; the backdrop (5 samples, 50 m) covers +-100 m at 40 m
-  const { groundHeight } = await loadWorld(manifest, "world/", async (url) =>
-    url.includes("backdrop") ? new Uint16Array(25).fill(7000).buffer : grid(5),
-  );
-  expect(groundHeight(60, 60)).toBeCloseTo(40);
+  // tiles cover x -4..8, z 0..4 at 0 m
+  const { groundHeight } = await loadWorld(manifest, "world/", slopedFetch);
+  expect(groundHeight(60, -80)).toBeCloseTo(22 + 12 - 1.6);
+  expect(groundHeight(-80, 60)).toBeCloseTo(22 - 16 + 1.2);
+  expect(groundHeight(100, 100)).toBeCloseTo(44); // the last sample is still the backdrop
   expect(groundHeight(1, 1)).toBeCloseTo(0); // a tile wins where there is one
-  expect(groundHeight(9999, 9999)).toBe(0); // beyond everything
+  expect(groundHeight(100.5, 0)).toBe(0); // beyond everything
+  expect(groundHeight(9999, 9999)).toBe(0);
+});
+
+test("floorHeight never drops below the detailed terrain's edge just outside it", async () => {
+  // tiles at 30 m; the backdrop under and around them has been lowered to 5 m
+  const tiles30 = new Uint16Array(25).fill(6500).buffer;
+  const low = new Uint16Array(25).fill(5250).buffer;
+  const { floorHeight, groundHeight } = await loadWorld(manifest, "world/", async (url) =>
+    url.includes("backdrop") ? low : tiles30,
+  );
+  expect(groundHeight(9, 2)).toBeCloseTo(5); // 1 m east of the tiles: the lowered backdrop
+  expect(floorHeight(9, 2)).toBeCloseTo(30); // but the floor holds at the tile edge
+  expect(floorHeight(2, -1)).toBeCloseTo(30); // and 1 m north
+  expect(floorHeight(2, 2)).toBeCloseTo(30); // on the tiles it is the terrain
+  expect(floorHeight(90, 2)).toBeCloseTo(5); // well clear of the tiles it is the backdrop
+});
+
+test("floorHeight follows the backdrop where that is higher than the tile edge", async () => {
+  const { floorHeight } = await loadWorld(manifest, "world/", slopedFetch);
+  expect(floorHeight(9, 2)).toBeCloseTo(22 + 9 / 5 + 2 / 50);
 });
 
 test("loadWorld adds still water", async () => {

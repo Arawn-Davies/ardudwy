@@ -8,7 +8,7 @@ from .backdrop import build_backdrop
 from .buildings import build_buildings
 from .config import WorldConfig
 from .fetch import Source
-from .grid import slice_tiles
+from .grid import slice_tiles, world_to_bng
 from .osm import load_snapshot
 from .roads import build_roads
 from .structures import CELL, build_structure, castle_polygon, structure_window
@@ -61,10 +61,18 @@ def build_world(
 
 
 def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
+    snapshot = load_snapshot(osm) if osm is not None else None
+    water_bodies = build_water(snapshot, cfg, dtm) if snapshot is not None else []
+    carve = []
+    for body in water_bodies:
+        pts = body["points"]
+        ring = [world_to_bng(pts[k], pts[k + 1], cfg) for k in range(0, len(pts), 2)]
+        carve.append((ring + ring[:1], body["level"]))
+
     tiles = []
     for tx, tz in slice_tiles(cfg):
         rel = f"tiles/{tx}_{tz}/height.bin"
-        _write_heights(out_dir / rel, build_tile(tx, tz, cfg, dtm, terrain50))
+        _write_heights(out_dir / rel, build_tile(tx, tz, cfg, dtm, terrain50, water=carve))
         tiles.append({"file": rel, "tx": tx, "tz": tz})
 
     _write_heights(out_dir / BACKDROP_FILE, build_backdrop(cfg, terrain50, dtm))
@@ -83,7 +91,6 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
         "tiles": tiles,
         "version": MANIFEST_VERSION,
     }
-    snapshot = load_snapshot(osm) if osm is not None else None
     if snapshot is not None:
         roads = {
             "licence": OSM_LICENCE,
@@ -96,7 +103,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
         )
         manifest["roads"] = {"file": ROADS_FILE}
     if snapshot is not None:
-        water = {"licence": OSM_LICENCE, "source": OSM_SOURCE, "water": build_water(snapshot, cfg, dtm)}
+        water = {"licence": OSM_LICENCE, "source": OSM_SOURCE, "water": water_bodies}
         (out_dir / WATER_FILE).write_text(
             json.dumps(water, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
             encoding="utf-8",

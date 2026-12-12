@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { buildBuildingGeometries, parseBuildings } from "./buildings";
-import { decodeGrid, decodeHeights, sampleHeight } from "./heightmap";
+import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry } from "./structures";
@@ -12,8 +12,14 @@ import { tileKey, tileOf, tileOrigin } from "./tileGrid";
 export type LoadResult = {
   group: THREE.Group;
   failed: { key: string; reason: string }[];
-  /** Terrain height under a world position: detailed tiles, else the backdrop, else 0. */
+  /** Height of the drawn ground under a world position: detailed tiles, else the backdrop, else 0. */
   groundHeight: (x: number, z: number) => number;
+  /**
+   * The lowest a viewer may stand: the drawn ground, except that just outside
+   * the detailed tiles (where the backdrop is lowered beneath them) it never
+   * drops below the tiles' edge.
+   */
+  floorHeight: (x: number, z: number) => number;
 };
 
 const TILE_STRIDE = 2;
@@ -89,15 +95,37 @@ export async function loadWorld(
     far = backdrop[0].value;
   } else failed.push({ key: "backdrop", reason: reasonOf(backdrop[0].reason) });
 
-  const groundHeight = (x: number, z: number) => {
+  const tileSurface = (x: number, z: number): number | undefined => {
     const { tx, tz } = tileOf(x, z, tileSize);
     const heights = tileHeights.get(tileKey(tx, tz));
-    if (!heights) {
-      if (!far || Math.abs(x) > far.half || Math.abs(z) > far.half) return 0;
-      return sampleHeight(far.heights, b.samples, b.spacing, x + far.half, z + far.half);
-    }
+    if (!heights) return undefined;
     const o = tileOrigin(tx, tz, tileSize);
-    return sampleHeight(heights, samples, spacing, x - o.x, z - o.z);
+    return sampleSurface(heights, samples, spacing, TILE_STRIDE, x - o.x, z - o.z);
+  };
+  const backdropSurface = (x: number, z: number): number => {
+    if (!far || Math.abs(x) > far.half || Math.abs(z) > far.half) return 0;
+    return sampleSurface(far.heights, b.samples, b.spacing, BACKDROP_STRIDE, x + far.half, z + far.half);
+  };
+  const groundHeight = (x: number, z: number) => tileSurface(x, z) ?? backdropSurface(x, z);
+
+  const txs = manifest.tiles.map((t) => t.tx);
+  const tzs = manifest.tiles.map((t) => t.tz);
+  const edge = 1e-6; // stay just inside the last tile when clamping onto its far edge
+  const extent = {
+    x0: Math.min(...txs) * tileSize,
+    x1: (Math.max(...txs) + 1) * tileSize - edge,
+    z0: Math.min(...tzs) * tileSize,
+    z1: (Math.max(...tzs) + 1) * tileSize - edge,
+  };
+  const floorHeight = (x: number, z: number) => {
+    const here = tileSurface(x, z);
+    if (here !== undefined) return here;
+    const far = backdropSurface(x, z);
+    if (manifest.tiles.length === 0) return far;
+    const cx = Math.min(Math.max(x, extent.x0), extent.x1);
+    const cz = Math.min(Math.max(z, extent.z0), extent.z1);
+    if (Math.max(Math.abs(x - cx), Math.abs(z - cz)) > b.spacing) return far;
+    return Math.max(far, tileSurface(cx, cz) ?? far);
   };
 
   if (manifest.roads) {
@@ -201,5 +229,5 @@ export async function loadWorld(
     }
   }
 
-  return { group, failed, groundHeight };
+  return { group, failed, groundHeight, floorHeight };
 }
