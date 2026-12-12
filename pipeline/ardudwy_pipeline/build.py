@@ -9,12 +9,13 @@ from .buildings import build_buildings
 from .config import WorldConfig
 from .fetch import Source
 from .grid import slice_tiles, world_to_bng
+from .landcover import CLASSES, STEP, build_landcover
 from .osm import load_snapshot
 from .roads import build_roads
 from .structures import CELL, build_structure, castle_polygon, structure_window
 from .vegetation import build_vegetation, pack
 from .water import build_water
-from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, build_tile
+from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, build_tile, decode_heights
 
 MANIFEST_VERSION = 1
 BACKDROP_FILE = "backdrop/height.bin"
@@ -72,8 +73,15 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
     tiles = []
     for tx, tz in slice_tiles(cfg):
         rel = f"tiles/{tx}_{tz}/height.bin"
-        _write_heights(out_dir / rel, build_tile(tx, tz, cfg, dtm, terrain50, water=carve))
-        tiles.append({"file": rel, "tx": tx, "tz": tz})
+        encoded = build_tile(tx, tz, cfg, dtm, terrain50, water=carve)
+        _write_heights(out_dir / rel, encoded)
+        entry = {"file": rel, "tx": tx, "tz": tz}
+        if snapshot is not None:
+            cover_rel = f"tiles/{tx}_{tz}/cover.bin"
+            cover = build_landcover(tx, tz, cfg, decode_heights(encoded), snapshot["ways"])
+            (out_dir / cover_rel).write_bytes(cover.tobytes())
+            entry["cover"] = cover_rel
+        tiles.append(entry)
 
     _write_heights(out_dir / BACKDROP_FILE, build_backdrop(cfg, terrain50, dtm))
 
@@ -91,6 +99,8 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
         "tiles": tiles,
         "version": MANIFEST_VERSION,
     }
+    if snapshot is not None:
+        manifest["cover"] = {"classes": list(CLASSES), "samples": cfg.tile_size // STEP + 1, "step": STEP}
     if snapshot is not None:
         roads = {
             "licence": OSM_LICENCE,

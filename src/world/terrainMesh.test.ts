@@ -75,3 +75,24 @@ test("the top surface is unchanged by a skirt", () => {
   const skirted = buildTerrainGeometry(h, 5, 1, 1, { skirt: 3 }).getAttribute("position");
   for (let i = 0; i < plain.count * 3; i++) expect(skirted.array[i]).toBe(plain.array[i]);
 });
+
+test("a colour for each sample becomes the vertex colours, skirts included", () => {
+  const h = new Float32Array(25).fill(3); // 5x5
+  const colour = (i: number, j: number, out: number[]) => {
+    out[0] = i / 10;
+    out[1] = j / 10;
+    out[2] = 0.5;
+  };
+  const g = buildTerrainGeometry(h, 5, 1, 2, { colour, skirt: 1 });
+  const c = g.getAttribute("color");
+  const p = g.getAttribute("position");
+  expect(c.count).toBe(p.count);
+  for (let v = 0; v < p.count; v++) {
+    expect(c.getX(v)).toBeCloseTo(p.getX(v) / 10);
+    expect(c.getY(v)).toBeCloseTo(p.getZ(v) / 10);
+    expect(c.getZ(v)).toBeCloseTo(0.5);
+  }
+});
+
+test("without a colour there is no colour attribute", () =>
+  expect(buildTerrainGeometry(new Float32Array(25), 5, 1, 1).getAttribute("color")).toBeUndefined());

@@ -5,6 +5,8 @@ export type TerrainOptions = {
   window?: { i0: number; j0: number; ni: number; nj: number };
   /** Hang a vertical flange this many metres below every edge, to hide gaps between neighbours. */
   skirt?: number;
+  /** Write the colour of height sample (i, j) into `out`; gives the geometry vertex colours. */
+  colour?: (i: number, j: number, out: number[]) => void;
 };
 
 /**
@@ -43,6 +45,8 @@ export function buildTerrainGeometry(
   const edgeVertices = skirt > 0 ? 2 * (nx + nz) : 0;
   const positions = new Float32Array((nx * nz + edgeVertices) * 3);
   const normals = new Float32Array((nx * nz + edgeVertices) * 3);
+  const colours = options.colour ? new Float32Array((nx * nz + edgeVertices) * 3) : undefined;
+  const rgb = [0, 0, 0];
   const h = (i: number, j: number) => heights[j * samples + i];
 
   for (let vj = 0; vj < nz; vj++) {
@@ -64,6 +68,12 @@ export function buildTerrainGeometry(
       normals[o] = sx / len;
       normals[o + 1] = 1 / len;
       normals[o + 2] = sz / len;
+      if (colours && options.colour) {
+        options.colour(i, j, rgb);
+        colours[o] = rgb[0];
+        colours[o + 1] = rgb[1];
+        colours[o + 2] = rgb[2];
+      }
     }
   }
 
@@ -104,6 +114,11 @@ export function buildTerrainGeometry(
         normals[v * 3] = normals[t * 3];
         normals[v * 3 + 1] = normals[t * 3 + 1];
         normals[v * 3 + 2] = normals[t * 3 + 2];
+        if (colours) {
+          colours[v * 3] = colours[t * 3];
+          colours[v * 3 + 1] = colours[t * 3 + 1];
+          colours[v * 3 + 2] = colours[t * 3 + 2];
+        }
         return v;
       });
       for (let e = 0; e < edge.top.length - 1; e++) {
@@ -125,6 +140,7 @@ export function buildTerrainGeometry(
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   g.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  if (colours) g.setAttribute("color", new THREE.BufferAttribute(colours, 3));
   g.setIndex(new THREE.BufferAttribute(index, 1));
   g.computeBoundingSphere();
   g.computeBoundingBox();

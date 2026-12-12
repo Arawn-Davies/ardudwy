@@ -363,3 +363,36 @@ test("loadWorld hands back the roads it read, for whoever walks them", async () 
   expect(roads.map((r) => r.id)).toEqual(["1:0"]);
   expect((await loadWorld(manifest, "world/", okFetch)).roads).toEqual([]);
 });
+
+test("tiles are coloured by their land cover where there is one", async () => {
+  const covered: WorldManifest = {
+    ...manifest,
+    tileSize: 4,
+    samples: 5,
+    cover: { classes: ["grass", "sand"], samples: 3, step: 2 },
+    tiles: [{ tx: 0, tz: 0, file: "tiles/0_0/height.bin", cover: "tiles/0_0/cover.bin" }],
+  };
+  const { group, failed } = await loadWorld(covered, "world/", async (url) =>
+    url.endsWith("cover.bin") ? new Uint8Array(9).fill(1).buffer : grid(5),
+  );
+  expect(failed).toEqual([]);
+  const tile = group.getObjectByName("tile:0_0") as unknown as {
+    levels: { object: { geometry: { getAttribute(n: string): unknown }; material: { vertexColors: boolean } } }[];
+  };
+  expect(tile.levels[0].object.geometry.getAttribute("color")).toBeDefined();
+  expect(tile.levels[0].object.material.vertexColors).toBe(true);
+});
+
+test("a missing cover file is reported and the tile is still drawn", async () => {
+  const covered: WorldManifest = {
+    ...manifest,
+    cover: { classes: ["grass"], samples: 3, step: 2 },
+    tiles: [{ tx: 0, tz: 0, file: "tiles/0_0/height.bin", cover: "tiles/0_0/cover.bin" }],
+  };
+  const { group, failed } = await loadWorld(covered, "world/", async (url) => {
+    if (url.endsWith("cover.bin")) throw new Error("HTTP 404");
+    return grid(5);
+  });
+  expect(failed).toEqual([{ key: "cover:0_0", reason: "HTTP 404" }]);
+  expect(group.getObjectByName("tile:0_0")).toBeDefined();
+});

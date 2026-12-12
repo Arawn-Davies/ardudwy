@@ -5,6 +5,7 @@ import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry } from "./structures";
+import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
 import { buildWaterGeometry, parseWater } from "./water";
@@ -75,17 +76,30 @@ export async function loadWorld(
   const spacing = tileSize / (samples - 1);
 
   const tileMaterial = new THREE.MeshStandardMaterial({ color: 0x6f8f5a, roughness: 1 });
+  const coveredMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  const COVER_VARIATION = 0.07;
   const backdropMaterial = new THREE.MeshStandardMaterial({ color: 0x7d9478, roughness: 1 });
 
   const tileJobs = manifest.tiles.map(async (t) => {
     const heights = decodeHeights(await fetchBuf(baseUrl + t.file), samples, height);
+    let colour: ((i: number, j: number, out: number[]) => void) | undefined;
+    if (t.cover && manifest.cover) {
+      const c = manifest.cover;
+      try {
+        const cover = decodeCover(await fetchBuf(baseUrl + t.cover), c.samples);
+        colour = coverColourer(cover, c.samples, c.step, c.classes, COVER_VARIATION);
+      } catch (e) {
+        failed.push({ key: `cover:${tileKey(t.tx, t.tz)}`, reason: reasonOf(e) });
+      }
+    }
     const mesh = new THREE.LOD();
     for (const level of TILE_LEVELS) {
       if ((samples - 1) % level.stride !== 0) continue;
       const geometry = buildTerrainGeometry(heights, samples, spacing, level.stride, {
         skirt: spacing * level.stride * SKIRT_PER_STRIDE,
+        colour,
       });
-      const levelMesh = new THREE.Mesh(geometry, tileMaterial);
+      const levelMesh = new THREE.Mesh(geometry, colour ? coveredMaterial : tileMaterial);
       levelMesh.position.set(-tileSize / 2, 0, -tileSize / 2);
       mesh.addLevel(levelMesh, level.distance);
     }
