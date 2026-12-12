@@ -6,15 +6,25 @@ import { buildWalkGraph } from "./pedestrians";
 const size = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
 const box = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);
 
-test("a figure is about 1.75 m tall, shoulder-wide and standing on the ground", () => {
+test("a figure is a little over a metre tall and standing on the ground", () => {
   const { group } = buildHumanFigure(0);
+  group.updateMatrixWorld(true);
   const b = box(group);
   expect(b.min.y).toBeCloseTo(0, 1);
-  expect(b.max.y).toBeGreaterThan(1.68);
-  expect(b.max.y).toBeLessThan(1.85);
+  expect(b.max.y).toBeGreaterThan(1.0);
+  expect(b.max.y).toBeLessThan(1.12);
   const s = size(group);
-  expect(s.x).toBeGreaterThan(0.45);
-  expect(s.x).toBeLessThan(0.7);
+  expect(s.x).toBeGreaterThan(0.27);
+  expect(s.x).toBeLessThan(0.42);
+});
+
+test("a figure can sit, knees forward, at the wheel", () => {
+  const { group, sit } = buildHumanFigure(0);
+  sit();
+  group.updateMatrixWorld(true);
+  const legs = box(group.getObjectByName("leftLeg")!);
+  expect(legs.min.y).toBeGreaterThan(0.4); // the feet are off the ground, level with the hips
+  expect(legs.min.z).toBeLessThan(-0.3); // legs out in front
 });
 
 test("it has a head, a body, two arms and two legs", () => {
@@ -29,11 +39,11 @@ test("walking swings each leg forward in turn, with the opposite arm", () => {
   const footZ = (name: string) => box(group.getObjectByName(name)!).min.z;
   animate(Math.PI / 2); // left leg forward
   group.updateMatrixWorld(true);
-  expect(footZ("leftLeg")).toBeLessThan(footZ("rightLeg") - 0.3); // forward is -z
+  expect(footZ("leftLeg")).toBeLessThan(footZ("rightLeg") - 0.15); // forward is -z
   expect(box(group.getObjectByName("rightArm")!).min.z).toBeLessThan(box(group.getObjectByName("leftArm")!).min.z);
   animate(-Math.PI / 2);
   group.updateMatrixWorld(true);
-  expect(footZ("rightLeg")).toBeLessThan(footZ("leftLeg") - 0.3);
+  expect(footZ("rightLeg")).toBeLessThan(footZ("leftLeg") - 0.15);
 });
 
 test("people look different from one another", () => {

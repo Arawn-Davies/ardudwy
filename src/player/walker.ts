@@ -8,7 +8,7 @@ const RUN_SPEED = 6;
 const GRAVITY = 20; // metres per second squared
 const JUMP_SPEED = 6; // about 0.9 m high
 const STEP_DOWN = 0.6; // metres the walker will step down without falling
-const HEAD_HEIGHT = 1.6;
+const HEAD_HEIGHT = 1.3; // where the follow camera looks from, a little above the figure
 
 /**
  * Advance a walker one frame. `pos` is where their feet are. Heading 0 faces

@@ -65,11 +65,19 @@ function colourFor(look: Part["look"], seed: number, police: boolean): number {
   return pick(LOOKS[look], seed, salt);
 }
 
-const STRIDE = 1.5; // metres per full cycle of the legs
+/** People are drawn at this fraction of life size, to sit with the rest of the world. */
+export const FIGURE_SCALE = 0.6;
+const STRIDE = 1.5 * FIGURE_SCALE; // metres per full cycle of the legs
 
 /** One figure as a scene object, for the player; `animate` poses it at a point in its stride. */
-export function buildHumanFigure(seed: number): { group: THREE.Group; animate: (phase: number) => void } {
+export function buildHumanFigure(seed: number): {
+  group: THREE.Group;
+  animate: (phase: number) => void;
+  /** Pose as if sitting in a car seat: legs forward, hands out to the wheel. */
+  sit: () => void;
+} {
   const group = new THREE.Group();
+  group.scale.setScalar(FIGURE_SCALE);
   const joints: { joint: THREE.Object3D; part: Part }[] = [];
   for (const part of PARTS) {
     const joint = new THREE.Group();
@@ -88,6 +96,13 @@ export function buildHumanFigure(seed: number): { group: THREE.Group; animate: (
     animate(phase: number) {
       for (const { joint, part } of joints) joint.rotation.x = part.swing * Math.sin(phase) * part.reach;
     },
+    sit() {
+      for (const { joint, part } of joints) {
+        if (part.name.endsWith("Leg")) joint.rotation.x = Math.PI / 2;
+        else if (part.name.endsWith("Arm")) joint.rotation.x = 1.1;
+        else joint.rotation.x = 0;
+      }
+    },
   };
 }
 
@@ -96,7 +111,7 @@ export function strideAfter(phase: number, distance: number): number {
   return (phase + (distance / STRIDE) * Math.PI * 2) % (Math.PI * 2);
 }
 
-const LIE_LIFT = 0.12; // metres: half the body's depth, so a fallen figure lies on the ground
+const LIE_LIFT = 0.12 * FIGURE_SCALE; // metres: half the body's depth, so a fallen figure lies on the ground
 
 /** Every pedestrian as a figure, one instanced mesh per body part, room for `capacity`. */
 export function createCrowd(capacity: number) {
@@ -130,7 +145,7 @@ export function createCrowd(capacity: number) {
   const quat = new THREE.Quaternion();
   const turn = new THREE.Quaternion();
   const tip = new THREE.Quaternion();
-  const one = new THREE.Vector3(1, 1, 1);
+  const one = new THREE.Vector3(FIGURE_SCALE, FIGURE_SCALE, FIGURE_SCALE);
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   const up = new THREE.Vector3(0, 1, 0);
   const across = new THREE.Vector3(1, 0, 0);

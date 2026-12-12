@@ -9,7 +9,7 @@ const WALKABLE = new Set([
 /** Kinds of way found in the town itself, where people start out. */
 const STREET = new Set(["residential", "living_street", "pedestrian", "footway", "steps", "service"]);
 
-const BODY = 0.3; // metres: a pedestrian's radius
+const BODY = 0.2; // metres: a pedestrian's radius
 const FALL_TIME = 0.4; // seconds to go from upright to flat
 const DOWN_TIME = 8; // seconds before someone knocked over gets up again
 const CAR_REACH = 0.75; // metres: radius of each of the circles that stand in for the car's body

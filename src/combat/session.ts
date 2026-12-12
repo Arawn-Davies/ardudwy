@@ -5,7 +5,9 @@ import type { Car } from "../player/car";
 import { type ObstacleIndex, resolve } from "../world/obstacles";
 import { firstHit, lineOfSight } from "./rays";
 import { CRIME, crime, newWanted, stepWanted } from "./wanted";
-import { type Arsenal, canFire, newArsenal, pull, select } from "./weapons";
+import { type Arsenal, WEAPONS, canFire, newArsenal, pull, select } from "./weapons";
+
+const WEAPON_NUMBER = (id: string) => WEAPONS.findIndex((w) => w.id === id) + 1;
 
 const POLICE_BY_LEVEL = [0, 2, 4, 6, 8, 10];
 export const MAX_POLICE = 10;
@@ -109,6 +111,17 @@ export function createCombat(opts: {
       select(arsenal, n);
     },
 
+    snapshot() {
+      return { health: player.health, wanted: wanted.level, weapon: WEAPON_NUMBER(arsenal.current.id) };
+    },
+
+    restore(s: { health: number; wanted: number; weapon: number }) {
+      player.health = s.health;
+      wanted.level = s.wanted;
+      wanted.unseen = 0;
+      select(arsenal, s.weapon);
+    },
+
     /** Use the current weapon, on foot only. */
     attack(now: number) {
       if (controls.mode() !== "walk" || !canFire(arsenal, now)) return;
@@ -181,7 +194,8 @@ export function createCombat(opts: {
 
       // running people down
       const car = controls.car();
-      if (car && controls.mode() === "drive") {
+      if (car && Math.abs(car.speed) > 0.5) {
+        // driven or abandoned and still rolling, it knocks people down
         const speed = Math.abs(car.speed);
         knockDown(actors, graph, car, clear, (p) => {
           const a = p as Actor;

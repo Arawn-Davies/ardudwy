@@ -123,14 +123,14 @@ const lone = () => {
 test("a walker cannot stand inside a pedestrian", () => {
   const { g, p } = lone();
   const out = avoidPedestrians(0.2, -10, 0.35, [p], g);
-  expect(Math.hypot(out.x - 0, out.z + 10)).toBeCloseTo(0.35 + 0.3);
+  expect(Math.hypot(out.x - 0, out.z + 10)).toBeCloseTo(0.35 + 0.2);
   expect(out.x).toBeGreaterThan(0);
   expect(avoidPedestrians(5, -10, 0.35, [p], g)).toEqual({ x: 5, z: -10 });
 });
 
 test("a moving car knocks down the pedestrian it runs into", () => {
   const { g, p } = lone();
-  const hit = knockDown([p], g, { x: 0, z: -8, heading: 0, speed: 10 });
+  const hit = knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 10 });
   expect(hit).toBe(1);
   expect(p.down).toBeDefined();
   stepPedestrians([p], g, 0.1);
@@ -164,7 +164,7 @@ test("reversing into someone knocks them the way the car is travelling", () => {
 
 test("someone knocked down lies where they fell, then gets up and walks on", () => {
   const { g, p } = lone();
-  knockDown([p], g, { x: 0, z: -8, heading: 0, speed: 10 });
+  knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 10 });
   const fell = pedestrianPose(p, g);
   stepPedestrians([p], g, 1);
   const lying = pedestrianPose(p, g);
@@ -179,7 +179,7 @@ test("someone knocked down lies where they fell, then gets up and walks on", () 
 
 test("someone already down is not knocked again", () => {
   const { g, p } = lone();
-  knockDown([p], g, { x: 0, z: -8, heading: 0, speed: 10 });
+  knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 10 });
   const first = { ...p.down! };
   expect(knockDown([p], g, { x: first.x, z: first.z + 1, heading: 0, speed: 10 })).toBe(0);
   expect(p.down).toEqual(first);
@@ -188,14 +188,14 @@ test("someone already down is not knocked again", () => {
 test("a faster car throws them further", () => {
   const slow = lone();
   const fast = lone();
-  knockDown([slow.p], slow.g, { x: 0, z: -8, heading: 0, speed: 4 });
-  knockDown([fast.p], fast.g, { x: 0, z: -8, heading: 0, speed: 30 });
+  knockDown([slow.p], slow.g, { x: 0, z: -8.2, heading: 0, speed: 4 });
+  knockDown([fast.p], fast.g, { x: 0, z: -8.2, heading: 0, speed: 30 });
   expect(pedestrianPose(fast.p, fast.g).z).toBeLessThan(pedestrianPose(slow.p, slow.g).z);
 });
 
 test("a pedestrian who is down does not block a walker", () => {
   const { g, p } = lone();
-  knockDown([p], g, { x: 0, z: -8, heading: 0, speed: 10 });
+  knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 10 });
   const at = pedestrianPose(p, g);
   expect(avoidPedestrians(at.x, at.z, 0.35, [p], g)).toEqual({ x: at.x, z: at.z });
 });
@@ -228,6 +228,6 @@ test("someone thrown at a building lands outside it", () => {
   const { g, p } = lone();
   // a wall of a building just north of them
   const clear = (x: number, z: number) => (z < -11 ? { x, z: -11 } : { x, z });
-  knockDown([p], g, { x: 0, z: -8, heading: 0, speed: 30 }, clear);
+  knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 30 }, clear);
   expect(p.down!.z).toBeGreaterThanOrEqual(-11);
 });

@@ -39,7 +39,14 @@ about 12 seconds to reach 60. Off the road it has half the grip and far more
 drag, so it is slower and gives up on hills it would climb on tarmac, and
 nothing drives up a cliff.
 
-People walk the streets and paths, 600 of them. On foot you cannot walk
+A car you jump out of keeps rolling until it stops, and still hits people
+and walls on the way. You can see yourself at the wheel through the glass.
+
+The game saves itself every couple of seconds in the browser, so a refresh
+puts you back where you were (an address with ?e= and n= starts you there
+instead).
+
+People walk the streets and paths, 600 of them, drawn at 0.6 of life size. On foot you cannot walk
 through them; hit one with the car and they are knocked down.
 
 On foot, click to use your weapon: 1 is fists, 2 a pistol. The camera sits

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { Sky } from "three/addons/objects/Sky.js";
 import { parseStartView } from "./camera/startView";
+import { SAVE_KEY, parseSave, serialiseSave } from "./save";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { MAX_POLICE, createCombat } from "./combat/session";
 import type { Actor } from "./npc/behaviour";
@@ -121,6 +122,12 @@ async function start(): Promise<void> {
   const lastFigure = new THREE.Vector3(NaN, 0, 0);
   const carMesh = buildCarMesh();
   scene.add(carMesh);
+  // You, at the wheel: right-hand drive, seen through the glass while driving.
+  const driver = buildHumanFigure(4242);
+  driver.sit();
+  driver.group.position.set(0.3, 0.38, 0.25);
+  driver.group.visible = false;
+  carMesh.add(driver.group);
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
   let roadIndex: RoadIndex | undefined;
@@ -161,7 +168,7 @@ async function start(): Promise<void> {
   world.group.traverse((o) => {
     const name = o.name;
     if (!(o as THREE.Mesh).isMesh) return;
-    const caster = /^(buildings|structure|vegetation:trees)/.test(name);
+    const caster = /^(buildings|structure|vegetation:trees|barriers:(wall|hedge))/.test(name);
     o.castShadow = caster;
     o.receiveShadow = !name.startsWith("backdrop");
   });
@@ -186,6 +193,23 @@ async function start(): Promise<void> {
     respawnAt: { x: DEFAULT_START.x, z: DEFAULT_START.z },
     message: (text) => overlay.say(text),
   });
+  // Carry on where you left off, unless the address asks to start somewhere.
+  const asked = /[?&](e|n)=/.test(window.location.search);
+  const saved = asked ? undefined : parseSave(localStorage.getItem(SAVE_KEY));
+  if (saved) {
+    controls.restore(saved);
+    combat.restore(saved);
+  }
+  const save = () => {
+    try {
+      localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...controls.snapshot(), ...combat.snapshot() }));
+    } catch {
+      // storage full or blocked: the game goes on unsaved
+    }
+  };
+  setInterval(save, 2000);
+  window.addEventListener("pagehide", save);
+
   canvas.addEventListener("mousedown", (e) => {
     if (e.button === 0 && document.pointerLockElement === canvas) combat.attack(performance.now() / 1000);
   });
@@ -224,6 +248,7 @@ async function start(): Promise<void> {
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
     controls.update(dt);
+    driver.group.visible = controls.mode() === "drive";
     const focus = controls.player();
     followSun(focus.x, focus.y, focus.z);
     updateVisibility(world.chunks, camera.position.x, camera.position.z);

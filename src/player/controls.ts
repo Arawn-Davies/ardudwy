@@ -1,10 +1,18 @@
 import * as THREE from "three";
 import { keepAboveGround, stepFly } from "../camera/flyCamera";
 import { type Car, type Surface, newCar, stepCar } from "./car";
-import { driveStep } from "./drive";
+import { coast, driveStep } from "./drive";
 import { type Walker, followCamera, stepWalker } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive";
+export type ControlState = {
+  mode: Mode;
+  camera: { x: number; y: number; z: number };
+  yaw: number;
+  pitch: number;
+  walker: { x: number; y: number; z: number };
+  car?: { x: number; z: number; heading: number; speed: number };
+};
 
 const LOOK_SENSITIVITY = 0.002; // radians per pixel
 const MAX_PITCH = Math.PI / 2 - 0.01;
@@ -14,7 +22,7 @@ const SHOULDER = 0.9; // metres to their right, so the crosshair is not hidden b
 const CAMERA_CLEARANCE = 0.4; // metres the follow camera stays above the floor
 const CHASE_DISTANCE = 6.5; // metres the camera trails the car
 const REACH = 5; // metres within which the walker can get into the car
-const WALKER_RADIUS = 0.35; // metres
+const WALKER_RADIUS = 0.22; // metres
 const CAR_RADIUS = 0.9;
 const MPH = 2.23694; // metres per second to miles per hour
 
@@ -53,6 +61,9 @@ export function attachControls(
   respawn(x: number, z: number): void;
   /** Turn to look along `yaw` and `pitch`. */
   look(yaw: number, pitch: number): void;
+  /** Everything needed to put you back where you were. */
+  snapshot(): ControlState;
+  restore(state: ControlState): void;
 } {
   let yaw = start.yaw;
   let pitch = start.pitch;
@@ -135,6 +146,28 @@ export function attachControls(
       return { x: p.x, y: floorAt(p.x, p.z), z: p.z };
     },
     heading: () => yaw,
+    snapshot: (): ControlState => ({
+      mode,
+      camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+      yaw,
+      pitch,
+      walker: { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z },
+      ...(car ? { car: { x: car.x, z: car.z, heading: car.heading, speed: car.speed } } : {}),
+    }),
+    restore: (state: ControlState) => {
+      yaw = state.yaw;
+      pitch = state.pitch;
+      camera.position.set(state.camera.x, state.camera.y, state.camera.z);
+      walker.pos.set(state.walker.x, state.walker.y, state.walker.z);
+      walker.vy = 0;
+      walker.grounded = false;
+      if (state.car) {
+        placeCar(state.car.x, state.car.z, state.car.heading);
+        car!.speed = state.car.speed;
+      }
+      mode = state.mode === "drive" && !car ? "walk" : state.mode;
+      figure.visible = mode === "walk";
+    },
     look: (y: number, p: number) => {
       yaw = y;
       pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, p));
@@ -160,7 +193,7 @@ export function attachControls(
             surfaceAt,
           );
         } else {
-          stepCar(car, { throttle: 0, steer: 0, handbrake: true }, dt, floorAt, surfaceAt); // parked
+          coast(car, dt, floorAt, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
         }
         carMesh.position.set(car.x, car.y, car.z);
         carMesh.rotation.set(car.pitch, car.heading, -car.roll);

@@ -38,3 +38,21 @@ export function driveStep(
     if (car.speed * along < 0) car.speed *= Math.max(0, 1 - along * along);
   }
 }
+
+const SETTLE = 0.3; // m/s below which an abandoned car is treated as parked
+
+/**
+ * A car nobody is driving: it rolls on in neutral, slowing gently and still
+ * stopped by whatever is solid, until it is all but still; then it holds.
+ */
+export function coast(
+  car: Car,
+  dt: number,
+  floorAt: (x: number, z: number) => number,
+  solidAt: (x: number, z: number, radius: number) => { x: number; z: number },
+  radius: number,
+  surfaceAt?: (x: number, z: number) => Surface,
+): void {
+  const parked = Math.abs(car.speed) < SETTLE;
+  driveStep(car, { throttle: 0, steer: 0, handbrake: parked }, dt, floorAt, solidAt, radius, surfaceAt);
+}

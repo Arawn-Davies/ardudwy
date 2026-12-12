@@ -10,7 +10,16 @@ export function buildCarMesh(): THREE.Group {
   car.name = "car";
   car.rotation.order = "YXZ";
   const paint = new THREE.MeshStandardMaterial({ color: 0xb4202a, roughness: 0.45, metalness: 0.2 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x1d2a33, roughness: 0.2 });
+  // see-through glass, with seats and a wheel inside
+  const glass = new THREE.MeshStandardMaterial({
+    color: 0xa8c0cc,
+    roughness: 0.05,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0.3,
+    depthWrite: false,
+  });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.9 });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.9 });
 
   // a tall little city car: 2.9 m long, 1.45 m high
@@ -20,12 +29,26 @@ export function buildCarMesh(): THREE.Group {
   cabin.position.set(0, 1.13, 0.18);
   const roof = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.05, 1.68), paint);
   roof.position.set(0, 1.425, 0.18);
+  cabin.renderOrder = 1; // drawn after what is inside it
   car.add(body, cabin, roof);
+  for (const side of [-1, 1]) {
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.12, 0.46), trim);
+    seat.position.set(side * 0.3, 0.9, 0.2);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.55, 0.1), trim);
+    back.position.set(side * 0.3, 1.15, 0.45);
+    car.add(seat, back);
+  }
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.16, 0.3), trim);
+  dash.position.set(0, 1.0, -0.55);
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 8, 20), trim);
+  wheel.position.set(0.3, 1.07, -0.35); // right-hand drive
+  wheel.rotation.x = -1.1;
+  car.add(dash, wheel);
 
-  const wheel = new THREE.CylinderGeometry(0.24, 0.24, 0.17, 16).rotateZ(Math.PI / 2);
+  const tyre = new THREE.CylinderGeometry(0.24, 0.24, 0.17, 16).rotateZ(Math.PI / 2);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      const w = new THREE.Mesh(wheel, rubber);
+      const w = new THREE.Mesh(tyre, rubber);
       w.position.set((sx * TRACK) / 2, 0.24, (sz * WHEELBASE) / 2);
       car.add(w);
     }

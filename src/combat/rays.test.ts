@@ -11,8 +11,8 @@ test("a shot hits the first person along its line", () => {
     { x: 0, z: -10, y: 0 },
     { x: 5, z: -5, y: 0 },
   ];
-  const hit = firstHit({ x: 0, y: 1.5, z: 0 }, { x: 0, y: 0, z: -1 }, 50, people, flat, undefined);
-  expect(hit).toEqual({ kind: "person", index: 1, distance: expect.closeTo(9.65, 1) });
+  const hit = firstHit({ x: 0, y: 0.8, z: 0 }, { x: 0, y: 0, z: -1 }, 50, people, flat, undefined);
+  expect(hit).toEqual({ kind: "person", index: 1, distance: expect.closeTo(9.78, 1) });
 });
 
 test("a shot over someone's head misses them", () => {
