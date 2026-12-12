@@ -63,3 +63,13 @@ def test_water_is_sorted_by_id(cfg, dtm):
         snap(way(9, square(30, 30), natural="water"), way(2, square(-1, -1, 12), natural="water")), cfg, dtm
     )
     assert [w["id"] for w in out] == [2, 9]
+
+
+def test_a_reservoir_with_four_metre_banks_is_kept(cfg, tmp_path):
+    # the Harlech reservoir's outline spans about 3.8 m of ground; it must still be drawn
+    ground = np.full((200, 200), 30.0)
+    ground[100:110, 100:110] = 26.0
+    ground[110:112, 98:112] = 26.2  # the dam
+    banks = write_geotiff(tmp_path / "banks.tif", 258000, 331350, 1.0, ground)
+    w = build_water(snap(way(3, square(-1, -1, 12), natural="water", water="reservoir")), cfg, banks)
+    assert [b["level"] for b in w] == [26.2]

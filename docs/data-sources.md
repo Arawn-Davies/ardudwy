@@ -57,7 +57,7 @@ its URL, checksum, licence and attribution. Downloads are cached in
   (reservoirs and ponds) and the outline of Castell Harlech. Each body of
   water is drawn flat at the lowest LiDAR ground height along its outline, so
   it never overhangs a bank, and the terrain inside the outline is lowered to
-  0.3 m under that level. Outlines lying across more than 3 m of slope are
+  0.3 m under that level. Outlines lying across more than 4.5 m of slope are
   not drawn.
 - Woods, forestry and scrub outlines. The plants inside them are generated,
   not surveyed: one tree per 7 m cell of a wood and one bush per 4 m cell of

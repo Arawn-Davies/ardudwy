@@ -13,7 +13,7 @@ from .geometry import inside as _inside
 from .terrain import sample_grid
 
 
-MAX_FALL = 3.0  # metres of ground above the level inside an outline before it is not a pond
+MAX_FALL = 4.5  # metres of ground above the level inside an outline before it is not a pond
 
 
 def _level(polygon, dtm: Path) -> float | None:
