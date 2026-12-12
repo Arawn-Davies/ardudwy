@@ -34,3 +34,23 @@ export function sampleHeight(
   const bottom = at(i0, j0 + 1) * (1 - fx) + at(i0 + 1, j0 + 1) * fx;
   return top * (1 - fz) + bottom * fz;
 }
+
+/** Decode a rectangular little-endian uint16 grid into metres; raw 0 means empty (NaN). */
+export function decodeGrid(
+  buf: ArrayBuffer,
+  cols: number,
+  rows: number,
+  enc: HeightEncoding,
+): Float32Array {
+  const expected = cols * rows * 2;
+  if (buf.byteLength !== expected) {
+    throw new Error(`expected ${expected} bytes, got ${buf.byteLength}`);
+  }
+  const view = new DataView(buf);
+  const out = new Float32Array(cols * rows);
+  for (let i = 0; i < out.length; i++) {
+    const raw = view.getUint16(i * 2, true);
+    out[i] = raw === 0 ? NaN : raw * enc.scale + enc.offset;
+  }
+  return out;
+}

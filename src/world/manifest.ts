@@ -2,6 +2,17 @@ import type { Origin } from "./coords";
 
 export type HeightEncoding = { scale: number; offset: number };
 export type TileEntry = { tx: number; tz: number; file: string };
+export type StructureEntry = {
+  name: string;
+  file: string;
+  cols: number;
+  rows: number;
+  /** Cell size in metres. */
+  cell: number;
+  /** World position of the grid's north-west corner. */
+  x: number;
+  z: number;
+};
 export type WorldManifest = {
   version: 1;
   origin: Origin;
@@ -11,6 +22,8 @@ export type WorldManifest = {
   tiles: TileEntry[];
   backdrop: { file: string; samples: number; spacing: number };
   attribution: string[];
+  roads?: { file: string };
+  structures: StructureEntry[];
 };
 
 type Rec = Record<string, unknown>;
@@ -50,6 +63,20 @@ export function parseManifest(json: unknown): WorldManifest {
   const origin = obj(m.origin, "origin");
   const height = obj(m.height, "height");
   const backdrop = obj(m.backdrop, "backdrop");
+  const roads = m.roads === undefined ? undefined : { file: str(obj(m.roads, "roads"), "file", "roads") };
+  const structures = (m.structures === undefined ? [] : arr(m, "structures")).map((s, i) => {
+    const path = `structures[${i}]`;
+    const o = obj(s, path);
+    return {
+      name: str(o, "name", path),
+      file: str(o, "file", path),
+      cols: num(o, "cols", path),
+      rows: num(o, "rows", path),
+      cell: num(o, "cell", path),
+      x: num(o, "x", path),
+      z: num(o, "z", path),
+    };
+  });
   return {
     version: 1,
     origin: { e: num(origin, "e", "origin"), n: num(origin, "n", "origin") },
@@ -67,6 +94,8 @@ export function parseManifest(json: unknown): WorldManifest {
       spacing: num(backdrop, "spacing", "backdrop"),
     },
     attribution: arr(m, "attribution").map((a) => String(a)),
+    ...(roads ? { roads } : {}),
+    structures,
   };
 }
 

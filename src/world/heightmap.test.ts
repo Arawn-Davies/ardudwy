@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { decodeHeights, sampleHeight } from "./heightmap";
+import { decodeGrid, decodeHeights, sampleHeight } from "./heightmap";
 
 const ENC = { scale: 0.02, offset: -100 };
 
@@ -20,3 +20,13 @@ test("sampleHeight interpolates and clamps", () => {
   expect(sampleHeight(h, 2, 1, -5, -5)).toBe(0);
   expect(sampleHeight(h, 2, 1, 9, 9)).toBe(30);
 });
+
+test("decodeGrid reads a rectangular grid and marks empty cells", () => {
+  const buf = new Uint16Array([0, 8000, 5000, 0, 0, 6000]).buffer;
+  const g = decodeGrid(buf, 3, 2, ENC);
+  expect(Array.from(g).map((v) => (Number.isNaN(v) ? null : +v.toFixed(2)))).toEqual([
+    null, 60, 0, null, null, 20,
+  ]);
+});
+test("decodeGrid rejects the wrong size", () =>
+  expect(() => decodeGrid(new ArrayBuffer(10), 3, 2, ENC)).toThrow(/expected 12 bytes, got 10/));

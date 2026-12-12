@@ -1,0 +1,128 @@
+import json
+
+import pytest
+
+from ardudwy_pipeline.osm import load_snapshot, normalise
+
+RAW = {
+    "osm3s": {"timestamp_osm_base": "2026-12-12T19:00:00Z"},
+    "elements": [
+        {
+            "type": "way",
+            "id": 20,
+            "tags": {"highway": "residential", "name": "Stryd Fawr", "source": "survey"},
+            "geometry": [{"lat": 52.0, "lon": -4.0}, {"lat": 52.5, "lon": -4.5}],
+        },
+        {
+            "type": "way",
+            "id": 10,
+            "tags": {"historic": "castle", "name:cy": "Castell Harlech"},
+            "geometry": [{"lat": 1.0, "lon": 2.0}],
+        },
+        {"type": "node", "id": 5, "lat": 1.0, "lon": 2.0},
+    ],
+}
+
+
+def fake_to_bng(lon, lat):
+    return (lon * 10 + 0.004, lat * 100 + 0.006)
+
+
+def test_normalise_sorts_ways_and_converts_points():
+    snap = normalise(RAW, fake_to_bng, "2026-12-12")
+    assert [w["id"] for w in snap["ways"]] == [10, 20]
+    assert snap["ways"][1]["points"] == [[-40.0, 5200.01], [-45.0, 5250.01]]
+
+
+def test_normalise_keeps_only_allowed_tags():
+    snap = normalise(RAW, fake_to_bng, "2026-12-12")
+    assert snap["ways"][1]["tags"] == {"highway": "residential", "name": "Stryd Fawr"}
+    assert snap["ways"][0]["tags"] == {"historic": "castle", "name:cy": "Castell Harlech"}
+
+
+def test_normalise_records_provenance():
+    snap = normalise(RAW, fake_to_bng, "2026-12-12")
+    assert snap["crs"] == "EPSG:27700"
+    assert snap["licence"] == "ODbL-1.0"
+    assert snap["retrieved"] == "2026-12-12"
+    assert snap["osm_base"] == "2026-12-12T19:00:00Z"
+
+
+def test_normalise_ignores_non_ways():
+    assert all("points" in w for w in normalise(RAW, fake_to_bng, "2026-12-12")["ways"])
+
+
+def test_load_snapshot_round_trip(tmp_path):
+    snap = normalise(RAW, fake_to_bng, "2026-12-12")
+    p = tmp_path / "s.json"
+    p.write_text(json.dumps(snap))
+    assert load_snapshot(p) == snap
+
+
+def test_load_snapshot_rejects_wrong_crs(tmp_path):
+    p = tmp_path / "s.json"
+    p.write_text(json.dumps({"crs": "EPSG:4326", "ways": []}))
+    with pytest.raises(ValueError, match="EPSG:27700"):
+        load_snapshot(p)
+
+
+def fake_batch(lonlats):
+    return [fake_to_bng(lon, lat) for lon, lat in lonlats]
+
+
+def test_overpass_query_asks_for_highways_and_castles_in_the_box():
+    from ardudwy_pipeline.osm import overpass_query
+
+    q = overpass_query(52.1, -4.2, 52.3, -4.0)
+    assert 'way["highway"](52.10000,-4.20000,52.30000,-4.00000)' in q
+    assert 'way["historic"="castle"](52.10000,-4.20000,52.30000,-4.00000)' in q
+    assert q.endswith("out geom;")
+
+
+def test_refresh_writes_a_snapshot_with_its_coverage(tmp_path):
+    from ardudwy_pipeline.osm import refresh
+
+    p = tmp_path / "snap.json"
+    snap = refresh(p, RAW, "2026-12-12", (100, 200, 300, 400), convert=fake_batch)
+    assert load_snapshot(p) == snap
+    assert snap["coverage_bng"] == [100, 200, 300, 400]
+    assert [w["id"] for w in snap["ways"]] == [10, 20]
+    assert p.read_text().endswith("\n")
+
+
+def test_refresh_is_byte_stable(tmp_path):
+    from ardudwy_pipeline.osm import refresh
+
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    refresh(a, RAW, "2026-12-12", (1, 2, 3, 4), convert=fake_batch)
+    refresh(b, RAW, "2026-12-12", (1, 2, 3, 4), convert=fake_batch)
+    assert a.read_bytes() == b.read_bytes()
+
+
+def test_coverage_for_config_is_the_tile_extent_plus_a_margin(cfg):
+    from ardudwy_pipeline.osm import coverage_for
+
+    # tiles span E 256564-259380, N 329970-332530
+    assert coverage_for(cfg, margin=50) == (256514, 329920, 259430, 332580)
+
+
+def test_update_source_sha_rewrites_only_the_named_source(tmp_path):
+    from ardudwy_pipeline.osm import update_source_sha
+
+    p = tmp_path / "sources.toml"
+    p.write_text(
+        '[[source]]\nname = "a"\nsha256 = "' + "1" * 64 + '"\n\n'
+        '[[source]]\nname = "osm-harlech"\nurl = "x"\nsha256 = "' + "2" * 64 + '"\n'
+    )
+    update_source_sha(p, "osm-harlech", "3" * 64)
+    text = p.read_text()
+    assert "1" * 64 in text and "3" * 64 in text and "2" * 64 not in text
+
+
+def test_update_source_sha_fails_for_an_unknown_source(tmp_path):
+    from ardudwy_pipeline.osm import update_source_sha
+
+    p = tmp_path / "sources.toml"
+    p.write_text('[[source]]\nname = "a"\nsha256 = "' + "1" * 64 + '"\n')
+    with pytest.raises(ValueError, match="osm-harlech"):
+        update_source_sha(p, "osm-harlech", "3" * 64)

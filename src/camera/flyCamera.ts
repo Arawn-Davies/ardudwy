@@ -26,9 +26,11 @@ export function stepFly(
 export function attachFlyControls(
   camera: THREE.PerspectiveCamera,
   dom: HTMLElement,
+  startYaw = 0,
+  startPitch = -0.15,
 ): { update(dt: number): void } {
-  let yaw = 0;
-  let pitch = -0.15;
+  let yaw = startYaw;
+  let pitch = startPitch;
   const held = new Set<string>();
   camera.rotation.order = "YXZ";
 
