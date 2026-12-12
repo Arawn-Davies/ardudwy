@@ -17,55 +17,48 @@ the plan for the first build step is in `docs/superpowers/plans/`.
 
 ## Where things stand
 
-| Branch | Head | Remote | Contains |
-|---|---|---|---|
-| `main` | `ae692ed` | pushed | Terrain, roads, castle, buildings, water, vegetation, solid floor, grid-reference start view |
-| `walking` | `9e1dec9` | **local only** | Everything on `main` plus walking, levels of detail, the car, solid buildings, pedestrians, road grip |
-| `step-1-terrain`, `roads-and-castle`, `buildings` | merged | pushed | Merged into `main` as PRs 1–3; not deleted |
+Updated 2026-12-12 23:03 GMT.
 
-GitHub: `Arawn-Davies/ardudwy`, **private**. The working tree is clean.
-This file is not committed.
+| Branch | Remote | Contains |
+|---|---|---|
+| `main` | pushed | Terrain, roads, castle, buildings, water, vegetation, solid floor, start view |
+| `walking` | **local only** | Walking, levels of detail, the car, solid buildings, pedestrians, grip, handoff |
+| `ground-detail` | **local only** | Everything on `walking`, then: land cover, combat and wanted level, trees off roads, human figures, roofs and scale, sky and shadows, walls and fences, rolling car, glass and driver, saving, interiors |
 
-`walking` has five commits on top of `main`:
+GitHub: `Arawn-Davies/ardudwy`, **private**. `ground-detail` is checked out
+and clean. Nothing since `main` has been pushed.
 
-```
-9e1dec9 feat: pedestrians, road grip, and a 90 mph car that takes a while to get there
-5390a65 fix: castle gateway, no tunnelling, sliding contact, and steadier distant roads
-a892679 feat: buildings and the castle are solid on foot and in the car
-d7b6717 feat: a car to drive
-2761d2e feat: walk on foot, and draw only what is near and in view
-```
+Reviewed by a fresh reviewer, with fixes applied: everything up to `9e1dec9`
+(its fixes are `64ab1ec`). **Not yet reviewed:** everything after `64ab1ec`
+on `ground-detail` (combat onwards), plus vegetation, recovered buildings and
+the start view on `main`.
 
-The first four were reviewed by a fresh reviewer and its important findings
-fixed in `5390a65`. **`9e1dec9` has not been reviewed.** Neither have three
-commits already on `main`: vegetation, LiDAR-recovered buildings, and the
-start view.
-
-Checks at `9e1dec9`: 193 web tests (`npm test`), 135 pipeline tests,
+Checks at the head of `ground-detail`: 280 web tests, 167 pipeline tests,
 `npx tsc --noEmit` clean, `npx vite build` succeeds, 60 fps in headless
 Chrome on an Apple M1 Pro at 1920 × 1080.
 
 ## What is in the game now
 
-- **Terrain:** 110 tiles of 256 m at 1 m resolution (2.8 × 2.56 km round
-  Harlech), from Welsh Government LiDAR. Three levels of detail per tile
-  (stride 2, 4, 8 at 0, 600 and 1200 m), with skirts.
-- **Backdrop:** OS Terrain 50 out to ±40 km at 100 m, in 64 pieces, so
-  Eryri and Llŷn are on the horizon. It is held 5 m under the detailed tiles.
-- **Roads and paths:** 919 runs from OpenStreetMap, draped as ribbons.
-- **Buildings:** 1,367. 1,202 are OpenStreetMap footprints raised to
-  LiDAR-measured heights; 165 are recovered from LiDAR roof shapes where the
-  map has none. Flat roofs.
-- **Castell Harlech:** 1 m columns from the LiDAR surface model inside its
-  OpenStreetMap outline. Blocky, one colour.
-- **Water:** 28 reservoirs and ponds at the level of their lowest bank, with
-  the terrain carved beneath. A flat placeholder sea at 0.4 m.
-- **Vegetation:** 7,519 trees and 18,796 bushes inside mapped woods and
-  scrub, heights from the LiDAR canopy.
-- **Moving about:** fly, walk (F), drive (V brings the car, E gets in/out).
-  The ground, sea, buildings and castle walls are solid.
-- **Pedestrians:** 250 walking the streets and paths; solid on foot, knocked
-  down by a moving car, up again after eight seconds.
+- **Terrain:** 110 tiles of 256 m at 1 m resolution round Harlech, from Welsh
+  Government LiDAR, three levels of detail, coloured by land cover (fields,
+  gardens, golf course, heath, woodland, marsh, sand, rock, shore).
+- **Backdrop:** OS Terrain 50 out to ±40 km, so Eryri and Llŷn are on the horizon.
+- **Sky and light:** physical sky, afternoon sun from the south-west, soft
+  shadows within 110 m, filmic tone mapping.
+- **Roads and paths:** 919 runs from OpenStreetMap.
+- **Buildings:** 1,367 (165 recovered from LiDAR where the map has none),
+  gabled slate roofs on rectangular ones; 975 have a front door and a
+  furnished ground-floor interior.
+- **Walls, fences, hedges:** 1,385, only where mapped.
+- **Castell Harlech:** LiDAR columns; the inner ward is reachable on foot.
+- **Water:** 28 reservoirs and ponds; a flat placeholder sea.
+- **Vegetation:** about 13,800 trees and 18,200 bushes, kept off roads and paths.
+- **Moving about:** fly, walk (F), drive (V, E). A 90 mph city car, with grip
+  by surface, that rolls on if you bail out. Buildings and castle are solid.
+- **People:** 600 human figures at 0.6 of life size walking streets and
+  paths; they run or fight back; police by wanted level; you can punch or
+  shoot (fists, pistol); health, wanted level, knock-outs.
+- **Saving:** to the browser every two seconds; a reload puts you back.
 
 ## How it is put together
 
@@ -172,29 +165,33 @@ Left alone deliberately; none blocks play.
 
 ## What to do next
 
-The owner's standing instruction is to keep going. In the order asked:
+The owner asked for these on 2026-12-12, in roughly this order. None is
+started.
 
-1. **Review `9e1dec9`** with a fresh reviewer and fix what matters. Earlier
+1. **Review** everything after `64ab1ec` with a fresh reviewer; earlier
    reviews found real faults every time.
-2. **Better terrain detail:** ground colouring from mapped fields, grass and
-   sand; walls, fences and hedges (about 1,470 mapped; place them only where
-   mapped); pitched slate roofs; flatten the terrain under roads.
-3. **Better pedestrians:** a proper figure in place of the capsule.
-4. **Expand the area** so you can drive to Ynys and Talsarnau to the north
-   and Llandanwg and Llanfair to the south: roughly 6 × 8.5 km, seven times
-   today's area. Confirm the places from the map data first. The order:
-   1. Load terrain tiles as you move instead of all up front. This must
-      come first; at seven times the area the world is over 100 MB.
-   2. Write roads, buildings, water and plants per tile so they stream too.
-   3. Ship each tile coarse first and its full detail on approach.
-   4. Speed up building measurement, which runs one footprint at a time.
-   5. Widen `world.toml`, run `refresh-osm`, `fetch`, `coverage`, `build`.
-   6. Check the known places and the drive between them.
+2. **Interiors with storeys:** upper floors reached by stairs, sized from the
+   building's height; interiors for every building, not just those with a door.
+3. **Money, shops and robbery:** cash, shops selling items (food, health,
+   ammunition, weapons), robbing a till raises the wanted level.
+4. **Drug-taking mechanics:** items with timed effects on screen and on
+   handling, sold or found; design to settle with the owner.
+5. **Better wanted effects and UI:** clearer health, damage and money; a
+   proper wanted display; police cars and road blocks; an Escape menu with
+   settings and an About page.
+6. **More area:** Llanbedr (with the airfield), Llandanwg, Llanfair; then a
+   "Porthmadog" expansion with Tremadog, Ysbyty Alltwen and Penrhyndeudraeth.
+   This needs the streaming work described below first.
+7. **Flight from Llanbedr airfield:** a light aircraft.
 
-   Do steps 1–3 on the current area first, where they can be tested against
-   what already works.
-5. **Later, from the design:** police, a proper sea and sky, weather, sound,
-   Welsh place names and signs, a hand-built castle.
+Earlier plan for expanding the area, still the right order:
+
+1. Load terrain tiles as you move instead of all up front.
+2. Write roads, buildings, water and plants per tile so they stream too.
+3. Ship each tile coarse first and its full detail on approach.
+4. Speed up the per-building pipeline steps.
+5. Widen `world.toml`, run `refresh-osm`, `fetch`, `coverage`, `build`.
+6. Check the known places and the drive between them.
 
 ## Working rules the owner has set
 
