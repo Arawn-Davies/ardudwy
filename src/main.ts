@@ -36,6 +36,10 @@ import type { Building } from "./world/buildings";
 import { type Plan, floorUnder } from "./world/storeys";
 import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, planVisit, stepDrunk } from "./items/pubs";
 import { cheer, smash } from "./ui/sound";
+import { createWheel } from "./ui/wheel";
+import { WEAPONS } from "./combat/weapons";
+import { buildWeaponMesh } from "./combat/weaponMesh";
+import { scatter } from "./items/pickups";
 import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { loadWorld } from "./world/world";
@@ -506,7 +510,41 @@ async function start(): Promise<void> {
   setInterval(save, 2000);
   window.addEventListener("pagehide", save);
 
+  // The weapon wheel: hold Q, point, scroll to change the weapon in a slot, let go to take it up.
+  const wheel = createWheel();
+  window.addEventListener("keydown", (e) => {
+    if (e.code !== "KeyQ" || e.repeat || wheel.isOpen()) return;
+    wheel.open();
+    controls.holdLook(true);
+  });
+  window.addEventListener("keyup", (e) => {
+    if (e.code !== "KeyQ" || !wheel.isOpen()) return;
+    const slot = wheel.hovered();
+    const chosen = slot && combat.slots().find((s) => s.slot === slot)?.chosen;
+    if (chosen) combat.equip(chosen);
+    wheel.close();
+    controls.holdLook(false);
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (wheel.isOpen()) wheel.move(e.movementX, e.movementY);
+  });
+  window.addEventListener("wheel", (e) => {
+    const slot = wheel.isOpen() ? wheel.hovered() : undefined;
+    if (slot) combat.cycle(slot, e.deltaY > 0 ? 1 : -1);
+  });
+  // Weapons lying about, marked on the map with a red star.
+  const WEAPON_PICKUPS = WEAPONS.filter((w) => w.id !== "fists" && w.id !== "pistol").map((w) => w.id);
+  const weaponPickups = scatter(walkGraph, 90, 4242, WEAPON_PICKUPS);
+  const crate = new THREE.InstancedMesh(
+    new THREE.OctahedronGeometry(0.28),
+    new THREE.MeshStandardMaterial({ color: 0xff3030, emissive: 0x801010, roughness: 0.4, metalness: 0.3 }),
+    weaponPickups.length,
+  );
+  crate.name = "weaponPickups";
+  scene.add(crate);
+  let heldId = "";
   canvas.addEventListener("mousedown", (e) => {
+    if (wheel.isOpen()) return;
     if (e.button === 0 && document.pointerLockElement === canvas) combat.attack(performance.now() / 1000);
   });
   // Talking: C next to someone on foot; 1 to 4 to reply; C or Escape to stop.
@@ -623,8 +661,8 @@ async function start(): Promise<void> {
       return;
     }
     if (e.code === "KeyC" && !e.repeat && controls.mode() === "walk") startTalk();
-    if (e.code === "Digit1") combat.select(1);
-    if (e.code === "Digit2") combat.select(2);
+    const slotKey = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"].indexOf(e.code);
+    if (slotKey >= 0) combat.select(slotKey + 1);
   });
   if (import.meta.env.DEV) {
     // for checking things by hand while developing: where everyone is, as grid references
@@ -638,6 +676,7 @@ async function start(): Promise<void> {
       pickups: () => pickups,
       clock: () => clock,
       indoors: () => indoors,
+      weaponPickups: () => weaponPickups,
       weather: () => weather,
       flights: () => flights,
       controls,
@@ -663,7 +702,7 @@ async function start(): Promise<void> {
   let frames = 0;
   let windowStart = last;
   renderer.setAnimationLoop((now) => {
-    const dt = Math.min((now - last) / 1000, 0.1);
+    const dt = Math.min((now - last) / 1000, 0.1) * (wheel.isOpen() ? 0.25 : 1); // time slows while you choose a weapon
     last = now;
     controls.update(dt);
     driver.group.visible = controls.mode() === "drive";
@@ -724,8 +763,26 @@ async function start(): Promise<void> {
       camera.fov = baseFov;
       camera.updateProjectionMatrix();
     }
+    if (wheel.isOpen()) wheel.draw(combat.slots(), combat.current().id);
+    const cur = combat.current();
+    if (cur.id !== heldId) {
+      heldId = cur.id;
+      player.hold(buildWeaponMesh(cur.id), cur.slot !== "melee");
+    }
+    weaponPickups.forEach((p, i) => {
+      if (p.taken) return crate.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0));
+      const y = Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL) + 0.5 + Math.sin(now / 300 + i) * 0.1;
+      crate.setMatrixAt(i, new THREE.Matrix4().makeRotationY(now / 500 + i).setPosition(p.x, y, p.z));
+    });
+    crate.instanceMatrix.needsUpdate = true;
     if (controls.mode() === "walk") {
       const me = controls.player();
+      for (const p of weaponPickups) {
+        if (p.taken || Math.hypot(p.x - me.x, p.z - me.z) > 1.0) continue;
+        p.taken = true;
+        const w = WEAPONS.find((x) => x.id === p.id)!;
+        overlay.say(combat.give(p.id) ? `Picked up: ${w.name}. Hold Q for the weapon wheel.` : `${w.name}: you've already got one.`);
+      }
       const found = pickUpCash(cashDrops, wallet, me.x, me.z, 1.0);
       if (found > 0) overlay.say(`Picked up £${found}.`);
       for (const id of collect(pickups, me.x, me.z, 0.9)) {
@@ -760,6 +817,7 @@ async function start(): Promise<void> {
         if (b?.door) marks.push({ x: b.door[0], z: b.door[1], colour: "#e0a020", size: 4, shape: "pint", label: pub.name });
       }
       for (const p of pickups) if (!p.taken) marks.push({ x: p.x, z: p.z, colour: PACKET_CSS[p.id], size: 2.5 });
+      for (const p of weaponPickups) if (!p.taken) marks.push({ x: p.x, z: p.z, colour: "#ff3b3b", size: 3, shape: "weapon" });
       for (const d of cashDrops) if (!d.taken) marks.push({ x: d.x, z: d.z, colour: "#7ee07a", size: 2.5, shape: "square" });
       for (const i of dealers) {
         const p = pedestrians[i];

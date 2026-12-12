@@ -38,7 +38,7 @@ export function createOverlay(attribution: string[]): {
     "Click to look around · W A S D move · Shift fast · Esc release\n" +
     "Flying: Space/C up/down · Walking: Space jumps · F switches between flying and walking\n" +
     "V brings the car · E gets in and out · Driving: W/S go and brake, A/D steer, Space handbrake\n" +
-    "On foot: click to punch or shoot · 1 fists · 2 pistol · T choose what to take · G take it\n" +
+    "On foot: click to punch or shoot · 1–5 weapon slots · hold Q weapon wheel · T choose what to take · G take it\n" +
     "M large map · N corner map · E next to a dealer (dark hoodie) to buy; with no cash they give you one · C talk to someone (on foot)";
   const credits = box("bottom:8px;right:8px;max-width:60vw;white-space:pre-wrap;font-size:10px;");
   credits.textContent = attribution.join("\n");

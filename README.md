@@ -78,6 +78,16 @@ and sets about six. The weather turns between clear, cloudy, rain and fog.
 Street lamps, lit windows and car headlights come on after dark or when the
 weather closes in.
 
+Weapons come in five slots: melee, pistols, shotguns, submachine guns and
+rifles. You start with fists and a pistol; the rest lie about the streets,
+marked on the map with a red star, and you pick them up by walking over
+them. The melee slot runs from the real (cricket bat, crowbar, golf club,
+claw hammer, machete) to the ridiculous (a frozen leek, a giant love spoon,
+an inflatable daffodil, a wet fish, a slab of Blaenau slate). Hold Q for the
+weapon wheel: time slows, move the mouse to a slot, scroll to change the
+weapon in it, let go to take it up. 1 to 5 choose a slot directly. Whatever
+you carry is in your hand, and guns are raised to aim.
+
 N shows or hides the corner map; M opens a large map with a key to every
 symbol: drug packets by colour, cash, dealers, police (a pig in a blue hat),
 pubs (a pint), weapons, aircraft and your car.

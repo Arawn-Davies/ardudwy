@@ -55,3 +55,8 @@ test("the time of day and the weather are saved", () => {
   expect(parseSave(JSON.stringify({ ...state, minutes: 99999, weather: "snow" }))!.weather).toBeUndefined();
   expect(parseSave(JSON.stringify({ ...state, minutes: 99999 }))!.minutes).toBeLessThan(1440);
 });
+
+test("the weapons you own are saved, ignoring anything that isn't a list of names", () => {
+  expect(parseSave(serialiseSave({ ...state, owned: ["fists", "pistol", "leek"] }))!.owned).toEqual(["fists", "pistol", "leek"]);
+  expect(parseSave(JSON.stringify({ ...state, owned: [1, 2] }))!.owned).toBeUndefined();
+});

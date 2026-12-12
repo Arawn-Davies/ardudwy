@@ -72,6 +72,8 @@ export function attachControls(
   setUse(fn: () => boolean): void;
   /** The footprint you are inside, which the camera stays within, or undefined outdoors. */
   setIndoors(points: number[] | undefined): void;
+  /** While true the mouse does not turn the view (something else, such as the weapon wheel, has it). */
+  holdLook(held: boolean): void;
   restore(state: ControlState): void;
 } {
   let yaw = start.yaw;
@@ -82,6 +84,7 @@ export function attachControls(
   let use: () => boolean = () => false;
   let pace = 1;
   let indoors: number[] | undefined;
+  let lookHeld = false;
   let car: Car | undefined;
   let look = 0; // how far the chase camera is swung round from the car's heading
   camera.rotation.order = "YXZ";
@@ -114,7 +117,7 @@ export function attachControls(
     if (document.pointerLockElement !== dom) void dom.requestPointerLock();
   });
   document.addEventListener("mousemove", (e) => {
-    if (document.pointerLockElement !== dom) return;
+    if (document.pointerLockElement !== dom || lookHeld) return;
     if (mode === "drive") look -= e.movementX * LOOK_SENSITIVITY;
     else yaw -= e.movementX * LOOK_SENSITIVITY;
     pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch - e.movementY * LOOK_SENSITIVITY));
@@ -166,6 +169,9 @@ export function attachControls(
     },
     setUse: (fn: () => boolean) => {
       use = fn;
+    },
+    holdLook: (h: boolean) => {
+      lookHeld = h;
     },
     setIndoors: (points: number[] | undefined) => {
       indoors = points;

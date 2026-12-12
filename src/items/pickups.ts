@@ -7,8 +7,13 @@ const KINDS: SubstanceId[] = SUBSTANCE_IDS;
 
 /** Packets left lying on the streets, one per chosen point of the network; the same seed gives the same spots. */
 export function scatterPickups(graph: WalkGraph, count: number, seed: number): Pickup[] {
+  return scatter(graph, count, seed, KINDS);
+}
+
+/** `count` things of the given kinds lying at points of the street network, chosen by `seed`. */
+export function scatter<T>(graph: WalkGraph, count: number, seed: number, kinds: T[]): { id: T; x: number; z: number; taken: boolean }[] {
   const nodes = graph.streets.length ? graph.streets : [];
-  const out: Pickup[] = [];
+  const out: { id: T; x: number; z: number; taken: boolean }[] = [];
   if (nodes.length === 0) return out;
   let s = seed | 0;
   let r: number;
@@ -16,7 +21,7 @@ export function scatterPickups(graph: WalkGraph, count: number, seed: number): P
     [r, s] = draw(s);
     const n = nodes[Math.floor(r * nodes.length)];
     [r, s] = draw(s);
-    out.push({ id: KINDS[Math.floor(r * KINDS.length)], x: graph.x(n), z: graph.z(n), taken: false });
+    out.push({ id: kinds[Math.floor(r * kinds.length)], x: graph.x(n), z: graph.z(n), taken: false });
   }
   return out;
 }

@@ -79,10 +79,13 @@ export function buildHumanFigure(seed: number): {
   sit: () => void;
   /** Both arms up in the air, or back down. */
   cheer: (up: boolean) => void;
+  /** Hold `item` in the right hand (undefined for empty), and raise the arm to aim if `aim`. */
+  hold: (item: THREE.Object3D | undefined, aim: boolean) => void;
 } {
   const group = new THREE.Group();
   group.scale.setScalar(FIGURE_SCALE);
   const joints: { joint: THREE.Object3D; part: Part }[] = [];
+  let held = false;
   for (const part of PARTS) {
     const joint = new THREE.Group();
     joint.position.set(...part.pivot);
@@ -99,6 +102,18 @@ export function buildHumanFigure(seed: number): {
     group,
     animate(phase: number) {
       for (const { joint, part } of joints) joint.rotation.x = part.swing * Math.sin(phase) * part.reach;
+      if (held) joints.find((j) => j.part.name === "rightArm")!.joint.rotation.x = Math.PI / 2; // aiming
+    },
+    hold(item: THREE.Object3D | undefined, aim: boolean) {
+      const arm = joints.find((j) => j.part.name === "rightArm")!.joint;
+      for (const c of [...arm.children]) if (c.name.startsWith("weapon:")) arm.remove(c);
+      if (item) {
+        item.position.set(0, -0.62, 0.02); // in the hand, at the end of the arm
+        // models are full size, like the figure's own parts, and scale with it
+        item.rotation.set(aim ? -Math.PI / 2 : 2.1, 0, 0); // a gun's barrel along the raised arm; a club held up and forward
+        arm.add(item);
+      }
+      held = aim;
     },
     cheer(up: boolean) {
       for (const { joint, part } of joints) {

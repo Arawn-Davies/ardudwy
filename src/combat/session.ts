@@ -5,7 +5,7 @@ import type { Car } from "../player/car";
 import { type ObstacleIndex, resolve } from "../world/obstacles";
 import { firstHit, lineOfSight } from "./rays";
 import { CRIME, crime, newWanted, stepWanted } from "./wanted";
-import { type Arsenal, WEAPONS, canFire, newArsenal, pull, select } from "./weapons";
+import { type Arsenal, type Slot, type Weapon, WEAPONS, canFire, cycle, equip, give, newArsenal, pull, select, slotsOf } from "./weapons";
 
 const WEAPON_NUMBER = (id: string) => WEAPONS.findIndex((w) => w.id === id) + 1;
 
@@ -102,6 +102,36 @@ export function createCombat(opts: {
     void now;
   };
 
+  const fire = (w: Weapon, me: { x: number; y: number; z: number }, now: number, rand: () => number) => {
+    const origin = camera.getWorldPosition(new THREE.Vector3());
+    const dir = camera.getWorldDirection(new THREE.Vector3());
+    dir.x += (rand() - 0.5) * 2 * w.spread * mods.spread;
+    dir.y += (rand() - 0.5) * 2 * w.spread * mods.spread;
+    dir.normalize();
+    const standing: number[] = [];
+    const people = actors.flatMap((a, i) => {
+      if (a.down) return [];
+      const at = pedestrianPose(a, graph);
+      standing.push(i);
+      return [{ x: at.x, z: at.z, y: groundHeight(at.x, at.z) }];
+    });
+    const hit = firstHit(
+      { x: origin.x, y: origin.y, z: origin.z },
+      { x: dir.x, y: dir.y, z: dir.z },
+      w.range,
+      people,
+      groundHeight,
+      opts.obstacles(),
+    );
+    const end = origin.clone().addScaledVector(dir, hit.distance);
+    tracer(me.x, me.y + 1.3, me.z, end.x, end.y, end.z, now);
+    if (hit.kind === "person" && hit.index !== undefined) {
+      hurt(actors[standing[hit.index]], w.damage, now);
+    } else if (w.loud) {
+      crime(wanted, CRIME.shooting, witnessed(me.x, me.z, true));
+    }
+  };
+
   return {
     view(): CombatView {
       return {
@@ -115,6 +145,18 @@ export function createCombat(opts: {
     select(n: number) {
       select(arsenal, n);
     },
+    /** Pick up a weapon; false if you already had one. */
+    give(id: string) {
+      return give(arsenal, id);
+    },
+    equip(id: string) {
+      return equip(arsenal, id);
+    },
+    cycle(slot: Slot, dir: number) {
+      cycle(arsenal, slot, dir);
+    },
+    slots: () => slotsOf(arsenal),
+    current: () => arsenal.current,
 
     setModifiers(m: { resist: number; regen: number; spread: number }) {
       mods = { resist: m.resist, regen: m.regen, spread: m.spread };
@@ -143,14 +185,16 @@ export function createCombat(opts: {
     },
 
     snapshot() {
-      return { health: player.health, wanted: wanted.level, weapon: WEAPON_NUMBER(arsenal.current.id) };
+      return { health: player.health, wanted: wanted.level, weapon: WEAPON_NUMBER(arsenal.current.id), owned: [...arsenal.owned] };
     },
 
-    restore(s: { health: number; wanted: number; weapon: number }) {
+    restore(s: { health: number; wanted: number; weapon: number; owned?: string[] }) {
       player.health = s.health;
       wanted.level = s.wanted;
       wanted.unseen = 0;
-      select(arsenal, s.weapon);
+      for (const id of s.owned ?? []) if (WEAPONS.some((w) => w.id === id)) give(arsenal, id);
+      const w = WEAPONS[s.weapon - 1];
+      if (w) equip(arsenal, w.id);
     },
 
     /** Use the current weapon, on foot only. */
@@ -161,7 +205,7 @@ export function createCombat(opts: {
       const w = arsenal.current;
       const rand = Math.random;
 
-      if (w.id === "fists") {
+      if (w.slot === "melee") {
         const yaw = controls.heading();
         const fx = -Math.sin(yaw);
         const fz = -Math.cos(yaw);
@@ -181,40 +225,15 @@ export function createCombat(opts: {
         }
         if (target) {
           hurt(target, w.damage, now);
+          if (w.hitLine) opts.message(w.hitLine);
           alarm(actors, graph, me.x, me.z, FIST_ALARM, rand);
         }
         return;
       }
 
-      // a gun: fire along the camera's line, through the crosshair
-      const origin = camera.getWorldPosition(new THREE.Vector3());
-      const dir = camera.getWorldDirection(new THREE.Vector3());
-      dir.x += (rand() - 0.5) * 2 * w.spread * mods.spread;
-      dir.y += (rand() - 0.5) * 2 * w.spread * mods.spread;
-      dir.normalize();
-      const standing: number[] = [];
-      const people = actors.flatMap((a, i) => {
-        if (a.down) return [];
-        const at = pedestrianPose(a, graph);
-        standing.push(i);
-        return [{ x: at.x, z: at.z, y: groundHeight(at.x, at.z) }];
-      });
-      const hit = firstHit(
-        { x: origin.x, y: origin.y, z: origin.z },
-        { x: dir.x, y: dir.y, z: dir.z },
-        w.range,
-        people,
-        groundHeight,
-        opts.obstacles(),
-      );
-      const end = origin.clone().addScaledVector(dir, hit.distance);
-      tracer(me.x, me.y + 1.3, me.z, end.x, end.y, end.z, now);
-      if (hit.kind === "person" && hit.index !== undefined) {
-        hurt(actors[standing[hit.index]], w.damage, now);
-      } else {
-        crime(wanted, CRIME.shooting, witnessed(me.x, me.z, true));
-      }
-      alarm(actors, graph, me.x, me.z, GUN_ALARM, rand);
+      // a gun: fire along the camera's line, through the crosshair; a shotgun fires a spread of pellets
+      for (let shot = 0; shot < (w.pellets ?? 1); shot++) fire(w, me, now, rand);
+      alarm(actors, graph, me.x, me.z, w.loud ? GUN_ALARM : FIST_ALARM, rand);
     },
 
     update(dt: number, now: number) {
