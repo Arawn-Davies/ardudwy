@@ -124,3 +124,8 @@ def test_recovery_does_not_duplicate_a_mapped_building(cfg, rasters):
 def test_recovery_leaves_the_castle_to_the_castle_model(cfg, rasters):
     castle = way(2, square(-2, -2, 14), historic="castle")
     assert build_buildings(snap(castle), cfg, *rasters, recover=True) == []
+
+
+def test_recovery_skips_roof_shapes_inside_mapped_woodland(cfg, rasters):
+    wood = way(11, square(-5, -5, 30), natural="wood")
+    assert build_buildings(snap(wood), cfg, *rasters, recover=True) == []

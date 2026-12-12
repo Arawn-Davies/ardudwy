@@ -95,3 +95,25 @@ def test_a_house_at_an_angle_gets_a_rectangle_at_that_angle(tmp_path):
         float(np.hypot(b[0] - a[0], b[1] - a[1])) for a, b in zip(found[0], found[0][1:])
     )
     assert sides[0] == pytest.approx(8, abs=2.0) and sides[3] == pytest.approx(18, abs=2.5)
+
+
+def test_tall_smooth_canopy_is_not_a_house(tmp_path):
+    # a broad, even canopy 12 m up: smooth enough to pass for a roof, far too tall
+    dsm, dtm = rasters(tmp_path, lambda s: gable(s, 50, 60, 10, 12, eaves=11.0, rise=0.3))
+    assert find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[]) == []
+
+
+def test_lumpy_canopy_the_size_of_a_house_is_not_a_house(tmp_path):
+    def canopy(s):
+        rng = np.random.default_rng(3)
+        s[50:60, 60:72] += 5.0 + rng.uniform(-0.9, 0.9, size=(10, 12))  # uneven everywhere
+
+    dsm, dtm = rasters(tmp_path, canopy)
+    assert find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[]) == []
+
+
+def test_nothing_is_recovered_inside_mapped_woodland(tmp_path):
+    dsm, dtm = rasters(tmp_path, lambda s: gable(s, 50, 60, 8, 12))
+    wood = [ring(E0 + 40, N0 - 30, 60, 50)]
+    assert find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[], avoid=wood) == []
+    assert len(find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[], avoid=[])) == 1

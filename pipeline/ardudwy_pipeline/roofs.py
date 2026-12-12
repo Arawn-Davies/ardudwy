@@ -18,7 +18,13 @@ TALL = 2.5  # metres above ground
 MAX_CURVE = 1.5  # metres: largest second difference of the surface on a roof
 MIN_AREA, MAX_AREA = 25, 2500  # square metres
 MIN_FILL = 0.6  # share of its rectangle a group must cover
-MAX_HEIGHT = 15.0  # metres: taller smooth things are not houses
+MAX_HEIGHT = 9.0  # metres: taller smooth things are canopy, not houses
+FLAT_CURVE = 0.5  # metres: second difference on a roof plane
+MIN_FLAT = 0.25  # share of a house's standing cells that lie on a plane
+# Measured on Harlech: mapped houses have a median 47% of standing cells under
+# FLAT_CURVE (10th percentile 29%); canopy has a median 21% (90th percentile 38%).
+# 0.25 keeps 23 of 27 unmapped houses checked by eye in lower Harlech; the
+# overlap with canopy is why mapped woodland is excluded outright.
 MAPPED_MARGIN = 2  # cells kept clear around buildings that are already mapped
 
 
@@ -82,9 +88,10 @@ def _rectangle(e: np.ndarray, n: np.ndarray):
     return corners + corners[:1], fill
 
 
-def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list) -> list:
+def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=()) -> list:
     """Closed BNG rectangles for roofs in `window` (e_min, n_min, e_max, n_max)
-    that no outline in `mapped` covers, sorted north to south then west to east."""
+    that no outline in `mapped` covers and whose centre is in no outline of
+    `avoid` (woodland), sorted north to south then west to east."""
     e_min, n_min, e_max, n_max = window
     cols, rows = int(e_max - e_min), int(n_max - n_min)
     args = (e_min + 0.5, n_max - 0.5, 1.0, cols, rows)
@@ -117,10 +124,23 @@ def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list) -> list:
             continue
         js = np.array([c[0] for c in cells])
         is_ = np.array([c[1] for c in cells])
-        if float(np.median(above[js, is_])) > MAX_HEIGHT:
-            continue
         outline, fill = _rectangle(ee[js, is_], nn[js, is_])
-        if fill >= MIN_FILL:
-            found.append(outline)
+        if fill < MIN_FILL:
+            continue
+        j0, j1 = max(0, js.min() - 2), min(rows, js.max() + 3)
+        i0, i1 = max(0, is_.min() - 2), min(cols, is_.max() + 3)
+        box = (slice(j0, j1), slice(i0, i1))
+        standing = inside(outline, ee[box], nn[box]) & tall[box]
+        if not standing.any():
+            continue
+        if float(np.median(above[box][standing])) > MAX_HEIGHT:
+            continue
+        if float((curve[box][standing] < FLAT_CURVE).mean()) < MIN_FLAT:
+            continue
+        ce = sum(q[0] for q in outline[:4]) / 4
+        cn = sum(q[1] for q in outline[:4]) / 4
+        if any(inside(a, np.array([ce]), np.array([cn]))[0] for a in avoid):
+            continue
+        found.append(outline)
     found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
     return found

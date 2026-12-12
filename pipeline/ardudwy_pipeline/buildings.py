@@ -79,7 +79,14 @@ def build_buildings(
             math.floor(cfg.origin_e + hi_x),
             math.floor(cfg.origin_n - lo_z),
         )
-        for k, outline in enumerate(find_unmapped_buildings(dsm, dtm, window, mapped)):
+        woodland = [
+            [tuple(p) for p in w["points"]]
+            for w in ways
+            if (w["tags"].get("natural") in ("wood", "scrub") or w["tags"].get("landuse") == "forest")
+            and len(w["points"]) >= 4
+            and w["points"][0] == w["points"][-1]
+        ]
+        for k, outline in enumerate(find_unmapped_buildings(dsm, dtm, window, mapped, woodland)):
             ways.append({"id": -(k + 1), "tags": {"building": "yes"}, "points": outline, "lidar": True})
     for way in ways:
         if "building" not in way["tags"]:
