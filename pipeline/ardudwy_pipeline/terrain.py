@@ -1,0 +1,67 @@
+"""Height encoding, raster sampling, void filling and terrain tile building."""
+
+from pathlib import Path
+
+import numpy as np
+from osgeo import gdal
+
+from .config import WorldConfig
+from .grid import tile_origin_bng
+
+gdal.UseExceptions()
+
+HEIGHT_SCALE = 0.02
+HEIGHT_OFFSET = -100.0
+SEA_LEVEL = 0.0
+
+
+def encode_heights(metres: np.ndarray) -> np.ndarray:
+    v = np.rint((np.asarray(metres, dtype=np.float64) - HEIGHT_OFFSET) / HEIGHT_SCALE)
+    return np.clip(v, 0, 65535).astype(np.uint16)
+
+
+def decode_heights(values: np.ndarray) -> np.ndarray:
+    return (np.asarray(values, dtype=np.float64) * HEIGHT_SCALE + HEIGHT_OFFSET).astype(np.float32)
+
+
+def sample_grid(
+    raster: Path, e0: float, n0: float, spacing: float, cols: int, rows: int
+) -> np.ndarray:
+    """Bilinear samples; (j, i) is at E = e0 + i*spacing, N = n0 - j*spacing.
+
+    NaN where the raster has no data or does not reach.
+    """
+    half = spacing / 2.0
+    bounds = (
+        e0 - half,
+        n0 - (rows - 1) * spacing - half,
+        e0 + (cols - 1) * spacing + half,
+        n0 + half,
+    )
+    ds = gdal.Warp(
+        "",
+        str(raster),
+        format="MEM",
+        outputBounds=bounds,
+        width=cols,
+        height=rows,
+        resampleAlg="bilinear",
+        outputType=gdal.GDT_Float32,
+        dstNodata=float("nan"),
+    )
+    out = ds.GetRasterBand(1).ReadAsArray().astype(np.float32)
+    ds = None
+    return out
+
+
+def fill_voids(primary: np.ndarray, fallback: np.ndarray) -> np.ndarray:
+    out = np.where(np.isnan(primary), fallback, primary)
+    return np.where(np.isnan(out), SEA_LEVEL, out).astype(np.float32)
+
+
+def build_tile(tx: int, tz: int, cfg: WorldConfig, dtm: Path, fallback: Path) -> np.ndarray:
+    e0, n0 = tile_origin_bng(tx, tz, cfg)
+    n = cfg.tile_size + 1
+    primary = sample_grid(dtm, e0, n0, 1.0, n, n)
+    secondary = sample_grid(fallback, e0, n0, 1.0, n, n)
+    return encode_heights(fill_voids(primary, secondary))
