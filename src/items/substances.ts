@@ -34,24 +34,27 @@ export const SUBSTANCE_IDS = SUBSTANCES.map((s) => s.id);
 const EXTRA_DOSE_HARM = 15; // health lost for a dose on top of one still working
 const MIXING_HARM = 10; // health lost for taking one while another is working
 
-// How much each kind costs your sanity to take, and drains it per second while working.
-const SANITY_COST: Record<Kind, number> = {
-  cannabis: 5, stimulant: 10, empathogen: 10, dissociative: 15, opioid: 8, psychedelic: 20,
+// How much a dose of each kind lifts your sanity.
+const SANITY_LIFT: Record<Kind, number> = {
+  cannabis: 10, stimulant: 20, empathogen: 20, dissociative: 20, opioid: 25, psychedelic: 25,
 };
-const DOUBLING_SANITY = 10; // extra for doubling up or mixing
-const DRAIN = 0.2; // per second while anything is working
-const COMEDOWN_DRAIN = 0.3; // per second while coming down
-const RECOVERY = 0.5; // per second while sober
+/** Seconds after the last dose wears off before sanity starts to run down. */
+export const SANITY_GRACE = 120;
+const CRAVING = 0.15; // per second lost once it is running down
+const COMEDOWN_KNOCK = 5; // lost when a dose wears off into a come-down
+const COMEDOWN_DRAIN = 0.2; // per second lost while coming down
 const SHAKY = 40; // below this, sanity starts to show
 
-export function sanityCost(id: SubstanceId): number {
-  return SANITY_COST[substance(id).kind];
+export function sanityLift(id: SubstanceId): number {
+  return SANITY_LIFT[substance(id).kind];
 }
 
 export type Habit = {
   stash: Record<SubstanceId, number>;
   /** 0 to 100. */
   sanity: number;
+  /** Seconds since anything you took was last working. */
+  sober: number;
   /** Set when sanity has run out, for the game to act on and then clear. */
   breakdown: boolean;
   active: { id: SubstanceId; left: number; down: boolean }[];
@@ -63,7 +66,7 @@ export type Habit = {
 
 export function newHabit(): Habit {
   const stash = Object.fromEntries(SUBSTANCE_IDS.map((id) => [id, 0])) as Record<SubstanceId, number>;
-  return { stash, active: [], harm: 0, clock: 0, sanity: 100, breakdown: false };
+  return { stash, active: [], harm: 0, clock: 0, sanity: 100, sober: 0, breakdown: false };
 }
 
 export const substance = (id: SubstanceId) => SUBSTANCES.find((s) => s.id === id)!;
@@ -74,17 +77,14 @@ export function take(h: Habit, id: SubstanceId): boolean {
   h.stash[id] -= 1;
   const s = substance(id);
   const same = h.active.find((a) => a.id === id && !a.down);
-  h.sanity = Math.max(0, h.sanity - SANITY_COST[s.kind]);
+  h.sanity = Math.min(100, h.sanity + SANITY_LIFT[s.kind]);
+  h.sober = 0;
   if (same) {
     same.left += s.lasts * 0.6;
     h.harm += EXTRA_DOSE_HARM;
-    h.sanity = Math.max(0, h.sanity - DOUBLING_SANITY);
     return true;
   }
-  if (h.active.some((a) => !a.down)) {
-    h.harm += MIXING_HARM;
-    h.sanity = Math.max(0, h.sanity - DOUBLING_SANITY);
-  }
+  if (h.active.some((a) => !a.down)) h.harm += MIXING_HARM;
   h.active = h.active.filter((a) => a.id !== id);
   h.active.push({ id, left: s.lasts, down: false });
   return true;
@@ -93,21 +93,35 @@ export function take(h: Habit, id: SubstanceId): boolean {
 /** Let `dt` seconds pass: effects wear off into their come-down, then end. */
 export function step(h: Habit, dt: number): void {
   h.clock += dt;
-  const working = h.active.some((a) => !a.down);
-  const coming = h.active.some((a) => a.down);
   const before = h.sanity;
-  if (working) h.sanity -= DRAIN * dt;
-  else if (coming) h.sanity -= COMEDOWN_DRAIN * dt;
-  else h.sanity += RECOVERY * dt;
-  h.sanity = Math.min(100, Math.max(0, h.sanity));
-  if (h.sanity === 0 && before > 0) h.breakdown = true;
+  let highFor = 0; // seconds of this step anything was working
+  let downFor = 0; // seconds of this step spent coming down
   const next: Habit["active"] = [];
   for (const a of h.active) {
+    const left = a.left;
     a.left -= dt;
-    if (a.left > 0) next.push(a);
-    else if (!a.down && substance(a.id).comedown > 0) next.push({ id: a.id, left: substance(a.id).comedown + a.left, down: true });
+    if (!a.down) highFor = Math.max(highFor, Math.min(dt, left));
+    if (a.left > 0) {
+      next.push(a);
+      if (a.down) downFor = Math.max(downFor, dt);
+    } else if (!a.down && substance(a.id).comedown > 0) {
+      next.push({ id: a.id, left: substance(a.id).comedown + a.left, down: true });
+      h.sanity -= COMEDOWN_KNOCK;
+      downFor = Math.max(downFor, dt - left);
+    }
   }
   h.active = next;
+  if (h.active.some((a) => !a.down)) {
+    h.sober = 0;
+  } else {
+    const soberFor = dt - highFor;
+    const was = highFor > 0 ? 0 : h.sober;
+    h.sober = was + soberFor;
+    if (downFor > 0) h.sanity -= COMEDOWN_DRAIN * downFor;
+    else h.sanity -= CRAVING * Math.max(0, Math.min(soberFor, h.sober - SANITY_GRACE));
+  }
+  h.sanity = Math.min(100, Math.max(0, h.sanity));
+  if (h.sanity === 0 && before > 0) h.breakdown = true;
 }
 
 export type Effects = {

@@ -51,9 +51,10 @@ to take from what you carry and G takes it: cannabis, cocaine, speed, MDMA,
 ketamine, heroin, LSD or magic mushrooms. Each has stylised effects of its
 kind on your speed, the damage you take, healing, aim and the view, and many
 wear off into a come-down or withdrawal. Doubling up or mixing costs health.
-Every dose costs sanity, which drains while you are on something and
-recovers when you are sober; low sanity sways and greys the view and spoils
-your aim, and at none you black out. Taking anything where the police can
+Sanity runs down once you have gone two minutes without anything working;
+a dose lifts it (the stronger, the more), it holds while the dose works, and
+the come-down knocks a little off and lets it slip. Low sanity sways and
+greys the view and spoils your aim, and at none you black out. Taking anything where the police can
 see is a crime.
 
 Most buildings have a front door on the wall facing the nearest road. Press E
