@@ -137,7 +137,13 @@ test("loadWorld without roads or structures adds neither", async () => {
 test("loadWorld adds building walls and roofs", async () => {
   const { group } = await loadWorld(withExtras, "world/", extrasFetch);
   const buildings = group.getObjectByName("buildings")!;
-  expect(buildings.children.map((c) => c.name)).toEqual(["buildings:walls:0_0", "buildings:roofs:0_0"]);
+  expect(buildings.children.map((c) => c.name)).toEqual([
+    "buildings:walls:0_0",
+    "buildings:roofs:0_0",
+    "buildings:frames:0_0",
+    "buildings:glass:0_0",
+    "buildings:doors:0_0",
+  ]);
 });
 
 // A backdrop that slopes: sample (j, i) of the 5 x 5, 50 m grid is 10 m * i + 1 m * j,
@@ -426,4 +432,14 @@ test("loadWorld hands back the buildings it read, kinds and doors included", asy
   expect(buildings).toHaveLength(1);
   expect(buildings[0].kind).toBe("retail");
   expect(buildings[0].door).toEqual([1.5, 2]);
+});
+
+test("buildings are drawn with their windows and doors", async () => {
+  const doors = JSON.stringify({
+    buildings: [{ id: 1, base: 0, top: 8, kind: "house", door: [2, 3], points: [0, 0, 4, 0, 4, 3, 0, 3] }],
+  });
+  const { group } = await loadWorld({ ...manifest, buildings: { file: "buildings.json" } }, "world/", async (url) =>
+    url.endsWith("buildings.json") ? text(doors) : grid(5),
+  );
+  for (const part of ["glass", "frames", "doors"]) expect(group.getObjectByName(`buildings:${part}:0_0`)).toBeDefined();
 });

@@ -1,0 +1,137 @@
+import * as THREE from "three";
+import { type Building, roofOf } from "./buildings";
+
+/**
+ * The fronts of buildings: a front door where the building's door is, and
+ * framed windows along every wall, one row per storey up to the eaves.
+ */
+
+const STOREY = 2.7; // metres floor to floor
+const SILL = 0.9; // metres above the floor
+const WINDOW_W = 1.0;
+const WINDOW_H = 1.2;
+const FRAME = 0.08; // metres of frame showing round the glass
+const SPACING = 3.0; // metres between window centres, at most
+const MARGIN = 0.8; // metres windows keep from a corner
+const DOOR_W = 1.0;
+const DOOR_H = 2.05;
+const DOOR_CLEAR = 1.0; // metres either side of the door kept free of windows
+const PROUD = { frame: 0.03, glass: 0.045, door: 0.05 }; // metres out from the wall
+
+// Front doors in the colours Welsh terraces are painted.
+const DOOR_COLOURS = [0x1f3a5f, 0x5a1e24, 0x2e4a2e, 0x3a3a3a, 0xf0ece2, 0x6b4a2a, 0x2a5a66, 0x7a6a1e];
+
+type Quads = { pos: number[]; nor: number[]; col: number[]; index: number[] };
+const empty = (): Quads => ({ pos: [], nor: [], col: [], index: [] });
+
+/** An upright rectangle centred at (x, z), `w` wide along (ux, uz), from y0 to y1, facing (nx, nz). */
+function upright(q: Quads, x: number, z: number, ux: number, uz: number, nx: number, nz: number, w: number, y0: number, y1: number, colour?: THREE.Color) {
+  const base = q.pos.length / 3;
+  const hx = (ux * w) / 2;
+  const hz = (uz * w) / 2;
+  const corners = [
+    [x - hx, y0, z - hz],
+    [x + hx, y0, z + hz],
+    [x + hx, y1, z + hz],
+    [x - hx, y1, z - hz],
+  ];
+  for (const c of corners) {
+    q.pos.push(...c);
+    q.nor.push(nx, 0, nz);
+    if (colour) q.col.push(colour.r, colour.g, colour.b);
+  }
+  // wind so the front face is on the normal's side: (b - a) x (c - a) is (-2hz h, 0, 2hx h)
+  const h = y1 - y0;
+  const out = -2 * hz * h * nx + 2 * hx * h * nz;
+  if (out >= 0) q.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  else q.index.push(base, base + 2, base + 1, base, base + 3, base + 2);
+}
+
+function geometry(q: Quads, colours: boolean): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(q.pos), 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(q.nor), 3));
+  if (colours) g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(q.col), 3));
+  g.setIndex(new THREE.BufferAttribute(new Uint32Array(q.index), 1));
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** Merged glass, frames and doors for `buildings`, in world coordinates. */
+export function buildFacadeGeometries(
+  buildings: Building[],
+  groundHeight: (x: number, z: number) => number,
+): { glass: THREE.BufferGeometry; frames: THREE.BufferGeometry; doors: THREE.BufferGeometry } {
+  const glass = empty();
+  const frames = empty();
+  const doors = empty();
+  const colour = new THREE.Color();
+
+  for (const b of buildings) {
+    const n = b.points.length / 2;
+    const px = (i: number) => b.points[(i % n) * 2];
+    const pz = (i: number) => b.points[(i % n) * 2 + 1];
+    let area = 0;
+    for (let i = 0; i < n; i++) area += px(i) * pz(i + 1) - px(i + 1) * pz(i);
+    const sign = area >= 0 ? 1 : -1;
+    const { eaves } = roofOf(b);
+    const floorAt = (x: number, z: number) => Math.max(b.base, groundHeight(x, z));
+
+    // which wall the door is in, and where along it
+    let doorWall = -1;
+    let doorAlong = 0;
+    if (b.door) {
+      let best = Infinity;
+      for (let i = 0; i < n; i++) {
+        const ex = px(i + 1) - px(i);
+        const ez = pz(i + 1) - pz(i);
+        const len2 = ex * ex + ez * ez;
+        if (len2 === 0) continue;
+        const t = Math.min(1, Math.max(0, ((b.door[0] - px(i)) * ex + (b.door[1] - pz(i)) * ez) / len2));
+        const d = Math.hypot(b.door[0] - px(i) - ex * t, b.door[1] - pz(i) - ez * t);
+        if (d < best) {
+          best = d;
+          doorWall = i;
+          doorAlong = t * Math.sqrt(len2);
+        }
+      }
+    }
+
+    for (let i = 0; i < n; i++) {
+      const ex = px(i + 1) - px(i);
+      const ez = pz(i + 1) - pz(i);
+      const len = Math.hypot(ex, ez);
+      if (len === 0) continue;
+      const ux = ex / len;
+      const uz = ez / len;
+      const nx = (sign * ez) / len;
+      const nz = (-sign * ex) / len;
+
+      if (i === doorWall && b.door) {
+        const x = b.door[0] + nx * PROUD.door;
+        const z = b.door[1] + nz * PROUD.door;
+        const y0 = floorAt(b.door[0], b.door[1]);
+        colour.setHex(DOOR_COLOURS[(b.id >>> 0) % DOOR_COLOURS.length]);
+        upright(doors, x, z, ux, uz, nx, nz, DOOR_W, y0, y0 + DOOR_H, colour);
+      }
+
+      const usable = len - 2 * MARGIN;
+      if (usable < WINDOW_W) continue;
+      const count = Math.floor((usable - WINDOW_W) / SPACING) + 1;
+      for (let k = 0; k < count; k++) {
+        const along = count === 1 ? len / 2 : MARGIN + WINDOW_W / 2 + ((usable - WINDOW_W) * k) / (count - 1);
+        const wx = px(i) + ux * along;
+        const wz = pz(i) + uz * along;
+        const floor0 = floorAt(wx, wz);
+        for (let storey = 0; ; storey++) {
+          const sill = floor0 + storey * STOREY + SILL;
+          if (sill + WINDOW_H > eaves - 0.3) break;
+          if (storey === 0 && i === doorWall && Math.abs(along - doorAlong) < DOOR_CLEAR + WINDOW_W / 2) continue;
+          upright(frames, wx + nx * PROUD.frame, wz + nz * PROUD.frame, ux, uz, nx, nz, WINDOW_W + 2 * FRAME, sill - FRAME, sill + WINDOW_H + FRAME);
+          upright(glass, wx + nx * PROUD.glass, wz + nz * PROUD.glass, ux, uz, nx, nz, WINDOW_W, sill, sill + WINDOW_H);
+        }
+      }
+    }
+  }
+  return { glass: geometry(glass, false), frames: geometry(frames, false), doors: geometry(doors, true) };
+}

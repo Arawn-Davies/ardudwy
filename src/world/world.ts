@@ -6,6 +6,7 @@ import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry } from "./structures";
+import { buildFacadeGeometries } from "./facades";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
@@ -310,6 +311,9 @@ export async function loadWorld(
       buildingGroup.name = "buildings";
       const wallMaterial = new THREE.MeshStandardMaterial({ color: WALL_COLOUR, roughness: 1 });
       const roofMaterial = new THREE.MeshStandardMaterial({ color: ROOF_COLOUR, roughness: 0.9 });
+      const glassMaterial = new THREE.MeshStandardMaterial({ color: 0x2b3946, roughness: 0.12, metalness: 0.5 });
+      const frameMaterial = new THREE.MeshStandardMaterial({ color: 0xeeece6, roughness: 0.7 });
+      const doorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
       const byChunk = groupByChunk(all, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
       for (const [key, list] of byChunk) {
         const { walls, roofs } = buildBuildingGeometries(list, BUILDING_FOOTING);
@@ -317,8 +321,15 @@ export async function loadWorld(
         wallMesh.name = `buildings:walls:${key}`;
         const roofMesh = new THREE.Mesh(roofs, roofMaterial);
         roofMesh.name = `buildings:roofs:${key}`;
-        buildingGroup.add(wallMesh, roofMesh);
-        for (const object of [wallMesh, roofMesh]) {
+        const facade = buildFacadeGeometries(list, groundHeight);
+        const glassMesh = new THREE.Mesh(facade.glass, glassMaterial);
+        glassMesh.name = `buildings:glass:${key}`;
+        const frameMesh = new THREE.Mesh(facade.frames, frameMaterial);
+        frameMesh.name = `buildings:frames:${key}`;
+        const doorMesh = new THREE.Mesh(facade.doors, doorMaterial);
+        doorMesh.name = `buildings:doors:${key}`;
+        buildingGroup.add(wallMesh, roofMesh, frameMesh, glassMesh, doorMesh);
+        for (const object of [wallMesh, roofMesh, frameMesh, glassMesh, doorMesh]) {
           chunks.push({ object, ...chunkCentre(key), range: BUILDING_RANGE });
         }
       }

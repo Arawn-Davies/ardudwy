@@ -90,6 +90,22 @@ export function rectangleOf(px: (i: number) => number, pz: (i: number) => number
   return { a0, a1, b0, b1, fill, at, u: [ux, 0, uz] as V, v: [-uz, 0, ux] as V };
 }
 
+/** How a building's roof sits: its footprint rectangle, whether it is gabled, the rise, and the eaves height. */
+export function roofOf(b: Building) {
+  const n = b.points.length / 2;
+  const px = (i: number) => b.points[(i % n) * 2];
+  const pz = (i: number) => b.points[(i % n) * 2 + 1];
+  let area = 0;
+  for (let i = 0; i < n; i++) area += px(i) * pz(i + 1) - px(i + 1) * pz(i);
+  const rect = rectangleOf(px, pz, n, area / 2);
+  const depth = rect.b1 - rect.b0;
+  const room = b.top - b.base - MIN_WALL;
+  const gabled = rect.fill >= RECTANGULAR && n <= 12 && room >= 0.5;
+  const rise = room >= 0.5 ? Math.min(PITCH * depth, room) : 0;
+  const eaves = gabled ? b.top - rise : b.top - rise / 2;
+  return { rect, depth, gabled, rise, eaves };
+}
+
 /**
  * Merged wall and roof geometry for `buildings`, in world coordinates.
  * Walls run from `footing` metres below each building's base up to its eaves.
@@ -122,12 +138,7 @@ export function rectangleOf(px: (i: number) => number, pz: (i: number) => number
     for (let i = 0; i < n; i++) area += px(i) * pz(i + 1) - px(i + 1) * pz(i);
     const sign = area >= 0 ? 1 : -1;
     const lo = b.base - footing;
-    const rect = rectangleOf(px, pz, n, area / 2);
-    const depth = rect.b1 - rect.b0;
-    const room = b.top - b.base - MIN_WALL;
-    const gabled = rect.fill >= RECTANGULAR && n <= 12 && room >= 0.5;
-    const rise = room >= 0.5 ? Math.min(PITCH * depth, room) : 0;
-    const eaves = gabled ? b.top - rise : b.top - rise / 2;
+    const { rect, depth, gabled, rise, eaves } = roofOf(b);
 
     for (let i = 0; i < n; i++) {
       const dx = px(i + 1) - px(i);
