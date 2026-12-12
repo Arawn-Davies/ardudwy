@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { parseStartView } from "./camera/startView";
 import { createOverlay, showFatal } from "./debug/overlay";
+import { buildCarMesh } from "./player/carMesh";
 import { attachControls } from "./player/controls";
 import { updateVisibility } from "./world/chunks";
 import { worldToBng } from "./world/coords";
@@ -66,7 +67,9 @@ async function start(): Promise<void> {
   );
   figure.name = "figure";
   scene.add(figure);
-  const controls = attachControls(camera, canvas, figure, START, (x, z) => floorAt(x, z));
+  const carMesh = buildCarMesh();
+  scene.add(carMesh);
+  const controls = attachControls(camera, canvas, figure, carMesh, START, (x, z) => floorAt(x, z));
   const overlay = createOverlay(manifest.attribution);
 
   const resize = () => {
@@ -107,7 +110,7 @@ async function start(): Promise<void> {
     if (now - windowStart >= 500) {
       const ms = (now - windowStart) / frames;
       const { e, n } = worldToBng(camera.position.x, camera.position.z, manifest.origin);
-      overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles);
+      overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles, controls.mph());
       frames = 0;
       windowStart = now;
     }
