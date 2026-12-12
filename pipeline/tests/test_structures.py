@@ -60,3 +60,17 @@ def test_castle_polygon_finds_the_castle_way():
 
 def test_castle_polygon_is_none_without_a_castle():
     assert castle_polygon({"ways": []}) is None
+
+
+def test_structure_rows_run_north_to_south_and_columns_west_to_east(tmp_path):
+    # one off-centre block, so a flipped or transposed grid cannot pass
+    ground = np.full((60, 60), 50.0)
+    surface = ground.copy()
+    surface[13:15, 30:36] = 70.0  # E 258100-258106, N 331265-331267
+    dtm = write_geotiff(tmp_path / "dtm.tif", 258070, 331280, 1.0, ground)
+    dsm = write_geotiff(tmp_path / "dsm.tif", 258070, 331280, 1.0, surface)
+    big = [(258075, 331235), (258115, 331235), (258115, 331275), (258075, 331275), (258075, 331235)]
+    s = build_structure(big, dsm, dtm, WINDOW)
+    filled = np.argwhere(s > 0)
+    assert filled[:, 0].min() == 3 and filled[:, 0].max() == 4  # rows: N 331267 down to 331265
+    assert filled[:, 1].min() == 20 and filled[:, 1].max() == 25  # cols: E 258100 to 258106

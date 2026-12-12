@@ -1,4 +1,4 @@
-"""Command line: python -m ardudwy_pipeline fetch | build | coverage"""
+"""Command line: python -m ardudwy_pipeline fetch | build | coverage | refresh-osm"""
 
 import sys
 from pathlib import Path
@@ -58,7 +58,24 @@ def cmd_build() -> None:
     print(f"built {len(slice_tiles(cfg))} tiles into {OUT}")
 
 
-COMMANDS = {"fetch": cmd_fetch, "build": cmd_build, "coverage": cmd_coverage}
+def cmd_refresh_osm() -> None:
+    """Rewrite the OpenStreetMap snapshot from the live map and re-record its checksum."""
+    import datetime
+    import hashlib
+
+    from . import osm
+
+    cfg = load_config(CONFIG)
+    source = next(s for s in load_sources(SOURCES) if s.kind == "osm")
+    coverage = osm.coverage_for(cfg)
+    raw = osm.fetch_overpass(*osm.bbox_lonlat(coverage))
+    snap = osm.refresh(Path(source.url), raw, datetime.date.today().isoformat(), coverage)
+    sha = hashlib.sha256(Path(source.url).read_bytes()).hexdigest()
+    osm.update_source_sha(SOURCES, source.name, sha)
+    print(f"{len(snap['ways'])} ways written to {source.url}; checksum recorded")
+
+
+COMMANDS = {"refresh-osm": cmd_refresh_osm, "fetch": cmd_fetch, "build": cmd_build, "coverage": cmd_coverage}
 
 
 def main(argv: list[str]) -> int:

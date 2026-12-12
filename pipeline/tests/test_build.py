@@ -164,6 +164,9 @@ def test_build_writes_roads_and_castle_when_given_osm_and_dsm(tmp_path, rasters,
     assert m["roads"] == {"file": "roads.json"}
     roads = json.loads((dest / "roads.json").read_text())["roads"]
     assert roads[0]["id"] == "9:0" and roads[0]["points"] == [0.0, 0.0, 50.0, 0.0]
+    doc = json.loads((dest / "roads.json").read_text())
+    assert "opendatacommons.org/licenses/odbl" in doc["licence"]
+    assert "openstreetmap.org/copyright" in doc["source"]
     s = m["structures"][0]
     assert s == {"cell": 1, "cols": 32, "file": "structures/castle.bin", "name": "Castell Harlech",
                  "rows": 32, "x": -16, "z": -16}  # fmt: skip

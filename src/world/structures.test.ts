@@ -56,3 +56,25 @@ test("a structure with no cells gives an empty geometry", () => {
   const g = buildStructureGeometry(new Float32Array([E, E]), 2, 1, 1, () => 0);
   expect(g.getAttribute("position").count).toBe(0);
 });
+
+test("rows run along +z and columns along +x", () => {
+  // 1 column x 2 rows, only the second row filled
+  const g = buildStructureGeometry(new Float32Array([E, 10]), 1, 2, 1, () => 0);
+  g.computeBoundingBox();
+  const b = g.boundingBox!;
+  expect([b.min.x, b.max.x, b.min.z, b.max.z]).toEqual([0, 1, 1, 2]);
+});
+
+test("triangles are wound to match their normals", () => {
+  const g = buildStructureGeometry(new Float32Array([10, 6, E, 8, 12, 3]), 3, 2, 1, () => 0);
+  const p = g.getAttribute("position");
+  const n = g.getAttribute("normal");
+  for (let t = 0; t < p.count; t += 3) {
+    const [ax, ay, az] = [p.getX(t), p.getY(t), p.getZ(t)];
+    const [ux, uy, uz] = [p.getX(t + 1) - ax, p.getY(t + 1) - ay, p.getZ(t + 1) - az];
+    const [vx, vy, vz] = [p.getX(t + 2) - ax, p.getY(t + 2) - ay, p.getZ(t + 2) - az];
+    const facing =
+      (uy * vz - uz * vy) * n.getX(t) + (uz * vx - ux * vz) * n.getY(t) + (ux * vy - uy * vx) * n.getZ(t);
+    expect(facing).toBeGreaterThan(0);
+  }
+});

@@ -78,7 +78,11 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
     }
     snapshot = load_snapshot(osm) if osm is not None else None
     if snapshot is not None:
-        roads = {"roads": build_roads(snapshot, cfg)}
+        roads = {
+            "licence": "ODbL-1.0 https://opendatacommons.org/licenses/odbl/1-0/",
+            "source": "© OpenStreetMap contributors https://www.openstreetmap.org/copyright",
+            "roads": build_roads(snapshot, cfg),
+        }
         (out_dir / ROADS_FILE).write_text(
             json.dumps(roads, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
             encoding="utf-8",

@@ -110,13 +110,73 @@ def lonlat_to_bng(lonlats: list[tuple[float, float]]) -> list[tuple[float, float
     return result[1:]
 
 
-def refresh(path: Path, bbox: tuple[float, float, float, float], retrieved: str, raw=None) -> dict:
-    """Rewrite the snapshot at `path` from live OpenStreetMap (or a saved response)."""
-    raw = raw if raw is not None else fetch_overpass(*bbox)
+def _cs2cs(src: str, dst: str, lines: str, fmt: str) -> list[tuple[float, float]]:
+    import os
+    import subprocess
+
+    out = subprocess.run(
+        ["cs2cs", "-f", fmt, src, dst],
+        input=lines,
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "PROJ_NETWORK": "ON"},
+    ).stdout
+    return [tuple(float(v) for v in line.split()[:2]) for line in out.splitlines() if line]
+
+
+def coverage_for(cfg, margin: int = 50) -> tuple[int, int, int, int]:
+    """(e_min, n_min, e_max, n_max): the detailed tiles plus a margin, in BNG."""
+    from .roads import tile_extent
+
+    x_min, z_min, x_max, z_max = tile_extent(cfg)
+    return (
+        int(cfg.origin_e + x_min - margin),
+        int(cfg.origin_n - z_max - margin),
+        int(cfg.origin_e + x_max + margin),
+        int(cfg.origin_n - z_min + margin),
+    )
+
+
+def bbox_lonlat(coverage: tuple[int, int, int, int]) -> tuple[float, float, float, float]:
+    """(south, west, north, east) in WGS84 enclosing a BNG rectangle."""
+    e0, n0, e1, n1 = coverage
+    corners = [(e0, n0), (e0, n1), (e1, n0), (e1, n1)]
+    lines = "".join(f"{e} {n}\n" for e, n in corners)
+    latlon = _cs2cs("EPSG:27700", "EPSG:4326", lines, "%.7f")
+    lats = [p[0] for p in latlon]
+    lons = [p[1] for p in latlon]
+    return (min(lats), min(lons), max(lats), max(lons))
+
+
+def refresh(
+    path: Path,
+    raw: dict,
+    retrieved: str,
+    coverage: tuple[int, int, int, int],
+    convert: Callable[[list[tuple[float, float]]], list[tuple[float, float]]] = lonlat_to_bng,
+) -> dict:
+    """Write the snapshot at `path` from an Overpass response covering `coverage`."""
     lonlats = sorted(
         {(p["lon"], p["lat"]) for el in raw["elements"] for p in el.get("geometry", [])}
     )
-    table = dict(zip(lonlats, lonlat_to_bng(lonlats)))
+    table = dict(zip(lonlats, convert(lonlats)))
     snap = normalise(raw, lambda lon, lat: table[(lon, lat)], retrieved)
+    snap["coverage_bng"] = list(coverage)
     write_snapshot(snap, path)
     return snap
+
+
+def update_source_sha(sources: Path, name: str, sha256: str) -> None:
+    """Replace the sha256 of the source called `name` in sources.toml."""
+    import re
+
+    text = Path(sources).read_text(encoding="utf-8")
+    blocks = text.split("[[source]]")
+    for i, block in enumerate(blocks):
+        if re.search(rf'^name = "{re.escape(name)}"$', block, flags=re.M):
+            blocks[i], n = re.subn(r'^sha256 = "[0-9a-f]*"$', f'sha256 = "{sha256}"', block, flags=re.M)
+            if n == 1:
+                Path(sources).write_text("[[source]]".join(blocks), encoding="utf-8")
+                return
+    raise ValueError(f"no source named {name} with a sha256 in {sources}")

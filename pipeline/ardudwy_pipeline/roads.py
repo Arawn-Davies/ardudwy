@@ -86,6 +86,14 @@ def _clip_polyline(points, box):
 
 def build_roads(snapshot: dict, cfg: WorldConfig) -> list[dict]:
     x_min, z_min, x_max, z_max = tile_extent(cfg)
+    covered = snapshot.get("coverage_bng")
+    if covered is not None:
+        need = (cfg.origin_e + x_min, cfg.origin_n - z_max, cfg.origin_e + x_max, cfg.origin_n - z_min)
+        if covered[0] > need[0] or covered[1] > need[1] or covered[2] < need[2] or covered[3] < need[3]:
+            raise ValueError(
+                f"OpenStreetMap snapshot covers {covered} but does not cover the tiles {list(need)}: "
+                "run `python -m ardudwy_pipeline refresh-osm`"
+            )
     box = (x_min + EDGE_MARGIN, z_min + EDGE_MARGIN, x_max - EDGE_MARGIN, z_max - EDGE_MARGIN)
     roads = []
     for way in sorted(snapshot["ways"], key=lambda w: w["id"]):

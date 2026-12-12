@@ -1,5 +1,5 @@
-data/
-public/world/
+/data/
+/public/world/
 node_modules/
 dist/
 __pycache__/

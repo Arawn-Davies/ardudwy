@@ -64,3 +64,65 @@ def test_load_snapshot_rejects_wrong_crs(tmp_path):
     p.write_text(json.dumps({"crs": "EPSG:4326", "ways": []}))
     with pytest.raises(ValueError, match="EPSG:27700"):
         load_snapshot(p)
+
+
+def fake_batch(lonlats):
+    return [fake_to_bng(lon, lat) for lon, lat in lonlats]
+
+
+def test_overpass_query_asks_for_highways_and_castles_in_the_box():
+    from ardudwy_pipeline.osm import overpass_query
+
+    q = overpass_query(52.1, -4.2, 52.3, -4.0)
+    assert 'way["highway"](52.10000,-4.20000,52.30000,-4.00000)' in q
+    assert 'way["historic"="castle"](52.10000,-4.20000,52.30000,-4.00000)' in q
+    assert q.endswith("out geom;")
+
+
+def test_refresh_writes_a_snapshot_with_its_coverage(tmp_path):
+    from ardudwy_pipeline.osm import refresh
+
+    p = tmp_path / "snap.json"
+    snap = refresh(p, RAW, "2026-12-12", (100, 200, 300, 400), convert=fake_batch)
+    assert load_snapshot(p) == snap
+    assert snap["coverage_bng"] == [100, 200, 300, 400]
+    assert [w["id"] for w in snap["ways"]] == [10, 20]
+    assert p.read_text().endswith("\n")
+
+
+def test_refresh_is_byte_stable(tmp_path):
+    from ardudwy_pipeline.osm import refresh
+
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    refresh(a, RAW, "2026-12-12", (1, 2, 3, 4), convert=fake_batch)
+    refresh(b, RAW, "2026-12-12", (1, 2, 3, 4), convert=fake_batch)
+    assert a.read_bytes() == b.read_bytes()
+
+
+def test_coverage_for_config_is_the_tile_extent_plus_a_margin(cfg):
+    from ardudwy_pipeline.osm import coverage_for
+
+    # tiles span E 256564-259380, N 329970-332530
+    assert coverage_for(cfg, margin=50) == (256514, 329920, 259430, 332580)
+
+
+def test_update_source_sha_rewrites_only_the_named_source(tmp_path):
+    from ardudwy_pipeline.osm import update_source_sha
+
+    p = tmp_path / "sources.toml"
+    p.write_text(
+        '[[source]]\nname = "a"\nsha256 = "' + "1" * 64 + '"\n\n'
+        '[[source]]\nname = "osm-harlech"\nurl = "x"\nsha256 = "' + "2" * 64 + '"\n'
+    )
+    update_source_sha(p, "osm-harlech", "3" * 64)
+    text = p.read_text()
+    assert "1" * 64 in text and "3" * 64 in text and "2" * 64 not in text
+
+
+def test_update_source_sha_fails_for_an_unknown_source(tmp_path):
+    from ardudwy_pipeline.osm import update_source_sha
+
+    p = tmp_path / "sources.toml"
+    p.write_text('[[source]]\nname = "a"\nsha256 = "' + "1" * 64 + '"\n')
+    with pytest.raises(ValueError, match="osm-harlech"):
+        update_source_sha(p, "osm-harlech", "3" * 64)

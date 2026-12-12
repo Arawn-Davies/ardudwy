@@ -55,3 +55,16 @@ def test_roads_are_sorted_by_way_id(cfg):
         snap(way(30, [(0, 0), (5, 0)], highway="path"), way(4, [(0, 0), (5, 0)], highway="path")), cfg
     )
     assert [r["id"] for r in roads] == ["4:0", "30:0"]
+
+
+def test_snapshot_that_does_not_cover_the_tiles_is_refused(cfg):
+    import pytest
+
+    short = {"crs": "EPSG:27700", "coverage_bng": [256514, 329920, 259430, 332400], "ways": []}
+    with pytest.raises(ValueError, match="does not cover"):
+        build_roads(short, cfg)
+
+
+def test_snapshot_that_covers_the_tiles_is_accepted(cfg):
+    ok = {"crs": "EPSG:27700", "coverage_bng": [256514, 329920, 259430, 332580], "ways": []}
+    assert build_roads(ok, cfg) == []

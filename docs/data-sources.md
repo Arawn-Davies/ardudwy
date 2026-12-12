@@ -48,19 +48,25 @@ its URL, checksum, licence and attribution. Downloads are cached in
 
 - Roads, tracks, paths and steps, and the outline of Castell Harlech.
 - Fetched from the Overpass API (`https://overpass-api.de/api/interpreter`)
-  for the box 52.8440, -4.1360 to 52.8700, -4.0880 on 2026-12-12 and kept in
-  the repository as `pipeline/data/osm-harlech.json`, so builds are
-  reproducible and do not depend on the live map. `ardudwy_pipeline.osm.refresh`
-  rewrites it.
+  for the detailed tiles plus a 50 m margin, and kept in the repository as
+  `pipeline/data/osm-harlech.json`, so builds are reproducible and do not
+  depend on the live map. The file records its date and the area it covers;
+  the build refuses a snapshot that does not cover the tiles.
+  `python -m ardudwy_pipeline refresh-osm` rewrites it from the live map and
+  re-records its checksum in `pipeline/sources.toml`.
 - Coordinates are stored in British National Grid metres, converted with the
   OSTN15 grid. Without the grid the conversion is about 1.8 m out at Harlech;
   the refresh checks a control point and refuses to run without it.
-- Only the tags the game uses are kept.
-- Licence: Open Database Licence (ODbL) 1.0. The snapshot and the
+- Only a short list of tags is kept (see `ALLOWED_TAGS` in `osm.py`); the
+  build currently reads `highway`, `historic`, `name` and `name:cy`.
+- Licence: Open Database Licence (ODbL) 1.0,
+  <https://opendatacommons.org/licenses/odbl/1-0/>. Copyright and
+  attribution: <https://www.openstreetmap.org/copyright>. The snapshot and the
   `roads.json` the build derives from it are OpenStreetMap data and stay
   under ODbL.
-- Attribution: "Map data © OpenStreetMap contributors, available under the
-  Open Database Licence."
+- Attribution shown in the game: "Map data © OpenStreetMap contributors
+  (openstreetmap.org/copyright), under the Open Database Licence
+  (opendatacommons.org/licenses/odbl/1-0)."
 
 ## LiDAR coverage of the Harlech slice
 

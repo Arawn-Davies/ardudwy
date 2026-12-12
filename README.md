@@ -48,8 +48,9 @@ Sources, licences and checksums are in `pipeline/sources.toml` and
 - Contains public sector information licensed under the Open Government
   Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales).
 - Contains OS data © Crown copyright and database right 2026.
-- Map data © OpenStreetMap contributors, available under the Open Database
-  Licence. `pipeline/data/osm-harlech.json` and the generated `roads.json`
+- Map data © OpenStreetMap contributors
+  (<https://www.openstreetmap.org/copyright>), available under the Open
+  Database Licence (<https://opendatacommons.org/licenses/odbl/1-0/>). `pipeline/data/osm-harlech.json` and the generated `roads.json`
   are OpenStreetMap data under ODbL.
 
 ## Licence
