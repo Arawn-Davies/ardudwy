@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Sky } from "three/addons/objects/Sky.js";
 import { parseStartView } from "./camera/startView";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { MAX_POLICE, createCombat } from "./combat/session";
@@ -58,12 +59,45 @@ async function start(): Promise<void> {
   const canvas = document.getElementById("view") as HTMLCanvasElement;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(SKY);
-  scene.fog = new THREE.FogExp2(SKY, 0.000028);
-  scene.add(new THREE.HemisphereLight(0xcfe3f5, 0x5a5a4a, 1.0));
-  const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
-  sun.position.set(-1, 0.8, 1); // from the south-west
-  scene.add(sun);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.9;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  // An afternoon sun from the south-west, 35 degrees up.
+  const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(55), THREE.MathUtils.degToRad(225));
+  const sky = new Sky();
+  sky.scale.setScalar(70000);
+  const skyUniforms = sky.material.uniforms;
+  skyUniforms.turbidity.value = 4;
+  skyUniforms.rayleigh.value = 1.4;
+  skyUniforms.mieCoefficient.value = 0.004;
+  skyUniforms.mieDirectionalG.value = 0.8;
+  skyUniforms.sunPosition.value.copy(SUN_DIR);
+  scene.add(sky);
+  scene.fog = new THREE.FogExp2(SKY, 0.000032);
+  scene.add(new THREE.HemisphereLight(0xcfe3f5, 0x4a5236, 0.9));
+  const sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  const SHADOW_REACH = 110; // metres round the viewer that cast and receive shadows
+  Object.assign(sun.shadow.camera, {
+    left: -SHADOW_REACH,
+    right: SHADOW_REACH,
+    top: SHADOW_REACH,
+    bottom: -SHADOW_REACH,
+    near: 1,
+    far: 1200,
+  });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.6;
+  scene.add(sun, sun.target);
+  /** Keep the sun's shadow box centred on whatever the camera is looking at. */
+  const followSun = (x: number, y: number, z: number) => {
+    sun.target.position.set(x, y, z);
+    sun.position.set(x + SUN_DIR.x * 500, y + SUN_DIR.y * 500, z + SUN_DIR.z * 500);
+  };
 
   const sea = new THREE.Mesh(
     new THREE.PlaneGeometry(200000, 200000),
@@ -82,10 +116,12 @@ async function start(): Promise<void> {
   const figure = player.group;
   figure.name = "figure";
   scene.add(figure);
+  figure.traverse((o) => (o.castShadow = true));
   let stride = 0;
   const lastFigure = new THREE.Vector3(NaN, 0, 0);
   const carMesh = buildCarMesh();
   scene.add(carMesh);
+  carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
   let roadIndex: RoadIndex | undefined;
   let crowd: { pedestrians: Pedestrian[]; graph: WalkGraph } | undefined;
@@ -121,6 +157,14 @@ async function start(): Promise<void> {
 
   const world = await loadWorld(manifest, WORLD_URL, fetchBuf);
   scene.add(world.group);
+  // Buildings, the castle, trees and people cast shadows; the ground, roads and water receive them.
+  world.group.traverse((o) => {
+    const name = o.name;
+    if (!(o as THREE.Mesh).isMesh) return;
+    const caster = /^(buildings|structure|vegetation:trees)/.test(name);
+    o.castShadow = caster;
+    o.receiveShadow = !name.startsWith("backdrop");
+  });
   floorAt = (x, z) => Math.max(world.floorHeight(x, z), SEA_LEVEL);
   obstacles = buildObstacleIndex(world.solid, manifest.tileSize);
 
@@ -128,6 +172,7 @@ async function start(): Promise<void> {
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   const figures = createCrowd(pedestrians.length + MAX_POLICE);
   scene.add(figures.group);
+  figures.group.traverse((o) => (o.castShadow = true));
   crowd = { pedestrians, graph: walkGraph };
   const combat = createCombat({
     scene,
@@ -179,6 +224,8 @@ async function start(): Promise<void> {
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
     controls.update(dt);
+    const focus = controls.player();
+    followSun(focus.x, focus.y, focus.z);
     updateVisibility(world.chunks, camera.position.x, camera.position.z);
     combat.update(dt, now / 1000);
     stepPedestrians(pedestrians, walkGraph, dt);
