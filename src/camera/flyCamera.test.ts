@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { stepFly } from "./flyCamera";
+import { keepAboveGround, stepFly } from "./flyCamera";
 
 const still = { forward: 0, right: 0, up: 0, boost: false };
 
@@ -41,4 +41,22 @@ test("stepFly with no input does not move", () => {
   const p = new THREE.Vector3(1, 2, 3);
   stepFly(p, 0.4, 0.2, still, 1);
   expect(p.toArray()).toEqual([1, 2, 3]);
+});
+
+test("keepAboveGround lifts a camera that has sunk below the floor", () => {
+  const p = new THREE.Vector3(3, 10, 4);
+  keepAboveGround(p, 50, 2);
+  expect(p.toArray()).toEqual([3, 52, 4]);
+});
+
+test("keepAboveGround leaves a camera that is high enough alone", () => {
+  const p = new THREE.Vector3(3, 60, 4);
+  keepAboveGround(p, 50, 2);
+  expect(p.y).toBe(60);
+});
+
+test("keepAboveGround holds the camera exactly at the clearance when resting on the floor", () => {
+  const p = new THREE.Vector3(0, 52, 0);
+  keepAboveGround(p, 50, 2);
+  expect(p.y).toBe(52);
 });

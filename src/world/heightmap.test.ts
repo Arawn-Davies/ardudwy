@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { decodeGrid, decodeHeights, sampleHeight } from "./heightmap";
+import { decodeGrid, decodeHeights, sampleHeight, sampleSurface } from "./heightmap";
 
 const ENC = { scale: 0.02, offset: -100 };
 
@@ -30,3 +30,26 @@ test("decodeGrid reads a rectangular grid and marks empty cells", () => {
 });
 test("decodeGrid rejects the wrong size", () =>
   expect(() => decodeGrid(new ArrayBuffer(10), 3, 2, ENC)).toThrow(/expected 12 bytes, got 10/));
+
+test("sampleSurface follows the drawn triangles, not a smooth blend", () => {
+  // 2x2 grid, only the south-east corner raised: the mesh diagonal runs
+  // south-west to north-east, so the centre of the cell is still at 0
+  const h = new Float32Array([0, 0, 0, 10]);
+  expect(sampleSurface(h, 2, 1, 1, 0.5, 0.5)).toBeCloseTo(0);
+  expect(sampleSurface(h, 2, 1, 1, 0.75, 0.75)).toBeCloseTo(5);
+  expect(sampleSurface(h, 2, 1, 1, 1, 1)).toBeCloseTo(10);
+  expect(sampleSurface(h, 2, 1, 1, 0.25, 0.25)).toBeCloseTo(0);
+});
+test("sampleSurface only uses the samples the mesh draws", () => {
+  // 3x3 grid drawn at stride 2: the spike in the middle sample is never a vertex
+  const h = new Float32Array([0, 0, 0, 0, 99, 0, 0, 0, 0]);
+  expect(sampleSurface(h, 3, 1, 2, 1, 1)).toBeCloseTo(0);
+  expect(sampleSurface(h, 3, 1, 1, 1, 1)).toBeCloseTo(99);
+});
+test("sampleSurface scales with spacing and clamps to the grid", () => {
+  const h = new Float32Array([0, 10, 20, 30]); // 2x2, 50 m apart
+  expect(sampleSurface(h, 2, 50, 1, 25, 0)).toBeCloseTo(5);
+  expect(sampleSurface(h, 2, 50, 1, 0, 25)).toBeCloseTo(10);
+  expect(sampleSurface(h, 2, 50, 1, -9, -9)).toBe(0);
+  expect(sampleSurface(h, 2, 50, 1, 999, 999)).toBe(30);
+});

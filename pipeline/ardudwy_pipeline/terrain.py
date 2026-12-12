@@ -6,6 +6,7 @@ import numpy as np
 from osgeo import gdal
 
 from .config import WorldConfig
+from .geometry import inside
 from .grid import tile_origin_bng
 
 gdal.UseExceptions()
@@ -75,14 +76,27 @@ def fill_voids(primary: np.ndarray, fallback: np.ndarray) -> np.ndarray:
     return np.where(void & (out < TIDAL_MAX), SEA_BED, out).astype(np.float32)
 
 
-def build_tile(tx: int, tz: int, cfg: WorldConfig, dtm: Path, fallback: Path) -> np.ndarray:
+WATER_DEPTH = 0.3  # metres of bed carved below a water surface
+
+
+def build_tile(
+    tx: int, tz: int, cfg: WorldConfig, dtm: Path, fallback: Path, water=None
+) -> np.ndarray:
+    """Heights for one tile. `water` is [(closed BNG outline, level)]: the ground
+    inside each outline is lowered to just under its water level, never raised."""
     e0, n0 = tile_origin_bng(tx, tz, cfg)
     n = cfg.tile_size + 1
-    primary = sample_grid(dtm, e0, n0, 1.0, n, n)
-    if not np.isnan(primary).any():
-        return encode_heights(primary)
-    secondary = sample_grid(fallback, e0, n0, 1.0, n, n)
-    return encode_heights(fill_voids(primary, secondary))
+    heights = sample_grid(dtm, e0, n0, 1.0, n, n)
+    if np.isnan(heights).any():
+        heights = fill_voids(heights, sample_grid(fallback, e0, n0, 1.0, n, n))
+    for outline, level in water or []:
+        es = [p[0] for p in outline]
+        ns = [p[1] for p in outline]
+        if max(es) < e0 or min(es) > e0 + n - 1 or min(ns) > n0 or max(ns) < n0 - (n - 1):
+            continue
+        ee, nn = np.meshgrid(e0 + np.arange(n, dtype=np.float64), n0 - np.arange(n, dtype=np.float64))
+        heights = np.where(inside(outline, ee, nn), np.minimum(heights, level - WATER_DEPTH), heights)
+    return encode_heights(heights)
 
 
 def tile_void_percent(tx: int, tz: int, cfg: WorldConfig, dtm: Path) -> float:

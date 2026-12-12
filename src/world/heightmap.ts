@@ -54,3 +54,34 @@ export function decodeGrid(
   }
   return out;
 }
+
+/**
+ * Height of the drawn terrain surface at a position local to the grid's
+ * north-west corner: the same triangles as buildTerrainGeometry at `stride`
+ * (each cell split along its south-west to north-east diagonal), clamped to
+ * the grid.
+ */
+export function sampleSurface(
+  heights: Float32Array,
+  samples: number,
+  spacing: number,
+  stride: number,
+  localX: number,
+  localZ: number,
+): number {
+  const cell = spacing * stride;
+  const cells = (samples - 1) / stride;
+  const gx = Math.min(Math.max(localX / cell, 0), cells);
+  const gz = Math.min(Math.max(localZ / cell, 0), cells);
+  const i0 = Math.min(Math.floor(gx), cells - 1);
+  const j0 = Math.min(Math.floor(gz), cells - 1);
+  const u = gx - i0;
+  const v = gz - j0;
+  const at = (i: number, j: number) => heights[j * stride * samples + i * stride];
+  const a = at(i0, j0);
+  const b = at(i0, j0 + 1);
+  const c = at(i0 + 1, j0);
+  if (u + v <= 1) return a + u * (c - a) + v * (b - a);
+  const d = at(i0 + 1, j0 + 1);
+  return d + (1 - u) * (b - d) + (1 - v) * (c - d);
+}

@@ -22,12 +22,20 @@ export function stepFly(
   pos.z += (-Math.cos(yaw) * cp * input.forward - Math.sin(yaw) * input.right) * d;
 }
 
+/** Lift `pos` so it is at least `clearance` metres above `ground`. */
+export function keepAboveGround(pos: THREE.Vector3, ground: number, clearance: number): void {
+  if (pos.y < ground + clearance) pos.y = ground + clearance;
+}
+
+const EYE_CLEARANCE = 1.7; // metres the camera stays above the floor
+
 /** Click to capture the pointer; mouse looks; W/S/A/D move; Space/C up/down; Shift boosts. */
 export function attachFlyControls(
   camera: THREE.PerspectiveCamera,
   dom: HTMLElement,
   startYaw = 0,
   startPitch = -0.15,
+  floorAt?: (x: number, z: number) => number,
 ): { update(dt: number): void } {
   let yaw = startYaw;
   let pitch = startPitch;
@@ -62,6 +70,10 @@ export function attachFlyControls(
         },
         dt,
       );
+      if (floorAt) {
+        const p = camera.position;
+        keepAboveGround(p, floorAt(p.x, p.z), EYE_CLEARANCE);
+      }
       camera.rotation.set(pitch, yaw, 0);
     },
   };

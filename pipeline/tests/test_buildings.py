@@ -1,0 +1,131 @@
+import numpy as np
+import pytest
+
+from ardudwy_pipeline.buildings import build_buildings
+from fixtures import write_geotiff
+
+
+def way(wid, pts, **tags):
+    return {"id": wid, "tags": tags, "points": [[258100 + x, 331250 - z] for x, z in pts]}
+
+
+def snap(*ways):
+    return {"crs": "EPSG:27700", "ways": list(ways)}
+
+
+def square(x, z, size=10):
+    return [(x, z), (x + size, z), (x + size, z + size), (x, z + size), (x, z)]
+
+
+@pytest.fixture
+def rasters(tmp_path):
+    """Ground slopes down to the south: 50 m at Z=-100 falling 0.1 m per metre."""
+    rows = cols = 200  # covers X -100..100, Z -100..100
+    z_centres = -100 + np.arange(rows) + 0.5
+    ground = np.tile((50.0 - 0.1 * (z_centres + 100))[:, None], (1, cols))
+    surface = ground.copy()
+    surface[100:110, 100:110] += 8.0  # an 8 m building on X 0..10, Z 0..10
+    dtm = write_geotiff(tmp_path / "dtm.tif", 258000, 331350, 1.0, ground)
+    dsm = write_geotiff(tmp_path / "dsm.tif", 258000, 331350, 1.0, surface)
+    return dsm, dtm
+
+
+def test_building_takes_its_height_from_the_surface_model(cfg, rasters):
+    b = build_buildings(snap(way(7, square(0, 0), building="house")), cfg, *rasters)[0]
+    assert b["id"] == 7
+    assert b["points"] == [0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0]
+    # ground under it runs 39.95 (north) down to 39.05 (south); median 39.5
+    assert b["base"] == pytest.approx(39.05, abs=0.01)
+    assert b["top"] == pytest.approx(47.5, abs=0.01)
+
+
+def test_building_with_nothing_standing_is_drawn_low(cfg, rasters):
+    # the LiDAR looked and saw nothing 1 m tall: a low structure, not a 5 m block
+    b = build_buildings(snap(way(8, square(40, 40), building="yes")), cfg, *rasters)[0]
+    assert b["top"] - b["base"] == pytest.approx(2.2 + 0.45, abs=0.02)
+
+
+def test_ruin_with_nothing_standing_is_not_drawn(cfg, rasters):
+    assert build_buildings(snap(way(8, square(40, 40), building="ruins")), cfg, *rasters) == []
+
+
+def test_ruin_that_still_stands_is_drawn_at_its_height(cfg, rasters):
+    b = build_buildings(snap(way(7, square(0, 0), building="ruins")), cfg, *rasters)[0]
+    assert b["top"] == pytest.approx(47.5, abs=0.01)
+
+
+def test_building_where_the_surface_model_has_no_data_gets_the_default(cfg, tmp_path):
+    ground = np.full((200, 200), 10.0)
+    dtm = write_geotiff(tmp_path / "dtm.tif", 258000, 331350, 1.0, ground)
+    dsm = write_geotiff(tmp_path / "dsm.tif", 258000, 331350, 1.0, np.full((200, 200), -9999.0))
+    b = build_buildings(snap(way(9, square(0, 0), building="yes")), cfg, dsm, dtm)[0]
+    assert b["top"] == pytest.approx(15.0)
+
+
+def test_height_is_the_80th_percentile_of_what_stands(cfg, tmp_path):
+    ground = np.full((200, 200), 10.0)
+    surface = ground.copy()
+    surface[100:110, 100:108] += 4.0  # 80 cells at 4 m
+    surface[100:110, 108:110] += 9.0  # 20 cells at 9 m (a chimney stack or a tree)
+    dtm = write_geotiff(tmp_path / "dtm.tif", 258000, 331350, 1.0, ground)
+    dsm = write_geotiff(tmp_path / "dsm.tif", 258000, 331350, 1.0, surface)
+    b = build_buildings(snap(way(9, square(0, 0), building="yes")), cfg, dsm, dtm)[0]
+    assert 14.0 <= b["top"] <= 15.1  # 4 m, not the 9 m outlier
+
+
+def test_building_height_is_capped(cfg, tmp_path):
+    ground = np.full((200, 200), 10.0)
+    surface = ground.copy()
+    surface[100:110, 100:110] += 90.0
+    dtm = write_geotiff(tmp_path / "dtm.tif", 258000, 331350, 1.0, ground)
+    dsm = write_geotiff(tmp_path / "dsm.tif", 258000, 331350, 1.0, surface)
+    b = build_buildings(snap(way(9, square(0, 0), building="yes")), cfg, dsm, dtm)[0]
+    assert b["top"] == pytest.approx(10.0 + 25.0)
+
+
+def test_things_that_are_not_whole_buildings_in_the_slice_are_dropped(cfg, rasters):
+    out = build_buildings(
+        snap(
+            way(1, square(0, 0), highway="residential"),
+            way(2, [(0, 0), (10, 0), (10, 10)], building="yes"),  # not closed
+            way(3, square(1275, 0), building="yes"),  # crosses the tile edge
+            way(4, [(0, 0), (5, 0), (0, 0)], building="yes"),  # no area
+        ),
+        cfg,
+        *rasters,
+    )
+    assert out == []
+
+
+def test_buildings_are_sorted_by_id(cfg, rasters):
+    out = build_buildings(
+        snap(way(30, square(20, 20), building="yes"), way(4, square(0, 0), building="yes")), cfg, *rasters
+    )
+    assert [b["id"] for b in out] == [4, 30]
+
+
+def test_roofs_the_map_lacks_are_recovered_from_the_lidar(cfg, rasters):
+    # the fixture's 8 m block on X 0..10, Z 0..10 is not in this snapshot
+    out = build_buildings(snap(way(8, square(40, 40), building="yes")), cfg, *rasters, recover=True)
+    assert [b["id"] for b in out] == [8, -1]
+    found = out[1]
+    assert found["origin"] == "lidar" and "origin" not in out[0]
+    xs, zs = found["points"][0::2], found["points"][1::2]
+    assert min(xs) == pytest.approx(0, abs=1.5) and max(xs) == pytest.approx(10, abs=1.5)
+    assert min(zs) == pytest.approx(0, abs=1.5) and max(zs) == pytest.approx(10, abs=1.5)
+    assert found["top"] == pytest.approx(47.5, abs=0.3)
+
+
+def test_recovery_does_not_duplicate_a_mapped_building(cfg, rasters):
+    out = build_buildings(snap(way(7, square(0, 0), building="house")), cfg, *rasters, recover=True)
+    assert [b["id"] for b in out] == [7]
+
+
+def test_recovery_leaves_the_castle_to_the_castle_model(cfg, rasters):
+    castle = way(2, square(-2, -2, 14), historic="castle")
+    assert build_buildings(snap(castle), cfg, *rasters, recover=True) == []
+
+
+def test_recovery_skips_roof_shapes_inside_mapped_woodland(cfg, rasters):
+    wood = way(11, square(-5, -5, 30), natural="wood")
+    assert build_buildings(snap(wood), cfg, *rasters, recover=True) == []

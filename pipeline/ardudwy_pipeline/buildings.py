@@ -1,0 +1,114 @@
+"""Buildings: OpenStreetMap footprints with heights from the LiDAR surface model."""
+
+import math
+from pathlib import Path
+
+import numpy as np
+
+from .config import WorldConfig
+from .geometry import area as _area
+from .grid import bng_to_world
+from .roads import EDGE_MARGIN, tile_extent
+from .roofs import find_unmapped_buildings
+from .geometry import inside as _inside
+from .terrain import sample_grid
+
+DEFAULT_HEIGHT = 5.0  # metres, where the surface model has no data at all
+MIN_HEIGHT = 2.2
+MAX_HEIGHT = 25.0
+STANDING = 1.0  # a cell counts as building if the surface is this far above ground
+HEIGHT_PERCENTILE = 80
+
+
+def _measure(polygon, dsm: Path, dtm: Path) -> tuple[float, float, float | None]:
+    """(lowest ground, typical ground, height) for a BNG footprint.
+
+    Height is None where the LiDAR looked and found nothing standing.
+    """
+    es = [p[0] for p in polygon]
+    ns = [p[1] for p in polygon]
+    e_min, n_max = math.floor(min(es)), math.ceil(max(ns))
+    cols = max(1, math.ceil(max(es)) - e_min)
+    rows = max(1, n_max - math.floor(min(ns)))
+    args = (e_min + 0.5, n_max - 0.5, 1.0, cols, rows)
+    ground = sample_grid(dtm, *args)
+    surface = sample_grid(dsm, *args)
+    ee, nn = np.meshgrid(e_min + 0.5 + np.arange(cols), n_max - 0.5 - np.arange(rows))
+    inside = _inside(polygon, ee, nn) & ~np.isnan(ground)
+    if not inside.any():
+        # smaller than a cell: use the nearest ground sample
+        centre = sample_grid(dtm, float(np.mean(es[:-1])), float(np.mean(ns[:-1])), 1.0, 1, 1)
+        g = float(np.nan_to_num(centre, nan=0.0)[0, 0])
+        return g, g, DEFAULT_HEIGHT
+    g = ground[inside]
+    above = (surface - ground)[inside]
+    standing = above[~np.isnan(above) & (above >= STANDING)]
+    if standing.size >= 4:
+        height = min(max(float(np.percentile(standing, HEIGHT_PERCENTILE)), MIN_HEIGHT), MAX_HEIGHT)
+    elif np.isnan(above).all():
+        height = DEFAULT_HEIGHT
+    else:
+        height = None
+    return float(g.min()), float(np.median(g)), height
+
+
+def build_buildings(
+    snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path, recover: bool = False
+) -> list[dict]:
+    """Closed building ways lying wholly inside the detailed tiles.
+
+    With `recover`, roofs the LiDAR shows but the map lacks are added as
+    rectangles, with negative ids and `"origin": "lidar"`.
+    """
+    x_min, z_min, x_max, z_max = tile_extent(cfg)
+    lo_x, lo_z = x_min + EDGE_MARGIN, z_min + EDGE_MARGIN
+    hi_x, hi_z = x_max - EDGE_MARGIN, z_max - EDGE_MARGIN
+    out = []
+    ways = sorted(snapshot["ways"], key=lambda w: w["id"])
+    if recover:
+        mapped = [
+            [tuple(p) for p in w["points"]]
+            for w in ways
+            if ("building" in w["tags"] or w["tags"].get("historic") == "castle")
+            and len(w["points"]) >= 4
+            and w["points"][0] == w["points"][-1]
+        ]
+        window = (
+            math.ceil(cfg.origin_e + lo_x),
+            math.ceil(cfg.origin_n - hi_z),
+            math.floor(cfg.origin_e + hi_x),
+            math.floor(cfg.origin_n - lo_z),
+        )
+        woodland = [
+            [tuple(p) for p in w["points"]]
+            for w in ways
+            if (w["tags"].get("natural") in ("wood", "scrub") or w["tags"].get("landuse") == "forest")
+            and len(w["points"]) >= 4
+            and w["points"][0] == w["points"][-1]
+        ]
+        for k, outline in enumerate(find_unmapped_buildings(dsm, dtm, window, mapped, woodland)):
+            ways.append({"id": -(k + 1), "tags": {"building": "yes"}, "points": outline, "lidar": True})
+    for way in ways:
+        if "building" not in way["tags"]:
+            continue
+        pts = [tuple(p) for p in way["points"]]
+        if len(pts) < 4 or pts[0] != pts[-1] or abs(_area(pts)) < 1.0:
+            continue
+        world = [bng_to_world(e, n, cfg) for e, n in pts[:-1]]
+        if not all(lo_x <= x <= hi_x and lo_z <= z <= hi_z for x, z in world):
+            continue
+        base, typical, height = _measure(pts, dsm, dtm)
+        if height is None:
+            if way["tags"]["building"] == "ruins":
+                continue  # a ruin with nothing left standing is an outline on the ground
+            height = MIN_HEIGHT
+        building = {
+            "id": way["id"],
+            "base": round(base, 2),
+            "top": round(typical + height, 2),
+            "points": [round(v, 2) + 0.0 for xz in world for v in xz],
+        }
+        if way.get("lidar"):
+            building["origin"] = "lidar"
+        out.append(building)
+    return out

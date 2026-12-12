@@ -21,12 +21,17 @@ const manifest: WorldManifest = {
 const withExtras: WorldManifest = {
   ...manifest,
   roads: { file: "roads.json" },
+  buildings: { file: "buildings.json" },
   structures: [{ name: "Castell", file: "structures/castle.bin", cols: 2, rows: 1, cell: 1, x: 1, z: 1 }],
 };
 const roadsJson = JSON.stringify({ roads: [{ id: "1:0", kind: "residential", width: 2, points: [1, 1, 3, 1] }] });
 const text = (s: string) => new TextEncoder().encode(s).buffer as ArrayBuffer;
+const buildingsJson = JSON.stringify({
+  buildings: [{ id: 1, base: 0, top: 6, points: [1, 1, 2, 1, 2, 2, 1, 2] }],
+});
 const extrasFetch = async (url: string) => {
   if (url.endsWith("roads.json")) return text(roadsJson);
+  if (url.endsWith("buildings.json")) return text(buildingsJson);
   if (url.includes("castle")) return new Uint16Array([8000, 0]).buffer;
   return grid(5);
 };
@@ -111,15 +116,116 @@ test("loadWorld places a structure at its world position", async () => {
 test("loadWorld reports failed roads and structures and keeps the terrain", async () => {
   const { group, failed } = await loadWorld(withExtras, "world/", async (url) => {
     if (url.endsWith("roads.json")) return text("<html>");
+    if (url.endsWith("buildings.json")) return text('{"buildings":[{"id":1}]}');
     if (url.includes("castle")) throw new Error("HTTP 404");
     return grid(5);
   });
-  expect(failed.map((f) => f.key)).toEqual(["roads", "structure:Castell"]);
-  expect(failed[1].reason).toBe("HTTP 404");
+  expect(failed.map((f) => f.key)).toEqual(["roads", "buildings", "structure:Castell"]);
+  expect(failed[1].reason).toMatch(/buildings\[0\]\.base/);
+  expect(failed[2].reason).toBe("HTTP 404");
   expect(group.getObjectByName("tile:0_0")).toBeDefined();
 });
 
 test("loadWorld without roads or structures adds neither", async () => {
   const { group } = await loadWorld(manifest, "world/", okFetch);
   expect(group.getObjectByName("roads")).toBeUndefined();
+});
+
+test("loadWorld adds building walls and roofs", async () => {
+  const { group } = await loadWorld(withExtras, "world/", extrasFetch);
+  const buildings = group.getObjectByName("buildings")!;
+  expect(buildings.getObjectByName("buildings:walls")).toBeDefined();
+  expect(buildings.getObjectByName("buildings:roofs")).toBeDefined();
+});
+
+// A backdrop that slopes: sample (j, i) of the 5 x 5, 50 m grid is 10 m * i + 1 m * j,
+// so height = 22 + x / 5 + z / 50 for world x, z in -100..100.
+const slopedBackdrop = () => {
+  const raw = new Uint16Array(25);
+  for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) raw[j * 5 + i] = 5000 + (10 * i + j) * 50;
+  return raw.buffer;
+};
+const slopedFetch = async (url: string) => (url.includes("backdrop") ? slopedBackdrop() : grid(5));
+
+test("groundHeight falls back to the backdrop outside the detailed tiles", async () => {
+  // tiles cover x -4..8, z 0..4 at 0 m
+  const { groundHeight } = await loadWorld(manifest, "world/", slopedFetch);
+  expect(groundHeight(60, -80)).toBeCloseTo(22 + 12 - 1.6);
+  expect(groundHeight(-80, 60)).toBeCloseTo(22 - 16 + 1.2);
+  expect(groundHeight(100, 100)).toBeCloseTo(44); // the last sample is still the backdrop
+  expect(groundHeight(1, 1)).toBeCloseTo(0); // a tile wins where there is one
+  expect(groundHeight(100.5, 0)).toBe(0); // beyond everything
+  expect(groundHeight(9999, 9999)).toBe(0);
+});
+
+test("floorHeight never drops below the detailed terrain's edge just outside it", async () => {
+  // tiles at 30 m; the backdrop under and around them has been lowered to 5 m
+  const tiles30 = new Uint16Array(25).fill(6500).buffer;
+  const low = new Uint16Array(25).fill(5250).buffer;
+  const { floorHeight, groundHeight } = await loadWorld(manifest, "world/", async (url) =>
+    url.includes("backdrop") ? low : tiles30,
+  );
+  expect(groundHeight(9, 2)).toBeCloseTo(5); // 1 m east of the tiles: the lowered backdrop
+  expect(floorHeight(9, 2)).toBeCloseTo(30); // but the floor holds at the tile edge
+  expect(floorHeight(2, -1)).toBeCloseTo(30); // and 1 m north
+  expect(floorHeight(2, 2)).toBeCloseTo(30); // on the tiles it is the terrain
+  expect(floorHeight(90, 2)).toBeCloseTo(5); // well clear of the tiles it is the backdrop
+});
+
+test("floorHeight follows the backdrop where that is higher than the tile edge", async () => {
+  const { floorHeight } = await loadWorld(manifest, "world/", slopedFetch);
+  expect(floorHeight(9, 2)).toBeCloseTo(22 + 9 / 5 + 2 / 50);
+});
+
+test("loadWorld adds still water", async () => {
+  const withWater: WorldManifest = { ...manifest, water: { file: "water.json" } };
+  const waterJson = JSON.stringify({ water: [{ id: 3, level: 1, points: [1, 1, 2, 1, 2, 2] }] });
+  const { group, failed } = await loadWorld(withWater, "world/", async (url) =>
+    url.endsWith("water.json") ? text(waterJson) : grid(5),
+  );
+  expect(failed).toEqual([]);
+  expect(group.getObjectByName("water")).toBeDefined();
+});
+
+test("loadWorld reports unreadable water and keeps the terrain", async () => {
+  const withWater: WorldManifest = { ...manifest, water: { file: "water.json" } };
+  const { group, failed } = await loadWorld(withWater, "world/", async (url) =>
+    url.endsWith("water.json") ? text("{}") : grid(5),
+  );
+  expect(failed.map((f) => f.key)).toEqual(["water"]);
+  expect(group.getObjectByName("tile:0_0")).toBeDefined();
+});
+
+test("loadWorld plants trees and bushes on the ground", async () => {
+  const withPlants: WorldManifest = {
+    ...manifest,
+    vegetation: {
+      trees: { file: "vegetation/trees.bin", count: 2 },
+      bushes: { file: "vegetation/bushes.bin", count: 0 },
+    },
+  };
+  const { group, failed } = await loadWorld(withPlants, "world/", async (url) => {
+    if (url.endsWith("trees.bin")) return new Float32Array([1, 1, 8, 2, 2, 9]).buffer;
+    if (url.endsWith("bushes.bin")) return new ArrayBuffer(0);
+    return grid(5);
+  });
+  expect(failed).toEqual([]);
+  expect((group.getObjectByName("vegetation:trees") as { count: number }).count).toBe(2);
+  expect(group.getObjectByName("vegetation:bushes")).toBeUndefined();
+});
+
+test("loadWorld reports a plant file that does not match its count", async () => {
+  const withPlants: WorldManifest = {
+    ...manifest,
+    vegetation: {
+      trees: { file: "vegetation/trees.bin", count: 5 },
+      bushes: { file: "vegetation/bushes.bin", count: 0 },
+    },
+  };
+  const { failed } = await loadWorld(withPlants, "world/", async (url) => {
+    if (url.endsWith("trees.bin")) return new Float32Array([1, 1, 8]).buffer;
+    if (url.endsWith("bushes.bin")) return new ArrayBuffer(0);
+    return grid(5);
+  });
+  expect(failed).toEqual([{ key: "vegetation:trees", reason: "expected 5 plants, got 1" }]);
 });

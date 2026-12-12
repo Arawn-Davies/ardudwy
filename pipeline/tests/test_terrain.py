@@ -94,3 +94,27 @@ def test_build_tile_void_over_tidal_water_is_below_the_lidar_edge(cfg, plane, tm
     tidal = write_geotiff(tmp_path / "tidal.tif", 257800, 331500, 50.0, np.full((14, 18), 0.6))
     t = build_tile(0, 0, cfg, plane, tidal)
     assert t[256, 0] == 4850  # -3.0 m: under the sea, not a 0.6 m shelf
+
+
+def test_build_tile_carves_a_basin_under_water(cfg, tmp_path):
+    flat = write_geotiff(tmp_path / "flat.tif", 258090, 331260, 1.0, np.full((276, 276), 30.0))
+    pond = [(258110, 331230), (258130, 331230), (258130, 331210), (258110, 331210), (258110, 331230)]
+    t = build_tile(0, 0, cfg, flat, flat, water=[(pond, 28.0)])
+    assert t[30, 20] == encode_heights(np.array([27.7]))[0]  # X 20, Z 30: inside, 0.3 m under the surface
+    assert t[30, 5] == encode_heights(np.array([30.0]))[0]  # outside: untouched
+    assert t[10, 20] == encode_heights(np.array([30.0]))[0]
+
+
+def test_build_tile_never_raises_ground_to_meet_water(cfg, tmp_path):
+    low = write_geotiff(tmp_path / "low.tif", 258090, 331260, 1.0, np.full((276, 276), 20.0))
+    pond = [(258110, 331230), (258130, 331230), (258130, 331210), (258110, 331210), (258110, 331230)]
+    t = build_tile(0, 0, cfg, low, low, water=[(pond, 28.0)])
+    assert t[30, 20] == encode_heights(np.array([20.0]))[0]
+
+
+def test_carved_tiles_still_share_their_edge(cfg, tmp_path):
+    flat = write_geotiff(tmp_path / "flat.tif", 258000, 331300, 1.0, np.full((400, 700), 30.0))
+    across = [(258340, 331230), (258380, 331230), (258380, 331210), (258340, 331210), (258340, 331230)]
+    a = build_tile(0, 0, cfg, flat, flat, water=[(across, 28.0)])
+    b = build_tile(1, 0, cfg, flat, flat, water=[(across, 28.0)])
+    assert (a[:, 256] == b[:, 0]).all() and (a[:, 256] < encode_heights(np.array([30.0]))[0]).any()

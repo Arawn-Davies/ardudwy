@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .geometry import inside as _inside
 from .terrain import encode_heights, sample_grid
 
 MIN_HEIGHT = 1.5
@@ -33,18 +34,6 @@ def structure_window(polygon, pad: float = 6) -> tuple[int, int, int, int]:
         math.ceil(max(es) + pad),
         math.ceil(max(ns) + pad),
     )
-
-
-def _inside(polygon, e: np.ndarray, n: np.ndarray) -> np.ndarray:
-    """Even-odd point-in-polygon for arrays of points."""
-    inside = np.zeros(e.shape, dtype=bool)
-    for (e1, n1), (e2, n2) in zip(polygon, polygon[1:]):
-        if n1 == n2:
-            continue
-        crosses = (n1 > n) != (n2 > n)
-        at = e1 + (n - n1) * (e2 - e1) / (n2 - n1)
-        inside ^= crosses & (e < at)
-    return inside
 
 
 def build_structure(polygon, dsm: Path, dtm: Path, window, min_height: float = MIN_HEIGHT):

@@ -22,11 +22,11 @@ licence = "OGL-UK-3.0"
 attribution = "Contains OS data © Crown copyright and database right 2026."
 
 [[source]]
-name = "wales-dsm-1m-castle"
+name = "wales-dsm-1m-harlech"
 kind = "dsm"
 url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
-window = [258040, 331180, 258160, 331310]
-sha256 = "ab03700889d60ddba54a23bf10696410021946d43682fbdfe6ffec95680686d2"
+window = [256500, 329900, 259500, 332600]
+sha256 = "94fd115b9384227347f62842b0ab704ce38dfcf6e67d584d3cd95daed5a545ea"
 licence = "OGL-UK-3.0"
 attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
 
@@ -36,6 +36,6 @@ attribution = "Contains public sector information licensed under the Open Govern
 name = "osm-harlech"
 kind = "osm"
 url = "pipeline/data/osm-harlech.json"
-sha256 = "b921a80746f48de4c2cc78c27c6fd98b6a453c6366a07e1d2cdef7b3d6ee1f12"
+sha256 = "79284b2b209fb20eed92da38dfe9c22dcf4a468dc3551cb47e15be6d3847f847"
 licence = "ODbL-1.0"
 attribution = "Map data © OpenStreetMap contributors (openstreetmap.org/copyright), under the Open Database Licence (opendatacommons.org/licenses/odbl/1-0)."
