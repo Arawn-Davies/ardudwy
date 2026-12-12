@@ -66,6 +66,8 @@ export function attachControls(
   look(yaw: number, pitch: number): void;
   /** Everything needed to put you back where you were. */
   snapshot(): ControlState;
+  /** Multiply walking and running speed. */
+  setPace(p: number): void;
   /** Called first when E is pressed; returning true means it was used (a door). */
   setUse(fn: () => boolean): void;
   /** The footprint you are inside, which the camera stays within, or undefined outdoors. */
@@ -78,6 +80,7 @@ export function attachControls(
   const walker: Walker = { pos: new THREE.Vector3(), vy: 0, grounded: false };
   const held = new Set<string>();
   let use: () => boolean = () => false;
+  let pace = 1;
   let indoors: number[] | undefined;
   let car: Car | undefined;
   let look = 0; // how far the chase camera is swung round from the car's heading
@@ -158,6 +161,9 @@ export function attachControls(
       return { x: p.x, y: floorAt(p.x, p.z), z: p.z };
     },
     heading: () => yaw,
+    setPace: (p: number) => {
+      pace = p;
+    },
     setUse: (fn: () => boolean) => {
       use = fn;
     },
@@ -233,7 +239,7 @@ export function attachControls(
       } else {
         stepWalker(
           walker,
-          { forward: axis("KeyW", "KeyS"), right: axis("KeyD", "KeyA"), run: shift(), jump: held.has("Space") },
+          { forward: axis("KeyW", "KeyS"), right: axis("KeyD", "KeyA"), run: shift(), jump: held.has("Space"), pace },
           yaw,
           dt,
           floorAt,

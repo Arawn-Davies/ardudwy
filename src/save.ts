@@ -1,3 +1,5 @@
+import { SUBSTANCE_IDS } from "./items/substances";
+
 /** What is kept between visits, in the browser's local storage. */
 export type SaveState = {
   version: 1;
@@ -11,6 +13,10 @@ export type SaveState = {
   wanted: number;
   /** 1-based weapon number. */
   weapon: number;
+  /** What you carry, by substance id. */
+  stash?: Record<string, number>;
+  /** 0 to 100. */
+  sanity?: number;
 };
 
 export const SAVE_KEY = "ardudwy.save";
@@ -49,5 +55,13 @@ export function parseSave(text: string | null): SaveState | undefined {
     weapon: o.weapon as number,
   };
   if (o.car !== undefined) s.car = o.car as SaveState["car"];
+  if (finite(o.sanity)) s.sanity = Math.min(100, Math.max(1, o.sanity));
+  if (typeof o.stash === "object" && o.stash !== null) {
+    const kept: Record<string, number> = {};
+    for (const [id, n] of Object.entries(o.stash as Record<string, unknown>)) {
+      if (SUBSTANCE_IDS.includes(id as never) && finite(n)) kept[id] = Math.max(0, Math.round(n));
+    }
+    s.stash = kept;
+  }
   return s;
 }

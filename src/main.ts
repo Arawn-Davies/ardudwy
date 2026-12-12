@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { Sky } from "three/addons/objects/Sky.js";
 import { parseStartView } from "./camera/startView";
 import { SAVE_KEY, parseSave, serialiseSave } from "./save";
+import { collect, scatterPickups } from "./items/pickups";
+import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { MAX_POLICE, createCombat } from "./combat/session";
 import type { Actor } from "./npc/behaviour";
@@ -223,16 +225,50 @@ async function start(): Promise<void> {
     return true;
   });
 
+  // Substances: packets lying about, picked up by walking over them; T chooses, G takes.
+  const habit = newHabit();
+  const pickups = scatterPickups(walkGraph, 80, 99);
+  const PACKET_COLOURS: Record<SubstanceId, number> = {
+    cannabis: 0x4e8a3a, cocaine: 0xf4f4f4, speed: 0xe8d6a0, mdma: 0xd070c8,
+    ketamine: 0xb8d8f0, heroin: 0x7a5a3a, lsd: 0xf0e040, mushrooms: 0xa07850,
+  };
+  const packets = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.22, 0.14, 0.22),
+    new THREE.MeshStandardMaterial({ emissive: 0x222222, roughness: 0.6 }),
+    pickups.length,
+  );
+  packets.name = "packets";
+  pickups.forEach((p, i) => packets.setColorAt(i, new THREE.Color(PACKET_COLOURS[p.id])));
+  scene.add(packets);
+  let chosen = 0;
+  const carried = () => SUBSTANCES.filter((s) => habit.stash[s.id] > 0);
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "KeyT") chosen += 1;
+    if (e.code === "KeyG" && !e.repeat) {
+      const have = carried();
+      if (have.length === 0) return;
+      const s = have[chosen % have.length];
+      if (take(habit, s.id)) {
+        overlay.say(`You take the ${s.name.toLowerCase()}.`);
+        combat.reportUse();
+      }
+    }
+  });
+  let lastFilter = "none";
+  const baseFov = camera.fov;
+
   // Carry on where you left off, unless the address asks to start somewhere.
   const asked = /[?&](e|n)=/.test(window.location.search);
   const saved = asked ? undefined : parseSave(localStorage.getItem(SAVE_KEY));
   if (saved) {
     controls.restore(saved);
     combat.restore(saved);
+    for (const [id, n] of Object.entries(saved.stash ?? {})) habit.stash[id as SubstanceId] = n;
+    if (saved.sanity !== undefined) habit.sanity = saved.sanity;
   }
   const save = () => {
     try {
-      localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...controls.snapshot(), ...combat.snapshot() }));
+      localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...controls.snapshot(), ...combat.snapshot(), stash: { ...habit.stash }, sanity: habit.sanity }));
     } catch {
       // storage full or blocked: the game goes on unsaved
     }
@@ -253,6 +289,8 @@ async function start(): Promise<void> {
       figures,
       camera,
       buildings: () => world.buildings,
+      habit: () => habit,
+      pickups: () => pickups,
       controls,
       combat: () => combat,
       people: () =>
@@ -283,6 +321,67 @@ async function start(): Promise<void> {
     const focus = controls.player();
     followSun(focus.x, focus.y, focus.z);
     updateVisibility(world.chunks, camera.position.x, camera.position.z);
+    // what you have taken, and what you pick up
+    stepHabit(habit, dt);
+    const high = effects(habit);
+    controls.setPace(high.pace);
+    combat.setModifiers(high);
+    if (habit.harm > 0) {
+      combat.hurt(habit.harm, now / 1000);
+      habit.harm = 0;
+    }
+    if (habit.breakdown) {
+      // sanity gone: you black out and come round, shaken, somewhere familiar
+      habit.breakdown = false;
+      habit.active = [];
+      habit.sanity = 40;
+      if (indoors) {
+        scene.remove(indoors.room);
+        indoors = undefined;
+        controls.setIndoors(undefined);
+      }
+      controls.respawn(DEFAULT_START.x, DEFAULT_START.z);
+      overlay.say("You lost your grip. You come round by the castle, shaking.");
+    }
+    if (high.filter !== lastFilter) {
+      canvas.style.filter = high.filter;
+      lastFilter = high.filter;
+    }
+    if (high.wobble > 0) {
+      const t = now / 1000;
+      camera.rotation.z += Math.sin(t * 1.1) * 0.035 * high.wobble;
+      camera.fov = baseFov + Math.sin(t * 0.6) * 5 * high.wobble;
+      camera.updateProjectionMatrix();
+    } else if (camera.fov !== baseFov) {
+      camera.fov = baseFov;
+      camera.updateProjectionMatrix();
+    }
+    if (controls.mode() === "walk") {
+      const me = controls.player();
+      for (const id of collect(pickups, me.x, me.z, 0.9)) {
+        habit.stash[id] += 1;
+        overlay.say(`Picked up: ${substance(id).name}`);
+      }
+    }
+    const spin = new THREE.Matrix4();
+    pickups.forEach((p, i) => {
+      if (p.taken) {
+        packets.setMatrixAt(i, spin.makeScale(0, 0, 0));
+        return;
+      }
+      const y = Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL) + 0.35 + Math.sin(now / 400 + i) * 0.08;
+      spin.makeRotationY(now / 700 + i).setPosition(p.x, y, p.z);
+      packets.setMatrixAt(i, spin);
+    });
+    packets.instanceMatrix.needsUpdate = true;
+    const have = carried();
+    const on = habit.active.map((a) => `${substance(a.id).name}${a.down ? " (coming down)" : ""} ${Math.ceil(a.left)}s`);
+    overlay.setItems(
+      [have.length ? `Holding: ${have[chosen % have.length].name} ×${habit.stash[have[chosen % have.length].id]} (T to change, G to take)` : "", on.join(" · ")]
+        .filter(Boolean)
+        .join("   "),
+    );
+
     combat.update(dt, now / 1000);
     stepPedestrians(pedestrians, walkGraph, dt);
     const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(figure.position.x - lastFigure.x, figure.position.z - lastFigure.z);
@@ -304,7 +403,7 @@ async function start(): Promise<void> {
     if (now - windowStart >= 500) {
       const ms = (now - windowStart) / frames;
       const { e, n } = worldToBng(camera.position.x, camera.position.z, manifest.origin);
-      overlay.setCombat(combat.view());
+      overlay.setCombat({ ...combat.view(), sanity: habit.sanity });
       overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles, controls.mph(), peopleNear);
       frames = 0;
       windowStart = now;

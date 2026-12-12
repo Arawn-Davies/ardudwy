@@ -98,3 +98,9 @@ test("the follow camera can sit over the walker's right shoulder", () => {
   expect(cam.x).toBeCloseTo(0.8); // east is their right
   expect(cam.z).toBeCloseTo(5);
 });
+
+test("a pace above one makes the walker quicker", () => {
+  const w = standing();
+  stepWalker(w, { ...idle, forward: 1, pace: 1.4 }, 0, 1, flat);
+  expect(w.pos.z).toBeCloseTo(-3.5);
+});

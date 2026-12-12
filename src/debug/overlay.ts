@@ -22,9 +22,11 @@ export function createOverlay(attribution: string[]): {
   setStats(fps: number, ms: number, e: number, n: number, height: number, mode: string, triangles: number, mph: number, people: number): void;
   showError(message: string): void;
   /** Health, wanted level, weapon, and the crosshair while on foot. */
-  setCombat(view: { health: number; wanted: number; weapon: string; aiming: boolean }): void;
+  setCombat(view: { health: number; wanted: number; weapon: string; aiming: boolean; sanity?: number }): void;
   /** A message in the middle of the screen for a few seconds. */
   say(text: string): void;
+  /** What you carry and what you are on. */
+  setItems(text: string): void;
 } {
   const stats = box("top:8px;left:8px;");
   const errors = box("top:8px;right:8px;max-width:50vw;white-space:pre-wrap;color:#ffb4a8;");
@@ -34,7 +36,7 @@ export function createOverlay(attribution: string[]): {
     "Click to look around · W A S D move · Shift fast · Esc release\n" +
     "Flying: Space/C up/down · Walking: Space jumps · F switches between flying and walking\n" +
     "V brings the car · E gets in and out · Driving: W/S go and brake, A/D steer, Space handbrake\n" +
-    "On foot: click to punch or shoot · 1 fists · 2 pistol";
+    "On foot: click to punch or shoot · 1 fists · 2 pistol · T choose what to take · G take it";
   const credits = box("bottom:8px;right:8px;max-width:60vw;white-space:pre-wrap;font-size:10px;");
   credits.textContent = attribution.join("\n");
 
@@ -47,14 +49,20 @@ export function createOverlay(attribution: string[]): {
     "top:38%;left:50%;transform:translateX(-50%);font-size:18px;padding:10px 16px;display:none;white-space:normal;",
   );
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  const items = box("top:44px;left:50%;transform:translateX(-50%);font-size:13px;text-align:center;");
+  items.style.display = "none";
 
   return {
-    setCombat({ health, wanted, weapon, aiming }) {
-      const bar = "█".repeat(Math.ceil(health / 10)).padEnd(10, "░");
+    setCombat({ health, wanted, weapon, aiming, sanity = 100 }) {
+      const bar = (v: number) => "█".repeat(Math.ceil(v / 10)).padEnd(10, "░");
       const stars = "●".repeat(wanted) + "○".repeat(5 - wanted);
-      combat.textContent = `Iechyd ${bar}   Heddlu ${stars}   ${weapon}`;
+      combat.textContent = `Iechyd ${bar(health)}   Sanity ${bar(sanity)}   Heddlu ${stars}   ${weapon}`;
       combat.style.color = wanted > 0 ? "#ffd0c8" : "#fff";
       crosshair.style.display = aiming ? "block" : "none";
+    },
+    setItems(text) {
+      items.style.display = text ? "block" : "none";
+      items.textContent = text;
     },
     say(text) {
       notice.textContent = text;

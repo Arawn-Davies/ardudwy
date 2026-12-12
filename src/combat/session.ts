@@ -60,6 +60,8 @@ export function createCombat(opts: {
   const start = controls.player();
   const player = newPlayer(start.x, start.z);
   let lastHurt = -Infinity;
+  /** What you have taken does to you: damage taken, healing and aim. */
+  let mods = { resist: 1, regen: 1, spread: 1 };
   let policeSeed = 7;
   const tracers: { line: THREE.Line; until: number }[] = [];
   const tracerMaterial = new THREE.LineBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0.9 });
@@ -111,6 +113,27 @@ export function createCombat(opts: {
       select(arsenal, n);
     },
 
+    setModifiers(m: { resist: number; regen: number; spread: number }) {
+      mods = { resist: m.resist, regen: m.regen, spread: m.spread };
+    },
+
+    /** Lose health directly, from overdoing it. */
+    hurt(amount: number, now: number) {
+      player.health = Math.max(0, player.health - amount);
+      lastHurt = now;
+    },
+
+    /** Taking something where the police can see is a crime. */
+    reportUse() {
+      const me = controls.player();
+      const seenByPolice = actors.some((a) => {
+        if (!a.police || a.down) return false;
+        const at = pedestrianPose(a, graph);
+        return Math.hypot(at.x - me.x, at.z - me.z) <= 40 && canSee(at.x, at.z, me.x, me.z);
+      });
+      crime(wanted, CRIME.possession, seenByPolice);
+    },
+
     snapshot() {
       return { health: player.health, wanted: wanted.level, weapon: WEAPON_NUMBER(arsenal.current.id) };
     },
@@ -158,8 +181,8 @@ export function createCombat(opts: {
       // a gun: fire along the camera's line, through the crosshair
       const origin = camera.getWorldPosition(new THREE.Vector3());
       const dir = camera.getWorldDirection(new THREE.Vector3());
-      dir.x += (rand() - 0.5) * 2 * w.spread;
-      dir.y += (rand() - 0.5) * 2 * w.spread;
+      dir.x += (rand() - 0.5) * 2 * w.spread * mods.spread;
+      dir.y += (rand() - 0.5) * 2 * w.spread * mods.spread;
       dir.normalize();
       const standing: number[] = [];
       const people = actors.flatMap((a, i) => {
@@ -236,7 +259,10 @@ export function createCombat(opts: {
           tracer(e.x, y0, e.z, e.toX + (e.hit ? 0 : 1.5), y1, e.toZ, now);
         }
       });
-      if (player.health < before) lastHurt = now;
+      if (player.health < before) {
+        player.health = Math.max(0, before - (before - player.health) * mods.resist);
+        lastHurt = now;
+      }
 
       const seen = actors.some((a) => {
         if (!a.police || a.down) return false;
@@ -245,7 +271,7 @@ export function createCombat(opts: {
       });
       stepWanted(wanted, dt, seen);
 
-      if (now - lastHurt > REGEN_AFTER) player.health = Math.min(100, player.health + REGEN * dt);
+      if (now - lastHurt > REGEN_AFTER) player.health = Math.min(100, player.health + REGEN * mods.regen * dt);
 
       if (player.health <= 0) {
         player.health = 100;

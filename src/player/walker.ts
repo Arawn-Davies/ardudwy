@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
 export type Walker = { pos: THREE.Vector3; vy: number; grounded: boolean };
-export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean };
+export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number };
 
 const WALK_SPEED = 2.5; // metres per second
 const RUN_SPEED = 6;
@@ -28,7 +28,7 @@ export function stepWalker(
     f /= len;
     r /= len;
   }
-  const d = (input.run ? RUN_SPEED : WALK_SPEED) * dt;
+  const d = (input.run ? RUN_SPEED : WALK_SPEED) * (input.pace ?? 1) * dt;
   w.pos.x += (-Math.sin(yaw) * f + Math.cos(yaw) * r) * d;
   w.pos.z += (-Math.cos(yaw) * f - Math.sin(yaw) * r) * d;
   const floor = floorAt(w.pos.x, w.pos.z);

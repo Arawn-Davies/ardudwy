@@ -34,3 +34,10 @@ test("health and wanted level are kept in range", () => {
   expect(odd.health).toBe(100);
   expect(odd.wanted).toBe(5);
 });
+
+test("what you carry is saved too, and an old save without it still loads", () => {
+  const carrying = { ...state, stash: { cocaine: 2, lsd: 1 } };
+  expect(parseSave(serialiseSave(carrying))!.stash).toEqual({ cocaine: 2, lsd: 1 });
+  expect(parseSave(serialiseSave(state))!.stash).toBeUndefined();
+  expect(parseSave(JSON.stringify({ ...state, stash: { cocaine: "x", lsd: 1, bogus: 3 } }))!.stash).toEqual({ lsd: 1 });
+});
