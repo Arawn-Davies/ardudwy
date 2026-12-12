@@ -1,0 +1,83 @@
+import numpy as np
+import pytest
+
+from ardudwy_pipeline.backdrop import build_backdrop
+from fixtures import write_geotiff
+
+# With world.toml: 801 samples at 100 m; sample (j, i) is X = (i - 400) * 100,
+# Z = (j - 400) * 100. Detailed tiles cover X -1536..1280, Z -1280..1280.
+TILES_WEST_E, TILES_NORTH_N = 258100 - 1536, 331250 + 1280
+
+
+def t50(tmp_path, value, name="t50.tif"):
+    """50 m raster covering the whole backdrop square."""
+    data = np.full((1640, 1640), float(value))
+    return write_geotiff(tmp_path / name, 217100, 372250, 50.0, data)
+
+
+def dtm(tmp_path, data=None):
+    """4 m raster exactly covering the detailed tiles, 50.0 m unless given."""
+    if data is None:
+        data = np.full((640, 704), 50.0)
+    return write_geotiff(tmp_path / "dtm.tif", TILES_WEST_E, TILES_NORTH_N, 4.0, data)
+
+
+def test_backdrop_shape(cfg, tmp_path):
+    b = build_backdrop(cfg, t50(tmp_path, 100), dtm(tmp_path))
+    assert b.shape == (801, 801) and b.dtype == np.uint16
+
+
+def test_backdrop_away_from_tiles_is_true_height(cfg, tmp_path):
+    b = build_backdrop(cfg, t50(tmp_path, 100), dtm(tmp_path))
+    assert b[0, 0] == 10000  # 100.0 m
+    assert b[400, 414] == 10000  # X = 1400: more than one cell beyond the tiles
+
+
+def test_backdrop_under_tiles_sits_5m_below_the_lowest_ground_nearby(cfg, tmp_path):
+    b = build_backdrop(cfg, t50(tmp_path, 100), dtm(tmp_path))
+    assert b[400, 400] == 7250  # ground 50.0 m -> 45.0 m
+
+
+def test_backdrop_first_ring_outside_tiles_is_lowered_too(cfg, tmp_path):
+    # X = 1300 is outside the tiles (edge at 1280) but its cell reaches under them
+    b = build_backdrop(cfg, t50(tmp_path, 100), dtm(tmp_path))
+    assert b[400, 413] == 7250
+
+
+def test_backdrop_follows_a_pit_within_one_cell(cfg, tmp_path):
+    data = np.full((640, 704), 50.0)
+    # pit at X -50..50, Z 500..560 (20.0 m): rows (1280+500)/4.., cols (1536-50)/4..
+    data[445:460, 371:397] = 20.0
+    b = build_backdrop(cfg, t50(tmp_path, 100), dtm(tmp_path, data))
+    assert b[405, 400] == 5750  # X 0, Z 500: in the pit -> 15.0 m
+    assert b[406, 401] == 5750  # X 100, Z 600: pit is within one cell
+    assert b[405, 402] == 7250  # X 200, Z 500: pit is more than one cell away
+
+
+def test_backdrop_never_raised_above_its_own_height(cfg, tmp_path):
+    b = build_backdrop(cfg, t50(tmp_path, 30), dtm(tmp_path))
+    assert b[400, 400] == 6500  # backdrop 30.0 m is already below ground - 5
+
+
+def test_backdrop_treats_lidar_voids_as_sea_bed(cfg, tmp_path):
+    b = build_backdrop(cfg, t50(tmp_path, 100), dtm(tmp_path, np.full((640, 704), -9999.0)))
+    assert b[400, 400] == 4600  # sea bed -3.0 m, less 5 m
+
+
+def test_backdrop_drowns_flat_tidal_water(cfg, tmp_path):
+    b = build_backdrop(cfg, t50(tmp_path, 0.6), dtm(tmp_path))
+    assert b[0, 0] == 4850  # -3.0 m, below the sea surface
+    assert b[200, 600] == 4850
+
+
+def test_backdrop_void_is_sea_bed(cfg, tmp_path):
+    b = build_backdrop(cfg, t50(tmp_path, -9999.0), dtm(tmp_path))
+    assert b[0, 0] == 4850
+
+
+def test_backdrop_keeps_low_sloping_land(cfg, tmp_path):
+    cols = np.arange(1640, dtype=np.float64)
+    data = np.tile(0.2 + 0.0005 * cols, (1640, 1))  # 0.2 .. 1.02 m, rising eastwards
+    land = write_geotiff(tmp_path / "low.tif", 217100, 372250, 50.0, data)
+    b = build_backdrop(cfg, land, dtm(tmp_path))
+    assert b[0, 0] > 5000 and b[0, 800] > b[0, 0]

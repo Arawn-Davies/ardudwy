@@ -1,0 +1,157 @@
+import hashlib
+
+import pytest
+
+from ardudwy_pipeline.fetch import ChecksumError, Source, fetch, load_sources
+
+
+def make_origin(tmp_path, data=b"lidar bytes"):
+    origin = tmp_path / "origin" / "tile.tif"
+    origin.parent.mkdir()
+    origin.write_bytes(data)
+    return origin, hashlib.sha256(data).hexdigest()
+
+
+def source_for(origin, sha):
+    return Source("demo", origin.as_uri(), sha, "OGL-3.0", "Demo attribution", "dtm")
+
+
+def test_fetch_downloads_and_verifies(tmp_path):
+    origin, sha = make_origin(tmp_path)
+    cache = tmp_path / "cache"
+    got = fetch(source_for(origin, sha), cache)
+    assert got.parent == cache
+    assert hashlib.sha256(got.read_bytes()).hexdigest() == sha
+
+
+def test_fetch_is_idempotent(tmp_path):
+    origin, sha = make_origin(tmp_path)
+    cache = tmp_path / "cache"
+    first = fetch(source_for(origin, sha), cache)
+    origin.unlink()
+    assert fetch(source_for(origin, sha), cache) == first
+
+
+def test_fetch_checksum_mismatch_raises_and_leaves_no_file(tmp_path):
+    origin, _ = make_origin(tmp_path)
+    cache = tmp_path / "cache"
+    with pytest.raises(ChecksumError, match="demo"):
+        fetch(source_for(origin, "0" * 64), cache)
+    assert list(cache.iterdir()) == []
+
+
+def test_fetch_replaces_corrupt_cached_file(tmp_path):
+    origin, sha = make_origin(tmp_path)
+    cache = tmp_path / "cache"
+    good = fetch(source_for(origin, sha), cache)
+    good.write_bytes(b"truncated")
+    again = fetch(source_for(origin, sha), cache)
+    assert hashlib.sha256(again.read_bytes()).hexdigest() == sha
+
+
+def test_fetch_unreachable_source_names_it_and_leaves_no_file(tmp_path):
+    cache = tmp_path / "cache"
+    missing = (tmp_path / "nope.tif").as_uri()
+    with pytest.raises(Exception, match="demo"):
+        fetch(Source("demo", missing, "0" * 64, "OGL-3.0", "x", "dtm"), cache)
+    assert list(cache.iterdir()) == []
+
+
+def test_load_sources_reads_entries_in_order(tmp_path):
+    p = tmp_path / "sources.toml"
+    p.write_text(
+        '[[source]]\nname = "b"\nurl = "u1"\nsha256 = "s1"\nlicence = "OGL-3.0"\n'
+        'attribution = "A"\nkind = "dtm"\n'
+        '[[source]]\nname = "a"\nurl = "u2"\nsha256 = "s2"\nlicence = "OGL-3.0"\n'
+        'attribution = "B"\nkind = "terrain50"\n'
+    )
+    assert [s.name for s in load_sources(p)] == ["b", "a"]
+
+
+def test_load_sources_requires_every_field(tmp_path):
+    p = tmp_path / "sources.toml"
+    p.write_text('[[source]]\nname = "demo"\nurl = "u"\nlicence = "x"\nattribution = "y"\nkind = "dtm"\n')
+    with pytest.raises(ValueError, match="demo.*sha256"):
+        load_sources(p)
+
+
+def window_source(raster, sha, window=(258000, 331200, 258004, 331203)):
+    return Source("win", str(raster), sha, "OGL-3.0", "x", "dtm", window)
+
+
+def test_fetch_window_extracts_only_the_window(plane, tmp_path):
+    from osgeo import gdal
+
+    from ardudwy_pipeline.fetch import window_sha256
+
+    cache = tmp_path / "cache"
+    sha = window_sha256(plane, (258000, 331200, 258004, 331203))
+    got = fetch(window_source(plane, sha), cache)
+    ds = gdal.Open(str(got))
+    assert (ds.RasterXSize, ds.RasterYSize) == (4, 3)
+    gt = ds.GetGeoTransform()
+    assert (gt[0], gt[3], gt[1]) == (258000.0, 331203.0, 1.0)
+
+
+def test_fetch_window_checksum_mismatch_leaves_no_file(plane, tmp_path):
+    cache = tmp_path / "cache"
+    with pytest.raises(ChecksumError, match="win"):
+        fetch(window_source(plane, "0" * 64), cache)
+    assert list(cache.iterdir()) == []
+
+
+def test_fetch_window_is_idempotent(plane, tmp_path):
+    from ardudwy_pipeline.fetch import window_sha256
+
+    cache = tmp_path / "cache"
+    sha = window_sha256(plane, (258000, 331200, 258004, 331203))
+    first = fetch(window_source(plane, sha), cache)
+    plane.unlink()
+    assert fetch(window_source(plane, sha), cache) == first
+
+
+def test_load_sources_reads_optional_window(tmp_path):
+    p = tmp_path / "sources.toml"
+    p.write_text(
+        '[[source]]\nname = "w"\nurl = "u"\nsha256 = "s"\nlicence = "OGL-3.0"\n'
+        'attribution = "A"\nkind = "dtm"\nwindow = [1, 2, 3, 4]\n'
+    )
+    assert load_sources(p)[0].window == (1, 2, 3, 4)
+
+
+def test_terrain50_members_selects_tiles_under_the_backdrop(cfg, tmp_path):
+    import io
+    import zipfile
+
+    from ardudwy_pipeline.fetch import terrain50_members
+
+    def inner(name):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr(f"{name.upper()}.asc", "ncols 1\n")
+            z.writestr(f"{name.upper()}.gml", "<x/>")
+        return buf.getvalue()
+
+    outer = tmp_path / "terrain50"
+    with zipfile.ZipFile(outer, "w") as z:
+        for name in ("sh53", "sh75", "tq38"):
+            z.writestr(f"data/{name[:2]}/{name}_OST50GRID_20260529.zip", inner(name))
+    got = terrain50_members(outer, cfg)
+    assert got == [
+        f"/vsizip/{{/vsizip/{{{outer}}}/data/sh/sh53_OST50GRID_20260529.zip}}/SH53.asc",
+        f"/vsizip/{{/vsizip/{{{outer}}}/data/sh/sh75_OST50GRID_20260529.zip}}/SH75.asc",
+    ]
+
+
+@pytest.mark.parametrize("junk", [b"", b"not a tiff", None])
+def test_fetch_window_repairs_a_corrupt_cached_file(plane, tmp_path, junk):
+    from ardudwy_pipeline.fetch import window_sha256
+
+    cache = tmp_path / "cache"
+    window = (258000, 331200, 258004, 331203)
+    sha = window_sha256(plane, window)
+    good = fetch(window_source(plane, sha), cache)
+    data = good.read_bytes()
+    good.write_bytes(data[: len(data) // 2] if junk is None else junk)
+    again = fetch(window_source(plane, sha), cache)
+    assert window_sha256(again, window) == sha

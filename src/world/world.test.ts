@@ -1,0 +1,82 @@
+import { expect, test } from "vitest";
+import type { WorldManifest } from "./manifest";
+import { loadWorld } from "./world";
+
+const manifest: WorldManifest = {
+  version: 1,
+  origin: { e: 258100, n: 331250 },
+  tileSize: 4,
+  samples: 5,
+  height: { scale: 0.02, offset: -100 },
+  tiles: [
+    { tx: -1, tz: 0, file: "tiles/-1_0/height.bin" },
+    { tx: 0, tz: 0, file: "tiles/0_0/height.bin" },
+    { tx: 1, tz: 0, file: "tiles/1_0/height.bin" },
+  ],
+  backdrop: { file: "backdrop/height.bin", samples: 5, spacing: 50 },
+  attribution: [],
+};
+
+const grid = (n: number) => new Uint16Array(n * n).fill(5000).buffer;
+const okFetch = async (url: string) => (url.includes("backdrop") ? grid(5) : grid(5));
+
+test("loadWorld positions each tile at its origin", async () => {
+  const { group, failed } = await loadWorld(manifest, "world/", okFetch);
+  expect(failed).toEqual([]);
+  const west = group.getObjectByName("tile:-1_0")!;
+  expect([west.position.x, west.position.y, west.position.z]).toEqual([-4, 0, 0]);
+  expect(group.getObjectByName("tile:1_0")!.position.x).toBe(4);
+});
+
+test("loadWorld requests files relative to the base url", async () => {
+  const seen: string[] = [];
+  await loadWorld(manifest, "world/", async (url) => {
+    seen.push(url);
+    return grid(5);
+  });
+  expect(seen.sort()).toEqual([
+    "world/backdrop/height.bin",
+    "world/tiles/-1_0/height.bin",
+    "world/tiles/0_0/height.bin",
+    "world/tiles/1_0/height.bin",
+  ]);
+});
+
+test("loadWorld reports a failed tile and still loads the rest", async () => {
+  const { group, failed } = await loadWorld(manifest, "world/", async (url) => {
+    if (url.includes("-1_0")) throw new Error("HTTP 404");
+    if (url.includes("0_0")) return new ArrayBuffer(6);
+    return grid(5);
+  });
+  expect(failed).toEqual([
+    { key: "-1_0", reason: "HTTP 404" },
+    { key: "0_0", reason: "expected 50 bytes, got 6" },
+  ]);
+  expect(group.getObjectByName("tile:1_0")).toBeDefined();
+  expect(group.getObjectByName("tile:-1_0")).toBeUndefined();
+  expect(group.getObjectByName("backdrop")).toBeDefined();
+});
+
+test("loadWorld adds the backdrop centred on the origin", async () => {
+  const { group } = await loadWorld(manifest, "world/", okFetch);
+  const b = group.getObjectByName("backdrop")!;
+  expect([b.position.x, b.position.z]).toEqual([-100, -100]);
+});
+
+test("loadWorld reports a failed backdrop and keeps the tiles", async () => {
+  const { group, failed } = await loadWorld(manifest, "world/", async (url) => {
+    if (url.includes("backdrop")) throw new Error("HTTP 500");
+    return grid(5);
+  });
+  expect(failed).toEqual([{ key: "backdrop", reason: "HTTP 500" }]);
+  expect(group.getObjectByName("tile:0_0")).toBeDefined();
+});
+
+test("groundHeight returns terrain height under a world position", async () => {
+  const { groundHeight } = await loadWorld(manifest, "world/", async (url) =>
+    url.includes("0_0") ? new Uint16Array(25).fill(6000).buffer : grid(5),
+  );
+  expect(groundHeight(1, 1)).toBeCloseTo(20);
+  expect(groundHeight(-1, 1)).toBeCloseTo(0);
+  expect(groundHeight(9999, 9999)).toBe(0);
+});

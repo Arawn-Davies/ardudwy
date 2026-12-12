@@ -1,0 +1,54 @@
+# Ardudwy (working title)
+
+An open-world sandbox game set in Harlech, Gwynedd, built from open geodata
+and playable in a desktop browser. Early work in progress: at the moment you
+can fly a camera over the real terrain of Harlech with the mountains of Eryri
+on the horizon.
+
+The design is in `docs/superpowers/specs/`.
+
+## Building
+
+You need Docker, Node and npm. Nothing else is installed on your machine;
+the geodata tools run in a container.
+
+```sh
+# 1. Download the source data (about 200 MB, cached in data/cache/)
+docker compose run --rm pipeline python -m ardudwy_pipeline fetch
+
+# 2. Build the world into public/world/
+docker compose run --rm pipeline python -m ardudwy_pipeline build
+
+# 3. Run the game
+npm install
+npm run dev
+```
+
+Then open the address Vite prints. Click the view to look around; W A S D
+move, Space and C go up and down, Shift is fast, Esc releases the mouse.
+
+## Tests
+
+```sh
+docker compose run --rm pipeline pytest pipeline/tests -q
+npm test
+```
+
+## Measurements
+
+Production build, Chrome, Apple M1 Pro, 1920 × 1080 render resolution
+(2026-12-12): 60 fps over the castle, over the beach and from 1 km up.
+First load transfers about 15 MB.
+
+## Data and attribution
+
+Sources, licences and checksums are in `pipeline/sources.toml` and
+`docs/data-sources.md`.
+
+- Contains public sector information licensed under the Open Government
+  Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales).
+- Contains OS data © Crown copyright and database right 2026.
+
+## Licence
+
+Code: MIT, see `LICENSE`. The data keeps its own licences, above.

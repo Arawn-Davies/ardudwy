@@ -1,0 +1,83 @@
+import type { Origin } from "./coords";
+
+export type HeightEncoding = { scale: number; offset: number };
+export type TileEntry = { tx: number; tz: number; file: string };
+export type WorldManifest = {
+  version: 1;
+  origin: Origin;
+  tileSize: number;
+  samples: number;
+  height: HeightEncoding;
+  tiles: TileEntry[];
+  backdrop: { file: string; samples: number; spacing: number };
+  attribution: string[];
+};
+
+type Rec = Record<string, unknown>;
+
+function obj(v: unknown, path: string): Rec {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) {
+    throw new Error(`manifest: ${path} must be an object`);
+  }
+  return v as Rec;
+}
+
+function num(parent: Rec, key: string, path: string): number {
+  const v = parent[key];
+  if (typeof v !== "number" || !Number.isFinite(v)) {
+    throw new Error(`manifest: ${path}.${key} must be a number`);
+  }
+  return v;
+}
+
+function str(parent: Rec, key: string, path: string): string {
+  const v = parent[key];
+  if (typeof v !== "string" || v === "") {
+    throw new Error(`manifest: ${path}.${key} must be a non-empty string`);
+  }
+  return v;
+}
+
+function arr(parent: Rec, key: string): unknown[] {
+  const v = parent[key];
+  if (!Array.isArray(v)) throw new Error(`manifest: ${key} must be an array`);
+  return v;
+}
+
+export function parseManifest(json: unknown): WorldManifest {
+  const m = obj(json, "manifest");
+  if (m.version !== 1) throw new Error(`manifest: unsupported version ${String(m.version)}`);
+  const origin = obj(m.origin, "origin");
+  const height = obj(m.height, "height");
+  const backdrop = obj(m.backdrop, "backdrop");
+  return {
+    version: 1,
+    origin: { e: num(origin, "e", "origin"), n: num(origin, "n", "origin") },
+    tileSize: num(m, "tileSize", "manifest"),
+    samples: num(m, "samples", "manifest"),
+    height: { scale: num(height, "scale", "height"), offset: num(height, "offset", "height") },
+    tiles: arr(m, "tiles").map((t, i) => {
+      const path = `tiles[${i}]`;
+      const tile = obj(t, path);
+      return { tx: num(tile, "tx", path), tz: num(tile, "tz", path), file: str(tile, "file", path) };
+    }),
+    backdrop: {
+      file: str(backdrop, "file", "backdrop"),
+      samples: num(backdrop, "samples", "backdrop"),
+      spacing: num(backdrop, "spacing", "backdrop"),
+    },
+    attribution: arr(m, "attribution").map((a) => String(a)),
+  };
+}
+
+export async function loadManifest(baseUrl: string): Promise<WorldManifest> {
+  const res = await fetch(`${baseUrl}manifest.json`);
+  if (!res.ok) throw new Error(`manifest: HTTP ${res.status} for ${baseUrl}manifest.json`);
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new Error("manifest: not valid JSON (has the world been built?)");
+  }
+  return parseManifest(json);
+}

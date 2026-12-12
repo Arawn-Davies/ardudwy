@@ -1,0 +1,187 @@
+"""Checksum-verified downloads into a local cache, and VRT assembly."""
+
+import hashlib
+import os
+import tomllib
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlparse
+
+from osgeo import gdal
+
+gdal.UseExceptions()
+
+FIELDS = ("name", "url", "sha256", "licence", "attribution", "kind")
+USER_AGENT = "ardudwy-pipeline"
+
+
+@dataclass(frozen=True)
+class Source:
+    name: str
+    url: str
+    sha256: str
+    licence: str
+    attribution: str
+    kind: str
+    window: tuple[int, int, int, int] | None = None
+
+
+class ChecksumError(Exception):
+    pass
+
+
+class FetchError(Exception):
+    pass
+
+
+def load_sources(path: Path) -> list[Source]:
+    with open(path, "rb") as f:
+        raw = tomllib.load(f)
+    out = []
+    for i, entry in enumerate(raw.get("source", [])):
+        label = entry.get("name", f"#{i}")
+        missing = [k for k in FIELDS if k not in entry]
+        if missing:
+            raise ValueError(f"source {label}: missing {', '.join(missing)}")
+        window = tuple(entry["window"]) if "window" in entry else None
+        out.append(Source(**{k: entry[k] for k in FIELDS}, window=window))
+    return out
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _read_window(raster: str | Path, window: tuple[int, int, int, int], dest: str = ""):
+    """Open `window` (e_min, n_min, e_max, n_max) of `raster`; write it to `dest` if given."""
+    e_min, n_min, e_max, n_max = window
+    path = str(raster)
+    if path.startswith(("http://", "https://")):
+        path = "/vsicurl/" + path
+    return gdal.Translate(
+        dest,
+        path,
+        format="GTiff" if dest else "MEM",
+        projWin=(e_min, n_max, e_max, n_min),
+        creationOptions=["COMPRESS=DEFLATE", "TILED=YES"] if dest else None,
+    )
+
+
+def _pixels_sha256(ds) -> str:
+    band = ds.GetRasterBand(1)
+    h = hashlib.sha256(f"{ds.RasterXSize}x{ds.RasterYSize}:".encode())
+    for row in range(ds.RasterYSize):
+        h.update(band.ReadAsArray(0, row, ds.RasterXSize, 1).astype("<f4").tobytes())
+    return h.hexdigest()
+
+
+def window_sha256(raster: str | Path, window: tuple[int, int, int, int]) -> str:
+    """Checksum of the pixel values inside `window`, independent of file encoding."""
+    return _pixels_sha256(_read_window(raster, window))
+
+
+def _fetch_window(source: Source, cache_dir: Path) -> Path:
+    dest = cache_dir / f"{source.name}.tif"
+    if dest.exists():
+        try:
+            intact = _pixels_sha256(gdal.Open(str(dest))) == source.sha256
+        except Exception:
+            intact = False  # unreadable or truncated: fetch it again
+        if intact:
+            return dest
+        dest.unlink()
+    part = dest.with_name(f".{dest.name}.part")
+    try:
+        ds = _read_window(source.url, source.window, str(part))
+        ds.FlushCache()
+        ds = None
+        got = _pixels_sha256(gdal.Open(str(part)))
+        if got != source.sha256:
+            raise ChecksumError(
+                f"source {source.name}: sha256 {got} does not match expected {source.sha256}"
+            )
+        os.replace(part, dest)
+    except ChecksumError:
+        part.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        part.unlink(missing_ok=True)
+        raise FetchError(f"source {source.name}: download failed: {exc}") from exc
+    return dest
+
+
+def cached_path(source: Source, cache_dir: Path) -> Path:
+    suffix = "".join(Path(urlparse(source.url).path).suffixes[-1:])
+    return cache_dir / f"{source.name}{suffix}"
+
+
+def fetch(source: Source, cache_dir: Path) -> Path:
+    """Return the cached file for `source`, downloading it if needed."""
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    if source.window is not None:
+        return _fetch_window(source, cache_dir)
+    dest = cached_path(source, cache_dir)
+    if dest.exists():
+        if _sha256(dest) == source.sha256:
+            return dest
+        dest.unlink()
+    part = dest.with_name(f".{dest.name}.part")
+    try:
+        req = urllib.request.Request(source.url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req) as resp, open(part, "wb") as out:
+            while chunk := resp.read(1 << 20):
+                out.write(chunk)
+        got = _sha256(part)
+        if got != source.sha256:
+            raise ChecksumError(
+                f"source {source.name}: sha256 {got} does not match expected {source.sha256}"
+            )
+        os.replace(part, dest)
+    except ChecksumError:
+        part.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        part.unlink(missing_ok=True)
+        raise FetchError(f"source {source.name}: download failed: {exc}") from exc
+    return dest
+
+
+def build_vrt(kind: str, files: list[Path], out: Path) -> Path:
+    """Mosaic `files` (sorted by name) into a VRT in EPSG:27700."""
+    ordered = [str(p) for p in sorted(files, key=lambda p: str(p))]
+    if not ordered:
+        raise ValueError(f"no files of kind {kind} to assemble")
+    ds = gdal.BuildVRT(str(out), ordered, outputSRS="EPSG:27700")
+    ds.FlushCache()
+    ds = None
+    return out
+
+
+def terrain50_members(zip_path: Path, cfg) -> list[str]:
+    """GDAL paths of the OS Terrain 50 grids under the backdrop, read in place."""
+    import io
+    import zipfile
+
+    from .grid import grid_ref_10km
+
+    half = (cfg.backdrop_samples - 1) // 2 * cfg.backdrop_spacing
+    wanted = {
+        grid_ref_10km(e10 * 10000, n10 * 10000)
+        for e10 in range((cfg.origin_e - half) // 10000, (cfg.origin_e + half) // 10000 + 1)
+        for n10 in range((cfg.origin_n - half) // 10000, (cfg.origin_n + half) // 10000 + 1)
+    }
+    out = []
+    with zipfile.ZipFile(zip_path) as outer:
+        for member in sorted(outer.namelist()):
+            name = Path(member).name
+            if not name.endswith(".zip") or name.split("_")[0] not in wanted:
+                continue
+            with zipfile.ZipFile(io.BytesIO(outer.read(member))) as inner:
+                for asc in sorted(n for n in inner.namelist() if n.lower().endswith(".asc")):
+                    out.append(f"/vsizip/{{/vsizip/{{{zip_path}}}/{member}}}/{asc}")
+    return out

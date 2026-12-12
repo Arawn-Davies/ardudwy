@@ -65,7 +65,8 @@ original game in that genre.
 - First load under about 50 MB; further tiles stream on demand.
 - Static hosting only: no game server.
 - Open data only, with attribution shown in an in-game credits screen:
-  - Natural Resources Wales LiDAR (Open Government Licence v3)
+  - Welsh Government 1 m LiDAR, published on DataMapWales (Open Government
+    Licence v3)
   - OpenStreetMap (ODbL, "© OpenStreetMap contributors")
   - Ordnance Survey OpenData (OGL v3, Crown copyright)
 - Any third-party model, texture or sound must be CC0 or CC-BY, recorded in

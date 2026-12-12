@@ -1,0 +1,7 @@
+origin_e = 258100
+origin_n = 331250
+tile_size = 256
+bounds_e = [256800, 259200]
+bounds_n = [330200, 332400]
+backdrop_spacing = 100
+backdrop_samples = 801

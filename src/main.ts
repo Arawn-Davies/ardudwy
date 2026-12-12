@@ -1,0 +1,102 @@
+import * as THREE from "three";
+import { attachFlyControls } from "./camera/flyCamera";
+import { createOverlay, showFatal } from "./debug/overlay";
+import { worldToBng } from "./world/coords";
+import { loadManifest } from "./world/manifest";
+import { loadWorld } from "./world/world";
+
+const WORLD_URL = "world/";
+const MAX_RENDER_WIDTH = 1920;
+const MAX_RENDER_HEIGHT = 1080;
+const SKY = 0xa9c1d6;
+const SEA_LEVEL = 0.4; // placeholder sea until the real one (spec step 5)
+const START_HEIGHT_ABOVE_GROUND = 150;
+
+async function fetchBuf(url: string): Promise<ArrayBuffer> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.arrayBuffer();
+}
+
+async function start(): Promise<void> {
+  if (!document.createElement("canvas").getContext("webgl2")) {
+    showFatal("This game needs WebGL 2, which this browser does not provide.");
+    return;
+  }
+
+  let manifest;
+  try {
+    manifest = await loadManifest(WORLD_URL);
+  } catch (e) {
+    showFatal(`The world could not be loaded.\n${e instanceof Error ? e.message : String(e)}`);
+    return;
+  }
+
+  const canvas = document.getElementById("view") as HTMLCanvasElement;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(SKY);
+  scene.fog = new THREE.FogExp2(SKY, 0.000028);
+  scene.add(new THREE.HemisphereLight(0xcfe3f5, 0x5a5a4a, 1.0));
+  const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
+  sun.position.set(-1, 0.8, 1); // from the south-west
+  scene.add(sun);
+
+  const sea = new THREE.Mesh(
+    new THREE.PlaneGeometry(200000, 200000),
+    new THREE.MeshStandardMaterial({ color: 0x4d6f86, roughness: 0.6 }),
+  );
+  sea.name = "sea";
+  sea.rotation.x = -Math.PI / 2;
+  sea.position.y = SEA_LEVEL;
+  scene.add(sea);
+
+  const camera = new THREE.PerspectiveCamera(60, 1, 1, 80000);
+  const controls = attachFlyControls(camera, canvas);
+  const overlay = createOverlay(manifest.attribution);
+
+  const resize = () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio, MAX_RENDER_WIDTH / w, MAX_RENDER_HEIGHT / h),
+    );
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  };
+  window.addEventListener("resize", resize);
+  resize();
+
+  const world = await loadWorld(manifest, WORLD_URL, fetchBuf);
+  scene.add(world.group);
+  for (const f of world.failed) {
+    overlay.showError(
+      f.key === "backdrop"
+        ? `Backdrop failed to load: ${f.reason}`
+        : `Tile ${f.key} failed to load: ${f.reason}`,
+    );
+  }
+  camera.position.set(0, world.groundHeight(0, 0) + START_HEIGHT_ABOVE_GROUND, 0);
+
+  let last = performance.now();
+  let frames = 0;
+  let windowStart = last;
+  renderer.setAnimationLoop((now) => {
+    const dt = Math.min((now - last) / 1000, 0.1);
+    last = now;
+    controls.update(dt);
+    renderer.render(scene, camera);
+
+    frames++;
+    if (now - windowStart >= 500) {
+      const ms = (now - windowStart) / frames;
+      const { e, n } = worldToBng(camera.position.x, camera.position.z, manifest.origin);
+      overlay.setStats(1000 / ms, ms, e, n, camera.position.y);
+      frames = 0;
+      windowStart = now;
+    }
+  });
+}
+
+void start();
