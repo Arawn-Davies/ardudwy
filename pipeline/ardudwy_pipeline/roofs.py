@@ -1,0 +1,126 @@
+"""Buildings recovered from the LiDAR where OpenStreetMap has none.
+
+A roof is smooth and stands clear of the ground; a tree is rough. Cells that
+stand at least TALL above the ground and whose surface curves gently are
+grouped, and each group that is big enough and fills a rectangle well is
+reported as that rectangle.
+"""
+
+import math
+from pathlib import Path
+
+import numpy as np
+
+from .geometry import inside
+from .terrain import sample_grid
+
+TALL = 2.5  # metres above ground
+MAX_CURVE = 1.5  # metres: largest second difference of the surface on a roof
+MIN_AREA, MAX_AREA = 25, 2500  # square metres
+MIN_FILL = 0.6  # share of its rectangle a group must cover
+MAX_HEIGHT = 15.0  # metres: taller smooth things are not houses
+MAPPED_MARGIN = 2  # cells kept clear around buildings that are already mapped
+
+
+def _shift_or(mask: np.ndarray) -> np.ndarray:
+    out = mask.copy()
+    out[1:, :] |= mask[:-1, :]
+    out[:-1, :] |= mask[1:, :]
+    out[:, 1:] |= mask[:, :-1]
+    out[:, :-1] |= mask[:, 1:]
+    return out
+
+
+def _dilate(mask, times=1):
+    for _ in range(times):
+        mask = _shift_or(mask)
+    return mask
+
+
+def _erode(mask, times=1):
+    return ~_dilate(~mask, times)
+
+
+def _components(mask: np.ndarray):
+    """Lists of (row, col) for each 4-connected group, in row-major order of first cell."""
+    seen = np.zeros(mask.shape, dtype=bool)
+    rows, cols = mask.shape
+    for j0, i0 in zip(*np.nonzero(mask)):
+        if seen[j0, i0]:
+            continue
+        seen[j0, i0] = True
+        stack, cells = [(int(j0), int(i0))], []
+        while stack:
+            j, i = stack.pop()
+            cells.append((j, i))
+            for a, b in ((j + 1, i), (j - 1, i), (j, i + 1), (j, i - 1)):
+                if 0 <= a < rows and 0 <= b < cols and mask[a, b] and not seen[a, b]:
+                    seen[a, b] = True
+                    stack.append((a, b))
+        yield cells
+
+
+def _rectangle(e: np.ndarray, n: np.ndarray):
+    """Oriented rectangle round a group of cell centres: (corners, filled share)."""
+    ce, cn = e.mean(), n.mean()
+    de, dn = e - ce, n - cn
+    cov = np.array([[np.mean(de * de), np.mean(de * dn)], [np.mean(de * dn), np.mean(dn * dn)]])
+    values, vectors = np.linalg.eigh(cov)
+    axis = vectors[:, int(np.argmax(values))]
+    if axis[0] < 0 or (axis[0] == 0 and axis[1] < 0):
+        axis = -axis  # a fixed sense, so the same roof always gives the same corners
+    ux, uy = float(axis[0]), float(axis[1])
+    along = de * ux + dn * uy
+    across = -de * uy + dn * ux
+    a0, a1 = along.min() - 0.5, along.max() + 0.5
+    c0, c1 = across.min() - 0.5, across.max() + 0.5
+    fill = e.size / ((a1 - a0) * (c1 - c0))
+    corners = [
+        (round(float(ce + a * ux - c * uy), 2), round(float(cn + a * uy + c * ux), 2))
+        for a, c in ((a0, c0), (a1, c0), (a1, c1), (a0, c1))
+    ]
+    return corners + corners[:1], fill
+
+
+def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list) -> list:
+    """Closed BNG rectangles for roofs in `window` (e_min, n_min, e_max, n_max)
+    that no outline in `mapped` covers, sorted north to south then west to east."""
+    e_min, n_min, e_max, n_max = window
+    cols, rows = int(e_max - e_min), int(n_max - n_min)
+    args = (e_min + 0.5, n_max - 0.5, 1.0, cols, rows)
+    surface = sample_grid(dsm, *args)
+    above = np.nan_to_num(surface - sample_grid(dtm, *args), nan=0.0)
+    filled = np.nan_to_num(surface, nan=0.0)
+    p = np.pad(filled, 1, mode="edge")
+    curve = np.abs(p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:] - 4 * filled)
+
+    ee, nn = np.meshgrid(e_min + 0.5 + np.arange(cols), n_max - 0.5 - np.arange(rows))
+    taken = np.zeros((rows, cols), dtype=bool)
+    for outline in mapped:
+        es = [q[0] for q in outline]
+        ns = [q[1] for q in outline]
+        if max(es) < e_min or min(es) > e_max or max(ns) < n_min or min(ns) > n_max:
+            continue
+        i0, i1 = max(0, math.floor(min(es) - e_min)), min(cols, math.ceil(max(es) - e_min) + 1)
+        j0, j1 = max(0, math.floor(n_max - max(ns))), min(rows, math.ceil(n_max - min(ns)) + 1)
+        taken[j0:j1, i0:i1] |= inside(outline, ee[j0:j1, i0:i1], nn[j0:j1, i0:i1])
+    taken = _dilate(taken, MAPPED_MARGIN)
+
+    tall = above >= TALL
+    roof = tall & (curve < MAX_CURVE) & ~taken
+    roof = _erode(_dilate(roof), 1) & tall & ~taken  # bridge the ridge line
+    roof = _dilate(_erode(roof), 1) & roof  # drop specks and threads
+
+    found = []
+    for cells in _components(roof):
+        if not MIN_AREA <= len(cells) <= MAX_AREA:
+            continue
+        js = np.array([c[0] for c in cells])
+        is_ = np.array([c[1] for c in cells])
+        if float(np.median(above[js, is_])) > MAX_HEIGHT:
+            continue
+        outline, fill = _rectangle(ee[js, is_], nn[js, is_])
+        if fill >= MIN_FILL:
+            found.append(outline)
+    found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
+    return found

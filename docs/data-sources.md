@@ -46,6 +46,12 @@ its URL, checksum, licence and attribution. Downloads are cached in
 - Trees and bushes: the height of each plant is the surface-minus-ground
   reading where it stands (trees 3 m to 25 m, 8 m where nothing shows; bushes
   0.8 m to 3 m, 1.5 m where nothing shows).
+- Buildings the map lacks: where the surface stands 2.5 m or more above the
+  ground, is smooth like a roof rather than rough like a tree, covers 25 m²
+  to 2,500 m² and fills a rectangle well, and no mapped building is there,
+  that rectangle is added as a building (marked `"origin": "lidar"` in
+  `buildings.json`). These are found, not surveyed: some houses are missed
+  and outlines are approximate.
 - Buildings: each OpenStreetMap footprint is raised to the 80th percentile of
   surface-minus-ground over the cells inside it (2.2 m to 25 m). Where the
   LiDAR shows nothing standing, a building is drawn 2.2 m high and a ruin is

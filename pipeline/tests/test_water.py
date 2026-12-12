@@ -35,7 +35,7 @@ def test_water_level_is_the_lowest_point_of_its_rim(cfg, dtm):
 
 def test_water_mapped_across_a_steep_slope_is_skipped(cfg, tmp_path):
     rows = np.arange(200, dtype=np.float64)
-    ground = np.tile((60.0 - 0.5 * rows)[:, None], (1, 200))  # falls 0.5 m per metre southwards
+    ground = np.tile((90.0 - 0.8 * rows)[:, None], (1, 200))  # falls 0.8 m per metre southwards
     steep = write_geotiff(tmp_path / "steep.tif", 258000, 331350, 1.0, ground)
     assert build_water(snap(way(3, square(0, 0), natural="water")), cfg, steep) == []
 

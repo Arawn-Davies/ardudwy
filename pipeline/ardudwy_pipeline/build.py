@@ -119,8 +119,9 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
             manifest["vegetation"][kind] = {"file": rel, "count": len(plants[kind])}
         buildings = {
             "licence": OSM_LICENCE,
-            "source": OSM_SOURCE,
-            "buildings": build_buildings(snapshot, cfg, dsm, dtm),
+            "source": OSM_SOURCE
+            + "; buildings marked origin=lidar and all heights are from Welsh Government LiDAR (OGL v3)",
+            "buildings": build_buildings(snapshot, cfg, dsm, dtm, recover=True),
         }
         (out_dir / BUILDINGS_FILE).write_text(
             json.dumps(buildings, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",

@@ -9,6 +9,7 @@ from .config import WorldConfig
 from .geometry import area as _area
 from .grid import bng_to_world
 from .roads import EDGE_MARGIN, tile_extent
+from .roofs import find_unmapped_buildings
 from .geometry import inside as _inside
 from .terrain import sample_grid
 
@@ -51,13 +52,36 @@ def _measure(polygon, dsm: Path, dtm: Path) -> tuple[float, float, float | None]
     return float(g.min()), float(np.median(g)), height
 
 
-def build_buildings(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> list[dict]:
-    """Closed building ways lying wholly inside the detailed tiles."""
+def build_buildings(
+    snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path, recover: bool = False
+) -> list[dict]:
+    """Closed building ways lying wholly inside the detailed tiles.
+
+    With `recover`, roofs the LiDAR shows but the map lacks are added as
+    rectangles, with negative ids and `"origin": "lidar"`.
+    """
     x_min, z_min, x_max, z_max = tile_extent(cfg)
     lo_x, lo_z = x_min + EDGE_MARGIN, z_min + EDGE_MARGIN
     hi_x, hi_z = x_max - EDGE_MARGIN, z_max - EDGE_MARGIN
     out = []
-    for way in sorted(snapshot["ways"], key=lambda w: w["id"]):
+    ways = sorted(snapshot["ways"], key=lambda w: w["id"])
+    if recover:
+        mapped = [
+            [tuple(p) for p in w["points"]]
+            for w in ways
+            if ("building" in w["tags"] or w["tags"].get("historic") == "castle")
+            and len(w["points"]) >= 4
+            and w["points"][0] == w["points"][-1]
+        ]
+        window = (
+            math.ceil(cfg.origin_e + lo_x),
+            math.ceil(cfg.origin_n - hi_z),
+            math.floor(cfg.origin_e + hi_x),
+            math.floor(cfg.origin_n - lo_z),
+        )
+        for k, outline in enumerate(find_unmapped_buildings(dsm, dtm, window, mapped)):
+            ways.append({"id": -(k + 1), "tags": {"building": "yes"}, "points": outline, "lidar": True})
+    for way in ways:
         if "building" not in way["tags"]:
             continue
         pts = [tuple(p) for p in way["points"]]
@@ -71,12 +95,13 @@ def build_buildings(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> l
             if way["tags"]["building"] == "ruins":
                 continue  # a ruin with nothing left standing is an outline on the ground
             height = MIN_HEIGHT
-        out.append(
-            {
-                "id": way["id"],
-                "base": round(base, 2),
-                "top": round(typical + height, 2),
-                "points": [round(v, 2) + 0.0 for xz in world for v in xz],
-            }
-        )
+        building = {
+            "id": way["id"],
+            "base": round(base, 2),
+            "top": round(typical + height, 2),
+            "points": [round(v, 2) + 0.0 for xz in world for v in xz],
+        }
+        if way.get("lidar"):
+            building["origin"] = "lidar"
+        out.append(building)
     return out

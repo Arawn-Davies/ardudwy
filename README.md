@@ -29,6 +29,10 @@ Then open the address Vite prints. Click the view to look around; W A S D
 move, Space and C go up and down, Shift is fast, Esc releases the mouse. The
 ground and the sea are solid: the camera cannot go below them.
 
+To start somewhere else, add a grid reference to the address, for example
+`?e=258480&n=331046&h=140&heading=90&pitch=-30` (easting, northing, height in
+metres, compass heading and pitch in degrees).
+
 ## Tests
 
 ```sh

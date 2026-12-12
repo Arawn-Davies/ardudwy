@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { attachFlyControls } from "./camera/flyCamera";
+import { parseStartView } from "./camera/startView";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
@@ -11,7 +12,7 @@ const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
 const SEA_LEVEL = 0.4; // placeholder sea until the real one (spec step 5)
 // Start south-west of the castle, level with its towers, looking north-east at it.
-const START = { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 };
+const DEFAULT_START = { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 };
 
 async function fetchBuf(url: string): Promise<ArrayBuffer> {
   const res = await fetch(url);
@@ -33,6 +34,8 @@ async function start(): Promise<void> {
     return;
   }
 
+  // ?e=&n=&h=&heading=&pitch= in the address starts the camera somewhere else
+  const START = parseStartView(window.location.search, manifest.origin, DEFAULT_START);
   const canvas = document.getElementById("view") as HTMLCanvasElement;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
   const scene = new THREE.Scene();

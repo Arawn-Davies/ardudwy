@@ -1,0 +1,97 @@
+"""Buildings recovered from the LiDAR where OpenStreetMap has none."""
+
+import numpy as np
+import pytest
+
+from ardudwy_pipeline.roofs import find_unmapped_buildings
+from fixtures import write_geotiff
+
+E0, N0 = 258000, 331350  # top-left corner of the 200 x 200 m fixture rasters
+
+
+def gable(surface, row, col, depth, width, eaves=4.0, rise=0.6):
+    """A pitched roof: ridge along the columns, falling `rise` m per metre either side."""
+    for r in range(depth):
+        surface[row + r, col : col + width] += eaves + rise * min(r + 0.5, depth - r - 0.5)
+
+
+def rasters(tmp_path, paint):
+    ground = np.full((200, 200), 20.0)
+    surface = ground.copy()
+    paint(surface)
+    dtm = write_geotiff(tmp_path / "dtm.tif", E0, N0, 1.0, ground)
+    dsm = write_geotiff(tmp_path / "dsm.tif", E0, N0, 1.0, surface)
+    return dsm, dtm
+
+
+WINDOW = (E0, N0 - 200, E0 + 200, N0)
+
+
+def ring(e, n, w, h):
+    return [(e, n), (e + w, n), (e + w, n - h), (e, n - h), (e, n)]
+
+
+def test_an_unmapped_house_is_found_as_a_rectangle_round_its_roof(tmp_path):
+    dsm, dtm = rasters(tmp_path, lambda s: gable(s, 50, 60, 8, 12))
+    found = find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[])
+    assert len(found) == 1
+    es = [p[0] for p in found[0]]
+    ns = [p[1] for p in found[0]]
+    # the roof covers E 258060-258072, N 331292-331300
+    assert min(es) == pytest.approx(E0 + 60, abs=1.5) and max(es) == pytest.approx(E0 + 72, abs=1.5)
+    assert max(ns) == pytest.approx(N0 - 50, abs=1.5) and min(ns) == pytest.approx(N0 - 58, abs=1.5)
+    assert found[0][0] == found[0][-1] and len(found[0]) == 5
+
+
+def test_a_house_already_mapped_is_not_found_again(tmp_path):
+    dsm, dtm = rasters(tmp_path, lambda s: gable(s, 50, 60, 8, 12))
+    mapped = [ring(E0 + 60, N0 - 50, 12, 8)]
+    assert find_unmapped_buildings(dsm, dtm, WINDOW, mapped=mapped) == []
+
+
+def test_a_tree_is_not_a_building(tmp_path):
+    def tree(s):
+        rng = np.random.default_rng(7)
+        s[100:112, 100:112] += rng.uniform(3.0, 11.0, size=(12, 12))
+
+    dsm, dtm = rasters(tmp_path, tree)
+    assert find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[]) == []
+
+
+def test_small_and_low_things_are_not_buildings(tmp_path):
+    def clutter(s):
+        s[20:23, 20:23] += 4.0  # 9 m2: a van
+        s[40:60, 120:140] += 1.5  # a low platform
+
+    dsm, dtm = rasters(tmp_path, clutter)
+    assert find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[]) == []
+
+
+def test_two_houses_are_found_separately_in_a_fixed_order(tmp_path):
+    def two(s):
+        gable(s, 50, 60, 8, 12)
+        gable(s, 120, 30, 8, 12)
+
+    dsm, dtm = rasters(tmp_path, two)
+    found = find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[])
+    assert len(found) == 2
+    assert found == find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[])
+    assert max(p[1] for p in found[0]) > max(p[1] for p in found[1])  # north first
+
+
+def test_a_house_at_an_angle_gets_a_rectangle_at_that_angle(tmp_path):
+    def skew(s):
+        for r in range(200):
+            for c in range(200):
+                u = ((c - 100) + (r - 100)) / np.sqrt(2)  # along the house
+                v = ((c - 100) - (r - 100)) / np.sqrt(2)  # across it
+                if abs(u) <= 9 and abs(v) <= 4:
+                    s[r, c] += 4.0 + 0.6 * (4 - abs(v))
+
+    dsm, dtm = rasters(tmp_path, skew)
+    found = find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[])
+    assert len(found) == 1
+    sides = sorted(
+        float(np.hypot(b[0] - a[0], b[1] - a[1])) for a, b in zip(found[0], found[0][1:])
+    )
+    assert sides[0] == pytest.approx(8, abs=2.0) and sides[3] == pytest.approx(18, abs=2.5)

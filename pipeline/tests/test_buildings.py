@@ -102,3 +102,25 @@ def test_buildings_are_sorted_by_id(cfg, rasters):
         snap(way(30, square(20, 20), building="yes"), way(4, square(0, 0), building="yes")), cfg, *rasters
     )
     assert [b["id"] for b in out] == [4, 30]
+
+
+def test_roofs_the_map_lacks_are_recovered_from_the_lidar(cfg, rasters):
+    # the fixture's 8 m block on X 0..10, Z 0..10 is not in this snapshot
+    out = build_buildings(snap(way(8, square(40, 40), building="yes")), cfg, *rasters, recover=True)
+    assert [b["id"] for b in out] == [8, -1]
+    found = out[1]
+    assert found["origin"] == "lidar" and "origin" not in out[0]
+    xs, zs = found["points"][0::2], found["points"][1::2]
+    assert min(xs) == pytest.approx(0, abs=1.5) and max(xs) == pytest.approx(10, abs=1.5)
+    assert min(zs) == pytest.approx(0, abs=1.5) and max(zs) == pytest.approx(10, abs=1.5)
+    assert found["top"] == pytest.approx(47.5, abs=0.3)
+
+
+def test_recovery_does_not_duplicate_a_mapped_building(cfg, rasters):
+    out = build_buildings(snap(way(7, square(0, 0), building="house")), cfg, *rasters, recover=True)
+    assert [b["id"] for b in out] == [7]
+
+
+def test_recovery_leaves_the_castle_to_the_castle_model(cfg, rasters):
+    castle = way(2, square(-2, -2, 14), historic="castle")
+    assert build_buildings(snap(castle), cfg, *rasters, recover=True) == []
