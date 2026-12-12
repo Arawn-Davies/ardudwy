@@ -46,6 +46,12 @@ The game saves itself every couple of seconds in the browser, so a refresh
 puts you back where you were (an address with ?e= and n= starts you there
 instead).
 
+Most buildings have a front door on the wall facing the nearest road. Press E
+at it to go in: a room the shape of the building, with a floor, walls, a
+ceiling light and furniture to suit it (a counter and shelves in a shop, a
+bar in a pub, pews in a chapel, a table and sofa in a house). E at the door
+again to come out. Ground floors only for now.
+
 People walk the streets and paths, 600 of them, drawn at 0.6 of life size. On foot you cannot walk
 through them; hit one with the car and they are knocked down.
 

@@ -20,7 +20,9 @@ import { buildCarMesh } from "./player/carMesh";
 import { attachControls } from "./player/controls";
 import { updateVisibility } from "./world/chunks";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
+import { buildInterior, doorNear, interiorFloor, keepInside, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
+import type { Building } from "./world/buildings";
 import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { loadWorld } from "./world/world";
@@ -130,9 +132,10 @@ async function start(): Promise<void> {
   carMesh.add(driver.group);
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
+  let indoors: { building: Building; room: THREE.Object3D; floor: number } | undefined;
   let roadIndex: RoadIndex | undefined;
   let crowd: { pedestrians: Pedestrian[]; graph: WalkGraph } | undefined;
-  const ON_FOOT = 1; // metres: bodies narrower than this are people, who cannot walk through each other
+  const ON_FOOT = 0.5; // metres: bodies narrower than this are people (the car is wider)
   const controls = attachControls(
     camera,
     canvas,
@@ -141,6 +144,7 @@ async function start(): Promise<void> {
     START,
     (x, z) => floorAt(x, z),
     (x, z, radius) => {
+      if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
       const clear = obstacles ? resolve(x, z, radius, obstacles) : { x, z };
       if (!crowd || radius >= ON_FOOT) return clear;
       return avoidPedestrians(clear.x, clear.z, radius, crowd.pedestrians, crowd.graph);
@@ -172,7 +176,7 @@ async function start(): Promise<void> {
     o.castShadow = caster;
     o.receiveShadow = !name.startsWith("backdrop");
   });
-  floorAt = (x, z) => Math.max(world.floorHeight(x, z), SEA_LEVEL);
+  floorAt = (x, z) => (indoors ? indoors.floor : Math.max(world.floorHeight(x, z), SEA_LEVEL));
   obstacles = buildObstacleIndex(world.solid, manifest.tileSize);
 
   const walkGraph = buildWalkGraph(world.roads);
@@ -193,6 +197,32 @@ async function start(): Promise<void> {
     respawnAt: { x: DEFAULT_START.x, z: DEFAULT_START.z },
     message: (text) => overlay.say(text),
   });
+  // Doors: E within reach of one goes in, and E at it from inside comes out.
+  controls.setUse(() => {
+    if (controls.mode() !== "walk") return false;
+    const me = controls.player();
+    if (indoors) {
+      if (!doorNear(me.x, me.z, [indoors.building])) return false;
+      const out = stepOutside(indoors.building);
+      scene.remove(indoors.room);
+      indoors = undefined;
+      controls.setIndoors(undefined);
+      controls.respawn(out.x, out.z);
+      return true;
+    }
+    const b = doorNear(me.x, me.z, world.buildings);
+    if (!b) return false;
+    const floor = interiorFloor(b, world.groundHeight);
+    const room = buildInterior(b, floor);
+    scene.add(room);
+    indoors = { building: b, room, floor };
+    controls.setIndoors(b.points);
+    const at = stepInside(b);
+    controls.respawn(at.x, at.z);
+    overlay.say(`Inside: ${(b.kind ?? "building").replace(/_/g, " ")}. E at the door to leave.`);
+    return true;
+  });
+
   // Carry on where you left off, unless the address asks to start somewhere.
   const asked = /[?&](e|n)=/.test(window.location.search);
   const saved = asked ? undefined : parseSave(localStorage.getItem(SAVE_KEY));
@@ -222,6 +252,7 @@ async function start(): Promise<void> {
     (window as unknown as { ardudwyDebug: unknown }).ardudwyDebug = {
       figures,
       camera,
+      buildings: () => world.buildings,
       controls,
       combat: () => combat,
       people: () =>

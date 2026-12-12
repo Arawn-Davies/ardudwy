@@ -129,3 +129,27 @@ def test_recovery_leaves_the_castle_to_the_castle_model(cfg, rasters):
 def test_recovery_skips_roof_shapes_inside_mapped_woodland(cfg, rasters):
     wood = way(11, square(-5, -5, 30), natural="wood")
     assert build_buildings(snap(wood), cfg, *rasters, recover=True) == []
+
+
+def test_each_building_records_what_kind_it_is(cfg, rasters):
+    b = build_buildings(snap(way(7, square(0, 0), building="retail")), cfg, *rasters)[0]
+    assert b["kind"] == "retail"
+
+
+def test_a_building_has_its_door_on_the_wall_facing_the_nearest_road(cfg, rasters):
+    road = way(20, [(-30, 14), (40, 14)], highway="residential")  # runs along the south side
+    b = build_buildings(snap(way(7, square(0, 0), building="house"), road), cfg, *rasters)[0]
+    assert b["door"] == [5.0, 10.0]  # the middle of the 10 m south wall
+
+
+def test_with_no_road_near_the_door_is_on_the_longest_wall(cfg, rasters):
+    long = [(0, 0), (20, 0), (20, 8), (0, 8), (0, 0)]
+    b = build_buildings(snap(way(7, long, building="house")), cfg, *rasters)[0]
+    assert b["door"] in ([10.0, 0.0], [10.0, 8.0])
+
+
+def test_small_sheds_and_ruins_have_no_door(cfg, rasters):
+    shed = way(7, square(0, 0, 3), building="shed")
+    tiny = way(8, square(30, 30, 3), building="house")
+    out = build_buildings(snap(shed, tiny), cfg, *rasters)
+    assert all("door" not in b for b in out)

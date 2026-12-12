@@ -415,3 +415,15 @@ test("loadWorld draws walls, hedges and fences in chunks, and reports a bad file
   const bad = await loadWorld(fenced, "world/", async (url) => (url.endsWith("barriers.json") ? text("{}") : grid(5)));
   expect(bad.failed.map((f) => f.key)).toEqual(["barriers"]);
 });
+
+test("loadWorld hands back the buildings it read, kinds and doors included", async () => {
+  const doors = JSON.stringify({
+    buildings: [{ id: 1, base: 0, top: 6, kind: "retail", door: [1.5, 2], points: [1, 1, 2, 1, 2, 2, 1, 2] }],
+  });
+  const { buildings } = await loadWorld({ ...manifest, buildings: { file: "buildings.json" } }, "world/", async (url) =>
+    url.endsWith("buildings.json") ? text(doors) : grid(5),
+  );
+  expect(buildings).toHaveLength(1);
+  expect(buildings[0].kind).toBe("retail");
+  expect(buildings[0].door).toEqual([1.5, 2]);
+});

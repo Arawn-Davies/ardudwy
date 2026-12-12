@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { BARRIER_KINDS, buildBarrierGeometry, parseBarriers } from "./barriers";
-import { buildBuildingGeometries, parseBuildings } from "./buildings";
+import { type Building, buildBuildingGeometries, parseBuildings } from "./buildings";
 import { type Chunk, groupByChunk } from "./chunks";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
@@ -27,6 +27,8 @@ export type LoadResult = {
   chunks: Chunk[];
   /** Footprints that cannot be walked or driven through (flattened x, z corners). */
   solid: number[][];
+  /** Every building that was read, with its kind and door. */
+  buildings: Building[];
   /** The roads and paths that were read, in world coordinates. */
   roads: Road[];
 };
@@ -71,6 +73,7 @@ export async function loadWorld(
   const failed: LoadResult["failed"] = [];
   const chunks: Chunk[] = [];
   const solid: number[][] = [];
+  let buildingList: Building[] = [];
   let paths: number[][] = []; // every road and path, as flattened x, z points
   let roadList: Road[] = [];
   const tileHeights = new Map<string, Float32Array>();
@@ -302,6 +305,7 @@ export async function loadWorld(
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.buildings.file));
       const all = parseBuildings(JSON.parse(text));
       for (const building of all) solid.push(building.points);
+      buildingList = all;
       const buildingGroup = new THREE.Group();
       buildingGroup.name = "buildings";
       const wallMaterial = new THREE.MeshStandardMaterial({ color: WALL_COLOUR, roughness: 1 });
@@ -377,5 +381,5 @@ export async function loadWorld(
     }
   }
 
-  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList };
+  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList };
 }

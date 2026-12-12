@@ -8,7 +8,7 @@ import numpy as np
 from .config import WorldConfig
 from .geometry import area as _area
 from .grid import bng_to_world
-from .roads import EDGE_MARGIN, tile_extent
+from .roads import EDGE_MARGIN, ROAD_WIDTHS, tile_extent
 from .roofs import find_unmapped_buildings
 from .geometry import inside as _inside
 from .terrain import sample_grid
@@ -52,6 +52,48 @@ def _measure(polygon, dsm: Path, dtm: Path) -> tuple[float, float, float | None]
     return float(g.min()), float(np.median(g)), height
 
 
+NO_DOOR = {"shed", "ruins", "roof", "static_caravan", "garage", "garages", "greenhouse"}
+MIN_DOOR_AREA = 20.0  # square metres: smaller buildings are not worth going into
+MIN_DOOR_WALL = 1.5  # metres: the shortest wall a door is put in
+DOOR_SEARCH = 40.0  # metres: roads further than this do not decide the door
+
+
+def _door(world: list[tuple[float, float]], roads: np.ndarray) -> list[float] | None:
+    """The middle of the wall facing the nearest road, or of the longest wall.
+
+    `roads` is an (n, 4) array of x0, z0, x1, z1 road segments in world metres.
+    """
+    walls = []
+    for (x0, z0), (x1, z1) in zip(world, world[1:] + world[:1]):
+        length = math.hypot(x1 - x0, z1 - z0)
+        if length >= MIN_DOOR_WALL:
+            walls.append(((x0 + x1) / 2, (z0 + z1) / 2, length))
+    if not walls:
+        return None
+    xs = [w[0] for w in walls]
+    zs = [w[1] for w in walls]
+    near = roads[
+        (np.minimum(roads[:, 0], roads[:, 2]) <= max(xs) + DOOR_SEARCH)
+        & (np.maximum(roads[:, 0], roads[:, 2]) >= min(xs) - DOOR_SEARCH)
+        & (np.minimum(roads[:, 1], roads[:, 3]) <= max(zs) + DOOR_SEARCH)
+        & (np.maximum(roads[:, 1], roads[:, 3]) >= min(zs) - DOOR_SEARCH)
+    ] if roads.size else roads
+    best, best_d = None, DOOR_SEARCH
+    if near.size:
+        ax, az, bx, bz = near[:, 0], near[:, 1], near[:, 2], near[:, 3]
+        ex, ez = bx - ax, bz - az
+        l2 = ex * ex + ez * ez
+        for mx, mz, _ in walls:
+            t = np.where(l2 == 0, 0.0, np.clip(((mx - ax) * ex + (mz - az) * ez) / np.where(l2 == 0, 1, l2), 0, 1))
+            d = float(np.min(np.hypot(mx - ax - ex * t, mz - az - ez * t)))
+            if d < best_d:
+                best, best_d = (mx, mz), d
+    if best is None:
+        mx, mz, _ = max(walls, key=lambda w: w[2])
+        best = (mx, mz)
+    return [round(best[0], 2) + 0.0, round(best[1], 2) + 0.0]
+
+
 def build_buildings(
     snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path, recover: bool = False
 ) -> list[dict]:
@@ -65,6 +107,15 @@ def build_buildings(
     hi_x, hi_z = x_max - EDGE_MARGIN, z_max - EDGE_MARGIN
     out = []
     ways = sorted(snapshot["ways"], key=lambda w: w["id"])
+    roads = np.array(
+        [
+            (*bng_to_world(*a, cfg), *bng_to_world(*b, cfg))
+            for w in ways
+            if w["tags"].get("highway") in ROAD_WIDTHS
+            for a, b in zip(w["points"], w["points"][1:])
+        ],
+        dtype=np.float64,
+    ).reshape(-1, 4)
     if recover:
         mapped = [
             [tuple(p) for p in w["points"]]
@@ -104,11 +155,16 @@ def build_buildings(
             height = MIN_HEIGHT
         building = {
             "id": way["id"],
+            "kind": way["tags"]["building"],
             "base": round(base, 2),
             "top": round(typical + height, 2),
             "points": [round(v, 2) + 0.0 for xz in world for v in xz],
         }
         if way.get("lidar"):
             building["origin"] = "lidar"
+        if way["tags"]["building"] not in NO_DOOR and abs(_area(pts)) >= MIN_DOOR_AREA:
+            door = _door(world, roads)
+            if door is not None:
+                building["door"] = door
         out.append(building)
     return out

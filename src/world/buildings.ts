@@ -8,6 +8,10 @@ export type Building = {
   top: number;
   /** Footprint corners in world coordinates, flattened and not closed. */
   points: number[];
+  /** What OpenStreetMap calls it: house, retail, chapel... */
+  kind?: string;
+  /** Middle of the wall with the front door, if it has one you can go in by. */
+  door?: [number, number];
 };
 
 export function parseBuildings(json: unknown): Building[] {
@@ -31,7 +35,11 @@ export function parseBuildings(json: unknown): Building[] {
     ) {
       throw new Error(`${path}.points must be an even list of at least six numbers`);
     }
-    return { id: o.id as number, base: o.base as number, top: o.top as number, points: pts as number[] };
+    const building: Building = { id: o.id as number, base: o.base as number, top: o.top as number, points: pts as number[] };
+    if (typeof o.kind === "string") building.kind = o.kind;
+    const d = o.door;
+    if (Array.isArray(d) && d.length === 2 && d.every((v) => Number.isFinite(v))) building.door = [d[0], d[1]];
+    return building;
   });
 }
 
@@ -51,7 +59,7 @@ const RECTANGULAR = 0.85; // share of its bounding rectangle a footprint fills t
 const OVERHANG = 0.25; // metres the roof reaches past the walls
 
 /** The footprint's rectangle, aligned with its longest wall: centre, axes, length >= depth, and how full it is. */
-function rectangleOf(px: (i: number) => number, pz: (i: number) => number, n: number, area: number) {
+export function rectangleOf(px: (i: number) => number, pz: (i: number) => number, n: number, area: number) {
   let ux = 1;
   let uz = 0;
   let longest = -1;
