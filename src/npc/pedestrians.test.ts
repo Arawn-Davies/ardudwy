@@ -217,7 +217,7 @@ test("they never jump: turning a corner or round at a dead end, they walk across
 test("getting up, they walk back to their way rather than appearing on it", () => {
   const { g, p } = lone();
   stepPedestrians([p], g, 0.1);
-  knockDown([p], g, { x: 0, z: -8, heading: 0, speed: 30 });
+  expect(knockDown([p], g, { x: 0, z: -8.3, heading: 0, speed: 30 })).toBe(1);
   const fell = pedestrianPose(p, g);
   for (let k = 0; k < 81; k++) stepPedestrians([p], g, 0.1); // up again after 8 s
   const first = pedestrianPose(p, g);

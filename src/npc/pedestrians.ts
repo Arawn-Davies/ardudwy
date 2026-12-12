@@ -12,8 +12,8 @@ const STREET = new Set(["residential", "living_street", "pedestrian", "footway",
 const BODY = 0.3; // metres: a pedestrian's radius
 const FALL_TIME = 0.4; // seconds to go from upright to flat
 const DOWN_TIME = 8; // seconds before someone knocked over gets up again
-const CAR_REACH = 1.0; // metres: radius of each of the circles that stand in for the car's body
-const CAR_SPAN = 1.3; // metres from the car's middle to its front and rear circles
+const CAR_REACH = 0.75; // metres: radius of each of the circles that stand in for the car's body
+const CAR_SPAN = 0.98; // metres from the car's middle to its front and rear circles
 const BUMP_SPEED = 0.5; // metres per second below which a car knocks no one over
 
 const KERB = 0.4; // metres in from the edge of a footpath that people walk

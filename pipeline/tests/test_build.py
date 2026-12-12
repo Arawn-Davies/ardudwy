@@ -184,7 +184,7 @@ def test_build_writes_roads_and_castle_when_given_osm_and_dsm(tmp_path, rasters,
     veg = m["vegetation"]
     assert veg["trees"]["file"] == "vegetation/trees.bin" and veg["bushes"]["count"] == 0
     assert (dest / veg["trees"]["file"]).stat().st_size == veg["trees"]["count"] * 12
-    assert 30 <= veg["trees"]["count"] <= 110  # a 60 x 60 m wood
+    assert 80 <= veg["trees"]["count"] <= 200  # a 60 x 60 m wood, one tree per 5 x 5 m
     assert m["water"] == {"file": "water.json"}
     wdoc = json.loads((dest / "water.json").read_text())
     assert [w["id"] for w in wdoc["water"]] == [6] and "opendatacommons" in wdoc["licence"]

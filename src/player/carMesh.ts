@@ -13,19 +13,19 @@ export function buildCarMesh(): THREE.Group {
   const glass = new THREE.MeshStandardMaterial({ color: 0x1d2a33, roughness: 0.2 });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.9 });
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.6, 3.9), paint);
-  body.position.y = 0.62;
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.55, 2.1), glass);
-  cabin.position.set(0, 1.19, 0.35);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.06, 2.0), paint);
-  roof.position.set(0, 1.49, 0.35);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.45, 2.93), paint);
+  body.position.y = 0.47;
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.13, 0.41, 1.58), glass);
+  cabin.position.set(0, 0.9, 0.26);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.05, 1.5), paint);
+  roof.position.set(0, 1.12, 0.26);
   car.add(body, cabin, roof);
 
-  const wheel = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 16).rotateZ(Math.PI / 2);
+  const wheel = new THREE.CylinderGeometry(0.24, 0.24, 0.17, 16).rotateZ(Math.PI / 2);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const w = new THREE.Mesh(wheel, rubber);
-      w.position.set((sx * TRACK) / 2, 0.32, (sz * WHEELBASE) / 2);
+      w.position.set((sx * TRACK) / 2, 0.24, (sz * WHEELBASE) / 2);
       car.add(w);
     }
   }

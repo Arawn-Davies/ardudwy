@@ -4,7 +4,7 @@ export type PlantKind = "tree" | "bush";
 
 const SHAPES: Record<PlantKind, { colour: number; width: number; detail: number }> = {
   // width is the crown's width as a fraction of the plant's height
-  tree: { colour: 0x2f4f2a, width: 0.65, detail: 1 },
+  tree: { colour: 0x2f4f2a, width: 0.4, detail: 1 },
   bush: { colour: 0x55703a, width: 1.3, detail: 0 },
 };
 

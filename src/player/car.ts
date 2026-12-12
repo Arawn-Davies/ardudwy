@@ -29,8 +29,8 @@ export const ROAD_SURFACE: Surface = { grip: 0.9, rolling: 0.25 };
 /** Grass, mud and rough ground: half the grip and much more drag. */
 export const GROUND_SURFACE: Surface = { grip: 0.45, rolling: 1.2 };
 
-export const WHEELBASE = 2.5; // metres
-export const TRACK = 1.5;
+export const WHEELBASE = 1.9; // metres: a small hatchback
+export const TRACK = 1.13;
 const ENGINE = 4.2; // metres per second squared in low gear: enough to pull up a 37% hill
 // Above about 24 mph the engine's power, not its low gearing, is the limit, so
 // acceleration falls away as speed rises: about 12 s to 60 mph, 90 mph flat out.

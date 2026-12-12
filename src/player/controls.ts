@@ -12,10 +12,10 @@ const EYE_CLEARANCE = 1.7; // metres the flying camera stays above the floor
 const FOLLOW_DISTANCE = 4.5; // metres the camera trails the walker
 const SHOULDER = 0.9; // metres to their right, so the crosshair is not hidden behind them
 const CAMERA_CLEARANCE = 0.4; // metres the follow camera stays above the floor
-const CHASE_DISTANCE = 8; // metres the camera trails the car
+const CHASE_DISTANCE = 6.5; // metres the camera trails the car
 const REACH = 5; // metres within which the walker can get into the car
 const WALKER_RADIUS = 0.35; // metres
-const CAR_RADIUS = 1.2;
+const CAR_RADIUS = 0.9;
 const MPH = 2.23694; // metres per second to miles per hour
 
 /**
