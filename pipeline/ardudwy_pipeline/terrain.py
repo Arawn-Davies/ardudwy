@@ -13,6 +13,12 @@ gdal.UseExceptions()
 HEIGHT_SCALE = 0.02
 HEIGHT_OFFSET = -100.0
 SEA_LEVEL = 0.0
+# OS Terrain 50 flattens tidal water to an arbitrary constant per 10 km square
+# (e.g. +0.6 m off Harlech). Anything filled from it at or below this height is
+# water, and is put on the sea bed so it sits below the sea surface and below
+# the seaward edge of the LiDAR.
+TIDAL_MAX = 1.5
+SEA_BED = -3.0
 
 
 def encode_heights(metres: np.ndarray) -> np.ndarray:
@@ -25,11 +31,19 @@ def decode_heights(values: np.ndarray) -> np.ndarray:
 
 
 def sample_grid(
-    raster: Path, e0: float, n0: float, spacing: float, cols: int, rows: int
+    raster: Path,
+    e0: float,
+    n0: float,
+    spacing: float,
+    cols: int,
+    rows: int,
+    resample: str = "bilinear",
 ) -> np.ndarray:
-    """Bilinear samples; (j, i) is at E = e0 + i*spacing, N = n0 - j*spacing.
+    """Samples of `raster`; (j, i) is at E = e0 + i*spacing, N = n0 - j*spacing.
 
-    NaN where the raster has no data or does not reach.
+    Bilinear by default; `resample="min"` gives the lowest value in the
+    spacing-sized cell centred on each sample. NaN where the raster has no
+    data or does not reach.
     """
     half = spacing / 2.0
     bounds = (
@@ -45,7 +59,7 @@ def sample_grid(
         outputBounds=bounds,
         width=cols,
         height=rows,
-        resampleAlg="bilinear",
+        resampleAlg=resample,
         outputType=gdal.GDT_Float32,
         dstNodata=float("nan"),
     )
@@ -55,8 +69,10 @@ def sample_grid(
 
 
 def fill_voids(primary: np.ndarray, fallback: np.ndarray) -> np.ndarray:
-    out = np.where(np.isnan(primary), fallback, primary)
-    return np.where(np.isnan(out), SEA_LEVEL, out).astype(np.float32)
+    void = np.isnan(primary)
+    out = np.where(void, fallback, primary)
+    out = np.where(np.isnan(out), SEA_LEVEL, out)
+    return np.where(void & (out < TIDAL_MAX), SEA_BED, out).astype(np.float32)
 
 
 def build_tile(tx: int, tz: int, cfg: WorldConfig, dtm: Path, fallback: Path) -> np.ndarray:

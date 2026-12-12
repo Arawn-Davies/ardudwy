@@ -141,3 +141,17 @@ def test_terrain50_members_selects_tiles_under_the_backdrop(cfg, tmp_path):
         f"/vsizip/{{/vsizip/{{{outer}}}/data/sh/sh53_OST50GRID_20260529.zip}}/SH53.asc",
         f"/vsizip/{{/vsizip/{{{outer}}}/data/sh/sh75_OST50GRID_20260529.zip}}/SH75.asc",
     ]
+
+
+@pytest.mark.parametrize("junk", [b"", b"not a tiff", None])
+def test_fetch_window_repairs_a_corrupt_cached_file(plane, tmp_path, junk):
+    from ardudwy_pipeline.fetch import window_sha256
+
+    cache = tmp_path / "cache"
+    window = (258000, 331200, 258004, 331203)
+    sha = window_sha256(plane, window)
+    good = fetch(window_source(plane, sha), cache)
+    data = good.read_bytes()
+    good.write_bytes(data[: len(data) // 2] if junk is None else junk)
+    again = fetch(window_source(plane, sha), cache)
+    assert window_sha256(again, window) == sha

@@ -110,3 +110,24 @@ def test_all_shared_edges_agree(out):
     assert (tile(-1, -1)[256, :] == tile(-1, 0)[0, :]).all()
     assert (tile(0, -1)[256, :] == tile(0, 0)[0, :]).all()
     assert tile(0, 0)[0, 0] != tile(0, 0)[256, 256]
+
+
+def test_build_with_missing_input_keeps_the_existing_world(tmp_path, rasters):
+    dest = tmp_path / "world"
+    build_world(SMALL, rasters[0], rasters[1], SOURCES, dest)
+    before = hashes(dest)
+    with pytest.raises(FileNotFoundError, match="missing.vrt"):
+        build_world(SMALL, tmp_path / "missing.vrt", rasters[1], SOURCES, dest)
+    assert hashes(dest) == before
+
+
+def test_build_that_fails_part_way_keeps_the_existing_world(tmp_path, rasters):
+    dest = tmp_path / "world"
+    build_world(SMALL, rasters[0], rasters[1], SOURCES, dest)
+    before = hashes(dest)
+    bad = tmp_path / "bad.tif"
+    bad.write_bytes(b"not a raster")
+    with pytest.raises(Exception):
+        build_world(SMALL, bad, rasters[1], SOURCES, dest)
+    assert hashes(dest) == before
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith("world")] == ["world"]

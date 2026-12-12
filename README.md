@@ -38,7 +38,7 @@ npm test
 
 Production build, Chrome, Apple M1 Pro, 1920 × 1080 render resolution
 (2026-12-12): 60 fps over the castle, over the beach and from 1 km up.
-First load transfers about 19 MB.
+First load transfers about 15 MB.
 
 ## Data and attribution
 

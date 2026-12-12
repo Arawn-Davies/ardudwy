@@ -40,9 +40,23 @@ def test_sample_grid_nodata_is_nan(tmp_path):
 
 
 def test_fill_voids_order():
-    p = np.array([1.0, np.nan, np.nan], dtype=np.float32)
-    f = np.array([9.0, 7.0, np.nan], dtype=np.float32)
-    assert fill_voids(p, f).tolist() == [1.0, 7.0, 0.0]
+    p = np.array([1.0, np.nan], dtype=np.float32)
+    f = np.array([9.0, 7.0], dtype=np.float32)
+    assert fill_voids(p, f).tolist() == [1.0, 7.0]
+
+
+def test_fill_voids_drowns_tidal_fallback_below_the_sea():
+    # OS Terrain 50 flattens tidal water to a constant such as +0.6 m; a void
+    # filled from it must end up under water, not as a shelf of land.
+    p = np.array([np.nan, np.nan, np.nan], dtype=np.float32)
+    f = np.array([0.6, -1.3, np.nan], dtype=np.float32)
+    assert fill_voids(p, f).tolist() == [-3.0, -3.0, -3.0]
+
+
+def test_fill_voids_keeps_real_low_lidar():
+    p = np.array([0.6, -2.2], dtype=np.float32)
+    f = np.array([9.0, 9.0], dtype=np.float32)
+    assert np.allclose(fill_voids(p, f), [0.6, -2.2])
 
 
 def test_build_tile_shape_and_values(cfg, plane, flat50):
@@ -74,3 +88,9 @@ def test_tile_void_percent_no_coverage_is_hundred(cfg, plane):
     from ardudwy_pipeline.terrain import tile_void_percent
 
     assert tile_void_percent(-6, -5, cfg, plane) == 100.0
+
+
+def test_build_tile_void_over_tidal_water_is_below_the_lidar_edge(cfg, plane, tmp_path):
+    tidal = write_geotiff(tmp_path / "tidal.tif", 257800, 331500, 50.0, np.full((14, 18), 0.6))
+    t = build_tile(0, 0, cfg, plane, tidal)
+    assert t[256, 0] == 4850  # -3.0 m: under the sea, not a 0.6 m shelf

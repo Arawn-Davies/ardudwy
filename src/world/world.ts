@@ -12,7 +12,7 @@ export type LoadResult = {
 };
 
 const TILE_STRIDE = 2;
-const BACKDROP_STRIDE = 2;
+const BACKDROP_STRIDE = 1;
 
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

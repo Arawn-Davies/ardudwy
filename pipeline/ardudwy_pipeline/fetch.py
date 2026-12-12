@@ -88,7 +88,11 @@ def window_sha256(raster: str | Path, window: tuple[int, int, int, int]) -> str:
 def _fetch_window(source: Source, cache_dir: Path) -> Path:
     dest = cache_dir / f"{source.name}.tif"
     if dest.exists():
-        if _pixels_sha256(gdal.Open(str(dest))) == source.sha256:
+        try:
+            intact = _pixels_sha256(gdal.Open(str(dest))) == source.sha256
+        except Exception:
+            intact = False  # unreadable or truncated: fetch it again
+        if intact:
             return dest
         dest.unlink()
     part = dest.with_name(f".{dest.name}.part")
