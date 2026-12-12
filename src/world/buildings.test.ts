@@ -43,20 +43,44 @@ test("parseBuildings rejects a footprint with fewer than three corners", () =>
 test("parseBuildings rejects something that is not a building list", () =>
   expect(() => parseBuildings([])).toThrow(/buildings/));
 
-test("a square building has four walls from below its base to its top", () => {
-  const { walls } = buildBuildingGeometries([sq(CCW)], 0.5);
-  expect(walls.getAttribute("position").count).toBe(4 * 6);
+const RECT = [0, 0, 10, 0, 10, 6, 0, 6]; // 10 m along x, 6 m deep
+const house = (pts: number[], top = 8) => ({ id: 1, base: 0, top, points: pts });
+const ys = (g: { getAttribute(n: string): any }) => {
+  const p = g.getAttribute("position");
+  return Array.from({ length: p.count }, (_, i) => p.getY(i));
+};
+
+test("a house's walls rise to the eaves and its gables to the ridge", () => {
+  const { walls } = buildBuildingGeometries([house(RECT)], 0.5);
   walls.computeBoundingBox();
   const b = walls.boundingBox!;
-  expect([b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]).toEqual([0, -0.5, 0, 10, 6, 10]);
+  expect([b.min.x, b.min.y, b.min.z, b.max.x, b.max.z]).toEqual([0, -0.5, 0, 10, 6]);
+  expect(b.max.y).toBeCloseTo(8); // the gable ends reach the ridge
+  const below = ys(walls).filter((y) => y > 0 && y < 7.9);
+  expect(Math.max(...below)).toBeCloseTo(8 - 0.35 * 6); // eaves: a 35 degree pitch across 6 m
 });
 
-test("its roof is flat at the top and covers the footprint", () => {
-  const { roofs } = buildBuildingGeometries([sq(CCW)], 0.5);
+test("its roof is pitched, with the ridge along the long side", () => {
+  const { roofs } = buildBuildingGeometries([house(RECT)], 0.5);
   const p = roofs.getAttribute("position");
-  expect(p.count).toBe(6);
-  for (let i = 0; i < p.count; i++) expect(p.getY(i)).toBe(6);
-  expect(roofArea(roofs)).toBeCloseTo(100);
+  const ridge: number[][] = [];
+  for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - 8) < 1e-6) ridge.push([p.getX(i), p.getZ(i)]);
+  expect(ridge.length).toBeGreaterThan(0);
+  for (const [, z] of ridge) expect(z).toBeCloseTo(3); // the ridge runs along the middle of the 10 m side
+  const xs = ridge.map(([x]) => x);
+  expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(9.9);
+  expect(Math.min(...ys(roofs))).toBeLessThan(8 - 0.35 * 6 + 0.01); // the slopes come down to the eaves
+});
+
+test("a building too low for a roof keeps a flat one", () => {
+  const { roofs } = buildBuildingGeometries([house(RECT, 2.6)], 0.5);
+  for (const y of ys(roofs)) expect(y).toBeCloseTo(2.6);
+});
+
+test("an irregular building keeps a flat roof, lowered to below its measured top", () => {
+  const { roofs } = buildBuildingGeometries([{ id: 2, base: 0, top: 8, points: L }], 0);
+  for (const y of ys(roofs)) expect(y).toBeLessThan(8);
+  for (const y of ys(roofs)) expect(y).toBeGreaterThan(5);
 });
 
 test.each([["anticlockwise", CCW], ["clockwise", CW]])("walls face outwards for a %s footprint", (_n, pts) => {
@@ -65,11 +89,13 @@ test.each([["anticlockwise", CCW], ["clockwise", CW]])("walls face outwards for 
   const n = walls.getAttribute("normal");
   for (let t = 0; t < p.count; t += 3) {
     expect(facing(walls, t)).toBeGreaterThan(0);
-    expect((p.getX(t) - 5) * n.getX(t) + (p.getZ(t) - 5) * n.getZ(t)).toBeGreaterThan(0);
+    const cx = (p.getX(t) + p.getX(t + 1) + p.getX(t + 2)) / 3 - 5;
+    const cz = (p.getZ(t) + p.getZ(t + 1) + p.getZ(t + 2)) / 3 - 5;
+    expect(cx * n.getX(t) + cz * n.getZ(t)).toBeGreaterThan(0);
   }
   for (let t = 0; t < roofs.getAttribute("position").count; t += 3) {
     expect(facing(roofs, t)).toBeGreaterThan(0);
-    expect(roofs.getAttribute("normal").getY(t)).toBe(1);
+    expect(roofs.getAttribute("normal").getY(t)).toBeGreaterThan(0.5); // roofs face the sky
   }
 });
 
@@ -81,7 +107,8 @@ test("an L-shaped roof covers exactly the footprint", () => {
 
 test("several buildings are merged", () => {
   const far = CCW.map((v, i) => (i % 2 === 0 ? v + 100 : v));
+  const one = buildBuildingGeometries([sq(CCW)], 0.5);
   const { walls, roofs } = buildBuildingGeometries([sq(CCW), sq(far)], 0.5);
-  expect(walls.getAttribute("position").count).toBe(48);
-  expect(roofs.getAttribute("position").count).toBe(12);
+  expect(walls.getAttribute("position").count).toBe(2 * one.walls.getAttribute("position").count);
+  expect(roofs.getAttribute("position").count).toBe(2 * one.roofs.getAttribute("position").count);
 });

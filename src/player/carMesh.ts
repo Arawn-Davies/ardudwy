@@ -13,12 +13,13 @@ export function buildCarMesh(): THREE.Group {
   const glass = new THREE.MeshStandardMaterial({ color: 0x1d2a33, roughness: 0.2 });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.9 });
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.45, 2.93), paint);
-  body.position.y = 0.47;
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.13, 0.41, 1.58), glass);
-  cabin.position.set(0, 0.9, 0.26);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.05, 1.5), paint);
-  roof.position.set(0, 1.12, 0.26);
+  // a tall little city car: 2.9 m long, 1.45 m high
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.64, 2.93), paint);
+  body.position.y = 0.52;
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.58, 1.75), glass);
+  cabin.position.set(0, 1.13, 0.18);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.05, 1.68), paint);
+  roof.position.set(0, 1.425, 0.18);
   car.add(body, cabin, roof);
 
   const wheel = new THREE.CylinderGeometry(0.24, 0.24, 0.17, 16).rotateZ(Math.PI / 2);
