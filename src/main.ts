@@ -265,10 +265,12 @@ async function start(): Promise<void> {
   };
   /** Water a car can't drive into: a lake or the reservoir, or the sea where the ground is below it. */
   const wet = (x: number, z: number) => {
+    if (onDeck(x, z)) return false; // a bridge carries you over
     if (groundAt && groundAt(x, z) < SEA_LEVEL - 0.25) return true;
     return waterBodies.some((w) => inPoly(w.points, x, z));
   };
   let groundAt: ((x: number, z: number) => number) | undefined;
+  let onDeck: (x: number, z: number) => boolean = () => false;
   const TRAFFIC_RADIUS = 1.3; // metres: a small car, seen as a circle
   type PubVisit = { name: string; dropAt?: number; since: number; dropped: boolean; crowd: ReturnType<typeof buildHumanFigure>[]; bar?: Spots["bar"] };
   let indoors: { building: Building; room: THREE.Object3D; plan: Plan; pub?: PubVisit } | undefined;
@@ -369,6 +371,7 @@ async function start(): Promise<void> {
   streamChunks(world.chunks, START.x, START.z, gfx.distance, Infinity);
   waterBodies = world.water;
   groundAt = world.groundHeight;
+  onDeck = world.onBridge;
   floorAt = (x, z) => (indoors ? floorUnder(indoors.plan, x, z, controls.player().y) : Math.max(world.floorHeight(x, z), SEA_LEVEL));
   // The pubs and bars, where OpenStreetMap has them, under made-up names, with a sign over the door.
   const pubNames = new Map<number, string>();
@@ -740,6 +743,9 @@ async function start(): Promise<void> {
     .then((j) => {
       const r = parseRailway(j);
       rail = r;
+      // the line's bridges (Pont Briwet): the ground follows their decks, so the track and trains cross them
+      const bridgesOfLine = (j as { bridges?: number[][] }).bridges ?? [];
+      if (bridgesOfLine.length) world.addBridges(bridgesOfLine.map((points) => ({ points, width: 6 })));
       const ground = (x: number, z: number) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
       // the track: ballast, sleepers and two rails, sampled every few metres along the line
       const STEP = 3;

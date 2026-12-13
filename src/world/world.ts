@@ -3,6 +3,7 @@ import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
 import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, parseBarriers, withBarbedWire } from "./barriers";
 import { type Building, buildBuildingGeometries, parseBuildings } from "./buildings";
 import { type Chunk, free, groupByChunk } from "./chunks";
+import { type BridgeLine, type Bridges, bridgeGeometry, buildBridges, deckAt } from "./bridges";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
@@ -50,6 +51,10 @@ export type LoadResult = {
    * with a coarse height file only; otherwise every tile is detailed from the start). Call it each frame.
    */
   update: (x: number, z: number) => void;
+  /** More bridges (the railway's), whose decks the ground then follows. */
+  addBridges: (lines: BridgeLine[]) => void;
+  /** Whether (x, z) is on a bridge deck (so not in the water beneath). */
+  onBridge: (x: number, z: number) => boolean;
   /** How brightly the castle's floodlights shine, 0 (off) to 1: set it each frame (on with the street lights). */
   floodlit: { value: number };
 };
@@ -104,6 +109,8 @@ function glowTexture(): THREE.Texture {
   glowTex.needsUpdate = true;
   return glowTex;
 }
+
+const SEA_LEVEL_FOR_BRIDGES = 0; // metres (ordnance datum), the sea the decks stay clear of
 
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -353,7 +360,35 @@ export async function loadWorld(
     if (!far || Math.abs(x) > far.half || Math.abs(z) > far.half) return 0;
     return sampleSurface(far.heights, b.samples, b.spacing, BACKDROP_STRIDE, x + far.half, z + far.half);
   };
-  const groundHeight = (x: number, z: number) => tileSurface(x, z) ?? backdropSurface(x, z);
+  const terrainHeight = (x: number, z: number) => tileSurface(x, z) ?? backdropSurface(x, z);
+  // Bridges: the deck, where there is one above the terrain (roads now; the railway's when it loads)
+  const bridgeLines: BridgeLine[] = [];
+  let bridges: Bridges | undefined;
+  const bridgeMaterial = new THREE.MeshStandardMaterial({ color: 0xa7a59e, roughness: 0.85 }); // concrete
+  let bridgeMesh: THREE.Mesh | undefined;
+  const addBridges = (lines: BridgeLine[]) => {
+    bridgeLines.push(...lines);
+    bridges = bridgeLines.length ? buildBridges(bridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
+    // the structure: decks and piers, redrawn with each new set of bridges
+    if (bridgeMesh) {
+      group.remove(bridgeMesh);
+      bridgeMesh.geometry.dispose();
+      bridgeMesh = undefined;
+    }
+    if (bridges) {
+      bridgeMesh = new THREE.Mesh(bridgeGeometry(bridges, terrainHeight), bridgeMaterial);
+      bridgeMesh.name = "bridges";
+      bridgeMesh.castShadow = true;
+      bridgeMesh.receiveShadow = true;
+      group.add(bridgeMesh);
+    }
+  };
+  const deck = (x: number, z: number) => (bridges ? deckAt(bridges, x, z) : undefined);
+  const groundHeight = (x: number, z: number) => {
+    const g = terrainHeight(x, z);
+    const d = deck(x, z);
+    return d !== undefined && d > g ? d : g;
+  };
 
   const txs = manifest.tiles.map((t) => t.tx);
   const tzs = manifest.tiles.map((t) => t.tz);
@@ -365,6 +400,8 @@ export async function loadWorld(
     z1: (Math.max(...tzs) + 1) * tileSize - edge,
   };
   const floorHeight = (x: number, z: number) => {
+    const d = deck(x, z);
+    if (d !== undefined) return Math.max(d, terrainHeight(x, z));
     const here = tileSurface(x, z);
     if (here !== undefined) return here;
     const far = backdropSurface(x, z);
@@ -386,6 +423,7 @@ export async function loadWorld(
       const roads = parseRoads(JSON.parse(text));
       paths = roads.map((r) => r.points);
       roadList = roads;
+      addBridges(roads.filter((r) => r.bridge).map((r) => ({ points: r.points, width: r.width + 1 })));
       const roadGroup = new THREE.Group();
       roadGroup.name = "roads";
       for (const surface of ["paved", "track", "path"] as const) {
@@ -703,5 +741,5 @@ export async function loadWorld(
 
   // the lamps' glows follow the floodlights
   const flood = { get value() { return floodlit.value; }, set value(v: number) { floodlit.value = v; for (const g of floodGlows) g.opacity = Math.min(1, v * 1.2); } };
-  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update };
+  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
 }
