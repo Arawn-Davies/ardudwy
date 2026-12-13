@@ -50,6 +50,7 @@ import { GOD_DEFAULTS, type GodState, type GodWeather, LIMITS, parseGod } from "
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
+import { canCross, gateHint, newGate, operateGate, roadsOutside, zoneTest } from "./world/reservoir";
 import { type Railway, type Train, newTrain, parseRailway, stepTrain, trackAt } from "./world/railway";
 import { type Vehicle, buildDriveGraph, densityAt, spawnVehicle, stepTraffic, vehiclePose } from "./npc/traffic";
 import { WEAPONS } from "./combat/weapons";
@@ -189,6 +190,12 @@ async function start(): Promise<void> {
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
+  let inReservoir: (x: number, z: number) => boolean = () => false;
+  const reservoirGate = newGate();
+  const RESERVOIR_GATE_AT = { x: 372.8, z: 181.5 };
+  let lastWalkerAt: { x: number; z: number } | undefined;
+  let lastCarAt: { x: number; z: number } | undefined;
+  let gateLeftWarned = false;
   let lastDry = { x: 0, z: 0 };
   let waterBodies: { level: number; points: number[] }[] = [];
   const inPoly = (pts: number[], x: number, z: number) => {
@@ -222,6 +229,9 @@ async function start(): Promise<void> {
     (x, z, radius) => {
       if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
       let clear = obstacles ? resolve(x, z, radius, obstacles) : { x, z };
+      // the private reservoir's boundary can only be crossed through its open gate
+      const was = radius >= ON_FOOT ? lastCarAt : lastWalkerAt;
+      if (was && !canCross(was, clear, inReservoir, reservoirGate, RESERVOIR_GATE_AT)) clear = { ...was };
       // no driving into water: the car stops at the bank of a lake, the reservoir or the sea
       if (radius >= ON_FOOT) {
         if (wet(clear.x, clear.z)) clear = { ...lastDry };
@@ -338,7 +348,86 @@ async function start(): Promise<void> {
   }
   obstacles = buildObstacleIndex(world.solid, manifest.tileSize);
 
-  const walkGraph = buildWalkGraph(world.roads);
+  // The private reservoir: no one else goes on its land; you hold the key to its gate
+  const RESERVOIR_WATER = 331141224; // OpenStreetMap way of the reservoir
+  const RESERVOIR_GATE = { x: 372.8, z: 181.5 }; // where the access track leaves the service road off the lane
+  const reservoirWater = world.water.find((w) => w.id === RESERVOIR_WATER);
+  const publicWays = world.roads.filter((r) => ["primary", "secondary", "tertiary", "unclassified", "residential", "service"].includes(r.kind));
+  inReservoir = reservoirWater ? zoneTest(reservoirWater.points, publicWays, 6) : () => false;
+  const publicRoads = roadsOutside(world.roads, inReservoir);
+  // the gate (a five-bar farm gate on two posts) and a post-and-wire fence round the private land
+  const gateLeaf = new THREE.Group();
+  {
+    const metal = new THREE.MeshStandardMaterial({ color: 0x6b7378, roughness: 0.5, metalness: 0.6 });
+    const ground = (x: number, z: number) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
+    const y0 = ground(RESERVOIR_GATE.x, RESERVOIR_GATE.z);
+    // the gate spans the track: turn it across the access road's direction
+    const along = Math.atan2(-(373 - 372), -(182 - 177));
+    const width = 3.6;
+    const hinge = new THREE.Group();
+    hinge.position.set(RESERVOIR_GATE.x - Math.cos(along) * (width / 2), y0, RESERVOIR_GATE.z + Math.sin(along) * (width / 2));
+    hinge.rotation.y = along;
+    for (const h of [0.25, 0.5, 0.75, 1.0, 1.25]) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(width, 0.06, 0.06), metal);
+      bar.position.set(width / 2, h, 0);
+      gateLeaf.add(bar);
+    }
+    for (const x of [0.03, width / 2, width - 0.03]) {
+      const upright = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.3, 0.06), metal);
+      upright.position.set(x, 0.65, 0);
+      gateLeaf.add(upright);
+    }
+    hinge.add(gateLeaf);
+    scene.add(hinge);
+    const post = (x: number, z: number) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.6, 8), new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.9 }));
+      m.position.set(x, ground(x, z) + 0.8, z);
+      m.castShadow = true;
+      scene.add(m);
+    };
+    post(hinge.position.x, hinge.position.z);
+    post(RESERVOIR_GATE.x + Math.cos(along) * (width / 2), RESERVOIR_GATE.z - Math.sin(along) * (width / 2));
+    // the fence: posts every 3 m round the edge of the private land, wire between, leaving the gate and the lane clear
+    if (reservoirWater) {
+      const w = reservoirWater.points;
+      const n = w.length / 2;
+      let cx = 0;
+      let cz = 0;
+      for (let i = 0; i < n; i++) {
+        cx += w[i * 2] / n;
+        cz += w[i * 2 + 1] / n;
+      }
+      const ring: { x: number; z: number }[] = [];
+      for (let i = 0; i < n; i++) {
+        const x = w[i * 2], z = w[i * 2 + 1];
+        const x2 = w[((i + 1) % n) * 2], z2 = w[((i + 1) % n) * 2 + 1];
+        const steps = Math.max(1, Math.floor(Math.hypot(x2 - x, z2 - z) / 3));
+        for (let k = 0; k < steps; k++) {
+          const px = x + ((x2 - x) * k) / steps;
+          const pz = z + ((z2 - z) * k) / steps;
+          const d = Math.hypot(px - cx, pz - cz) || 1;
+          ring.push({ x: px + ((px - cx) / d) * 5.8, z: pz + ((pz - cz) / d) * 5.8 });
+        }
+      }
+      const wire: number[] = [];
+      let prev: { x: number; z: number } | undefined;
+      for (const p of ring) {
+        // no fence across the gateway, or where the ring would cross the public lane (off the private land there)
+        const skip = Math.hypot(p.x - RESERVOIR_GATE.x, p.z - RESERVOIR_GATE.z) < 3 || !inReservoir(p.x, p.z);
+        if (skip) {
+          prev = undefined;
+          continue;
+        }
+        post(p.x, p.z);
+        if (prev) for (const h of [0.5, 1.0, 1.4]) wire.push(prev.x, ground(prev.x, prev.z) + h, prev.z, p.x, ground(p.x, p.z) + h, p.z);
+        prev = p;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(wire), 3));
+      scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x8a8f93 })));
+    }
+  }
+  const walkGraph = buildWalkGraph(publicRoads);
   const strayCash = (): CashDrop[] => scatterCash(walkGraph, 160, 777);
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   const figures = createCrowd(pedestrians.length + MAX_POLICE);
@@ -401,6 +490,11 @@ async function start(): Promise<void> {
   controls.setUse(() => {
     if (controls.mode() !== "walk") return false;
     const me = controls.player();
+    if (Math.hypot(me.x - RESERVOIR_GATE.x, me.z - RESERVOIR_GATE.z) < 3.5) {
+      overlay.say(operateGate(reservoirGate));
+      gateLeftWarned = false;
+      return true;
+    }
     const k = boardableTrain();
     if (k !== undefined && k >= 0) {
       const t = trains[k].t;
@@ -777,7 +871,7 @@ async function start(): Promise<void> {
   };
 
   // Traffic: cars on the roads, more by day and at rush hour, few at night, coming and going out of sight.
-  const driveGraph = buildDriveGraph(world.roads);
+  const driveGraph = buildDriveGraph(publicRoads); // no traffic on the private land either
   const driveNodes = Array.from({ length: driveGraph.count }, (_, n) => n).filter((n) => driveGraph.neighbours(n).length > 0);
   const traffic: Vehicle[] = [];
   const MAX_TRAFFIC = 36;
@@ -1735,6 +1829,7 @@ async function start(): Promise<void> {
         .concat(dealerLine)
         .concat(drunk.units >= 0.5 ? `Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}` : "")
         .concat(atBar() && !ordering ? "C: order at the bar" : "")
+        .concat(controls.mode() === "walk" && Math.hypot(controls.player().x - RESERVOIR_GATE.x, controls.player().z - RESERVOIR_GATE.z) < 3.5 ? gateHint(reservoirGate) : "")
         .concat((() => {
           const k = boardableTrain();
           if (k === undefined || k < 0) return riding ? "On the train" : "";
@@ -1898,6 +1993,22 @@ async function start(): Promise<void> {
     }
 
     if (!indoors) updateGlimpses(now);
+    {
+      // where you and the car were this frame, for the reservoir boundary next frame
+      const me = controls.player();
+      lastWalkerAt = { x: me.x, z: me.z };
+      const car = controls.car();
+      lastCarAt = car ? { x: car.x, z: car.z } : undefined;
+      // the gate swings to where it's set
+      const want = reservoirGate.open ? -1.75 : 0;
+      gateLeaf.rotation.y += (want - gateLeaf.rotation.y) * Math.min(1, dt * 3);
+      // leave it open or unlocked and walk off: a reminder, once
+      const away = Math.hypot(me.x - RESERVOIR_GATE.x, me.z - RESERVOIR_GATE.z) > 30 && !inReservoir(me.x, me.z);
+      if (away && !reservoirGate.locked && !gateLeftWarned) {
+        gateLeftWarned = true;
+        overlay.say(reservoirGate.open ? "You've left the reservoir gate open." : "You've left the reservoir gate unlocked.");
+      }
+    }
 
     // trains
     if (rail) {

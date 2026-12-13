@@ -155,6 +155,13 @@ terms: £30 to have it repaired and delivered to you, or £10 for the repair
 and you collect it yourself from the beach car park (1, 2 or 3; A, X or B on
 a controller).
 
+The reservoir is private: no one else (walkers, police, traffic) ever goes
+on its land, and a post-and-wire fence marks it. You hold the key to its
+gate, where the track leaves the service road off the lane: E at the gate
+unlocks it, opens it, shuts it and locks it, in turn, and you can only cross
+onto or off the land through the open gate. Walk off leaving it open or
+unlocked and you'll be reminded.
+
 Escape (or a controller's Menu button) pauses the game and opens a menu laid
 out like Minecraft's: Back to Game, Options (controller settings, and Video
 Settings for graphics), God Mode, Controls, and About & Credits, each page in
