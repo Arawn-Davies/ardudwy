@@ -91,6 +91,12 @@ You can see into buildings through their windows: the walls have openings
 where the windows are, the glass is clear up close and darkens with
 distance, and the dozen buildings nearest you have their rooms furnished.
 
+Cars leave the ground where it falls away faster than gravity could pull
+them down: over a crest taken fast, off a wall or a cliff edge. In the air
+the wheels do nothing; you land with a bump that takes some speed off, and
+a hard landing hurts. 0 to 60 takes about eight seconds; 90 mph flat out.
+While you drive, the kind and year of the car show under the mini-map.
+
 Escape (or a controller's Menu button) pauses the game and opens the menu:
 settings (controller on or off, look sensitivity, invert look, stick
 deadzone, all kept between visits), every control for keyboard and

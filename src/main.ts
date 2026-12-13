@@ -728,6 +728,9 @@ async function start(): Promise<void> {
     .then((j) => (places = parsePlaces(j)))
     .catch((e) => console.warn(e));
   let district = "";
+  // the car you're in: its kind and year (a new car brought with V gets its own year)
+  let carSeen: unknown;
+  let carYear = 2009;
   let districtAt0 = 0;
   const clock = { minutes: 9 * 60, day: today() }; // a new game starts at nine this morning, today's real date
 
@@ -1165,6 +1168,7 @@ async function start(): Promise<void> {
       dealers: () => [...dealers],
       pickups: () => pickups,
       clock: () => clock,
+      groundHeight: (x: number, z: number) => Math.max(world.floorHeight(x, z), SEA_LEVEL),
       trains: () => trains,
       rail: () => rail,
       riding: () => riding,
@@ -1203,6 +1207,17 @@ async function start(): Promise<void> {
     pollPad(now, real);
     controls.update(dt);
     driver.group.visible = controls.mode() === "drive";
+    {
+      // coming down hard off a crest, a wall or a cliff hurts whoever is driving
+      const car = controls.car();
+      if (car && car.impact > 0) {
+        if (controls.mode() === "drive" && car.impact > 10) {
+          combat.hurt((car.impact - 10) * 6, now / 1000); // a 25 m drop lands at about 22 m/s: badly hurt, not dead
+          if (car.impact > 14) overlay.say(car.impact > 22 ? "That landing nearly killed you." : "Oof. That was a hard landing.");
+        }
+        car.impact = 0;
+      }
+    }
     const focus = controls.player();
     followSun(focus.x, focus.y, focus.z);
     updateVisibility(world.chunks, camera.position.x, camera.position.z);
@@ -1409,7 +1424,13 @@ async function start(): Promise<void> {
       district = districtAt(places, me.x, me.z, Math.max(world.groundHeight(me.x, me.z), SEA_LEVEL));
       districtAt0 = now;
     }
-    clockEl.textContent = `${district}\n${dateText(clock.day)}\n${clockText(clock.minutes)} · ${{ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next]}${light.night > 0.5 ? `\n${lunar.name}` : ""}`;
+    const myCar = controls.car();
+    if (myCar && myCar !== carSeen) {
+      carSeen = myCar;
+      carYear = 1996 + Math.floor(Math.random() * 29);
+    }
+    const carLine = controls.mode() === "drive" && myCar ? `\n${carYear} hatchback` : "";
+    clockEl.textContent = `${district}${carLine}\n${dateText(clock.day)}\n${clockText(clock.minutes)} · ${{ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next]}${light.night > 0.5 ? `\n${lunar.name}` : ""}`;
 
     headMaterial.emissive.setHex(light.lampsOn ? 0xffc070 : 0x000000);
     headMaterial.emissiveIntensity = light.lampsOn ? 2 : 0;
