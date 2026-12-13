@@ -58,6 +58,7 @@ const TILE_LEVELS = [
   { stride: 4, distance: 600 },
   { stride: 8, distance: 1200 },
 ];
+const fineRange = TILE_LEVELS[TILE_LEVELS.length - 1].distance; // the finer levels are drawn (and held) this near
 const SKIRT_PER_STRIDE = 1.5; // metres of skirt per metre of cell, hiding gaps between levels
 const BACKDROP_PIECES = [8, 4, 2, 1]; // pieces per side, the largest that divides the grid
 const BACKDROP_STRIDE = 1;
@@ -81,6 +82,17 @@ const BUSH_RANGE = 700;
 const BARRIER_RANGE = 600;
 
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Buildings, the castle, trees, walls and hedges cast shadows; everything but the backdrop receives them. */
+function shade<T extends THREE.Object3D>(root: T): T {
+  root.traverse((o) => {
+    if (!(o as THREE.Mesh).isMesh) return;
+    const name = o.name || root.name;
+    o.castShadow = /^(buildings|structure|vegetation:trees|barriers:(wall|hedge|barbed))/.test(name);
+    o.receiveShadow = !name.startsWith("backdrop");
+  });
+  return root;
+}
 
 export async function loadWorld(
   manifest: WorldManifest,
@@ -124,22 +136,34 @@ export async function loadWorld(
         failed.push({ key: `cover:${tileKey(t.tx, t.tz)}`, reason: reasonOf(e) });
       }
     }
-    const mesh = new THREE.LOD();
-    for (const level of TILE_LEVELS) {
-      if ((samples - 1) % level.stride !== 0) continue;
-      const geometry = buildTerrainGeometry(heights, samples, spacing, level.stride, {
-        skirt: spacing * level.stride * SKIRT_PER_STRIDE,
-        colour,
-      });
-      const levelMesh = new THREE.Mesh(geometry, colour ? coveredMaterial : tileMaterial);
-      levelMesh.position.set(-tileSize / 2, 0, -tileSize / 2);
-      mesh.addLevel(levelMesh, level.distance);
-    }
-    // Anchored at the tile's centre, because that is where the level's distance is measured from.
     const o = tileOrigin(t.tx, t.tz, tileSize);
-    mesh.name = `tile:${tileKey(t.tx, t.tz)}`;
-    mesh.position.set(o.x + tileSize / 2, 0, o.z + tileSize / 2);
-    return { key: tileKey(t.tx, t.tz), mesh, heights };
+    const levelMesh = (stride: number) => {
+      const m = new THREE.Mesh(
+        buildTerrainGeometry(heights, samples, spacing, stride, { skirt: spacing * stride * SKIRT_PER_STRIDE, colour }),
+        colour ? coveredMaterial : tileMaterial,
+      );
+      m.position.set(-tileSize / 2, 0, -tileSize / 2);
+      return m;
+    };
+    const valid = TILE_LEVELS.filter((l) => (samples - 1) % l.stride === 0);
+    const coarsest = valid[valid.length - 1];
+    // the coarsest level stays for the whole game (it is small), shown wherever the finer ones aren't
+    const coarse = new THREE.Group();
+    coarse.add(levelMesh(coarsest.stride));
+    coarse.name = `tile:${tileKey(t.tx, t.tz)}:coarse`;
+    coarse.position.set(o.x + tileSize / 2, 0, o.z + tileSize / 2);
+    shade(coarse);
+    // the finer levels are built when you come near and freed when you leave
+    const fine = valid.slice(0, -1);
+    const build = () => {
+      const lod = new THREE.LOD();
+      for (const level of fine) lod.addLevel(levelMesh(level.stride), level.distance);
+      // Anchored at the tile's centre, because that is where the level's distance is measured from.
+      lod.name = `tile:${tileKey(t.tx, t.tz)}`;
+      lod.position.copy(coarse.position);
+      return shade(lod);
+    };
+    return { key: tileKey(t.tx, t.tz), coarse, build, centre: { x: o.x + tileSize / 2, z: o.z + tileSize / 2 }, heights };
   });
 
   const b = manifest.backdrop;
@@ -164,6 +188,7 @@ export async function loadWorld(
     }
     const half = ((b.samples - 1) / 2) * b.spacing;
     mesh.name = "backdrop";
+    shade(mesh);
     mesh.position.set(-half, 0, -half);
     return { mesh, heights, half };
   })();
@@ -176,7 +201,8 @@ export async function loadWorld(
   tiles.forEach((r, i) => {
     const t = manifest.tiles[i];
     if (r.status === "fulfilled") {
-      group.add(r.value.mesh);
+      group.add(r.value.coarse);
+      if (fineRange > 0) chunks.push({ build: r.value.build, parent: group, ...r.value.centre, range: fineRange, standIn: r.value.coarse });
       tileHeights.set(r.value.key, r.value.heights);
     } else {
       failed.push({ key: tileKey(t.tx, t.tz), reason: reasonOf(r.reason) });
@@ -247,10 +273,12 @@ export async function loadWorld(
         else addDetail(material, makeDetail(surface === "paved" ? "tarmac" : "ground"), surface === "paved" ? 2.5 : 4, surface === "paved" ? 0.55 : 0.45, "above");
         const byChunk = groupByChunk(some, (r) => ({ x: r.points[0], z: r.points[1] }), tileSize);
         for (const [key, list] of byChunk) {
-          const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT), material);
-          mesh.name = `roads:${surface}:${key}`;
-          roadGroup.add(mesh);
-          chunks.push({ object: mesh, ...chunkCentre(key), range: ROAD_RANGE });
+          const build = () => {
+            const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT), material);
+            mesh.name = `roads:${surface}:${key}`;
+            return shade(mesh);
+          };
+          chunks.push({ build, parent: roadGroup, ...chunkCentre(key), range: ROAD_RANGE });
         }
       }
       group.add(roadGroup);
@@ -278,6 +306,7 @@ export async function loadWorld(
         }),
       );
       mesh.name = "water";
+      shade(mesh);
       group.add(mesh);
     } catch (e) {
       failed.push({ key: "water", reason: reasonOf(e) });
@@ -302,10 +331,12 @@ export async function loadWorld(
         for (const [key, list] of byChunk) {
           const some = new Float32Array(list.length * 3);
           list.forEach((i, k) => some.set(plants.subarray(i * 3, i * 3 + 3), k * 3));
-          const mesh = buildVegetationMesh(some, groundHeight, kind);
-          mesh.name = `vegetation:${name}:${key}`;
-          vegetationGroup.add(mesh);
-          chunks.push({ object: mesh, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE });
+          const build = () => {
+            const mesh = buildVegetationMesh(some, groundHeight, kind);
+            mesh.name = `vegetation:${name}:${key}`;
+            return shade(mesh);
+          };
+          chunks.push({ build, parent: vegetationGroup, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE });
         }
       } catch (e) {
         failed.push({ key: `vegetation:${name}`, reason: reasonOf(e) });
@@ -327,10 +358,12 @@ export async function loadWorld(
         const material = new THREE.MeshStandardMaterial({ color: spec.colour, roughness: 1 });
         const some = all.filter((b) => b.kind === kind);
         for (const [key, list] of groupByChunk(some, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize)) {
-          const mesh = new THREE.Mesh(buildBarrierGeometry(list, kind, groundHeight), material);
-          mesh.name = `barriers:${kind}:${key}`;
-          barrierGroup.add(mesh);
-          chunks.push({ object: mesh, ...chunkCentre(key), range: BARRIER_RANGE });
+          const build = () => {
+            const mesh = new THREE.Mesh(buildBarrierGeometry(list, kind, groundHeight), material);
+            mesh.name = `barriers:${kind}:${key}`;
+            return shade(mesh);
+          };
+          chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE });
         }
       }
       // barbed-wire fences: wooden posts and three strands of wire
@@ -338,14 +371,14 @@ export async function loadWorld(
       const wireMaterial = new THREE.LineBasicMaterial({ color: 0x7d8286 });
       const barbed = all.filter((b) => b.kind === "barbed");
       for (const [key, list] of groupByChunk(barbed, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize)) {
-        const { posts, wire } = buildBarbedWire(list, groundHeight);
-        const fence = new THREE.Group();
-        fence.name = `barriers:barbed:${key}`;
-        const postMesh = new THREE.Mesh(posts, postMaterial);
-        postMesh.castShadow = true;
-        fence.add(postMesh, new THREE.LineSegments(wire, wireMaterial));
-        barrierGroup.add(fence);
-        chunks.push({ object: fence, ...chunkCentre(key), range: BARRIER_RANGE });
+        const build = () => {
+          const { posts, wire } = buildBarbedWire(list, groundHeight);
+          const fence = new THREE.Group();
+          fence.name = `barriers:barbed:${key}`;
+          fence.add(new THREE.Mesh(posts, postMaterial), new THREE.LineSegments(wire, wireMaterial));
+          return shade(fence);
+        };
+        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE });
       }
       group.add(barrierGroup);
     } catch (e) {
@@ -386,6 +419,7 @@ export async function loadWorld(
       const doorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
       const byChunk = groupByChunk(all, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
       for (const [key, list] of byChunk) {
+        const build = () => {
         const holesFor = (b: Building) => facadeLayout(b, groundHeight).windows;
         const { walls, roofs } = buildBuildingGeometries(list, BUILDING_FOOTING, holesFor);
         const wallMesh = new THREE.Mesh(walls, wallMaterial);
@@ -399,10 +433,12 @@ export async function loadWorld(
         frameMesh.name = `buildings:frames:${key}`;
         const doorMesh = new THREE.Mesh(facade.doors, doorMaterial);
         doorMesh.name = `buildings:doors:${key}`;
-        buildingGroup.add(wallMesh, roofMesh, frameMesh, glassMesh, doorMesh);
-        for (const object of [wallMesh, roofMesh, frameMesh, glassMesh, doorMesh]) {
-          chunks.push({ object, ...chunkCentre(key), range: BUILDING_RANGE });
-        }
+        const piece = new THREE.Group();
+        piece.name = `buildings:${key}`;
+        piece.add(wallMesh, roofMesh, frameMesh, glassMesh, doorMesh);
+        return shade(piece);
+        };
+        chunks.push({ build, parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE });
       }
       group.add(buildingGroup);
     } catch (e) {
@@ -458,6 +494,7 @@ export async function loadWorld(
         }
       }
       mesh.name = `structure:${s.name}`;
+      shade(mesh);
       mesh.position.set(s.x, 0, s.z);
       group.add(mesh);
     } catch (e) {

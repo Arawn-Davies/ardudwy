@@ -85,6 +85,8 @@ export function attachControls(
   setTell(fn: (text: string) => void): void;
   /** Asked first when V is pressed; returning true means something else took it (a write-off, say). */
   setSummonGuard(fn: () => boolean): void;
+  /** Where a called-for car may park near (x, z): spots on the nearest road, best first. */
+  setParking(fn: (x: number, z: number) => { x: number; z: number; heading: number }[]): void;
   /** Bring the car to you, as V does. */
   bringCar(): void;
   /** Leave a fresh car at (x, z), getting you out of any you're in. */
@@ -141,7 +143,16 @@ export function attachControls(
     const where = summonCar(at.x, at.z, yaw);
     tell(fresh ? `Out you get; your car is parked beside you (${where} when you called it).` : `Your car has been parked ${where} from where you stood.`);
   };
+  let parking: (x: number, z: number) => { x: number; z: number; heading: number }[] = () => [];
   const summonCar = (x: number, z: number, heading: number): string => {
+    // on a road: beside you on it, then further along it, facing along it
+    for (const spot of parking(x, z)) {
+      const clear = solidAt(spot.x, spot.z, CAR_RADIUS);
+      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5) {
+        placeCar(clear.x, clear.z, spot.heading);
+        return `${Math.round(Math.hypot(clear.x - x, clear.z - z))} m away`;
+      }
+    }
     const fx = -Math.sin(heading);
     const fz = -Math.cos(heading);
     const spots = [
@@ -244,6 +255,9 @@ export function attachControls(
     },
     setTell: (fn: (text: string) => void) => {
       tell = fn;
+    },
+    setParking: (fn: (x: number, z: number) => { x: number; z: number; heading: number }[]) => {
+      parking = fn;
     },
     setSummonGuard: (fn: () => boolean) => {
       summonGuard = fn;

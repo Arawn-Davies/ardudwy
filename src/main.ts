@@ -33,7 +33,8 @@ import {
 import { GROUND_SURFACE, ROAD_SURFACE } from "./player/car";
 import { buildCarMesh } from "./player/carMesh";
 import { attachControls } from "./player/controls";
-import { updateVisibility } from "./world/chunks";
+import { streamChunks } from "./world/chunks";
+import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
 import { type Spots, buildInterior, doorNear, keepInside, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
@@ -134,6 +135,7 @@ async function start(): Promise<void> {
     }
   }, 60_000);
   let gfx = graphicsWanted();
+  const CHUNKS_PER_FRAME = 2;
   let renderChecks = 0;
   // a shader this device can't compile (a custom surface): fall back to plain surfaces after a reload, once
   renderer.debug.onShaderError = (gl, _program, vs, fs) => {
@@ -363,14 +365,8 @@ async function start(): Promise<void> {
 
   const world = await loadWorld(manifest, WORLD_URL, fetchBuf);
   scene.add(world.group);
-  // Buildings, the castle, trees and people cast shadows; the ground, roads and water receive them.
-  world.group.traverse((o) => {
-    const name = o.name;
-    if (!(o as THREE.Mesh).isMesh) return;
-    const caster = /^(buildings|structure|vegetation:trees|barriers:(wall|hedge))/.test(name);
-    o.castShadow = caster;
-    o.receiveShadow = !name.startsWith("backdrop");
-  });
+  // everything in range of the start, built before the first frame (shadows are set as each piece is built)
+  streamChunks(world.chunks, START.x, START.z, gfx.distance, Infinity);
   waterBodies = world.water;
   groundAt = world.groundHeight;
   floorAt = (x, z) => (indoors ? floorUnder(indoors.plan, x, z, controls.player().y) : Math.max(world.floorHeight(x, z), SEA_LEVEL));
@@ -1489,6 +1485,8 @@ async function start(): Promise<void> {
   // A write-off: V offers the garage's terms instead of a car out of nowhere
   let recovering = false;
   const showRecovery = () => overlay.setDialogue(recovering ? recoveryLines(wallet.cash).join("\n") : undefined);
+  // a car you call for parks on the nearest road you can drive (never on the private reservoir land)
+  controls.setParking((x, z) => roadSpots(publicRoads, x, z));
   controls.setSummonGuard(() => {
     const car = controls.car();
     if (!car || car.damage < 100) return false;
@@ -1706,7 +1704,8 @@ async function start(): Promise<void> {
     }
     const focus = controls.player();
     followSun(focus.x, focus.y, focus.z);
-    updateVisibility(world.chunks, camera.position.x, camera.position.z, gfx.distance);
+    // build what's come into range (a couple of pieces a frame, nearest first) and free what's far behind
+    streamChunks(world.chunks, camera.position.x, camera.position.z, gfx.distance, CHUNKS_PER_FRAME);
     // what you have taken, and what you pick up
     stepHabit(habit, dt);
     const high = effects(habit);
@@ -1958,7 +1957,7 @@ async function start(): Promise<void> {
       });
     } else for (const l of lampLights) l.intensity = 0;
     headlight.intensity = light.lampsOn && controls.car() ? 40 : 0;
-    if (!windowMaterials) {
+    if (!windowMaterials || windowMaterials.length === 0) {
       windowMaterials = [];
       world.group.traverse((o) => {
         if (o.name.startsWith("buildings:glass")) {

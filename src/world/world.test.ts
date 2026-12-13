@@ -1,6 +1,14 @@
+import { streamChunks } from "./chunks";
 import { expect, test } from "vitest";
 import type { WorldManifest } from "./manifest";
 import { loadWorld } from "./world";
+
+/** Load the world and build everything in range of the origin, as the game does before its first frame. */
+async function loadNear(...args: Parameters<typeof loadWorld>) {
+  const world = await loadWorld(...args);
+  streamChunks(world.chunks, 0, 0, 1, Infinity);
+  return world;
+}
 
 const manifest: WorldManifest = {
   version: 1,
@@ -40,7 +48,7 @@ const grid = (n: number) => new Uint16Array(n * n).fill(5000).buffer;
 const okFetch = async (url: string) => (url.includes("backdrop") ? grid(5) : grid(5));
 
 test("loadWorld positions each tile at its origin", async () => {
-  const { group, failed } = await loadWorld(manifest, "world/", okFetch);
+  const { group, failed } = await loadNear(manifest, "world/", okFetch);
   expect(failed).toEqual([]);
   // each tile's detail is chosen by distance from its centre, so that is where it is anchored
   const west = group.getObjectByName("tile:-1_0")!;
@@ -52,7 +60,7 @@ test("loadWorld positions each tile at its origin", async () => {
 
 test("loadWorld requests files relative to the base url", async () => {
   const seen: string[] = [];
-  await loadWorld(manifest, "world/", async (url) => {
+  await loadNear(manifest, "world/", async (url) => {
     seen.push(url);
     return grid(5);
   });
@@ -65,7 +73,7 @@ test("loadWorld requests files relative to the base url", async () => {
 });
 
 test("loadWorld reports a failed tile and still loads the rest", async () => {
-  const { group, failed } = await loadWorld(manifest, "world/", async (url) => {
+  const { group, failed } = await loadNear(manifest, "world/", async (url) => {
     if (url.includes("-1_0")) throw new Error("HTTP 404");
     if (url.includes("0_0")) return new ArrayBuffer(6);
     return grid(5);
@@ -80,13 +88,13 @@ test("loadWorld reports a failed tile and still loads the rest", async () => {
 });
 
 test("loadWorld adds the backdrop centred on the origin", async () => {
-  const { group } = await loadWorld(manifest, "world/", okFetch);
+  const { group } = await loadNear(manifest, "world/", okFetch);
   const b = group.getObjectByName("backdrop")!;
   expect([b.position.x, b.position.z]).toEqual([-100, -100]);
 });
 
 test("loadWorld reports a failed backdrop and keeps the tiles", async () => {
-  const { group, failed } = await loadWorld(manifest, "world/", async (url) => {
+  const { group, failed } = await loadNear(manifest, "world/", async (url) => {
     if (url.includes("backdrop")) throw new Error("HTTP 500");
     return grid(5);
   });
@@ -95,7 +103,7 @@ test("loadWorld reports a failed backdrop and keeps the tiles", async () => {
 });
 
 test("groundHeight returns terrain height under a world position", async () => {
-  const { groundHeight } = await loadWorld(manifest, "world/", async (url) =>
+  const { groundHeight } = await loadNear(manifest, "world/", async (url) =>
     url.includes("0_0") ? new Uint16Array(25).fill(6000).buffer : grid(5),
   );
   expect(groundHeight(1, 1)).toBeCloseTo(20);
@@ -104,20 +112,20 @@ test("groundHeight returns terrain height under a world position", async () => {
 });
 
 test("loadWorld adds roads draped on the terrain", async () => {
-  const { group, failed } = await loadWorld(withExtras, "world/", extrasFetch);
+  const { group, failed } = await loadNear(withExtras, "world/", extrasFetch);
   expect(failed).toEqual([]);
   const roads = group.getObjectByName("roads")!;
   expect(roads.children.map((c) => c.name)).toEqual(["roads:paved:0_0"]);
 });
 
 test("loadWorld places a structure at its world position", async () => {
-  const { group } = await loadWorld(withExtras, "world/", extrasFetch);
+  const { group } = await loadNear(withExtras, "world/", extrasFetch);
   const castle = group.getObjectByName("structure:Castell")!;
   expect([castle.position.x, castle.position.z]).toEqual([1, 1]);
 });
 
 test("loadWorld reports failed roads and structures and keeps the terrain", async () => {
-  const { group, failed } = await loadWorld(withExtras, "world/", async (url) => {
+  const { group, failed } = await loadNear(withExtras, "world/", async (url) => {
     if (url.endsWith("roads.json")) return text("<html>");
     if (url.endsWith("buildings.json")) return text('{"buildings":[{"id":1}]}');
     if (url.includes("castle")) throw new Error("HTTP 404");
@@ -130,13 +138,13 @@ test("loadWorld reports failed roads and structures and keeps the terrain", asyn
 });
 
 test("loadWorld without roads or structures adds neither", async () => {
-  const { group } = await loadWorld(manifest, "world/", okFetch);
+  const { group } = await loadNear(manifest, "world/", okFetch);
   expect(group.getObjectByName("roads")).toBeUndefined();
 });
 
 test("loadWorld adds building walls and roofs", async () => {
-  const { group } = await loadWorld(withExtras, "world/", extrasFetch);
-  const buildings = group.getObjectByName("buildings")!;
+  const { group } = await loadNear(withExtras, "world/", extrasFetch);
+  const buildings = group.getObjectByName("buildings:0_0")!;
   expect(buildings.children.map((c) => c.name)).toEqual([
     "buildings:walls:0_0",
     "buildings:roofs:0_0",
@@ -157,7 +165,7 @@ const slopedFetch = async (url: string) => (url.includes("backdrop") ? slopedBac
 
 test("groundHeight falls back to the backdrop outside the detailed tiles", async () => {
   // tiles cover x -4..8, z 0..4 at 0 m
-  const { groundHeight } = await loadWorld(manifest, "world/", slopedFetch);
+  const { groundHeight } = await loadNear(manifest, "world/", slopedFetch);
   expect(groundHeight(60, -80)).toBeCloseTo(22 + 12 - 1.6);
   expect(groundHeight(-80, 60)).toBeCloseTo(22 - 16 + 1.2);
   expect(groundHeight(100, 100)).toBeCloseTo(44); // the last sample is still the backdrop
@@ -170,7 +178,7 @@ test("floorHeight never drops below the detailed terrain's edge just outside it"
   // tiles at 30 m; the backdrop under and around them has been lowered to 5 m
   const tiles30 = new Uint16Array(25).fill(6500).buffer;
   const low = new Uint16Array(25).fill(5250).buffer;
-  const { floorHeight, groundHeight } = await loadWorld(manifest, "world/", async (url) =>
+  const { floorHeight, groundHeight } = await loadNear(manifest, "world/", async (url) =>
     url.includes("backdrop") ? low : tiles30,
   );
   expect(groundHeight(9, 2)).toBeCloseTo(5); // 1 m east of the tiles: the lowered backdrop
@@ -181,14 +189,14 @@ test("floorHeight never drops below the detailed terrain's edge just outside it"
 });
 
 test("floorHeight follows the backdrop where that is higher than the tile edge", async () => {
-  const { floorHeight } = await loadWorld(manifest, "world/", slopedFetch);
+  const { floorHeight } = await loadNear(manifest, "world/", slopedFetch);
   expect(floorHeight(9, 2)).toBeCloseTo(22 + 9 / 5 + 2 / 50);
 });
 
 test("loadWorld adds still water", async () => {
   const withWater: WorldManifest = { ...manifest, water: { file: "water.json" } };
   const waterJson = JSON.stringify({ water: [{ id: 3, level: 1, points: [1, 1, 2, 1, 2, 2] }] });
-  const { group, failed } = await loadWorld(withWater, "world/", async (url) =>
+  const { group, failed } = await loadNear(withWater, "world/", async (url) =>
     url.endsWith("water.json") ? text(waterJson) : grid(5),
   );
   expect(failed).toEqual([]);
@@ -197,7 +205,7 @@ test("loadWorld adds still water", async () => {
 
 test("loadWorld reports unreadable water and keeps the terrain", async () => {
   const withWater: WorldManifest = { ...manifest, water: { file: "water.json" } };
-  const { group, failed } = await loadWorld(withWater, "world/", async (url) =>
+  const { group, failed } = await loadNear(withWater, "world/", async (url) =>
     url.endsWith("water.json") ? text("{}") : grid(5),
   );
   expect(failed.map((f) => f.key)).toEqual(["water"]);
@@ -212,7 +220,7 @@ test("loadWorld plants trees and bushes on the ground", async () => {
       bushes: { file: "vegetation/bushes.bin", count: 0 },
     },
   };
-  const { group, failed } = await loadWorld(withPlants, "world/", async (url) => {
+  const { group, failed } = await loadNear(withPlants, "world/", async (url) => {
     if (url.endsWith("trees.bin")) return new Float32Array([1, 1, 8, 2, 2, 9]).buffer;
     if (url.endsWith("bushes.bin")) return new ArrayBuffer(0);
     return grid(5);
@@ -230,7 +238,7 @@ test("loadWorld reports a plant file that does not match its count", async () =>
       bushes: { file: "vegetation/bushes.bin", count: 0 },
     },
   };
-  const { failed } = await loadWorld(withPlants, "world/", async (url) => {
+  const { failed } = await loadNear(withPlants, "world/", async (url) => {
     if (url.endsWith("trees.bin")) return new Float32Array([1, 1, 8]).buffer;
     if (url.endsWith("bushes.bin")) return new ArrayBuffer(0);
     return grid(5);
@@ -260,7 +268,7 @@ test("loadWorld splits roads, buildings and plants by chunk and gives each a dra
       { id: 2, base: 0, top: 6, points: [-3, 1, -2, 1, -2, 2, -3, 2] },
     ],
   });
-  const { group, chunks, failed } = await loadWorld(spread, "world/", async (url) => {
+  const { group, chunks, failed } = await loadNear(spread, "world/", async (url) => {
     if (url.endsWith("roads.json")) return text(roads);
     if (url.endsWith("buildings.json")) return text(buildings);
     if (url.endsWith("trees.bin")) return new Float32Array([1, 1, 8, 6, 2, 9]).buffer;
@@ -268,6 +276,7 @@ test("loadWorld splits roads, buildings and plants by chunk and gives each a dra
     return grid(5);
   });
   expect(failed).toEqual([]);
+  // nothing is built until it's wanted; build everything in range of the origin
   // tiles (and so chunks) are 4 m in this manifest
   expect(group.getObjectByName("roads")!.children.map((c) => c.name).sort()).toEqual([
     "roads:paved:0_0",
@@ -276,29 +285,31 @@ test("loadWorld splits roads, buildings and plants by chunk and gives each a dra
   expect(group.getObjectByName("buildings:walls:-1_0")).toBeDefined();
   expect(group.getObjectByName("buildings:walls:0_0")).toBeDefined();
   expect(group.getObjectByName("vegetation:trees:1_0")).toBeDefined();
-  const byName = new Map(chunks.map((c) => [c.object.name, c]));
-  expect(byName.get("buildings:walls:-1_0")).toMatchObject({ x: -2, z: 2 }); // the chunk's centre
-  expect(byName.get("vegetation:trees:0_0")!.range).toBeLessThan(byName.get("buildings:walls:0_0")!.range);
+  const byName = new Map(chunks.map((c) => [c.object?.name, c]));
+  expect(byName.get("buildings:-1_0")).toMatchObject({ x: -2, z: 2 }); // the chunk's centre
+  expect(byName.get("vegetation:trees:0_0")!.range).toBeLessThan(byName.get("buildings:0_0")!.range);
   expect(chunks.every((c) => Number.isFinite(c.range) && c.range > 0)).toBe(true);
 });
 
 test("each tile is drawn coarser the further away it is", async () => {
   const big: WorldManifest = { ...manifest, tileSize: 16, samples: 17, tiles: [{ tx: 0, tz: 0, file: "t" }] };
-  const { group } = await loadWorld(big, "world/", async (url) =>
+  const { group } = await loadNear(big, "world/", async (url) =>
     url.includes("backdrop") ? grid(5) : grid(17),
   );
+  // the finer levels, streamed in near the tile, and the coarsest, kept for the whole game
   const tile = group.getObjectByName("tile:0_0") as unknown as {
     levels: { distance: number; object: { geometry: { getIndex(): { count: number } } } }[];
   };
+  const coarse = group.getObjectByName("tile:0_0:coarse")!.children[0] as unknown as { geometry: { getIndex(): { count: number } } };
   const triangles = tile.levels.map((l) => l.object.geometry.getIndex().count / 3);
-  expect(tile.levels.map((l) => l.distance)).toEqual([0, 600, 1200]);
+  expect(tile.levels.map((l) => l.distance)).toEqual([0, 600]);
   expect(triangles[0]).toBeGreaterThan(triangles[1]);
-  expect(triangles[1]).toBeGreaterThan(triangles[2]);
+  expect(triangles[1]).toBeGreaterThan(coarse.geometry.getIndex().count / 3);
 });
 
 test("the backdrop is split into pieces so what is behind the viewer is not drawn", async () => {
   const wide: WorldManifest = { ...manifest, backdrop: { file: "backdrop/height.bin", samples: 17, spacing: 50 } };
-  const { group } = await loadWorld(wide, "world/", async (url) =>
+  const { group } = await loadNear(wide, "world/", async (url) =>
     url.includes("backdrop") ? grid(17) : grid(5),
   );
   const backdrop = group.getObjectByName("backdrop")!;
@@ -313,7 +324,7 @@ test("the backdrop is split into pieces so what is behind the viewer is not draw
 
 test("loadWorld lists what is solid: building footprints and castle cells", async () => {
   const { roads: _noRoads, ...noPaths } = withExtras; // no path here, so the castle cell stays solid
-  const { solid } = await loadWorld(noPaths, "world/", extrasFetch);
+  const { solid } = await loadNear(noPaths, "world/", extrasFetch);
   // one building (1,1)-(2,2) and one filled castle cell at grid origin (1,1), 1 m square
   expect(solid).toContainEqual([1, 1, 2, 1, 2, 2, 1, 2]);
   expect(solid).toHaveLength(2);
@@ -322,7 +333,7 @@ test("loadWorld lists what is solid: building footprints and castle cells", asyn
 });
 
 test("loadWorld with no buildings or castle has nothing solid", async () => {
-  const { solid } = await loadWorld(manifest, "world/", okFetch);
+  const { solid } = await loadNear(manifest, "world/", okFetch);
   expect(solid).toEqual([]);
 });
 
@@ -335,7 +346,7 @@ test("a castle cell that a mapped path runs through is not solid", async () => {
   // a wall three cells thick across rows 0..2 of column 1, and a path through its middle row
   const wall = new Uint16Array([0, 8000, 0, 0, 8000, 0, 0, 8000, 0]).buffer;
   const path = JSON.stringify({ roads: [{ id: "9:0", kind: "path", width: 1, points: [0.2, 1.5, 2.8, 1.5] }] });
-  const { solid } = await loadWorld(gate, "world/", async (url) => {
+  const { solid } = await loadNear(gate, "world/", async (url) => {
     if (url.endsWith("roads.json")) return text(path);
     if (url.includes("castle")) return wall;
     return grid(5);
@@ -355,7 +366,7 @@ test("castle cells away from any path stay solid", async () => {
   };
   const wall = new Uint16Array(9).fill(8000).buffer; // a wall 9 cells long at x 4..5
   const path = JSON.stringify({ roads: [{ id: "9:0", kind: "path", width: 1, points: [2, 4.5, 8, 4.5] }] });
-  const { solid } = await loadWorld(gate, "world/", async (url) => {
+  const { solid } = await loadNear(gate, "world/", async (url) => {
     if (url.endsWith("roads.json")) return text(path);
     if (url.includes("castle")) return wall;
     return url.includes("backdrop") ? grid(5) : grid(17);
@@ -365,9 +376,9 @@ test("castle cells away from any path stay solid", async () => {
 });
 
 test("loadWorld hands back the roads it read, for whoever walks them", async () => {
-  const { roads } = await loadWorld(withExtras, "world/", extrasFetch);
+  const { roads } = await loadNear(withExtras, "world/", extrasFetch);
   expect(roads.map((r) => r.id)).toEqual(["1:0"]);
-  expect((await loadWorld(manifest, "world/", okFetch)).roads).toEqual([]);
+  expect((await loadNear(manifest, "world/", okFetch)).roads).toEqual([]);
 });
 
 test("tiles are coloured by their land cover where there is one", async () => {
@@ -378,7 +389,7 @@ test("tiles are coloured by their land cover where there is one", async () => {
     cover: { classes: ["grass", "sand"], samples: 3, step: 2 },
     tiles: [{ tx: 0, tz: 0, file: "tiles/0_0/height.bin", cover: "tiles/0_0/cover.bin" }],
   };
-  const { group, failed } = await loadWorld(covered, "world/", async (url) =>
+  const { group, failed } = await loadNear(covered, "world/", async (url) =>
     url.endsWith("cover.bin") ? new Uint8Array(9).fill(1).buffer : grid(5),
   );
   expect(failed).toEqual([]);
@@ -395,7 +406,7 @@ test("a missing cover file is reported and the tile is still drawn", async () =>
     cover: { classes: ["grass"], samples: 3, step: 2 },
     tiles: [{ tx: 0, tz: 0, file: "tiles/0_0/height.bin", cover: "tiles/0_0/cover.bin" }],
   };
-  const { group, failed } = await loadWorld(covered, "world/", async (url) => {
+  const { group, failed } = await loadNear(covered, "world/", async (url) => {
     if (url.endsWith("cover.bin")) throw new Error("HTTP 404");
     return grid(5);
   });
@@ -411,14 +422,14 @@ test("loadWorld draws walls, hedges and fences in chunks, and reports a bad file
       { id: "2:0", kind: "hedge", points: [5, 1, 7, 1] },
     ],
   });
-  const { group, chunks, failed } = await loadWorld(fenced, "world/", async (url) =>
+  const { group, chunks, failed } = await loadNear(fenced, "world/", async (url) =>
     url.endsWith("barriers.json") ? text(bars) : grid(5),
   );
   expect(failed).toEqual([]);
   expect(group.getObjectByName("barriers:wall:0_0")).toBeDefined();
   expect(group.getObjectByName("barriers:hedge:1_0")).toBeDefined();
-  expect(chunks.some((c) => c.object.name === "barriers:wall:0_0")).toBe(true);
-  const bad = await loadWorld(fenced, "world/", async (url) => (url.endsWith("barriers.json") ? text("{}") : grid(5)));
+  expect(chunks.some((c) => c.object?.name === "barriers:wall:0_0")).toBe(true);
+  const bad = await loadNear(fenced, "world/", async (url) => (url.endsWith("barriers.json") ? text("{}") : grid(5)));
   expect(bad.failed.map((f) => f.key)).toEqual(["barriers"]);
 });
 
@@ -426,7 +437,7 @@ test("loadWorld hands back the buildings it read, kinds and doors included", asy
   const doors = JSON.stringify({
     buildings: [{ id: 1, base: 0, top: 6, kind: "retail", door: [1.5, 2], points: [1, 1, 2, 1, 2, 2, 1, 2] }],
   });
-  const { buildings } = await loadWorld({ ...manifest, buildings: { file: "buildings.json" } }, "world/", async (url) =>
+  const { buildings } = await loadNear({ ...manifest, buildings: { file: "buildings.json" } }, "world/", async (url) =>
     url.endsWith("buildings.json") ? text(doors) : grid(5),
   );
   expect(buildings).toHaveLength(1);
@@ -438,8 +449,15 @@ test("buildings are drawn with their windows and doors", async () => {
   const doors = JSON.stringify({
     buildings: [{ id: 1, base: 0, top: 8, kind: "house", door: [2, 3], points: [0, 0, 4, 0, 4, 3, 0, 3] }],
   });
-  const { group } = await loadWorld({ ...manifest, buildings: { file: "buildings.json" } }, "world/", async (url) =>
+  const { group } = await loadNear({ ...manifest, buildings: { file: "buildings.json" } }, "world/", async (url) =>
     url.endsWith("buildings.json") ? text(doors) : grid(5),
   );
   for (const part of ["glass", "frames", "doors"]) expect(group.getObjectByName(`buildings:${part}:0_0`)).toBeDefined();
+});
+
+test("nothing beyond the coarse ground is built until it's wanted", async () => {
+  const world = await loadWorld(withExtras, "world/", extrasFetch);
+  expect(world.group.getObjectByName("roads")!.children).toHaveLength(0);
+  expect(world.chunks.length).toBeGreaterThan(0);
+  expect(world.chunks.every((c) => c.object === undefined)).toBe(true);
 });
