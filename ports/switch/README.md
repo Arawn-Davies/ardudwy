@@ -69,4 +69,6 @@ Joy-Cons attached, or a Pro Controller.
    - `frame N` and `info locals` show the variables
    - `continue` carries on
 
+**Where the time goes.** `ports/switch/sample.sh <switch-ip> [N]` attaches to the running game N times, takes each thread's stack and detaches straight away: a rough profile with the game left running.
+
 If the attach or the symbols step can't make sense of what the stub replied, it prints that reply and says what to type. To do it by hand: `attach <id>`, then `ardudwy-symbols`. Turn the stub off again with `enable_standalone_gdbstub = u8!0x0`.
