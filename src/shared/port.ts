@@ -1254,6 +1254,15 @@ export function createSky(minutes = 10 * 60, day = today()) {
   };
 }
 
+/** The sound effects to play (audio/synth.ts's, rendered at build time): "smash", "cheer". */
+const sounds: string[] = [];
+/** The sounds asked for since last time, comma-separated (the host plays them). */
+export function takeSounds(): string {
+  const s = sounds.join(",");
+  sounds.length = 0;
+  return s;
+}
+
 let consoleAsked = false;
 /** True once, after the menu's "Command console" is chosen: the host then asks for a line. */
 export function wantsConsole(): boolean {
@@ -1613,6 +1622,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
         const inFor = clockSeconds - pub.since;
         if (pub.dropAt !== undefined && !pub.dropped && inFor >= pub.dropAt) {
           pub.dropped = true;
+          sounds.push("smash", "cheer"); // as the web game's: the glass, and the roar
           pub.crowd.forEach((f, i) => i > 0 && f.cheer(true));
           you?.say(t(`CRASH. The barman drops a glass, and the whole of ${pub.name} roars: "WAHEYYYY!"`));
         }

@@ -514,6 +514,15 @@ bool Script::loadGame(float& x, float& z) {
   return ok;
 }
 
+std::string Script::takeSounds() {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "takeSounds", 0, nullptr);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const std::string out = s ? s : "";
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  return out;
+}
+
 bool Script::wantsConsole() {
   JSValue r = callMethod(impl_->ctx, impl_->game, "wantsConsole", 0, nullptr);
   const bool b = JS_ToBool(impl_->ctx, r);

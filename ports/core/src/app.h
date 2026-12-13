@@ -33,7 +33,9 @@ struct AppConfig {
   /** Asks for a line of text (the Switch's own keyboard): what was typed, or empty. */
   std::function<std::string(const std::string& header)> askText;
   /** Console lines run once the game's up (for testing on the desktop: --command). */
-  std::vector<std::string> commands;            // --lang given: it, not the one kept
+  std::vector<std::string> commands;
+  /** Plays a sound effect by name (the shell's audio). */
+  std::function<void(const std::string&)> playSound;            // --lang given: it, not the one kept
   /** Told how far the start has got (0 to 1) and the splash's line, to show it: the shell redraws the splash. */
   std::function<void(float, const std::string&)> progress;
 };
@@ -93,6 +95,7 @@ class App {
   float saveAge_ = 0;
   float lightning_ = 0;  // seconds of lightning's flash left
   std::function<std::string(const std::string&)> askText_;
+  std::function<void(const std::string&)> playSound_;
   std::vector<std::string> pendingCommands_;
   std::string consoleOut_;  // what the last console line said back, shown a while
   float consoleFor_ = 0;

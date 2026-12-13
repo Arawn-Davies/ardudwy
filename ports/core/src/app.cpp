@@ -103,6 +103,7 @@ App::App(const AppConfig& cfg) {
     if (k % 64 == 0) stage(0.85f + 0.13f * float(k) / float(units_.size()));
   }
   askText_ = cfg.askText;
+  playSound_ = cfg.playSound;
   pendingCommands_ = cfg.commands;
   stage(0.98f);
   std::printf("world: read in %.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
@@ -222,6 +223,15 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       pendingCommands_.clear();
     }
     consoleFor_ = std::max(0.0f, consoleFor_ - dt);
+    // the sound effects the game asked for
+    if (const std::string snd = script_->takeSounds(); !snd.empty() && playSound_) {
+      size_t a = 0;
+      while (a <= snd.size()) {
+        const size_t b = std::min(snd.find(',', a), snd.size());
+        if (b > a) playSound_(snd.substr(a, b - a));
+        a = b + 1;
+      }
+    }
     saveAge_ += dt;
     if (saveAge_ > 2) {
       script_->saveGame();

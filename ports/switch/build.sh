@@ -4,6 +4,7 @@ set -e
 cd "$(dirname "$0")/../.."
 ports/bake.sh
 npx vite build --config ports/core/js/vite.config.ts >/dev/null
+node ports/core/js/sounds.ts ports/switch/out/romfs/sounds/ >/dev/null  # the sound effects, from the shared synth
 mkdir -p ports/switch/out/romfs && cp ports/build/logic.js ports/switch/out/romfs/logic.js && cp public/logo.png ports/switch/out/romfs/logo.png && cp ports/core/assets/DejaVuSans-Bold.ttf ports/switch/out/romfs/
 docker build -q -t ardudwy-switch ports/switch >/dev/null
 # the .nro is repacked every time: CMake doesn't see the romfs (the logic bundle) as an input, so a

@@ -25,7 +25,7 @@ find_package(ZLIB REQUIRED)
 target_link_libraries(core PUBLIC glm::glm qjs Threads::Threads ZLIB::ZLIB)
 
 find_package(SDL2 REQUIRED)
-add_executable(ardudwy sdl/main.cpp)
+add_executable(ardudwy sdl/main.cpp sdl/audio.cpp)
 target_link_libraries(ardudwy PRIVATE core)
 if(TARGET SDL2::SDL2)
   target_link_libraries(ardudwy PRIVATE SDL2::SDL2)

@@ -6,6 +6,8 @@
 //           [--press plus,down,a,...]   (buttons pressed one by one, for checking the menu in a shot)
 #include <SDL.h>
 
+#include "audio.h"
+
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -28,11 +30,13 @@ static const char* WORLD_DIR = "sdmc:/switch/ardudwy/world/";
 static const char* LOGIC_FILE = "romfs:/logic.js";
 static const char* LOGO_FILE = "romfs:/logo.png";
 static const char* FONT_FILE = "romfs:/DejaVuSans-Bold.ttf";
+static const char* SOUND_DIR = "romfs:/sounds/";
 #else
 static const char* WORLD_DIR = "ports/build/world/";  // ports/bake.sh
 static const char* LOGIC_FILE = "ports/build/logic.js";
 static const char* LOGO_FILE = "public/logo.png";
 static const char* FONT_FILE = "ports/core/assets/DejaVuSans-Bold.ttf";
+static const char* SOUND_DIR = "ports/build/sounds/";  // ports/core/js/sounds.ts
 #endif
 
 namespace {
@@ -155,6 +159,13 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
     return 1;
   }
+  // the sound effects (silent, not stopped, if there's no audio)
+  std::unique_ptr<Audio> audio;
+  if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) audio = std::make_unique<Audio>(SOUND_DIR);
+  else std::printf("sound: %s\n", SDL_GetError());
+  cfg.playSound = [&audio](const std::string& name) {
+    if (audio) audio->play(name);
+  };
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);

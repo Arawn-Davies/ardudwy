@@ -101,6 +101,8 @@ class Script {
   void saveGame();
   /** True once after the menu's "Command console": ask for a line. */
   bool wantsConsole();
+  /** The sound effects asked for since last time, comma-separated ("smash,cheer"). */
+  std::string takeSounds();
   /** Run a console line: what it says back (lines split by '\n'). */
   std::string command(const std::string& line);
   ~Script();
