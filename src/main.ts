@@ -21,12 +21,12 @@ import { BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "./i
 import { BIKE_SEAT, buildBikeMesh } from "./items/bikeMesh";
 import { alarm, damage } from "./npc/behaviour";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
-import { SUBSTANCES, type SubstanceId, effects, findSubstance, newHabit, step as stepHabit, substance, take } from "./items/substances";
+import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { createConsole } from "./ui/console";
 import { createWastedScreen, wastedWord } from "./ui/wasted";
 import { lang, t, tLines } from "./ui/lang";
-import { COMMANDS, parseCommand } from "./game/commands";
+import { runCommand } from "./game/runCommand";
 import { MAX_POLICE, createCombat } from "./combat/session";
 import { CRIME } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
@@ -74,7 +74,6 @@ import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate 
 import { type Railway, type Train, parseRailway, trackAt, trimRailway } from "./world/railway";
 import { CAR_LENGTH, type RunningTrain, createTrainService } from "./world/trainService";
 import { STEAL_REACH, TRAFFIC_NEAR, TRAFFIC_RADIUS, createTraffic } from "./npc/trafficSystem";
-import { WEAPONS } from "./combat/weapons";
 import { buildWeaponMesh } from "./combat/weaponMesh";
 import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
@@ -1520,119 +1519,39 @@ async function start(): Promise<void> {
     overlay.say(`You arrive at ${districtAt(places, tx, tz, Math.max(world.groundHeight(tx, tz), SEA_LEVEL))}.`);
   });
   // The command console: ` or / opens it
-  const consoleUi = createConsole((line) => {
-    const c = parseCommand(line);
-    if (!c) return [];
-    if ("error" in c) return [`! ${c.error}`];
-    const [a0, a1] = c.args;
-    const n = (v: string | undefined) => (v === undefined ? NaN : Number(v));
-    switch (c.name) {
-      case "help":
-        return COMMANDS.map((x) => `${x.usage.padEnd(34)} ${x.help}`);
-      case "clear":
-        consoleUi.clear();
-        return [];
-      case "tp": {
-        if (Number.isFinite(n(a0)) && Number.isFinite(n(a1))) {
-          leaveEverything();
-          controls.respawn(n(a0), n(a1));
-          return [`At ${a0}, ${a1}.`];
-        }
-        const want = c.args.join(" ").toLowerCase();
-        if (!want) return ["! tp <place> | tp <x> <z>"];
-        const spots = [
-          ...places.places,
-          ...(rail?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
-          { name: "Llanbedr Airfield", x: airport.apron.x, z: airport.apron.z },
-        ];
-        const hit =
-          spots.find((p) => p.name.toLowerCase() === want) ??
-          spots.find((p) => p.name.toLowerCase().startsWith(want)) ??
-          spots.find((p) => p.name.toLowerCase().includes(want));
-        if (!hit) return [`! Nowhere called "${c.args.join(" ")}".`];
+  const consoleUi = createConsole((line) =>
+    runCommand(line, {
+      teleport: (x, z) => {
         leaveEverything();
-        controls.respawn(hit.x, hit.z);
-        return [`You arrive at ${hit.name}.`];
-      }
-      case "spawn":
-        return a0 === "car" || a0 === "plane" || a0 === "jet" || a0 === "widebody" || a0 === "bike" ? [spawn(a0)] : ["! spawn car|plane|jet|widebody|bike"];
-      case "give": {
-        // substances: give drugs (five of each), or give <substance> [how many]
-        if (a0 === "drugs") {
-          for (const sub of SUBSTANCES) habit.stash[sub.id] += 5;
-          return ["Five of everything."];
-        }
-        const sub = a0 ? findSubstance(a0) : undefined;
-        if (sub) {
-          const count = Number.isFinite(n(a1)) ? Math.max(1, Math.min(99, Math.round(n(a1)))) : 5;
-          habit.stash[sub] += count;
-          return [`${count} × ${substance(sub).name}. T to choose it, G to take it.`];
-        }
-        if (a0 === "all") {
-          for (const w of WEAPONS) combat.give(w.id);
-          return ["Every weapon, and ammo for the guns."];
-        }
-        if (a0 === "ammo") {
-          combat.give(combat.current().id);
-          return [`More ammunition for the ${combat.current().name.toLowerCase()}.`];
-        }
-        const w = WEAPONS.find((x) => x.id === a0 || x.name.toLowerCase().includes(c.args.join(" ").toLowerCase()));
-        if (!w) return [`! No weapon "${c.args.join(" ")}". Try: ${WEAPONS.map((x) => x.id).join(", ")}`];
-        combat.give(w.id);
-        combat.equip(w.id);
-        return [`${w.name}, in your hand.`];
-      }
-      case "money":
-        if (!Number.isFinite(n(a0))) return ["! money <pounds>"];
-        wallet.cash = Math.max(0, Math.round(n(a0) * 100) / 100);
-        return [`£${wallet.cash.toFixed(2)} in your pocket.`];
-      case "health":
-        if (!Number.isFinite(n(a0))) return ["! health <0-100>"];
-        combat.setHealth(n(a0));
-        return [`Health ${Math.round(combat.view().health)}.`];
-      case "heal":
-        combat.setHealth(100);
-        habit.sanity = 100;
-        habit.active = [];
-        return ["Right as rain."];
-      case "sanity":
-        if (!Number.isFinite(n(a0))) return ["! sanity <0-100>"];
-        habit.sanity = Math.max(0, Math.min(100, n(a0)));
-        return [`Sanity ${habit.sanity}.`];
-      case "wanted":
-        if (!Number.isFinite(n(a0))) return ["! wanted <0-5>"];
-        combat.setWanted(n(a0));
-        return [`Wanted level ${combat.view().wanted}.`];
-      case "time": {
-        const m = /^(\d{1,2}):?(\d{2})?$/.exec(a0 ?? "");
-        if (!m || Number(m[1]) > 23 || Number(m[2] ?? 0) > 59) return ["! time <hh:mm>"];
-        clock.minutes = Number(m[1]) * 60 + Number(m[2] ?? 0);
-        return [`It's ${clockText(clock.minutes)}.`];
-      }
-      case "weather": {
-        if (a0 !== "clear" && a0 !== "cloudy" && a0 !== "rain" && a0 !== "fog") return ["! weather clear|cloudy|rain|fog"];
-        weather.kind = weather.next = a0;
-        weather.blend = 1;
-        return [`The weather: ${a0}.`];
-      }
-      case "disaster":
-        if (a0 !== "surge" && a0 !== "earthquake" && a0 !== "gale") return ["! disaster surge|earthquake|gale"];
-        startDisaster({ kind: a0, start: gameMinute(), length: 0 });
-        return [`A ${a0 === "surge" ? "storm surge" : a0}.`];
-      case "god":
-        if (a0 !== "on" && a0 !== "off") return [`! god on|off (it's ${god.on ? "on" : "off"})`];
-        god = { ...god, on: a0 === "on" };
-        saveGod();
-        return [`God Mode ${a0}.`];
-      case "fly":
-        if (controls.mode() !== "fly") {
-          window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyF" }));
-          window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyF" }));
-        }
-        return ["The free camera. F to walk again."];
-    }
-    return [];
-  });
+        controls.respawn(x, z);
+      },
+      spots: () => [
+        ...places.places,
+        ...(rail?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
+        { name: "Llanbedr Airfield", x: airport.apron.x, z: airport.apron.z },
+      ],
+      spawn,
+      combat,
+      habit,
+      wallet,
+      clock,
+      weather,
+      disaster: (kind) => startDisaster({ kind, start: gameMinute(), length: 0 }),
+      god: {
+        on: () => god.on,
+        set: (on) => {
+          god = { ...god, on };
+          saveGod();
+        },
+      },
+      fly: () => {
+        if (controls.mode() === "fly") return;
+        window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyF" }));
+        window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyF" }));
+      },
+      clear: () => consoleUi.clear(),
+    }),
+  );
   window.addEventListener(
     "keydown",
     (e) => {

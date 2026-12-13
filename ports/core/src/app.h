@@ -29,7 +29,11 @@ struct AppConfig {
   float startMinutes = -1;           // the time of day to start at (-1: mid-morning)
   /** Where the game, the settings and God Mode are kept, ending in '/' (empty: nothing kept, as in shots). */
   std::string saveDir;
-  bool langGiven = false;            // --lang given: it, not the one kept
+  bool langGiven = false;
+  /** Asks for a line of text (the Switch's own keyboard): what was typed, or empty. */
+  std::function<std::string(const std::string& header)> askText;
+  /** Console lines run once the game's up (for testing on the desktop: --command). */
+  std::vector<std::string> commands;            // --lang given: it, not the one kept
   /** Told how far the start has got (0 to 1) and the splash's line, to show it: the shell redraws the splash. */
   std::function<void(float, const std::string&)> progress;
 };
@@ -86,7 +90,12 @@ class App {
   std::vector<Script::Board> boards_;  // the departure boards near you, refreshed each second
   float boardsAge_ = 1;
   glm::mat4 viewProj_{1};
-  float saveAge_ = 0;  // the game is saved every two seconds, as the web game's
+  float saveAge_ = 0;
+  std::function<std::string(const std::string&)> askText_;
+  std::vector<std::string> pendingCommands_;
+  std::string consoleOut_;  // what the last console line said back, shown a while
+  float consoleFor_ = 0;
+  void runConsole(const std::string& line);  // the game is saved every two seconds, as the web game's
   int screenH_ = 720;
   // the large map (D-pad up): open, how far across, where it looks (following you until panned)
   bool bigOpen_ = false, bigPanned_ = false;

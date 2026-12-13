@@ -514,6 +514,23 @@ bool Script::loadGame(float& x, float& z) {
   return ok;
 }
 
+bool Script::wantsConsole() {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "wantsConsole", 0, nullptr);
+  const bool b = JS_ToBool(impl_->ctx, r);
+  JS_FreeValue(impl_->ctx, r);
+  return b;
+}
+
+std::string Script::command(const std::string& line) {
+  JSValue args[1] = {JS_NewStringLen(impl_->ctx, line.data(), line.size())};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "command", 1, args);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const std::string out = s ? s : "";
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  return out;
+}
+
 void Script::saveGame() { JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "saveGame", 0, nullptr)); }
 
 std::vector<Script::Board> Script::boards(float x, float z) {

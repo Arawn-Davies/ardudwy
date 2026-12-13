@@ -48,6 +48,7 @@ import { type Tree, choose as chooseLine } from "../npc/dialogue";
 import { GOD_DEFAULTS, GOD_KEY, parseGod, type GodState } from "../game/god";
 import { SAVE_KEY, parseSave, serialiseSave, type SaveState } from "../save";
 import { buildGodMode } from "../game/godMenu";
+import { runCommand } from "../game/runCommand";
 import { dropCash } from "../items/cash";
 import { type Effects, SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "../items/substances";
 import { type ColourFilter, cssFilter } from "./cssFilter";
@@ -162,6 +163,8 @@ let you:
       /** Where you are and what you're in, as the web game saves it (indoors: on the doorstep). */
       snapshot: () => Pick<SaveState, "mode" | "camera" | "yaw" | "pitch" | "walker" | "car">;
       restore: (s: SaveState) => void;
+      /** Into the free camera, from where the camera is. */
+      fly: () => void;
     }
   | undefined;
 /** The bicycles parked about the place (the web game's 90, in its colours), once the town's made. */
@@ -509,6 +512,12 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         walker: w,
         car: { x: at.x, z: at.z, heading: at.heading, speed: cycling ? 0 : car.speed, damage: at.damage },
       };
+    },
+    fly: () => {
+      if (mode !== "walk") return; // as − does: from on foot
+      mode = "fly";
+      flyAt.set(lastCam.x, lastCam.y, lastCam.z);
+      flyVelocity.set(0, 0, 0);
     },
     restore: (sv: SaveState) => {
       leaveIndoors();
@@ -1225,6 +1234,47 @@ export function createSky(minutes = 10 * 60, day = today()) {
   };
 }
 
+let consoleAsked = false;
+/** True once, after the menu's "Command console" is chosen: the host then asks for a line. */
+export function wantsConsole(): boolean {
+  const asked = consoleAsked;
+  consoleAsked = false;
+  return asked;
+}
+
+/** Run a console line (the web game's commands, game/runCommand.ts): what it says back, a line each. */
+export function command(line: string): string {
+  if (!you || !combat) return "";
+  const me = you;
+  const fight = combat;
+  return runCommand(line, {
+    teleport: (x, z) => me.controls.respawn(x, z),
+    spots: () => [
+      ...me.places.places,
+      ...(trainService?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
+      ...(airport ? [{ name: "Llanbedr Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
+    ],
+    spawn: (kind) => me.spawn(kind),
+    combat: fight,
+    habit,
+    wallet,
+    clock: {
+      get minutes() {
+        return skyClock?.minutes ?? 0;
+      },
+      set minutes(m: number) {
+        if (skyClock) skyClock.minutes = m;
+      },
+    },
+    weather: skyWeather,
+    god: { on: () => god.on, set: (on) => setGod("on")(on) },
+    fly: () => me.fly(),
+    keys: { take: "RB to choose it, X to take it", walk: "− to walk again" },
+  })
+    .map((l) => t(l))
+    .join("\n");
+}
+
 /** The Switch's buttons, for the Controls page. */
 const SWITCH_CONTROLS: [string, string][] = [
   ["Left stick", "move"],
@@ -1297,6 +1347,10 @@ export function createMenu(about: string) {
   model.uiFor(aboutPage).note(about);
   model.linkLast("Controls…", "controls");
   model.linkLast("About & Credits…", "about");
+  model.linkAction("Command console…", () => {
+    consoleAsked = true; // the host asks for a line (the Switch's own keyboard) and runs it with command()
+    model.close();
+  });
   model.linkAction("Quit Game", () => (quit = true));
   return {
     /** "toggle" (+), "back" (B), "choose" (A), "up", "down", "left", "right". */

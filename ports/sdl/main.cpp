@@ -107,6 +107,18 @@ int main(int argc, char** argv) {
 #ifdef __SWITCH__
   mkdir("sdmc:/switch/ardudwy/save", 0777);
   cfg.saveDir = "sdmc:/switch/ardudwy/save/";  // kept on the card, beside the world
+  // the console's line, typed on the Switch's own keyboard
+  cfg.askText = [](const std::string& header) -> std::string {
+    SwkbdConfig kbd;
+    char out[256] = {0};
+    if (R_FAILED(swkbdCreate(&kbd, 0))) return "";
+    swkbdConfigMakePresetDefault(&kbd);
+    swkbdConfigSetHeaderText(&kbd, header.c_str());
+    swkbdConfigSetGuideText(&kbd, "tp barmouth · give all · spawn plane · time 21:00");
+    const Result rc = swkbdShow(&kbd, out, sizeof out);
+    swkbdClose(&kbd);
+    return R_SUCCEEDED(rc) ? std::string(out) : std::string();
+  };
 #endif
   std::string logic = LOGIC_FILE, shot, splashShot, presses;
   int frames = 120, width = 1280, height = 720;
@@ -118,6 +130,7 @@ int main(int argc, char** argv) {
       cfg.lang = argv[++k];
       cfg.langGiven = true;
     } else if (a == "--save" && k + 1 < argc) cfg.saveDir = argv[++k];
+    else if (a == "--command" && k + 1 < argc) cfg.commands.push_back(argv[++k]);
     else if (a == "--at" && k + 2 < argc) {
       cfg.startX = std::stof(argv[++k]);
       cfg.startZ = std::stof(argv[++k]);

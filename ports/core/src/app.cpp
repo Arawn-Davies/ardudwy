@@ -101,6 +101,8 @@ App::App(const AppConfig& cfg) {
     upload(l);
     if (k % 64 == 0) stage(0.85f + 0.13f * float(k) / float(units_.size()));
   }
+  askText_ = cfg.askText;
+  pendingCommands_ = cfg.commands;
   stage(0.98f);
   std::printf("world: read in %.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
 }
@@ -207,6 +209,16 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     view_ = script_->step(in, std::min(dt, 0.1f));
     if (view_.place != was) std::printf("%s\n", view_.place.c_str());
     sky_ = script_->tickSky(std::min(dt, 0.1f));
+    // the command console: from the menu, a line on the Switch's keyboard, run by the web game's commands
+    if (script_->wantsConsole() && askText_) {
+      const std::string line = askText_("Command (help for the list)");
+      if (!line.empty()) runConsole(line);
+    }
+    if (!pendingCommands_.empty() && worldReady()) {
+      for (const auto& c : pendingCommands_) runConsole(c);
+      pendingCommands_.clear();
+    }
+    consoleFor_ = std::max(0.0f, consoleFor_ - dt);
     saveAge_ += dt;
     if (saveAge_ > 2) {
       script_->saveGame();
@@ -382,6 +394,31 @@ void App::hud(int width, int height) {
     text_->write(view_.wheelCurrent, cx, cy + 5 * s, 13 * s, glm::vec3(1), 0.5f);
   }
   drawBoards(width, height);
+  // the console's answer, top left under the HUD, as the web game's console lines (! in red: it went wrong)
+  if (consoleFor_ > 0 && !consoleOut_.empty()) {
+    std::vector<std::string> lines;
+    std::string cur;
+    for (char c : consoleOut_) {
+      if (c == '\n') {
+        lines.push_back(cur);
+        cur.clear();
+      } else
+        cur += c;
+    }
+    lines.push_back(cur);
+    if (lines.size() > 22) lines.resize(22);
+    const float fs = 13 * s, line = 17 * s;
+    float w = 0;
+    for (const auto& l : lines) w = std::max(w, text_->width(l, fs));
+    w = std::min(w + 24 * s, width * 0.7f);
+    const float a = std::min(1.0f, consoleFor_);
+    text_->rect(12 * s, 48 * s, w, 12 * s + line * float(lines.size()), glm::vec3(0.03f, 0.05f, 0.07f), 0.85f * a);
+    for (size_t k = 0; k < lines.size(); k++) {
+      const bool err = !lines[k].empty() && lines[k][0] == '!';
+      const glm::vec3 c = k == 0 ? rgb(0x7fd4ff) : err ? rgb(0xff6b4a) : glm::vec3(1);
+      text_->write(lines[k], 24 * s, 48 * s + 6 * s + fs + line * float(k), fs, c);
+    }
+  }
   // a panel of text (the timetable), bottom centre, as the web game's dialogue box
   if (!view_.panel.empty()) {
     std::vector<std::string> lines;
@@ -585,4 +622,11 @@ void App::drawBoards(int width, int height) {
     }
     if (b.rows.empty()) text_->write("No more trains today", x0 + 16 * k, y0 + 110 * k, 24 * k, amber, 0);
   }
+}
+
+void App::runConsole(const std::string& line) {
+  const std::string said = script_->command(line);
+  std::printf("console: %s\n", line.c_str());
+  consoleOut_ = "> " + line + (said.empty() ? "" : "\n" + said);
+  consoleFor_ = said.find('\n') != std::string::npos ? 15.0f : 6.0f;  // a long answer (help) stays longer
 }

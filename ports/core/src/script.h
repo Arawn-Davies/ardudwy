@@ -97,6 +97,10 @@ class Script {
   /** Carry on where you left off: true (and where you are) if there was a game saved. */
   bool loadGame(float& x, float& z);
   void saveGame();
+  /** True once after the menu's "Command console": ask for a line. */
+  bool wantsConsole();
+  /** Run a console line: what it says back (lines split by '\n'). */
+  std::string command(const std::string& line);
   ~Script();
   Script(const Script&) = delete;
   Script& operator=(const Script&) = delete;
