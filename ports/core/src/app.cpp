@@ -47,7 +47,8 @@ App::App(const AppConfig& cfg) {
   {
     const auto t1 = std::chrono::steady_clock::now();
     const std::string bytes = readText(cfg.worldDir + "solids.bin");
-    const int n = script_->setSolids(std::vector<uint8_t>(bytes.begin(), bytes.end()), 256);
+    // finer buckets than the web game's 256 m: each collision test then looks at far fewer footprints
+    const int n = script_->setSolids(std::vector<uint8_t>(bytes.begin(), bytes.end()), 32);
     std::printf("solids: %d in %.1f s\n", n, std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count());
   }
   // the people and the traffic: the web game's own, near you

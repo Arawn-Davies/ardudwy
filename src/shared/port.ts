@@ -152,6 +152,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   let mode: "walk" | "drive" = "walk";
   let hint = "";
   let hintFor = 0;
+  const prof = { move: 0, place: 0, coast: 0, walk: 0, n: 0 };
   const say = (text: string) => {
     hint = text;
     hintFor = 4;
@@ -240,6 +241,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
 
   return {
     step(pad: PadInput, dt: number): View {
+      const t0 = Date.now();
       if (pad.use) use();
       const speed = LOOK_SPEED * settings.sensitivity;
       const lx = deadzone(pad.lookX), ly = deadzone(pad.lookY) * (settings.invertY ? -1 : 1);
@@ -269,13 +271,17 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         me.y = car.y;
         if (hintFor <= 0) hint = "";
       } else {
+        const c0 = Date.now();
         coast(car, dt, ground, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
+        prof.coast += Date.now() - c0;
+        const w0 = Date.now();
         yaw -= lx * speed * dt;
         pitch = Math.max(-1.2, Math.min(0.6, pitch - ly * speed * dt));
         stepWalker(walker, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), run: pad.run, jump: pad.jump }, yaw, dt, floorAt);
         const clear = solidAt(me.x, me.z, WALKER_RADIUS);
         me.x = clear.x;
         me.z = clear.z;
+        prof.walk += Date.now() - w0;
         const c = followCamera(me, yaw, pitch, CAMERA_DISTANCE);
         c.y = Math.max(c.y, floorAt(c.x, c.z) + 0.4); // never under the ground
         cam = c;
@@ -298,6 +304,15 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       carMesh.position.set(car.x, car.y, car.z);
       carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean));
       driver.group.visible = mode === "drive";
+      const t1 = Date.now();
+      const place = t(districtAt(places, me.x, me.z, me.y));
+      const t2 = Date.now();
+      prof.move += t1 - t0;
+      prof.place += t2 - t1;
+      if (++prof.n === 1800) {
+        console.log(`player: move ${(prof.move / 1800).toFixed(2)} ms (coast ${(prof.coast / 1800).toFixed(2)}, walk ${(prof.walk / 1800).toFixed(2)}), place ${(prof.place / 1800).toFixed(2)} ms a frame`);
+        prof.move = prof.place = prof.coast = prof.walk = prof.n = 0;
+      }
       return {
         x: me.x,
         y: me.y,
@@ -306,7 +321,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         pitch,
         camera: { x: cam.x, y: cam.y, z: cam.z },
         target,
-        place: t(districtAt(places, me.x, me.z, me.y)),
+        place,
         mode,
         mph: mode === "drive" ? Math.abs(car.speed) * MPH : 0,
         hint,
