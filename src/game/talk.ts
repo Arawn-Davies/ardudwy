@@ -91,3 +91,36 @@ export function streetAct(d: StreetTalk, who: number, action: string): void {
     d.say(d.combat.view().wanted === 0 ? `"Not that I know of. Mind how you go."` : `"You're in a lot of trouble, sunshine."`);
   }
 }
+
+/** Metres within which you can buy straight from a dealer. */
+export const DEALER_REACH = 1.8;
+
+/** The dealer nearest (x, z), within reach and on their feet, if any. */
+export function nearestDealer(d: StreetTalk, x: number, z: number): number | undefined {
+  let best: number | undefined;
+  let bestD = DEALER_REACH;
+  for (const i of d.dealers) {
+    const p = d.people[i];
+    if (!p || p.down) continue;
+    const at = pedestrianPose(p, d.graph);
+    const dist = Math.hypot(at.x - x, at.z - z);
+    if (dist <= bestD) {
+      best = i;
+      bestD = dist;
+    }
+  }
+  return best;
+}
+
+/** Buy straight from dealer `who` (the use button next to them): their one offer, the first free. */
+export function buyFromDealer(d: StreetTalk, who: number): void {
+  const offer = dealerOffer(who);
+  const book = d.books.get(who) ?? {};
+  d.books.set(who, book);
+  const r = deal(d.wallet, d.habit, offer, d.now(), book);
+  const name = substance(offer).name;
+  if (r.kind === "free") d.say(`The dealer slips you some ${name.toLowerCase()}. "First one's on me."`);
+  else if (r.kind === "bought") d.say(`You buy ${name.toLowerCase()} for £${r.price}.`);
+  else if (r.kind === "short") d.say(`${name} is £${r.price}. You have £${d.wallet.cash}.`);
+  else d.say(`"Come back when you've got some cash."`);
+}

@@ -34,12 +34,13 @@ import { type Building, parseBuildings } from "../world/buildings";
 import { doorNear, keepInside, stepInside, stepOutside } from "../world/interiors";
 import { type Plan, floorUnder } from "../world/storeys";
 import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "../world/rooms";
-import { type StreetTalk, endStreetTalk, startStreetTalk, streetAct } from "../game/talk";
+import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "../game/talk";
+import { PRICES, dealerOffer } from "../items/dealers";
 import { type Tree, choose as chooseLine } from "../npc/dialogue";
 import { GOD_DEFAULTS, type GodState } from "../game/god";
 import { buildGodMode } from "../game/godMenu";
 import { dropCash } from "../items/cash";
-import { type Effects, SUBSTANCES, effects, newHabit, step as stepHabit, take } from "../items/substances";
+import { type Effects, SUBSTANCES, effects, newHabit, step as stepHabit, substance, take } from "../items/substances";
 import { type ColourFilter, cssFilter } from "./cssFilter";
 import { buildWeaponMesh } from "../combat/weaponMesh";
 import { parseRailway } from "../world/railway";
@@ -161,6 +162,9 @@ const endTalking = () => {
   if (talking && street && !talking.indoor) endStreetTalk(street, talking.who);
   talking = undefined;
 };
+/** Riding a train: which, and you're carried in its back car till the next stop. */
+let riding: { train: number } | undefined;
+
 /** How much you've had to drink (the web game's, items/pubs.ts), and ordering at a bar. */
 const drunk = newDrunk();
 let ordering: { pick: number } | undefined;
@@ -479,6 +483,32 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       return;
     }
     const me = walker.pos;
+    // a train stood at a station, with you within a few metres of either car: aboard (a ticket if you can)
+    if (trainService && !riding) {
+      const k = trainService.trains.findIndex(({ t }, i) => !!t.at && t.waiting > 0 && [0, 1].some((c) => {
+        const p = trainService!.pose(i, c);
+        return Math.hypot(p.x - me.x, p.z - me.z) < 9;
+      }));
+      if (k >= 0) {
+        const tr = trainService.trains[k].t;
+        const ahead = trainService.stations.filter((st) => (st.along - (tr.along + tr.dir * 2)) * tr.dir > 1);
+        const to = tr.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
+        if (wallet.cash >= 3.5) {
+          wallet.cash = Math.round((wallet.cash - 3.5) * 100) / 100;
+          say(t(`You buy a ticket (£3.50) and get on. Next stop: ${to?.name ?? "the end of the line"}.`));
+        } else say(t(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`));
+        riding = { train: k };
+        return;
+      }
+    }
+    // a dealer within reach: buy from them
+    if (street) {
+      const dealer = nearestDealer(street, me.x, me.z);
+      if (dealer !== undefined) {
+        buyFromDealer(street, dealer);
+        return;
+      }
+    }
     // a parked bike within reach: on it (your car stays where it is)
     {
       let best: (typeof bikes)[number] | undefined;
@@ -543,6 +573,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     step(pad: PadInput, dt: number): View {
       const t0 = Date.now();
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
+      if (riding) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, use: false }; // on the train: carried
       // talking: the D-pad picks a choice, A takes it, B walks off (as the web game's number keys and C);
       // B on foot otherwise starts talking to whoever's nearest
       // at the bar: the drinks (D-pad and A to order one, B or "That's all" to stop), as the web game's list
@@ -622,6 +653,13 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         if (mode !== "walk" || street.people[talking.who].down || Math.hypot(at.x - walker.pos.x, at.z - walker.pos.z) > 4) endTalking();
       }
       if (pad.use) use();
+      if (riding && trainService) {
+        const p = trainService.pose(riding.train, 1); // you ride in the back car
+        walker.pos.x = p.x;
+        walker.pos.z = p.z;
+        walker.pos.y = floorAt(p.x, p.z) + 1.2;
+        walker.vy = 0;
+      }
       // the car's pull (a bicycle's pedals), and God Mode's
       car.tune = (cycling ? BIKE_POWER : CAR_KINDS[kind].power) * (god.on ? god.carPower : 1);
       if (god.on && god.noCarDamage) car.damage = 0;
@@ -703,10 +741,13 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         target = { x: c.x + dir.x, y: c.y + dir.y, z: c.z + dir.z };
         // what you could do here
         const near = Math.hypot(car.x - me.x, car.z - me.z) < REACH;
+        const dealer = street ? nearestDealer(street, me.x, me.z) : undefined;
+        const dealerLine =
+          dealer === undefined ? "" : t(`E: buy ${substance(dealerOffer(dealer)).name} from the dealer, £${PRICES[dealerOffer(dealer)]}${wallet.cash === 0 ? " (or one free with no cash)" : ""}`).replace(/^E:/, "Y:");
         const steal = (town?.traffic.poses() ?? []).some((p) => Math.hypot(p.x - me.x, p.z - me.z) < STEAL_REACH);
         const bike = bikes.some((b) => b.mesh.visible && Math.hypot(b.x - me.x, b.z - me.z) < BIKE_REACH);
         const door = !indoors && !!doorNear(me.x, me.z, buildings);
-        if (hintFor <= 0) hint = indoors ? "" : door ? t("Y: go in") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : near ? t("Y: get in") : "";
+        if (hintFor <= 0) hint = riding ? "" : dealerLine ? dealerLine : indoors ? "" : door ? t("Y: go in") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : near ? t("Y: get in") : "";
       }
       hintFor -= dt;
       // the figure walks with you, and the car sits on its springs, as the web game draws them
@@ -714,7 +755,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       lastX = me.x;
       lastZ = me.z;
       if (moved < 3) stride = strideAfter(stride, moved);
-      figure.group.visible = mode === "walk";
+      figure.group.visible = mode === "walk" && !riding;
       figure.group.position.set(me.x, me.y, me.z);
       figure.group.rotation.y = yaw;
       figure.animate(moved > 1e-4 ? stride : 0);
@@ -1080,7 +1121,18 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       // the trains: sent out by the timetable, run on along the line (drawn with the movers)
       if (trainService && skyClock) {
         trainService.dispatch(skyClock.day ?? 0, skyClock.minutes);
-        trainService.step(dt, lampsOn);
+        const events = trainService.step(dt, lampsOn, (k) => riding?.train === k);
+        // riding: off on the platform side at the next stop
+        const ev = riding ? events[riding.train] : undefined;
+        if (riding && ev?.arrived && you) {
+          const p = trainService.pose(riding.train, 0);
+          const st = trainService.stations.find((s2) => s2.name === ev.arrived)!;
+          const rx = Math.cos(p.heading), rz = -Math.sin(p.heading);
+          const side = Math.sign((st.x - p.x) * rx + (st.z - p.z) * rz) || 1;
+          riding = undefined;
+          you.controls.respawn(p.x + rx * side * 3.2, p.z + rz * side * 3.2);
+          you.say(t(`${ev.arrived}. You get off the train.`));
+        }
       }
       loot?.draw(clockSeconds * 1000);
       stepDrunk(drunk, dt);

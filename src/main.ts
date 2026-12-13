@@ -11,7 +11,7 @@ import { parseStartView } from "./camera/startView";
 import { SAVE_KEY, parseSave, serialiseSave } from "./save";
 import { scatterIndoors } from "./items/pickups";
 import { STARTING_CASH, dropCash } from "./items/cash";
-import { PRICES, chooseDealers, deal, dealerCorners, dealerOffer } from "./items/dealers";
+import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/dealers";
 import { createMinimap, type MapMarker } from "./ui/minimap";
 import { AIRFIELD, type Plane, newFlight, stepPlane } from "./air/planes";
 import { PLANE_THROWN_OFF, buildPlaneMesh } from "./air/planeMesh";
@@ -86,7 +86,7 @@ import { worldSolids } from "./world/worldSolids";
 import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "./world/rooms";
 import { PACKET_COLOURS, createLoot } from "./game/loot";
 import { buildGodMode as buildGodModePage } from "./game/godMenu";
-import { type StreetTalk, endStreetTalk, startStreetTalk, streetAct } from "./game/talk";
+import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "./game/talk";
 import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf } from "./game/wakeUp";
 import { loadWorld } from "./world/world";
 
@@ -491,22 +491,6 @@ async function start(): Promise<void> {
     pedestrians[i].free = { x: c.x, z: c.z, heading: c.heading };
   });
   const dealerBooks = new Map<number, { freeAt?: number }>();
-  const DEALER_REACH = 1.8;
-  const nearestDealer = (x: number, z: number) => {
-    let best: number | undefined;
-    let bestD = DEALER_REACH;
-    for (const i of dealers) {
-      const p = pedestrians[i];
-      if (!p || p.down) continue;
-      const at = pedestrianPose(p, walkGraph);
-      const d = Math.hypot(at.x - x, at.z - z);
-      if (d <= bestD) {
-        best = i;
-        bestD = d;
-      }
-    }
-    return best;
-  };
   scene.add(figures.group);
   figures.group.traverse((o) => (o.castShadow = true));
   crowd = { pedestrians, graph: walkGraph };
@@ -635,17 +619,9 @@ async function start(): Promise<void> {
       figure.visible = false;
       return true;
     }
-    const dealerAt = nearestDealer(me.x, me.z);
+    const dealerAt = nearestDealer(street, me.x, me.z);
     if (dealerAt !== undefined) {
-      const offer = dealerOffer(dealerAt);
-      const book = dealerBooks.get(dealerAt) ?? {};
-      dealerBooks.set(dealerAt, book);
-      const d = deal(wallet, habit, offer, performance.now() / 1000, book);
-      const name = substance(offer).name;
-      if (d.kind === "free") overlay.say(`The dealer slips you some ${name.toLowerCase()}. "First one's on me."`);
-      else if (d.kind === "bought") overlay.say(`You buy ${name.toLowerCase()} for £${d.price}.`);
-      else if (d.kind === "short") overlay.say(`${name} is £${d.price}. You have £${wallet.cash}.`);
-      else overlay.say(`"Come back when you've got some cash."`);
+      buyFromDealer(street, dealerAt);
       return true;
     }
     const b = doorNear(me.x, me.z, world.buildings);
@@ -2754,7 +2730,7 @@ async function start(): Promise<void> {
       minimap.drawBig(me, mapHeading, marks);
     }
     const have = carried();
-    const nearDealer = controls.mode() === "walk" ? nearestDealer(controls.player().x, controls.player().z) : undefined;
+    const nearDealer = controls.mode() === "walk" ? nearestDealer(street, controls.player().x, controls.player().z) : undefined;
     // the hints along the bottom: worked out ten times a second, not every frame
     if (now >= hintsAt) {
     hintsAt = now + 100;
