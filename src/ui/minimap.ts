@@ -5,7 +5,7 @@
  * frame the part round you is copied and the markers drawn on top.
  */
 
-export type Shape = "dot" | "square" | "diamond" | "pig" | "pint" | "weapon" | "plane";
+export type Shape = "dot" | "square" | "diamond" | "pig" | "pint" | "weapon" | "plane" | "bike";
 export type MapMarker = { x: number; z: number; colour: string; size: number; shape?: Shape; label?: string };
 export type KeyEntry = { colour: string; shape: Shape; text: string } | { line: string; width: number; text: string } | { area: string; text: string };
 
@@ -73,6 +73,20 @@ export function drawSymbol(c: CanvasRenderingContext2D, shape: Shape, colour: st
     }
     c.closePath();
     c.fill();
+  } else if (shape === "bike") {
+    // two wheels and a frame
+    c.lineWidth = Math.max(1, size * 0.35);
+    c.strokeStyle = colour;
+    for (const dx of [-0.8, 0.8]) {
+      c.beginPath();
+      c.arc(px + dx * size, py + size * 0.3, size * 0.55, 0, Math.PI * 2);
+      c.stroke();
+    }
+    c.beginPath();
+    c.moveTo(px - size * 0.8, py + size * 0.3);
+    c.lineTo(px, py - size * 0.4);
+    c.lineTo(px + size * 0.8, py + size * 0.3);
+    c.stroke();
   } else if (shape === "plane") {
     c.fillRect(px - size * 1.6, py - size * 0.25, size * 3.2, size * 0.5); // wings
     c.fillRect(px - size * 0.25, py - size * 1.4, size * 0.5, size * 2.8); // fuselage

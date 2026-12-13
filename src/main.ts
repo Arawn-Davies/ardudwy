@@ -15,6 +15,8 @@ import { createMinimap, type MapMarker } from "./ui/minimap";
 import { AIRFIELD, type Plane, newFlight, stepPlane } from "./air/planes";
 import { buildPlaneMesh } from "./air/planeMesh";
 import { type Aircraft, newAircraft, stepAircraft } from "./air/flight";
+import { placeBikes } from "./items/bikes";
+import { buildBikeMesh } from "./items/bikeMesh";
 import { alarm, damage } from "./npc/behaviour";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
@@ -521,7 +523,42 @@ async function start(): Promise<void> {
       } else overlay.say("Land it first.");
       return true;
     }
+    if (cycling && controls.mode() === "drive") {
+      // off the bike: it stays here; your car goes back where you left it
+      const bike = controls.car()!;
+      const spot = bikes.find((b) => !b.mesh.visible) ?? bikes[0];
+      Object.assign(spot, { x: bike.x, z: bike.z, heading: bike.heading });
+      spot.mesh.position.set(bike.x, airGround(bike.x, bike.z), bike.z);
+      spot.mesh.rotation.set(0, bike.heading, 0.25);
+      spot.mesh.visible = true;
+      const { carAt } = cycling;
+      cycling = undefined;
+      controls.parkCarAt(carAt.x, carAt.z, carAt.heading);
+      const car = controls.car();
+      if (car) {
+        car.damage = carAt.damage;
+        car.tune = undefined;
+      }
+      controls.respawn(bike.x + Math.cos(bike.heading) * 1.2, bike.z - Math.sin(bike.heading) * 1.2);
+      showBikeBody(false);
+      return true;
+    }
     if (controls.mode() !== "walk") return false;
+    {
+      const b = nearestBike();
+      if (b) {
+        const car = controls.car();
+        cycling = { carAt: car ? { x: car.x, z: car.z, heading: car.heading, damage: car.damage } : { x: b.x, z: b.z, heading: b.heading, damage: 0 } };
+        b.mesh.visible = false;
+        controls.parkCarAt(b.x, b.z, b.heading);
+        const bike = controls.car();
+        if (bike) bike.tune = BIKE_POWER;
+        controls.enterCar();
+        showBikeBody(true);
+        overlay.say("On your bike. E to get off.");
+        return true;
+      }
+    }
     // a car in the traffic, close by: haul the driver out and take it (unless your own car is nearer)
     {
       const me = controls.player();
@@ -681,6 +718,36 @@ async function start(): Promise<void> {
     const me = controls.player();
     return controls.mode() === "walk" && !ownPlane.wrecked && Math.hypot(me.x - ownPlane.x, me.z - ownPlane.z) < 7;
   };
+  // Bicycles about the towns: E to ride one (it goes where you leave it); your car waits where it was
+  const bikes = placeBikes(publicRoads, 90, 11).map((b) => {
+    const mesh = buildBikeMesh([0x2a6fb0, 0xb02a2a, 0x2a8a3a, 0x222222, 0xd8b020][Math.floor(Math.abs(b.x * 7 + b.z)) % 5]);
+    mesh.position.set(b.x, airGround(b.x, b.z), b.z);
+    mesh.rotation.set(0, b.heading, 0.25); // leaning on its stand
+    scene.add(mesh);
+    return { ...b, mesh };
+  });
+  const riderBike = buildBikeMesh(0x2a6fb0);
+  riderBike.visible = false;
+  carMesh.add(riderBike);
+  let cycling: { carAt: { x: number; z: number; heading: number; damage: number } } | undefined;
+  const BIKE_POWER = 0.03; // of the car's: pedalling pace, about 12 m/s flat out
+  const nearestBike = () => {
+    if (controls.mode() !== "walk") return undefined;
+    const me = controls.player();
+    let best: (typeof bikes)[number] | undefined;
+    let bestD = 2.5;
+    for (const b of bikes) {
+      const d = Math.hypot(b.x - me.x, b.z - me.z);
+      if (d < bestD && b.mesh.visible) {
+        bestD = d;
+        best = b;
+      }
+    }
+    return best;
+  };
+  const showBikeBody = (on: boolean) => {
+    for (const c of carMesh.children) c.visible = c === riderBike ? on : !on;
+  };
   const blasts: { mesh: THREE.Mesh; light: THREE.PointLight; born: number }[] = [];
   const explode = (x: number, y: number, z: number, at: number) => {
     const mesh = new THREE.Mesh(
@@ -715,6 +782,7 @@ async function start(): Promise<void> {
       { colour: "#e0a020", shape: "pint" as const, text: "Pub or bar" },
       { colour: "#ff3b3b", shape: "weapon" as const, text: "Weapon" },
       { colour: "#ffffff", shape: "plane" as const, text: "Aircraft" },
+      { colour: "#5ab0ff", shape: "bike" as const, text: "Bicycle" },
       { colour: "#d02a30", shape: "square" as const, text: "Your car" },
       { colour: "#c9ccd0", shape: "dot" as const, text: "Traffic" },
       { colour: "#f2c21a", shape: "diamond" as const, text: "Train" },
@@ -1146,6 +1214,7 @@ async function start(): Promise<void> {
   });
   let lastFilter = "none";
   const baseFov = camera.fov;
+  let aimZoom = 1;
 
   // Carry on where you left off, unless the address asks to start somewhere.
   const asked = /[?&](e|n)=/.test(window.location.search);
@@ -1293,8 +1362,10 @@ async function start(): Promise<void> {
       }
     }
     for (const b of up) if (BUTTONS[b]?.key) key(BUTTONS[b].key!, false);
-    const driving = controls.mode() === "drive";
+    // the triggers are throttle and brake in a car or an aircraft; on foot, LT aims down the sights
+    const driving = controls.mode() === "drive" || controls.mode() === "pilot";
     controls.setPad({ x: st.move.x, y: st.move.y, throttle: driving ? st.throttle : 0, brake: driving ? st.brake : 0 });
+    padAiming = !driving && st.brake > 0.5;
     if (!driving && controls.mode() === "walk" && st.throttle > 0.5) combat.attack(now / 1000);
     if (wheel.isOpen()) wheel.move(st.look.x * 14, st.look.y * 14);
     else controls.lookBy(st.look.x * 900 * dt, st.look.y * 600 * dt);
@@ -1470,7 +1541,22 @@ async function start(): Promise<void> {
   canvas.addEventListener("mousedown", (e) => {
     if (wheel.isOpen()) return;
     if (e.button === 0 && document.pointerLockElement === canvas) combat.attack(performance.now() / 1000);
+    if (e.button === 2) mouseAiming = true;
   });
+  window.addEventListener("mouseup", (e) => {
+    if (e.button === 2) mouseAiming = false;
+  });
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  // Aiming down the sights: right mouse or LT, on foot with a gun: the view closes in (a rifle's scope
+  // most), the shots go truer, and the look slows for fine aim
+  let mouseAiming = false;
+  let padAiming = false;
+  let adsAmount = 0; // 0 hip, 1 fully aimed
+  const scope = document.createElement("div");
+  scope.style.cssText =
+    "position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;transition:none;" +
+    "background:radial-gradient(circle at 50% 50%, transparent 0 32vh, rgba(0,0,0,.55) 34vh, rgba(0,0,0,.92) 48vh);";
+  document.body.appendChild(scope);
   // Talking: C next to someone on foot; 1 to 4 to reply; C or Escape to stop.
   let talk: { who: number; tree: Tree; node: string } | undefined;
   const showTalk = () => {
@@ -1656,6 +1742,7 @@ async function start(): Promise<void> {
       riding: () => riding,
       traffic: () => traffic,
       trafficPoses: () => trafficPoses,
+      bikes: () => bikes,
       indoors: () => indoors,
       weaponPickups: () => weaponPickups,
       weather: () => weather,
@@ -1833,14 +1920,25 @@ async function start(): Promise<void> {
       }
       if (pub.dropped && pub.dropAt !== undefined && inFor > pub.dropAt + 3) pub.crowd.forEach((f) => f.cheer(false));
     }
+    // aiming down the sights
+    {
+      const gun = combat.current();
+      const want = (mouseAiming || padAiming) && controls.mode() === "walk" && !!gun.magazine && !wheel.isOpen();
+      adsAmount += ((want ? 1 : 0) - adsAmount) * Math.min(1, dt * 10);
+      const zoom = gun.slot === "rifle" ? 0.3 : 0.6; // a rifle's scope closes in most
+      combat.setAiming(adsAmount > 0.5);
+      controls.setLook(settings.sensitivity * (1 - adsAmount * (1 - zoom)), settings.invertY);
+      scope.style.opacity = gun.slot === "rifle" ? String(adsAmount) : String(adsAmount * 0.35);
+      aimZoom = 1 - adsAmount * (1 - zoom);
+    }
     const sway = Math.min(1, high.wobble + drunkWobble(drunk));
     if (sway > 0) {
       const t = now / 1000;
       camera.rotation.z += Math.sin(t * 1.1) * 0.035 * sway;
-      camera.fov = baseFov + Math.sin(t * 0.6) * 5 * sway;
+      camera.fov = baseFov * aimZoom + Math.sin(t * 0.6) * 5 * sway;
       camera.updateProjectionMatrix();
-    } else if (camera.fov !== baseFov) {
-      camera.fov = baseFov;
+    } else if (camera.fov !== baseFov * aimZoom) {
+      camera.fov = baseFov * aimZoom;
       camera.updateProjectionMatrix();
     }
     if (wheel.isOpen()) wheel.draw(combat.slots(), combat.current().id);
@@ -1899,6 +1997,7 @@ async function start(): Promise<void> {
       for (const p of pickups) if (!p.taken) marks.push({ x: p.x, z: p.z, colour: PACKET_CSS[p.id], size: 2.5 });
       for (const p of weaponPickups) if (!p.taken) marks.push({ x: p.x, z: p.z, colour: "#ff3b3b", size: 3, shape: "weapon" });
       for (const d of cashDrops) if (!d.taken) marks.push({ x: d.x, z: d.z, colour: "#7ee07a", size: 2.5, shape: "square" });
+      for (const b of bikes) if (b.mesh.visible) marks.push({ x: b.x, z: b.z, colour: "#5ab0ff", size: 2.5, shape: "bike" });
       for (const i of dealers) {
         const p = pedestrians[i];
         if (!p || p.down) continue;
@@ -1938,6 +2037,7 @@ async function start(): Promise<void> {
         .concat(drunk.units >= 0.5 ? `Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}` : "")
         .concat(atBar() && !ordering ? "C: order at the bar" : "")
         .concat(nearOwnPlane() ? "E: fly your aircraft" : "")
+        .concat(nearestBike() ? "E: ride the bicycle" : "")
         .concat(controls.mode() === "walk" && Math.hypot(controls.player().x - RESERVOIR_GATE.x, controls.player().z - RESERVOIR_GATE.z) < 3.5 ? gateHint(reservoirGate) : "")
         .concat((() => {
           const k = boardableTrain();

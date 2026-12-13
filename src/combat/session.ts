@@ -11,6 +11,7 @@ const WEAPON_NUMBER = (id: string) => WEAPONS.findIndex((w) => w.id === id) + 1;
 
 const POLICE_BY_LEVEL = [0, 1, 2, 4, 5, 7]; // fewer police than there were: a wanted level is a chase, not a siege
 export const MAX_POLICE = 7;
+const ADS_SPREAD = 0.35; // a gun's spread, aimed down the sights
 const POLICE_SIGHT = 60; // metres
 const WITNESS = 30; // metres within which a pedestrian sees a quiet crime
 const HEARD = 60; // metres within which a gunshot is heard
@@ -68,6 +69,7 @@ export function createCombat(opts: {
   let lastHurt = -Infinity;
   /** What you have taken does to you: damage taken, healing and aim. */
   let mods = { resist: 1, regen: 1, spread: 1 };
+  let aimingDown = false;
   let policeSeed = 7;
   const tracers: { line: THREE.Line; until: number }[] = [];
   const tracerMaterial = new THREE.LineBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0.9 });
@@ -109,8 +111,9 @@ export function createCombat(opts: {
   const fire = (w: Weapon, me: { x: number; y: number; z: number }, now: number, rand: () => number) => {
     const origin = camera.getWorldPosition(new THREE.Vector3());
     const dir = camera.getWorldDirection(new THREE.Vector3());
-    dir.x += (rand() - 0.5) * 2 * w.spread * mods.spread;
-    dir.y += (rand() - 0.5) * 2 * w.spread * mods.spread;
+    const steady = aimingDown ? ADS_SPREAD : 1; // down the sights, the shots go truer
+    dir.x += (rand() - 0.5) * 2 * w.spread * mods.spread * steady;
+    dir.y += (rand() - 0.5) * 2 * w.spread * mods.spread * steady;
     dir.normalize();
     const standing: number[] = [];
     const people = actors.flatMap((a, i) => {
@@ -152,6 +155,10 @@ export function createCombat(opts: {
       };
     },
 
+    /** Aiming down the sights (steadier shots), or from the hip. */
+    setAiming(on: boolean) {
+      aimingDown = on;
+    },
     /** God mode: set health outright. */
     setHealth(h: number) {
       player.health = Math.max(0, Math.min(100, h));
