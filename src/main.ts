@@ -39,6 +39,7 @@ import { buildCarMesh } from "./player/carMesh";
 import { attachControls } from "./player/controls";
 import { streamChunks } from "./world/chunks";
 import { boardFor, hhmm, servicesFor, timeAt } from "./world/timetable";
+import { type Disaster, intensityOf, rollDisaster } from "./world/disasters";
 import { nearestNode, routeBetween } from "./npc/busroute";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
@@ -272,10 +273,11 @@ async function start(): Promise<void> {
   /** Water a car can't drive into: a lake or the reservoir, or the sea where the ground is below it. */
   const wet = (x: number, z: number) => {
     if (onDeck(x, z)) return false; // a bridge carries you over
-    if (groundAt && groundAt(x, z) < SEA_LEVEL - 0.25) return true;
+    if (groundAt && groundAt(x, z) < SEA_LEVEL + floodRise - 0.25) return true; // the sea, or a storm surge over the low ground
     return waterBodies.some((w) => inPoly(w.points, x, z));
   };
   let groundAt: ((x: number, z: number) => number) | undefined;
+  let floodRise = 0; // metres the sea stands above its usual level in a storm surge
   let onDeck: (x: number, z: number) => boolean = () => false;
   const TRAFFIC_RADIUS = 1.3; // metres: a small car, seen as a circle
   const STEAL_REACH = 3.2; // metres from a car in the traffic to take it
@@ -1568,6 +1570,11 @@ async function start(): Promise<void> {
       for (const sub of SUBSTANCES) habit.stash[sub.id] += 5;
       overlay.say("Five of everything.");
     });
+    ui.action("Start a natural disaster", () => {
+      const kinds = ["surge", "earthquake", "gale"] as const;
+      startDisaster({ kind: kinds[Math.floor(Math.random() * 3)], start: gameMinute(), length: 0 });
+      menu.close();
+    });
     ui.action("£1,000", () => {
       wallet.cash += 1000;
       overlay.say("£1,000 richer.");
@@ -1763,6 +1770,23 @@ async function start(): Promise<void> {
     }
   };
   const ROUND_COST = 12;
+  let disaster: Disaster | undefined;
+  let disasterHour = -1;
+  let quake = 0;
+  let lightningUntil = 0;
+  const gameMinute = () => (clock.day ?? 0) * 1440 + clock.minutes;
+  const startDisaster = (d: Disaster) => {
+    disaster = { ...d, length: d.length || { surge: 90, earthquake: 3, gale: 120 }[d.kind] };
+    const me = controls.player();
+    if (d.kind === "earthquake") alarm(pedestrians, walkGraph, me.x, me.z, 120, Math.random); // everyone runs
+    overlay.say(
+      d.kind === "surge"
+        ? "STORM SURGE: the sea's coming in over the low ground. Get up high, and keep the car out of it."
+        : d.kind === "earthquake"
+          ? "EARTHQUAKE! Everything's shaking."
+          : "GALE WARNING: a storm's blowing in off the bay. Mind the gusts on the road.",
+    );
+  };
   // A write-off: V offers the garage's terms instead of a car out of nowhere
   let recovering = false;
   const showRecovery = () => overlay.setDialogue(recovering ? recoveryLines(wallet.cash).join("\n") : undefined);
@@ -1902,6 +1926,7 @@ async function start(): Promise<void> {
       trainsAll: () => trains,
       coaches: () => coaches,
       busStops: () => busStops,
+      disaster: (kind: "surge" | "earthquake" | "gale") => startDisaster({ kind, start: gameMinute(), length: 0 }),
       indoors: () => indoors,
       weaponPickups: () => weaponPickups,
       weather: () => weather,
@@ -2016,7 +2041,9 @@ async function start(): Promise<void> {
     // what you have taken, and what you pick up
     stepHabit(habit, dt);
     const high = effects(habit);
-    controls.setPace(high.pace * (god.on ? god.walkPace : 1));
+    // wading through floodwater is slow going
+    const wading = controls.mode() === "walk" && floodRise > 0.2 && (groundAt?.(controls.player().x, controls.player().z) ?? 99) < SEA_LEVEL + floodRise - 0.3;
+    controls.setPace(high.pace * (god.on ? god.walkPace : 1) * (wading ? 0.45 : 1));
     combat.setRapidFire(god.on && god.rapidFire);
     combat.setInfiniteAmmo(god.on && god.infiniteAmmo);
     if (god.on) {
@@ -2218,6 +2245,44 @@ async function start(): Promise<void> {
       weather.left = 9999;
     }
     stepWeather(weather, dt, Math.random);
+    // natural disasters: a one-in-a-hundred chance each game hour
+    {
+      const nowMin = gameMinute();
+      const hour = Math.floor(nowMin / 60);
+      if (hour !== disasterHour) {
+        disasterHour = hour;
+        if (!disaster) {
+          const d = rollDisaster(Math.random, nowMin);
+          if (d) startDisaster(d);
+        }
+      }
+      const I = disaster ? intensityOf(disaster, nowMin) : 0;
+      if (disaster && nowMin > disaster.start + disaster.length) {
+        overlay.say(disaster.kind === "surge" ? "The water's going down." : disaster.kind === "gale" ? "The wind's dropping." : "The ground's still at last.");
+        disaster = undefined;
+      }
+      floodRise = disaster?.kind === "surge" ? 3 * I : 0;
+      sea.position.y = SEA_LEVEL + floodRise;
+      if (disaster?.kind === "gale" && I > 0) {
+        weather.kind = weather.next = "rain";
+        weather.blend = 1;
+        weather.left = Math.max(weather.left, 60);
+        // gusts shove the car about
+        const car = controls.car();
+        if (car && controls.mode() === "drive") {
+          const gust = Math.sin(now / 700) * Math.sin(now / 2300) * 2.5 * I;
+          car.x += gust * dt;
+        }
+        // lightning
+        if (Math.random() < dt * 0.25 * I) lightningUntil = now + 120;
+      }
+      if (disaster?.kind === "earthquake" && I > 0) {
+        quake = 0.35 * I;
+        const car = controls.car();
+        if (car && controls.mode() === "drive") car.damage = Math.min(99, car.damage + dt * 4 * I);
+        habit.sanity = Math.max(0, habit.sanity - dt * 1.5 * I);
+      } else quake = 0;
+    }
     const light = lightingAt(clock.minutes, weather);
     const sunNow = sunAt(clock.minutes);
     const moonNow = moonAt(clock.day, clock.minutes);
@@ -2253,7 +2318,12 @@ async function start(): Promise<void> {
     fogColour.copy(daySky).lerp(greySky, Math.min(1, light.fog * 900)).lerp(nightSky, light.night);
     (scene.fog as THREE.FogExp2).color.copy(fogColour);
     (scene.fog as THREE.FogExp2).density = light.fog * (1 + light.night * 0.5);
-    renderer.toneMappingExposure = 0.9 + 0.2 * light.night; // let the eye adjust a little at night
+    renderer.toneMappingExposure = (0.9 + 0.2 * light.night) * (now < lightningUntil ? 3.5 : 1); // let the eye adjust a little at night; lightning lights everything
+    if (quake > 0) {
+      camera.position.x += (Math.random() - 0.5) * quake;
+      camera.position.y += (Math.random() - 0.5) * quake;
+      camera.rotation.z += (Math.random() - 0.5) * quake * 0.05;
+    }
     if (now - districtAt0 > 500) {
       const me = controls.player();
       district = districtAt(places, me.x, me.z, Math.max(world.groundHeight(me.x, me.z), SEA_LEVEL));
