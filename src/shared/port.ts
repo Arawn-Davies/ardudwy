@@ -353,6 +353,9 @@ const SWITCH_CONTROLS: [string, string][] = [
   ["Right stick", "look"],
   ["B (hold) or L-stick click", "run"],
   ["A", "jump"],
+  ["Y", "get in or out of your car; take one from the traffic"],
+  ["ZR / ZL", "accelerate / brake and reverse"],
+  ["Left stick (driving)", "steer; B: handbrake"],
   ["+", "this menu"],
   ["D-pad, A, B", "move about the menu, choose, back"],
 ];
