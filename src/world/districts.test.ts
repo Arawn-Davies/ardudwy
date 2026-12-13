@@ -30,6 +30,8 @@ test("near a village or hamlet you're there; the closest for its size wins", () 
   expect(districtAt(data, 320, 1480, 20)).toBe("Fronhill");
 });
 
-test("anywhere else is open country", () => expect(districtAt(data, 5000, 5000, 200)).toBe("Ardudwy"));
+test("anywhere else is near the nearest town or village", () => expect(districtAt(data, 5000, 5000, 200)).toMatch(/^Near /));
+test("with no towns or villages at all, it's the open country", () =>
+  expect(districtAt({ places: [], areas: [] }, 5000, 5000, 200)).toBe("Open country"));
 
 test("bad data is refused", () => expect(() => parsePlaces({ places: "no" })).toThrow());

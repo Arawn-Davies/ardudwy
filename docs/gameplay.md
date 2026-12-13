@@ -139,7 +139,7 @@ Weapons come in five slots: melee, pistols, shotguns, submachine guns and rifles
 
 ### The police
 
-Witnessed crimes raise your wanted level, up to five stars (Heddlu). The police turn out in
+Witnessed crimes raise your wanted level, up to five stars (Police, on the HUD). The police turn out in
 proportion: at one star they come to grab you, from two they shoot. Stay out of sight for 20
 seconds to drop a level.
 
@@ -151,7 +151,7 @@ out drops some cash.
 
 ### Health
 
-Your health (Iechyd) recovers when you're left alone. At none, you're told what did it ("WASTED:
+Your health recovers when you're left alone. At none, you're told what did it ("WASTED:
 Shot by the police") and come round on a street nearby with the slate wiped clean.
 
 ## Money

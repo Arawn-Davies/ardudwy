@@ -1852,7 +1852,7 @@ async function start(): Promise<void> {
     settings: { ...settings },
     controllerName: () => connectedPad()?.id,
     about:
-      "Ardudwy: an open world set in and around Harlech, Gwynedd.\n" +
+      "An open world set in and around Harlech, Gwynedd.\n" +
       "The ground is real (Welsh Government 1 m LiDAR, OS Terrain 50); roads, buildings, the railway and place names come from OpenStreetMap; everything else is made up.\n\n" +
       manifest.attribution.join("\n"),
     onChange: (next) => {
