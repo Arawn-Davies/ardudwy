@@ -64,4 +64,6 @@ class App {
   View view_;
   Sky sky_;
   MenuView menu_;
+  double peopleMs_ = 0;  // what walking the people costs (logged every 120 frames)
+  int peopleFrames_ = 0;
 };

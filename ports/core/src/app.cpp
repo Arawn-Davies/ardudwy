@@ -17,7 +17,7 @@ constexpr float FREE_FACTOR = 1.3f;
 constexpr float FREE_MARGIN = 150;
 constexpr int UPLOADS_PER_FRAME = 2;  // units uploaded a frame (the rest wait their turn)
 constexpr float BIG = 20000;          // metres across: the backdrop, pushed back in depth
-constexpr bool PEOPLE = false;        // the walkers: not drawn yet (being finished)
+constexpr bool PEOPLE = true;         // the walkers near you
 
 std::string readText(const std::string& path) {
   std::ifstream f(path, std::ios::binary);
@@ -139,7 +139,14 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     view_ = script_->step(pad, std::min(dt, 0.1f));
     if (view_.place != was) std::printf("%s\n", view_.place.c_str());
     sky_ = script_->tickSky(std::min(dt, 0.1f));
+    const auto tp = std::chrono::steady_clock::now();
     const auto parts = PEOPLE ? script_->stepPeople(view_.x, view_.z, std::min(dt, 0.1f)) : std::vector<Script::Instances>{};
+    peopleMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tp).count();
+    if (++peopleFrames_ == 120) {
+      std::printf("people: %.2f ms a frame\n", peopleMs_ / peopleFrames_);
+      peopleMs_ = 0;
+      peopleFrames_ = 0;
+    }
     for (size_t k = 0; k < parts.size() && k < people_.size(); k++) people_[k].update(personParts_[k], parts[k].matrices, parts[k].colours);
   }
   stream(view_.x, view_.z);
