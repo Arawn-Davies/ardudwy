@@ -78,6 +78,19 @@ differently and people notice: slurring after a few pints, telling everyone
 you love them on MDMA, insisting the castle is breathing on LSD, and the
 police will ask what you've taken.
 
+The Cambrian Line runs through, where OpenStreetMap has it, from Tygwyn
+through Harlech, Llandanwg and Pensarn to Llanbedr: ballast, sleepers and
+rails, platforms, shelters and station signs. Two trains run it end to end
+and back, slowing for each station, standing for twenty seconds and going
+on. At a station, E boards a standing train (a ticket is £3.50; with no
+money you ride anyway) and you get off at the next stop. Don't stand on the
+line. The line, stations and trains are on both maps. `refresh-railway` and
+`railway` in the pipeline refresh and write `public/world/railway.json`.
+
+You can see into buildings through their windows: the walls have openings
+where the windows are, the glass is clear up close and darkens with
+distance, and the dozen buildings nearest you have their rooms furnished.
+
 Traffic drives the roads on the left, at about the limit for each road,
 keeping its distance, stopping for people and for you, and turning at
 random at junctions. It follows the time of day: busiest in the morning

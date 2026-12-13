@@ -41,6 +41,7 @@ import { createWheel } from "./ui/wheel";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
+import { type Railway, type Train, newTrain, parseRailway, stepTrain, trackAt } from "./world/railway";
 import { type Vehicle, buildDriveGraph, densityAt, spawnVehicle, stepTraffic, vehiclePose } from "./npc/traffic";
 import { WEAPONS } from "./combat/weapons";
 import { buildWeaponMesh } from "./combat/weaponMesh";
@@ -302,6 +303,18 @@ async function start(): Promise<void> {
   controls.setUse(() => {
     if (controls.mode() !== "walk") return false;
     const me = controls.player();
+    const k = boardableTrain();
+    if (k !== undefined && k >= 0) {
+      const t = trains[k].t;
+      const to = nextStation({ ...t, along: t.along + t.dir * 2 });
+      if (wallet.cash >= 3.5) {
+        wallet.cash = Math.round((wallet.cash - 3.5) * 100) / 100;
+        overlay.say(`You buy a ticket (£3.50) and get on. Next stop: ${to?.name ?? "the end of the line"}.`);
+      } else overlay.say(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`);
+      riding = { train: k, from: t.at ?? "" };
+      figure.visible = false;
+      return true;
+    }
     if (indoors) {
       if (me.y > indoors.plan.floor0 + 1 || !doorNear(me.x, me.z, [indoors.building])) return false;
       const out = stepOutside(indoors.building);
@@ -326,6 +339,11 @@ async function start(): Promise<void> {
     }
     const b = doorNear(me.x, me.z, world.buildings);
     if (!b) return false;
+    const glimpse = glimpses.get(b.id);
+    if (glimpse) {
+      scene.remove(glimpse);
+      glimpses.delete(b.id);
+    }
     const room = buildInterior(b, world.groundHeight);
     scene.add(room);
     const plan = room.userData.plan as Plan;
@@ -432,6 +450,9 @@ async function start(): Promise<void> {
       { colour: "#ffffff", shape: "plane" as const, text: "Aircraft" },
       { colour: "#d02a30", shape: "square" as const, text: "Your car" },
       { colour: "#c9ccd0", shape: "dot" as const, text: "Traffic" },
+      { colour: "#f2c21a", shape: "diamond" as const, text: "Train" },
+      { colour: "#ffffff", shape: "square" as const, text: "Station" },
+      { line: "#2a2a2a", width: 3, text: "Railway" },
       { line: "#d9d6cf", width: 5, text: "Road" },
       { line: "#b9ad8a", width: 2, text: "Footpath or track" },
       { area: "#8a857c", text: "Building" },
@@ -472,6 +493,187 @@ async function start(): Promise<void> {
       scene.add(mesh);
     }
   }
+
+  // The railway: the Cambrian Line from OpenStreetMap, its stations, and two trains running it.
+  let rail: Railway | undefined;
+  const trains: { t: Train; cars: THREE.Group[] }[] = [];
+  let riding: { train: number; from: string } | undefined;
+  const CAR_LENGTH = 23; // metres: a two-car diesel unit
+  const buildTrainCar = (front: boolean) => {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.0, CAR_LENGTH - 0.6), new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.4, metalness: 0.3 }));
+    body.position.y = 2.0;
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.84, 0.35, CAR_LENGTH - 0.6), new THREE.MeshStandardMaterial({ color: 0xb8202a, roughness: 0.5 }));
+    stripe.position.y = 1.0;
+    const windows = new THREE.Mesh(new THREE.BoxGeometry(2.86, 0.8, CAR_LENGTH - 3), new THREE.MeshStandardMaterial({ color: 0x1b2530, roughness: 0.1, metalness: 0.5, emissive: 0x000000 }));
+    windows.position.y = 2.5;
+    windows.name = "trainWindows";
+    const under = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.7, CAR_LENGTH - 4), new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 }));
+    under.position.y = 0.55;
+    g.add(body, stripe, windows, under);
+    if (front) {
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(2.7, 1.6, 0.6), new THREE.MeshStandardMaterial({ color: 0xf2c21a, roughness: 0.5 })); // the yellow warning front
+      nose.position.set(0, 1.6, -(CAR_LENGTH / 2 - 0.2));
+      g.add(nose);
+    }
+    g.traverse((o) => (o.castShadow = true));
+    scene.add(g);
+    return g;
+  };
+  fetch(`${WORLD_URL}railway.json`)
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`railway.json: ${r.status}`))))
+    .then((j) => {
+      const r = parseRailway(j);
+      rail = r;
+      const ground = (x: number, z: number) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
+      // the track: ballast, sleepers and two rails, sampled every few metres along the line
+      const STEP = 3;
+      const ballast: number[] = [];
+      const rails: number[] = [];
+      const strip = (out: number[], a: { x: number; z: number; heading: number }, b: { x: number; z: number; heading: number }, off: number, half: number, lift: number) => {
+        const corner = (p: { x: number; z: number; heading: number }, side: number) => {
+          const rx = Math.cos(p.heading);
+          const rz = -Math.sin(p.heading);
+          const x = p.x + rx * (off + side * half);
+          const z = p.z + rz * (off + side * half);
+          return [x, ground(p.x, p.z) + lift, z];
+        };
+        const [a0, a1, b0, b1] = [corner(a, -1), corner(a, 1), corner(b, -1), corner(b, 1)];
+        out.push(...a0, ...b0, ...a1, ...a1, ...b0, ...b1);
+      };
+      for (let s = 0; s + STEP <= r.length; s += STEP) {
+        const a = trackAt(r, s);
+        const b = trackAt(r, s + STEP);
+        strip(ballast, a, b, 0, 1.6, 0.12);
+        strip(rails, a, b, -0.72, 0.04, 0.32);
+        strip(rails, a, b, 0.72, 0.04, 0.32);
+      }
+      const mesh = (pos: number[], colour: number, rough: number, metal = 0) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+        g.computeVertexNormals();
+        const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: colour, roughness: rough, metalness: metal, side: THREE.DoubleSide }));
+        m.receiveShadow = true;
+        m.name = "railway";
+        scene.add(m);
+      };
+      mesh(ballast, 0x6f6a62, 1);
+      mesh(rails, 0x8c8f93, 0.3, 0.8);
+      const sleeperCount = Math.floor(r.length / 0.7);
+      const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 0.14, 0.26), new THREE.MeshStandardMaterial({ color: 0x4a3a2c, roughness: 0.9 }), sleeperCount);
+      const m4 = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const up = new THREE.Vector3(0, 1, 0);
+      const one = new THREE.Vector3(1, 1, 1);
+      for (let i = 0; i < sleeperCount; i++) {
+        const p = trackAt(r, i * 0.7);
+        q.setFromAxisAngle(up, p.heading);
+        sleepers.setMatrixAt(i, m4.compose(new THREE.Vector3(p.x, ground(p.x, p.z) + 0.2, p.z), q, one));
+      }
+      sleepers.receiveShadow = true;
+      scene.add(sleepers);
+      // platforms and stations: a raised slab, a shelter and the name on a sign
+      const slab = new THREE.MeshStandardMaterial({ color: 0x9a968c, roughness: 0.9 });
+      for (const pl of r.platforms) {
+        for (let i = 0; i + 3 < pl.length; i += 2) {
+          const ax = pl[i], az = pl[i + 1], bx = pl[i + 2], bz = pl[i + 3];
+          const len = Math.hypot(bx - ax, bz - az);
+          if (len < 0.5) continue;
+          const m = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.9, len + 1.2), slab);
+          m.position.set((ax + bx) / 2, ground((ax + bx) / 2, (az + bz) / 2) + 0.45, (az + bz) / 2);
+          m.rotation.y = Math.atan2(-(bx - ax), -(bz - az));
+          m.receiveShadow = true;
+          scene.add(m);
+        }
+      }
+      for (const st of r.stations) {
+        const p = trackAt(r, st.along);
+        const rx = Math.cos(p.heading);
+        const rz = -Math.sin(p.heading);
+        const side = Math.sign((st.x - p.x) * rx + (st.z - p.z) * rz) || 1;
+        const sx = p.x + rx * side * 5.5;
+        const sz = p.z + rz * side * 5.5;
+        const shelter = new THREE.Mesh(new THREE.BoxGeometry(3, 2.4, 1.4), new THREE.MeshStandardMaterial({ color: 0x2f4a3a, roughness: 0.6, transparent: true, opacity: 0.85 }));
+        shelter.position.set(sx, ground(sx, sz) + 1.2, sz);
+        shelter.rotation.y = p.heading;
+        shelter.castShadow = true;
+        scene.add(shelter);
+        const c = document.createElement("canvas");
+        c.width = 512;
+        c.height = 128;
+        const g = c.getContext("2d")!;
+        g.fillStyle = "#f4f4f4";
+        g.fillRect(0, 0, 512, 128);
+        g.fillStyle = "#b8202a";
+        g.fillRect(0, 96, 512, 32);
+        g.fillStyle = "#1a1a1a";
+        g.font = "bold 64px Helvetica, Arial, sans-serif";
+        g.textAlign = "center";
+        g.fillText(st.name, 256, 72);
+        const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c) }));
+        sign.scale.set(4, 1, 1);
+        sign.position.set(sx + rx * side * 1.5, ground(sx, sz) + 3.4, sz + rz * side * 1.5);
+        scene.add(sign);
+      }
+      // two trains, one each way
+      for (const [along, dir] of [[0, 1], [r.length, -1]] as const) trains.push({ t: newTrain(along, dir), cars: [buildTrainCar(true), buildTrainCar(false)] });
+      minimap.addLine(r.points, "#2a2a2a", 3);
+      minimap.addLine(r.points, "#e8e8e8", 1.5, [6, 6]);
+    })
+    .catch((e) => console.warn(e));
+  const trainPose = (k: number, car: number) => {
+    const t = trains[k].t;
+    // the front car leads in the direction of travel
+    const along = t.along + t.dir * (car === 0 ? CAR_LENGTH / 2 : -CAR_LENGTH / 2);
+    const p = trackAt(rail!, along);
+    return { ...p, heading: t.dir === 1 ? p.heading : p.heading + Math.PI };
+  };
+  const nextStation = (t: Train) => {
+    if (!rail) return undefined;
+    const ahead = rail.stations.filter((s) => (s.along - t.along) * t.dir > 1);
+    return t.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
+  };
+  const boardableTrain = () => {
+    if (!rail || riding || controls.mode() !== "walk") return undefined;
+    const me = controls.player();
+    // a train stood at a station, with you within a few metres of either car
+    return trains.findIndex(({ t }, k) => t.waiting > 0 && !!t.at && [0, 1].some((c) => {
+      const p = trainPose(k, c);
+      return Math.hypot(p.x - me.x, p.z - me.z) < 9;
+    }));
+  };
+
+  // Rooms you can see into: the furnished interiors of the buildings nearest you, built a few at a time.
+  const glimpses = new Map<number, THREE.Group>();
+  const GLIMPSE_RANGE = 40; // metres: past this the glass has gone dark (see GLASS_CLEAR, GLASS_OPAQUE)
+  const GLIMPSE_MAX = 12;
+  let glimpseCheck = 0;
+  const updateGlimpses = (now: number) => {
+    if (now - glimpseCheck < 400) return;
+    glimpseCheck = now;
+    const me = controls.player();
+    const near = world.buildings
+      .filter((b) => Math.hypot(b.points[0] - me.x, b.points[1] - me.z) < GLIMPSE_RANGE && b.id !== indoors?.building.id)
+      .sort((a, b) => Math.hypot(a.points[0] - me.x, a.points[1] - me.z) - Math.hypot(b.points[0] - me.x, b.points[1] - me.z))
+      .slice(0, GLIMPSE_MAX);
+    const keep = new Set(near.map((b) => b.id));
+    for (const [id, room] of glimpses) {
+      if (keep.has(id)) continue;
+      scene.remove(room);
+      room.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+      glimpses.delete(id);
+    }
+    // build at most one a check, nearest first, so walking about never stutters
+    const next = near.find((b) => !glimpses.has(b.id));
+    if (next) {
+      const room = buildInterior(next, world.groundHeight, { lights: false });
+      room.traverse((o) => {
+        if (o.name === "panes" || o.name === "door") o.visible = false; // the outside glass and door are already there
+      });
+      scene.add(room);
+      glimpses.set(next.id, room);
+    }
+  };
 
   // Traffic: cars on the roads, more by day and at rush hour, few at night, coming and going out of sight.
   const driveGraph = buildDriveGraph(world.roads);
@@ -849,6 +1051,9 @@ async function start(): Promise<void> {
       dealers: () => [...dealers],
       pickups: () => pickups,
       clock: () => clock,
+      trains: () => trains,
+      rail: () => rail,
+      riding: () => riding,
       traffic: () => traffic,
       indoors: () => indoors,
       weaponPickups: () => weaponPickups,
@@ -1013,6 +1218,13 @@ async function start(): Promise<void> {
         const at = pedestrianPose(a, walkGraph);
         marks.push({ x: at.x, z: at.z, colour: "#1c3fb0", size: 3.5, shape: "pig" });
       }
+      if (rail) {
+        for (const st of rail.stations) marks.push({ x: st.x, z: st.z, colour: "#ffffff", size: 3, shape: "square", label: st.name });
+        trains.forEach((_, k) => {
+          const p = trainPose(k, 0);
+          marks.push({ x: p.x, z: p.z, colour: "#f2c21a", size: 4, shape: "diamond" });
+        });
+      }
       for (const p of trafficPoses) marks.push({ x: p.x, z: p.z, colour: "#c9ccd0", size: 2 });
       for (const f of flights) if (f.mesh.visible) marks.push({ x: f.plane.x, z: f.plane.z, colour: "#ffffff", size: 3.5, shape: "plane" });
       const car = controls.car();
@@ -1033,6 +1245,12 @@ async function start(): Promise<void> {
         .concat(dealerLine)
         .concat(drunk.units >= 0.5 ? `Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}` : "")
         .concat(atBar() && !ordering ? "C: order at the bar" : "")
+        .concat((() => {
+          const k = boardableTrain();
+          if (k === undefined || k < 0) return riding ? "On the train" : "";
+          const t = trains[k].t;
+          return `E: board the train to ${nextStation({ ...t, along: t.along + t.dir * 2 })?.name ?? "the end of the line"} (£3.50)`;
+        })())
         .filter(Boolean)
         .join("   "),
     );
@@ -1171,6 +1389,54 @@ async function start(): Promise<void> {
       if (trafficBody.instanceColor) trafficBody.instanceColor.needsUpdate = true;
       headlightMat.emissive.setHex(light.lampsOn ? 0xfff0c0 : 0x000000);
       headlightMat.emissiveIntensity = light.lampsOn ? 3 : 0;
+    }
+
+    if (!indoors) updateGlimpses(now);
+
+    // trains
+    if (rail) {
+      const me = controls.player();
+      trains.forEach(({ t, cars }, k) => {
+        const ev = stepTrain(t, rail!, dt);
+        cars.forEach((g, c) => {
+          const p = trainPose(k, c);
+          g.position.set(p.x, Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL) + 0.3, p.z);
+          g.rotation.y = p.heading;
+          const w = g.getObjectByName("trainWindows") as THREE.Mesh;
+          (w.material as THREE.MeshStandardMaterial).emissive.setHex(light.lampsOn ? 0xffe0a0 : 0x000000);
+          (w.material as THREE.MeshStandardMaterial).emissiveIntensity = light.lampsOn ? 0.6 : 0;
+        });
+        if (riding?.train === k) {
+          if (ev?.arrived) {
+            // off on the platform side, beside the train
+            const p = trainPose(k, 0);
+            const st = rail!.stations.find((s) => s.name === ev.arrived)!;
+            const rx = Math.cos(p.heading);
+            const rz = -Math.sin(p.heading);
+            const side = Math.sign((st.x - p.x) * rx + (st.z - p.z) * rz) || 1;
+            riding = undefined;
+            figure.visible = true;
+            controls.respawn(p.x + rx * side * 3.2, p.z + rz * side * 3.2);
+            overlay.say(`${ev.arrived}. You get off the train.`);
+          } else {
+            const p = trainPose(k, 1);
+            controls.respawn(p.x, p.z); // you ride in the back car
+          }
+        } else if (controls.mode() === "walk" && t.speed > 2) {
+          // standing on the line in front of a moving train is the end of you
+          for (let c = 0; c < 2; c++) {
+            const p = trainPose(k, c);
+            const fx = -Math.sin(p.heading);
+            const fz = -Math.cos(p.heading);
+            const ax = me.x - p.x;
+            const az = me.z - p.z;
+            if (Math.abs(ax * fx + az * fz) < CAR_LENGTH / 2 && Math.abs(-ax * fz + az * fx) < 1.8) {
+              combat.hurt(100, now / 1000);
+              overlay.say("You were hit by a train.");
+            }
+          }
+        }
+      });
     }
 
     // planes

@@ -218,6 +218,16 @@ export function createMinimap(base: {
       c.font = "bold 12px ui-monospace, Menlo, monospace";
       c.fillText("N", SIZE / 2 - 4, 14);
     },
+    /** Draw a line onto the map itself (a railway, say), once. */
+    addLine(points: number[], colour: string, width: number, dash: number[] = []) {
+      b.save();
+      b.strokeStyle = colour;
+      b.lineWidth = width;
+      b.setLineDash(dash);
+      path(points, false);
+      b.stroke();
+      b.restore();
+    },
     /** Open or close the large map. */
     toggleBig() {
       big = !big;

@@ -6,7 +6,7 @@ import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry } from "./structures";
-import { buildFacadeGeometries } from "./facades";
+import { buildFacadeGeometries, facadeLayout } from "./facades";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
@@ -34,6 +34,10 @@ export type LoadResult = {
   roads: Road[];
 };
 
+/** Window glass: see-through up to GLASS_CLEAR metres away, where the rooms behind are furnished, opaque by GLASS_OPAQUE. */
+export const GLASS_CLEAR = 25;
+export const GLASS_OPAQUE = 45;
+const GLASS_NEAR_OPACITY = 0.22;
 const TILE_STRIDE = 2; // the nearest, finest level: also the surface things stand on
 // Coarser levels of each tile and the distance (m) beyond which each is used.
 const TILE_LEVELS = [
@@ -311,12 +315,24 @@ export async function loadWorld(
       buildingGroup.name = "buildings";
       const wallMaterial = new THREE.MeshStandardMaterial({ color: WALL_COLOUR, roughness: 1 });
       const roofMaterial = new THREE.MeshStandardMaterial({ color: ROOF_COLOUR, roughness: 0.9 });
-      const glassMaterial = new THREE.MeshStandardMaterial({ color: 0x2b3946, roughness: 0.12, metalness: 0.5 });
+      // window glass you can see through up close, where the rooms behind are furnished, turning to
+      // dark reflective glass with distance, so a far building is never seen straight through
+      const glassMaterial = new THREE.MeshStandardMaterial({ color: 0x2b3946, roughness: 0.08, metalness: 0.4, transparent: true, depthWrite: false });
+      glassMaterial.customProgramCacheKey = () => "glass-fades-with-distance";
+      glassMaterial.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <dithering_fragment>",
+          `#include <dithering_fragment>
+          float glassDistance = length(vViewPosition);
+          gl_FragColor.a = mix(${GLASS_NEAR_OPACITY.toFixed(2)}, 1.0, smoothstep(${GLASS_CLEAR.toFixed(1)}, ${GLASS_OPAQUE.toFixed(1)}, glassDistance));`,
+        );
+      };
       const frameMaterial = new THREE.MeshStandardMaterial({ color: 0xeeece6, roughness: 0.7 });
       const doorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
       const byChunk = groupByChunk(all, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
       for (const [key, list] of byChunk) {
-        const { walls, roofs } = buildBuildingGeometries(list, BUILDING_FOOTING);
+        const holesFor = (b: Building) => facadeLayout(b, groundHeight).windows;
+        const { walls, roofs } = buildBuildingGeometries(list, BUILDING_FOOTING, holesFor);
         const wallMesh = new THREE.Mesh(walls, wallMaterial);
         wallMesh.name = `buildings:walls:${key}`;
         const roofMesh = new THREE.Mesh(roofs, roofMaterial);
