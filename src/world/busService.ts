@@ -1,0 +1,230 @@
+import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { buildHumanFigure } from "../npc/human";
+import { nearestNode, routeBetween } from "../npc/busroute";
+import { type DriveGraph, laneOffset } from "../npc/traffic";
+import type { Places } from "./districts";
+import { type Railway, type Station, trackAt } from "./railway";
+import { boardFor, hhmm } from "./timetable";
+
+/**
+ * The buses: a stop at every station (where the rail replacement coach calls) and on the main road
+ * through each town and village, with someone waiting who may have a word; the timetable you can read at
+ * a stop or a station; the departure boards on the platforms; and the coaches sent out by road for the
+ * trains that are cancelled. Shared by the web game and the native ports.
+ */
+
+export type BusStop = { x: number; z: number; name: string; station?: string; waiting: ReturnType<typeof buildHumanFigure>[]; spokeHour: number };
+
+export const ENCOUNTERS: { say: string; cash?: number; sanity?: number }[] = [
+  { say: "Bus is forty minutes late. Again. I could've walked to Porthmadog by now." },
+  { say: "Want half my pasty? I can't finish it.", sanity: 4 },
+  { say: "Got fifty pee for the bus? I'm short.", cash: -1 },
+  { say: "Rail replacement bus, is it? I'll believe it when I see it." },
+  { say: "Found this on the seat. Not mine. Have it.", cash: 5 },
+  { say: "My nain waited here in 1974. Same bus, I reckon." },
+  { say: "You look like you need a lift. My cousin's got a van. Don't ask what's in the back." },
+  { say: "Sheep got on the bus last week. Driver let it ride to Talsarnau." },
+];
+
+/** m/s: how fast a replacement coach goes. */
+export const COACH_SPEED = 12;
+/** Seconds a coach waits at each station. */
+const COACH_WAIT = 20;
+
+/**
+ * Place the stops by the kerb of a plain stretch of road near each station and town, with their poles and
+ * flags (merged, one mesh each) and one or two people waiting (each added with `add`).
+ */
+export function placeBusStops(
+  stations: Station[],
+  places: Places,
+  graph: DriveGraph,
+  ground: (x: number, z: number) => number,
+  add: (o: THREE.Object3D) => void,
+): { stops: BusStop[]; poles?: THREE.Mesh; flags?: THREE.Mesh } {
+  const stops: BusStop[] = [];
+  const wanted: { x: number; z: number; name: string; station?: string }[] = [
+    ...stations.map((st) => ({ x: st.x, z: st.z, name: st.name, station: st.name })),
+    ...places.places.filter((p) => p.kind === "town" || p.kind === "village").map((p) => ({ x: p.x, z: p.z, name: p.name })),
+  ];
+  // the nearest point on a plain stretch of road (not a junction, where the kerb runs into the side road)
+  const plainNear = (x: number, z: number) => {
+    let best: number | undefined;
+    let bestD = Infinity;
+    for (let n = 0; n < graph.count; n++) {
+      if (graph.neighbours(n).length !== 2) continue;
+      const d = (graph.x(n) - x) ** 2 + (graph.z(n) - z) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = n;
+      }
+    }
+    return best ?? nearestNode(graph, x, z);
+  };
+  const poleGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.7, 6);
+  const flagGeo = new THREE.BoxGeometry(0.06, 0.45, 0.6);
+  const poleList: THREE.BufferGeometry[] = [];
+  const flagList: THREE.BufferGeometry[] = [];
+  for (const w of wanted) {
+    const n = plainNear(w.x, w.z);
+    if (n === undefined) continue;
+    const rx = graph.x(n), rz = graph.z(n);
+    if (Math.hypot(rx - w.x, rz - w.z) > 400) continue; // no road anywhere near
+    if (stops.some((b) => Math.hypot(b.x - rx, b.z - rz) < 150)) continue;
+    // by the kerb: off the road to one side, however the road runs
+    const nb = graph.neighbours(n)[0];
+    const ex = nb !== undefined ? graph.x(nb) - rx : 1, ez = nb !== undefined ? graph.z(nb) - rz : 0;
+    const el = Math.hypot(ex, ez) || 1;
+    const out = (nb !== undefined ? graph.edge(n, nb).width : 5) / 2 + 1.5;
+    const x = rx - (ez / el) * out, z = rz + (ex / el) * out;
+    const y = ground(x, z);
+    poleList.push(poleGeo.clone().translate(x, y + 1.35, z));
+    flagList.push(flagGeo.clone().translate(x, y + 2.5, z + 0.3));
+    const waiting: ReturnType<typeof buildHumanFigure>[] = [];
+    for (let k = 0; k < 1 + (Math.abs(Math.round(x + z)) % 2); k++) {
+      const f = buildHumanFigure(Math.round(x * 3 + z) + k);
+      f.group.position.set(x + 0.8 + k * 0.7, y, z - 0.6);
+      f.group.rotation.y = Math.PI / 2;
+      add(f.group);
+      waiting.push(f);
+    }
+    stops.push({ x, z, name: w.name, station: w.station, waiting, spokeHour: -1 });
+  }
+  if (!poleList.length) return { stops };
+  const poles = new THREE.Mesh(mergeGeometries(poleList)!, new THREE.MeshStandardMaterial({ color: 0x555a60, roughness: 0.6 }));
+  const flags = new THREE.Mesh(mergeGeometries(flagList)!, new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.5 }));
+  poles.name = "bus stop poles";
+  flags.name = "bus stop flags";
+  return { stops, poles, flags };
+}
+
+export const nearestStop = (stops: BusStop[], x: number, z: number, within: number) => stops.find((b) => Math.hypot(b.x - x, b.z - z) < within);
+
+/**
+ * Whoever's waiting at the stop you've come to has a word, once an hour: what they say (and what it does
+ * to your cash and sanity, done here), or undefined.
+ */
+export function stopEncounter(stop: BusStop, day: number, minutes: number, wallet: { cash: number }, habit: { sanity: number }): string | undefined {
+  const hour = Math.floor((day * 1440 + minutes) / 60);
+  if (stop.spokeHour === hour) return undefined;
+  stop.spokeHour = hour;
+  const e = ENCOUNTERS[(hour * 7 + Math.round(stop.x)) % ENCOUNTERS.length];
+  if (e.cash && wallet.cash + e.cash >= 0) wallet.cash += e.cash;
+  if (e.sanity) habit.sanity = Math.min(100, habit.sanity + e.sanity);
+  return `At the bus stop: "${e.say}"${e.cash ? (e.cash > 0 ? ` (+£${e.cash})` : ` (-£${-e.cash})`) : ""}`;
+}
+
+/** The timetable for the nearest station (or the bus stop you're at), as the web game shows it. */
+export function timetableText(rail: Railway, stops: BusStop[], x: number, z: number, minutes: number, day: number): string {
+  const st = [...rail.stations].sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
+  const stop = nearestStop(stops, x, z, 60);
+  const rows = boardFor(stop?.station ?? st.name, minutes, day, rail, 6);
+  const lines = rows.map((r) => `${hhmm(r.due)}  to ${r.to.padEnd(18)} ${r.status}`);
+  const head = stop && !stop.station ? `${stop.name} bus stop. Local bus every hour at :15 and :45.\nTrains from ${st.name}:` : `${st.name} station: departures`;
+  return `${head}\n\n${lines.join("\n") || "No more trains today."}`;
+}
+
+/** Where each station's departure board stands: on the platform, beside the track (not on the line). */
+export function boardSpots(rail: Railway): { name: string; x: number; z: number }[] {
+  return rail.stations.map((st) => {
+    const tp = trackAt(rail, st.along);
+    return { name: st.name, x: st.x + Math.cos(tp.heading) * 5, z: st.z - Math.sin(tp.heading) * 5 };
+  });
+}
+
+/** What a departure board says: its next three departures (due, to, status). */
+export function boardLines(name: string, minutes: number, day: number, rail: Railway): { due: string; to: string; status: string; onTime: boolean }[] {
+  return boardFor(name, minutes, day, rail, 3).map((r) => ({ due: hhmm(r.due), to: r.to, status: r.status, onTime: r.status === "On time" }));
+}
+
+/** A rail replacement coach: white, with a red band and dark windows. */
+export function buildCoach(): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.5, 3.0, 11.5), new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.5 }));
+  body.position.y = 1.9;
+  const band = new THREE.Mesh(new THREE.BoxGeometry(2.52, 0.5, 11.52), new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.5 }));
+  band.position.y = 1.2;
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(2.54, 0.9, 10.5), new THREE.MeshStandardMaterial({ color: 0x223040, roughness: 0.1, metalness: 0.3 }));
+  glass.position.y = 2.6;
+  g.add(body, band, glass);
+  g.traverse((o) => (o.castShadow = true));
+  return g;
+}
+
+export type Coach = { mesh: THREE.Group; path: { x: number; z: number }[]; leg: number; at: number; wait: number; stops: number[]; service: string; done?: boolean };
+
+/**
+ * The rail replacement coaches: one sent out by road, station to station, for each train cancelled (a
+ * coach is reused once its run is done); each added with `add`.
+ */
+export function createCoaches(graph: DriveGraph, ground: (x: number, z: number) => number, add: (o: THREE.Object3D) => void) {
+  const coaches: Coach[] = [];
+  return {
+    coaches,
+    /** A coach for a cancelled service, running `dir` along the line (1: the line's order). */
+    send(stations: Station[], dir: number, service: string) {
+      const order = dir === 1 ? stations : [...stations].reverse();
+      const path: { x: number; z: number }[] = [];
+      const stops: number[] = [];
+      for (let i = 0; i + 1 < order.length; i++) {
+        const leg = routeBetween(graph, order[i], order[i + 1]);
+        if (!leg) continue;
+        if (path.length) leg.shift();
+        path.push(...leg);
+        stops.push(path.length - 1);
+      }
+      if (path.length < 2) return;
+      const slot = coaches.find((c) => c.done);
+      const coach = slot ?? { mesh: buildCoach(), path, leg: 0, at: 0, wait: 0, stops, service };
+      Object.assign(coach, { path, leg: 0, at: 0, wait: COACH_WAIT, stops, service, done: false });
+      coach.mesh.visible = true;
+      if (!slot) {
+        add(coach.mesh);
+        coaches.push(coach);
+      }
+    },
+    /** Drive them on `dt` seconds, waiting a while at each station. */
+    step(dt: number) {
+      for (const c of coaches) {
+        if (c.done) continue;
+        if (c.wait > 0) {
+          c.wait -= dt;
+        } else {
+          let move = COACH_SPEED * dt;
+          while (move > 0 && c.leg + 1 < c.path.length) {
+            const a = c.path[c.leg], b = c.path[c.leg + 1];
+            const len = Math.hypot(b.x - a.x, b.z - a.z);
+            if (c.at + move < len) {
+              c.at += move;
+              move = 0;
+            } else {
+              move -= len - c.at;
+              c.leg++;
+              c.at = 0;
+              if (c.stops.includes(c.leg)) {
+                c.wait = COACH_WAIT;
+                break;
+              }
+            }
+          }
+          if (c.leg + 1 >= c.path.length) {
+            c.done = true;
+            c.mesh.visible = false;
+          }
+        }
+        if (!c.done) {
+          const a = c.path[c.leg], b = c.path[Math.min(c.leg + 1, c.path.length - 1)];
+          const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+          const x = a.x + ((b.x - a.x) * c.at) / len, z = a.z + ((b.z - a.z) * c.at) / len;
+          const side = laneOffset(6.5);
+          const h = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+          c.mesh.position.set(x + Math.cos(h) * side, ground(x, z), z - Math.sin(h) * side);
+          c.mesh.rotation.y = h;
+        }
+      }
+    },
+    /** Where the ones on the road are (for the maps). */
+    running: () => coaches.filter((c) => !c.done).map((c) => ({ x: c.mesh.position.x, z: c.mesh.position.z })),
+  };
+}

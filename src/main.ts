@@ -50,9 +50,8 @@ import { buildCarMesh, setCarPaint, setCarShape } from "./player/carMesh";
 import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
 import { attachControls } from "./player/controls";
 import { streamChunks } from "./world/chunks";
-import { boardFor, hhmm } from "./world/timetable";
+import { type BusStop, boardLines, boardSpots, createCoaches, nearestStop, placeBusStops, stopEncounter, timetableText } from "./world/busService";
 import { type Disaster, intensityOf, rollDisaster } from "./world/disasters";
-import { nearestNode, routeBetween } from "./npc/busroute";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
 import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
@@ -74,7 +73,6 @@ import { postSolid } from "./world/solids";
 import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./world/reservoir";
 import { type Railway, type Train, parseRailway, trackAt, trimRailway } from "./world/railway";
 import { CAR_LENGTH, type RunningTrain, createTrainService } from "./world/trainService";
-import { laneOffset } from "./npc/traffic";
 import { STEAL_REACH, TRAFFIC_NEAR, TRAFFIC_RADIUS, createTraffic } from "./npc/trafficSystem";
 import { WEAPONS } from "./combat/weapons";
 import { buildWeaponMesh } from "./combat/weaponMesh";
@@ -965,94 +963,17 @@ async function start(): Promise<void> {
   // trains and rail replacement coaches, sent out by the timetable (a slot is reused once its run is done)
   let trains: RunningTrain[] = [];
   let trainService: ReturnType<typeof createTrainService> | undefined;
-  const coaches: { mesh: THREE.Group; path: { x: number; z: number }[]; leg: number; at: number; wait: number; stops: number[]; service: string; done?: boolean }[] = [];
   const boards: { name: string; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; shown: string }[] = [];
-  const COACH_SPEED = 12; // m/s
   // Bus stops: at every station (where the replacement coach calls) and on the main road through each town
   // and village, a pole and a sign, with someone waiting who may have a word
-  type BusStop = { x: number; z: number; name: string; station?: string; waiting: ReturnType<typeof buildHumanFigure>[]; spokeHour: number };
-  const busStops: BusStop[] = [];
-  const ENCOUNTERS: { say: string; cash?: number; sanity?: number }[] = [
-    { say: "Bus is forty minutes late. Again. I could've walked to Porthmadog by now." },
-    { say: "Want half my pasty? I can't finish it.", sanity: 4 },
-    { say: "Got fifty pee for the bus? I'm short.", cash: -1 },
-    { say: "Rail replacement bus, is it? I'll believe it when I see it." },
-    { say: "Found this on the seat. Not mine. Have it.", cash: 5 },
-    { say: "My nain waited here in 1974. Same bus, I reckon." },
-    { say: "You look like you need a lift. My cousin's got a van. Don't ask what's in the back." },
-    { say: "Sheep got on the bus last week. Driver let it ride to Talsarnau." },
-  ];
+  let busStops: BusStop[] = [];
   let stopsBuilt = false;
   const buildStops = () => {
     if (stopsBuilt || !rail || !places.places.length) return;
     stopsBuilt = true;
-    const wanted: { x: number; z: number; name: string; station?: string }[] = [
-      ...rail.stations.map((st) => ({ x: st.x, z: st.z, name: st.name, station: st.name })),
-      ...places.places.filter((p) => p.kind === "town" || p.kind === "village").map((p) => ({ x: p.x, z: p.z, name: p.name })),
-    ];
-    // the nearest point on a plain stretch of road (not a junction, where the kerb runs into the side road)
-    const plainNear = (x: number, z: number) => {
-      let best: number | undefined;
-      let bestD = Infinity;
-      for (let n = 0; n < driveGraph.count; n++) {
-        if (driveGraph.neighbours(n).length !== 2) continue;
-        const d = (driveGraph.x(n) - x) ** 2 + (driveGraph.z(n) - z) ** 2;
-        if (d < bestD) {
-          bestD = d;
-          best = n;
-        }
-      }
-      return best ?? nearestNode(driveGraph, x, z);
-    };
-    // every stop's pole and flag merged into one mesh each (one draw each, not two per stop)
-    const poleGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.7, 6), flagGeo = new THREE.BoxGeometry(0.06, 0.45, 0.6);
-    const poles: THREE.BufferGeometry[] = [], flags: THREE.BufferGeometry[] = [];
-    for (const w of wanted) {
-      const n = plainNear(w.x, w.z);
-      if (n === undefined) continue;
-      const rx = driveGraph.x(n), rz = driveGraph.z(n);
-      if (Math.hypot(rx - w.x, rz - w.z) > 400) continue; // no road anywhere near
-      if (busStops.some((b) => Math.hypot(b.x - rx, b.z - rz) < 150)) continue;
-      // by the kerb: off the road to one side, however the road runs
-      const nb = driveGraph.neighbours(n)[0];
-      const ex = nb !== undefined ? driveGraph.x(nb) - rx : 1, ez = nb !== undefined ? driveGraph.z(nb) - rz : 0;
-      const el = Math.hypot(ex, ez) || 1;
-      const out = (nb !== undefined ? driveGraph.edge(n, nb).width : 5) / 2 + 1.5;
-      const x = rx - (ez / el) * out, z = rz + (ex / el) * out;
-      const y = Math.max(world.groundHeight(x, z), SEA_LEVEL);
-      poles.push(poleGeo.clone().translate(x, y + 1.35, z));
-      flags.push(flagGeo.clone().translate(x, y + 2.5, z + 0.3));
-      const waiting: ReturnType<typeof buildHumanFigure>[] = [];
-      for (let k = 0; k < 1 + (Math.abs(Math.round(x + z)) % 2); k++) {
-        const f = buildHumanFigure(Math.round(x * 3 + z) + k);
-        f.group.position.set(x + 0.8 + k * 0.7, y, z - 0.6);
-        f.group.rotation.y = Math.PI / 2;
-        scene.add(f.group);
-        waiting.push(f);
-      }
-      busStops.push({ x, z, name: w.name, station: w.station, waiting, spokeHour: -1 });
-    }
-    if (poles.length) {
-      const pole = new THREE.Mesh(mergeGeometries(poles)!, new THREE.MeshStandardMaterial({ color: 0x555a60, roughness: 0.6 }));
-      const flag = new THREE.Mesh(mergeGeometries(flags)!, new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.5 }));
-      pole.name = "bus stop poles";
-      flag.name = "bus stop flags";
-      scene.add(pole, flag);
-    }
-  };
-  const nearestStop = (x: number, z: number, within: number) => busStops.find((b) => Math.hypot(b.x - x, b.z - z) < within);
-  const buildCoach = () => {
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.5, 3.0, 11.5), new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.5 }));
-    body.position.y = 1.9;
-    const band = new THREE.Mesh(new THREE.BoxGeometry(2.52, 0.5, 11.52), new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.5 }));
-    band.position.y = 1.2;
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(2.54, 0.9, 10.5), new THREE.MeshStandardMaterial({ color: 0x223040, roughness: 0.1, metalness: 0.3 }));
-    glass.position.y = 2.6;
-    g.add(body, band, glass);
-    g.traverse((o) => (o.castShadow = true));
-    scene.add(g);
-    return g;
+    const placed = placeBusStops(rail.stations, places, driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
+    busStops = placed.stops;
+    if (placed.poles && placed.flags) scene.add(placed.poles, placed.flags);
   };
   let riding: { train: number; from: string } | undefined;
   fetch(`${WORLD_URL}railway.json`)
@@ -1168,19 +1089,16 @@ async function start(): Promise<void> {
         scene.add(sign);
       }
       // departure boards under each station's sign, kept up to date from the timetable
-      for (const st of r.stations) {
+      for (const spot of boardSpots(r)) {
         const c = document.createElement("canvas");
         c.width = 512;
         c.height = 256;
         const tex = new THREE.CanvasTexture(c);
         const board = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex }));
         board.scale.set(4, 2, 1);
-        // on the platform, beside the track (not on the line itself, where you'd stand in it)
-        const tp = trackAt(r, st.along);
-        const bx = st.x + Math.cos(tp.heading) * 5, bz = st.z - Math.sin(tp.heading) * 5;
-        board.position.set(bx, ground(bx, bz) + 2.0, bz);
+        board.position.set(spot.x, ground(spot.x, spot.z) + 2.0, spot.z);
         scene.add(board);
-        boards.push({ name: st.name, canvas: c, tex, shown: "" });
+        boards.push({ name: spot.name, canvas: c, tex, shown: "" });
       }
       solidRebuild?.();
       minimap.addLine(r.points, "#2a2a2a", 3);
@@ -1239,6 +1157,7 @@ async function start(): Promise<void> {
   const trafficSystem = createTraffic(publicRoads, (x, z) => world.groundHeight(x, z)); // no traffic on the private land either
   const traffic = trafficSystem.vehicles;
   const driveGraph = trafficSystem.driveGraph;
+  const coachService = createCoaches(driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
   for (const m of trafficSystem.meshes) scene.add(m);
 
   // Where you are, by name, from OpenStreetMap's places and named areas.
@@ -2249,12 +2168,7 @@ async function start(): Promise<void> {
         overlay.setDialogue(undefined);
       } else {
         const me = controls.player();
-        const st = [...rail.stations].sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];
-        const stop = nearestStop(me.x, me.z, 60);
-        const rows = boardFor(stop?.station ?? st.name, clock.minutes, clock.day ?? 0, rail, 6);
-        const lines = rows.map((r) => `${hhmm(r.due)}  to ${r.to.padEnd(18)} ${r.status}`);
-        const head = stop && !stop.station ? `${stop.name} bus stop. Local bus every hour at :15 and :45.\nTrains from ${st.name}:` : `${st.name} station: departures`;
-        overlay.setDialogue(`${head}\n\n${lines.join("\n") || "No more trains today."}\n\n(J to close)`);
+        overlay.setDialogue(`${timetableText(rail, busStops, me.x, me.z, clock.minutes, clock.day ?? 0)}\n\n(J to close)`);
         timetableOpen = true;
       }
     }
@@ -2292,7 +2206,7 @@ async function start(): Promise<void> {
       fleet: () => fleet,
       airfield: () => world.airfield,
       trainsAll: () => trains,
-      coaches: () => coaches,
+      coaches: () => coachService.coaches,
       busStops: () => busStops,
       disaster: (kind: "surge" | "earthquake" | "gale") => startDisaster({ kind, start: gameMinute(), length: 0 }),
       indoors: () => indoors,
@@ -2554,7 +2468,7 @@ async function start(): Promise<void> {
         busStops,
         airfield: { x: airport.apron.x, z: airport.apron.z - 60 },
         parkedAircraft: fleet.filter((f) => !f.craft.wrecked && f.craft.grounded).map((f) => f.craft),
-        coaches: coaches.filter((c) => !c.done).map((c) => ({ x: c.mesh.position.x, z: c.mesh.position.z })),
+        coaches: coachService.running(),
         dealers: [...dealers].map((i) => pedestrians[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, walkGraph)),
         police: pedestrians.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, walkGraph)),
         stations: rail?.stations,
@@ -2820,86 +2734,25 @@ async function start(): Promise<void> {
     buildStops();
     if (controls.mode() === "walk") {
       const me = controls.player();
-      const stop = nearestStop(me.x, me.z, 6);
-      const hour = Math.floor(((clock.day ?? 0) * 1440 + clock.minutes) / 60);
-      if (stop && stop.spokeHour !== hour) {
-        stop.spokeHour = hour;
-        const e = ENCOUNTERS[(hour * 7 + Math.round(stop.x)) % ENCOUNTERS.length];
-        if (e.cash && wallet.cash + e.cash >= 0) wallet.cash += e.cash;
-        if (e.sanity) habit.sanity = Math.min(100, habit.sanity + e.sanity);
-        overlay.say(`At the bus stop: "${e.say}"${e.cash ? (e.cash > 0 ? ` (+£${e.cash})` : ` (-£${-e.cash})`) : ""}  ·  J for the timetable`);
-      }
+      const stop = nearestStop(busStops, me.x, me.z, 6);
+      const said = stop && stopEncounter(stop, clock.day ?? 0, clock.minutes, wallet, habit);
+      if (said) overlay.say(`${said}  ·  J for the timetable`);
     }
 
     // the timetable: send out what's due; coaches for the cancelled ones
     if (rail) {
       const day = clock.day ?? 0;
       for (const { svc, minutesIn } of trainService!.dispatch(day, clock.minutes)) {
-        if (minutesIn < 30) {
-          // a rail replacement coach, by road from station to station
-          const order = svc.dir === 1 ? rail.stations : [...rail.stations].reverse();
-          const path: { x: number; z: number }[] = [];
-          const stops: number[] = [];
-          for (let i = 0; i + 1 < order.length; i++) {
-            const leg = routeBetween(driveGraph, order[i], order[i + 1]);
-            if (!leg) continue;
-            if (path.length) leg.shift();
-            path.push(...leg);
-            stops.push(path.length - 1);
-          }
-          if (path.length > 1) {
-            const slot = coaches.find((c) => c.done);
-            const coach = slot ?? { mesh: buildCoach(), path, leg: 0, at: 0, wait: 0, stops, service: svc.id };
-            Object.assign(coach, { path, leg: 0, at: 0, wait: 20, stops, service: svc.id, done: false });
-            coach.mesh.visible = true;
-            if (!slot) coaches.push(coach);
-          }
-        }
+        if (minutesIn < 30) coachService.send(rail.stations, svc.dir, svc.id); // a rail replacement coach, by road
       }
       // the coaches drive on, waiting a while at each station
-      for (const c of coaches) {
-        if (c.done) continue;
-        if (c.wait > 0) {
-          c.wait -= dt;
-        } else {
-          let move = COACH_SPEED * dt;
-          while (move > 0 && c.leg + 1 < c.path.length) {
-            const a = c.path[c.leg], b = c.path[c.leg + 1];
-            const len = Math.hypot(b.x - a.x, b.z - a.z);
-            if (c.at + move < len) {
-              c.at += move;
-              move = 0;
-            } else {
-              move -= len - c.at;
-              c.leg++;
-              c.at = 0;
-              if (c.stops.includes(c.leg)) {
-                c.wait = 20;
-                break;
-              }
-            }
-          }
-          if (c.leg + 1 >= c.path.length) {
-            c.done = true;
-            c.mesh.visible = false;
-          }
-        }
-        if (!c.done) {
-          const a = c.path[c.leg], b = c.path[Math.min(c.leg + 1, c.path.length - 1)];
-          const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-          const x = a.x + ((b.x - a.x) * c.at) / len, z = a.z + ((b.z - a.z) * c.at) / len;
-          const side = laneOffset(6.5);
-          const h = Math.atan2(-(b.x - a.x), -(b.z - a.z));
-          c.mesh.position.set(x + Math.cos(h) * side, Math.max(world.groundHeight(x, z), SEA_LEVEL), z - Math.sin(h) * side);
-          c.mesh.rotation.y = h;
-        }
-      }
+      coachService.step(dt);
       // the departure boards, redrawn when what they say changes (checked once a second)
       const boardsDue = now >= boardsAt;
       if (boardsDue) boardsAt = now + 1000;
       for (const b of boardsDue ? boards : NO_BOARDS) {
-        const rows = boardFor(b.name, clock.minutes, day, rail, 3);
-        const text = rows.map((r) => `${hhmm(r.due)} ${r.to} ${r.status}`).join("|");
+        const rows = boardLines(b.name, clock.minutes, day, rail);
+        const text = rows.map((r) => `${r.due} ${r.to} ${r.status}`).join("|");
         if (text === b.shown) continue;
         b.shown = text;
         const g = b.canvas.getContext("2d")!;
@@ -2911,8 +2764,8 @@ async function start(): Promise<void> {
         g.font = "24px ui-monospace, Menlo, monospace";
         rows.forEach((r, i) => {
           g.fillStyle = "#ffb000";
-          g.fillText(`${hhmm(r.due)} ${r.to.slice(0, 16)}`, 16, 96 + i * 56);
-          g.fillStyle = r.status === "On time" ? "#7ee07a" : "#ff6b4a";
+          g.fillText(`${r.due} ${r.to.slice(0, 16)}`, 16, 96 + i * 56);
+          g.fillStyle = r.onTime ? "#7ee07a" : "#ff6b4a";
           g.fillText(r.status, 16, 122 + i * 56);
         });
         if (!rows.length) {
