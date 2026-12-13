@@ -1465,10 +1465,27 @@ async function start(): Promise<void> {
     else if (!talk && !ordering && !recovering && !timetableOpen && !wheel.isOpen()) openMenu();
   });
   // Escape while the pointer is captured releases it rather than sending a key: open the menu then too
+  // With the big map open, its keys are the map's: moving it, back to you; nothing reaches the game
+  const MAP_PAN = 0.6; // map-widths a second
+  const mapKeys = new Set<string>();
+  const MAP_PASS = new Set(["KeyM", "Escape", "Equal", "Minus", "NumpadAdd", "NumpadSubtract"]);
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (!minimap.bigOpen() || MAP_PASS.has(e.code)) return;
+      if (e.code === "Space" || e.code === "KeyC") minimap.recentreBig();
+      mapKeys.add(e.code);
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
+  window.addEventListener("keyup", (e) => mapKeys.delete(e.code), { capture: true });
+  window.addEventListener("blur", () => mapKeys.clear());
   let pointerWasLocked = false;
   document.addEventListener("pointerlockchange", () => {
     const locked = document.pointerLockElement === canvas;
-    if (pointerWasLocked && !locked && !menu.isOpen() && !talk && !ordering) openMenu();
+    if (pointerWasLocked && !locked && !menu.isOpen() && !talk && !ordering && !minimap.bigOpen()) openMenu(); // the map lets the mouse go to drag it
     pointerWasLocked = locked;
   });
   window.addEventListener("gamepadconnected", (e) => overlay.say(`Controller connected: ${(e as GamepadEvent).gamepad.id}`));
@@ -1521,7 +1538,13 @@ async function start(): Promise<void> {
       }
       return;
     }
+    if (minimap.bigOpen()) {
+      // the map open: the left stick moves it, A brings it back to you; the d-pad still zooms, M/Back closes
+      if (Math.abs(st.move.x) > 0.15 || Math.abs(st.move.y) > 0.15) minimap.panBig(st.move.x * dt * MAP_PAN, -st.move.y * dt * MAP_PAN);
+      if (down.includes(0)) minimap.recentreBig();
+    }
     for (const b of down) {
+      if (minimap.bigOpen() && b === 0) continue;
       if (b === 2 && combat.current().magazine && controls.mode() === "walk") {
         combat.reload(); // X with a gun in hand reloads it
         continue;
@@ -2124,7 +2147,13 @@ async function start(): Promise<void> {
   const frame = (now: number) => {
     const real = Math.min((now - last) / 1000, 0.1);
     // paused in the menu; time slows while you choose a weapon
-    const dt = menu.isOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1);
+    const dt = menu.isOpen() || minimap.bigOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1); // the big map pauses, as GTA's does
+    // the big map open: WASD or the arrows move it
+    if (minimap.bigOpen()) {
+      const ax = (mapKeys.has("KeyD") || mapKeys.has("ArrowRight") ? 1 : 0) - (mapKeys.has("KeyA") || mapKeys.has("ArrowLeft") ? 1 : 0);
+      const az = (mapKeys.has("KeyS") || mapKeys.has("ArrowDown") ? 1 : 0) - (mapKeys.has("KeyW") || mapKeys.has("ArrowUp") ? 1 : 0);
+      if (ax || az) minimap.panBig(ax * real * MAP_PAN, az * real * MAP_PAN);
+    }
     last = now;
     pollPad(now, real);
     controls.update(dt);

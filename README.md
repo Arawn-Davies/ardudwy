@@ -183,6 +183,10 @@ that stretch is left open so the road stays drivable.
 - **Aiming down the sights:** hold right mouse (or LT) with a gun.
 - **Trains and buses:** J shows the nearest station's (or bus stop's)
   timetable. Nearly every train runs late and most are replaced by a coach.
+- **The map:** M opens it (and pauses the game). Drag it with the mouse, or
+  move it with WASD, the arrows or the left stick, to look anywhere from
+  Llanbedr to Porthmadog; scroll or + / - to zoom. "Back to you" (or Space,
+  C, or A on a controller) brings it back to where you are.
 - **Talking:** C, to anyone near, outdoors or in (residents, shop workers,
   pub regulars); 1 to 4 to reply.
 

@@ -193,11 +193,11 @@ export function createMinimap(base: {
     "position:fixed;inset:0;display:none;align-items:center;justify-content:center;gap:16px;" +
     "background:rgba(0,0,0,.6);z-index:20;pointer-events:none;font:13px ui-monospace,Menlo,monospace;color:#fff;";
   const bigCanvas = document.createElement("canvas");
-  bigCanvas.style.cssText = "flex:none;border:2px solid rgba(255,255,255,.7);box-shadow:0 0 16px #000;";
+  bigCanvas.style.cssText = "flex:none;border:2px solid rgba(255,255,255,.7);box-shadow:0 0 16px #000;pointer-events:auto;cursor:grab;";
   const keyEl = document.createElement("div");
   keyEl.style.cssText = "background:rgba(20,24,20,.92);padding:14px 16px;border-radius:6px;width:270px;flex:none;line-height:1.5;max-height:90vh;overflow:hidden;";
   const title = document.createElement("div");
-  title.textContent = "Map key   (M to close · scroll or + / - to zoom)";
+  title.textContent = "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom)";
   title.style.cssText = "font-weight:bold;margin-bottom:8px;";
   keyEl.appendChild(title);
   for (const entry of base.key) {
@@ -226,7 +226,38 @@ export function createMinimap(base: {
     row.append(icon, label);
     keyEl.appendChild(row);
   }
-  bigEl.append(bigCanvas, keyEl);
+  // where the big map looks: following you, until you drag or pan it somewhere else (as GTA's does)
+  let panned: { x: number; z: number } | undefined;
+  let lastCentre = { x: 0, z: 0 };
+  const clampView = (v: { x: number; z: number }) => ({ x: Math.min(x1, Math.max(x0, v.x)), z: Math.min(z1, Math.max(z0, v.z)) });
+  const recentre = document.createElement("button");
+  recentre.textContent = "⌖ Back to you";
+  recentre.style.cssText =
+    "position:absolute;top:0;left:0;margin:10px;padding:6px 10px;font:bold 13px ui-monospace,Menlo,monospace;color:#fff;" +
+    "background:rgba(20,24,20,.9);border:1px solid rgba(255,255,255,.6);border-radius:5px;cursor:pointer;pointer-events:auto;display:none;";
+  recentre.addEventListener("click", () => (panned = undefined));
+  const mapBox = document.createElement("div");
+  mapBox.style.cssText = "position:relative;flex:none;";
+  mapBox.append(bigCanvas, recentre);
+  let dragging: { x: number; y: number } | undefined;
+  bigCanvas.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    dragging = { x: e.clientX, y: e.clientY };
+    bigCanvas.style.cursor = "grabbing";
+    e.preventDefault();
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (!dragging || !big) return;
+    const perPixel = bigRange / bigCanvas.clientWidth;
+    const from = panned ?? lastCentre;
+    panned = clampView({ x: from.x - (e.clientX - dragging.x) * perPixel, z: from.z - (e.clientY - dragging.y) * perPixel });
+    dragging = { x: e.clientX, y: e.clientY };
+  });
+  window.addEventListener("mouseup", () => {
+    dragging = undefined;
+    bigCanvas.style.cursor = "grab";
+  });
+  bigEl.append(mapBox, keyEl);
   document.body.appendChild(bigEl);
 
   return {
@@ -278,10 +309,24 @@ export function createMinimap(base: {
     toggleBig() {
       big = !big;
       bigEl.style.display = big ? "flex" : "none";
+      panned = undefined; // opens on you, as GTA's does
+      if (big && document.pointerLockElement) document.exitPointerLock(); // the mouse is for dragging the map now
+    },
+    /** Move the big map's view by (dx, dz) screen-fractions of its width (keys, a stick). */
+    panBig(dx: number, dz: number) {
+      const from = panned ?? lastCentre;
+      panned = clampView({ x: from.x + dx * bigRange, z: from.z + dz * bigRange });
+    },
+    /** Back to following you. */
+    recentreBig() {
+      panned = undefined;
     },
     bigOpen: () => big,
-    drawBig(centre: { x: number; z: number }, heading: number, markers: MapMarker[]) {
+    drawBig(player: { x: number; z: number }, heading: number, markers: MapMarker[]) {
       if (!big) return;
+      lastCentre = player;
+      const centre = panned ?? player;
+      recentre.style.display = panned ? "block" : "none";
       const size = Math.floor(Math.min(window.innerWidth - 340, window.innerHeight - 60, 1100));
       if (bigCanvas.width !== size) {
         bigCanvas.width = size;
@@ -382,14 +427,18 @@ export function createMinimap(base: {
         g.textAlign = "left";
       }
       g.font = `bold ${Math.round(11 * k)}px ui-monospace, Menlo, monospace`;
-      you(g, size / 2, size / 2, heading, 1.4 * k);
+      {
+        // you, wherever you are on it (just off the edge: an arrow pinned to the edge, pointing your way)
+        const at = toMap(player.x, player.z, centre, range, size);
+        you(g, Math.min(size - 12, Math.max(12, at.px)), Math.min(size - 12, Math.max(12, at.py)), heading, 1.4 * k);
+      }
       // a scale bar of a round length
       const metres = scaleLength(range);
       const bar = metres * scale;
       g.fillStyle = "#fff";
       g.fillRect(16, size - 22, bar, 4);
       g.fillText(metres >= 1000 ? `${metres / 1000} km` : `${metres} m`, 16, size - 30);
-      g.fillText("scroll or + / - to zoom", size - 200 * k * 0.9, size - 12);
+      g.fillText("drag to move · scroll to zoom", size - 230 * k * 0.9, size - 12);
       // the licence asks for credit where its data is shown as a map
       g.font = `${Math.round(9 * k)}px ui-monospace, Menlo, monospace`;
       g.fillText("© OpenStreetMap contributors", 16, size - 8);
