@@ -11,17 +11,21 @@ The design is in `docs/superpowers/specs/`.
 ## Building
 
 You need Docker, Node and npm. Nothing else is installed on your machine;
-the geodata tools run in a container.
+the geodata tools run in a container. Step-by-step instructions for
+Windows, macOS and Linux, with the snags on each, are in
+[docs/building.md](docs/building.md).
 
 ```sh
 # 1. Download the source data (about 200 MB, cached in data/cache/)
 docker compose run --rm pipeline python -m ardudwy_pipeline fetch
 
-# 2. Build the world into public/world/
+# 2. Build the world into public/world/, then its place names and railway
 docker compose run --rm pipeline python -m ardudwy_pipeline build
+docker compose run --rm pipeline python -m ardudwy_pipeline places
+docker compose run --rm pipeline python -m ardudwy_pipeline railway
 
 # 3. Run the game
-npm install
+npm ci
 npm run dev
 ```
 
