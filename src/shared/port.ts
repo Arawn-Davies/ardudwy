@@ -977,8 +977,9 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         if (hintFor <= 0) hint = "";
       } else if (mode === "pilot" && ownPlane && !ownPlane.wrecked) {
         const plane: Aircraft = ownPlane;
-        // the web pad's flying: the triggers the throttle, the left stick pitch (back lifts the nose) and roll
-        let ev = stepAircraft(plane, { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: -deadzone(pad.moveY), roll: deadzone(pad.moveX), yaw: 0 }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
+        // the web pad's flying: the triggers the throttle, the left stick pitch (back lifts the nose: the
+        // stick's raw Y here, down positive, where the web pad's is flipped) and roll
+        let ev = stepAircraft(plane, { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: deadzone(pad.moveX), yaw: 0 }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
         // flying into a building, low down, is a crash too; on the ground it stops you (a crash if fast)
         if (!plane.wrecked && obstacles && plane.y - floorAt(plane.x, plane.z) < 14) {
           const c2 = resolve(plane.x, plane.z, 2, obstacles);
