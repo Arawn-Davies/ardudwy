@@ -4,8 +4,8 @@ import { Sky } from "three/addons/objects/Sky.js";
 import { clockText, lightingAt, newWeather, placeStreetLights, stepClock, stepWeather, sunAt } from "./world/sky";
 import { parseStartView } from "./camera/startView";
 import { SAVE_KEY, parseSave, serialiseSave } from "./save";
-import { collect, scatterPickups } from "./items/pickups";
-import { type CashDrop, dropCash, pickUpCash } from "./items/cash";
+import { collect, scatterIndoors, scatterPickups } from "./items/pickups";
+import { type CashDrop, dropCash, pickUpCash, scatterCash } from "./items/cash";
 import { PRICES, chooseDealers, deal, dealerCorners, dealerOffer } from "./items/dealers";
 import { createMinimap, type MapMarker } from "./ui/minimap";
 import { type Plane, newFlight, stepPlane } from "./air/planes";
@@ -34,7 +34,7 @@ import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacl
 import { type Spots, buildInterior, doorNear, keepInside, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import type { Building } from "./world/buildings";
-import { type Plan, floorUnder } from "./world/storeys";
+import { type Plan, floorLevel, floorUnder } from "./world/storeys";
 import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, planVisit, stepDrunk } from "./items/pubs";
 import { cheer, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
@@ -249,11 +249,12 @@ async function start(): Promise<void> {
   obstacles = buildObstacleIndex(world.solid, manifest.tileSize);
 
   const walkGraph = buildWalkGraph(world.roads);
+  const strayCash = (): CashDrop[] => scatterCash(walkGraph, 160, 777);
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   const figures = createCrowd(pedestrians.length + MAX_POLICE);
   // Money, and the dealers among the crowd.
   const wallet = { cash: STARTING_CASH };
-  const cashDrops: CashDrop[] = [];
+  const cashDrops: CashDrop[] = []; // money lying about, and what people drop when knocked out
   let dropSeed = 1;
   const dealers = chooseDealers(pedestrians.length, 31);
   for (const i of dealers) figures.dress(i, false, true);
@@ -286,6 +287,7 @@ async function start(): Promise<void> {
   scene.add(figures.group);
   figures.group.traverse((o) => (o.castShadow = true));
   crowd = { pedestrians, graph: walkGraph };
+  cashDrops.push(...strayCash());
   const combat = createCombat({
     scene,
     camera,
@@ -381,7 +383,7 @@ async function start(): Promise<void> {
 
   // Substances: packets lying about, picked up by walking over them; T chooses, G takes.
   const habit = newHabit();
-  const pickups = scatterPickups(walkGraph, 450, 99);
+  const pickups = scatterPickups(walkGraph, 450, 99).concat(scatterIndoors(world.buildings, (b) => floorLevel(b as Building, world.groundHeight), 0.33, 4321));
   const PACKET_COLOURS: Record<SubstanceId, number> = {
     cannabis: 0x4e8a3a, cocaine: 0xf4f4f4, speed: 0xe8d6a0, mdma: 0xd070c8,
     ketamine: 0xb8d8f0, heroin: 0x7a5a3a, lsd: 0xf0e040, mushrooms: 0xa07850,
@@ -1173,7 +1175,7 @@ async function start(): Promise<void> {
       }
       const found = pickUpCash(cashDrops, wallet, me.x, me.z, 1.0);
       if (found > 0) overlay.say(`Picked up £${found}.`);
-      for (const id of collect(pickups, me.x, me.z, 0.9)) {
+      for (const id of collect(pickups.filter((p) => !!p.indoors === !!indoors), me.x, me.z, 0.9)) {
         habit.stash[id] += 1;
         overlay.say(`Picked up: ${substance(id).name}`);
       }
@@ -1184,7 +1186,7 @@ async function start(): Promise<void> {
         packets.setMatrixAt(i, spin.makeScale(0, 0, 0));
         return;
       }
-      const y = Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL) + 0.35 + Math.sin(now / 400 + i) * 0.08;
+      const y = (p.y !== undefined ? p.y - 0.2 : Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL)) + 0.35 + Math.sin(now / 400 + i) * 0.08;
       spin.makeRotationY(now / 700 + i).setPosition(p.x, y, p.z);
       packets.setMatrixAt(i, spin);
     });

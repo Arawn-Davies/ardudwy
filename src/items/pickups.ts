@@ -1,7 +1,7 @@
 import { type WalkGraph, draw } from "../npc/pedestrians";
 import { SUBSTANCE_IDS, type SubstanceId } from "./substances";
 
-export type Pickup = { id: SubstanceId; x: number; z: number; taken: boolean };
+export type Pickup = { id: SubstanceId; x: number; z: number; taken: boolean; /** Height of the floor it lies on, indoors. */ y?: number; indoors?: boolean };
 
 const KINDS: SubstanceId[] = SUBSTANCE_IDS;
 
@@ -36,4 +36,50 @@ export function collect(pickups: Pickup[], x: number, z: number, reach: number):
     }
   }
   return got;
+}
+
+/**
+ * Packets hidden inside buildings you can go into: each has a `chance` of one
+ * or two lying on its ground floor (at `floorOf(b)`), well in from the walls.
+ */
+export function scatterIndoors(
+  buildings: { id: number; points: number[]; door?: [number, number] }[],
+  floorOf: (b: { id: number; points: number[] }) => number,
+  chance: number,
+  seed: number,
+): Pickup[] {
+  const out: Pickup[] = [];
+  let s = seed | 0;
+  let r: number;
+  for (const b of buildings) {
+    if (!b.door) continue;
+    [r, s] = draw(s);
+    if (r >= chance) continue;
+    const n = b.points.length / 2;
+    let cx = 0;
+    let cz = 0;
+    for (let i = 0; i < n; i++) {
+      cx += b.points[i * 2] / n;
+      cz += b.points[i * 2 + 1] / n;
+    }
+    [r, s] = draw(s);
+    const many = r < 0.35 ? 2 : 1;
+    for (let k = 0; k < many; k++) {
+      // somewhere between the middle of the room and a corner, never against a wall
+      [r, s] = draw(s);
+      const c = Math.floor(r * n);
+      [r, s] = draw(s);
+      const t = 0.15 + r * 0.45;
+      [r, s] = draw(s);
+      out.push({
+        id: KINDS[Math.floor(r * KINDS.length)],
+        x: cx + (b.points[c * 2] - cx) * t,
+        z: cz + (b.points[c * 2 + 1] - cz) * t,
+        y: floorOf(b),
+        indoors: true,
+        taken: false,
+      });
+    }
+  }
+  return out;
 }

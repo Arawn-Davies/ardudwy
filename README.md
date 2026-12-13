@@ -130,6 +130,10 @@ weapon wheel: time slows, move the mouse to a slot, scroll to change the
 weapon in it, let go to take it up. 1 to 5 choose a slot directly. Whatever
 you carry is in your hand, and guns are raised to aim.
 
+Money lies about the streets too, £1 to £100 a time, mostly small change;
+and about a third of the buildings you can go into have a packet or two
+lying on the floor inside, which you can spot through the windows.
+
 N shows or hides the corner map; M opens a large map with a key to every
 symbol: drug packets by colour, cash, dealers, police (a pig in a blue hat),
 pubs (a pint), weapons, aircraft and your car.
