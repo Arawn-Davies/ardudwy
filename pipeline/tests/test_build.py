@@ -225,3 +225,23 @@ def test_every_tile_also_goes_into_one_coarse_file_on_a_4_m_grid(out):
     for k, t in enumerate(m["tiles"]):
         full = np.frombuffer((out / t["file"]).read_bytes(), dtype="<u2").reshape(257, 257)
         assert (coarse[k] == full[::4, ::4]).all()
+
+
+def test_cached_rebuild_is_identical_and_builds_nothing(tmp_path, rasters, extras, capsys):
+    cache = tmp_path / "cache"
+    a, b, c = tmp_path / "a", tmp_path / "b", tmp_path / "c"
+    build_world(SMALL, rasters[0], rasters[1], SOURCES, a, osm=extras[0], dsm=extras[1])
+    build_world(SMALL, rasters[0], rasters[1], SOURCES, b, osm=extras[0], dsm=extras[1], cache=cache)
+    assert "0 from the cache" in capsys.readouterr().out
+    build_world(SMALL, rasters[0], rasters[1], SOURCES, c, osm=extras[0], dsm=extras[1], cache=cache)
+    assert " 0 built" in capsys.readouterr().out
+    assert hashes(a) == hashes(b) == hashes(c)
+
+
+def test_a_changed_raster_rebuilds_its_tiles(tmp_path, rasters, capsys):
+    cache = tmp_path / "cache"
+    build_world(SMALL, rasters[0], rasters[1], SOURCES, tmp_path / "a", cache=cache)
+    capsys.readouterr()
+    changed = [Source("a", "u", "s2", "OGL-UK-3.0", "Attribution A", "dtm"), *SOURCES[1:]]
+    build_world(SMALL, rasters[0], rasters[1], changed, tmp_path / "b", cache=cache)
+    assert "0 from the cache" in capsys.readouterr().out
