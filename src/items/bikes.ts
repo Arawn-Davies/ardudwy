@@ -6,6 +6,15 @@
 type Road = { kind: string; width: number; points: number[] };
 export type Bike = { x: number; z: number; heading: number };
 
+/** Of the car's pull (2.6 m/s²): gets going uphill and on grass; the top speed holds it back. */
+export const BIKE_POWER = 0.5;
+/** m/s, about 22 mph: a bicycle's legs. */
+export const BIKE_TOP = 10;
+/** Metres within which you can get on a parked bike. */
+export const BIKE_REACH = 2.5;
+/** A parked bike's paint, by where it stands. */
+export const bikeColourFor = (b: { x: number; z: number }) => [0x2a6fb0, 0xb02a2a, 0x2a8a3a, 0x222222, 0xd8b020][Math.floor(Math.abs(b.x * 7 + b.z)) % 5];
+
 const STREETS = new Set(["residential", "unclassified", "living_street", "service"]);
 const APART = 40; // metres between bicycles at least
 

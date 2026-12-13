@@ -271,7 +271,7 @@ void App::hud(int width, int height) {
   }
   const float x = width - 14 * s;
   float y = (map_->ready() ? 56 * s + mapSize + 24 * s : 40 * s);
-  const std::string lines[] = {view_.place, sky_.date, sky_.time + " · " + sky_.weather, sky_.moon};
+  const std::string lines[] = {view_.place, view_.vehicle, sky_.date, sky_.time + " · " + sky_.weather, sky_.moon};
   for (const auto& line : lines) {
     if (line.empty()) continue;
     text_->write(line, x, y, 22 * s, glm::vec3(1), 1);

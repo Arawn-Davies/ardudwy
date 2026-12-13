@@ -215,6 +215,7 @@ View Script::step(const PadInput& pad, float dt) {
   v.driving = str(ctx, r, "mode") == "drive";
   v.mph = float(num(ctx, r, "mph"));
   v.hint = str(ctx, r, "hint");
+  v.vehicle = str(ctx, r, "vehicle");
   JS_FreeValue(ctx, r);
   return v;
 }

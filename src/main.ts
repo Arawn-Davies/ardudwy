@@ -18,7 +18,7 @@ import { PLANE_THROWN_OFF, buildPlaneMesh } from "./air/planeMesh";
 import { AIRCRAFT, type AircraftKind } from "./air/types";
 import { setWrecked } from "./world/wreck";
 import { type Aircraft, newAircraft, stepAircraft } from "./air/flight";
-import { placeBikes } from "./items/bikes";
+import { BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "./items/bikes";
 import { buildBikeMesh } from "./items/bikeMesh";
 import { alarm, damage } from "./npc/behaviour";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
@@ -1012,7 +1012,7 @@ async function start(): Promise<void> {
   const nearOwnPlane = () => planeInReach() !== undefined;
   // Bicycles about the towns: E to ride one (it goes where you leave it); your car waits where it was
   const bikes = placeBikes(publicRoads, 90, 11).map((b) => {
-    const mesh = buildBikeMesh([0x2a6fb0, 0xb02a2a, 0x2a8a3a, 0x222222, 0xd8b020][Math.floor(Math.abs(b.x * 7 + b.z)) % 5]);
+    const mesh = buildBikeMesh(bikeColourFor(b));
     mesh.position.set(b.x, airGround(b.x, b.z), b.z);
     mesh.rotation.set(0, b.heading, 0.25); // leaning on its stand
     scene.add(mesh);
@@ -1022,13 +1022,11 @@ async function start(): Promise<void> {
   riderBike.visible = false;
   carMesh.add(riderBike);
   let cycling: { carAt: { x: number; z: number; heading: number; damage: number } } | undefined;
-  const BIKE_POWER = 0.5; // of the car's pull (2.6 m/s²): gets going uphill and on grass; the top speed holds it back
-  const BIKE_TOP = 10; // m/s, about 22 mph: a bicycle's legs
   const nearestBike = () => {
     if (controls.mode() !== "walk") return undefined;
     const me = controls.player();
     let best: (typeof bikes)[number] | undefined;
-    let bestD = 2.5;
+    let bestD = BIKE_REACH;
     for (const b of bikes) {
       const d = Math.hypot(b.x - me.x, b.z - me.z);
       if (d < bestD && b.mesh.visible) {

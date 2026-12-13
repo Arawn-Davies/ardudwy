@@ -57,7 +57,7 @@ struct View {
   std::string place;
   bool driving = false;
   float mph = 0;
-  std::string hint;
+  std::string hint, vehicle;
 };
 
 class Script {

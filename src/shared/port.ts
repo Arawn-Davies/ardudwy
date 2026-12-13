@@ -28,10 +28,12 @@ import { STARTING_CASH } from "../items/cash";
 import { hospitalsOf, nearbyStreet, nearestOf } from "../game/wakeUp";
 import { parseRailway } from "../world/railway";
 import { buildHumanFigure, strideAfter } from "../npc/human";
+import { BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
+import { BIKE_SEAT, buildBikeMesh } from "../items/bikeMesh";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, newCar, stepCar } from "../player/car";
 import { coast, driveStep } from "../player/drive";
 import { buildCarMesh, setCarPaint, setCarShape } from "../player/carMesh";
-import { CAR_KINDS, type CarKind } from "../player/carKinds";
+import { CAR_KINDS, type CarKind, carKindFor } from "../player/carKinds";
 import { type RoadIndex, buildRoadIndex, onRoad } from "../world/roadIndex";
 
 export { look };
@@ -73,6 +75,8 @@ export type View = {
   /** On foot or at the wheel, and how fast (mph) when driving. */
   mode: "walk" | "drive";
   mph: number;
+  /** Under the place name while driving: the year, the car (or bicycle) and its damage, as the web game shows. */
+  vehicle: string;
   /** A line for the screen: what you can do here (get in, take a car), or what just happened. */
   hint: string;
 };
@@ -96,6 +100,9 @@ let you:
       slot: number; // -1, 0 or 1: the previous or next weapon slot wanted
     }
   | undefined;
+/** The bicycles parked about the place (the web game's 90, in its colours), once the town's made. */
+let bikes: { x: number; z: number; heading: number; mesh: THREE.Group }[] = [];
+
 /** The fighting, the police, your health: the web game's own (combat/session.ts), once the town's made. */
 let combat: ReturnType<typeof createCombat> | undefined;
 const wallet = { cash: STARTING_CASH };
@@ -212,7 +219,9 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   driver.sit();
   driver.group.visible = false;
   carMesh.add(driver.group);
-  const kind: CarKind = "hatchback";
+  // the web game's own car: a kind at random, red; a car you take keeps its kind and paint
+  let kind: CarKind = carKindFor(Math.random());
+  let carYear = 1996 + Math.floor(Math.random() * 29);
   setCarShape(carMesh, CAR_KINDS[kind].scale);
   const seat = () => driver.group.position.set(0.3, 0.38 + (CAR_KINDS[kind].scale[1] - 1) * 0.9, 0.25);
   seat();
@@ -256,10 +265,49 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     stepCar(c, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
     return c;
   })();
-  let paint = 0x2a6fb0;
+  let paint = 0xb4202a;
+  // on a bicycle: the car is parked where it was, the bike ridden with the car's handling at a bike's power
+  const riderBike = buildBikeMesh(0x2a6fb0);
+  riderBike.visible = false;
+  carMesh.add(riderBike);
+  let cycling: { carAt: { x: number; z: number; heading: number; damage: number }; colour: number } | undefined;
+  const showBikeBody = (on: boolean) => {
+    for (const c of carMesh.children) c.visible = c === riderBike ? on : c === driver.group ? c.visible : !on;
+    if (on) driver.group.position.set(0, BIKE_SEAT.y, BIKE_SEAT.z);
+    else seat();
+  };
+  const getOffBike = () => {
+    if (!cycling) return;
+    const spot = bikes.find((b) => !b.mesh.visible) ?? bikes[0];
+    if (spot) {
+      Object.assign(spot, { x: car.x, z: car.z, heading: car.heading });
+      spot.mesh.position.set(car.x, ground(car.x, car.z), car.z);
+      spot.mesh.rotation.set(0, car.heading, 0.25);
+      spot.mesh.visible = true;
+    }
+    const { carAt } = cycling;
+    cycling = undefined;
+    car = newCar(carAt.x, carAt.z, carAt.heading);
+    car.damage = carAt.damage;
+    stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
+    showBikeBody(false);
+  };
   setCarPaint(carMesh, paint);
 
   const use = () => {
+    if (mode === "drive" && cycling) {
+      // off the bike, beside it; it stays where you leave it
+      const at = { x: car.x, z: car.z, heading: car.heading };
+      getOffBike();
+      const out = clearOf(at.x + Math.cos(at.heading) * -1.2, at.z - Math.sin(at.heading) * -1.2, WALKER_RADIUS);
+      walker.pos.x = out.x;
+      walker.pos.z = out.z;
+      walker.pos.y = floorAt(out.x, out.z);
+      walker.vy = 0;
+      mode = "walk";
+      yaw = at.heading;
+      return;
+    }
     if (mode === "drive") {
       // out, on the kerb side
       const out = clearOf(car.x + Math.cos(car.heading) * -1.6, car.z - Math.sin(car.heading) * -1.6, WALKER_RADIUS);
@@ -272,6 +320,31 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       return;
     }
     const me = walker.pos;
+    // a parked bike within reach: on it (your car stays where it is)
+    {
+      let best: (typeof bikes)[number] | undefined;
+      let bestD = BIKE_REACH;
+      for (const b of bikes) {
+        const d = Math.hypot(b.x - me.x, b.z - me.z);
+        if (d < bestD && b.mesh.visible) {
+          bestD = d;
+          best = b;
+        }
+      }
+      if (best) {
+        cycling = { carAt: { x: car.x, z: car.z, heading: car.heading, damage: car.damage }, colour: bikeColourFor(best) };
+        best.mesh.visible = false;
+        car = newCar(best.x, best.z, best.heading);
+        car.tune = BIKE_POWER;
+        car.topSpeed = BIKE_TOP;
+        stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
+        showBikeBody(true);
+        mode = "drive";
+        lookRound = 0;
+        say(t("On your bike. E to get off.").replace(/\bE\b/, "Y"));
+        return;
+      }
+    }
     const own = Math.hypot(car.x - me.x, car.z - me.z);
     // a car in the traffic, nearer than your own: haul the driver out and take it
     const poses = town?.traffic.poses() ?? [];
@@ -288,6 +361,10 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       const p = poses[best];
       const v = town.traffic.vehicles[best];
       paint = v.colour;
+      kind = v.kind ?? "hatchback";
+      carYear = 1996 + Math.floor(Math.random() * 29);
+      setCarShape(carMesh, CAR_KINDS[kind].scale);
+      seat();
       setCarPaint(carMesh, paint);
       town.traffic.remove(best);
       car = newCar(p.x, p.z, p.heading);
@@ -357,7 +434,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         // what you could do here
         const near = Math.hypot(car.x - me.x, car.z - me.z) < REACH;
         const steal = (town?.traffic.poses() ?? []).some((p) => Math.hypot(p.x - me.x, p.z - me.z) < STEAL_REACH);
-        if (hintFor <= 0) hint = steal ? t("Y: take the car (a crime if seen)") : near ? t("Y: get in") : "";
+        const bike = bikes.some((b) => b.mesh.visible && Math.hypot(b.x - me.x, b.z - me.z) < BIKE_REACH);
+        if (hintFor <= 0) hint = bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : near ? t("Y: get in") : "";
       }
       hintFor -= dt;
       // the figure walks with you, and the car sits on its springs, as the web game draws them
@@ -395,6 +473,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         place,
         mode,
         mph: mode === "drive" ? Math.abs(car.speed) * MPH : 0,
+        vehicle: mode === "drive" ? `${carYear} ${t(cycling ? "bicycle" : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}` : "",
         hint,
       };
     },
@@ -570,6 +649,13 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
   const people = createPeople(roads, floorAt);
   const traffic = createTraffic(roads, (x, z) => floorAt(x, z));
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
+  bikes = placeBikes(roads, 90, 11).map((b) => {
+    const mesh = buildBikeMesh(bikeColourFor(b));
+    mesh.position.set(b.x, ground(b.x, b.z), b.z);
+    mesh.rotation.set(0, b.heading, 0.25); // leaning on its stand
+    movers.add(mesh);
+    return { ...b, mesh };
+  });
   if (you) {
     const me = you;
     const hospitals = hospitalsOf(me.places, people.graph);
