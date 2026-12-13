@@ -51,7 +51,7 @@ import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
 import { attachControls } from "./player/controls";
 import { streamChunks } from "./world/chunks";
 import { type BusStop, boardLines, boardSpots, createCoaches, nearestStop, placeBusStops, stopEncounter, timetableText } from "./world/busService";
-import { type Disaster, intensityOf, rollDisaster } from "./world/disasters";
+import { type Disaster, createDisasterRun } from "./world/disasters";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
 import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
@@ -1953,23 +1953,17 @@ async function start(): Promise<void> {
       controls.setPiloting(besideOwnPlane());
     }
   };
-  let disaster: Disaster | undefined;
-  let disasterHour = -1;
   let quake = 0;
   let lightningUntil = 0;
   const gameMinute = () => (clock.day ?? 0) * 1440 + clock.minutes;
-  const startDisaster = (d: Disaster) => {
-    disaster = { ...d, length: d.length || { surge: 90, earthquake: 3, gale: 120 }[d.kind] };
-    const me = controls.player();
-    if (d.kind === "earthquake") alarm(pedestrians, walkGraph, me.x, me.z, 120, Math.random); // everyone runs
-    overlay.say(
-      d.kind === "surge"
-        ? "STORM SURGE: the sea's coming in over the low ground. Get up high, and keep the car out of it."
-        : d.kind === "earthquake"
-          ? "EARTHQUAKE! Everything's shaking."
-          : "GALE WARNING: a storm's blowing in off the bay. Mind the gusts on the road.",
-    );
-  };
+  const disasters = createDisasterRun({
+    say: (text) => overlay.say(text),
+    quakeStarts: () => {
+      const me = controls.player();
+      alarm(pedestrians, walkGraph, me.x, me.z, 120, Math.random);
+    },
+  });
+  const startDisaster = (d: Disaster) => disasters.start(d);
   // A write-off: V offers the garage's terms instead of a car out of nowhere
   let recovering = false;
   let ownCarWrecked = false; // a write-off left behind for a stolen car
@@ -2445,41 +2439,12 @@ async function start(): Promise<void> {
     stepWeather(weather, dt, Math.random);
     // natural disasters: a one-in-a-hundred chance each game hour
     {
-      const nowMin = gameMinute();
-      const hour = Math.floor(nowMin / 60);
-      if (hour !== disasterHour) {
-        disasterHour = hour;
-        if (!disaster) {
-          const d = rollDisaster(Math.random, nowMin);
-          if (d) startDisaster(d);
-        }
-      }
-      const I = disaster ? intensityOf(disaster, nowMin) : 0;
-      if (disaster && nowMin > disaster.start + disaster.length) {
-        overlay.say(disaster.kind === "surge" ? "The water's going down." : disaster.kind === "gale" ? "The wind's dropping." : "The ground's still at last.");
-        disaster = undefined;
-      }
-      floodRise = disaster?.kind === "surge" ? 3 * I : 0;
+      const driving = controls.mode() === "drive" ? controls.car() : undefined;
+      const now2 = disasters.step(gameMinute(), dt, now, { weather, car: driving, habit });
+      floodRise = now2.floodRise;
       sea.position.y = SEA_LEVEL + floodRise;
-      if (disaster?.kind === "gale" && I > 0) {
-        weather.kind = weather.next = "rain";
-        weather.blend = 1;
-        weather.left = Math.max(weather.left, 60);
-        // gusts shove the car about
-        const car = controls.car();
-        if (car && controls.mode() === "drive") {
-          const gust = Math.sin(now / 700) * Math.sin(now / 2300) * 2.5 * I;
-          car.x += gust * dt;
-        }
-        // lightning
-        if (Math.random() < dt * 0.25 * I) lightningUntil = now + 120;
-      }
-      if (disaster?.kind === "earthquake" && I > 0) {
-        quake = 0.35 * I;
-        const car = controls.car();
-        if (car && controls.mode() === "drive") car.damage = Math.min(99, car.damage + dt * 4 * I);
-        habit.sanity = Math.max(0, habit.sanity - dt * 1.5 * I);
-      } else quake = 0;
+      quake = now2.quake;
+      if (now2.lightning) lightningUntil = now + 120;
     }
     const light = lightingAt(clock.minutes, weather);
     const sunNow = sunAt(clock.minutes);

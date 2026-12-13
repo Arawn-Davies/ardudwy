@@ -33,7 +33,8 @@ import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach, spawnPlane } from "../air/airport";
 import { type Aircraft, stepAircraft } from "../air/flight";
 import { AIRCRAFT } from "../air/types";
-import { damage } from "../npc/behaviour";
+import { alarm, damage } from "../npc/behaviour";
+import { createDisasterRun } from "../world/disasters";
 import type { Airfield } from "../world/world";
 import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pubs";
 import { CRIME } from "../combat/wanted";
@@ -242,6 +243,16 @@ const kept = (key: string): string | null => {
   }
 };
 let skyWeather: ReturnType<typeof newWeather> | undefined;
+/** The natural disasters (world/disasters.ts, the web game's), and how far a surge has the sea up. */
+const disasters = createDisasterRun({
+  say: (text) => you?.say(t(text)),
+  quakeStarts: () => {
+    const me = you?.controls.player();
+    if (me && townPeople) alarm(townPeople.peds, townPeople.graph, me.x, me.z, 120, Math.random); // everyone runs
+  },
+});
+let floodRise = 0;
+const startDisaster = (kind: "surge" | "earthquake" | "gale") => disasters.start({ kind, start: ((skyClock?.day ?? 0) * 1440 + (skyClock?.minutes ?? 0)), length: 0 });
 
 /** Your settings and God Mode, as you left them (before the menu's made). */
 export function loadSettings() {
@@ -441,6 +452,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   const seat = () => driver.group.position.set(0.3, 0.38 + (CAR_KINDS[kind].scale[1] - 1) * 0.9, 0.25);
   seat();
   const ground = (px: number, pz: number) => Math.max(floorAt(px, pz), look.SEA_LEVEL);
+  // wading through a storm surge's floodwater is slow going
+  const wading = () => mode === "walk" && !indoors && floodRise > 0.2 && floorAt(walker.pos.x, walker.pos.z) < look.SEA_LEVEL + floodRise - 0.3;
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 30000);
   you = {
     controls: {
@@ -1034,7 +1047,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         const w0 = Date.now();
         yaw -= lx * speed * dt;
         pitch = Math.max(-1.2, Math.min(0.6, pitch - ly * speed * dt));
-        stepWalker(walker, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), run: pad.run, jump: pad.jump, pace: high.pace * (god.on ? god.walkPace : 1) }, yaw, dt, floorHere);
+        stepWalker(walker, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), run: pad.run, jump: pad.jump, pace: high.pace * (god.on ? god.walkPace : 1) * (wading() ? 0.45 : 1) }, yaw, dt, floorHere);
         // coming down too hard on your feet hurts, and from high enough it kills
         const hit = fallDamage(walker.landed ?? 0);
         if (hit > 0) combat?.hurt(hit, clockNow, "Fell");
@@ -1212,6 +1225,10 @@ export function createSky(minutes = 10 * 60, day = today()) {
         weather.left = 9999;
       }
       stepWeather(weather, dt, () => rand);
+      // natural disasters: a one-in-a-hundred chance each game hour, as the web game's
+      const driving = you && you.controls.mode() === "drive" ? you.controls.car() : undefined;
+      const now = disasters.step((clock.day ?? 0) * 1440 + clock.minutes, dt, Date.now(), { weather, car: driving, habit });
+      floodRise = now.floodRise;
       const light = lightingAt(clock.minutes, weather);
       const sun = sunAt(clock.minutes);
       const kind = weather.blend >= 1 ? weather.kind : weather.next;
@@ -1228,6 +1245,9 @@ export function createSky(minutes = 10 * 60, day = today()) {
         rain: light.rain,
         night: light.night,
         lampsOn: light.lampsOn,
+        floodRise: now.floodRise,
+        quake: now.quake,
+        lightning: now.lightning,
       };
     },
     setTime: (m: number) => (clock.minutes = m),
@@ -1267,6 +1287,7 @@ export function command(line: string): string {
       },
     },
     weather: skyWeather,
+    disaster: startDisaster,
     god: { on: () => god.on, set: (on) => setGod("on")(on) },
     fly: () => me.fly(),
     keys: { take: "RB to choose it, X to take it", walk: "− to walk again" },
@@ -1327,6 +1348,10 @@ export function createMenu(about: string) {
       close: () => model.close(),
       spawn: (kind) => you?.spawn(kind) ?? "",
       repairCar: () => you?.repairCar(),
+      disaster: () => {
+        const kinds = ["surge", "earthquake", "gale"] as const;
+        startDisaster(kinds[Math.floor(Math.random() * 3)]);
+      },
       teleport: {
         targets: () => [
           { name: "Castell Harlech", x: 0, z: 30 },

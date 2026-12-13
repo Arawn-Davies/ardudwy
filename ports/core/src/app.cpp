@@ -1,6 +1,7 @@
 #include "app.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -209,6 +210,8 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     view_ = script_->step(in, std::min(dt, 0.1f));
     if (view_.place != was) std::printf("%s\n", view_.place.c_str());
     sky_ = script_->tickSky(std::min(dt, 0.1f));
+    if (sky_.lightning) lightning_ = 0.12f;
+    lightning_ = std::max(0.0f, lightning_ - dt);
     // the command console: from the menu, a line on the Switch's keyboard, run by the web game's commands
     if (script_->wantsConsole() && askText_) {
       const std::string line = askText_("Command (help for the list)");
@@ -247,18 +250,28 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   stream(view_.x, view_.z);
 
   Frame f;
-  const glm::vec3 eye(view_.camX, view_.camY, view_.camZ);
+  glm::vec3 eye(view_.camX, view_.camY, view_.camZ);
+  // an earthquake: the camera shakes, as the web game's
+  float roll = view_.roll;
+  if (sky_.quake > 0) {
+    auto jitter = [] { return float(std::rand()) / float(RAND_MAX) - 0.5f; };
+    eye.x += jitter() * sky_.quake;
+    eye.y += jitter() * sky_.quake;
+    roll += jitter() * sky_.quake * 0.05f;
+  }
   // what you've taken: the view sways (a roll, a breathing field of view), as the web game's camera
   const glm::mat4 proj = glm::perspective(glm::radians(60.0f * view_.fovScale), float(width) / float(std::max(height, 1)), 0.5f, 30000.0f);
   const glm::vec3 look(view_.lookX, view_.lookY, view_.lookZ);
-  const glm::vec3 up = glm::vec3(glm::rotate(glm::mat4(1), view_.roll, glm::normalize(look - eye)) * glm::vec4(0, 1, 0, 0));
+  const glm::vec3 up = glm::vec3(glm::rotate(glm::mat4(1), roll, glm::normalize(look - eye)) * glm::vec4(0, 1, 0, 0));
   f.viewProj = proj * glm::lookAt(eye, look, up);
   viewProj_ = f.viewProj;
   f.eye = eye;
   // the light, from the web game's sky: the sun where the clock puts it, the weather's haze
   f.sunDir = glm::normalize(glm::vec3(sky_.sunX, std::max(sky_.sunY, 0.05f), sky_.sunZ));
-  f.sun = sky_.sunStrength;
-  f.ambient = sky_.ambient;
+  // lightning lights everything, a moment (the web game's exposure, 3.5 times)
+  const float bolt = lightning_ > 0 ? 3.5f : 1.0f;
+  f.sun = sky_.sunStrength * bolt;
+  f.ambient = std::min(1.0f, sky_.ambient * bolt);
   f.night = sky_.night;
   const glm::vec3 day = glm::mix(rgb(0xa9c4dc), rgb(0x9aa3ab), std::min(1.0f, sky_.rain + sky_.fog * 1500));
   f.sky = glm::mix(day, rgb(0x0b1424), sky_.night);
@@ -268,7 +281,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   if (filtered) post_.begin(width, height);  // the scene into a texture, to colour it on the way to the screen
   renderer_->begin(f, width, height);
 
-  renderer_->draw(sea_, glm::translate(glm::mat4(1), glm::vec3(eye.x, 0, eye.z)));
+  renderer_->draw(sea_, glm::translate(glm::mat4(1), glm::vec3(eye.x, sky_.floodRise, eye.z)));  // up in a surge
   const auto& units = pack_->units();
   for (size_t k = 0; k < units.size(); k++) {
     const Unit& u = units_[k];

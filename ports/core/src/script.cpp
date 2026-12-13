@@ -627,6 +627,13 @@ Sky Script::tickSky(float dt) {
   s.fog = float(num(ctx, r, "fog"));
   s.rain = float(num(ctx, r, "rain"));
   s.night = float(num(ctx, r, "night"));
+  s.floodRise = float(num(ctx, r, "floodRise"));
+  s.quake = float(num(ctx, r, "quake"));
+  {
+    JSValue l = JS_GetPropertyStr(ctx, r, "lightning");
+    s.lightning = JS_ToBool(ctx, l);
+    JS_FreeValue(ctx, l);
+  }
   JSValue lamps = JS_GetPropertyStr(ctx, r, "lampsOn");
   s.lampsOn = JS_ToBool(ctx, lamps);
   JS_FreeValue(ctx, lamps);

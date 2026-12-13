@@ -91,6 +91,7 @@ class App {
   float boardsAge_ = 1;
   glm::mat4 viewProj_{1};
   float saveAge_ = 0;
+  float lightning_ = 0;  // seconds of lightning's flash left
   std::function<std::string(const std::string&)> askText_;
   std::vector<std::string> pendingCommands_;
   std::string consoleOut_;  // what the last console line said back, shown a while
