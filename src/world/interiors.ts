@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type Building, rectangleOf } from "./buildings";
+import { type Building, rectangleOf, roofOf } from "./buildings";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { type Opening, facadeLayout } from "./facades";
 import { STOREY, type Stairs, floorLevel, planOf } from "./storeys";
@@ -137,7 +137,8 @@ export function buildInterior(
   const poly = corners(b.points);
   const floorY = plan.floor0;
   const top = floorY + (plan.storeys - 1) * STOREY;
-  const ceilY = top + Math.min(CEILING, Math.max(2.3, b.top - 0.3 - top));
+  // never above the eaves, where the outside walls stop and the roof begins
+  const ceilY = Math.min(top + Math.min(CEILING, Math.max(2.3, b.top - 0.3 - top)), roofOf(b).eaves - 0.02);
   const contour = poly.map((p) => new THREE.Vector2(p.x, p.z));
   const st = plan.stairs;
   // the stairwell: the stairs' footprint, a little wider, cut out of every floor above the ground

@@ -10,7 +10,7 @@ import { buildFacadeGeometries, facadeLayout } from "./facades";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
-import { buildWaterGeometry, parseWater } from "./water";
+import { type Water, buildWaterGeometry, parseWater } from "./water";
 import { tileKey, tileOf, tileOrigin } from "./tileGrid";
 
 export type LoadResult = {
@@ -30,6 +30,8 @@ export type LoadResult = {
   solid: number[][];
   /** Every building that was read, with its kind and door. */
   buildings: Building[];
+  /** Lakes and the reservoir, which cars cannot drive into. */
+  water: Water[];
   /** The roads and paths that were read, in world coordinates. */
   roads: Road[];
 };
@@ -235,11 +237,14 @@ export async function loadWorld(
     }
   }
 
+  let waterList: Water[] = [];
   if (manifest.water) {
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.water.file));
+      const bodies = parseWater(JSON.parse(text));
+      waterList = bodies;
       const mesh = new THREE.Mesh(
-        buildWaterGeometry(parseWater(JSON.parse(text)), WATER_LIFT),
+        buildWaterGeometry(bodies, WATER_LIFT),
         new THREE.MeshStandardMaterial({
           color: WATER_COLOUR,
           roughness: 0.35,
@@ -408,5 +413,5 @@ export async function loadWorld(
     }
   }
 
-  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList };
+  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList };
 }

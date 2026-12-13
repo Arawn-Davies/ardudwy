@@ -140,6 +140,12 @@ export function attachControls(
       if (mode === "fly") startWalking(camera.position.x, camera.position.y, camera.position.z);
       else mode = "fly";
     }
+    if (e.code === "KeyV" && !e.repeat && mode === "drive" && car) {
+      // in a car (perhaps a wreck): out you get, and a fresh one is brought to you
+      const door = beside(car.x, car.z, car.heading, -2);
+      yaw = car.heading;
+      startWalking(door.x, floorAt(door.x, door.z), door.z);
+    }
     if (e.code === "KeyV" && !e.repeat && mode !== "drive") {
       const at = mode === "walk" ? walker.pos : camera.position;
       const spot = beside(at.x, at.z, yaw, 4);
@@ -253,7 +259,7 @@ export function attachControls(
           coast(car, dt, floorAt, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
         }
         carMesh.position.set(car.x, car.y, car.z);
-        carMesh.rotation.set(car.pitch, car.heading, -car.roll);
+        carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean)); // the body on its springs
       }
       if (mode === "drive" && car) {
         yaw = car.heading + look;

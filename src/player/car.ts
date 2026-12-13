@@ -29,7 +29,31 @@ export type Car = {
   airborne: boolean;
   /** How hard it last came down, metres per second; the game reads it and sets it back to 0. */
   impact: number;
+  /** Metres per second sideways (positive to the right): how far it is sliding rather than rolling. */
+  slip: number;
+  /** The body leaning on its springs: out of a corner (radians, right side down positive) and nose down under braking (negative). */
+  lean: number;
+  dive: number;
+  /** How battered it is, 0 (as new) to 100 (wrecked: it won't go). */
+  damage: number;
+  /** The hardest it hit something solid since the game last looked, m/s; the game reads it and sets it back to 0. */
+  crash: number;
 };
+
+const SAFE_HIT = 3; // m/s: bumps below this leave no mark
+const WRECKED = 100;
+
+/** Damage done by hitting something at `speed` m/s: nothing for a bump, rising faster than the speed, a wreck at about 30 m/s. */
+export function crashDamage(speed: number): number {
+  const over = Math.max(0, speed - SAFE_HIT);
+  return Math.min(WRECKED, 1.1 * over ** 1.5);
+}
+
+/** Share of the engine's power left after `damage`: all of it until half-wrecked, then falling away, nothing when wrecked. */
+export function enginePower(damage: number): number {
+  if (damage >= WRECKED) return 0;
+  return 1 - Math.max(0, damage - 50) / 80;
+}
 export type CarInput = { throttle: number; steer: number; handbrake: boolean };
 
 /** What the wheels are on: tyre grip (friction coefficient) and rolling resistance in m/s². */
@@ -57,9 +81,15 @@ const STILL = 1e-3;
 const CLIFF = 0.87; // radians (50 degrees): a face this steep stops the car like a wall
 const LEAVE = 0.04; // metres the ground must drop below the car's fall before it counts as airborne
 const LAND_LOSS = 0.04; // share of speed lost per m/s of landing impact, up to half
+const LOOSE = 0.6; // grip below this is loose ground: grass, mud, gravel
+const REAR_HANDBRAKE = 0.3; // share of the rear tyres' sideways grip left with the handbrake on
+const SCRUB = 0.6; // per second: speed a sliding car loses to its tyres scrubbing sideways
+const LEAN_PER_G = 0.05; // radians the body leans per g of cornering
+const DIVE_PER_G = 0.035; // radians the nose dips per g of braking
+const SPRING = 8; // per second: how quickly the body settles to its lean
 
 export function newCar(x: number, z: number, heading: number): Car {
-  return { x, z, y: 0, heading, speed: 0, steerAngle: 0, pitch: 0, roll: 0, vy: 0, airborne: false, impact: 0 };
+  return { x, z, y: 0, heading, speed: 0, steerAngle: 0, pitch: 0, roll: 0, vy: 0, airborne: false, impact: 0, slip: 0, lean: 0, dive: 0, damage: 0, crash: 0 };
 }
 
 /** Height of the ground under the car: the average under its four wheels. */
@@ -100,6 +130,7 @@ export function stepCar(
   surfaceAt: (x: number, z: number) => Surface = () => ROAD_SURFACE,
 ): void {
   if (car.airborne) return fly(car, dt, ground);
+  const speedAtStart = car.speed;
   const yBefore = car.y;
   settle(car, ground);
   if (Math.abs(car.y - yBefore) > 0.5) car.vy = 0; // put down somewhere new, not driven there
@@ -115,12 +146,12 @@ export function stepCar(
       if (car.speed < -STILL) {
         braking += BRAKE * input.throttle; // rolling backwards: W is the brake first
       } else {
-        const pull = Math.min(ENGINE, POWER / Math.max(Math.abs(car.speed), 1e-6));
+        const pull = Math.min(ENGINE, POWER / Math.max(Math.abs(car.speed), 1e-6)) * enginePower(car.damage);
         drive = Math.min(pull * input.throttle, traction);
       }
     } else if (input.throttle < 0) {
       if (car.speed > STILL) braking += BRAKE * -input.throttle;
-      else if (car.speed > -MAX_REVERSE) drive = -Math.min(REVERSE_ENGINE * -input.throttle, traction);
+      else if (car.speed > -MAX_REVERSE) drive = -Math.min(REVERSE_ENGINE * enginePower(car.damage) * -input.throttle, traction);
     }
   }
   braking = Math.min(braking, traction);
@@ -147,11 +178,49 @@ export function stepCar(
   const fromZ = car.z;
   const fromY = car.y;
   const fromPitch = car.pitch;
-  car.heading += (car.speed / WHEELBASE) * Math.tan(car.steerAngle) * dt;
+  const speedBefore = speedAtStart;
+
+  // Turning: the front tyres can only pull the car round as hard as their grip
+  // allows (understeer past it); with the handbrake on the rear lets go and
+  // the car rotates more freely (oversteer).
+  const u = car.speed;
+  const lateralGrip = surface.grip * GRAVITY;
+  let yawRate = (u / WHEELBASE) * Math.tan(car.steerAngle);
+  const frontLimit = lateralGrip / Math.max(Math.abs(u), 1);
+  const limit = input.handbrake ? frontLimit * 1.8 : frontLimit;
+  yawRate = Math.max(-limit, Math.min(limit, yawRate));
+  // the velocity stays where it was while the body turns; seen from the car
+  // it now has a sideways part, which the rear tyres then work to cancel
+  const fx0 = -Math.sin(car.heading);
+  const fz0 = -Math.cos(car.heading);
+  const vx = fx0 * u + Math.cos(car.heading) * car.slip;
+  const vz = fz0 * u - Math.sin(car.heading) * car.slip;
+  car.heading += yawRate * dt;
+  const fx = -Math.sin(car.heading);
+  const fz = -Math.cos(car.heading);
+  const rx = Math.cos(car.heading);
+  const rz = -Math.sin(car.heading);
+  let along = vx * fx + vz * fz;
+  let side = vx * rx + vz * rz;
+  // on tarmac the rear holds a little better than the front (it runs wide, safely); on loose ground the rear lets go first
+  const rearShare = surface.grip >= LOOSE ? 1.1 : 0.8;
+  const rearGrip = lateralGrip * rearShare * (input.handbrake ? REAR_HANDBRAKE : 1) * dt;
+  const sliding = Math.abs(side) > rearGrip;
+  side = Math.sign(side) * Math.max(0, Math.abs(side) - rearGrip);
+  if (sliding) along -= Math.sign(along) * Math.min(Math.abs(along), SCRUB * Math.abs(side) * dt * 10);
+  car.speed = Math.abs(along) < STILL && Math.abs(side) < STILL ? 0 : along;
+  car.slip = side;
+
+  // the body on its springs: leaning out of the turn, nose dipping under braking
+  const cornering = (u * yawRate) / GRAVITY;
+  const braking_g = (car.speed - speedBefore) / dt / GRAVITY;
+  const k = Math.min(1, SPRING * dt);
+  car.lean += (cornering * LEAN_PER_G - car.lean) * k;
+  car.dive += (Math.max(-1, Math.min(1, braking_g)) * DIVE_PER_G - car.dive) * k;
+
   // speed is along the slope; on the map the car covers less ground
-  const level = car.speed * Math.cos(car.pitch) * dt;
-  car.x += -Math.sin(car.heading) * level;
-  car.z += -Math.cos(car.heading) * level;
+  car.x += (fx * car.speed * Math.cos(car.pitch) + rx * car.slip) * dt;
+  car.z += (fz * car.speed * Math.cos(car.pitch) + rz * car.slip) * dt;
   settle(car, ground);
 
   if (Math.abs(car.pitch) > CLIFF && car.speed * car.pitch > 0) {
@@ -182,15 +251,16 @@ export function stepCar(
 function fly(car: Car, dt: number, ground: (x: number, z: number) => number): void {
   car.speed -= Math.sign(car.speed) * DRAG * car.speed * car.speed * dt;
   car.vy -= GRAVITY * dt;
-  car.x += -Math.sin(car.heading) * car.speed * dt;
-  car.z += -Math.cos(car.heading) * car.speed * dt;
+  car.x += (-Math.sin(car.heading) * car.speed + Math.cos(car.heading) * car.slip) * dt;
+  car.z += (-Math.cos(car.heading) * car.speed - Math.sin(car.heading) * car.slip) * dt;
   car.y += car.vy * dt;
   // the nose drops as it falls
   const along = Math.atan2(car.vy, Math.abs(car.speed) + 0.5) * Math.sign(car.speed || 1);
   car.pitch += (along - car.pitch) * Math.min(1, dt * 1.5);
   if (car.y > groundUnder(car, ground)) return;
-  // down: the bump takes some speed off, more the harder it lands
+  // down: the bump takes some speed off, more the harder it lands, and bends things
   car.impact = Math.max(car.impact, -car.vy);
+  car.damage = Math.min(WRECKED, car.damage + crashDamage(-car.vy * 0.7));
   car.airborne = false;
   car.vy = 0;
   car.speed *= 1 - Math.min(0.5, LAND_LOSS * Math.max(0, car.impact - 2)); // a soft touchdown costs nothing

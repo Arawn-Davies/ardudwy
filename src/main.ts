@@ -160,6 +160,23 @@ async function start(): Promise<void> {
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
+  let lastDry = { x: 0, z: 0 };
+  let waterBodies: { level: number; points: number[] }[] = [];
+  const inPoly = (pts: number[], x: number, z: number) => {
+    let c = false;
+    const n = pts.length / 2;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const xi = pts[i * 2], zi = pts[i * 2 + 1], xj = pts[j * 2], zj = pts[j * 2 + 1];
+      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+    }
+    return c;
+  };
+  /** Water a car can't drive into: a lake or the reservoir, or the sea where the ground is below it. */
+  const wet = (x: number, z: number) => {
+    if (groundAt && groundAt(x, z) < SEA_LEVEL - 0.25) return true;
+    return waterBodies.some((w) => inPoly(w.points, x, z));
+  };
+  let groundAt: ((x: number, z: number) => number) | undefined;
   const TRAFFIC_RADIUS = 1.3; // metres: a small car, seen as a circle
   type PubVisit = { name: string; dropAt?: number; since: number; dropped: boolean; crowd: ReturnType<typeof buildHumanFigure>[]; bar?: Spots["bar"] };
   let indoors: { building: Building; room: THREE.Object3D; plan: Plan; pub?: PubVisit } | undefined;
@@ -176,6 +193,11 @@ async function start(): Promise<void> {
     (x, z, radius) => {
       if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
       let clear = obstacles ? resolve(x, z, radius, obstacles) : { x, z };
+      // no driving into water: the car stops at the bank of a lake, the reservoir or the sea
+      if (radius >= ON_FOOT) {
+        if (wet(clear.x, clear.z)) clear = { ...lastDry };
+        else lastDry = { x: clear.x, z: clear.z };
+      }
       // the traffic is solid: you and your car are pushed clear of it
       for (const p of trafficPoses) {
         const dx = clear.x - p.x;
@@ -214,6 +236,8 @@ async function start(): Promise<void> {
     o.castShadow = caster;
     o.receiveShadow = !name.startsWith("backdrop");
   });
+  waterBodies = world.water;
+  groundAt = world.groundHeight;
   floorAt = (x, z) => (indoors ? floorUnder(indoors.plan, x, z, controls.player().y) : Math.max(world.floorHeight(x, z), SEA_LEVEL));
   // The pubs and bars, where OpenStreetMap has them, under made-up names, with a sign over the door.
   const pubNames = new Map<number, string>();
@@ -299,7 +323,13 @@ async function start(): Promise<void> {
     groundHeight: (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL),
     obstacles: () => obstacles,
     controls,
-    respawnAt: { x: DEFAULT_START.x, z: DEFAULT_START.z },
+    respawnAt: () => {
+      // somewhere on Harlech's streets, chosen at random each time
+      const n = walkGraph.streets[Math.floor(Math.random() * walkGraph.streets.length)];
+      const x = walkGraph.x(n);
+      const z = walkGraph.z(n);
+      return { x, z, name: districtAt(places, x, z, Math.max(world.groundHeight(x, z), SEA_LEVEL)) };
+    },
     message: (text) => overlay.say(text),
     onKnockOut: (x, z) => dropCash(cashDrops, x, z, dropSeed++),
   });
@@ -728,6 +758,15 @@ async function start(): Promise<void> {
     .then((j) => (places = parsePlaces(j)))
     .catch((e) => console.warn(e));
   let district = "";
+  // smoke and fire from a damaged car
+  let wreckOf: unknown;
+  let burningSince: number | undefined;
+  const smoke = Array.from({ length: 40 }, () => {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 6), new THREE.MeshBasicMaterial({ color: 0x777777, transparent: true, opacity: 0, depthWrite: false }));
+    mesh.visible = false;
+    scene.add(mesh);
+    return { mesh, life: 0 };
+  });
   // the car you're in: its kind and year (a new car brought with V gets its own year)
   let carSeen: unknown;
   let carYear = 2009;
@@ -1212,10 +1251,53 @@ async function start(): Promise<void> {
       const car = controls.car();
       if (car && car.impact > 0) {
         if (controls.mode() === "drive" && car.impact > 10) {
-          combat.hurt((car.impact - 10) * 6, now / 1000); // a 25 m drop lands at about 22 m/s: badly hurt, not dead
+          combat.hurt((car.impact - 10) * 6, now / 1000, "A hard landing"); // a 25 m drop lands at about 22 m/s: badly hurt, not dead
           if (car.impact > 14) overlay.say(car.impact > 22 ? "That landing nearly killed you." : "Oof. That was a hard landing.");
         }
         car.impact = 0;
+      }
+      // hitting things: hurts in a big crash, and a car you hit in traffic stops
+      if (car && car.crash > 0) {
+        if (controls.mode() === "drive" && car.crash > 14) combat.hurt((car.crash - 14) * 5, now / 1000, "A car crash");
+        for (let i = 0; i < trafficPoses.length; i++) {
+          if (Math.hypot(trafficPoses[i].x - car.x, trafficPoses[i].z - car.z) < 4.5) traffic[i].parked = Math.max(traffic[i].parked, 8);
+        }
+        car.crash = 0;
+      }
+      // smoke when it's badly knocked about; on fire when wrecked, then it goes up
+      if (car) {
+        if (car !== wreckOf) {
+          wreckOf = car;
+          burningSince = undefined;
+        }
+        if (car.damage >= 100 && burningSince === undefined) {
+          burningSince = now / 1000;
+          overlay.say("The engine's caught fire. Get out!");
+        }
+        if (burningSince !== undefined && burningSince > 0 && now / 1000 - burningSince > 6) {
+          explode(car.x, car.y, car.z, now / 1000);
+          if (controls.mode() === "drive") combat.hurt(100, now / 1000, "Burned in a wrecked car");
+          burningSince = -1; // done: a burnt-out shell
+        }
+        if (car.damage > 50 && Math.random() < dt * (car.damage >= 100 ? 30 : 8)) {
+          const puff = smoke.find((p) => p.life <= 0);
+          if (puff) {
+            const fx = -Math.sin(car.heading);
+            const fz = -Math.cos(car.heading);
+            puff.mesh.position.set(car.x + fx * 1.3, car.y + 1.0, car.z + fz * 1.3);
+            puff.life = 2.5;
+            (puff.mesh.material as THREE.MeshBasicMaterial).color.setHex(burningSince !== undefined ? 0xff7a20 : 0x777777);
+          }
+        }
+      }
+      for (const p of smoke) {
+        if (p.life <= 0) continue;
+        p.life -= dt;
+        p.mesh.visible = p.life > 0;
+        p.mesh.position.y += dt * 1.6;
+        p.mesh.scale.setScalar(0.5 + (2.5 - p.life) * 0.7);
+        (p.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, p.life / 2.5) * 0.5;
+        if (burningSince === undefined || burningSince < 0) (p.mesh.material as THREE.MeshBasicMaterial).color.lerp(new THREE.Color(0x555555), dt);
       }
     }
     const focus = controls.player();
@@ -1227,7 +1309,7 @@ async function start(): Promise<void> {
     controls.setPace(high.pace);
     combat.setModifiers(high);
     if (habit.harm > 0) {
-      combat.hurt(habit.harm, now / 1000);
+      combat.hurt(habit.harm, now / 1000, "Overdosed");
       habit.harm = 0;
     }
     if (habit.breakdown) {
@@ -1429,7 +1511,7 @@ async function start(): Promise<void> {
       carSeen = myCar;
       carYear = 1996 + Math.floor(Math.random() * 29);
     }
-    const carLine = controls.mode() === "drive" && myCar ? `\n${carYear} hatchback` : "";
+    const carLine = controls.mode() === "drive" && myCar ? `\n${carYear} hatchback · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
     clockEl.textContent = `${district}${carLine}\n${dateText(clock.day)}\n${clockText(clock.minutes)} · ${{ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next]}${light.night > 0.5 ? `\n${lunar.name}` : ""}`;
 
     headMaterial.emissive.setHex(light.lampsOn ? 0xffc070 : 0x000000);
@@ -1569,7 +1651,7 @@ async function start(): Promise<void> {
             const ax = me.x - p.x;
             const az = me.z - p.z;
             if (Math.abs(ax * fx + az * fz) < CAR_LENGTH / 2 && Math.abs(-ax * fz + az * fx) < 1.8) {
-              combat.hurt(100, now / 1000);
+              combat.hurt(100, now / 1000, "Hit by a train");
               overlay.say("You were hit by a train.");
             }
           }
@@ -1590,7 +1672,7 @@ async function start(): Promise<void> {
       if (ev === "crash") {
         explode(f.plane.x, f.plane.y, f.plane.z, secs);
         if (Math.hypot(f.plane.x - me3.x, f.plane.z - me3.z) < 15) {
-          combat.hurt(100, secs);
+          combat.hurt(100, secs, "A plane came down on you");
           overlay.say("A plane came down on top of you.");
         }
         for (const a of pedestrians) {

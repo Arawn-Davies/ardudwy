@@ -347,3 +347,90 @@ test("it pulls away briskly: 0 to 60 mph in about eight seconds, and still 90 mp
   expect(car.speed * 2.237).toBeGreaterThan(85);
   expect(car.speed * 2.237).toBeLessThan(95);
 });
+
+// --- tyres: grip, understeer, sliding ---
+import { GROUND_SURFACE as OFF_ROAD, ROAD_SURFACE as TARMAC } from "./car";
+
+const drive = (car: Car, input: typeof coast, seconds: number, surface = TARMAC, each?: (c: Car) => void) => {
+  for (let i = 0; i < seconds * 120; i++) {
+    stepCar(car, input, 1 / 120, flat, () => surface);
+    each?.(car);
+  }
+};
+const holdSpeed = (v: number) => (c: Car) => {
+  c.speed = v; // a cruise control, so corners can be compared at one speed
+};
+const lateral = (c: Car) => Math.abs((c.speed * c.speed * Math.tan(c.steerAngle)) / 1.9);
+
+test("taking a bend gently, the tyres grip: no sliding", () => {
+  const car = newCar(0, 0, 0);
+  car.speed = 12;
+  let worst = 0;
+  drive(car, { throttle: 0, steer: 0.3, handbrake: false }, 3, TARMAC, (c) => {
+    holdSpeed(12)(c);
+    worst = Math.max(worst, Math.abs(c.slip));
+  });
+  expect(worst).toBeLessThan(0.6);
+});
+
+test("full lock at speed, the front washes wide: it can't corner harder than the tyres allow", () => {
+  const car = newCar(0, 0, 0);
+  car.speed = 30;
+  const h0 = car.heading;
+  drive(car, { throttle: 0, steer: 1, handbrake: false }, 1, TARMAC, holdSpeed(30));
+  const turned = Math.abs(car.heading - h0);
+  // turning at the grip limit, 0.9 g, at 30 m/s is about 0.29 rad/s
+  expect(turned).toBeLessThan(0.29 * 1.25);
+  expect(turned).toBeGreaterThan(0.29 * 0.6);
+  void lateral;
+});
+
+test("pulling the handbrake in a turn, the back steps out and it slides", () => {
+  const plain = newCar(0, 0, 0);
+  const yanked = newCar(0, 0, 0);
+  plain.speed = yanked.speed = 16;
+  drive(plain, { throttle: 0, steer: 1, handbrake: false }, 0.8);
+  drive(yanked, { throttle: 0, steer: 1, handbrake: true }, 0.8);
+  expect(Math.abs(yanked.heading)).toBeGreaterThan(Math.abs(plain.heading) * 1.2);
+  let most = 0;
+  const y2 = newCar(0, 0, 0);
+  y2.speed = 16;
+  drive(y2, { throttle: 0, steer: 1, handbrake: true }, 0.8, TARMAC, (c) => (most = Math.max(most, Math.abs(c.slip))));
+  expect(most).toBeGreaterThan(2);
+});
+
+test("on grass there's far less grip: the same bend at the same speed slides where tarmac holds", () => {
+  const road = newCar(0, 0, 0);
+  const grass = newCar(0, 0, 0);
+  let roadSlip = 0;
+  let grassSlip = 0;
+  drive(road, { throttle: 0, steer: 0.6, handbrake: false }, 2, TARMAC, (c) => {
+    holdSpeed(15)(c);
+    roadSlip = Math.max(roadSlip, Math.abs(c.slip));
+  });
+  drive(grass, { throttle: 0, steer: 0.6, handbrake: false }, 2, OFF_ROAD, (c) => {
+    holdSpeed(15)(c);
+    grassSlip = Math.max(grassSlip, Math.abs(c.slip));
+  });
+  expect(grassSlip).toBeGreaterThan(roadSlip + 0.3);
+  expect(Math.abs(grass.heading)).toBeLessThan(Math.abs(road.heading));
+});
+
+test("straightening up gathers a slide back in", () => {
+  const car = newCar(0, 0, 0);
+  car.speed = 16;
+  drive(car, { throttle: 0, steer: 1, handbrake: true }, 0.8);
+  drive(car, { throttle: 0.3, steer: 0, handbrake: false }, 3);
+  expect(Math.abs(car.slip)).toBeLessThan(0.2);
+});
+
+test("the body leans out of a corner and dips its nose under braking", () => {
+  const corner = newCar(0, 0, 0);
+  corner.speed = 20;
+  drive(corner, { throttle: 0, steer: 0.5, handbrake: false }, 1, TARMAC, holdSpeed(20));
+  expect(Math.abs(corner.lean)).toBeGreaterThan(0.02);
+  const brake = newCar(0, 0, 0);
+  brake.speed = 25;
+  drive(brake, { throttle: -1, steer: 0, handbrake: false }, 0.5);
+  expect(brake.dive).toBeLessThan(-0.01); // nose down
+});

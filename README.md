@@ -97,6 +97,15 @@ the wheels do nothing; you land with a bump that takes some speed off, and
 a hard landing hurts. 0 to 60 takes about eight seconds; 90 mph flat out.
 While you drive, the kind and year of the car show under the mini-map.
 
+Tyres have a grip limit: past it the front runs wide; the handbrake lets
+the back step out into a slide; grass and mud slide where tarmac holds; and
+the body leans in corners and dips under braking. You can't drive into the
+sea, the lakes or the reservoir. Cars take damage from what they hit and
+from hard landings, lose power past half-wrecked, smoke, and when wrecked
+catch fire and go up; a big crash hurts the driver. V (or R3) always brings
+a fresh car, even from inside a wreck. Go down and you're told what did it
+("WASTED: Shot by the police") and come round somewhere random in town.
+
 Escape (or a controller's Menu button) pauses the game and opens the menu:
 settings (controller on or off, look sensitivity, invert look, stick
 deadzone, all kept between visits), every control for keyboard and

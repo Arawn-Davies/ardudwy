@@ -51,7 +51,8 @@ export function createCombat(opts: {
   groundHeight: (x: number, z: number) => number;
   obstacles: () => ObstacleIndex | undefined;
   controls: Controls;
-  respawnAt: { x: number; z: number };
+  /** Where you come round after being knocked out, and what that place is called. */
+  respawnAt: () => { x: number; z: number; name: string };
   message: (text: string) => void;
   /** Told whenever someone is knocked out, where they fell. */
   onKnockOut?: (x: number, z: number) => void;
@@ -61,6 +62,7 @@ export function createCombat(opts: {
   const wanted = newWanted();
   const start = controls.player();
   const player = newPlayer(start.x, start.z);
+  let lastCause = "Hurt"; // what last hurt you, for when you go down
   let lastHurt = -Infinity;
   /** What you have taken does to you: damage taken, healing and aim. */
   let mods = { resist: 1, regen: 1, spread: 1 };
@@ -163,8 +165,9 @@ export function createCombat(opts: {
     },
 
     /** Lose health directly, from overdoing it. */
-    hurt(amount: number, now: number) {
+    hurt(amount: number, now: number, cause = "Hurt") {
       player.health = Math.max(0, player.health - amount);
+      if (amount > 0) lastCause = cause;
       lastHurt = now;
     },
 
@@ -282,8 +285,10 @@ export function createCombat(opts: {
       }
 
       const before = player.health;
+      let shotAt = false;
       stepBehaviour(actors, graph, player, dt, now, clear, canSee, (e: CombatEvent) => {
         if (e.kind === "shot") {
+          if (e.hit) shotAt = true;
           const y0 = groundHeight(e.x, e.z) + 1.4;
           const y1 = groundHeight(e.toX, e.toZ) + 1.2;
           tracer(e.x, y0, e.z, e.toX + (e.hit ? 0 : 1.5), y1, e.toZ, now);
@@ -292,6 +297,7 @@ export function createCombat(opts: {
       if (player.health < before) {
         player.health = Math.max(0, before - (before - player.health) * mods.resist);
         lastHurt = now;
+        lastCause = shotAt ? "Shot by the police" : "Beaten up";
       }
 
       const seen = actors.some((a) => {
@@ -308,8 +314,10 @@ export function createCombat(opts: {
         wanted.level = 0;
         wanted.unseen = 0;
         for (let i = actors.length - 1; i >= 0; i--) if (actors[i].police) actors.splice(i, 1);
-        controls.respawn(opts.respawnAt.x, opts.respawnAt.z);
-        opts.message("You were knocked out. You come round by the castle.");
+        const wake = opts.respawnAt();
+        controls.respawn(wake.x, wake.z);
+        opts.message(`WASTED: ${lastCause}. You come round in ${wake.name}.`);
+        lastCause = "Hurt";
       }
 
       for (let i = tracers.length - 1; i >= 0; i--) {

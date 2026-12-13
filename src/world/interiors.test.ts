@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
+import { roofOf } from "./buildings";
 import { buildInterior, doorNear, interiorFloor, keepInside, stepOutside, stepInside } from "./interiors";
 
 const RECT = [0, 0, 10, 0, 10, 6, 0, 6];
@@ -210,4 +211,21 @@ test("the front door is glazed, so you can see out through it", () => {
   const b = door.geometry.boundingBox!;
   expect((b.min.x + b.max.x) / 2).toBeCloseTo(5);
   expect(b.max.z).toBeCloseTo(6, 1);
+});
+
+test("nothing inside a building rises above its eaves, however low the building", () => {
+  for (const top of [3.2, 4.5, 6, 8, 11]) {
+    for (const pts of [[0, 0, 10, 0, 10, 6, 0, 6], [0, 0, 20, 0, 20, 10, 10, 10, 10, 20, 0, 20]]) {
+      const b = { id: 1, base: 0, top, points: pts, kind: "house", door: [5, pts[5]] as [number, number] };
+      const { eaves } = roofOf(b);
+      const room = buildInterior(b, () => 0);
+      room.updateMatrixWorld(true);
+      room.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        const box = new THREE.Box3().setFromObject(m);
+        expect(box.max.y, `${m.name} in a ${top} m building`).toBeLessThanOrEqual(eaves + 1e-6);
+      });
+    }
+  }
 });
