@@ -26,6 +26,10 @@ import { MAX_LEVEL as MAX_WANTED } from "../combat/wanted";
 import type { Actor } from "../npc/behaviour";
 import { STARTING_CASH } from "../items/cash";
 import { hospitalsOf, nearbyStreet, nearestOf } from "../game/wakeUp";
+import { createLoot } from "../game/loot";
+import { dropCash } from "../items/cash";
+import { newHabit, step as stepHabit } from "../items/substances";
+import { buildWeaponMesh } from "../combat/weaponMesh";
 import { parseRailway } from "../world/railway";
 import { buildHumanFigure, strideAfter } from "../npc/human";
 import { BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
@@ -98,6 +102,8 @@ let you:
       say: (text: string) => void;
       attack: boolean;
       slot: number; // -1, 0 or 1: the previous or next weapon slot wanted
+      /** Put a weapon in your hand (its id; raised to aim if a gun). */
+      hold: (id: string, aim: boolean) => void;
     }
   | undefined;
 /** The bicycles parked about the place (the web game's 90, in its colours), once the town's made. */
@@ -106,6 +112,10 @@ let bikes: { x: number; z: number; heading: number; mesh: THREE.Group }[] = [];
 /** The fighting, the police, your health: the web game's own (combat/session.ts), once the town's made. */
 let combat: ReturnType<typeof createCombat> | undefined;
 const wallet = { cash: STARTING_CASH };
+/** What you've taken and carry, and your sanity: the web game's own (items/substances.ts). */
+const habit = newHabit();
+/** What lies about to be picked up, once the town's made. */
+let loot: ReturnType<typeof createLoot> | undefined;
 /** Gone down: the word and what did it, until you come round. */
 let downed: { word: string; cause: string; until: number; comeRound: () => void } | undefined;
 let clockNow = 0; // seconds since the start, for the combat's timings
@@ -116,7 +126,7 @@ export function hud() {
   const v = combat?.view();
   return JSON.stringify({
     health: v?.health ?? 100,
-    sanity: 100,
+    sanity: Math.round(habit.sanity),
     wanted: v?.wanted ?? 0,
     maxWanted: MAX_WANTED,
     cash: wallet.cash,
@@ -141,6 +151,8 @@ export function moversFrame() {
   movers.updateMatrixWorld(true);
   const added: (Shape & { id: number })[] = [];
   const by = new Map<number, number[]>();
+  const tints = new Map<number, number[]>();
+  const one = new THREE.Matrix4(), each = new THREE.Matrix4(), c = new THREE.Color();
   const walk = (o: THREE.Object3D) => {
     if (!o.visible) return;
     const m = o as THREE.Mesh;
@@ -152,13 +164,30 @@ export function moversFrame() {
         added.push({ ...meshShape(m), id });
       }
       const list = by.get(id) ?? [];
-      list.push(...m.matrixWorld.elements);
+      const cols = tints.get(id) ?? [];
+      const inst = m as THREE.InstancedMesh;
+      if (inst.isInstancedMesh) {
+        // each copy: the mesh's place times the copy's own, in its own colour
+        for (let k = 0; k < inst.count; k++) {
+          inst.getMatrixAt(k, one);
+          if (one.elements[0] === 0 && one.elements[5] === 0 && one.elements[10] === 0) continue; // hidden (scaled to nothing)
+          list.push(...each.multiplyMatrices(m.matrixWorld, one).elements);
+          if (inst.instanceColor) {
+            inst.getColorAt(k, c);
+            cols.push(c.r, c.g, c.b);
+          } else cols.push(1, 1, 1);
+        }
+      } else {
+        list.push(...m.matrixWorld.elements);
+        cols.push(1, 1, 1);
+      }
       by.set(id, list);
+      tints.set(id, cols);
     }
     for (const c of o.children) walk(c);
   };
   walk(movers);
-  return { added, draws: [...by].map(([id, list]) => ({ id, matrices: new Float32Array(list) })) };
+  return { added, draws: [...by].map(([id, list]) => ({ id, matrices: new Float32Array(list), colours: new Float32Array(tints.get(id) ?? []) })) };
 }
 
 /** Everything solid (the bake's solids.bin), once it's read: the walls you and everyone walk round. */
@@ -211,6 +240,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   const figure = buildHumanFigure(4242);
   movers.add(figure.group);
   let stride = 0;
+  let heldId = "";
   let lastX = x, lastZ = z;
   // your car: parked beside you at the start, as the web game's own car
   const carMesh = buildCarMesh();
@@ -246,6 +276,11 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     say: (text: string) => say(text),
     attack: false,
     slot: 0,
+    hold: (id: string, aim: boolean) => {
+      if (id === heldId) return;
+      heldId = id;
+      figure.hold(buildWeaponMesh(id), aim);
+    },
   };
   const solidAt = (px: number, pz: number, radius: number) => {
     let clear = clearOf(px, pz, radius);
@@ -656,6 +691,9 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
     movers.add(mesh);
     return { ...b, mesh };
   });
+  loot = createLoot(people.graph, ground);
+  for (const m of loot.meshes) movers.add(m);
+  let dropSeed = 1;
   if (you) {
     const me = you;
     const hospitals = hospitalsOf(me.places, people.graph);
@@ -673,6 +711,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       wasted: (cause, comeRound) => {
         downed = { word: wastedWord(Math.random(), lang()), cause: t(cause), until: clockNow + WASTED_FOR, comeRound };
       },
+      onKnockOut: (x, z) => dropCash(loot!.cashDrops, x, z, dropSeed++),
     });
   }
   town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
@@ -699,6 +738,14 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
           }
         }
         combat.update(dt, clockSeconds);
+        // what you have in hand, as the web game shows it
+        const cur = combat.current();
+        you.hold(cur.id, cur.slot !== "melee");
+        // walking over what's lying about takes it
+        if (loot && you.controls.mode() === "walk") {
+          const me = you.controls.player();
+          loot.collect(me.x, me.z, false, wallet, (id) => combat!.give(id), (id) => (habit.stash[id] += 1), (text) => you!.say(t(text)));
+        }
         if (downed && clockSeconds >= downed.until) {
           const back = downed.comeRound;
           downed = undefined;
@@ -731,6 +778,8 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
         trainService.dispatch(skyClock.day ?? 0, skyClock.minutes);
         trainService.step(dt, lampsOn);
       }
+      loot?.draw(clockSeconds * 1000);
+      stepHabit(habit, dt);
       return [...people.parts, ...traffic.meshes].map(instancesOf);
     },
   };

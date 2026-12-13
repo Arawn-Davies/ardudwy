@@ -9,8 +9,8 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { clockText, lightingAt, newWeather, placeStreetLights, stepClock, stepWeather, sunAt } from "./world/sky";
 import { parseStartView } from "./camera/startView";
 import { SAVE_KEY, parseSave, serialiseSave } from "./save";
-import { collect, scatterIndoors, scatterPickups } from "./items/pickups";
-import { type CashDrop, STARTING_CASH, dropCash, pickUpCash, scatterCash } from "./items/cash";
+import { scatterIndoors } from "./items/pickups";
+import { STARTING_CASH, dropCash } from "./items/cash";
 import { PRICES, chooseDealers, deal, dealerCorners, dealerOffer } from "./items/dealers";
 import { createMinimap, type MapMarker } from "./ui/minimap";
 import { AIRFIELD, type Plane, newFlight, stepPlane } from "./air/planes";
@@ -79,11 +79,11 @@ import { laneOffset } from "./npc/traffic";
 import { STEAL_REACH, TRAFFIC_NEAR, TRAFFIC_RADIUS, createTraffic } from "./npc/trafficSystem";
 import { WEAPONS } from "./combat/weapons";
 import { buildWeaponMesh } from "./combat/weaponMesh";
-import { scatter } from "./items/pickups";
 import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { inPoly, publicLand } from "./world/publicLand";
 import { worldSolids } from "./world/worldSolids";
+import { PACKET_COLOURS, createLoot } from "./game/loot";
 import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf } from "./game/wakeUp";
 import { loadWorld } from "./world/world";
 
@@ -473,12 +473,14 @@ async function start(): Promise<void> {
     post(RESERVOIR_GATE.x + ux * (width / 2), RESERVOIR_GATE.z + uz * (width / 2));
   }
   const walkGraph = buildWalkGraph(publicRoads);
-  const strayCash = (): CashDrop[] => scatterCash(walkGraph, 160, 777);
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   const figures = createCrowd(pedestrians.length + MAX_POLICE);
   // Money, and the dealers among the crowd.
   const wallet = { cash: STARTING_CASH };
-  const cashDrops: CashDrop[] = []; // money lying about, and what people drop when knocked out
+  // what lies about to be picked up: packets (outdoors and in), cash, weapon crates
+  const loot = createLoot(walkGraph, (x, z) => world.groundHeight(x, z), scatterIndoors(world.buildings, (b) => floorLevel(b as Building, world.groundHeight), 0.33, 4321));
+  for (const m of loot.meshes) scene.add(m);
+  const cashDrops = loot.cashDrops; // money lying about, and what people drop when knocked out
   let dropSeed = 1;
   const dealers = chooseDealers(pedestrians.length, 31);
   for (const i of dealers) figures.dress(i, false, true);
@@ -511,7 +513,6 @@ async function start(): Promise<void> {
   scene.add(figures.group);
   figures.group.traverse((o) => (o.castShadow = true));
   crowd = { pedestrians, graph: walkGraph };
-  cashDrops.push(...strayCash());
   // anything that puts you somewhere new (waking up after dying, a blackout, a teleport) first takes you
   // out of whatever you were in: a building, a train, off a bicycle, out of the aircraft, a conversation
   let leaveEverything: () => void = () => {};
@@ -729,30 +730,9 @@ async function start(): Promise<void> {
 
   // Substances: packets lying about, picked up by walking over them; T chooses, G takes.
   const habit = newHabit();
-  const pickups = scatterPickups(walkGraph, 450, 99).concat(scatterIndoors(world.buildings, (b) => floorLevel(b as Building, world.groundHeight), 0.33, 4321));
-  const PACKET_COLOURS: Record<SubstanceId, number> = {
-    cannabis: 0x4e8a3a, cocaine: 0xf4f4f4, speed: 0xe8d6a0, mdma: 0xd070c8,
-    ketamine: 0xb8d8f0, heroin: 0x7a5a3a, lsd: 0xf0e040, mushrooms: 0xa07850,
-  };
-  const packets = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.22, 0.14, 0.22),
-    new THREE.MeshStandardMaterial({ emissive: 0x222222, roughness: 0.6 }),
-    pickups.length,
-  );
-  packets.name = "packets";
-  pickups.forEach((p, i) => packets.setColorAt(i, new THREE.Color(PACKET_COLOURS[p.id])));
-  scene.add(packets);
+  const pickups = loot.pickups;
   let chosen = 0;
 
-  // Cash lying where people fell.
-  const notes = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.3, 0.03, 0.16),
-    new THREE.MeshStandardMaterial({ color: 0x5ea55a, emissive: 0x1a3a18, roughness: 0.7 }),
-    256,
-  );
-  notes.name = "cash";
-  notes.count = 0;
-  scene.add(notes);
 
   // Aircraft out of Llanbedr (light aircraft mostly, now and then an airliner): six about at a time,
   // a take-off every half minute or so.
@@ -2246,15 +2226,7 @@ async function start(): Promise<void> {
     if (slot) combat.cycle(slot, e.deltaY > 0 ? 1 : -1);
   });
   // Weapons lying about, marked on the map with a red star.
-  const WEAPON_PICKUPS = WEAPONS.filter((w) => w.id !== "fists" && w.id !== "pistol").map((w) => w.id);
-  const weaponPickups = scatter(walkGraph, 90, 4242, WEAPON_PICKUPS);
-  const crate = new THREE.InstancedMesh(
-    new THREE.OctahedronGeometry(0.28),
-    new THREE.MeshStandardMaterial({ color: 0xff3030, emissive: 0x801010, roughness: 0.4, metalness: 0.3 }),
-    weaponPickups.length,
-  );
-  crate.name = "weaponPickups";
-  scene.add(crate);
+  const weaponPickups = loot.weaponPickups;
   let heldId = "";
   canvas.addEventListener("mousedown", (e) => {
     if (wheel.isOpen()) return;
@@ -2668,7 +2640,6 @@ async function start(): Promise<void> {
   buildGraphics();
   buildGodMode();
   applyGraphics();
-  const SPIN = new THREE.Matrix4();
   const MAP_LOOK = new THREE.Vector3();
   let hintsAt = 0;
   let boardsAt = 0;
@@ -2850,50 +2821,11 @@ async function start(): Promise<void> {
       heldId = cur.id;
       player.hold(buildWeaponMesh(cur.id), cur.slot !== "melee");
     }
-    const spin = SPIN;
-    for (let i = 0; i < weaponPickups.length; i++) {
-      const p = weaponPickups[i];
-      if (p.taken) {
-        crate.setMatrixAt(i, spin.makeScale(0, 0, 0));
-        continue;
-      }
-      const y = Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL) + 0.5 + Math.sin(now / 300 + i) * 0.1;
-      crate.setMatrixAt(i, spin.makeRotationY(now / 500 + i).setPosition(p.x, y, p.z));
-    }
-    crate.instanceMatrix.needsUpdate = true;
+    loot.draw(now);
     if (controls.mode() === "walk") {
       const me = controls.player();
-      for (const p of weaponPickups) {
-        if (p.taken || Math.hypot(p.x - me.x, p.z - me.z) > 1.0) continue;
-        p.taken = true;
-        const w = WEAPONS.find((x) => x.id === p.id)!;
-        overlay.say(combat.give(p.id) ? `Picked up: ${w.name}. Hold Q for the weapon wheel.` : w.magazine ? `${w.name}: you take its ammo.` : `${w.name}: you've already got one.`);
-      }
-      const found = pickUpCash(cashDrops, wallet, me.x, me.z, 1.0);
-      if (found > 0) overlay.say(`Picked up £${found}.`);
-      for (const id of collect(pickups.filter((p) => !!p.indoors === !!indoors), me.x, me.z, 0.9)) {
-        habit.stash[id] += 1;
-        overlay.say(`Picked up: ${substance(id).name}`);
-      }
+      loot.collect(me.x, me.z, !!indoors, wallet, (id) => combat.give(id), (id) => (habit.stash[id] += 1), (text) => overlay.say(text));
     }
-    pickups.forEach((p, i) => {
-      if (p.taken) {
-        packets.setMatrixAt(i, spin.makeScale(0, 0, 0));
-        return;
-      }
-      const y = (p.y !== undefined ? p.y - 0.2 : Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL)) + 0.35 + Math.sin(now / 400 + i) * 0.08;
-      spin.makeRotationY(now / 700 + i).setPosition(p.x, y, p.z);
-      packets.setMatrixAt(i, spin);
-    });
-    packets.instanceMatrix.needsUpdate = true;
-    let n = 0;
-    for (const d of cashDrops) {
-      if (d.taken || n >= 256) continue;
-      spin.makeRotationY(d.amount).setPosition(d.x, Math.max(world.groundHeight(d.x, d.z), SEA_LEVEL) + 0.05, d.z);
-      notes.setMatrixAt(n++, spin);
-    }
-    notes.count = n;
-    notes.instanceMatrix.needsUpdate = true;
 
     if (minimap.visible() || minimap.bigOpen()) {
       const marks: MapMarker[] = [];

@@ -266,7 +266,7 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
   JSValue d = JS_GetPropertyStr(ctx, r, "draws");
   for (int k = 0, n = int(num(ctx, d, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, d, uint32_t(k));
-    draws.push_back({int(num(ctx, m, "id")), typedArray<float>(ctx, m, "matrices")});
+    draws.push_back({int(num(ctx, m, "id")), typedArray<float>(ctx, m, "matrices"), typedArray<float>(ctx, m, "colours")});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, d);

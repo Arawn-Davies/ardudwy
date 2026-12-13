@@ -102,7 +102,7 @@ class Script {
   };
   struct MoverDraw {
     int id;
-    std::vector<float> matrices;
+    std::vector<float> matrices, colours;
   };
   void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws);
 

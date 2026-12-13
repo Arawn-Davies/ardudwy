@@ -210,7 +210,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       auto shape = moverShapes_.find(d.id);
       if (shape == moverShapes_.end() || !shape->second.ready()) continue;
       Instanced& inst = movers_[d.id];
-      inst.update(shape->second, d.matrices, std::vector<float>(d.matrices.size() / 16 * 3, 1.0f));
+      inst.update(shape->second, d.matrices, d.colours.size() * 16 == d.matrices.size() * 3 ? d.colours : std::vector<float>(d.matrices.size() / 16 * 3, 1.0f));
       renderer_->draw(inst);
     }
   }
