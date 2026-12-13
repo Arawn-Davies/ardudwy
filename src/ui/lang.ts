@@ -1,0 +1,265 @@
+/**
+ * The interface in English or Welsh (Cymraeg), chosen under Options and kept between visits. Text is
+ * written in English throughout the game and passed through t() where it's shown: in Welsh it's
+ * looked up here (exactly, or by a pattern for text with numbers or names in it), and anything with no
+ * Welsh yet is shown in English. People's dialogue and passing messages are English for now.
+ */
+
+export type Lang = "en" | "cy";
+export const LANG_KEY = "ardudwy-lang";
+
+let current: Lang = (() => {
+  try {
+    return globalThis.localStorage?.getItem(LANG_KEY) === "cy" ? "cy" : "en";
+  } catch {
+    return "en";
+  }
+})();
+
+export const lang = (): Lang => current;
+
+/** Switch language and keep it (the game reloads to redraw everything in it). */
+export function setLang(l: Lang): void {
+  current = l;
+  try {
+    globalThis.localStorage?.setItem(LANG_KEY, l);
+  } catch {
+    // no storage: it lasts this visit
+  }
+}
+
+/** For tests: switch without storing. */
+export const useLang = (l: Lang) => (current = l);
+
+// Exact text: English to Welsh
+export const CY: Record<string, string> = {
+  // the menu
+  "Game Menu": "Dewislen y Gêm",
+  "Back to Game": "Yn ôl i'r Gêm",
+  Options: "Dewisiadau",
+  "Options…": "Dewisiadau…",
+  Controls: "Rheolyddion",
+  "Controls…": "Rheolyddion…",
+  "About & Credits": "Ynghylch a Diolchiadau",
+  "About & Credits…": "Ynghylch a Diolchiadau…",
+  Done: "Iawn",
+  On: "Ymlaen",
+  Off: "I ffwrdd",
+  off: "i ffwrdd",
+  // options
+  Controller: "Rheolydd",
+  "Invert look up/down": "Gwrthdroi edrych i fyny ac i lawr",
+  "Look sensitivity": "Sensitifrwydd edrych",
+  "Stick deadzone": "Parth marw'r ffon",
+  "Controllers only work over a secure connection: open the game at its https:// address (see docs/building.md), or on this computer at localhost.":
+    "Dim ond dros gysylltiad diogel y mae rheolyddion yn gweithio: agorwch y gêm yn ei chyfeiriad https:// (gweler docs/building.md), neu ar y cyfrifiadur hwn yn localhost.",
+  "No controller connected. Wired or Bluetooth: pair it with the computer, then press a button on it.":
+    "Dim rheolydd wedi'i gysylltu. Gyda gwifren neu drwy Bluetooth: parwch ef â'r cyfrifiadur, yna pwyswch un o'i fotymau.",
+  // video settings
+  "Video Settings": "Gosodiadau Fideo",
+  "Video Settings…": "Gosodiadau Fideo…",
+  Preset: "Rhagosodiad",
+  "ultra low": "isel iawn",
+  low: "isel",
+  medium: "canolig",
+  high: "uchel",
+  ultra: "uchel iawn",
+  custom: "personol",
+  "A preset sets everything below; change any one and it becomes custom.":
+    "Mae rhagosodiad yn gosod popeth isod; newidiwch unrhyw un ac mae'n troi'n bersonol.",
+  "Render resolution": "Cydraniad",
+  "Render distance": "Pellter gweld",
+  Shadows: "Cysgodion",
+  "Anti-aliasing": "Llyfnhau ymylon",
+  "Night glow": "Llewyrch y nos",
+  "Sky lighting": "Golau'r awyr",
+  "Rooms seen through windows": "Ystafelloedd drwy'r ffenestri",
+  "Surfaces (after a reload)": "Arwynebau (ar ôl ail-lwytho)",
+  "plain colour": "lliw plaen",
+  "made-up detail": "manylion dychmygol",
+  photographed: "ffotograffau",
+  "Tree detail (after a reload)": "Manylder coed (ar ôl ail-lwytho)",
+  standard: "safonol",
+  "Rendering: direct (compatibility)": "Rendro: uniongyrchol (cydnawsedd)",
+  // god mode
+  "God Mode": "Modd Duw",
+  "God Mode…": "Modd Duw…",
+  "God mode": "Modd Duw",
+  "Nothing below applies until God mode is on. Kept between visits.":
+    "Does dim byd isod yn gweithio nes bod Modd Duw ymlaen. Caiff ei gadw rhwng ymweliadau.",
+  "Infinite health": "Iechyd diddiwedd",
+  "Infinite sanity": "Callineb diddiwedd",
+  "Infinite ammo": "Bwledi diddiwedd",
+  "Rapid fire": "Tanio cyflym",
+  "Cars take no damage": "Dim difrod i geir",
+  "Wanted level": "Lefel yr heddlu",
+  "as the game decides": "fel mae'r gêm yn penderfynu",
+  "Time speed (x)": "Cyflymder amser (x)",
+  "Walking speed (x)": "Cyflymder cerdded (x)",
+  "Car power (x)": "Pŵer y car (x)",
+  "Traffic (x)": "Traffig (x)",
+  Weather: "Tywydd",
+  "changes as it will": "yn newid fel y myn",
+  "Time of day (hours)": "Amser o'r dydd (oriau)",
+  Health: "Iechyd",
+  Sanity: "Callineb",
+  "Drink (units)": "Diod (unedau)",
+  "Give every weapon (and its ammo)": "Pob arf (a'i fwledi)",
+  "Five of every substance": "Pump o bob sylwedd",
+  "Spawn a car beside you": "Car wrth eich ochr",
+  "Spawn a light aircraft in front of you": "Awyren ysgafn o'ch blaen",
+  "Spawn a twin-jet airliner in front of you": "Awyren jet ddwy injan o'ch blaen",
+  "Spawn a tri-jet wide-body in front of you": "Awyren jet fawr dair injan o'ch blaen",
+  "Spawn a bicycle beside you": "Beic wrth eich ochr",
+  "Start a natural disaster": "Dechrau trychineb naturiol",
+  "Sober up": "Sobri",
+  "Repair the car": "Trwsio'r car",
+  "Teleport to": "Mynd yn syth i",
+  "Go there": "Mynd yno",
+  // controls
+  "Keyboard and mouse": "Bysellfwrdd a llygoden",
+  "W A S D": "W A S D",
+  "move / drive": "symud / gyrru",
+  Mouse: "Llygoden",
+  look: "edrych",
+  Click: "Clicio",
+  "punch or shoot": "dyrnu neu saethu",
+  "run / fly fast": "rhedeg / hedfan yn gyflym",
+  Space: "Bylchwr",
+  "jump / handbrake / fly up": "neidio / brêc llaw / hedfan i fyny",
+  "use: doors, car, dealer, train": "defnyddio: drysau, car, deliwr, trên",
+  "talk / order at the bar / fly down": "siarad / archebu wrth y bar / hedfan i lawr",
+  "walk or fly": "cerdded neu hedfan",
+  "bring the car": "nôl y car",
+  "Q (hold)": "Q (dal)",
+  "weapon wheel": "olwyn arfau",
+  "weapon slots": "slotiau arfau",
+  "choose / take what you're holding": "dewis / cymryd yr hyn sydd gennych",
+  reload: "ail-lwytho",
+  "large map / corner map": "map mawr / map cornel",
+  "this menu / back": "y ddewislen hon / yn ôl",
+  "the command console (help lists the commands)": "y consol gorchmynion (mae help yn rhestru'r gorchmynion)",
+  "Left stick": "Ffon chwith",
+  "Right stick": "Ffon dde",
+  "move / steer": "symud / llywio",
+  "shoot / accelerate": "saethu / cyflymu",
+  "brake / reverse": "brecio / bacio",
+  "talk / fly down": "siarad / hedfan i lawr",
+  "reload (gun in hand) / take what you're holding": "ail-lwytho (gwn yn eich llaw) / cymryd yr hyn sydd gennych",
+  "weapon wheel (hold)": "olwyn arfau (dal)",
+  "choose what to take": "dewis beth i'w gymryd",
+  menu: "dewislen",
+  run: "rhedeg",
+  "large map": "map mawr",
+  "corner map": "map cornel",
+  "previous weapon slot": "slot arf blaenorol",
+  "next weapon slot": "slot arf nesaf",
+  // the HUD
+  Police: "Heddlu",
+  Fists: "Dyrnau",
+  // the map
+  "Cash dropped": "Arian ar lawr",
+  Dealer: "Deliwr",
+  "Police officer": "Heddwas",
+  "Pub or bar": "Tafarn neu far",
+  Weapon: "Arf",
+  "Aircraft (flying)": "Awyren (yn hedfan)",
+  "Aircraft you can take (E)": "Awyren y gallwch ei chymryd (E)",
+  Bicycle: "Beic",
+  "Bus stop (J: timetable)": "Arhosfan bws (J: amserlen)",
+  "Rail replacement coach": "Bws yn lle trên",
+  "Your car": "Eich car",
+  Traffic: "Traffig",
+  Train: "Trên",
+  Station: "Gorsaf",
+  Railway: "Rheilffordd",
+  Road: "Ffordd",
+  "Footpath or track": "Llwybr troed neu drac",
+  Building: "Adeilad",
+  Water: "Dŵr",
+  "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom)":
+    "Allwedd y map   (M i gau · llusgo, WASD neu'r saethau i symud · sgrolio neu + / - i chwyddo)",
+  "⌖ Back to you": "⌖ Yn ôl atoch chi",
+  "drag to move · scroll to zoom · double-click to go there": "llusgo i symud · sgrolio i chwyddo · clic dwbl i fynd yno",
+  // where you are, the weather and the moon
+  "Open country": "Cefn gwlad",
+  "Llanbedr Airfield": "Maes Awyr Llanbedr",
+  Clear: "Clir",
+  Cloudy: "Cymylog",
+  Rain: "Glaw",
+  Fog: "Niwl",
+  "New moon": "Lleuad newydd",
+  "Waxing crescent": "Lleuad gilgant yn cynyddu",
+  "First quarter": "Chwarter cyntaf",
+  "Waxing gibbous": "Lleuad amgrwm yn cynyddu",
+  "Full moon": "Lleuad lawn",
+  "Waning gibbous": "Lleuad amgrwm yn lleihau",
+  "Last quarter": "Chwarter olaf",
+  "Waning crescent": "Lleuad gilgant yn lleihau",
+  // the hints along the bottom
+  "C: order at the bar": "C: archebu wrth y bar",
+  "E: fly your aircraft": "E: hedfan eich awyren",
+  "E: ride the bicycle": "E: reidio'r beic",
+  "E: take the car (a crime if seen)": "E: cymryd y car (trosedd os gwelir chi)",
+  "On the train": "Ar y trên",
+  "E: unlock the gate (you have the key)": "E: datgloi'r giât (mae'r allwedd gennych)",
+  "E: shut the gate": "E: cau'r giât",
+  "E: lock the gate": "E: cloi'r giât",
+  "E: open the gate": "E: agor y giât",
+  // going down: what did it
+  "Shot by the police": "Wedi'ch saethu gan yr heddlu",
+  "Beaten up": "Wedi cael cweir",
+  Hurt: "Wedi brifo",
+  "A car crash": "Damwain car",
+  "A hard landing": "Glanio'n galed",
+  "A plane came down on you": "Daeth awyren i lawr arnoch",
+  "Burned in a wrecked car": "Wedi llosgi mewn car racs",
+  "Crashed the plane": "Wedi chwalu'r awyren",
+  "Hit by a train": "Wedi'ch taro gan drên",
+  Overdosed: "Gorddos",
+  "Your own plane came down on you": "Daeth eich awyren eich hun i lawr arnoch",
+};
+
+const DAYS: Record<string, string> = { Sun: "Sul", Mon: "Llun", Tue: "Maw", Wed: "Mer", Thu: "Iau", Fri: "Gwe", Sat: "Sad" };
+const MONTHS: Record<string, string> = {
+  Jan: "Ion", Feb: "Chwe", Mar: "Maw", Apr: "Ebr", May: "Mai", Jun: "Meh",
+  Jul: "Gorff", Aug: "Awst", Sep: "Medi", Oct: "Hyd", Nov: "Tach", Dec: "Rhag",
+}; // prettier-ignore
+const AIRCRAFT: Record<string, string> = { "light aircraft": "awyren ysgafn", "twin-jet airliner": "awyren jet ddwy injan", "tri-jet wide-body": "awyren jet dair injan" };
+const CARS: Record<string, string> = { hatchback: "car bach", SUV: "SUV", bicycle: "beic" };
+
+// Text with numbers or names in it
+const PATTERNS: [RegExp, (...m: string[]) => string][] = [
+  [/^(.+) · Upper Town$/, (_, p) => `${p} · Y Dref Uchaf`],
+  [/^(.+) · Lower Town$/, (_, p) => `${p} · Y Dref Isaf`],
+  [/^Near (.+)$/, (_, p) => `Ger ${p}`],
+  [/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (\d+) (\w{3}) (\d+)$/, (_, d, n, m, y) => `${DAYS[d]} ${n} ${MONTHS[m] ?? m} ${y}`],
+  [/^Controller connected: (.+)$/, (_, n) => `Rheolydd wedi'i gysylltu: ${n}`],
+  [/^nearest (\d+) buildings$/, (_, n) => `yr ${n} adeilad agosaf`],
+  [/^held at (\d) ★$/, (_, n) => `wedi'i dal ar ${n} ★`],
+  [/^held: (\w+)$/, (_, w) => `wedi'i ddal: ${CY[w[0].toUpperCase() + w.slice(1)]?.toLowerCase() ?? w}`],
+  [/^(.+) \(packet\)$/, (_, s) => `${s} (pecyn)`],
+  [/^You come round at (.+)\.$/, (_, p) => `Rydych chi'n dod atoch eich hun yn ${p}.`],
+  [/^E: board the train to (.+) \((£[\d.]+)\)$/, (_, s, p) => `E: mynd ar y trên i ${s} (${p})`],
+  [/^E: buy (.+) from the dealer, (£\d+)(.*)$/, (_, s, p, rest) => `E: prynu ${s} gan y deliwr, ${p}${rest ? " (neu un am ddim heb arian)" : ""}`],
+  [/^Holding: (.+) ×(\d+) \(T to change, G to take\)$/, (_, s, n) => `Yn eich llaw: ${s} ×${n} (T i newid, G i gymryd)`],
+  [/^Drink: ([\d.]+) units(.*)$/, (_, u, how) => `Diod: ${u} uned${how.includes("steaming") ? " (yn chwil)" : how.includes("merry") ? " (yn llon)" : ""}`],
+  [/^Your (.+?) · (\d+) kn · (\d+) ft · throttle (\d+)%$/, (_, a, kn, ft, th) => `Eich ${AIRCRAFT[a] ?? a} · ${kn} not · ${ft} tr · sbardun ${th}%`],
+  [/^(\d{4}) (hatchback|SUV|bicycle) · wrecked$/, (_, y, c) => `${CARS[c]} ${y} · yn racs`],
+  [/^(\d{4}) (hatchback|SUV|bicycle) · damage (\d+)%$/, (_, y, c, d) => `${CARS[c]} ${y} · difrod ${d}%`],
+];
+
+/** `text` in the chosen language (English as written; Welsh where there's Welsh for it). */
+export function t(text: string): string {
+  if (current === "en" || !text) return text;
+  const exact = CY[text];
+  if (exact !== undefined) return exact;
+  for (const [re, to] of PATTERNS) {
+    const m = re.exec(text);
+    if (m) return to(...m);
+  }
+  return text;
+}
+
+/** Lines joined by line breaks, each in the chosen language. */
+export const tLines = (text: string) => text.split("\n").map(t).join("\n");

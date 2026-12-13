@@ -25,6 +25,7 @@ import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, sub
 import { createOverlay, showFatal } from "./debug/overlay";
 import { createConsole } from "./ui/console";
 import { createWastedScreen, wastedWord } from "./ui/wasted";
+import { lang, t, tLines } from "./ui/lang";
 import { COMMANDS, parseCommand } from "./game/commands";
 import { MAX_POLICE, createCombat } from "./combat/session";
 import { CRIME } from "./combat/wanted";
@@ -592,7 +593,7 @@ async function start(): Promise<void> {
     message: (text) => overlay.say(text),
     wasted: (cause, comeRound) => {
       leaveEverything();
-      wastedScreen.show(wastedWord(Math.random()), cause, comeRound);
+      wastedScreen.show(wastedWord(Math.random(), lang()), t(cause), comeRound);
     },
     onKnockOut: (x, z) => dropCash(cashDrops, x, z, dropSeed++),
   });
@@ -3082,6 +3083,7 @@ async function start(): Promise<void> {
           return `E: board the train to ${nextStation({ ...t, along: t.along + t.dir * 2 })?.name ?? "the end of the line"} (£3.50)`;
         })())
         .filter(Boolean)
+        .map(t)
         .join("   "),
     );
     }
@@ -3194,7 +3196,7 @@ async function start(): Promise<void> {
     const carLine = controls.mode() === "pilot"
       ? `\nYour ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - airGround(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`
       : controls.mode() === "drive" && myCar ? `\n${carYear} ${cycling ? "bicycle" : CAR_KINDS[carKind].name} · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
-    clockEl.textContent = `${district}${carLine}\n${dateText(clock.day)}\n${clockText(clock.minutes)} · ${{ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next]}${light.night > 0.5 ? `\n${lunar.name}` : ""}`;
+    clockEl.textContent = `${t(district)}${tLines(carLine)}\n${t(dateText(clock.day))}\n${clockText(clock.minutes)} · ${t({ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next])}${light.night > 0.5 ? `\n${t(lunar.name)}` : ""}`;
 
     pools.ground.mesh.visible = pools.glow.mesh.visible = light.lampsOn && !indoors;
     if (light.lampsOn) {

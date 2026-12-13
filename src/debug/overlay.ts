@@ -1,3 +1,4 @@
+import { t } from "../ui/lang";
 const BOX =
   "position:fixed;font:12px/1.4 ui-monospace,Menlo,monospace;color:#fff;" +
   "background:rgba(0,0,0,.55);padding:6px 8px;pointer-events:none;white-space:pre;";
@@ -58,7 +59,7 @@ export function createOverlay(attribution: string[]): {
     setCombat({ health, wanted, weapon, aiming, sanity = 100, cash = 0 }) {
       const bar = (v: number) => "█".repeat(Math.ceil(v / 10)).padEnd(10, "░");
       const stars = "●".repeat(wanted) + "○".repeat(5 - wanted);
-      combat.textContent = `Health ${bar(health)}   Sanity ${bar(sanity)}   Police ${stars}   £${Number.isInteger(cash) ? cash : cash.toFixed(2)}   ${weapon}`;
+      combat.textContent = `${t("Health")} ${bar(health)}   ${t("Sanity")} ${bar(sanity)}   ${t("Police")} ${stars}   £${Number.isInteger(cash) ? cash : cash.toFixed(2)}   ${t(weapon)}`;
       combat.style.color = wanted > 0 ? "#ffd0c8" : "#fff";
       crosshair.style.display = aiming ? "block" : "none";
     },
@@ -74,7 +75,7 @@ export function createOverlay(attribution: string[]): {
       items.textContent = text;
     },
     say(text) {
-      notice.textContent = text;
+      notice.textContent = t(text);
       notice.style.display = "block";
       if (noticeTimer) clearTimeout(noticeTimer);
       noticeTimer = setTimeout(() => (notice.style.display = "none"), 4000);
