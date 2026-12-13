@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type Pedestrian, type WalkGraph, pedestrianPose } from "./pedestrians";
+import { type Pedestrian, type WalkGraph, pedestrianPoseInto, type PedestrianPose } from "./pedestrians";
 
 /**
  * Plain human figures: head and hair, torso, arms and legs, about 1.77 m tall,
@@ -72,6 +72,7 @@ export const FIGURE_SCALE = 0.6;
 const STRIDE = 1.5 * FIGURE_SCALE; // metres per full cycle of the legs
 
 /** One figure as a scene object, for the player; `animate` poses it at a point in its stride. */
+const POSE: PedestrianPose = { x: 0, z: 0, heading: 0, fallen: 0 };
 export function buildHumanFigure(seed: number): {
   group: THREE.Group;
   animate: (phase: number) => void;
@@ -200,7 +201,7 @@ export function createCrowd(capacity: number) {
       let drawn = 0;
       for (const m of meshes) m.count = count;
       for (let i = 0; i < count; i++) {
-        const pose = pedestrianPose(peds[i], graph);
+        const pose = pedestrianPoseInto(peds[i], graph, POSE);
         const near = Math.hypot(pose.x - viewerX, pose.z - viewerZ) <= range;
         if (!near) {
           for (const m of meshes) m.setMatrixAt(i, zero);

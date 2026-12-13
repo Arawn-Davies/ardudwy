@@ -174,12 +174,12 @@ export function stepPedestrians(
         p.down.z = rag.z;
       }
       p.down.elapsed += dt;
-      p.shown = { x: p.down.x, z: p.down.z };
+      setShown(p, p.down.x, p.down.z);
       if (p.down.elapsed >= (p.down.lasts ?? DOWN_TIME)) delete p.down; // up again; they walk back to their way
       continue;
     }
     if (p.free) {
-      p.shown = { x: p.free.x, z: p.free.z }; // moved by their behaviour, not along a way
+      setShown(p, p.free.x, p.free.z); // moved by their behaviour, not along a way
       continue;
     }
     let remaining = p.speed * dt;
@@ -203,53 +203,89 @@ export function stepPedestrians(
       }
       p.t = 0;
     }
-    const target = placeOnWay(p, graph);
+    const target = placeOnWay(p, graph, SCRATCH);
     if (!p.shown) {
-      p.shown = target;
+      p.shown = { x: target.x, z: target.z };
     } else {
       const dx = target.x - p.shown.x;
       const dz = target.z - p.shown.z;
       const d = Math.hypot(dx, dz);
       const most = (p.speed + CATCH_UP) * dt;
-      p.shown = d <= most ? target : { x: p.shown.x + (dx / d) * most, z: p.shown.z + (dz / d) * most };
+      if (d <= most) setShown(p, target.x, target.z);
+      else setShown(p, p.shown.x + (dx / d) * most, p.shown.z + (dz / d) * most);
     }
   }
 }
+
+// where they're drawn, moved in place (not a new object every frame for every walker)
+const setShown = (p: Pedestrian, x: number, z: number) => {
+  if (p.shown) {
+    p.shown.x = x;
+    p.shown.z = z;
+  } else p.shown = { x, z };
+};
+
+export type PedestrianPose = { x: number; z: number; heading: number; fallen: number; rag?: Ragdoll };
+const SCRATCH = { x: 0, z: 0, heading: 0 };
 
 /**
  * Where a pedestrian is and which way they face (0 is north, positive turns
  * left). `fallen` runs from 0, upright, to 1, flat on the ground.
  */
-export function pedestrianPose(
-  p: Pedestrian,
-  graph: WalkGraph,
-): { x: number; z: number; heading: number; fallen: number; rag?: Ragdoll } {
-  if (p.down) {
-    if (p.down.rag) return { x: p.down.rag.x, z: p.down.rag.z, heading: p.down.rag.heading, fallen: 1, rag: p.down.rag };
-    return { x: p.down.x, z: p.down.z, heading: p.down.heading, fallen: Math.min(1, p.down.elapsed / FALL_TIME) };
-  }
-  if (p.free) return { x: p.free.x, z: p.free.z, heading: p.free.heading, fallen: 0 };
-  const on = placeOnWay(p, graph);
-  const at = p.shown ?? on;
-  return { x: at.x, z: at.z, heading: on.heading, fallen: 0 };
+export function pedestrianPose(p: Pedestrian, graph: WalkGraph): PedestrianPose {
+  return pedestrianPoseInto(p, graph, { x: 0, z: 0, heading: 0, fallen: 0 });
 }
 
-/** Their exact place on the way: the line between two points, offset to its right-hand side. */
-function placeOnWay(p: Pedestrian, graph: WalkGraph): { x: number; z: number; heading: number } {
+/** As pedestrianPose, written into `out` (for loops over everyone, every frame: no new object each time). */
+export function pedestrianPoseInto(p: Pedestrian, graph: WalkGraph, out: PedestrianPose): PedestrianPose {
+  out.rag = undefined;
+  if (p.down) {
+    if (p.down.rag) {
+      out.x = p.down.rag.x;
+      out.z = p.down.rag.z;
+      out.heading = p.down.rag.heading;
+      out.fallen = 1;
+      out.rag = p.down.rag;
+      return out;
+    }
+    out.x = p.down.x;
+    out.z = p.down.z;
+    out.heading = p.down.heading;
+    out.fallen = Math.min(1, p.down.elapsed / FALL_TIME);
+    return out;
+  }
+  out.fallen = 0;
+  if (p.free) {
+    out.x = p.free.x;
+    out.z = p.free.z;
+    out.heading = p.free.heading;
+    return out;
+  }
+  const on = placeOnWay(p, graph, SCRATCH);
+  out.x = p.shown ? p.shown.x : on.x;
+  out.z = p.shown ? p.shown.z : on.z;
+  out.heading = on.heading;
+  return out;
+}
+
+/** Their exact place on the way: the line between two points, offset to its right-hand side (written into `out`). */
+function placeOnWay(p: Pedestrian, graph: WalkGraph, out: { x: number; z: number; heading: number }) {
   const ax = graph.x(p.from);
   const az = graph.z(p.from);
   const dx = graph.x(p.to) - ax;
   const dz = graph.z(p.to) - az;
   const heading = Math.atan2(-dx, -dz);
   const side = graph.side(p.from, p.to);
-  return {
-    x: ax + dx * p.t + Math.cos(heading) * side,
-    z: az + dz * p.t - Math.sin(heading) * side,
-    heading,
-  };
+  out.x = ax + dx * p.t + Math.cos(heading) * side;
+  out.z = az + dz * p.t - Math.sin(heading) * side;
+  out.heading = heading;
+  return out;
 }
 
 /** Pedestrians on their feet are solid: push a body of `radius` at (x, z) out of them. */
+const AVOID_POSE: PedestrianPose = { x: 0, z: 0, heading: 0, fallen: 0 };
+const KNOCK_POSE: PedestrianPose = { x: 0, z: 0, heading: 0, fallen: 0 };
+const GRID_POSE: PedestrianPose = { x: 0, z: 0, heading: 0, fallen: 0 };
 export function avoidPedestrians(
   x: number,
   z: number,
@@ -260,9 +296,10 @@ export function avoidPedestrians(
   let px = x;
   let pz = z;
   const reach = radius + BODY;
+  const at = AVOID_POSE;
   for (const p of peds) {
     if (p.down) continue;
-    const at = pedestrianPose(p, graph);
+    pedestrianPoseInto(p, graph, at);
     const dx = px - at.x;
     const dz = pz - at.z;
     const d = Math.hypot(dx, dz);
@@ -298,7 +335,7 @@ export function knockDown(
   let hit = 0;
   for (const p of peds) {
     if (p.down) continue;
-    const at = pedestrianPose(p, graph);
+    const at = pedestrianPoseInto(p, graph, KNOCK_POSE);
     const dx = at.x - car.x;
     const dz = at.z - car.z;
     if (Math.abs(dx) > 4 || Math.abs(dz) > 4) continue;
@@ -324,36 +361,48 @@ export function knockDown(
 }
 
 /** Where everyone standing is, worked out once a frame, in cells, so avoiding them checks only those near. */
-export type PoseGrid = { xs: Float64Array; zs: Float64Array; cells: Map<string, number[]>; cell: number };
+export type PoseGrid = { xs: Float64Array; zs: Float64Array; cells: Map<number, number[]>; cell: number };
 const GRID_CELL = 8;
+const cellKey = (cx: number, cz: number) => (cx + 0x8000) * 0x10000 + (cz + 0x8000); // a number, not a string
 
-export function poseGrid(peds: Pedestrian[], graph: WalkGraph): PoseGrid {
-  const xs = new Float64Array(peds.length);
-  const zs = new Float64Array(peds.length);
-  const cells = new Map<string, number[]>();
-  peds.forEach((p, i) => {
+/** Build the grid; pass last frame's to reuse its arrays (it's rebuilt every frame). */
+export function poseGrid(peds: Pedestrian[], graph: WalkGraph, reuse?: PoseGrid): PoseGrid {
+  const grid: PoseGrid =
+    reuse && reuse.xs.length === peds.length ? reuse : { xs: new Float64Array(peds.length), zs: new Float64Array(peds.length), cells: new Map(), cell: GRID_CELL };
+  for (const list of grid.cells.values()) list.length = 0;
+  const { xs, zs, cells } = grid;
+  for (let i = 0; i < peds.length; i++) {
+    const p = peds[i];
     if (p.down) {
       xs[i] = NaN;
-      return;
+      continue;
     }
-    const at = pedestrianPose(p, graph);
+    const at = pedestrianPoseInto(p, graph, GRID_POSE);
     xs[i] = at.x;
     zs[i] = at.z;
-    const key = `${Math.floor(at.x / GRID_CELL)}_${Math.floor(at.z / GRID_CELL)}`;
+    const key = cellKey(Math.floor(at.x / GRID_CELL), Math.floor(at.z / GRID_CELL));
     const list = cells.get(key);
     if (list) list.push(i);
     else cells.set(key, [i]);
-  });
-  return { xs, zs, cells, cell: GRID_CELL };
+  }
+  if (cells.size > 4096) for (const [k, list] of cells) if (list.length === 0) cells.delete(k); // don't keep every cell ever visited
+  return grid;
 }
 
+const NEAR: number[] = [];
+const byNumber = (a: number, b: number) => a - b;
 /** As avoidPedestrians, through the grid: the same people, in the same order, so the same answer. */
 export function avoidInGrid(x: number, z: number, radius: number, grid: PoseGrid): { x: number; z: number } {
   const reach = radius + BODY;
   const cx = Math.floor(x / grid.cell), cz = Math.floor(z / grid.cell);
-  const near: number[] = [];
-  for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) near.push(...(grid.cells.get(`${i}_${j}`) ?? []));
-  near.sort((a, b) => a - b); // in the order the full check takes them
+  const near = NEAR;
+  near.length = 0;
+  for (let i = cx - 1; i <= cx + 1; i++)
+    for (let j = cz - 1; j <= cz + 1; j++) {
+      const list = grid.cells.get(cellKey(i, j));
+      if (list) for (const k of list) near.push(k);
+    }
+  if (near.length > 1) near.sort(byNumber); // in the order the full check takes them
   let px = x;
   let pz = z;
   for (const k of near) {

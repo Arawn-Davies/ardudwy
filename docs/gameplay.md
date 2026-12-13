@@ -1,0 +1,210 @@
+# How to play
+
+Everything the game does, by subject. The keys and buttons are in [controls.md](controls.md).
+
+## The world
+
+The world runs along the A496 and the Cambrian Coast line: from Llanbedr and its airfield, through
+Llandanwg, Llanfair and Harlech, past Ynys and Talsarnau, over Pont Briwet to Penrhyndeudraeth and
+Minffordd, and along the Cob to Porthmadog. The terrain is the real ground from 1 m LiDAR. Roads,
+the railway, buildings, walls, fences, hedges, woods and water come from OpenStreetMap. The hills
+beyond come from OS Terrain 50.
+
+- **Streamed as you go.** Detailed ground is fetched near you and dropped far behind. Roads,
+  buildings and plants are built in tile-sized pieces as you approach. Terrain gets coarser with
+  distance.
+- **Where you are.** It shows under the corner map: a named area you're in (Castell Harlech, Traeth
+  Harlech, an estate, the golf course), else the nearest town, village or hamlet. Harlech itself
+  splits into its Upper and Lower Town.
+- **What's solid.** Buildings, the castle walls, walls, fences, hedges, tree trunks, lampposts and
+  shelters are solid on foot and in a car. You stop against them and slide along them.
+- **Ways through.** Where a mapped path runs through the castle walls, you can walk through it into
+  the inner ward. Walls and fences always have a gap where a road or path crosses them. Every
+  field and yard has at least one gateway.
+- **Slopes.** On foot you can climb a steep street but not a cliff (anything over about 48°). Kerbs
+  and stairs are no trouble.
+- **Buildings.** Most have a front door facing the nearest road: E goes in. Inside is a room the
+  shape of the building, furnished to suit it: a counter and shelves in a shop, a bar in a pub, pews
+  in a chapel, a table and sofa in a house. Taller houses have stairs to each floor. You can see
+  into buildings through their windows; the glass is clear up close and darkens with distance.
+- **Front doors.** About half the houses have something outside. Mostly it's what you'd expect (a
+  wheelie bin, plant pots, a bike), sometimes odd (a shopping trolley, a gnome), and now and then
+  bizarre (a bathtub of geraniums, a red dragon, a suit of armour).
+
+## Time, weather and light
+
+- **The clock.** Time passes at a minute every two seconds, so a day lasts 48 minutes. A new game
+  starts on today's date.
+- **Weather.** It turns between clear, cloudy, rain and fog.
+- **After dark.** Street lamps light the road, windows glow, cars run with their headlights on, and
+  the castle is floodlit. Stars come out where the sky is clear, and the moon rises with its real
+  phase for the date.
+- **Natural disasters.** Once in a while (a chance in a hundred each game hour) a storm surge, an
+  earthquake or a gale hits the coast.
+
+## Getting about
+
+### Cars
+
+A car is parked beside you the first time you walk, and V brings it to you on the nearest road.
+Cars are hatchbacks (small, about 84 mph flat out) or SUVs (bigger and stronger, about 98 mph).
+
+- **How it drives.** The car follows the terrain and feels the slope. Tyres have a grip limit: past
+  it the front runs wide, the handbrake lets the back step out, and grass and mud slide where tarmac
+  holds.
+- **In the air.** Cars leave the ground over a crest taken fast or off a wall, and a hard landing
+  hurts.
+- **Where it can't go.** Off the road it's slower and gives up on hills. You can't drive into the
+  sea, the lakes or the reservoir.
+- **Damage.** Cars take damage from what they hit. Past half-wrecked they lose power and smoke; when
+  wrecked they catch fire and go up, leaving a burnt-out shell.
+- **A new car.** V offers the garage's terms for a wreck: £30 to repair it and bring it to you, or
+  £10 to collect it yourself from the beach car park.
+- **Taking one.** E next to a car in the traffic hauls the driver out and takes it, which is a crime
+  if anyone sees. You get the kind of car it was.
+
+### Bicycles
+
+Bicycles stand about the towns (blue on the map). E gets on and off; it goes where you leave it.
+
+### Trains and coaches
+
+The Cambrian Coast line runs through, with real stations, platforms, shelters and signs.
+
+- **Departures.** Departure boards and J show the next departures.
+- **Delays.** Nearly every train runs late, and most are replaced by a coach that drives the roads,
+  calling at bus stops.
+- **Riding.** At a station, E boards a standing train (£3.50, or free if you're broke), and you get
+  off at the next stop. Don't stand on the line.
+
+### Aircraft
+
+Llanbedr airfield, from its real map: runways, taxiways, aprons and hangars. Nobody walks or drives
+on the airside except the staff, a fire engine and an ambulance.
+
+| Aircraft | Size | Top speed | Takes off at | Runway needed |
+|---|---|---|---|---|
+| Light aircraft | 8 m, high wing | about 140 knots | about 55 knots | very little |
+| Twin-jet airliner | 33 m, 34 m span | about 440 knots | about 150 knots | about 1 km |
+| Tri-jet wide-body | 55 m, 50 m span | about 440 knots | about 165 knots | about 1.4 km |
+
+- **Parked planes.** The apron has one of each airliner as well as light aircraft, and more stand
+  outside the hangars. Take one and another is wheeled out shortly.
+- **Air traffic.** Flights come and go all the time, mostly light aircraft with the odd airliner.
+  One in a hundred dives on wherever you are.
+- **Landing and crashing.** Land gently with the wings level. A crash leaves a burnt, broken wreck
+  where it came down.
+- **Bailing out.** E in the air bails you out under a parachute. The aircraft flies on, nose
+  dropping, until it comes down.
+
+### The map
+
+M opens a large map with a key to every symbol: drugs, cash, dealers, police, pubs, weapons,
+aircraft, bicycles, bus stops, trains, your car and the traffic.
+
+- **Moving it.** Drag it anywhere from Llanbedr to Porthmadog, and zoom from a single street out to
+  the whole coast.
+- **Travelling by map.** Double-click a spot to go straight there: in your car if you're driving,
+  or to the nearest road if you pick the sea.
+
+## People
+
+1,400 people walk the streets and paths of all the towns. Traffic drives on the left, busiest in the
+morning and evening rush and thin in the small hours.
+
+- **Talking.** C talks to whoever's beside you, outdoors or in: locals, shop workers, pub regulars,
+  dealers, the police. 1 to 4 choose your reply.
+- **What they say.** Locals greet you, tell you what's worth seeing, might spare a pound, and may
+  take offence. Pub regulars have stories and stand rounds.
+- **They notice the state you're in.** Drunk or high, you talk differently: slurring after a few
+  pints, telling everyone you love them on MDMA, insisting the castle is breathing on LSD.
+- **Pubs.** There's one wherever OpenStreetMap has one, under made-up names (Yr Hebog, Tafarn y
+  Graig, Y Llong Lwyd, Bar y Seren). C at the bar orders from ten drinks; drink makes the world
+  sway and wears off at a unit an hour. On 44% of visits the barman drops a glass and the whole pub
+  cheers.
+
+## Trouble
+
+### Weapons
+
+Weapons come in five slots: melee, pistols, shotguns, submachine guns and rifles.
+
+- **What you start with.** Fists and a pistol. The rest lie about the streets, marked with a red
+  star on the map; walk over one to pick it up.
+- **Melee.** From the real (a cricket bat, a crowbar, a machete) to the ridiculous (a frozen leek, a
+  giant love spoon, an inflatable daffodil, a wet fish, a slab of Blaenau slate).
+- **Ammunition.** Guns carry a magazine and spare rounds, shown as "Pistol 9/36".
+- **Aiming.** The camera sits over your right shoulder and shots go through the crosshair; hold the
+  right button to aim down the sights.
+
+### The police
+
+Witnessed crimes raise your wanted level, up to five stars (Heddlu). The police turn out in
+proportion: at one star they come to grab you, from two they shoot. Stay out of sight for 20
+seconds to drop a level.
+
+### People in a fight
+
+People who see trouble run, and about one in four comes at you. Knocked down, they go as ragdolls,
+thrown the way the blow came, and are back on their feet elsewhere after a while. Anyone you knock
+out drops some cash.
+
+### Health
+
+Your health (Iechyd) recovers when you're left alone. At none, you're told what did it ("WASTED:
+Shot by the police") and come round on a street nearby with the slate wiped clean.
+
+## Money
+
+You start with £100. Cash lies about the streets (£1 to £100, mostly small change), and some
+buildings have a packet or two on the floor inside.
+
+## Drugs and drink
+
+Packets lie about the streets, and about one person in thirty is a dealer (dark hoodie, grey
+joggers) working a street corner. E next to a dealer buys what they sell (£10 to £50), and with no
+cash they give you one free every two minutes. T chooses what to take and G takes it.
+
+- **The effects.** Each substance has stylised effects of its kind on speed, damage, healing, aim
+  and the view, and many wear off into a come-down. Doubling up or mixing costs health.
+- **Sanity.** It runs down once you've gone two minutes without anything working. A dose lifts it,
+  and the come-down lets it slip. Low sanity sways and greys the view, and at none you black out.
+- **The law.** Taking anything where the police can see is a crime.
+
+## The reservoir
+
+The reservoir is private: nobody else (walkers, police, traffic) goes on its land. You hold the
+key to its gate. E at the gate unlocks it, opens it, shuts it and locks it, in turn, and you can only
+cross onto or off the land through the open gate.
+
+## God Mode and the console
+
+God Mode, in the pause menu, bends the rules while it's switched on. It's kept between visits.
+- **Rules you can switch off.** Infinite health, sanity or ammo, rapid fire, no car damage, and the
+  wanted level held at any number of stars.
+- **What you can tune.** The speed of time, walking speed, car power, traffic, fixed weather and
+  the time of day.
+- **What it can hand you.** Every weapon, five of every substance, £1,000, a repaired car, and
+  teleporting to any town, station or pub.
+- **Spawning.** A car, a bicycle, a light aircraft, a twin-jet or a wide-body.
+
+The command console (`` ` ``) does much of the same from the keyboard. See
+[controls.md](controls.md#the-command-console).
+
+## Graphics
+
+The pause menu's Video Settings have five presets: ultra low, low, medium, high and ultra.
+
+- **Every setting on its own.** Render resolution, render distance, shadows, anti-aliasing, the
+  night glow, sky lighting, how many buildings show their rooms, surfaces (plain, made-up detail or
+  photographed) and tree detail.
+- **Presets.** Change any setting and the preset becomes custom; all settings are kept.
+- **Starting preset.** A console (Edge on Xbox) starts on ultra low, and a device with 4 GB of
+  memory or less on low.
+- **Out of memory.** If the graphics run out of memory, the game drops to the next lighter preset by
+  itself.
+
+## Saving
+
+The game saves itself in the browser every couple of seconds, so a refresh puts you back where you
+were. The pause menu holds your settings, also kept between visits.

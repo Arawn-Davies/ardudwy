@@ -1,3 +1,4 @@
+import type * as THREE from "three";
 import { streamChunks } from "./chunks";
 import { expect, test } from "vitest";
 import type { WorldManifest } from "./manifest";
@@ -149,9 +150,8 @@ test("loadWorld adds building walls and roofs", async () => {
   expect(buildings.children.map((c) => c.name)).toEqual([
     "buildings:walls:0_0",
     "buildings:roofs:0_0",
-    "buildings:frames:0_0",
+    "buildings:trim:0_0", // window frames and doors, one mesh
     "buildings:glass:0_0",
-    "buildings:doors:0_0",
   ]);
 });
 
@@ -453,7 +453,10 @@ test("buildings are drawn with their windows and doors", async () => {
   const { group } = await loadNear({ ...manifest, buildings: { file: "buildings.json" } }, "world/", async (url) =>
     url.endsWith("buildings.json") ? text(doors) : grid(5),
   );
-  for (const part of ["glass", "frames", "doors"]) expect(group.getObjectByName(`buildings:${part}:0_0`)).toBeDefined();
+  for (const part of ["glass", "trim"]) expect(group.getObjectByName(`buildings:${part}:0_0`)).toBeDefined();
+  // the frames and the door share the trim mesh: both are in it
+  const trim = group.getObjectByName("buildings:trim:0_0") as THREE.Mesh;
+  expect(trim.geometry.attributes.color.count).toBe(trim.geometry.attributes.position.count);
 });
 
 test("nothing beyond the coarse ground is built until it's wanted", async () => {

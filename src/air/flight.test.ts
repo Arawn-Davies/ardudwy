@@ -83,3 +83,44 @@ test("on the ground, D steers right and A left, as they bank in the air", () => 
   run(b, { ...idle, roll: -1 }, 2); // A
   expect(b.heading).toBeGreaterThan(0);
 });
+
+const KNOTS = 1 / 0.5144;
+
+test("the jets top out at about 440 knots in level flight; the light aircraft at about 140", () => {
+  for (const [kind, knots] of [["twinjet", 440], ["trijet", 440], ["light", 140]] as const) {
+    const a = newAircraft(0, 3000, 0, flat, 0, kind);
+    Object.assign(a, { grounded: false, speed: 100, throttle: 1, pitch: 0 });
+    // held level: pitch input cancels the trim's climb each step
+    for (let t = 0; t < 400; t += 1 / 30) {
+      stepAircraft(a, { throttle: 1, pitch: 0, roll: 0, yaw: 0 }, 1 / 30, flat);
+      a.pitch = 0;
+      a.y = 3000;
+    }
+    expect(a.speed * KNOTS).toBeGreaterThan(knots * 0.97);
+    expect(a.speed * KNOTS).toBeLessThan(knots * 1.01);
+  }
+});
+
+test("a jet needs its speed, and the runway, to lift off: it does within Llanbedr's 2.3 km", () => {
+  for (const kind of ["twinjet", "trijet"] as const) {
+    const a = newAircraft(0, 0, 0, flat, 0, kind);
+    let rolled = 0;
+    for (let t = 0; t < 120 && a.grounded; t += 1 / 60) {
+      const z0 = a.z;
+      stepAircraft(a, { throttle: 1, pitch: a.speed > 60 ? 1 : 0, roll: 0, yaw: 0 }, 1 / 60, flat);
+      rolled += Math.abs(a.z - z0);
+    }
+    expect(a.grounded).toBe(false);
+    expect(rolled).toBeGreaterThan(700);
+    expect(rolled).toBeLessThan(2279);
+  }
+});
+
+test("on the ground, holding S with the throttle closed brakes", () => {
+  const coast = newAircraft(0, 0, 0, flat, 0, "twinjet");
+  const brake = newAircraft(0, 0, 0, flat, 0, "twinjet");
+  coast.speed = brake.speed = 60;
+  run(coast, idle, 5);
+  run(brake, { ...idle, throttle: -1 }, 5);
+  expect(brake.speed).toBeLessThan(coast.speed - 10);
+});

@@ -1,5 +1,5 @@
 /**
- * Graphics settings, as in Minecraft: five presets from ultra low to ultra,
+ * Graphics settings: five presets from ultra low to ultra,
  * and every setting adjustable on its own (which makes the preset "custom").
  * Kept in the browser between visits.
  */

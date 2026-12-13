@@ -4,7 +4,11 @@
  * wings-level touchdown counts as a landing.
  */
 
+import { AIRCRAFT, type AircraftKind } from "./types";
+
 export type Aircraft = {
+  /** What kind it is (its size and performance). */
+  kind: AircraftKind;
   x: number;
   y: number;
   z: number;
@@ -26,25 +30,15 @@ export type Aircraft = {
 /** Each -1 to 1 (throttle: up/down change; the rest held deflections). */
 export type FlightInput = { throttle: number; pitch: number; roll: number; yaw: number };
 
-const THRUST = 7; // m/s² at full throttle
-const DRAG = 0.0022; // per metre: speed² × DRAG
-const ROLLING = 0.4; // m/s² on the wheels
-const LIFT_OFF = 28; // m/s
-const STALL = 22; // m/s: below this it won't hold its height
-const ROLL_RATE = 1.4; // rad/s
-const MAX_ROLL = 1.1;
-const PITCH_RATE = 0.8; // rad/s
-const MAX_PITCH = 0.6;
-const YAW_RATE = 0.25; // rad/s from the rudder
+// each kind's thrust, drag, take-off and stalling speeds, rates and size: see types.ts
 const G = 9.8;
-const GEAR = 1.2; // metres from the ground to the aircraft's middle
 const LAND_SINK = 4; // m/s down at most for a landing
 const LAND_ROLL = 0.35;
 const THROTTLE_RATE = 0.6; // per second
 const TRIM = 0.04; // radians: hands off, it settles into this gentle climb
 
-export function newAircraft(x: number, y: number, z: number, ground: (x: number, z: number) => number, heading = 0): Aircraft {
-  return { x, y: Math.max(y, ground(x, z) + GEAR), z, heading, pitch: 0, roll: 0, speed: 0, throttle: 0, grounded: true, wrecked: false, climb: 0 };
+export function newAircraft(x: number, y: number, z: number, ground: (x: number, z: number) => number, heading = 0, kind: AircraftKind = "light"): Aircraft {
+  return { kind, x, y: Math.max(y, ground(x, z) + AIRCRAFT[kind].gear), z, heading, pitch: 0, roll: 0, speed: 0, throttle: 0, grounded: true, wrecked: false, climb: 0 };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -52,9 +46,13 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 /** Advance `dt` seconds. Returns "takeoff", "landed" or "crash" when one happens. */
 export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground: (x: number, z: number) => number): "takeoff" | "landed" | "crash" | undefined {
   if (a.wrecked || dt <= 0) return undefined;
+  const { thrust: THRUST, drag: DRAG, rolling: ROLLING, brake: BRAKE, liftOff: LIFT_OFF, stall: STALL, rollRate: ROLL_RATE, maxRoll: MAX_ROLL, pitchRate: PITCH_RATE, maxPitch: MAX_PITCH, yawRate: YAW_RATE, gear: GEAR } =
+    AIRCRAFT[a.kind ?? "light"];
   a.throttle = clamp(a.throttle + input.throttle * THROTTLE_RATE * dt, 0, 1);
   const thrust = a.throttle * THRUST;
-  const drag = a.speed * a.speed * DRAG + (a.grounded ? ROLLING : 0);
+  // on the ground with the throttle closed, holding it back (S) is the brakes
+  const braking = a.grounded && a.throttle === 0 && input.throttle < 0 ? BRAKE : 0;
+  const drag = a.speed * a.speed * DRAG + (a.grounded ? ROLLING + braking : 0);
   // gravity along the flight path: climbing costs speed, diving gains it
   const slope = a.grounded ? 0 : -G * Math.sin(a.pitch);
   a.speed = Math.max(0, a.speed + (thrust - drag + slope) * dt);

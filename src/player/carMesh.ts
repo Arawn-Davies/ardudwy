@@ -6,9 +6,13 @@ import { TRACK, WHEELBASE } from "./car";
  * under the middle of the car and its nose points along -Z.
  */
 export function buildCarMesh(): THREE.Group {
+  const root = new THREE.Group();
+  root.name = "car";
+  root.rotation.order = "YXZ";
+  // the bodywork, in a group of its own so it can be sized for the kind of car (setCarKind)
   const car = new THREE.Group();
-  car.name = "car";
-  car.rotation.order = "YXZ";
+  car.name = "shell";
+  root.add(car);
   const paint = new THREE.MeshStandardMaterial({ color: 0xb4202a, roughness: 0.45, metalness: 0.2 });
   // see-through glass, with seats and a wheel inside
   const glass = new THREE.MeshStandardMaterial({
@@ -53,5 +57,17 @@ export function buildCarMesh(): THREE.Group {
       car.add(w);
     }
   }
-  return car;
+  return root;
+}
+
+/** Size the car's body for its kind (a hatchback as built; an SUV bigger all round). */
+export function setCarShape(root: THREE.Object3D, scale: [number, number, number]): void {
+  root.getObjectByName("shell")?.scale.set(...scale);
+}
+
+/** Repaint the car's bodywork. */
+export function setCarPaint(root: THREE.Object3D, colour: number): void {
+  const shell = root.getObjectByName("shell") as THREE.Group | undefined;
+  const body = shell?.children[0] as THREE.Mesh | undefined;
+  (body?.material as THREE.MeshStandardMaterial | undefined)?.color.setHex(colour);
 }

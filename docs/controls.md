@@ -1,0 +1,104 @@
+# Controls
+
+Everything here is also in the game, under **Controls** in the pause menu (Esc). Controllers work
+wired or over Bluetooth: anything the browser sees in the standard layout (Xbox, PlayStation,
+Switch Pro), paired with the computer first. The help in the corner switches to the controller's
+buttons when one is in use.
+
+## On foot
+
+| | Keyboard and mouse | Controller |
+|---|---|---|
+| Move | W A S D | left stick |
+| Look | mouse (click the view first) | right stick |
+| Run | Shift | L3 |
+| Jump | Space | A |
+| Use what's in front of you: a door, your car, a bicycle, an aircraft, a train, a car in the traffic | E | Y |
+| Talk to whoever's next to you (1 to 4 to reply) | C | B |
+| Punch or shoot | click | RT |
+| Aim down the sights (with a gun) | hold right button | hold LT |
+| Weapon wheel (time slows; scroll to change the weapon in a slot) | hold Q | hold LB |
+| Weapon slot | 1 to 5 | D-pad left / right |
+| Reload | R | X (with a gun) |
+| Choose what to take / take it | T / G | RB / X |
+| Order at the bar | C | B |
+| Timetable for the nearest station or bus stop | J | |
+| Bring your car to the nearest road | V | R3 |
+
+## Driving and cycling
+
+| | Keyboard | Controller |
+|---|---|---|
+| Accelerate | W | RT |
+| Brake, then reverse | S | LT |
+| Steer | A / D | left stick |
+| Handbrake | Space | A |
+| Get in or out | E | Y |
+
+A car you jump out of keeps rolling until it stops. A wrecked car catches fire: get out. V (R3)
+offers the garage's terms for a wrecked one.
+
+## Flying
+
+| | Keyboard | Controller |
+|---|---|---|
+| Throttle up / down | W / S | RT / LT |
+| Pitch (down lifts the nose) | ↓ / ↑ | left stick |
+| Roll, and steer on the ground | A / D | left stick |
+| Rudder | Z / X | |
+| Brakes (on the ground, throttle closed) | hold S | hold LT |
+| Climb out (stopped on the ground) / bail out under a parachute (in the air) | E | Y |
+
+Take off past the aircraft's lift-off speed (about 55 knots for a light aircraft, 150 for a
+twin-jet, 165 for a wide-body) and pull the nose up. Land gently and with the wings level:
+anything else is a crash.
+
+## The free camera
+
+F (View on a controller) switches between walking and the free camera. Flying free, W A S D move,
+Space and C go up and down, and Shift is fast.
+
+## Maps
+
+| | Keyboard and mouse | Controller |
+|---|---|---|
+| Large map (pauses the game) | M | D-pad up |
+| Corner map on or off | N | D-pad down |
+| Move the large map | drag, or W A S D / arrows | left stick |
+| Zoom | scroll, + / - | |
+| Back to where you are | Space, C or "Back to you" | A |
+| Go somewhere | double-click it | move the crosshair there, X |
+
+## The pause menu
+
+Esc (Menu on a controller) pauses and opens it: Back to Game, Options (controller settings and
+Video Settings), God Mode, Controls, and About & Credits. Esc (B) goes back a page; the D-pad moves
+between buttons, left and right change a slider, A presses.
+
+## The command console
+
+`` ` `` or / opens it, and the game pauses while it's open. Enter runs a command, Up and Down go
+back through what you've typed, Tab finishes a command's name, and Esc or `` ` `` closes it.
+
+| Command | What it does |
+|---|---|
+| `help` | the list of commands |
+| `tp <place>` or `tp <x> <z>` | go to a town, village or station by name, or to world x, z |
+| `spawn car\|plane\|jet\|widebody\|bike` | a vehicle beside you (plane: light aircraft; jet: twin-jet; widebody: tri-jet) |
+| `give <weapon>\|all\|ammo` | a weapon, every weapon, or full ammunition |
+| `money <pounds>` | set the cash in your pocket |
+| `health <0-100>` / `heal` | set your health / full health and sanity, nothing in your system |
+| `sanity <0-100>` | set your sanity |
+| `wanted <0-5>` | set the wanted level |
+| `time <hh:mm>` | set the time of day |
+| `weather clear\|cloudy\|rain\|fog` | change the weather |
+| `disaster surge\|earthquake\|gale` | start a natural disaster |
+| `god on\|off` | God Mode (its settings are in the pause menu) |
+| `fly` | the free camera |
+| `clear` | clear the console |
+
+## Starting somewhere else
+
+Add a grid reference to the address, for example
+`?e=258480&n=331046&h=140&heading=90&pitch=-30` (easting, northing, height in metres, and compass
+heading and pitch in degrees). The game starts there in the free camera.

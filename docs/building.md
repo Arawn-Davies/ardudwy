@@ -80,7 +80,7 @@ address (replace the IP with yours) and serve the build with it:
 ```sh
 mkdir -p .superpowers/certs && chmod 700 .superpowers/certs
 openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj "/CN=Ardudwy (local)" \
-  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:10.10.0.103" \
+  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:192.168.1.20" \
   -keyout .superpowers/certs/key.pem -out .superpowers/certs/cert.pem
 chmod 600 .superpowers/certs/key.pem
 

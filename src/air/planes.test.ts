@@ -49,3 +49,19 @@ test("a plane that is not coming for you does not hit you even if you stand unde
   const p = newFlight(5, () => 0.5);
   expect(fly(p, 900, me)).not.toContain("crash");
 });
+
+test("airliners fly their wider circuit and come back to land too", () => {
+  for (const kind of ["twinjet", "trijet"] as const) {
+    let seed = 7;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const p = newFlight(0, rand, kind);
+    p.crash = false;
+    let landed = false, top = 0;
+    for (let t = 0; t < 3600 && !landed; t += 0.1) {
+      landed = stepPlane(p, 0.1, { x: 1e6, y: 0, z: 1e6 }, () => 0) === "landed";
+      top = Math.max(top, p.speed);
+    }
+    expect(landed).toBe(true);
+    expect(top).toBeGreaterThan(140); // a jet's cruise, not a light aircraft's
+  }
+});
