@@ -58,12 +58,12 @@ class App {
   std::unique_ptr<Text> text_;
   std::vector<Unit> units_;
   Mesh sea_, figure_;
-  std::vector<Mesh> personParts_;    // the people's body parts
-  std::vector<Instanced> people_;    // and everyone near, a part at a time
+  std::vector<Mesh> townShapes_;  // the people's body parts and the cars' pieces
+  std::vector<Instanced> town_;   // and everyone and everything near, a shape at a time
   float seaLevel_ = 0;
   View view_;
   Sky sky_;
   MenuView menu_;
-  double peopleMs_ = 0;  // what walking the people costs (logged every 120 frames)
-  int peopleFrames_ = 0;
+  double townMs_ = 0;  // what the people and traffic cost (logged every 600 frames)
+  int townFrames_ = 0;
 };

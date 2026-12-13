@@ -17,7 +17,6 @@ constexpr float FREE_FACTOR = 1.3f;
 constexpr float FREE_MARGIN = 150;
 constexpr int UPLOADS_PER_FRAME = 2;  // units uploaded a frame (the rest wait their turn)
 constexpr float BIG = 20000;          // metres across: the backdrop, pushed back in depth
-constexpr bool PEOPLE = true;         // the walkers near you
 
 std::string readText(const std::string& path) {
   std::ifstream f(path, std::ios::binary);
@@ -44,14 +43,13 @@ App::App(const AppConfig& cfg) {
       "map data © OpenStreetMap contributors (ODbL).");
   menu_ = script_->menuView();
   // the people: the web game's walkers, near you
-  if (PEOPLE) {
-    script_->createPeople(readText(cfg.worldDir + "roads-public.json"));
-    for (const Arrays& a : script_->peopleShapes()) {
-      personParts_.emplace_back();
-      personParts_.back().upload(fromArrays(a, 0xffffff));
-    }
+  // the people and the traffic: the web game's own, near you
+  script_->createTown(readText(cfg.worldDir + "roads-public.json"));
+  for (const Script::Shape& sh : script_->townShapes()) {
+    townShapes_.emplace_back();
+    townShapes_.back().upload(fromArrays(sh.arrays, sh.hex, sh.glow));
   }
-  people_.resize(personParts_.size());
+  town_.resize(townShapes_.size());
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
   renderer_ = std::make_unique<Renderer>();
@@ -140,14 +138,14 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     if (view_.place != was) std::printf("%s\n", view_.place.c_str());
     sky_ = script_->tickSky(std::min(dt, 0.1f));
     const auto tp = std::chrono::steady_clock::now();
-    const auto parts = PEOPLE ? script_->stepPeople(view_.x, view_.z, std::min(dt, 0.1f)) : std::vector<Script::Instances>{};
-    peopleMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tp).count();
-    if (++peopleFrames_ == 120) {
-      std::printf("people: %.2f ms a frame\n", peopleMs_ / peopleFrames_);
-      peopleMs_ = 0;
-      peopleFrames_ = 0;
+    const auto shapes = script_->stepTown(view_.x, view_.z, std::min(dt, 0.1f), sky_.minutes, view_.camX, view_.camZ, sky_.lampsOn);
+    for (size_t k = 0; k < shapes.size() && k < town_.size(); k++) town_[k].update(townShapes_[k], shapes[k].matrices, shapes[k].colours);
+    townMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tp).count();
+    if (++townFrames_ == 1800) {
+      std::printf("town: %.2f ms a frame\n", townMs_ / townFrames_);
+      townMs_ = 0;
+      townFrames_ = 0;
     }
-    for (size_t k = 0; k < parts.size() && k < people_.size(); k++) people_[k].update(personParts_[k], parts[k].matrices, parts[k].colours);
   }
   stream(view_.x, view_.z);
 
@@ -189,8 +187,8 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       else renderer_->draw(dr.mesh, pm.matrix, big);
     }
   }
-  for (const Instanced& p : people_)
-    if (p.count) renderer_->draw(p);
+  for (const Instanced& t : town_)
+    if (t.count) renderer_->draw(t);
   glm::mat4 me = glm::translate(glm::mat4(1), glm::vec3(view_.x, view_.y, view_.z));
   me = glm::rotate(me, view_.yaw, glm::vec3(0, 1, 0));
   renderer_->draw(figure_, me);

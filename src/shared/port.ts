@@ -18,6 +18,7 @@ import type { Road } from "../world/roads";
 import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, buildWalkGraph, pedestrianPoseInto, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
 import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
+import { createTraffic } from "../npc/trafficSystem";
 
 export { look };
 
@@ -178,17 +179,77 @@ export function createMenu(about: string) {
 }
 
 /** Figures drawn at once on the Switch: the people nearest you (the web game draws everyone within range). */
-const PEOPLE_SLOTS = 160;
+const PEOPLE_SLOTS = 80;
 /** How often (seconds) who's near is worked out again. */
 const PEOPLE_REFRESH = 0.5;
 
+/** A shape to draw many of: its arrays, colour (sRGB hex) and whether it glows after dark. */
+type Shape = { name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number };
+const shapeOf = (m: THREE.InstancedMesh, glow = 0): Shape => {
+  const g = m.geometry;
+  const mat = m.material as THREE.MeshStandardMaterial;
+  return {
+    name: m.name,
+    position: g.getAttribute("position").array as Float32Array,
+    normal: g.getAttribute("normal").array as Float32Array,
+    index: g.getIndex() ? new Uint32Array(g.getIndex()!.array) : undefined,
+    hex: mat.color ? mat.color.getHex() : 0xffffff,
+    glow,
+  };
+};
+/** An instanced mesh's matrices and colours this frame, for the port to draw. */
+const instancesOf = (m: THREE.InstancedMesh) => ({
+  matrices: (m.instanceMatrix.array as Float32Array).subarray(0, m.count * 16),
+  colours: m.instanceColor ? (m.instanceColor.array as Float32Array).subarray(0, m.count * 3) : new Float32Array(m.count * 3).fill(1),
+});
+
 /**
- * The people walking the streets: the web game's own walk graph, spawning, walking and figures
- * (src/npc/pedestrians.ts, human.ts, items/dealers.ts), on the public roads the bake wrote. Only the
- * people near you are walked and drawn, in a fixed number of slots, each dressed as themselves.
- * `shapes()` once (a body part each), then `step()` each frame: each part's matrices and colours.
+ * The life of the place: the people walking the streets and the traffic on the roads, both the web
+ * game's own (src/npc/pedestrians.ts, human.ts, items/dealers.ts, trafficSystem.ts), on the public roads
+ * the bake wrote. Only the people near you are walked and drawn, in a fixed number of slots, each
+ * dressed as themselves. `shapes()` once, then `step()` each frame: each shape's instances.
  */
-export function createPeople(roads: Road[], floorAt: FloorAt) {
+export function createTown(roads: Road[], floorAt: FloorAt) {
+  const people = createPeople(roads, floorAt);
+  const traffic = createTraffic(roads, (x, z) => floorAt(x, z));
+  let clockSeconds = 0;
+  const timing = { people: 0, traffic: 0, frames: 0 };
+  return {
+    shapes: (): Shape[] => [...people.parts.map((m) => shapeOf(m)), ...traffic.meshes.map((m, k) => shapeOf(m, k === 3 ? 1 : 0))],
+    /** Advance `dt` seconds with you at (x, z), the camera at (camX, camZ), at `minutes` past midnight. */
+    step(x: number, z: number, dt: number, minutes: number, camX: number, camZ: number, lampsOn: boolean) {
+      clockSeconds += dt;
+      const t0 = Date.now();
+      people.step(x, z, dt);
+      const t1 = Date.now();
+      traffic.step({
+        me: { x, z },
+        camera: { x: camX, z: camZ },
+        minutes,
+        scale: 1,
+        inTheWay: [...people.positions(), { x, z }],
+        dt,
+        now: clockSeconds,
+        lampsOn,
+      });
+      const t2 = Date.now();
+      timing.people += t1 - t0;
+      timing.traffic += t2 - t1;
+      timing.frames++;
+      if (timing.frames === 1800) {
+        console.log(`town: people ${(timing.people / 1800).toFixed(2)} ms, traffic ${(timing.traffic / 1800).toFixed(2)} ms a frame`);
+        timing.people = timing.traffic = timing.frames = 0;
+      }
+      return [...people.parts, ...traffic.meshes].map(instancesOf);
+    },
+  };
+}
+
+/**
+ * The people walking the streets: the web game's own walk graph, spawning, walking and figures, the
+ * nearest PEOPLE_SLOTS of them walked and posed into the crowd's instanced body parts.
+ */
+function createPeople(roads: Road[], floorAt: FloorAt) {
   const graph = buildWalkGraph(roads);
   const peds = spawnPedestrians(graph, PEDESTRIANS, 2026);
   const dealers = chooseDealers(peds.length, 31);
@@ -206,16 +267,12 @@ export function createPeople(roads: Road[], floorAt: FloorAt) {
   let nearIdx: number[] = [];
   let since = Infinity;
   return {
-    /** Each body part's shape. */
-    shapes: () =>
-      parts.map((m) => {
-        const g = m.geometry;
-        return {
-          name: m.name,
-          position: g.getAttribute("position").array as Float32Array,
-          normal: g.getAttribute("normal").array as Float32Array,
-          index: g.getIndex() ? new Uint32Array(g.getIndex()!.array) : undefined,
-        };
+    parts,
+    /** Where the people near you are (for the traffic to stop for). */
+    positions: () =>
+      near.map((p) => {
+        const at = pedestrianPoseInto(p, graph, { x: 0, z: 0, heading: 0, fallen: 0 } as PedestrianPose);
+        return { x: at.x, z: at.z };
       }),
     step(x: number, z: number, dt: number) {
       since += dt;
@@ -238,11 +295,6 @@ export function createPeople(roads: Road[], floorAt: FloorAt) {
       }
       stepPedestrians(near, graph, dt, ground, (px, pz) => ({ x: px, z: pz }));
       crowd.update(near, graph, ground, x, z, PEDESTRIAN_RANGE, dt);
-      const count = Math.min(near.length, PEOPLE_SLOTS);
-      return parts.map((m) => ({
-        matrices: (m.instanceMatrix.array as Float32Array).subarray(0, count * 16),
-        colours: m.instanceColor ? (m.instanceColor.array as Float32Array).subarray(0, count * 3) : new Float32Array(count * 3).fill(1),
-      }));
     },
   };
 }

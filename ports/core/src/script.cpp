@@ -16,7 +16,7 @@ struct Script::Impl {
   JSValue world = JS_UNDEFINED;
   JSValue sky = JS_UNDEFINED;
   JSValue menu = JS_UNDEFINED;
-  JSValue people = JS_UNDEFINED;
+  JSValue town = JS_UNDEFINED;
 };
 
 namespace {
@@ -109,12 +109,30 @@ JSValue callMethod(JSContext* ctx, JSValueConst obj, const char* name, int argc,
   return r;
 }
 
+// console.log / warn / error for the JS side: to stdout (the log on the Switch's card)
+JSValue consoleLog(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  for (int k = 0; k < argc; k++) {
+    const char* s = JS_ToCString(ctx, argv[k]);
+    std::printf(k ? " %s" : "%s", s ? s : "");
+    JS_FreeCString(ctx, s);
+  }
+  std::printf("\n");
+  return JS_UNDEFINED;
+}
+
 }  // namespace
 
 Script::Script(const std::string& source, std::function<float(float, float)> floor) : floorAt(std::move(floor)), impl_(new Impl) {
   impl_->rt = JS_NewRuntime();
   impl_->ctx = JS_NewContext(impl_->rt);
   JS_SetContextOpaque(impl_->ctx, this);
+  {
+    JSValue global = JS_GetGlobalObject(impl_->ctx);
+    JSValue console = JS_NewObject(impl_->ctx);
+    for (const char* name : {"log", "info", "warn", "error"}) JS_SetPropertyStr(impl_->ctx, console, name, JS_NewCFunction(impl_->ctx, consoleLog, name, 1));
+    JS_SetPropertyStr(impl_->ctx, global, "console", console);
+    JS_FreeValue(impl_->ctx, global);
+  }
   JSValue r = JS_Eval(impl_->ctx, source.c_str(), source.size(), "logic.js", JS_EVAL_TYPE_GLOBAL);
   check(impl_->ctx, r, "logic.js");
   JS_FreeValue(impl_->ctx, r);
@@ -131,7 +149,7 @@ Script::~Script() {
   JS_FreeValue(ctx, impl_->world);
   JS_FreeValue(ctx, impl_->sky);
   JS_FreeValue(ctx, impl_->menu);
-  JS_FreeValue(ctx, impl_->people);
+  JS_FreeValue(ctx, impl_->town);
   JS_FreeValue(ctx, impl_->game);
   JS_FreeContext(ctx);
   JS_FreeRuntime(impl_->rt);
@@ -226,33 +244,34 @@ std::unordered_map<std::string, uint32_t> Script::coverColours() {
 }
 
 
-void Script::createPeople(const std::string& roadsJson) {
+void Script::createTown(const std::string& roadsJson) {
   JSContext* ctx = impl_->ctx;
   JSValue roads = JS_ParseJSON(ctx, roadsJson.c_str(), roadsJson.size(), "roads-public.json");
   check(ctx, roads, "roads-public.json");
   JSValue args[2] = {roads, JS_NewCFunction(ctx, floorAtJs, "floorAt", 2)};
-  JS_FreeValue(ctx, impl_->people);
-  impl_->people = callMethod(ctx, impl_->game, "createPeople", 2, args);
+  JS_FreeValue(ctx, impl_->town);
+  impl_->town = callMethod(ctx, impl_->game, "createTown", 2, args);
 }
 
-std::vector<Arrays> Script::peopleShapes() {
+std::vector<Script::Shape> Script::townShapes() {
   JSContext* ctx = impl_->ctx;
-  JSValue r = callMethod(ctx, impl_->people, "shapes", 0, nullptr);
-  std::vector<Arrays> out;
+  JSValue r = callMethod(ctx, impl_->town, "shapes", 0, nullptr);
+  std::vector<Shape> out;
   const int n = int(num(ctx, r, "length"));
   for (int k = 0; k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, r, uint32_t(k));
-    out.push_back(readArrays(ctx, m));
+    out.push_back({readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow"))});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, r);
   return out;
 }
 
-std::vector<Script::Instances> Script::stepPeople(float x, float z, float dt) {
+std::vector<Script::Instances> Script::stepTown(float x, float z, float dt, float minutes, float camX, float camZ, bool lampsOn) {
   JSContext* ctx = impl_->ctx;
-  JSValue args[3] = {JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z), JS_NewFloat64(ctx, dt)};
-  JSValue r = callMethod(ctx, impl_->people, "step", 3, args);
+  JSValue args[7] = {JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z), JS_NewFloat64(ctx, dt), JS_NewFloat64(ctx, minutes),
+                     JS_NewFloat64(ctx, camX), JS_NewFloat64(ctx, camZ), JS_NewBool(ctx, lampsOn)};
+  JSValue r = callMethod(ctx, impl_->town, "step", 7, args);
   std::vector<Instances> out;
   const int n = int(num(ctx, r, "length"));
   for (int k = 0; k < n; k++) {

@@ -64,13 +64,18 @@ class Script {
   Sky tickSky(float dt);
   void setTime(float minutes);
 
-  /** The people (roads-public.json's text): their body parts' shapes, then each frame each part's instances. */
-  void createPeople(const std::string& roadsJson);
-  std::vector<Arrays> peopleShapes();
+  /** The people and the traffic (roads-public.json's text): their shapes once, then each frame each shape's instances. */
+  void createTown(const std::string& roadsJson);
+  struct Shape {
+    Arrays arrays;
+    uint32_t hex = 0xffffff;
+    float glow = 0;
+  };
+  std::vector<Shape> townShapes();
   struct Instances {
     std::vector<float> matrices, colours;
   };
-  std::vector<Instances> stepPeople(float x, float z, float dt);
+  std::vector<Instances> stepTown(float x, float z, float dt, float minutes, float camX, float camZ, bool lampsOn);
 
   /** The pause menu, with `about` on its About page. */
   void createMenu(const std::string& about);
