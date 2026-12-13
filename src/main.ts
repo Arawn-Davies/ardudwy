@@ -1482,6 +1482,28 @@ async function start(): Promise<void> {
   );
   window.addEventListener("keyup", (e) => mapKeys.delete(e.code), { capture: true });
   window.addEventListener("blur", () => mapKeys.clear());
+  // Picking somewhere on the big map takes you there (in the car, if you were driving)
+  minimap.setTeleport((x, z) => {
+    let tx = x;
+    let tz = z;
+    if (wet(tx, tz)) {
+      // in the sea or a lake: the nearest road instead
+      const spot = roadSpots(publicRoads, x, z, 5000)[0];
+      if (!spot) return overlay.say("You can't go there.");
+      tx = spot.x;
+      tz = spot.z;
+    }
+    const driving = controls.mode() === "drive" && !cycling;
+    const heading = controls.car()?.heading ?? controls.heading();
+    leaveEverything();
+    if (driving) {
+      controls.parkCarAt(tx, tz, heading);
+      controls.respawn(tx + 2, tz);
+      controls.enterCar();
+    } else controls.respawn(tx, tz);
+    if (minimap.bigOpen()) minimap.toggleBig();
+    overlay.say(`You arrive at ${districtAt(places, tx, tz, Math.max(world.groundHeight(tx, tz), SEA_LEVEL))}.`);
+  });
   let pointerWasLocked = false;
   document.addEventListener("pointerlockchange", () => {
     const locked = document.pointerLockElement === canvas;
@@ -1542,9 +1564,10 @@ async function start(): Promise<void> {
       // the map open: the left stick moves it, A brings it back to you; the d-pad still zooms, M/Back closes
       if (Math.abs(st.move.x) > 0.15 || Math.abs(st.move.y) > 0.15) minimap.panBig(st.move.x * dt * MAP_PAN, -st.move.y * dt * MAP_PAN);
       if (down.includes(0)) minimap.recentreBig();
+      if (down.includes(2)) minimap.teleportToCentre(); // X: go to the crosshair
     }
     for (const b of down) {
-      if (minimap.bigOpen() && b === 0) continue;
+      if (minimap.bigOpen() && (b === 0 || b === 2)) continue;
       if (b === 2 && combat.current().magazine && controls.mode() === "walk") {
         combat.reload(); // X with a gun in hand reloads it
         continue;

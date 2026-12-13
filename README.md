@@ -186,7 +186,9 @@ that stretch is left open so the road stays drivable.
 - **The map:** M opens it (and pauses the game). Drag it with the mouse, or
   move it with WASD, the arrows or the left stick, to look anywhere from
   Llanbedr to Porthmadog; scroll or + / - to zoom. "Back to you" (or Space,
-  C, or A on a controller) brings it back to where you are.
+  C, or A on a controller) brings it back to where you are. Double-click anywhere on
+  it to go there (in the car, if you're driving; to the nearest road if you
+  pick the sea); on a controller, move the crosshair there and press X.
 - **Talking:** C, to anyone near, outdoors or in (residents, shop workers,
   pub regulars); 1 to 4 to reply.
 

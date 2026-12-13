@@ -257,6 +257,18 @@ export function createMinimap(base: {
     dragging = undefined;
     bigCanvas.style.cursor = "grab";
   });
+  // double-click somewhere on the map to go there
+  let lastView = { x: 0, z: 0, range: 1 };
+  let onTeleport: ((x: number, z: number) => void) | undefined;
+  const worldAt = (clientX: number, clientY: number) => {
+    const r = bigCanvas.getBoundingClientRect();
+    const fx = (clientX - r.left) / r.width - 0.5, fz = (clientY - r.top) / r.height - 0.5;
+    return { x: lastView.x + fx * lastView.range, z: lastView.z + fz * lastView.range };
+  };
+  bigCanvas.addEventListener("dblclick", (e) => {
+    const at = worldAt(e.clientX, e.clientY);
+    onTeleport?.(at.x, at.z);
+  });
   bigEl.append(mapBox, keyEl);
   document.body.appendChild(bigEl);
 
@@ -317,6 +329,14 @@ export function createMinimap(base: {
       const from = panned ?? lastCentre;
       panned = clampView({ x: from.x + dx * bigRange, z: from.z + dz * bigRange });
     },
+    /** What happens when you pick somewhere on the map to go (double-click, or a controller at the crosshair). */
+    setTeleport(fn: (x: number, z: number) => void) {
+      onTeleport = fn;
+    },
+    /** Go to the middle of the map's view (a controller, which has no pointer: X). */
+    teleportToCentre() {
+      onTeleport?.(lastView.x, lastView.z);
+    },
     /** Back to following you. */
     recentreBig() {
       panned = undefined;
@@ -327,6 +347,7 @@ export function createMinimap(base: {
       lastCentre = player;
       const centre = panned ?? player;
       recentre.style.display = panned ? "block" : "none";
+      lastView = { x: centre.x, z: centre.z, range: bigRange };
       const size = Math.floor(Math.min(window.innerWidth - 340, window.innerHeight - 60, 1100));
       if (bigCanvas.width !== size) {
         bigCanvas.width = size;
@@ -438,7 +459,18 @@ export function createMinimap(base: {
       g.fillStyle = "#fff";
       g.fillRect(16, size - 22, bar, 4);
       g.fillText(metres >= 1000 ? `${metres / 1000} km` : `${metres} m`, 16, size - 30);
-      g.fillText("drag to move · scroll to zoom", size - 230 * k * 0.9, size - 12);
+      g.fillText("drag to move · scroll to zoom · double-click to go there", size - 430 * k * 0.9, size - 12);
+      if (panned) {
+        // a crosshair in the middle: where a controller's X takes you
+        g.strokeStyle = "rgba(255,255,255,.85)";
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(size / 2 - 10, size / 2);
+        g.lineTo(size / 2 + 10, size / 2);
+        g.moveTo(size / 2, size / 2 - 10);
+        g.lineTo(size / 2, size / 2 + 10);
+        g.stroke();
+      }
       // the licence asks for credit where its data is shown as a map
       g.font = `${Math.round(9 * k)}px ui-monospace, Menlo, monospace`;
       g.fillText("© OpenStreetMap contributors", 16, size - 8);
