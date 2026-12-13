@@ -2,6 +2,8 @@
 
 import json
 import shutil
+
+import numpy as np
 from pathlib import Path
 
 from .backdrop import build_backdrop
@@ -9,13 +11,14 @@ from .barriers import build_barriers
 from .buildings import build_buildings
 from .config import WorldConfig
 from .fetch import Source
-from .grid import slice_tiles, world_to_bng
-from .landcover import CLASSES, STEP, build_landcover
+from .grid import slice_tiles, tile_origin_bng, world_to_bng
+from .landcover import CLASSES, STEP, areas_on_tile, build_landcover, prepare_areas
 from .osm import load_snapshot
 from .roads import build_roads
 from .structures import CELL, build_structure, castle_polygon, structure_window
 from .vegetation import build_vegetation, pack
 from .water import build_water
+from .tilecache import TileCache, key as cache_key
 from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, build_tile, decode_heights
 
 MANIFEST_VERSION = 1
@@ -46,9 +49,11 @@ def build_world(
     out_dir: Path,
     osm: Path | None = None,
     dsm: Path | None = None,
+    cache: Path | None = None,
 ) -> None:
     """Build into a temporary directory and swap it in, so a failed build
-    never destroys the world that was there before."""
+    never destroys the world that was there before. With `cache`, tiles whose inputs
+    haven't changed are copied from it instead of being built again (tilecache.py)."""
     for src in (dtm, terrain50, osm, dsm):
         if src is not None and not Path(src).exists():
             raise FileNotFoundError(f"{src} is missing: run `fetch` before `build`")
@@ -58,7 +63,7 @@ def build_world(
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
     try:
-        _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm)
+        _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, TileCache(cache))
     except BaseException:
         shutil.rmtree(out_dir, ignore_errors=True)
         raise
@@ -67,7 +72,39 @@ def build_world(
     out_dir.rename(final_dir)
 
 
-def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
+RASTER_KINDS = ("dtm", "terrain50")
+WINDOW_MARGIN = 16  # metres round a tile whose rasters it depends on (sampling reaches a little past its edge)
+
+
+def _rasters_under(tx: int, tz: int, cfg: WorldConfig, sources: list[Source]) -> list[str]:
+    """The checksums of the height rasters a tile is made from: each LiDAR window over it, and
+    every raster without a window (OS Terrain 50, which fills voids anywhere)."""
+    e0, n0 = tile_origin_bng(tx, tz, cfg)
+    e1, n1 = e0 + cfg.tile_size, n0 - cfg.tile_size
+    out = []
+    for s in sources:
+        if s.kind not in RASTER_KINDS:
+            continue
+        if s.window is not None:
+            we0, wn0, we1, wn1 = s.window
+            if we1 < e0 - WINDOW_MARGIN or we0 > e1 + WINDOW_MARGIN or wn1 < n1 - WINDOW_MARGIN or wn0 > n0 + WINDOW_MARGIN:
+                continue
+        out.append(f"{s.kind}:{s.sha256}")
+    return out
+
+
+def _carve_on_tile(tx: int, tz: int, cfg: WorldConfig, carve: list) -> list:
+    e0, n0 = tile_origin_bng(tx, tz, cfg)
+    n = cfg.tile_size
+    return [
+        (outline, level) for outline, level in carve
+        if not (max(p[0] for p in outline) < e0 or min(p[0] for p in outline) > e0 + n
+                or min(p[1] for p in outline) > n0 or max(p[1] for p in outline) < n0 - n)
+    ]
+
+
+def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCache | None = None) -> None:
+    cache = cache or TileCache(None)
     snapshot = load_snapshot(osm) if osm is not None else None
     water_bodies = build_water(snapshot, cfg, dtm) if snapshot is not None else []
     carve = []
@@ -76,21 +113,36 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
         ring = [world_to_bng(pts[k], pts[k + 1], cfg) for k in range(0, len(pts), 2)]
         carve.append((ring + ring[:1], body["level"]))
 
+    areas = prepare_areas(snapshot["ways"]) if snapshot is not None else []
     tiles = []
     coarse = []  # every tile on a 4 m grid, in one file: the game's heights everywhere from the start
     for tx, tz in slice_tiles(cfg):
         rel = f"tiles/{tx}_{tz}/height.bin"
-        encoded = build_tile(tx, tz, cfg, dtm, terrain50, water=carve)
+        carved = _carve_on_tile(tx, tz, cfg, carve)
+        height_key = cache_key("height", tx, tz, cfg.tile_size, cfg.origin_e, cfg.origin_n,
+                               _rasters_under(tx, tz, cfg, sources), carved)
+        hit = cache.get(height_key)
+        if hit is not None:
+            encoded = np.frombuffer(hit, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
+        else:
+            encoded = build_tile(tx, tz, cfg, dtm, terrain50, water=carved)
+            cache.put(height_key, np.ascontiguousarray(encoded, dtype="<u2").tobytes())
         _write_heights(out_dir / rel, encoded)
         coarse.append(encoded[::COARSE_STRIDE, ::COARSE_STRIDE].astype("<u2").tobytes())
         entry = {"file": rel, "tx": tx, "tz": tz}
         if snapshot is not None:
             cover_rel = f"tiles/{tx}_{tz}/cover.bin"
-            cover = build_landcover(tx, tz, cfg, decode_heights(encoded), snapshot["ways"])
-            (out_dir / cover_rel).write_bytes(cover.tobytes())
+            cover_key = cache_key("cover", height_key, areas_on_tile(areas, tx, tz, cfg))
+            cover_bytes = cache.get(cover_key)
+            if cover_bytes is None:
+                cover_bytes = build_landcover(tx, tz, cfg, decode_heights(encoded), areas=areas).tobytes()
+                cache.put(cover_key, cover_bytes)
+            (out_dir / cover_rel).write_bytes(cover_bytes)
             entry["cover"] = cover_rel
         tiles.append(entry)
 
+    if cache.root is not None:
+        print(f"tiles: {cache.hits} from the cache, {cache.misses} built")
     (out_dir / COARSE_FILE).write_bytes(b"".join(coarse))
     _write_heights(out_dir / BACKDROP_FILE, build_backdrop(cfg, terrain50, dtm))
 

@@ -57,18 +57,10 @@ def _rank(tags: dict) -> tuple[int, int] | None:
     return best
 
 
-def build_landcover(tx: int, tz: int, cfg: WorldConfig, heights: np.ndarray, ways: list) -> np.ndarray:
-    """uint8 (129, 129): sample (j, i) is at tile sample (2 j, 2 i).
-
-    `heights` is the tile's 257 x 257 grid in metres; `ways` the snapshot's ways.
-    """
-    e0, n0 = tile_origin_bng(tx, tz, cfg)
-    n = (cfg.tile_size // STEP) + 1
-    span = cfg.tile_size
-    ee, nn = np.meshgrid(e0 + STEP * np.arange(n, dtype=np.float64), n0 - STEP * np.arange(n, dtype=np.float64))
-    cover = np.zeros((n, n), dtype=np.uint8)
-
-    areas = []
+def prepare_areas(ways: list) -> list:
+    """The ways that colour the ground, ranked and boxed once (a tile then only compares boxes):
+    (priority, id, class, ring, (e_min, e_max, n_min, n_max))."""
+    out = []
     for way in ways:
         ranked = _rank(way["tags"])
         pts = way["points"]
@@ -76,10 +68,32 @@ def build_landcover(tx: int, tz: int, cfg: WorldConfig, heights: np.ndarray, way
             continue
         es = [p[0] for p in pts]
         ns = [p[1] for p in pts]
-        if max(es) < e0 or min(es) > e0 + span or max(ns) < n0 - span or min(ns) > n0:
-            continue
-        areas.append((ranked[0], way["id"], ranked[1], [tuple(p) for p in pts]))
-    for _, _, cls, ring in sorted(areas):
+        out.append((ranked[0], way["id"], ranked[1], [tuple(p) for p in pts], (min(es), max(es), min(ns), max(ns))))
+    return out
+
+
+def areas_on_tile(areas: list, tx: int, tz: int, cfg: WorldConfig) -> list:
+    """The prepared areas touching tile (tx, tz), in the order they're painted."""
+    e0, n0 = tile_origin_bng(tx, tz, cfg)
+    span = cfg.tile_size
+    hits = [a for a in areas if not (a[4][1] < e0 or a[4][0] > e0 + span or a[4][3] < n0 - span or a[4][2] > n0)]
+    return sorted((a[0], a[1], a[2], a[3]) for a in hits)
+
+
+def build_landcover(tx: int, tz: int, cfg: WorldConfig, heights: np.ndarray, ways: list | None = None, areas: list | None = None) -> np.ndarray:
+    """uint8 (129, 129): sample (j, i) is at tile sample (2 j, 2 i).
+
+    `heights` is the tile's 257 x 257 grid in metres; `ways` the snapshot's ways, or `areas` the same
+    already prepared (prepare_areas), which is much faster over many tiles.
+    """
+    e0, n0 = tile_origin_bng(tx, tz, cfg)
+    n = (cfg.tile_size // STEP) + 1
+    ee, nn = np.meshgrid(e0 + STEP * np.arange(n, dtype=np.float64), n0 - STEP * np.arange(n, dtype=np.float64))
+    cover = np.zeros((n, n), dtype=np.uint8)
+
+    if areas is None:
+        areas = prepare_areas(ways or [])
+    for _, _, cls, ring in areas_on_tile(areas, tx, tz, cfg):
         cover[inside(ring, ee, nn)] = cls
 
     h = np.asarray(heights, dtype=np.float64)
