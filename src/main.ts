@@ -237,6 +237,7 @@ async function start(): Promise<void> {
     (x, z) => (roadIndex && onRoad(x, z, roadIndex) ? ROAD_SURFACE : GROUND_SURFACE),
   );
   const overlay = createOverlay(manifest.attribution);
+  controls.setTell((text) => overlay.say(text));
 
   // After the scene is drawn: a soft glow round anything bright (lamps, lit windows, the moon, glints), then tone mapping
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));

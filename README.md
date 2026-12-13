@@ -31,7 +31,7 @@ npm run dev
 
 Then open the address Vite prints. Click the view to look around; W A S D
 move, Shift is fast, Esc releases the mouse. You start flying (Space and C go
-up and down); press F to drop to the ground and walk (Shift runs, Space
+up and down; the free camera eases up to speed and drifts to a stop); press F to drop to the ground and walk (Shift runs, Space
 jumps), and F again to fly. The ground and the sea are solid.
 
 A car is parked beside you the first time you walk; V brings it to you again.
@@ -140,6 +140,11 @@ repairing the car, and teleporting to any town, station or pub. It's kept
 between visits.
 
 The controls and the data credits live in the pause menu, not on screen.
+
+On foot you can walk up a steep street but not a cliff (anything steeper
+than about 48 degrees); kerbs and stairs are no trouble, and you can always
+go down. V (or R3) always says where it has put your car: it tries either
+side of you, ahead and behind for a spot that's clear and dry.
 
 Escape (or a controller's Menu button) pauses the game and opens the menu:
 settings (controller on or off, look sensitivity, invert look, stick

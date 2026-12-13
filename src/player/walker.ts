@@ -8,6 +8,8 @@ const RUN_SPEED = 6;
 const GRAVITY = 20; // metres per second squared
 const JUMP_SPEED = 6; // about 0.9 m high
 const STEP_DOWN = 0.6; // metres the walker will step down without falling
+const MAX_CLIMB = 1.1; // rise over run (about 48 degrees): steeper than this is a cliff you can't walk up
+const LOOK_AHEAD = 0.6; // metres ahead the slope is judged over, so a kerb or a stair isn't taken for a cliff
 const HEAD_HEIGHT = 1.3; // where the follow camera looks from, a little above the figure
 
 /**
@@ -29,8 +31,25 @@ export function stepWalker(
     r /= len;
   }
   const d = (input.run ? RUN_SPEED : WALK_SPEED) * (input.pace ?? 1) * dt;
-  w.pos.x += (-Math.sin(yaw) * f + Math.cos(yaw) * r) * d;
-  w.pos.z += (-Math.cos(yaw) * f - Math.sin(yaw) * r) * d;
+  const mx = (-Math.sin(yaw) * f + Math.cos(yaw) * r) * d;
+  const mz = (-Math.cos(yaw) * f - Math.sin(yaw) * r) * d;
+  if (w.grounded && d > 0 && (mx !== 0 || mz !== 0)) {
+    // on your feet you can't walk up a cliff: judge the slope a little ahead
+    const m = Math.hypot(mx, mz);
+    const here = floorAt(w.pos.x, w.pos.z);
+    const ahead = floorAt(w.pos.x + (mx / m) * LOOK_AHEAD, w.pos.z + (mz / m) * LOOK_AHEAD);
+    const next = floorAt(w.pos.x + mx, w.pos.z + mz);
+    if (next > here + 0.02 && (ahead - here) / LOOK_AHEAD > MAX_CLIMB) {
+      // too steep: stay put (a jump can still get you up a low ledge)
+      if (input.jump) {
+        w.vy = JUMP_SPEED;
+        w.grounded = false;
+      }
+      return;
+    }
+  }
+  w.pos.x += mx;
+  w.pos.z += mz;
   const floor = floorAt(w.pos.x, w.pos.z);
 
   if (w.grounded && input.jump) {

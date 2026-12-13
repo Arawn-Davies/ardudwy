@@ -81,6 +81,8 @@ export function attachControls(
   /** Look speed and whether up is down, for mouse and controller alike. */
   setLook(sensitivity: number, invertY: boolean): void;
   restore(state: ControlState): void;
+  /** Where to tell the player things (the car arriving, say). */
+  setTell(fn: (text: string) => void): void;
 } {
   let yaw = start.yaw;
   let pitch = start.pitch;
@@ -91,6 +93,8 @@ export function attachControls(
   let pace = 1;
   let indoors: number[] | undefined;
   let lookHeld = false;
+  let tell: (text: string) => void = () => {};
+  const flyVelocity = new THREE.Vector3(); // the free camera eases up to speed and drifts to a stop
   let pad = { x: 0, y: 0, throttle: 0, brake: 0 };
   let sensitivity = 1;
   let invert = 1;
@@ -110,6 +114,31 @@ export function attachControls(
     x: x + Math.cos(heading) * right,
     z: z - Math.sin(heading) * right,
   });
+  /**
+   * Bring the car to you: the first of several spots round (x, z) (either side,
+   * ahead, behind, a little further out) that the world lets a car stand on
+   * where it was put, rather than shoving it somewhere else (into a wall, out
+   * of water). Falls back to the nearest if none is quite clear.
+   */
+  const summonCar = (x: number, z: number, heading: number): string => {
+    const fx = -Math.sin(heading);
+    const fz = -Math.cos(heading);
+    const spots = [
+      beside(x, z, heading, 4), beside(x, z, heading, -4),
+      { x: x + fx * 6, z: z + fz * 6 }, { x: x - fx * 6, z: z - fz * 6 },
+      beside(x, z, heading, 8), beside(x, z, heading, -8),
+      { x: x + fx * 10, z: z + fz * 10 }, { x: x - fx * 10, z: z - fz * 10 },
+    ];
+    for (const spot of spots) {
+      const clear = solidAt(spot.x, spot.z, CAR_RADIUS);
+      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5) {
+        placeCar(clear.x, clear.z, heading);
+        return `${Math.round(Math.hypot(clear.x - x, clear.z - z))} m away`;
+      }
+    }
+    placeCar(spots[0].x, spots[0].z, heading);
+    return "as near as it could get";
+  };
   const startWalking = (x: number, y: number, z: number) => {
     const floor = floorAt(x, z);
     walker.pos.set(x, Math.max(floor, Math.min(y, floor + 3)), z);
@@ -117,8 +146,7 @@ export function attachControls(
     walker.grounded = false;
     mode = "walk";
     if (!car) {
-      const spot = beside(x, z, yaw, 4);
-      placeCar(spot.x, spot.z, yaw); // the first time you walk, the car is parked beside you
+      summonCar(x, z, yaw); // the first time you walk, the car is parked beside you
     }
   };
 
@@ -140,16 +168,18 @@ export function attachControls(
       if (mode === "fly") startWalking(camera.position.x, camera.position.y, camera.position.z);
       else mode = "fly";
     }
-    if (e.code === "KeyV" && !e.repeat && mode === "drive" && car) {
-      // in a car (perhaps a wreck): out you get, and a fresh one is brought to you
-      const door = beside(car.x, car.z, car.heading, -2);
-      yaw = car.heading;
-      startWalking(door.x, floorAt(door.x, door.z), door.z);
-    }
-    if (e.code === "KeyV" && !e.repeat && mode !== "drive") {
+    if (e.code === "KeyV" && !e.repeat) {
+      let fresh = false;
+      if (mode === "drive" && car) {
+        // in a car (perhaps a wreck): out you get, and a fresh one is brought to you
+        const door = beside(car.x, car.z, car.heading, -2);
+        yaw = car.heading;
+        startWalking(door.x, floorAt(door.x, door.z), door.z);
+        fresh = true;
+      }
       const at = mode === "walk" ? walker.pos : camera.position;
-      const spot = beside(at.x, at.z, yaw, 4);
-      placeCar(spot.x, spot.z, yaw);
+      const where = summonCar(at.x, at.z, yaw);
+      tell(fresh ? `Out you get; a fresh car is beside you (${where}).` : `Your car is here, ${where}.`);
     }
     if (e.code === "KeyE" && !e.repeat && use()) {
       // a door took it
@@ -202,6 +232,9 @@ export function attachControls(
     setLook: (s, inv) => {
       sensitivity = s;
       invert = inv ? -1 : 1;
+    },
+    setTell: (fn: (text: string) => void) => {
+      tell = fn;
     },
     holdLook: (h: boolean) => {
       lookHeld = h;
@@ -273,6 +306,7 @@ export function attachControls(
           pitch,
           { forward: axis("KeyW", "KeyS"), right: axis("KeyD", "KeyA"), up: axis("Space", "KeyC"), boost: shift() },
           dt,
+          flyVelocity,
         );
         keepAboveGround(p, floorAt(p.x, p.z), EYE_CLEARANCE);
       } else {
