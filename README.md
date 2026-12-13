@@ -1,10 +1,11 @@
 # Ardudwy (working title)
 
-An open-world sandbox game set in Harlech, Gwynedd, built from open geodata
-and playable in a desktop browser. Early work in progress: at the moment you
-can fly a camera over the real terrain of Harlech, with its roads and paths, its
-buildings at their real heights (flat-roofed for now), its reservoir and
-ponds, its woods and scrub, a first blocky model of the castle, and the mountains of Eryri on the horizon.
+An open-world sandbox game set on the coast of Ardudwy, Gwynedd, built from
+open geodata and playable in a desktop browser. The world runs along the A496
+and the Cambrian Coast line from Llanbedr and its airfield, through Llandanwg,
+Llanfair and Harlech, past Ynys and Talsarnau, over Pont Briwet to
+Penrhyndeudraeth and Minffordd, and along the Cob to Porthmadog: the real
+terrain from 1 m LiDAR, its roads, railway, buildings, woods and water.
 
 The design is in `docs/superpowers/specs/`.
 
@@ -166,6 +167,26 @@ Walls, fences and hedges are solid, as are tree trunks, lampposts, the
 things outside front doors and station shelters: you and your car stop
 against them and slide along them. Where the map has a wall across a road,
 that stretch is left open so the road stays drivable.
+
+### Getting about
+
+- **On foot:** WASD, Shift to run, Space to jump. E uses what's in front of
+  you: a door, your car, a bicycle, your aircraft, a train, or a car in the
+  traffic (taking someone's car is a crime if it's seen).
+- **Your car:** V (or R3) brings it to you on the nearest road.
+- **Bicycles** (blue on the map): E to get on and off.
+- **Your aircraft**, on the apron at Llanbedr airfield: W/S throttle, the
+  arrow keys pitch (down lifts the nose), A/D roll, Z/X rudder; the triggers
+  and left stick on a controller. Take off past about 55 knots; land gently,
+  wings level. E climbs out once it's stopped.
+- **Aiming down the sights:** hold right mouse (or LT) with a gun.
+- **Trains and buses:** J shows the nearest station's (or bus stop's)
+  timetable. Nearly every train runs late and most are replaced by a coach.
+- **Talking:** C, to anyone near, outdoors or in (residents, shop workers,
+  pub regulars); 1 to 4 to reply.
+
+Once in a while (one chance in a hundred each game hour) a storm surge,
+an earthquake or a gale hits the coast.
 
 Escape (or a controller's Menu button) pauses the game and opens a menu laid
 out like Minecraft's: Back to Game, Options (controller settings, and Video
