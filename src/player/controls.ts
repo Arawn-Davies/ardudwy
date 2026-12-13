@@ -3,7 +3,7 @@ import { keepAboveGround, stepFly } from "../camera/flyCamera";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
 import { keepInside } from "../world/interiors";
 import { coast, driveStep } from "./drive";
-import { CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, type Walker, followCamera, stepWalker, WALKER_RADIUS } from "./walker";
+import { CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, type Walker, followCamera, stepWalker, WALKER_RADIUS } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive" | "pilot";
 export type ControlState = {
@@ -20,7 +20,6 @@ const MAX_PITCH = Math.PI / 2 - 0.01;
 const KEY_TURN = 2.2; // radians a second: turning with the arrow keys on foot
 const KEY_TILT = 1.3; // and looking up and down
 const EYE_CLEARANCE = 1.7; // metres the flying camera stays above the floor
-const CHUTE_FALL = 5; // m/s down under a parachute
 const MPH = 2.23694; // metres per second to miles per hour
 
 /**

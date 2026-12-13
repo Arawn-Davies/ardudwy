@@ -339,6 +339,18 @@ int Script::setBuildings(const std::string& json) {
   return n;
 }
 
+int Script::setAirfield(const std::string& json) {
+  JSContext* ctx = impl_->ctx;
+  JSValue v = JS_ParseJSON(ctx, json.c_str(), json.size(), "airfield.json");
+  check(ctx, v, "airfield.json");
+  JSValue args[1] = {v};
+  JSValue r = callMethod(ctx, impl_->game, "setAirfield", 1, args);
+  int32_t n = 0;
+  JS_ToInt32(ctx, &n, r);
+  JS_FreeValue(ctx, r);
+  return n;
+}
+
 int Script::createTrains(const std::string& railJson) {
   JSContext* ctx = impl_->ctx;
   JSValue rail = JS_ParseJSON(ctx, railJson.c_str(), railJson.size(), "railway-built.json");

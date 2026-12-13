@@ -32,6 +32,9 @@ export function lookDirection(yaw: number, pitch: number): { x: number; y: numbe
   return { x: -Math.sin(yaw) * cp, y: Math.sin(pitch), z: -Math.cos(yaw) * cp };
 }
 
+/** m/s down under a parachute, at most. */
+export const CHUTE_FALL = 5;
+
 /** Metres: how wide a body on foot is, for keeping clear of walls. */
 export const WALKER_RADIUS = 0.22;
 

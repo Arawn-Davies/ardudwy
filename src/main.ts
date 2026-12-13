@@ -13,7 +13,7 @@ import { scatterIndoors } from "./items/pickups";
 import { STARTING_CASH, dropCash } from "./items/cash";
 import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/dealers";
 import { createMinimap, type MapMarker } from "./ui/minimap";
-import { createAirport, type Parked } from "./air/airport";
+import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as planeInReachOf } from "./air/airport";
 import { AIRCRAFT, type AircraftKind } from "./air/types";
 import { setWrecked } from "./world/wreck";
 import { type Aircraft, stepAircraft } from "./air/flight";
@@ -777,55 +777,14 @@ async function start(): Promise<void> {
   const entryOf = (a: Aircraft) => fleet.find((f) => f.craft === a);
   const unpiloted = new Set<Aircraft>(); // bailed out of: flying on, nose down, until it comes down
   // a parachute over you while you come down
-  const canopy = (() => {
-    const g = new THREE.Group();
-    const dome = new THREE.Mesh(
-      new THREE.SphereGeometry(3.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.4),
-      new THREE.MeshStandardMaterial({ color: 0xe8662a, roughness: 0.7, side: THREE.DoubleSide }),
-    );
-    dome.position.y = 4.2;
-    dome.scale.y = 0.55;
-    const stripe = new THREE.Mesh(new THREE.SphereGeometry(3.22, 16, 2, 0, Math.PI * 2, Math.PI / 6, Math.PI / 12), new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
-    stripe.position.y = 4.2;
-    stripe.scale.y = 0.55;
-    const lineMat = new THREE.LineBasicMaterial({ color: 0x333333 });
-    const pts: number[] = [];
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2;
-      pts.push(0, 1.4, 0, Math.cos(a) * 2.6, 4.2 + 0.3, Math.sin(a) * 2.6);
-    }
-    const lg = new THREE.BufferGeometry();
-    lg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pts), 3));
-    g.add(dome, stripe, new THREE.LineSegments(lg, lineMat));
-    g.visible = false;
-    figure.add(g);
-    return g;
-  })();
-  const besideOwnPlane = () => {
-    const out = ownPlane.kind === "light" ? 4 : AIRCRAFT[ownPlane.kind].length * 0.08 + 4; // clear of the fuselage (ahead of the wing)
-    const fwd = ownPlane.kind === "light" ? 0 : AIRCRAFT[ownPlane.kind].length * 0.3;
-    return {
-      x: ownPlane.x + Math.cos(ownPlane.heading) * out - Math.sin(ownPlane.heading) * fwd,
-      z: ownPlane.z - Math.sin(ownPlane.heading) * out - Math.cos(ownPlane.heading) * fwd,
-    };
-  };
+  const canopy = buildCanopy();
+  figure.add(canopy);
+  const besideOwnPlane = () => besidePlane(ownPlane);
   /** A grounded, sound aircraft within reach on foot, if any. */
   const planeInReach = () => {
     if (controls.mode() !== "walk") return undefined;
     const me = controls.player();
-    let best: Parked | undefined;
-    let bestD = Infinity;
-    for (const f of fleet) {
-      const a = f.craft;
-      const type = AIRCRAFT[a.kind];
-      if (a.wrecked || !a.grounded || Math.abs(me.y - (a.y - type.gear)) > 3) continue;
-      const d = Math.hypot(me.x - a.x, me.z - a.z);
-      if (d < Math.max(7, type.length * 0.45) && d < bestD) {
-        bestD = d;
-        best = f;
-      }
-    }
-    return best;
+    return planeInReachOf(fleet, me.x, me.y, me.z);
   };
   const nearOwnPlane = () => planeInReach() !== undefined;
   // Bicycles about the towns: E to ride one (it goes where you leave it); your car waits where it was
@@ -3055,7 +3014,7 @@ async function start(): Promise<void> {
           unpiloted.delete(a);
           continue;
         }
-        let ev = stepAircraft(a, { throttle: -0.3, pitch: -0.12, roll: 0.15, yaw: 0 }, dt, airGround);
+        let ev = stepAircraft(a, UNPILOTED, dt, airGround);
         if (obstacles && a.y - airGround(a.x, a.z) < 14 && Math.hypot(resolve(a.x, a.z, 2, obstacles).x - a.x, resolve(a.x, a.z, 2, obstacles).z - a.z) > 0.3) ev = "crash";
         if (ev === "landed" || ev === "crash" || a.grounded) {
           a.wrecked = true;

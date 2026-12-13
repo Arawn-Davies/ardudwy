@@ -4,7 +4,7 @@
  * follow camera, the place names, the language, the look), so the two versions can't drift apart.
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
-import { CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
+import { CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "../world/obstacles";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { lang, t, useLang, type Lang } from "../ui/lang";
@@ -27,6 +27,11 @@ import type { Actor } from "../npc/behaviour";
 import { STARTING_CASH } from "../items/cash";
 import { hospitalsOf, nearbyStreet, nearestOf } from "../game/wakeUp";
 import { createLoot } from "../game/loot";
+import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach } from "../air/airport";
+import { type Aircraft, stepAircraft } from "../air/flight";
+import { AIRCRAFT } from "../air/types";
+import { damage } from "../npc/behaviour";
+import type { Airfield } from "../world/world";
 import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pubs";
 import { CRIME } from "../combat/wanted";
 import { type Mind, treeFor } from "../npc/dialogue";
@@ -97,8 +102,8 @@ export type View = {
   target: { x: number; y: number; z: number };
   /** The name of where you are, in the chosen language. */
   place: string;
-  /** On foot or at the wheel, and how fast (mph) when driving. */
-  mode: "walk" | "drive";
+  /** On foot, at the wheel or flying, and how fast (mph) when driving. */
+  mode: "walk" | "drive" | "pilot";
   mph: number;
   /** What you've taken does to the view: a roll (radians), the field of view's scale, and a colour filter. */
   roll: number;
@@ -129,6 +134,8 @@ let you:
       slot: number; // -1, 0 or 1: the previous or next weapon slot wanted
       /** Put a weapon in your hand (its id; raised to aim if a gun). */
       hold: (id: string, aim: boolean) => void;
+      /** The aircraft you're flying, if you are. */
+      flying: () => Aircraft | undefined;
       /** God Mode: a car or bicycle beside you (aircraft not yet), and mending your car. */
       spawn: (kind: "car" | "plane" | "jet" | "widebody" | "bike") => string;
       repairCar: () => void;
@@ -162,6 +169,17 @@ const endTalking = () => {
   if (talking && street && !talking.indoor) endStreetTalk(street, talking.who);
   talking = undefined;
 };
+/** Llanbedr airfield (the bake's airfield.json) and its aircraft, once the town's made. */
+let airfieldData: Airfield | undefined;
+let airport: ReturnType<typeof createAirport> | undefined;
+/** Planes you've bailed out of, flying on till they come down. */
+const unpiloted = new Set<Aircraft>();
+export function setAirfield(json: unknown): number {
+  const a = json as Airfield;
+  airfieldData = a?.runways ? a : undefined;
+  return airfieldData?.runways.length ?? 0;
+}
+
 /** Riding a train: which, and you're carried in its back car till the next stop. */
 let riding: { train: number } | undefined;
 
@@ -297,7 +315,10 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   let yaw = 0;
   let pitch = -0.15;
   let lookRound = 0; // how far round from the car's heading you're looking, when driving
-  let mode: "walk" | "drive" = "walk";
+  let mode: "walk" | "drive" | "pilot" = "walk";
+  let ownPlane: Aircraft | undefined; // the one you're in, or last climbed into
+  let parachute = false;
+  const canopy = buildCanopy();
   let hint = "";
   let hintFor = 0;
   const prof = { move: 0, place: 0, coast: 0, walk: 0, n: 0 };
@@ -308,8 +329,10 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   // the figure: the web game's own, walking
   const figure = buildHumanFigure(4242);
   movers.add(figure.group);
+  figure.group.add(canopy);
   let stride = 0;
   let heldId = "";
+  let planeRoll = 0; // the chase camera banks with the aircraft
   let lastX = x, lastZ = z;
   // your car: parked beside you at the start, as the web game's own car
   const carMesh = buildCarMesh();
@@ -351,6 +374,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       heldId = id;
       figure.hold(buildWeaponMesh(id), aim);
     },
+    flying: () => (mode === "pilot" ? ownPlane : undefined),
     spawn: (what) => {
       const me = walker.pos;
       const ax = me.x - Math.sin(yaw) * 2, az = me.z - Math.cos(yaw) * 2; // ahead of you
@@ -431,6 +455,39 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     indoors = undefined;
   };
   const use = () => {
+    // in the air: climbing out once it's stopped on the ground; bailing out under a parachute aloft
+    if (mode === "pilot" && ownPlane) {
+      if (ownPlane.grounded && ownPlane.speed < 3) {
+        const out = besidePlane(ownPlane);
+        mode = "walk";
+        walker.pos.x = out.x;
+        walker.pos.z = out.z;
+        walker.pos.y = floorAt(out.x, out.z);
+        walker.vy = 0;
+        say(t("You climb out."));
+      } else if (!ownPlane.grounded) {
+        const side = besidePlane(ownPlane);
+        unpiloted.add(ownPlane); // it flies on without you, for a while
+        walker.pos.x = side.x + (side.x - ownPlane.x);
+        walker.pos.y = ownPlane.y - 2;
+        walker.pos.z = side.z + (side.z - ownPlane.z);
+        walker.vy = 0;
+        walker.grounded = false;
+        mode = "walk";
+        parachute = true;
+        say(t("You bail out! The parachute opens. (WASD to steer.)").replace("WASD", "the left stick"));
+      } else say(t("Stop it first."));
+      return;
+    }
+    if (mode === "walk" && !indoors && airport) {
+      const p = planeInReach(airport.fleet, walker.pos.x, walker.pos.y, walker.pos.z);
+      if (p) {
+        ownPlane = p.craft;
+        mode = "pilot";
+        say(t("ZR/ZL throttle · left stick pitch and roll · Y climbs out (bails out in the air)"));
+        return;
+      }
+    }
     // a door: in, or (inside, at the door) out again
     if (mode === "walk") {
       const me0 = walker.pos;
@@ -688,7 +745,48 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       let cam: { x: number; y: number; z: number };
       let target: { x: number; y: number; z: number };
       const me = walker.pos;
-      if (mode === "drive") {
+      if (mode === "pilot" && ownPlane && !ownPlane.wrecked) {
+        const plane: Aircraft = ownPlane;
+        // the web pad's flying: the triggers the throttle, the left stick pitch (back lifts the nose) and roll
+        let ev = stepAircraft(plane, { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: -deadzone(pad.moveY), roll: deadzone(pad.moveX), yaw: 0 }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
+        // flying into a building, low down, is a crash too; on the ground it stops you (a crash if fast)
+        if (!plane.wrecked && obstacles && plane.y - floorAt(plane.x, plane.z) < 14) {
+          const c2 = resolve(plane.x, plane.z, 2, obstacles);
+          if (Math.hypot(c2.x - plane.x, c2.z - plane.z) > 0.3) {
+            if (plane.grounded && plane.speed < 12) {
+              plane.x = c2.x;
+              plane.z = c2.z;
+              plane.speed = 0;
+            } else {
+              plane.wrecked = true;
+              ev = "crash";
+            }
+          }
+        }
+        if (ev === "takeoff") say(t("Airborne."));
+        if (ev === "landed") say(t("Down safely."));
+        if (ev === "crash") {
+          const out = besidePlane(plane);
+          mode = "walk";
+          walker.pos.x = out.x;
+          walker.pos.z = out.z;
+          walker.pos.y = floorAt(out.x, out.z);
+          combat?.hurt(100, clockNow, "Crashed the plane");
+        }
+        // the chase camera, behind and a little above, banking with it
+        const h = plane.heading, pt = plane.pitch;
+        const fx = -Math.sin(h) * Math.cos(pt), fy = Math.sin(pt), fz = -Math.cos(h) * Math.cos(pt);
+        const back = Math.max(16, AIRCRAFT[plane.kind].length * 1.4), up = Math.max(4.5, AIRCRAFT[plane.kind].length * 0.25);
+        cam = { x: plane.x - fx * back, y: plane.y + up - fy * back, z: plane.z - fz * back };
+        cam.y = Math.max(cam.y, floorAt(cam.x, cam.z) + 1.5);
+        target = { x: plane.x + fx * 30, y: plane.y + fy * 30 + 1, z: plane.z + fz * 30 };
+        planeRoll = plane.roll * 0.25;
+        me.x = plane.x;
+        me.z = plane.z;
+        me.y = plane.y;
+        yaw = h;
+        if (hintFor <= 0) hint = "";
+      } else if (mode === "drive") {
         driveStep(
           car,
           { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), steer: deadzone(pad.moveX), handbrake: pad.jump },
@@ -712,6 +810,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         me.y = car.y;
         if (hintFor <= 0) hint = "";
       } else {
+        planeRoll = 0;
         const c0 = Date.now();
         coast(car, dt, ground, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
         prof.coast += Date.now() - c0;
@@ -719,6 +818,11 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         yaw -= lx * speed * dt;
         pitch = Math.max(-1.2, Math.min(0.6, pitch - ly * speed * dt));
         stepWalker(walker, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), run: pad.run, jump: pad.jump, pace: high.pace * (god.on ? god.walkPace : 1) }, yaw, dt, floorHere);
+        // under a parachute: a gentle fall, until you're down
+        if (parachute) {
+          if (walker.grounded) parachute = false;
+          else if (walker.vy < -CHUTE_FALL) walker.vy = -CHUTE_FALL;
+        }
         const clear = indoors ? keepInside(me.x, me.z, WALKER_RADIUS, indoors.building.points) : solidAt(me.x, me.z, WALKER_RADIUS);
         me.x = clear.x;
         me.z = clear.z;
@@ -747,7 +851,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         const steal = (town?.traffic.poses() ?? []).some((p) => Math.hypot(p.x - me.x, p.z - me.z) < STEAL_REACH);
         const bike = bikes.some((b) => b.mesh.visible && Math.hypot(b.x - me.x, b.z - me.z) < BIKE_REACH);
         const door = !indoors && !!doorNear(me.x, me.z, buildings);
-        if (hintFor <= 0) hint = riding ? "" : dealerLine ? dealerLine : indoors ? "" : door ? t("Y: go in") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : near ? t("Y: get in") : "";
+        const plane = !indoors && !!airport && !!planeInReach(airport.fleet, me.x, me.y, me.z);
+        if (hintFor <= 0) hint = riding ? "" : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : door ? t("Y: go in") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : near ? t("Y: get in") : "";
       }
       hintFor -= dt;
       // the figure walks with you, and the car sits on its springs, as the web game draws them
@@ -756,6 +861,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       lastZ = me.z;
       if (moved < 3) stride = strideAfter(stride, moved);
       figure.group.visible = mode === "walk" && !riding;
+      canopy.visible = parachute;
       figure.group.position.set(me.x, me.y, me.z);
       figure.group.rotation.y = yaw;
       figure.animate(moved > 1e-4 ? stride : 0);
@@ -786,7 +892,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         mode,
         mph: mode === "drive" ? Math.abs(car.speed) * MPH : 0,
         // what you've taken: the view sways, and its colours change (the web game's canvas filter)
-        roll: Math.sin(clockNow * 1.1) * 0.035 * Math.min(1, high.wobble + drunkWobble(drunk)),
+        roll: planeRoll + Math.sin(clockNow * 1.1) * 0.035 * Math.min(1, high.wobble + drunkWobble(drunk)),
         fovScale: 1 + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble + drunkWobble(drunk))) / 60,
         drink: drunk.units >= 0.5 ? t(`Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}`) : "",
         filter: cssFilter(high.filter),
@@ -797,7 +903,9 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
               pick: ordering.pick,
             }
           : talking ? { say: t(talking.tree[talking.node].say), choices: talking.tree[talking.node].choices.map((c) => t(c.text)), pick: talking.pick } : undefined,
-        vehicle: mode === "drive" ? `${carYear} ${t(cycling ? "bicycle" : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}` : "",
+        vehicle: mode === "pilot" && ownPlane
+          ? t(`Your ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - floorAt(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`)
+          : mode === "drive" ? `${carYear} ${t(cycling ? "bicycle" : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}` : "",
         hint,
       };
     },
@@ -1024,6 +1132,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
     return { ...b, mesh };
   });
   loot = createLoot(people.graph, ground);
+  airport = createAirport(airfieldData, ground, (o) => movers.add(o), (o) => movers.remove(o), clockNow);
   for (const m of loot.meshes) movers.add(m);
   let dropSeed = 1;
   if (you) {
@@ -1132,6 +1241,35 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
           riding = undefined;
           you.controls.respawn(p.x + rx * side * 3.2, p.z + rz * side * 3.2);
           you.say(t(`${ev.arrived}. You get off the train.`));
+        }
+      }
+      // Llanbedr: the fleet, the flights in and out (a crash hurts whoever's under it), the planes you've left
+      if (airport && you) {
+        const me = you.controls.player();
+        airport.stepFleet(clockSeconds, me, you.flying());
+        airport.stepFlights(dt, clockSeconds, me, (px, _py, pz) => {
+          if (Math.hypot(px - me.x, pz - me.z) < 15) {
+            combat?.hurt(100, clockSeconds, "A plane came down on you");
+            you!.say(t("A plane came down on top of you."));
+          }
+          for (const a of people.peds) {
+            const at = pedestrianPose(a, people.graph);
+            if (Math.hypot(at.x - px, at.z - pz) < 12) damage(a, 200, { x: px, z: pz }, people.graph);
+          }
+        });
+        airport.stepWrecks(clockSeconds);
+        for (const a of unpiloted) {
+          if (a.wrecked) {
+            unpiloted.delete(a);
+            continue;
+          }
+          let ev = stepAircraft(a, UNPILOTED, dt, ground);
+          if (obstacles && a.y - ground(a.x, a.z) < 14 && Math.hypot(resolve(a.x, a.z, 2, obstacles).x - a.x, resolve(a.x, a.z, 2, obstacles).z - a.z) > 0.3) ev = "crash";
+          if (ev === "landed" || ev === "crash" || a.grounded) {
+            a.wrecked = true;
+            unpiloted.delete(a);
+            if (Math.hypot(me.x - a.x, me.z - a.z) < 15 && Math.abs(me.y - a.y) < 10) combat?.hurt(100, clockSeconds, "Your own plane came down on you");
+          }
         }
       }
       loot?.draw(clockSeconds * 1000);

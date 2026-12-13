@@ -51,6 +51,8 @@ App::App(const AppConfig& cfg) {
     const int n = script_->setSolids(std::vector<uint8_t>(bytes.begin(), bytes.end()), 32);
     std::printf("solids: %d in %.1f s\n", n, std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count());
   }
+  // Llanbedr airfield, for its aircraft (read before the town, which makes them)
+  if (const std::string af = readText(cfg.worldDir + "airfield.json"); !af.empty()) std::printf("airfield: %d runways\n", script_->setAirfield(af));
   // the people and the traffic: the web game's own, near you
   script_->createTown(readText(cfg.worldDir + "roads-public.json"));
   for (const Script::Shape& sh : script_->townShapes()) {

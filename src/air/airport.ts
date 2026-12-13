@@ -222,3 +222,55 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
     },
   };
 }
+
+/** A grounded, sound aircraft of `fleet` within reach of you on foot at (x, y, z), if any. */
+export function planeInReach(fleet: Parked[], x: number, y: number, z: number): Parked | undefined {
+  let best: Parked | undefined;
+  let bestD = Infinity;
+  for (const f of fleet) {
+    const a = f.craft;
+    const type = AIRCRAFT[a.kind];
+    if (a.wrecked || !a.grounded || Math.abs(y - (a.y - type.gear)) > 3) continue;
+    const d = Math.hypot(x - a.x, z - a.z);
+    if (d < Math.max(7, type.length * 0.45) && d < bestD) {
+      bestD = d;
+      best = f;
+    }
+  }
+  return best;
+}
+
+/** Where you climb out of `a`: clear of the fuselage, ahead of the wing on the big ones. */
+export function besidePlane(a: Aircraft): { x: number; z: number } {
+  const out = a.kind === "light" ? 4 : AIRCRAFT[a.kind].length * 0.08 + 4;
+  const fwd = a.kind === "light" ? 0 : AIRCRAFT[a.kind].length * 0.3;
+  return { x: a.x + Math.cos(a.heading) * out - Math.sin(a.heading) * fwd, z: a.z - Math.sin(a.heading) * out - Math.cos(a.heading) * fwd };
+}
+
+/** The input a plane you've bailed out of flies on with: throttle back, nose dropping, banking. */
+export const UNPILOTED = { throttle: -0.3, pitch: -0.12, roll: 0.15, yaw: 0 };
+
+/** A parachute: an orange dome with a white band, and its lines down to you. */
+export function buildCanopy(): THREE.Group {
+  const g = new THREE.Group();
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(3.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.4),
+    new THREE.MeshStandardMaterial({ color: 0xe8662a, roughness: 0.7, side: THREE.DoubleSide }),
+  );
+  dome.position.y = 4.2;
+  dome.scale.y = 0.55;
+  const stripe = new THREE.Mesh(new THREE.SphereGeometry(3.22, 16, 2, 0, Math.PI * 2, Math.PI / 6, Math.PI / 12), new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+  stripe.position.y = 4.2;
+  stripe.scale.y = 0.55;
+  const lineMat = new THREE.LineBasicMaterial({ color: 0x333333 });
+  const pts: number[] = [];
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2;
+    pts.push(0, 1.4, 0, Math.cos(a) * 2.6, 4.2 + 0.3, Math.sin(a) * 2.6);
+  }
+  const lg = new THREE.BufferGeometry();
+  lg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pts), 3));
+  g.add(dome, stripe, new THREE.LineSegments(lg, lineMat));
+  g.visible = false;
+  return g;
+}

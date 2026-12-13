@@ -97,6 +97,9 @@ class Script {
   /** The buildings (buildings.json's text), for their doors and rooms; returns how many. */
   int setBuildings(const std::string& json);
 
+  /** Llanbedr airfield (airfield.json's text): its runways, aprons and hangars, for its aircraft. */
+  int setAirfield(const std::string& json);
+
   /** The trains (railway-built.json's text), on the floor; returns how many stations. */
   int createTrains(const std::string& railJson);
 
