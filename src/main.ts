@@ -10,7 +10,7 @@ import { clockText, lightingAt, newWeather, placeStreetLights, stepClock, stepWe
 import { parseStartView } from "./camera/startView";
 import { SAVE_KEY, parseSave, serialiseSave } from "./save";
 import { collect, scatterIndoors, scatterPickups } from "./items/pickups";
-import { type CashDrop, dropCash, pickUpCash, scatterCash } from "./items/cash";
+import { type CashDrop, STARTING_CASH, dropCash, pickUpCash, scatterCash } from "./items/cash";
 import { PRICES, chooseDealers, deal, dealerCorners, dealerOffer } from "./items/dealers";
 import { createMinimap, type MapMarker } from "./ui/minimap";
 import { AIRFIELD, type Plane, newFlight, stepPlane } from "./air/planes";
@@ -84,13 +84,13 @@ import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { inPoly, publicLand } from "./world/publicLand";
 import { worldSolids } from "./world/worldSolids";
+import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf } from "./game/wakeUp";
 import { loadWorld } from "./world/world";
 
 const WORLD_URL = "world/";
 const MAX_RENDER_WIDTH = 1920;
 const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
-const STARTING_CASH = 100; // pounds in your pocket at the start of a new game // placeholder sea until the real one (spec step 5)
 // Start south-west of the castle, level with its towers, looking north-east at it.
 const DEFAULT_START = { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 };
 
@@ -516,46 +516,11 @@ async function start(): Promise<void> {
   // out of whatever you were in: a building, a train, off a bicycle, out of the aircraft, a conversation
   let leaveEverything: () => void = () => {};
   /** A street within a mile or so of you, chosen at random (where you come round): the coast is long. */
-  const nearbyStreet = () => {
-    const me = controls.player();
-    const near = walkGraph.streets.filter((s) => Math.hypot(walkGraph.x(s) - me.x, walkGraph.z(s) - me.z) < 1500);
-    const pool = near.length ? near : walkGraph.streets;
-    const n = pool[Math.floor(Math.random() * pool.length)];
-    const x = walkGraph.x(n);
-    const z = walkGraph.z(n);
-    return { x, z, name: districtAt(places, x, z, Math.max(world.groundHeight(x, z), SEA_LEVEL)) };
-  };
-  // Going down, you come round at the nearest hospital or health centre (Ysbyty Alltwen in Tremadog, the
-  // health centre on Ffordd Morfa in Harlech): on the path nearest the middle of its grounds
-  let hospitalList: { name: string; x: number; z: number }[] | undefined; // worked out when first wanted (places load later)
-  const hospitals = () => (hospitalList ??= places.areas
-    .filter((a) => a.kind === "hospital" || a.kind === "health_centre")
-    .map((a) => {
-      let x = 0, z = 0;
-      const n = a.points.length / 2;
-      for (let i = 0; i < n; i++) {
-        x += a.points[i * 2];
-        z += a.points[i * 2 + 1];
-      }
-      x /= n;
-      z /= n;
-      // the nearest point people walk to, so you're not put inside a ward
-      let best = -1, bestD = 300;
-      for (let k = 0; k < walkGraph.count; k++) {
-        const d = Math.hypot(walkGraph.x(k) - x, walkGraph.z(k) - z);
-        if (d < bestD) {
-          bestD = d;
-          best = k;
-        }
-      }
-      return best >= 0 ? { name: a.name, x: walkGraph.x(best), z: walkGraph.z(best) } : { name: a.name, x, z };
-    }));
-  const hospitalWake = () => {
-    const list = hospitals();
-    if (!list.length) return undefined;
-    const me = controls.player();
-    return list.reduce((a, b) => (Math.hypot(a.x - me.x, a.z - me.z) <= Math.hypot(b.x - me.x, b.z - me.z) ? a : b));
-  };
+  const nearbyStreet = () =>
+    nearbyStreetOf(walkGraph, controls.player(), (x, z) => districtAt(places, x, z, Math.max(world.groundHeight(x, z), SEA_LEVEL)));
+  // Going down, you come round at the nearest hospital or health centre
+  let hospitalList: WakePlace[] | undefined; // worked out when first wanted (places load later)
+  const hospitalWake = () => nearestOf((hospitalList ??= hospitalsOf(places, walkGraph)), controls.player());
   const wastedScreen = createWastedScreen();
   const combat = createCombat({
     scene,

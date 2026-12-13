@@ -7,7 +7,7 @@
 import { WALKER_RADIUS, followCamera, stepWalker, type Walker } from "../player/walker";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "../world/obstacles";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
-import { t, useLang, type Lang } from "../ui/lang";
+import { lang, t, useLang, type Lang } from "../ui/lang";
 import { wastedWord } from "../ui/wasted";
 import * as look from "./look";
 import { clockText, lightingAt, newWeather, stepClock, stepWeather, sunAt, type Clock } from "../world/sky";
@@ -21,6 +21,11 @@ import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
 import { createTrainService } from "../world/trainService";
+import { MAX_POLICE, createCombat } from "../combat/session";
+import { MAX_LEVEL as MAX_WANTED } from "../combat/wanted";
+import type { Actor } from "../npc/behaviour";
+import { STARTING_CASH } from "../items/cash";
+import { hospitalsOf, nearbyStreet, nearestOf } from "../game/wakeUp";
 import { parseRailway } from "../world/railway";
 import { buildHumanFigure, strideAfter } from "../npc/human";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, newCar, stepCar } from "../player/car";
@@ -47,6 +52,9 @@ export type PadInput = {
   brake?: number;
   /** Y pressed this frame: get in or out of a car (or take one from the traffic). */
   use?: boolean;
+  /** The D-pad, pressed this frame: left and right go to the previous and next weapon slot. */
+  left?: boolean;
+  right?: boolean;
 };
 
 export type View = {
@@ -75,6 +83,41 @@ const HEAD = 1.5;
 const CAMERA_CLEARANCE = 0.4; // metres the chase camera stays above the ground
 const REACH = 5; // metres within which you can get into your car
 const MPH = 2.23694; // metres per second to miles per hour
+
+/** You, as the combat sees you: the controls it asks (where you are, on foot or driving, which way you
+ * face, your car, putting you somewhere) and the camera it aims along. Set by createPlayer. */
+let you:
+  | {
+      controls: { player: () => { x: number; y: number; z: number }; mode: () => string; heading: () => number; car: () => Car | undefined; respawn: (x: number, z: number) => void };
+      camera: THREE.PerspectiveCamera;
+      places: Places;
+      say: (text: string) => void;
+      attack: boolean;
+      slot: number; // -1, 0 or 1: the previous or next weapon slot wanted
+    }
+  | undefined;
+/** The fighting, the police, your health: the web game's own (combat/session.ts), once the town's made. */
+let combat: ReturnType<typeof createCombat> | undefined;
+const wallet = { cash: STARTING_CASH };
+/** Gone down: the word and what did it, until you come round. */
+let downed: { word: string; cause: string; until: number; comeRound: () => void } | undefined;
+let clockNow = 0; // seconds since the start, for the combat's timings
+const WASTED_FOR = 4.5; // seconds the screen stays up (the web game's slow, dark and back)
+
+/** What the HUD shows: health, sanity, police, cash and what's in your hand; and the screen when you go down. */
+export function hud() {
+  const v = combat?.view();
+  return JSON.stringify({
+    health: v?.health ?? 100,
+    sanity: 100,
+    wanted: v?.wanted ?? 0,
+    maxWanted: MAX_WANTED,
+    cash: wallet.cash,
+    weapon: v ? t(v.weapon) : t("Fists"),
+    word: downed?.word ?? "",
+    cause: downed?.cause ?? "",
+  });
+}
 
 /** The traffic and the roads, once the town's made (for taking cars, and the car's grip on the road). */
 let town: { traffic: ReturnType<typeof createTraffic>; roadIndex: RoadIndex } | undefined;
@@ -174,6 +217,27 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   const seat = () => driver.group.position.set(0.3, 0.38 + (CAR_KINDS[kind].scale[1] - 1) * 0.9, 0.25);
   seat();
   const ground = (px: number, pz: number) => Math.max(floorAt(px, pz), look.SEA_LEVEL);
+  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 30000);
+  you = {
+    controls: {
+      player: () => walker.pos,
+      mode: () => mode,
+      heading: () => yaw,
+      car: () => car,
+      respawn: (px: number, pz: number) => {
+        mode = "walk";
+        walker.pos.x = px;
+        walker.pos.z = pz;
+        walker.pos.y = floorAt(px, pz);
+        walker.vy = 0;
+      },
+    },
+    camera,
+    places,
+    say: (text: string) => say(text),
+    attack: false,
+    slot: 0,
+  };
   const solidAt = (px: number, pz: number, radius: number) => {
     let clear = clearOf(px, pz, radius);
     // the traffic is solid too: you and your car are pushed clear of it
@@ -242,7 +306,11 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   return {
     step(pad: PadInput, dt: number): View {
       const t0 = Date.now();
+      if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
       if (pad.use) use();
+      // on foot, ZR fights (as the web game's RT); the D-pad goes through the weapon slots
+      you!.attack = mode === "walk" && (pad.throttle ?? 0) > 0.5;
+      you!.slot = pad.left ? -1 : pad.right ? 1 : 0;
       const speed = LOOK_SPEED * settings.sensitivity;
       const lx = deadzone(pad.lookX), ly = deadzone(pad.lookY) * (settings.invertY ? -1 : 1);
       let cam: { x: number; y: number; z: number };
@@ -304,6 +372,9 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       carMesh.position.set(car.x, car.y, car.z);
       carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean));
       driver.group.visible = mode === "drive";
+      camera.position.set(cam.x, cam.y, cam.z);
+      camera.lookAt(target.x, target.y, target.z);
+      camera.updateMatrixWorld();
       const t1 = Date.now();
       const place = t(districtAt(places, me.x, me.z, me.y));
       const t2 = Date.now();
@@ -498,6 +569,26 @@ const instancesOf = (m: THREE.InstancedMesh) => ({
 export function createTown(roads: Road[], floorAt: FloorAt) {
   const people = createPeople(roads, floorAt);
   const traffic = createTraffic(roads, (x, z) => floorAt(x, z));
+  const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
+  if (you) {
+    const me = you;
+    const hospitals = hospitalsOf(me.places, people.graph);
+    combat = createCombat({
+      scene: movers as unknown as THREE.Scene, // the shot tracers go in with the movers
+      camera: me.camera,
+      actors: people.peds,
+      graph: people.graph,
+      crowd: people.crowdHook,
+      groundHeight: ground,
+      obstacles: () => obstacles,
+      controls: me.controls as never,
+      respawnAt: () => nearestOf(hospitals, me.controls.player()) ?? nearbyStreet(people.graph, me.controls.player(), (x, z) => t(districtAt(me.places, x, z, ground(x, z)))),
+      message: (text) => me.say(t(text)),
+      wasted: (cause, comeRound) => {
+        downed = { word: wastedWord(Math.random(), lang()), cause: t(cause), until: clockNow + WASTED_FOR, comeRound };
+      },
+    });
+  }
   town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
   let clockSeconds = 0;
   const timing = { people: 0, traffic: 0, frames: 0 };
@@ -506,6 +597,28 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
     /** Advance `dt` seconds with you at (x, z), the camera at (camX, camZ), at `minutes` past midnight. */
     step(x: number, z: number, dt: number, minutes: number, camX: number, camZ: number, lampsOn: boolean) {
       clockSeconds += dt;
+      clockNow = clockSeconds;
+      // the fight: what you asked for (an attack, another weapon slot), then everyone's reactions and the police
+      if (combat && you) {
+        if (you.attack && !downed) combat.attack(clockSeconds);
+        if (you.slot) {
+          const slots = combat.slots();
+          const at = slots.findIndex((s) => s.slot === combat!.current().slot);
+          for (let k = 1; k <= slots.length; k++) {
+            const i = (at + (you.slot > 0 ? k : -k) + slots.length * 2) % slots.length;
+            if (slots[i].weapons.length) {
+              combat.select(i + 1);
+              break;
+            }
+          }
+        }
+        combat.update(dt, clockSeconds);
+        if (downed && clockSeconds >= downed.until) {
+          const back = downed.comeRound;
+          downed = undefined;
+          back();
+        }
+      }
       const t0 = Date.now();
       people.step(x, z, dt);
       const t1 = Date.now();
@@ -543,7 +656,8 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
  */
 function createPeople(roads: Road[], floorAt: FloorAt) {
   const graph = buildWalkGraph(roads);
-  const peds = spawnPedestrians(graph, PEDESTRIANS, 2026);
+  const peds: Actor[] = spawnPedestrians(graph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
+  const police = new Set<number>(); // actors the combat has put in uniform
   const dealers = chooseDealers(peds.length, 31);
   const corners = dealerCorners(graph, dealers.size, 77);
   [...dealers].forEach((i, k) => {
@@ -556,10 +670,22 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
   const pose = { x: 0, z: 0, heading: 0, fallen: 0 } as PedestrianPose;
   let near: Pedestrian[] = [];
+  const slotPolice: boolean[] = [];
   let nearIdx: number[] = [];
   let since = Infinity;
   return {
     parts,
+    peds,
+    graph,
+    /** For the combat: room for everyone and the police, and putting one in uniform (drawn so when near). */
+    crowdHook: {
+      capacity: peds.length + MAX_POLICE,
+      dress(i: number, uniform: boolean) {
+        if (uniform) police.add(i);
+        else police.delete(i);
+        since = Infinity; // dressed again at the next step
+      },
+    },
     /** Where the people near you are (for the traffic to stop for). */
     positions: () =>
       near.map((p) => {
@@ -580,7 +706,9 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
         by.sort((a, b) => a.d - b.d);
         const next = by.slice(0, PEOPLE_SLOTS).map((b) => b.i);
         next.forEach((i, slot) => {
-          if (nearIdx[slot] !== i) crowd.dress(slot, false, dealers.has(i), i);
+          const uniform = police.has(i);
+          if (nearIdx[slot] !== i || slotPolice[slot] !== uniform) crowd.dress(slot, uniform, dealers.has(i), i);
+          slotPolice[slot] = uniform;
         });
         nearIdx = next;
         near = next.map((i) => peds[i]);

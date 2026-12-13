@@ -219,11 +219,56 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
 }
 
 void App::hud(int width, int height) {
+  const HudView h = script_->hud();
   // the corner map, top right; under it where you are, the date, the time and the weather, as the web game's
   const float s = height / 720.0f;
   const float mapSize = 150 * s;
   map_->draw(width, height, 8 * s, 56 * s, mapSize, view_.x, view_.z, view_.yaw);
   text_->begin(width, height);
+  // the bar across the top, as the web game's: Health and Sanity as bars, Police as rings, cash, and what's in your hand
+  {
+    const float fs = 15 * s, bh = 26 * s, bw = 70 * s, gap = 16 * s;
+    auto label = [&](const std::string& t) { return text_->width(t, fs); };
+    const std::string police = "Police", money = "£" + std::to_string(h.cash);
+    const float ringW = h.maxWanted * 12 * s;
+    const float total = label("Health") + 6 * s + bw + gap + label("Sanity") + 6 * s + bw + gap + label(police) + 6 * s + ringW + gap + label(money) + gap + label(h.weapon);
+    float bx = (width - total) / 2 - 8 * s;
+    const float by = 8 * s;
+    text_->rect(bx, by, total + 16 * s, bh, glm::vec3(0.12f, 0.13f, 0.14f), 0.8f);
+    bx += 8 * s;
+    const float ty = by + bh / 2 + fs * 0.35f;
+    auto bar = [&](const std::string& name, float v) {
+      text_->write(name, bx, ty, fs, glm::vec3(1));
+      bx += label(name) + 6 * s;
+      text_->rect(bx, by + 8 * s, bw, bh - 16 * s, glm::vec3(0.25f), 1);
+      text_->rect(bx, by + 8 * s, bw * std::clamp(v / 100.0f, 0.0f, 1.0f), bh - 16 * s, glm::vec3(1), 1);
+      bx += bw + gap;
+    };
+    bar("Health", h.health);
+    bar("Sanity", h.sanity);
+    text_->write(police, bx, ty, fs, glm::vec3(1));
+    bx += label(police) + 6 * s;
+    for (int k = 0; k < h.maxWanted; k++) {
+      const float cx = bx + k * 12 * s + 5 * s, cy = by + bh / 2;
+      const glm::vec3 c = k < h.wanted ? glm::vec3(0.9f, 0.2f, 0.2f) : glm::vec3(1);
+      text_->rect(cx - 4 * s, cy - 4 * s, 8 * s, 8 * s, c, k < h.wanted ? 1.0f : 0.0f);
+      // a ring: four thin sides
+      text_->rect(cx - 4 * s, cy - 4 * s, 8 * s, 1.2f * s, c);
+      text_->rect(cx - 4 * s, cy + 2.8f * s, 8 * s, 1.2f * s, c);
+      text_->rect(cx - 4 * s, cy - 4 * s, 1.2f * s, 8 * s, c);
+      text_->rect(cx + 2.8f * s, cy - 4 * s, 1.2f * s, 8 * s, c);
+    }
+    bx += ringW + gap;
+    text_->write(money, bx, ty, fs, glm::vec3(1));
+    bx += label(money) + gap;
+    text_->write(h.weapon, bx, ty, fs, glm::vec3(1));
+  }
+  // gone down: the screen greys, the word, and what did it
+  if (!h.word.empty()) {
+    text_->rect(0, 0, float(width), float(height), glm::vec3(0.15f), 0.55f);
+    text_->write(h.word, width / 2.0f, height * 0.45f, 64 * s, glm::vec3(0.85f, 0.1f, 0.12f), 0.5f);
+    text_->write(h.cause, width / 2.0f, height * 0.45f + 44 * s, 22 * s, glm::vec3(1), 0.5f);
+  }
   const float x = width - 14 * s;
   float y = (map_->ready() ? 56 * s + mapSize + 24 * s : 40 * s);
   const std::string lines[] = {view_.place, sky_.date, sky_.time + " · " + sky_.weather, sky_.moon};

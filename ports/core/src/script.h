@@ -19,6 +19,13 @@ struct PadInput {
   bool plus = false, a = false, b = false, up = false, down = false, left = false, right = false;
 };
 
+/** The HUD: health, sanity, police, cash, what's in your hand; and the screen when you go down. */
+struct HudView {
+  float health = 100, sanity = 100;
+  int wanted = 0, maxWanted = 5, cash = 0;
+  std::string weapon, word, cause;
+};
+
 /** The pause menu's page showing, from the shared menu (src/ui/menuModel.ts). */
 struct MenuView {
   struct Item {
@@ -98,6 +105,8 @@ class Script {
     std::vector<float> matrices;
   };
   void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws);
+
+  HudView hud();
 
   /** The pause menu, with `about` on its About page. */
   void createMenu(const std::string& about);

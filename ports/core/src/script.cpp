@@ -185,6 +185,8 @@ View Script::step(const PadInput& pad, float dt) {
   JS_SetPropertyStr(ctx, in, "throttle", JS_NewFloat64(ctx, pad.throttle));
   JS_SetPropertyStr(ctx, in, "brake", JS_NewFloat64(ctx, pad.brake));
   JS_SetPropertyStr(ctx, in, "use", JS_NewBool(ctx, pad.use));
+  JS_SetPropertyStr(ctx, in, "left", JS_NewBool(ctx, pad.left));
+  JS_SetPropertyStr(ctx, in, "right", JS_NewBool(ctx, pad.right));
   JSValue args[2] = {in, JS_NewFloat64(ctx, dt)};
   JSValue r = JS_Call(ctx, impl_->stepFn, impl_->player, 2, args);
   JS_FreeValue(ctx, args[0]);
@@ -329,6 +331,24 @@ std::vector<Script::Instances> Script::stepTown(float x, float z, float dt, floa
   }
   JS_FreeValue(ctx, r);
   return out;
+}
+
+HudView Script::hud() {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "hud", 0, nullptr);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const nlohmann::json j = nlohmann::json::parse(s ? s : "{}");
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  HudView h;
+  h.health = j.value("health", 100.0f);
+  h.sanity = j.value("sanity", 100.0f);
+  h.wanted = j.value("wanted", 0);
+  h.maxWanted = j.value("maxWanted", 5);
+  h.cash = j.value("cash", 0);
+  h.weapon = j.value("weapon", "");
+  h.word = j.value("word", "");
+  h.cause = j.value("cause", "");
+  return h;
 }
 
 void Script::createMenu(const std::string& about) {
