@@ -186,6 +186,10 @@ View Script::step(const PadInput& pad, float dt) {
   JS_SetPropertyStr(ctx, in, "brake", JS_NewFloat64(ctx, pad.brake));
   JS_SetPropertyStr(ctx, in, "use", JS_NewBool(ctx, pad.use));
   JS_SetPropertyStr(ctx, in, "rb", JS_NewBool(ctx, pad.rb));
+  JS_SetPropertyStr(ctx, in, "a", JS_NewBool(ctx, pad.a));
+  JS_SetPropertyStr(ctx, in, "b", JS_NewBool(ctx, pad.b));
+  JS_SetPropertyStr(ctx, in, "up", JS_NewBool(ctx, pad.up));
+  JS_SetPropertyStr(ctx, in, "down", JS_NewBool(ctx, pad.down));
   JS_SetPropertyStr(ctx, in, "x", JS_NewBool(ctx, pad.x));
   JS_SetPropertyStr(ctx, in, "left", JS_NewBool(ctx, pad.left));
   JS_SetPropertyStr(ctx, in, "right", JS_NewBool(ctx, pad.right));
@@ -218,6 +222,23 @@ View Script::step(const PadInput& pad, float dt) {
   v.mph = float(num(ctx, r, "mph"));
   v.hint = str(ctx, r, "hint");
   v.vehicle = str(ctx, r, "vehicle");
+  {
+    JSValue tk = JS_GetPropertyStr(ctx, r, "talk");
+    if (JS_IsObject(tk)) {
+      v.talkSay = str(ctx, tk, "say");
+      v.talkPick = int(num(ctx, tk, "pick"));
+      JSValue cs = JS_GetPropertyStr(ctx, tk, "choices");
+      for (int k = 0, n = int(num(ctx, cs, "length")); k < n; k++) {
+        JSValue c = JS_GetPropertyUint32(ctx, cs, uint32_t(k));
+        const char* cc = JS_ToCString(ctx, c);
+        v.talkChoices.push_back(cc ? cc : "");
+        JS_FreeCString(ctx, cc);
+        JS_FreeValue(ctx, c);
+      }
+      JS_FreeValue(ctx, cs);
+    }
+    JS_FreeValue(ctx, tk);
+  }
   v.roll = float(num(ctx, r, "roll"));
   v.fovScale = float(num(ctx, r, "fovScale"));
   {

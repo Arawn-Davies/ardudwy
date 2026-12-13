@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
       in.lookY = axis(pad, SDL_CONTROLLER_AXIS_RIGHTY);
       in.throttle = axis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
       in.brake = axis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
-      in.run = held(pad, SDL_CONTROLLER_BUTTON_B) || held(pad, SDL_CONTROLLER_BUTTON_LEFTSTICK);
+      in.run = held(pad, SDL_CONTROLLER_BUTTON_LEFTSTICK);  // L3, as the web game's pad (B talks)
       in.jump = held(pad, SDL_CONTROLLER_BUTTON_A);
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       in.moveY += float(keys[SDL_SCANCODE_S]) - float(keys[SDL_SCANCODE_W]);

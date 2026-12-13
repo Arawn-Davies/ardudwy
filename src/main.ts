@@ -85,6 +85,7 @@ import { inPoly, publicLand } from "./world/publicLand";
 import { worldSolids } from "./world/worldSolids";
 import { PACKET_COLOURS, createLoot } from "./game/loot";
 import { buildGodMode as buildGodModePage } from "./game/godMenu";
+import { type StreetTalk, endStreetTalk, startStreetTalk, streetAct } from "./game/talk";
 import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf } from "./game/wakeUp";
 import { loadWorld } from "./world/world";
 
@@ -2219,13 +2220,22 @@ async function start(): Promise<void> {
     const n = talk.tree[talk.node];
     overlay.setDialogue(`"${n.say}"\n\n` + n.choices.map((c, i) => `${i + 1}. ${c.text}`).join("\n"));
   };
+  // the street's people: shared with the native ports (game/talk.ts); the people indoors are this file's
+  const street: StreetTalk = {
+    people: pedestrians,
+    graph: walkGraph,
+    dealers,
+    corners,
+    wallet,
+    habit,
+    combat,
+    say: (text) => overlay.say(text),
+    mind: () => ({ drunk: drunkWobble(drunk), on: habit.active.filter((h) => !h.down).map((h) => h.id) }),
+    now: () => performance.now() / 1000,
+    books: dealerBooks,
+  };
   const endTalk = () => {
-    if (talk) {
-      const corner = corners.get(talk.who);
-      const p = pedestrians[talk.who];
-      if (corner && p) p.free = { ...corner }; // back to watching the corner
-      else delete p?.free;
-    }
+    if (talk && !talk.indoor) endStreetTalk(street, talk.who); // back to watching the corner, or on their way
     talk = undefined;
     showTalk();
   };
@@ -2249,33 +2259,13 @@ async function start(): Promise<void> {
       showTalk();
       return;
     }
-    let who: number | undefined;
-    let best = 2.5;
-    pedestrians.forEach((p, i) => {
-      if (p.down) return;
-      const at = pedestrianPose(p, walkGraph);
-      const d = Math.hypot(at.x - me.x, at.z - me.z);
-      if (d < best) {
-        best = d;
-        who = i;
-      }
-    });
-    if (who === undefined) return overlay.say("There's nobody close enough to talk to.");
-    const p = pedestrians[who];
-    if (p.mood && !p.police) return overlay.say("They're in no mood to chat.");
-    const at = pedestrianPose(p, walkGraph);
-    const kind = p.police ? "police" : dealers.has(who) ? "dealer" : "local";
-    const offer = dealerOffer(who);
-    const mind = { drunk: drunkWobble(drunk), on: habit.active.filter((h) => !h.down).map((h) => h.id) };
-    talk = { who, node: "start", tree: treeFor(kind, who, { offer: substance(offer).name, price: PRICES[offer], mind }) };
-    if (!p.police) p.free = { x: at.x, z: at.z, heading: Math.atan2(-(me.x - at.x), -(me.z - at.z)) }; // they stop and face you
+    talk = startStreetTalk(street, me.x, me.z);
     showTalk();
   };
   const act = (action: string) => {
     if (!talk) return;
     const who = talk.who;
     const indoor = talk.indoor;
-    const p = pedestrians[who];
     endTalk();
     if (indoor) {
       if (action === "beg") overlay.say(Math.random() < 0.3 ? (wallet.cash += 2, `"Here's two quid. Don't spend it all at once."`) : `"In my house, asking for money? The cheek."`);
@@ -2295,29 +2285,7 @@ async function start(): Promise<void> {
       }
       return;
     }
-    if (action === "beg") {
-      if (Math.random() < 0.3) {
-        const n = 1 + Math.floor(Math.random() * 5);
-        wallet.cash += n;
-        overlay.say(`"Here, have £${n}."`);
-      } else overlay.say(`"${["Get a job.", "Sorry, I've got nothing on me.", "Not today, love."][Math.floor(Math.random() * 3)]}"`);
-    } else if (action === "insult") {
-      if (p.police) {
-        combat.offend(1);
-        overlay.say(`"Right. You're coming with me."`);
-      } else alarm([p], walkGraph, pedestrianPose(p, walkGraph).x, pedestrianPose(p, walkGraph).z, 5, Math.random);
-    } else if (action === "buy") {
-      const offer = dealerOffer(who);
-      const book = dealerBooks.get(who) ?? {};
-      dealerBooks.set(who, book);
-      const d = deal(wallet, habit, offer, performance.now() / 1000, book);
-      const name = substance(offer).name;
-      overlay.say(
-        d.kind === "free" ? `"Have that one on me."` : d.kind === "bought" ? `You buy ${name.toLowerCase()} for £${d.price}.` : d.kind === "short" ? `"That's £${d.price}. Come back when you've got it."` : `"Come back when you've got some cash."`,
-      );
-    } else if (action === "wanted") {
-      overlay.say(combat.view().wanted === 0 ? `"Not that I know of. Mind how you go."` : `"You're in a lot of trouble, sunshine."`);
-    }
+    streetAct(street, who, action);
   };
   const ROUND_COST = 12;
   /** Your position for the save; on a bicycle, your car is where you left it, not under you. */

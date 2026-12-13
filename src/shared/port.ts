@@ -16,7 +16,7 @@ import { DEFAULT_SETTINGS, type Settings } from "../input/gamepad";
 import { addOptions, createMenuModel } from "../ui/menuModel";
 import * as THREE from "three";
 import type { Road } from "../world/roads";
-import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, buildWalkGraph, pedestrianPoseInto, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
+import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, buildWalkGraph, pedestrianPose, pedestrianPoseInto, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
 import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
@@ -27,6 +27,8 @@ import type { Actor } from "../npc/behaviour";
 import { STARTING_CASH } from "../items/cash";
 import { hospitalsOf, nearbyStreet, nearestOf } from "../game/wakeUp";
 import { createLoot } from "../game/loot";
+import { type StreetTalk, endStreetTalk, startStreetTalk, streetAct } from "../game/talk";
+import { type Tree, choose as chooseLine } from "../npc/dialogue";
 import { GOD_DEFAULTS, type GodState } from "../game/god";
 import { buildGodMode } from "../game/godMenu";
 import { dropCash } from "../items/cash";
@@ -61,6 +63,11 @@ export type PadInput = {
   brake?: number;
   /** Y pressed this frame: get in or out of a car (or take one from the traffic). */
   use?: boolean;
+  /** A, B, and the D-pad's up and down, pressed this frame (B talks; in a conversation they choose). */
+  a?: boolean;
+  b?: boolean;
+  up?: boolean;
+  down?: boolean;
   /** RB: choose what to take; X: take it (or reload, with a gun in hand). Pressed this frame. */
   rb?: boolean;
   x?: boolean;
@@ -89,6 +96,8 @@ export type View = {
   roll: number;
   fovScale: number;
   filter: ColourFilter;
+  /** Someone talking to you: what they say, your choices, and which is highlighted. */
+  talk?: { say: string; choices: string[]; pick: number };
   /** Under the place name while driving: the year, the car (or bicycle) and its damage, as the web game shows. */
   vehicle: string;
   /** A line for the screen: what you can do here (get in, take a car), or what just happened. */
@@ -127,6 +136,14 @@ let combat: ReturnType<typeof createCombat> | undefined;
 const wallet = { cash: STARTING_CASH };
 /** What you've taken and carry, and your sanity: the web game's own (items/substances.ts). */
 const habit = newHabit();
+/** Talking to someone in the street (the web game's own, game/talk.ts), once the town's made. */
+let street: StreetTalk | undefined;
+let talking: { who: number; tree: Tree; node: string; pick: number } | undefined;
+const endTalking = () => {
+  if (talking && street) endStreetTalk(street, talking.who);
+  talking = undefined;
+};
+
 /** God Mode: the web game's switches (game/god.ts), set from the pause menu. */
 let god: GodState = { ...GOD_DEFAULTS };
 const setGod = <K extends keyof GodState>(k: K) => (v: GodState[K]) => {
@@ -466,6 +483,33 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     step(pad: PadInput, dt: number): View {
       const t0 = Date.now();
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
+      // talking: the D-pad picks a choice, A takes it, B walks off (as the web game's number keys and C);
+      // B on foot otherwise starts talking to whoever's nearest
+      if (talking) {
+        const n = talking.tree[talking.node].choices.length;
+        if (pad.up) talking.pick = (talking.pick + n - 1) % n;
+        if (pad.down) talking.pick = (talking.pick + 1) % n;
+        if (pad.a && street) {
+          const r = chooseLine(talking.tree, talking.node, talking.pick);
+          if (r.node) {
+            talking.node = r.node;
+            talking.pick = 0;
+          } else {
+            const who = talking.who;
+            endTalking();
+            if (r.action) streetAct(street, who, r.action);
+          }
+        } else if (pad.b) endTalking();
+        pad = { ...pad, jump: false }; // A was for the talk
+      } else if (pad.b && mode === "walk" && street) {
+        const t2 = startStreetTalk(street, walker.pos.x, walker.pos.z);
+        if (t2) talking = { ...t2, pick: 0 };
+      }
+      // walked off, or they went down: the talk's over
+      if (talking && street) {
+        const at = pedestrianPose(street.people[talking.who], street.graph);
+        if (mode !== "walk" || street.people[talking.who].down || Math.hypot(at.x - walker.pos.x, at.z - walker.pos.z) > 4) endTalking();
+      }
       if (pad.use) use();
       // the car's pull (a bicycle's pedals), and God Mode's
       car.tune = (cycling ? BIKE_POWER : CAR_KINDS[kind].power) * (god.on ? god.carPower : 1);
@@ -498,7 +542,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       if (mode === "drive") {
         driveStep(
           car,
-          { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), steer: deadzone(pad.moveX), handbrake: pad.run },
+          { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), steer: deadzone(pad.moveX), handbrake: pad.jump },
           dt,
           ground,
           solidAt,
@@ -579,6 +623,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         roll: Math.sin(clockNow * 1.1) * 0.035 * Math.min(1, high.wobble),
         fovScale: 1 + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble)) / 60,
         filter: cssFilter(high.filter),
+        talk: talking ? { say: t(talking.tree[talking.node].say), choices: talking.tree[talking.node].choices.map((c) => t(c.text)), pick: talking.pick } : undefined,
         vehicle: mode === "drive" ? `${carYear} ${t(cycling ? "bicycle" : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}` : "",
         hint,
       };
@@ -663,11 +708,12 @@ export function createSky(minutes = 10 * 60, day = today()) {
 const SWITCH_CONTROLS: [string, string][] = [
   ["Left stick", "move"],
   ["Right stick", "look"],
-  ["B (hold) or L-stick click", "run"],
+  ["L-stick click (hold)", "run"],
+  ["B", "talk; in a conversation, D-pad and A choose"],
   ["A", "jump"],
   ["Y", "get in or out of your car; take one from the traffic"],
   ["ZR / ZL", "accelerate / brake and reverse"],
-  ["Left stick (driving)", "steer; B: handbrake"],
+  ["Left stick (driving)", "steer; A: handbrake"],
   ["+", "this menu"],
   ["D-pad, A, B", "move about the menu, choose, back"],
 ];
@@ -825,6 +871,19 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       },
       onKnockOut: (x, z) => dropCash(loot!.cashDrops, x, z, dropSeed++),
     });
+    street = {
+      people: people.peds,
+      graph: people.graph,
+      dealers: people.dealers,
+      corners: people.corners,
+      wallet,
+      habit,
+      combat,
+      say: (text) => me.say(t(text)),
+      mind: () => ({ drunk: 0, on: habit.active.filter((h) => !h.down).map((h) => h.id) }),
+      now: () => clockNow,
+      books: new Map(),
+    };
   }
   town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
   let clockSeconds = 0;
@@ -932,10 +991,13 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
   const peds: Actor[] = spawnPedestrians(graph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   const police = new Set<number>(); // actors the combat has put in uniform
   const dealers = chooseDealers(peds.length, 31);
-  const corners = dealerCorners(graph, dealers.size, 77);
+  const cornerList = dealerCorners(graph, dealers.size, 77);
+  const corners = new Map<number, { x: number; z: number; heading: number }>();
   [...dealers].forEach((i, k) => {
-    const c = corners[k];
-    if (c && peds[i]) peds[i].free = { x: c.x, z: c.z, heading: c.heading };
+    const c = cornerList[k];
+    if (!c || !peds[i]) return;
+    corners.set(i, { x: c.x, z: c.z, heading: c.heading });
+    peds[i].free = { x: c.x, z: c.z, heading: c.heading };
   });
   const crowd = createCrowd(PEOPLE_SLOTS);
   crowd.group.updateMatrixWorld(true);
@@ -950,6 +1012,8 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
     parts,
     peds,
     graph,
+    dealers,
+    corners,
     /** For the combat: room for everyone and the police, and putting one in uniform (drawn so when near). */
     crowdHook: {
       capacity: peds.length + MAX_POLICE,

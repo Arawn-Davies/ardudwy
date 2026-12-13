@@ -269,6 +269,22 @@ void App::hud(int width, int height) {
     bx += label(money) + gap;
     text_->write(h.weapon, bx, ty, fs, glm::vec3(1));
   }
+  // someone talking to you: their words, then your choices (the highlighted one lit), bottom centre
+  if (view_.talkPick >= 0) {
+    const float fs = 17 * s, line = 24 * s, w = std::min(760 * s, width * 0.9f);
+    const float h = 20 * s + line * float(2 + view_.talkChoices.size());
+    const float bx = (width - w) / 2, by = height - h - 60 * s;
+    text_->rect(bx, by, w, h, glm::vec3(0.06f, 0.07f, 0.08f), 0.85f);
+    float ty = by + 14 * s + fs;
+    text_->write("\"" + view_.talkSay + "\"", bx + 16 * s, ty, fs, glm::vec3(1));
+    ty += line * 1.5f;
+    for (size_t k = 0; k < view_.talkChoices.size(); k++) {
+      const bool on = int(k) == view_.talkPick;
+      if (on) text_->rect(bx + 10 * s, ty - fs, w - 20 * s, line, glm::vec3(1), 0.12f);
+      text_->write(std::to_string(k + 1) + ". " + view_.talkChoices[k], bx + 22 * s, ty, fs, on ? glm::vec3(1) : glm::vec3(0.8f));
+      ty += line;
+    }
+  }
   // gone down: the screen greys, the word, and what did it
   if (!h.word.empty()) {
     text_->rect(0, 0, float(width), float(height), glm::vec3(0.15f), 0.55f);

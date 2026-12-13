@@ -60,6 +60,10 @@ struct View {
   bool driving = false;
   float mph = 0;
   std::string hint, vehicle;
+  // someone talking to you: what they say, your choices, the highlighted one (-1: nobody)
+  std::string talkSay;
+  std::vector<std::string> talkChoices;
+  int talkPick = -1;
   // what you've taken does to the view: a roll, the field of view's scale, a colour matrix and a blur
   float roll = 0, fovScale = 1, blur = 0;
   float colour[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, offset[3] = {0, 0, 0};
