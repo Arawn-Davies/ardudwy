@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { buildBarrierGeometry, parseBarriers } from "./barriers";
+import { BARBED_WIRE, buildBarbedWire, buildBarrierGeometry, parseBarriers, withBarbedWire } from "./barriers";
 
 const wall = (points: number[]) => ({ id: "1:0", kind: "wall", points });
 
@@ -55,4 +55,27 @@ test("faces point outwards and up", () => {
     const cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     expect(cross[0] * n.getX(a) + cross[1] * n.getY(a) + cross[2] * n.getZ(a)).toBeGreaterThan(0);
   }
+});
+
+test("the long boundaries along the lane up to the reservoir become barbed-wire fences; nothing else does", () => {
+  const id = [...BARBED_WIRE][0];
+  const out = withBarbedWire([
+    { id: `${id}:0`, kind: "wall", points: [0, 0, 10, 0] },
+    { id: "123:0", kind: "wall", points: [0, 5, 10, 5] },
+  ]);
+  expect(out.map((b) => b.kind)).toEqual(["barbed", "wall"]);
+});
+
+test("a barbed-wire fence is posts every 2.5 m with three strands of wire between them, following the ground", () => {
+  const ground = (x: number) => x * 0.1; // rising 1 m in 10
+  const { posts, wire } = buildBarbedWire([{ id: "a", kind: "barbed", points: [0, 0, 10, 0] }], ground);
+  // 5 posts (0, 2.5, 5, 7.5, 10), each a box of 24 vertices
+  expect(posts.getAttribute("position").count).toBe(5 * 24);
+  // 4 gaps, 3 strands, 2 ends per segment
+  const w = wire.getAttribute("position");
+  expect(w.count).toBe(4 * 3 * 2);
+  // the top strand at the far end sits about 1.2 m above the ground there
+  const ys: number[] = [];
+  for (let i = 0; i < w.count; i++) if (Math.abs(w.getX(i) - 10) < 1e-6) ys.push(w.getY(i));
+  expect(Math.max(...ys)).toBeCloseTo(1 + 1.2, 1);
 });

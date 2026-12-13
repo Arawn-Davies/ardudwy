@@ -87,3 +87,68 @@ export function buildBarrierGeometry(
   g.computeBoundingSphere();
   return g;
 }
+
+/**
+ * The long boundaries along the lane up to the reservoir: mapped as walls, but barbed-wire fences on the
+ * ground (OSM ways, by id).
+ */
+export const BARBED_WIRE = new Set([
+  "360086821", "969279641", "969280874", "969298783", "969298786",
+  "969298789", "969298792", "969298795", "969325804", "969580168",
+]);
+
+/** Barriers with those ways turned into barbed wire (kind "barbed"); the rest unchanged. */
+export function withBarbedWire(barriers: Barrier[]): Barrier[] {
+  return barriers.map((b) => (BARBED_WIRE.has(b.id.split(":")[0]) ? { ...b, kind: "barbed" } : b));
+}
+
+const POST_GAP = 2.5;
+const STRANDS = [0.5, 0.85, 1.2];
+
+/** Barbed-wire fences: wooden posts (boxes) every 2.5 m and three strands of wire (line segments) between. */
+export function buildBarbedWire(
+  barriers: Barrier[],
+  groundHeight: (x: number, z: number) => number,
+): { posts: THREE.BufferGeometry; wire: THREE.BufferGeometry } {
+  const postsAt: { x: number; z: number }[] = [];
+  const wire: number[] = [];
+  for (const b of barriers) {
+    if (b.kind !== "barbed") continue;
+    let prev: { x: number; z: number } | undefined;
+    for (let i = 0; i + 3 < b.points.length; i += 2) {
+      const x0 = b.points[i], z0 = b.points[i + 1], x1 = b.points[i + 2], z1 = b.points[i + 3];
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const n = Math.max(1, Math.round(len / POST_GAP));
+      for (let k = i === 0 ? 0 : 1; k <= n; k++) {
+        const p = { x: x0 + ((x1 - x0) * k) / n, z: z0 + ((z1 - z0) * k) / n };
+        postsAt.push(p);
+        if (prev) {
+          const ga = groundHeight(prev.x, prev.z), gb = groundHeight(p.x, p.z);
+          for (const h of STRANDS) wire.push(prev.x, ga + h, prev.z, p.x, gb + h, p.z);
+        }
+        prev = p;
+      }
+    }
+  }
+  const merged = new THREE.BufferGeometry();
+  const P: number[] = [];
+  const N: number[] = [];
+  const idx: number[] = [];
+  postsAt.forEach((p, i) => {
+    const g = new THREE.BoxGeometry(0.1, 1.5, 0.1);
+    g.translate(p.x, groundHeight(p.x, p.z) + 0.6, p.z);
+    const base = i * 24;
+    P.push(...(g.getAttribute("position").array as Float32Array));
+    N.push(...(g.getAttribute("normal").array as Float32Array));
+    for (const v of g.getIndex()!.array) idx.push(base + v);
+    g.dispose();
+  });
+  merged.setAttribute("position", new THREE.BufferAttribute(new Float32Array(P), 3));
+  merged.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(N), 3));
+  merged.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+  merged.computeBoundingSphere();
+  const w = new THREE.BufferGeometry();
+  w.setAttribute("position", new THREE.BufferAttribute(new Float32Array(wire), 3));
+  w.computeBoundingSphere();
+  return { posts: merged, wire: w };
+}

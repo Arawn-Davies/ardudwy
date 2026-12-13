@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type Gate, canCross, gateHint, newGate, operateGate, roadsOutside, zoneTest } from "./reservoir";
+import { type Gate, canCross, cutGateway, gateHint, newGate, operateGate, roadsOutside, zoneTest } from "./reservoir";
 
 // a square reservoir 40 m across, its middle at (0, 0); a public lane passing 8 m north of its edge
 const water = [-20, -20, 20, -20, 20, 20, -20, 20];
@@ -53,4 +53,17 @@ test("roads and paths are cut where they run onto the private land, so no one wa
   for (const r of out) for (let i = 0; i < r.points.length; i += 2) expect(inZone(r.points[i], r.points[i + 1])).toBe(false);
   expect(out.some((r) => r.id.startsWith("track") && r.points.includes(50))).toBe(true); // the part beyond survives
   expect(out.find((r) => r.id === "lane")!.points).toEqual(lane.points);
+});
+
+test("a wall running through the gateway is cut there, leaving the gap the gate hangs in", () => {
+  const wall = [0, 0, 10, 0, 20, 0];
+  const parts = cutGateway(wall, { x: 10, z: 0.3 }, 2);
+  expect(parts).toHaveLength(2);
+  const ends = parts.map((p) => [p[0], p[p.length - 2]]);
+  expect(ends[0][0]).toBe(0);
+  expect(ends[0][1]).toBeCloseTo(8.02, 1); // stops short of the gateway
+  expect(ends[1][0]).toBeCloseTo(11.98, 1);
+  expect(ends[1][1]).toBe(20);
+  // a wall elsewhere is left alone
+  expect(cutGateway([0, 10, 20, 10], { x: 10, z: 0 }, 2)).toEqual([[0, 10, 20, 10]]);
 });

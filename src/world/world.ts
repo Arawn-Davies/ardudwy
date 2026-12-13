@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { BARRIER_KINDS, buildBarrierGeometry, parseBarriers } from "./barriers";
+import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
+import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, parseBarriers, withBarbedWire } from "./barriers";
 import { type Building, buildBuildingGeometries, parseBuildings } from "./buildings";
 import { type Chunk, groupByChunk } from "./chunks";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
@@ -315,7 +316,10 @@ export async function loadWorld(
   if (manifest.barriers) {
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.barriers.file));
-      const all = parseBarriers(JSON.parse(text));
+      // the reservoir's boundary wall has a gateway where the access track meets it (the gate hangs there)
+      const all = withBarbedWire(parseBarriers(JSON.parse(text))).flatMap((b) =>
+        cutGateway(b.points, RESERVOIR_GATE, GATEWAY_HALF).map((points) => ({ ...b, points })),
+      );
       barrierList = all;
       const barrierGroup = new THREE.Group();
       barrierGroup.name = "barriers";
@@ -328,6 +332,20 @@ export async function loadWorld(
           barrierGroup.add(mesh);
           chunks.push({ object: mesh, ...chunkCentre(key), range: BARRIER_RANGE });
         }
+      }
+      // barbed-wire fences: wooden posts and three strands of wire
+      const postMaterial = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95 });
+      const wireMaterial = new THREE.LineBasicMaterial({ color: 0x7d8286 });
+      const barbed = all.filter((b) => b.kind === "barbed");
+      for (const [key, list] of groupByChunk(barbed, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize)) {
+        const { posts, wire } = buildBarbedWire(list, groundHeight);
+        const fence = new THREE.Group();
+        fence.name = `barriers:barbed:${key}`;
+        const postMesh = new THREE.Mesh(posts, postMaterial);
+        postMesh.castShadow = true;
+        fence.add(postMesh, new THREE.LineSegments(wire, wireMaterial));
+        barrierGroup.add(fence);
+        chunks.push({ object: fence, ...chunkCentre(key), range: BARRIER_RANGE });
       }
       group.add(barrierGroup);
     } catch (e) {

@@ -156,8 +156,8 @@ and you collect it yourself from the beach car park (1, 2 or 3; A, X or B on
 a controller).
 
 The reservoir is private: no one else (walkers, police, traffic) ever goes
-on its land, and a post-and-wire fence marks it. You hold the key to its
-gate, where the track leaves the service road off the lane: E at the gate
+on its land. You hold the key to its gate, in the reservoir's boundary
+wall where the access track meets it: E at the gate
 unlocks it, opens it, shuts it and locks it, in turn, and you can only cross
 onto or off the land through the open gate. Walk off leaving it open or
 unlocked and you'll be reminded.
