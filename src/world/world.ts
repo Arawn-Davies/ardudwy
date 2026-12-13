@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
-import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, buildPostAndRail, parseBarriers, withBarbedWire } from "./barriers";
+import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, buildPostAndRail, openAtRoads, parseBarriers, withBarbedWire } from "./barriers";
 import { type Building, buildBuildingGeometries, parseBuildings } from "./buildings";
 import { type Chunk, free, groupByChunk, splitAtTiles } from "./chunks";
 import { type BridgeLine, type Bridges, bridgeGeometry, buildBridges, deckAt } from "./bridges";
@@ -555,7 +555,8 @@ export async function loadWorld(
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.barriers.file));
       // the reservoir's boundary wall has a gateway where the access track meets it (the gate hangs there)
-      const all = withBarbedWire(parseBarriers(JSON.parse(text))).flatMap((b) =>
+      // never across a road: a gap wherever one crosses a road you can drive
+      const all = openAtRoads(withBarbedWire(parseBarriers(JSON.parse(text))), roadList).flatMap((b) =>
         cutGateway(b.points, RESERVOIR_GATE, GATEWAY_HALF).map((points) => ({ ...b, points })),
       );
       barrierList = all;

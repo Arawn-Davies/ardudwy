@@ -104,3 +104,33 @@ test("an ordinary fence is posts and two rails you can see through, a little ove
   // 5 posts and 2 rails per gap (4 gaps): boxes of 24 vertices each
   expect(g.getAttribute("position").count).toBe((5 + 4 * 2) * 24);
 });
+
+import { openAtRoads } from "./barriers";
+
+const lane = { kind: "unclassified", width: 4, points: [0, -100, 0, 100] }; // runs north-south along x = 0
+
+test("a fence across a road is cut where the road goes through, so it never blocks it", () => {
+  const out = openAtRoads([{ id: "f", kind: "fence", points: [-30, 0, 30, 0] }], [lane]);
+  expect(out).toHaveLength(2);
+  const ends = out.map((b) => [b.points[0], b.points[b.points.length - 2]]).sort((a, b) => a[0] - b[0]);
+  expect(ends[0][0]).toBe(-30);
+  expect(ends[0][1]).toBeLessThanOrEqual(-2.6 + 0.6); // stops at the road's edge (and a little)
+  expect(ends[1][0]).toBeGreaterThanOrEqual(2.6 - 0.6);
+  expect(ends[1][1]).toBe(30);
+  expect(out.every((b) => b.kind === "fence")).toBe(true);
+});
+
+test("a fence running alongside a road is left whole", () => {
+  const along = [{ id: "a", kind: "barbed", points: [2.5, -50, 2.5, 50] }];
+  expect(openAtRoads(along, [lane])).toEqual(along);
+});
+
+test("footpaths don't open fences (only roads you can drive)", () => {
+  const path = { kind: "footway", width: 2, points: [0, -100, 0, 100] };
+  expect(openAtRoads([{ id: "f", kind: "wall", points: [-30, 0, 30, 0] }], [path])).toHaveLength(1);
+});
+
+test("a wall running at a shallow angle across the carriageway is still cut where it's in the road", () => {
+  const out = openAtRoads([{ id: "w", kind: "wall", points: [-3, -40, 3, 40] }], [lane]); // crosses x = 0 at about 4 degrees
+  for (const b of out) for (let i = 0; i < b.points.length; i += 2) expect(Math.abs(b.points[i])).toBeGreaterThan(1.9);
+});
