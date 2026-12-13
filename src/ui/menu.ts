@@ -113,6 +113,11 @@ export function createMenu(opts: {
     changed();
   });
 
+  button(() => `Graphics: ${s.graphics} (${s.graphics === "high" ? "surface detail, glow, sky light" : "plain, for slower machines"}; after a reload)`, () => {
+    s.graphics = s.graphics === "high" ? "low" : "high";
+    changed();
+  });
+
   heading("Controls");
   const table = document.createElement("div");
   table.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 24px;color:#cfd6d1;";

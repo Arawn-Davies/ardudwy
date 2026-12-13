@@ -11,6 +11,7 @@ import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
 import { type Water, buildWaterGeometry, parseWater } from "./water";
+import { addDetail, makeDetail } from "./surfaces";
 import { tileKey, tileOf, tileOrigin } from "./tileGrid";
 
 export type LoadResult = {
@@ -89,6 +90,9 @@ export async function loadWorld(
 
   const tileMaterial = new THREE.MeshStandardMaterial({ color: 0x6f8f5a, roughness: 1 });
   const coveredMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  // grass and earth grain on the ground, at two scales so it never looks tiled
+  addDetail(tileMaterial, makeDetail("ground"), 7, 0.5, "above");
+  addDetail(coveredMaterial, makeDetail("ground"), 7, 0.55, "above");
   const COVER_VARIATION = 0.07;
   const backdropMaterial = new THREE.MeshStandardMaterial({ color: 0x7d9478, roughness: 1 });
 
@@ -223,6 +227,7 @@ export async function loadWorld(
           polygonOffsetFactor: -2,
           polygonOffsetUnits: -2,
         });
+        addDetail(material, makeDetail(surface === "paved" ? "tarmac" : "ground"), surface === "paved" ? 2.5 : 4, surface === "paved" ? 0.55 : 0.45, "above");
         const byChunk = groupByChunk(some, (r) => ({ x: r.points[0], z: r.points[1] }), tileSize);
         for (const [key, list] of byChunk) {
           const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT), material);
@@ -319,7 +324,9 @@ export async function loadWorld(
       const buildingGroup = new THREE.Group();
       buildingGroup.name = "buildings";
       const wallMaterial = new THREE.MeshStandardMaterial({ color: WALL_COLOUR, roughness: 1 });
-      const roofMaterial = new THREE.MeshStandardMaterial({ color: ROOF_COLOUR, roughness: 0.9 });
+      const roofMaterial = new THREE.MeshStandardMaterial({ color: ROOF_COLOUR, roughness: 0.75 });
+      addDetail(wallMaterial, makeDetail("stone"), 3.2, 0.55); // Harlech's stone walls
+      addDetail(roofMaterial, makeDetail("slate"), 2.4, 0.6); // and slate roofs
       // window glass you can see through up close, where the rooms behind are furnished, turning to
       // dark reflective glass with distance, so a far building is never seen straight through
       const glassMaterial = new THREE.MeshStandardMaterial({ color: 0x2b3946, roughness: 0.08, metalness: 0.4, transparent: true, depthWrite: false });
@@ -361,6 +368,7 @@ export async function loadWorld(
   }
 
   const structureMaterial = new THREE.MeshStandardMaterial({ color: STRUCTURE_COLOUR, roughness: 1 });
+  addDetail(structureMaterial, makeDetail("stone"), 4, 0.6); // the castle's masonry
   for (const s of manifest.structures) {
     try {
       const heights = decodeGrid(await fetchBuf(baseUrl + s.file), s.cols, s.rows, height);

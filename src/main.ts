@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Sky } from "three/addons/objects/Sky.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { clockText, lightingAt, newWeather, placeStreetLights, stepClock, stepWeather, sunAt } from "./world/sky";
 import { parseStartView } from "./camera/startView";
 import { SAVE_KEY, parseSave, serialiseSave } from "./save";
@@ -104,6 +108,26 @@ async function start(): Promise<void> {
   skyUniforms.mieDirectionalG.value = 0.8;
   skyUniforms.sunPosition.value.copy(SUN_DIR);
   scene.add(sky);
+  // The sky also lights the world: rendered into a reflection map, rebuilt as the sun moves
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const skyForLight = new THREE.Scene();
+  const skyMirror = new Sky();
+  skyMirror.material = sky.material; // the same sky, sun and haze
+  skyMirror.scale.setScalar(900);
+  skyForLight.add(skyMirror);
+  let envTarget: THREE.WebGLRenderTarget | undefined;
+  const litFor = new THREE.Vector3(2, 2, 2);
+  let litAt = -1e9;
+  const relight = (now: number) => {
+    const sunAt = skyUniforms.sunPosition.value as THREE.Vector3;
+    if (litFor.distanceTo(sunAt) < 0.03 && now - litAt < 20000) return;
+    litFor.copy(sunAt);
+    litAt = now;
+    const next = pmrem.fromScene(skyForLight, 0, 1, 2000);
+    envTarget?.dispose();
+    envTarget = next;
+    scene.environment = next.texture;
+  };
   scene.fog = new THREE.FogExp2(SKY, 0.000032);
   const skyLight = new THREE.HemisphereLight(0xcfe3f5, 0x4a5236, 0.9);
   scene.add(skyLight);
@@ -213,6 +237,13 @@ async function start(): Promise<void> {
   );
   const overlay = createOverlay(manifest.attribution);
 
+  // After the scene is drawn: a soft glow round anything bright (lamps, lit windows, the moon, glints), then tone mapping
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.45, 0.92);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+  renderer.info.autoReset = false; // count the whole frame, not just the last pass
   const resize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -220,6 +251,9 @@ async function start(): Promise<void> {
       Math.min(window.devicePixelRatio, MAX_RENDER_WIDTH / w, MAX_RENDER_HEIGHT / h),
     );
     renderer.setSize(w, h, false);
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(w, h);
+    bloom.resolution.set(w / 2, h / 2);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   };
@@ -1496,7 +1530,12 @@ async function start(): Promise<void> {
     }
     sun.color.setHex(sunNow.y > -0.05 ? 0xfff0d8 : 0x9fb4d8);
     sun.castShadow = sun.intensity > 0.2;
-    skyLight.intensity = light.ambient;
+    // the sky's reflection map does much of the lighting now; the hemisphere light just fills in
+    if (settings.graphics === "high") relight(now);
+    else scene.environment = null;
+    bloom.enabled = settings.graphics === "high" && light.night > 0.55; // by day the bright sky would bloom the whole screen; glows are for the dark
+    scene.environmentIntensity = (0.01 + 0.05 * (1 - light.night)) * (1 - light.cover * 0.35); // the sky is very bright in HDR: a little goes a long way
+    skyLight.intensity = light.ambient * 0.5;
     fogColour.copy(daySky).lerp(greySky, Math.min(1, light.fog * 900)).lerp(nightSky, light.night);
     (scene.fog as THREE.FogExp2).color.copy(fogColour);
     (scene.fog as THREE.FogExp2).density = light.fog * (1 + light.night * 0.5);
@@ -1720,7 +1759,8 @@ async function start(): Promise<void> {
       PEDESTRIAN_RANGE,
       dt,
     );
-    renderer.render(scene, camera);
+    renderer.info.reset();
+    composer.render();
 
     frames++;
     if (now - windowStart >= 500) {

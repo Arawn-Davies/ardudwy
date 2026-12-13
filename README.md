@@ -106,6 +106,15 @@ catch fire and go up; a big crash hurts the driver. V (or R3) always brings
 a fresh car, even from inside a wreck. Go down and you're told what did it
 ("WASTED: Shot by the police") and come round somewhere random in town.
 
+The world is textured without a single image file: grass and earth grain
+on the ground, grit on the roads, coursed stone on the walls and the
+castle, slate on the roofs, all made in code and laid on by world position,
+fading out with distance so it never shows as a repeating pattern. Trees
+have lumpy, leafy crowns in varied greens. The sky lights the world through
+a reflection map rebuilt as the sun moves, and after dark lamps, lit
+windows, headlights and the moon glow. The menu's graphics setting turns all
+this off on slower machines.
+
 Escape (or a controller's Menu button) pauses the game and opens the menu:
 settings (controller on or off, look sensitivity, invert look, stick
 deadzone, all kept between visits), every control for keyboard and
