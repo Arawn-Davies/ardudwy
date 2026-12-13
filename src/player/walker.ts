@@ -1,14 +1,14 @@
 import * as THREE from "three";
 
 export type Walker = { pos: THREE.Vector3; vy: number; grounded: boolean };
-export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean };
+export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number };
 
 const WALK_SPEED = 2.5; // metres per second
 const RUN_SPEED = 6;
 const GRAVITY = 20; // metres per second squared
 const JUMP_SPEED = 6; // about 0.9 m high
 const STEP_DOWN = 0.6; // metres the walker will step down without falling
-const HEAD_HEIGHT = 1.6;
+const HEAD_HEIGHT = 1.3; // where the follow camera looks from, a little above the figure
 
 /**
  * Advance a walker one frame. `pos` is where their feet are. Heading 0 faces
@@ -28,7 +28,7 @@ export function stepWalker(
     f /= len;
     r /= len;
   }
-  const d = (input.run ? RUN_SPEED : WALK_SPEED) * dt;
+  const d = (input.run ? RUN_SPEED : WALK_SPEED) * (input.pace ?? 1) * dt;
   w.pos.x += (-Math.sin(yaw) * f + Math.cos(yaw) * r) * d;
   w.pos.z += (-Math.cos(yaw) * f - Math.sin(yaw) * r) * d;
   const floor = floorAt(w.pos.x, w.pos.z);
@@ -54,17 +54,21 @@ export function stepWalker(
   }
 }
 
-/** Camera position `distance` metres behind a walker's head, on the line they are looking along. */
+/**
+ * Camera position `distance` metres behind a walker's head, on the line they
+ * are looking along, and `shoulder` metres to their right.
+ */
 export function followCamera(
   feet: THREE.Vector3,
   yaw: number,
   pitch: number,
   distance: number,
+  shoulder = 0,
 ): THREE.Vector3 {
   const cp = Math.cos(pitch);
   return new THREE.Vector3(
-    feet.x + Math.sin(yaw) * cp * distance,
+    feet.x + Math.sin(yaw) * cp * distance + Math.cos(yaw) * shoulder,
     feet.y + HEAD_HEIGHT - Math.sin(pitch) * distance,
-    feet.z + Math.cos(yaw) * cp * distance,
+    feet.z + Math.cos(yaw) * cp * distance - Math.sin(yaw) * shoulder,
   );
 }

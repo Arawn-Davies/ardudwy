@@ -1,10 +1,13 @@
 import * as THREE from "three";
-import { buildBuildingGeometries, parseBuildings } from "./buildings";
+import { BARRIER_KINDS, buildBarrierGeometry, parseBarriers } from "./barriers";
+import { type Building, buildBuildingGeometries, parseBuildings } from "./buildings";
 import { type Chunk, groupByChunk } from "./chunks";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry } from "./structures";
+import { buildFacadeGeometries } from "./facades";
+import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
 import { buildWaterGeometry, parseWater } from "./water";
@@ -25,6 +28,8 @@ export type LoadResult = {
   chunks: Chunk[];
   /** Footprints that cannot be walked or driven through (flattened x, z corners). */
   solid: number[][];
+  /** Every building that was read, with its kind and door. */
+  buildings: Building[];
   /** The roads and paths that were read, in world coordinates. */
   roads: Road[];
 };
@@ -56,6 +61,7 @@ const ROAD_RANGE = 1200; // roads are draped on fine terrain; beyond this the te
 const BUILDING_RANGE = 3500;
 const TREE_RANGE = 1500;
 const BUSH_RANGE = 700;
+const BARRIER_RANGE = 600;
 
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -68,6 +74,7 @@ export async function loadWorld(
   const failed: LoadResult["failed"] = [];
   const chunks: Chunk[] = [];
   const solid: number[][] = [];
+  let buildingList: Building[] = [];
   let paths: number[][] = []; // every road and path, as flattened x, z points
   let roadList: Road[] = [];
   const tileHeights = new Map<string, Float32Array>();
@@ -75,17 +82,30 @@ export async function loadWorld(
   const spacing = tileSize / (samples - 1);
 
   const tileMaterial = new THREE.MeshStandardMaterial({ color: 0x6f8f5a, roughness: 1 });
+  const coveredMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  const COVER_VARIATION = 0.07;
   const backdropMaterial = new THREE.MeshStandardMaterial({ color: 0x7d9478, roughness: 1 });
 
   const tileJobs = manifest.tiles.map(async (t) => {
     const heights = decodeHeights(await fetchBuf(baseUrl + t.file), samples, height);
+    let colour: ((i: number, j: number, out: number[]) => void) | undefined;
+    if (t.cover && manifest.cover) {
+      const c = manifest.cover;
+      try {
+        const cover = decodeCover(await fetchBuf(baseUrl + t.cover), c.samples);
+        colour = coverColourer(cover, c.samples, c.step, c.classes, COVER_VARIATION);
+      } catch (e) {
+        failed.push({ key: `cover:${tileKey(t.tx, t.tz)}`, reason: reasonOf(e) });
+      }
+    }
     const mesh = new THREE.LOD();
     for (const level of TILE_LEVELS) {
       if ((samples - 1) % level.stride !== 0) continue;
       const geometry = buildTerrainGeometry(heights, samples, spacing, level.stride, {
         skirt: spacing * level.stride * SKIRT_PER_STRIDE,
+        colour,
       });
-      const levelMesh = new THREE.Mesh(geometry, tileMaterial);
+      const levelMesh = new THREE.Mesh(geometry, colour ? coveredMaterial : tileMaterial);
       levelMesh.position.set(-tileSize / 2, 0, -tileSize / 2);
       mesh.addLevel(levelMesh, level.distance);
     }
@@ -259,15 +279,41 @@ export async function loadWorld(
     }
   }
 
+  if (manifest.barriers) {
+    try {
+      const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.barriers.file));
+      const all = parseBarriers(JSON.parse(text));
+      const barrierGroup = new THREE.Group();
+      barrierGroup.name = "barriers";
+      for (const [kind, spec] of Object.entries(BARRIER_KINDS)) {
+        const material = new THREE.MeshStandardMaterial({ color: spec.colour, roughness: 1 });
+        const some = all.filter((b) => b.kind === kind);
+        for (const [key, list] of groupByChunk(some, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize)) {
+          const mesh = new THREE.Mesh(buildBarrierGeometry(list, kind, groundHeight), material);
+          mesh.name = `barriers:${kind}:${key}`;
+          barrierGroup.add(mesh);
+          chunks.push({ object: mesh, ...chunkCentre(key), range: BARRIER_RANGE });
+        }
+      }
+      group.add(barrierGroup);
+    } catch (e) {
+      failed.push({ key: "barriers", reason: reasonOf(e) });
+    }
+  }
+
   if (manifest.buildings) {
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.buildings.file));
       const all = parseBuildings(JSON.parse(text));
       for (const building of all) solid.push(building.points);
+      buildingList = all;
       const buildingGroup = new THREE.Group();
       buildingGroup.name = "buildings";
       const wallMaterial = new THREE.MeshStandardMaterial({ color: WALL_COLOUR, roughness: 1 });
       const roofMaterial = new THREE.MeshStandardMaterial({ color: ROOF_COLOUR, roughness: 0.9 });
+      const glassMaterial = new THREE.MeshStandardMaterial({ color: 0x2b3946, roughness: 0.12, metalness: 0.5 });
+      const frameMaterial = new THREE.MeshStandardMaterial({ color: 0xeeece6, roughness: 0.7 });
+      const doorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
       const byChunk = groupByChunk(all, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
       for (const [key, list] of byChunk) {
         const { walls, roofs } = buildBuildingGeometries(list, BUILDING_FOOTING);
@@ -275,8 +321,15 @@ export async function loadWorld(
         wallMesh.name = `buildings:walls:${key}`;
         const roofMesh = new THREE.Mesh(roofs, roofMaterial);
         roofMesh.name = `buildings:roofs:${key}`;
-        buildingGroup.add(wallMesh, roofMesh);
-        for (const object of [wallMesh, roofMesh]) {
+        const facade = buildFacadeGeometries(list, groundHeight);
+        const glassMesh = new THREE.Mesh(facade.glass, glassMaterial);
+        glassMesh.name = `buildings:glass:${key}`;
+        const frameMesh = new THREE.Mesh(facade.frames, frameMaterial);
+        frameMesh.name = `buildings:frames:${key}`;
+        const doorMesh = new THREE.Mesh(facade.doors, doorMaterial);
+        doorMesh.name = `buildings:doors:${key}`;
+        buildingGroup.add(wallMesh, roofMesh, frameMesh, glassMesh, doorMesh);
+        for (const object of [wallMesh, roofMesh, frameMesh, glassMesh, doorMesh]) {
           chunks.push({ object, ...chunkCentre(key), range: BUILDING_RANGE });
         }
       }
@@ -339,5 +392,5 @@ export async function loadWorld(
     }
   }
 
-  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList };
+  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList };
 }

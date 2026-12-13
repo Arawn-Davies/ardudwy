@@ -13,13 +13,15 @@ import numpy as np
 
 from .config import WorldConfig
 from .grid import bng_to_world
-from .roads import EDGE_MARGIN, tile_extent
+from .roads import EDGE_MARGIN, ROAD_WIDTHS, tile_extent
 from .geometry import inside as _inside
 from .terrain import sample_grid
 
 # spacing (m), minimum, default and maximum height (m)
-TREE = {"spacing": 7.0, "min": 3.0, "default": 8.0, "max": 25.0}
-BUSH = {"spacing": 4.0, "min": 0.8, "default": 1.5, "max": 3.0}
+# spacing (m), minimum, default and maximum height (m), and clearance (m) kept
+# from the edge of any road or path so crowns do not hang over it
+TREE = {"spacing": 5.0, "min": 3.0, "default": 7.0, "max": 15.0, "clear": 2.5}
+BUSH = {"spacing": 4.0, "min": 0.8, "default": 1.5, "max": 3.0, "clear": 1.0}
 CANOPY = 1.0  # LiDAR must show at least this much standing to be trusted
 
 
@@ -38,7 +40,7 @@ def _jitter(way_id: int, i: int, j: int) -> tuple[float, float]:
     return ((h & 0xFFFF) / 65536.0, ((h >> 16) & 0xFFFF) / 65536.0)
 
 
-def _plant(way_id: int, polygon, rule: dict, dsm: Path, dtm: Path):
+def _plant(way_id: int, polygon, rule: dict, dsm: Path, dtm: Path, roads: np.ndarray):
     """(e, n, height) for every plant of one area, in BNG."""
     s = rule["spacing"]
     es = [p[0] for p in polygon]
@@ -53,6 +55,8 @@ def _plant(way_id: int, polygon, rule: dict, dsm: Path, dtm: Path):
     e = np.array([p[0] for p in pts])
     n = np.array([p[1] for p in pts])
     keep = _inside(polygon, e, n)
+    e, n = e[keep], n[keep]
+    keep = _clear_of_roads(e, n, roads, rule["clear"])
     e, n = e[keep], n[keep]
     if e.size == 0:
         return []
@@ -69,19 +73,53 @@ def _plant(way_id: int, polygon, rule: dict, dsm: Path, dtm: Path):
     return list(zip(e.tolist(), n.tolist(), h.tolist()))
 
 
+def _road_segments(snapshot: dict) -> np.ndarray:
+    """(n, 5) array of e0, n0, e1, n1, half width for every road and path segment."""
+    rows = []
+    for way in snapshot["ways"]:
+        width = ROAD_WIDTHS.get(way["tags"].get("highway"))
+        if width is None:
+            continue
+        pts = way["points"]
+        for (e0, n0), (e1, n1) in zip(pts, pts[1:]):
+            rows.append((e0, n0, e1, n1, width / 2))
+    return np.array(rows, dtype=np.float64).reshape(-1, 5)
+
+
+def _clear_of_roads(e: np.ndarray, n: np.ndarray, segs: np.ndarray, clearance: float) -> np.ndarray:
+    """True where a plant at (e, n) is at least `clearance` beyond every road's edge."""
+    keep = np.ones(e.shape, dtype=bool)
+    if segs.size == 0 or e.size == 0:
+        return keep
+    reach = segs[:, 4].max() + clearance
+    near = (
+        (np.minimum(segs[:, 0], segs[:, 2]) <= e.max() + reach)
+        & (np.maximum(segs[:, 0], segs[:, 2]) >= e.min() - reach)
+        & (np.minimum(segs[:, 1], segs[:, 3]) <= n.max() + reach)
+        & (np.maximum(segs[:, 1], segs[:, 3]) >= n.min() - reach)
+    )
+    for e0, n0, e1, n1, half in segs[near]:
+        de, dn = e1 - e0, n1 - n0
+        len2 = de * de + dn * dn
+        t = np.zeros(e.shape) if len2 == 0 else np.clip(((e - e0) * de + (n - n0) * dn) / len2, 0, 1)
+        keep &= np.hypot(e - e0 - de * t, n - n0 - dn * t) >= half + clearance
+    return keep
+
+
 def build_vegetation(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> dict:
     """{"trees": [(x, z, height)], "bushes": [...]} in world metres, inside the tiles."""
     x_min, z_min, x_max, z_max = tile_extent(cfg)
     lo_x, lo_z = x_min + EDGE_MARGIN, z_min + EDGE_MARGIN
     hi_x, hi_z = x_max - EDGE_MARGIN, z_max - EDGE_MARGIN
     out: dict[str, list] = {"trees": [], "bushes": []}
+    roads = _road_segments(snapshot)
     for way in sorted(snapshot["ways"], key=lambda w: w["id"]):
         kind = _kind(way["tags"])
         pts = [tuple(p) for p in way["points"]]
         if kind is None or len(pts) < 4 or pts[0] != pts[-1]:
             continue
         rule = TREE if kind == "trees" else BUSH
-        for e, n, h in _plant(way["id"], pts, rule, dsm, dtm):
+        for e, n, h in _plant(way["id"], pts, rule, dsm, dtm, roads):
             x, z = bng_to_world(e, n, cfg)
             if lo_x <= x <= hi_x and lo_z <= z <= hi_z:
                 out[kind].append((round(x, 2), round(z, 2), round(h, 2)))

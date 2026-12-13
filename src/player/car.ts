@@ -29,8 +29,8 @@ export const ROAD_SURFACE: Surface = { grip: 0.9, rolling: 0.25 };
 /** Grass, mud and rough ground: half the grip and much more drag. */
 export const GROUND_SURFACE: Surface = { grip: 0.45, rolling: 1.2 };
 
-export const WHEELBASE = 2.5; // metres
-export const TRACK = 1.5;
+export const WHEELBASE = 1.9; // metres: a small hatchback
+export const TRACK = 1.13;
 const ENGINE = 4.2; // metres per second squared in low gear: enough to pull up a 37% hill
 // Above about 24 mph the engine's power, not its low gearing, is the limit, so
 // acceleration falls away as speed rises: about 12 s to 60 mph, 90 mph flat out.
@@ -85,8 +85,12 @@ export function stepCar(
   let braking = input.handbrake ? HANDBRAKE : 0;
   if (!input.handbrake) {
     if (input.throttle > 0) {
-      const pull = Math.min(ENGINE, POWER / Math.max(Math.abs(car.speed), 1e-6));
-      drive = Math.min(pull * input.throttle, traction);
+      if (car.speed < -STILL) {
+        braking += BRAKE * input.throttle; // rolling backwards: W is the brake first
+      } else {
+        const pull = Math.min(ENGINE, POWER / Math.max(Math.abs(car.speed), 1e-6));
+        drive = Math.min(pull * input.throttle, traction);
+      }
     } else if (input.throttle < 0) {
       if (car.speed > STILL) braking += BRAKE * -input.throttle;
       else if (car.speed > -MAX_REVERSE) drive = -Math.min(REVERSE_ENGINE * -input.throttle, traction);

@@ -137,7 +137,13 @@ test("loadWorld without roads or structures adds neither", async () => {
 test("loadWorld adds building walls and roofs", async () => {
   const { group } = await loadWorld(withExtras, "world/", extrasFetch);
   const buildings = group.getObjectByName("buildings")!;
-  expect(buildings.children.map((c) => c.name)).toEqual(["buildings:walls:0_0", "buildings:roofs:0_0"]);
+  expect(buildings.children.map((c) => c.name)).toEqual([
+    "buildings:walls:0_0",
+    "buildings:roofs:0_0",
+    "buildings:frames:0_0",
+    "buildings:glass:0_0",
+    "buildings:doors:0_0",
+  ]);
 });
 
 // A backdrop that slopes: sample (j, i) of the 5 x 5, 50 m grid is 10 m * i + 1 m * j,
@@ -362,4 +368,78 @@ test("loadWorld hands back the roads it read, for whoever walks them", async () 
   const { roads } = await loadWorld(withExtras, "world/", extrasFetch);
   expect(roads.map((r) => r.id)).toEqual(["1:0"]);
   expect((await loadWorld(manifest, "world/", okFetch)).roads).toEqual([]);
+});
+
+test("tiles are coloured by their land cover where there is one", async () => {
+  const covered: WorldManifest = {
+    ...manifest,
+    tileSize: 4,
+    samples: 5,
+    cover: { classes: ["grass", "sand"], samples: 3, step: 2 },
+    tiles: [{ tx: 0, tz: 0, file: "tiles/0_0/height.bin", cover: "tiles/0_0/cover.bin" }],
+  };
+  const { group, failed } = await loadWorld(covered, "world/", async (url) =>
+    url.endsWith("cover.bin") ? new Uint8Array(9).fill(1).buffer : grid(5),
+  );
+  expect(failed).toEqual([]);
+  const tile = group.getObjectByName("tile:0_0") as unknown as {
+    levels: { object: { geometry: { getAttribute(n: string): unknown }; material: { vertexColors: boolean } } }[];
+  };
+  expect(tile.levels[0].object.geometry.getAttribute("color")).toBeDefined();
+  expect(tile.levels[0].object.material.vertexColors).toBe(true);
+});
+
+test("a missing cover file is reported and the tile is still drawn", async () => {
+  const covered: WorldManifest = {
+    ...manifest,
+    cover: { classes: ["grass"], samples: 3, step: 2 },
+    tiles: [{ tx: 0, tz: 0, file: "tiles/0_0/height.bin", cover: "tiles/0_0/cover.bin" }],
+  };
+  const { group, failed } = await loadWorld(covered, "world/", async (url) => {
+    if (url.endsWith("cover.bin")) throw new Error("HTTP 404");
+    return grid(5);
+  });
+  expect(failed).toEqual([{ key: "cover:0_0", reason: "HTTP 404" }]);
+  expect(group.getObjectByName("tile:0_0")).toBeDefined();
+});
+
+test("loadWorld draws walls, hedges and fences in chunks, and reports a bad file", async () => {
+  const fenced: WorldManifest = { ...manifest, barriers: { file: "barriers.json" } };
+  const bars = JSON.stringify({
+    barriers: [
+      { id: "1:0", kind: "wall", points: [1, 1, 3, 1] },
+      { id: "2:0", kind: "hedge", points: [5, 1, 7, 1] },
+    ],
+  });
+  const { group, chunks, failed } = await loadWorld(fenced, "world/", async (url) =>
+    url.endsWith("barriers.json") ? text(bars) : grid(5),
+  );
+  expect(failed).toEqual([]);
+  expect(group.getObjectByName("barriers:wall:0_0")).toBeDefined();
+  expect(group.getObjectByName("barriers:hedge:1_0")).toBeDefined();
+  expect(chunks.some((c) => c.object.name === "barriers:wall:0_0")).toBe(true);
+  const bad = await loadWorld(fenced, "world/", async (url) => (url.endsWith("barriers.json") ? text("{}") : grid(5)));
+  expect(bad.failed.map((f) => f.key)).toEqual(["barriers"]);
+});
+
+test("loadWorld hands back the buildings it read, kinds and doors included", async () => {
+  const doors = JSON.stringify({
+    buildings: [{ id: 1, base: 0, top: 6, kind: "retail", door: [1.5, 2], points: [1, 1, 2, 1, 2, 2, 1, 2] }],
+  });
+  const { buildings } = await loadWorld({ ...manifest, buildings: { file: "buildings.json" } }, "world/", async (url) =>
+    url.endsWith("buildings.json") ? text(doors) : grid(5),
+  );
+  expect(buildings).toHaveLength(1);
+  expect(buildings[0].kind).toBe("retail");
+  expect(buildings[0].door).toEqual([1.5, 2]);
+});
+
+test("buildings are drawn with their windows and doors", async () => {
+  const doors = JSON.stringify({
+    buildings: [{ id: 1, base: 0, top: 8, kind: "house", door: [2, 3], points: [0, 0, 4, 0, 4, 3, 0, 3] }],
+  });
+  const { group } = await loadWorld({ ...manifest, buildings: { file: "buildings.json" } }, "world/", async (url) =>
+    url.endsWith("buildings.json") ? text(doors) : grid(5),
+  );
+  for (const part of ["glass", "frames", "doors"]) expect(group.getObjectByName(`buildings:${part}:0_0`)).toBeDefined();
 });

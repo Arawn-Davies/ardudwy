@@ -77,10 +77,10 @@ test("at a dead end they turn round", () => {
   expect([p.from, p.to]).toEqual([g.find(20, 0)!, g.find(10, 0)!]);
 });
 
-test("they keep to the side of a street and near the middle of a path", () => {
+test("they walk on the pavement beside a street and near the middle of a path", () => {
   const g = buildWalkGraph([street, path]);
   const onStreet = pedestrianPose({ from: g.find(0, 0)!, to: g.find(10, 0)!, t: 0.5, speed: 1, seed: 1 }, g);
-  expect(Math.abs(onStreet.z)).toBeCloseTo(1.6); // 4 m wide: 0.4 m in from the edge
+  expect(Math.abs(onStreet.z)).toBeCloseTo(2.8); // 4 m carriageway: 0.8 m beyond its edge
   const back = pedestrianPose({ from: g.find(10, 0)!, to: g.find(0, 0)!, t: 0.5, speed: 1, seed: 1 }, g);
   expect(back.z).toBeCloseTo(-onStreet.z); // the other side when walking the other way
   const onPath = pedestrianPose({ from: g.find(10, 0)!, to: g.find(10, -15)!, t: 0.5, speed: 1, seed: 1 }, g);
@@ -123,14 +123,14 @@ const lone = () => {
 test("a walker cannot stand inside a pedestrian", () => {
   const { g, p } = lone();
   const out = avoidPedestrians(0.2, -10, 0.35, [p], g);
-  expect(Math.hypot(out.x - 0, out.z + 10)).toBeCloseTo(0.35 + 0.3);
+  expect(Math.hypot(out.x - 0, out.z + 10)).toBeCloseTo(0.35 + 0.2);
   expect(out.x).toBeGreaterThan(0);
   expect(avoidPedestrians(5, -10, 0.35, [p], g)).toEqual({ x: 5, z: -10 });
 });
 
 test("a moving car knocks down the pedestrian it runs into", () => {
   const { g, p } = lone();
-  const hit = knockDown([p], g, { x: 0, z: -8, heading: 0, speed: 10 });
+  const hit = knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 10 });
   expect(hit).toBe(1);
   expect(p.down).toBeDefined();
   stepPedestrians([p], g, 0.1);
@@ -164,7 +164,7 @@ test("reversing into someone knocks them the way the car is travelling", () => {
 
 test("someone knocked down lies where they fell, then gets up and walks on", () => {
   const { g, p } = lone();
-  knockDown([p], g, { x: 0, z: -8, heading: 0, speed: 10 });
+  knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 10 });
   const fell = pedestrianPose(p, g);
   stepPedestrians([p], g, 1);
   const lying = pedestrianPose(p, g);
@@ -179,7 +179,7 @@ test("someone knocked down lies where they fell, then gets up and walks on", () 
 
 test("someone already down is not knocked again", () => {
   const { g, p } = lone();
-  knockDown([p], g, { x: 0, z: -8, heading: 0, speed: 10 });
+  knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 10 });
   const first = { ...p.down! };
   expect(knockDown([p], g, { x: first.x, z: first.z + 1, heading: 0, speed: 10 })).toBe(0);
   expect(p.down).toEqual(first);
@@ -188,14 +188,46 @@ test("someone already down is not knocked again", () => {
 test("a faster car throws them further", () => {
   const slow = lone();
   const fast = lone();
-  knockDown([slow.p], slow.g, { x: 0, z: -8, heading: 0, speed: 4 });
-  knockDown([fast.p], fast.g, { x: 0, z: -8, heading: 0, speed: 30 });
+  knockDown([slow.p], slow.g, { x: 0, z: -8.2, heading: 0, speed: 4 });
+  knockDown([fast.p], fast.g, { x: 0, z: -8.2, heading: 0, speed: 30 });
   expect(pedestrianPose(fast.p, fast.g).z).toBeLessThan(pedestrianPose(slow.p, slow.g).z);
 });
 
 test("a pedestrian who is down does not block a walker", () => {
   const { g, p } = lone();
-  knockDown([p], g, { x: 0, z: -8, heading: 0, speed: 10 });
+  knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 10 });
   const at = pedestrianPose(p, g);
   expect(avoidPedestrians(at.x, at.z, 0.35, [p], g)).toEqual({ x: at.x, z: at.z });
+});
+
+test("they never jump: turning a corner or round at a dead end, they walk across", () => {
+  const g = buildWalkGraph([street, path]);
+  const peds = spawnPedestrians(g, 30, 4);
+  let last = peds.map((p) => pedestrianPose(p, g));
+  for (let k = 0; k < 600; k++) {
+    stepPedestrians(peds, g, 0.1);
+    const now = peds.map((p) => pedestrianPose(p, g));
+    now.forEach((q, i) => {
+      expect(Math.hypot(q.x - last[i].x, q.z - last[i].z)).toBeLessThanOrEqual((peds[i].speed + 1.6) * 0.1 + 1e-6);
+    });
+    last = now;
+  }
+});
+
+test("getting up, they walk back to their way rather than appearing on it", () => {
+  const { g, p } = lone();
+  stepPedestrians([p], g, 0.1);
+  expect(knockDown([p], g, { x: 0, z: -8.3, heading: 0, speed: 30 })).toBe(1);
+  const fell = pedestrianPose(p, g);
+  for (let k = 0; k < 81; k++) stepPedestrians([p], g, 0.1); // up again after 8 s
+  const first = pedestrianPose(p, g);
+  expect(Math.hypot(first.x - fell.x, first.z - fell.z)).toBeLessThan(0.5);
+});
+
+test("someone thrown at a building lands outside it", () => {
+  const { g, p } = lone();
+  // a wall of a building just north of them
+  const clear = (x: number, z: number) => (z < -11 ? { x, z: -11 } : { x, z });
+  knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 30 }, clear);
+  expect(p.down!.z).toBeGreaterThanOrEqual(-11);
 });

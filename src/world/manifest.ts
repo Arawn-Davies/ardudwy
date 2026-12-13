@@ -1,7 +1,7 @@
 import type { Origin } from "./coords";
 
 export type HeightEncoding = { scale: number; offset: number };
-export type TileEntry = { tx: number; tz: number; file: string };
+export type TileEntry = { tx: number; tz: number; file: string; cover?: string };
 export type StructureEntry = {
   name: string;
   file: string;
@@ -26,6 +26,9 @@ export type WorldManifest = {
   roads?: { file: string };
   buildings?: { file: string };
   water?: { file: string };
+  barriers?: { file: string };
+  /** Land-cover classes, and the size and spacing (in height samples) of each tile's cover grid. */
+  cover?: { classes: string[]; samples: number; step: number };
   vegetation?: { trees: PlantFile; bushes: PlantFile };
   structures: StructureEntry[];
 };
@@ -70,6 +73,16 @@ export function parseManifest(json: unknown): WorldManifest {
   const roads = m.roads === undefined ? undefined : { file: str(obj(m.roads, "roads"), "file", "roads") };
   const buildings =
     m.buildings === undefined ? undefined : { file: str(obj(m.buildings, "buildings"), "file", "buildings") };
+  const barriers =
+    m.barriers === undefined ? undefined : { file: str(obj(m.barriers, "barriers"), "file", "barriers") };
+  const coverBlock = m.cover === undefined ? undefined : obj(m.cover, "cover");
+  const cover = coverBlock
+    ? {
+        classes: arr(coverBlock, "classes").map((c) => String(c)),
+        samples: num(coverBlock, "samples", "cover"),
+        step: num(coverBlock, "step", "cover"),
+      }
+    : undefined;
   const water = m.water === undefined ? undefined : { file: str(obj(m.water, "water"), "file", "water") };
   const plantFile = (parent: Rec, key: string): PlantFile => {
     const o = obj(parent[key], `vegetation.${key}`);
@@ -99,7 +112,9 @@ export function parseManifest(json: unknown): WorldManifest {
     tiles: arr(m, "tiles").map((t, i) => {
       const path = `tiles[${i}]`;
       const tile = obj(t, path);
-      return { tx: num(tile, "tx", path), tz: num(tile, "tz", path), file: str(tile, "file", path) };
+      const entry: TileEntry = { tx: num(tile, "tx", path), tz: num(tile, "tz", path), file: str(tile, "file", path) };
+      if (tile.cover !== undefined) entry.cover = str(tile, "cover", path);
+      return entry;
     }),
     backdrop: {
       file: str(backdrop, "file", "backdrop"),
@@ -110,6 +125,8 @@ export function parseManifest(json: unknown): WorldManifest {
     ...(roads ? { roads } : {}),
     ...(buildings ? { buildings } : {}),
     ...(water ? { water } : {}),
+    ...(cover ? { cover } : {}),
+    ...(barriers ? { barriers } : {}),
     ...(vegetation ? { vegetation } : {}),
     structures,
   };

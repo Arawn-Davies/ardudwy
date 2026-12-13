@@ -1,0 +1,109 @@
+import { type Building, rectangleOf, roofOf } from "./buildings";
+
+/**
+ * Floors and stairs inside a building, shared by the windows outside and the
+ * rooms inside so they line up: one ground-floor level for the whole
+ * building, a storey per row of windows, and a straight flight of stairs
+ * between them along a side wall.
+ */
+
+export const STOREY = 2.7; // metres floor to floor
+const SILL = 0.9; // window sill above its floor
+const WINDOW_H = 1.2;
+const STEP_UP = 0.6; // metres you can step up onto a floor
+const STAIR_WIDTH = 0.9;
+const STAIR_RUN = 3.6; // metres the flight runs along the wall
+const MIN_RUN = 2.4;
+const WALL_GAP = 0.25; // metres between the stairs and the wall lining
+const END_GAP = 0.6; // metres between the foot of the stairs and the end wall
+const DOOR_CLEAR = 1.6;
+
+/** Ground floor level: the highest ground under the building, so no slope shows through. */
+export function floorLevel(b: Building, groundHeight: (x: number, z: number) => number): number {
+  const n = b.points.length / 2;
+  let high = b.base;
+  let cx = 0;
+  let cz = 0;
+  for (let i = 0; i < n; i++) {
+    high = Math.max(high, groundHeight(b.points[i * 2], b.points[i * 2 + 1]));
+    cx += b.points[i * 2] / n;
+    cz += b.points[i * 2 + 1] / n;
+  }
+  return Math.max(high, groundHeight(cx, cz)) + 0.03;
+}
+
+/** How many window rows (storeys) fit below the eaves above floor level `floor0`. */
+export function storeyCount(b: Building, floor0: number): number {
+  const { eaves } = roofOf(b);
+  return Math.max(1, Math.floor((eaves - 0.3 - WINDOW_H - SILL - floor0) / STOREY + 1e-9) + 1);
+}
+
+/** A straight flight: foot centred at (x, z), climbing `run` metres along (ux, uz), `width` across (vx, vz). */
+export type Stairs = { x: number; z: number; ux: number; uz: number; vx: number; vz: number; run: number; width: number };
+export type Plan = { floor0: number; storeys: number; stairs?: Stairs };
+
+function insidePoly(pts: number[], x: number, z: number): boolean {
+  let c = false;
+  const n = pts.length / 2;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = pts[i * 2], zi = pts[i * 2 + 1], xj = pts[j * 2], zj = pts[j * 2 + 1];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+
+/** The floors and stairs of `b`. */
+export function planOf(b: Building, groundHeight: (x: number, z: number) => number): Plan {
+  const floor0 = floorLevel(b, groundHeight);
+  const storeys = storeyCount(b, floor0);
+  if (storeys < 2) return { floor0, storeys };
+  const n = b.points.length / 2;
+  const px = (i: number) => b.points[(i % n) * 2];
+  const pz = (i: number) => b.points[(i % n) * 2 + 1];
+  let area = 0;
+  for (let i = 0; i < n; i++) area += px(i) * pz(i + 1) - px(i + 1) * pz(i);
+  const r = rectangleOf(px, pz, n, area / 2);
+  const run = Math.min(STAIR_RUN, r.a1 - r.a0 - 2 * END_GAP - 1.0);
+  if (run < MIN_RUN || r.b1 - r.b0 < STAIR_WIDTH + 2.2) return { floor0, storeys: 1 };
+  const [ux, , uz] = r.u;
+  const [vx, , vz] = r.v;
+  const off = WALL_GAP + 0.15 + STAIR_WIDTH / 2;
+  // try each side wall, each end: the first that fits and keeps clear of the door
+  for (const bb of [r.b1 - off, r.b0 + off]) {
+    for (const [a, dir] of [
+      [r.a0 + END_GAP, 1],
+      [r.a1 - END_GAP, -1],
+    ] as const) {
+      const [x, , z] = r.at(a, bb, 0);
+      const s: Stairs = { x, z, ux: ux * dir, uz: uz * dir, vx, vz, run, width: STAIR_WIDTH };
+      const corners: [number, number][] = [];
+      for (const t of [0, run]) for (const w of [-1, 1]) corners.push([x + s.ux * t + vx * w * (STAIR_WIDTH / 2), z + s.uz * t + vz * w * (STAIR_WIDTH / 2)]);
+      if (!corners.every(([cx, cz]) => insidePoly(b.points, cx, cz))) continue;
+      if (b.door) {
+        const near = [0, run / 2, run].some((t) => Math.hypot(x + s.ux * t - b.door![0], z + s.uz * t - b.door![1]) < DOOR_CLEAR);
+        if (near) continue;
+      }
+      return { floor0, storeys, stairs: s };
+    }
+  }
+  return { floor0, storeys: 1 };
+}
+
+/** Where along and across the stairs (x, z) is, or undefined if it is not over them. */
+export function onStairs(s: Stairs, x: number, z: number): number | undefined {
+  const along = (x - s.x) * s.ux + (z - s.z) * s.uz;
+  const across = (x - s.x) * s.vx + (z - s.z) * s.vz;
+  if (along < 0 || along > s.run || Math.abs(across) > s.width / 2) return undefined;
+  return along / s.run;
+}
+
+/** The floor under you at (x, z), standing at height `y`: a storey, or a step of the stairs. */
+export function floorUnder(p: Plan, x: number, z: number, y: number): number {
+  const levels: number[] = [];
+  const t = p.stairs ? onStairs(p.stairs, x, z) : undefined;
+  if (t !== undefined) for (let k = 0; k < p.storeys - 1; k++) levels.push(p.floor0 + (k + t) * STOREY);
+  else for (let k = 0; k < p.storeys; k++) levels.push(p.floor0 + k * STOREY);
+  let best = levels[0];
+  for (const l of levels) if (l <= y + STEP_UP && l > best) best = l;
+  return best;
+}

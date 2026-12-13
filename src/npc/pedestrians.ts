@@ -9,15 +9,19 @@ const WALKABLE = new Set([
 /** Kinds of way found in the town itself, where people start out. */
 const STREET = new Set(["residential", "living_street", "pedestrian", "footway", "steps", "service"]);
 
-const BODY = 0.3; // metres: a pedestrian's radius
+const BODY = 0.2; // metres: a pedestrian's radius
 const FALL_TIME = 0.4; // seconds to go from upright to flat
 const DOWN_TIME = 8; // seconds before someone knocked over gets up again
-const CAR_REACH = 1.0; // metres: radius of each of the circles that stand in for the car's body
-const CAR_SPAN = 1.3; // metres from the car's middle to its front and rear circles
+const CAR_REACH = 0.75; // metres: radius of each of the circles that stand in for the car's body
+const CAR_SPAN = 0.98; // metres from the car's middle to its front and rear circles
 const BUMP_SPEED = 0.5; // metres per second below which a car knocks no one over
 
-const KERB = 0.4; // metres in from the edge of a way that people walk
-const MAX_SIDE = 2.5;
+const KERB = 0.4; // metres in from the edge of a footpath that people walk
+const PAVEMENT = 0.8; // metres beyond the edge of a carriageway that people walk
+const MAX_SIDE = 4;
+/** Ways that carry cars: people walk beside them, not on them. */
+const CARRIAGEWAY = new Set(["residential", "unclassified", "service", "track"]);
+const CATCH_UP = 1.5; // metres per second faster than walking that someone moves to rejoin their way
 
 export type WalkGraph = {
   /** Number of points in the network. */
@@ -28,8 +32,8 @@ export type WalkGraph = {
   z(node: number): number;
   /** Points on the town's own streets, pavements and steps. */
   streets: number[];
-  /** Width in metres of the way between two neighbouring points. */
-  width(a: number, b: number): number;
+  /** How far to the right of the line between two neighbouring points people walk, metres. */
+  side(a: number, b: number): number;
 };
 
 /** The network of streets and paths, joined wherever two ways share a point. */
@@ -38,7 +42,7 @@ export function buildWalkGraph(roads: Road[]): WalkGraph {
   const zs: number[] = [];
   const ids = new Map<string, number>();
   const adj: number[][] = [];
-  const widths = new Map<string, number>();
+  const sides = new Map<string, number>();
   const inTown = new Set<number>();
   const node = (x: number, z: number) => {
     const key = `${x},${z}`;
@@ -61,7 +65,9 @@ export function buildWalkGraph(roads: Road[]): WalkGraph {
       if (prev !== undefined && prev !== here) {
         if (!adj[prev].includes(here)) adj[prev].push(here);
         if (!adj[here].includes(prev)) adj[here].push(prev);
-        widths.set(`${Math.min(prev, here)}_${Math.max(prev, here)}`, road.width);
+        const half = road.width / 2;
+        const side = CARRIAGEWAY.has(road.kind) ? half + PAVEMENT : Math.max(0, half - KERB);
+        sides.set(`${Math.min(prev, here)}_${Math.max(prev, here)}`, Math.min(MAX_SIDE, side));
       }
       prev = here;
     }
@@ -73,7 +79,7 @@ export function buildWalkGraph(roads: Road[]): WalkGraph {
     neighbours: (n) => adj[n],
     x: (n) => xs[n],
     z: (n) => zs[n],
-    width: (a, b) => widths.get(`${Math.min(a, b)}_${Math.max(a, b)}`) ?? 1,
+    side: (a, b) => sides.get(`${Math.min(a, b)}_${Math.max(a, b)}`) ?? 0,
   };
 }
 
@@ -88,11 +94,15 @@ export type Pedestrian = {
   /** Their own run of random choices. */
   seed: number;
   /** Set while they are on the ground after being hit: where they lie and for how long so far. */
-  down?: { x: number; z: number; heading: number; elapsed: number };
+  down?: { x: number; z: number; heading: number; elapsed: number; lasts?: number };
+  /** Set while they have left their way (running off, or coming at you): where they are. */
+  free?: { x: number; z: number; heading: number };
+  /** Where they are drawn: follows their place on the way without ever jumping. */
+  shown?: { x: number; z: number };
 };
 
 /** A repeatable random number in [0, 1) and the seed for the next one. */
-function draw(seed: number): [number, number] {
+export function draw(seed: number): [number, number] {
   const s = (seed + 0x6d2b79f5) | 0;
   let t = Math.imul(s ^ (s >>> 15), 1 | s);
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
@@ -100,6 +110,21 @@ function draw(seed: number): [number, number] {
 }
 
 /** Scatter `count` pedestrians over the network; the same seed gives the same crowd. */
+/** The point of the network nearest (x, z). */
+export function nearestNode(graph: WalkGraph, x: number, z: number): number | undefined {
+  let best: number | undefined;
+  let bestD = Infinity;
+  for (let n = 0; n < graph.count; n++) {
+    if (graph.neighbours(n).length === 0) continue;
+    const d = (graph.x(n) - x) ** 2 + (graph.z(n) - z) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = n;
+    }
+  }
+  return best;
+}
+
 export function spawnPedestrians(graph: WalkGraph, count: number, seed: number): Pedestrian[] {
   const out: Pedestrian[] = [];
   const anywhere = Array.from({ length: graph.count }, (_, n) => n).filter((n) => graph.neighbours(n).length > 0);
@@ -128,7 +153,12 @@ export function stepPedestrians(peds: Pedestrian[], graph: WalkGraph, dt: number
   for (const p of peds) {
     if (p.down) {
       p.down.elapsed += dt;
-      if (p.down.elapsed >= DOWN_TIME) delete p.down; // up again, back to their way
+      p.shown = { x: p.down.x, z: p.down.z };
+      if (p.down.elapsed >= (p.down.lasts ?? DOWN_TIME)) delete p.down; // up again; they walk back to their way
+      continue;
+    }
+    if (p.free) {
+      p.shown = { x: p.free.x, z: p.free.z }; // moved by their behaviour, not along a way
       continue;
     }
     let remaining = p.speed * dt;
@@ -152,6 +182,16 @@ export function stepPedestrians(peds: Pedestrian[], graph: WalkGraph, dt: number
       }
       p.t = 0;
     }
+    const target = placeOnWay(p, graph);
+    if (!p.shown) {
+      p.shown = target;
+    } else {
+      const dx = target.x - p.shown.x;
+      const dz = target.z - p.shown.z;
+      const d = Math.hypot(dx, dz);
+      const most = (p.speed + CATCH_UP) * dt;
+      p.shown = d <= most ? target : { x: p.shown.x + (dx / d) * most, z: p.shown.z + (dz / d) * most };
+    }
   }
 }
 
@@ -166,17 +206,24 @@ export function pedestrianPose(
   if (p.down) {
     return { x: p.down.x, z: p.down.z, heading: p.down.heading, fallen: Math.min(1, p.down.elapsed / FALL_TIME) };
   }
+  if (p.free) return { x: p.free.x, z: p.free.z, heading: p.free.heading, fallen: 0 };
+  const on = placeOnWay(p, graph);
+  const at = p.shown ?? on;
+  return { x: at.x, z: at.z, heading: on.heading, fallen: 0 };
+}
+
+/** Their exact place on the way: the line between two points, offset to its right-hand side. */
+function placeOnWay(p: Pedestrian, graph: WalkGraph): { x: number; z: number; heading: number } {
   const ax = graph.x(p.from);
   const az = graph.z(p.from);
   const dx = graph.x(p.to) - ax;
   const dz = graph.z(p.to) - az;
   const heading = Math.atan2(-dx, -dz);
-  const side = Math.min(MAX_SIDE, Math.max(0, graph.width(p.from, p.to) / 2 - KERB));
+  const side = graph.side(p.from, p.to);
   return {
     x: ax + dx * p.t + Math.cos(heading) * side,
     z: az + dz * p.t - Math.sin(heading) * side,
     heading,
-    fallen: 0,
   };
 }
 
@@ -217,6 +264,10 @@ export function knockDown(
   peds: Pedestrian[],
   graph: WalkGraph,
   car: { x: number; z: number; heading: number; speed: number },
+  /** Where something asked to land at (x, z) can be, given what is solid. */
+  clear: (x: number, z: number) => { x: number; z: number } = (x, z) => ({ x, z }),
+  /** Told about each person knocked down, after they have been. */
+  onHit: (p: Pedestrian) => void = () => {},
 ): number {
   if (Math.abs(car.speed) < BUMP_SPEED) return 0;
   const fx = -Math.sin(car.heading);
@@ -234,13 +285,15 @@ export function knockDown(
     );
     if (!touching) continue;
     const thrown = Math.min(6, 0.5 + Math.abs(car.speed) * 0.12);
+    const land = clear(at.x + fx * way * thrown, at.z + fz * way * thrown);
     p.down = {
-      x: at.x + fx * way * thrown,
-      z: at.z + fz * way * thrown,
+      x: land.x,
+      z: land.z,
       heading: Math.atan2(-fx * way, -fz * way),
       elapsed: 0,
     };
     hit++;
+    onHit(p);
   }
   return hit;
 }

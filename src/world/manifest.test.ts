@@ -64,3 +64,20 @@ test("parseManifest rejects a structure without a size", () =>
   expect(() => parseManifest({ ...good, structures: [{ name: "x", file: "f", cell: 1, x: 0, z: 0 }] })).toThrow(
     /structures\[0\]\.cols/,
   ));
+
+test("parseManifest reads the land cover block and each tile's cover file", () => {
+  const m = parseManifest({
+    ...good,
+    cover: { classes: ["grass", "sand"], samples: 129, step: 2 },
+    tiles: [{ file: "tiles/-6_-5/height.bin", cover: "tiles/-6_-5/cover.bin", tx: -6, tz: -5 }],
+  });
+  expect(m.cover).toEqual({ classes: ["grass", "sand"], samples: 129, step: 2 });
+  expect(m.tiles[0].cover).toBe("tiles/-6_-5/cover.bin");
+  expect(parseManifest(good).cover).toBeUndefined();
+  expect(parseManifest(good).tiles[0].cover).toBeUndefined();
+});
+
+test("parseManifest reads the optional barriers file", () => {
+  expect(parseManifest({ ...good, barriers: { file: "barriers.json" } }).barriers).toEqual({ file: "barriers.json" });
+  expect(parseManifest(good).barriers).toBeUndefined();
+});

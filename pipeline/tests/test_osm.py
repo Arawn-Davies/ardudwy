@@ -49,6 +49,12 @@ def test_normalise_keeps_water_tags():
     }
 
 
+def test_normalise_keeps_land_cover_tags():
+    raw = {"elements": [{"type": "way", "id": 1, "tags": {"leisure": "golf_course", "golf": "bunker", "fixme": "x"},
+                         "geometry": [{"lat": 1.0, "lon": 2.0}]}]}  # fmt: skip
+    assert normalise(raw, fake_to_bng, "2026-12-12")["ways"][0]["tags"] == {"golf": "bunker", "leisure": "golf_course"}
+
+
 def test_normalise_records_provenance():
     snap = normalise(RAW, fake_to_bng, "2026-12-12")
     assert snap["crs"] == "EPSG:27700"
@@ -86,8 +92,11 @@ def test_overpass_query_asks_for_highways_and_castles_in_the_box():
     assert 'way["highway"](52.10000,-4.20000,52.30000,-4.00000)' in q
     assert 'way["historic"="castle"](52.10000,-4.20000,52.30000,-4.00000)' in q
     assert 'way["building"](52.10000,-4.20000,52.30000,-4.00000)' in q
-    assert 'way["natural"~"^(water|wood|scrub)$"](52.10000,-4.20000,52.30000,-4.00000)' in q
-    assert 'way["landuse"="forest"](52.10000,-4.20000,52.30000,-4.00000)' in q
+    assert 'way["landuse"](52.10000,-4.20000,52.30000,-4.00000)' in q
+    assert 'way["natural"](52.10000,-4.20000,52.30000,-4.00000)' in q
+    assert 'way["leisure"](52.10000,-4.20000,52.30000,-4.00000)' in q
+    assert 'way["golf"](52.10000,-4.20000,52.30000,-4.00000)' in q
+    assert 'way["barrier"](52.10000,-4.20000,52.30000,-4.00000)' in q
     assert q.endswith("out geom;")
 
 

@@ -1,0 +1,104 @@
+import * as THREE from "three";
+import { expect, test } from "vitest";
+import { buildHumanFigure, createCrowd } from "./human";
+import { buildWalkGraph } from "./pedestrians";
+
+const size = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
+const box = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);
+
+test("a figure is a little over a metre tall and standing on the ground", () => {
+  const { group } = buildHumanFigure(0);
+  group.updateMatrixWorld(true);
+  const b = box(group);
+  expect(b.min.y).toBeCloseTo(0, 1);
+  expect(b.max.y).toBeGreaterThan(1.0);
+  expect(b.max.y).toBeLessThan(1.12);
+  const s = size(group);
+  expect(s.x).toBeGreaterThan(0.27);
+  expect(s.x).toBeLessThan(0.42);
+});
+
+test("a figure can sit, knees forward, at the wheel", () => {
+  const { group, sit } = buildHumanFigure(0);
+  sit();
+  group.updateMatrixWorld(true);
+  const legs = box(group.getObjectByName("leftLeg")!);
+  expect(legs.min.y).toBeGreaterThan(0.4); // the feet are off the ground, level with the hips
+  expect(legs.min.z).toBeLessThan(-0.3); // legs out in front
+});
+
+test("it has a head, a body, two arms and two legs", () => {
+  const { group } = buildHumanFigure(0);
+  const names = new Set<string>();
+  group.traverse((o) => names.add(o.name));
+  for (const part of ["head", "torso", "leftArm", "rightArm", "leftLeg", "rightLeg"]) expect(names).toContain(part);
+});
+
+test("walking swings each leg forward in turn, with the opposite arm", () => {
+  const { group, animate } = buildHumanFigure(0);
+  const footZ = (name: string) => box(group.getObjectByName(name)!).min.z;
+  animate(Math.PI / 2); // left leg forward
+  group.updateMatrixWorld(true);
+  expect(footZ("leftLeg")).toBeLessThan(footZ("rightLeg") - 0.15); // forward is -z
+  expect(box(group.getObjectByName("rightArm")!).min.z).toBeLessThan(box(group.getObjectByName("leftArm")!).min.z);
+  animate(-Math.PI / 2);
+  group.updateMatrixWorld(true);
+  expect(footZ("rightLeg")).toBeLessThan(footZ("leftLeg") - 0.15);
+});
+
+test("people look different from one another", () => {
+  const colourOf = (seed: number) => {
+    const out: string[] = [];
+    buildHumanFigure(seed).group.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (m?.color) out.push(m.color.getHexString());
+    });
+    return out.join();
+  };
+  const looks = new Set([0, 1, 2, 3, 4, 5, 6, 7].map(colourOf));
+  expect(looks.size).toBeGreaterThan(5);
+});
+
+const g = buildWalkGraph([{ id: "1:0", kind: "footway", width: 1, points: [0, 0, 0, -100] }]);
+const walker = (t: number) => ({ from: g.find(0, 0)!, to: g.find(0, -100)!, t, speed: 1.2, seed: 1 });
+
+test("the crowd draws one figure per person near the viewer and none for those far away", () => {
+  const crowd = createCrowd(5);
+  const people = [walker(0.1), walker(0.2), walker(0.9)];
+  const drawn = crowd.update(people, g, () => 0, 0, -10, 50, 1 / 60);
+  expect(drawn).toBe(2); // the third is 80 m off
+  const head = crowd.group.getObjectByName("crowd:head") as THREE.InstancedMesh;
+  expect(head.count).toBe(3);
+  const m = new THREE.Matrix4();
+  head.getMatrixAt(2, m);
+  expect(new THREE.Vector3().setFromMatrixScale(m).x).toBe(0); // hidden
+});
+
+test("someone knocked down is drawn lying on the ground", () => {
+  const crowd = createCrowd(1);
+  const p = { ...walker(0.1), down: { x: 0, z: -10, heading: 0, elapsed: 5 } };
+  crowd.update([p], g, () => 0, 0, 0, 50, 1 / 60);
+  const head = crowd.group.getObjectByName("crowd:head") as THREE.InstancedMesh;
+  const m = new THREE.Matrix4();
+  head.getMatrixAt(0, m);
+  const at = new THREE.Vector3().setFromMatrixPosition(m);
+  expect(at.y).toBeLessThan(0.5); // the head's pivot is down at the ground
+});
+
+test("people can be dressed as police", () => {
+  const crowd = createCrowd(2);
+  crowd.dress(1, true);
+  const torso = crowd.group.getObjectByName("crowd:torso") as THREE.InstancedMesh;
+  const c = new THREE.Color();
+  torso.getColorAt(1, c);
+  expect(c.getHexString()).toBe(new THREE.Color(0x16213d).getHexString());
+});
+
+test("dealers can be told apart by their dark clothes", () => {
+  const crowd = createCrowd(3);
+  crowd.dress(2, false, true);
+  const torso = crowd.group.getObjectByName("crowd:torso") as THREE.InstancedMesh;
+  const c = new THREE.Color();
+  torso.getColorAt(2, c);
+  expect(c.getHexString()).toBe(new THREE.Color(0x101010).getHexString());
+});

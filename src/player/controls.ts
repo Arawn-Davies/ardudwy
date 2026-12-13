@@ -1,20 +1,32 @@
 import * as THREE from "three";
 import { keepAboveGround, stepFly } from "../camera/flyCamera";
 import { type Car, type Surface, newCar, stepCar } from "./car";
-import { driveStep } from "./drive";
+import { keepInside } from "../world/interiors";
+import { coast, driveStep } from "./drive";
 import { type Walker, followCamera, stepWalker } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive";
+export type ControlState = {
+  mode: Mode;
+  camera: { x: number; y: number; z: number };
+  yaw: number;
+  pitch: number;
+  walker: { x: number; y: number; z: number };
+  car?: { x: number; z: number; heading: number; speed: number };
+};
 
 const LOOK_SENSITIVITY = 0.002; // radians per pixel
 const MAX_PITCH = Math.PI / 2 - 0.01;
 const EYE_CLEARANCE = 1.7; // metres the flying camera stays above the floor
-const FOLLOW_DISTANCE = 5; // metres the camera trails the walker
+const FOLLOW_DISTANCE = 4.5; // metres the camera trails the walker
+const INDOOR_DISTANCE = 1.6; // metres the camera trails you indoors
+const INDOOR_HEIGHT = 2.2; // metres above the floor the camera stays indoors, under the ceiling
+const SHOULDER = 0.9; // metres to their right, so the crosshair is not hidden behind them
 const CAMERA_CLEARANCE = 0.4; // metres the follow camera stays above the floor
-const CHASE_DISTANCE = 8; // metres the camera trails the car
+const CHASE_DISTANCE = 6.5; // metres the camera trails the car
 const REACH = 5; // metres within which the walker can get into the car
-const WALKER_RADIUS = 0.35; // metres
-const CAR_RADIUS = 1.2;
+const WALKER_RADIUS = 0.22; // metres
+const CAR_RADIUS = 0.9;
 const MPH = 2.23694; // metres per second to miles per hour
 
 /**
@@ -39,12 +51,40 @@ export function attachControls(
   solidAt: (x: number, z: number, radius: number) => { x: number; z: number },
   /** What the car's wheels are on at (x, z). */
   surfaceAt: (x: number, z: number) => Surface,
-): { update(dt: number): void; mode(): Mode; mph(): number; car(): Car | undefined } {
+): {
+  update(dt: number): void;
+  mode(): Mode;
+  mph(): number;
+  car(): Car | undefined;
+  /** Where you are on the ground: the walker, the car, or under the flying camera. */
+  player(): { x: number; y: number; z: number };
+  /** Which way you face (0 north, positive turns left). */
+  heading(): number;
+  /** Put you on foot at (x, z), out of the car. */
+  respawn(x: number, z: number): void;
+  /** Turn to look along `yaw` and `pitch`. */
+  look(yaw: number, pitch: number): void;
+  /** Everything needed to put you back where you were. */
+  snapshot(): ControlState;
+  /** Multiply walking and running speed. */
+  setPace(p: number): void;
+  /** Called first when E is pressed; returning true means it was used (a door). */
+  setUse(fn: () => boolean): void;
+  /** The footprint you are inside, which the camera stays within, or undefined outdoors. */
+  setIndoors(points: number[] | undefined): void;
+  /** While true the mouse does not turn the view (something else, such as the weapon wheel, has it). */
+  holdLook(held: boolean): void;
+  restore(state: ControlState): void;
+} {
   let yaw = start.yaw;
   let pitch = start.pitch;
   let mode: Mode = "fly";
   const walker: Walker = { pos: new THREE.Vector3(), vy: 0, grounded: false };
   const held = new Set<string>();
+  let use: () => boolean = () => false;
+  let pace = 1;
+  let indoors: number[] | undefined;
+  let lookHeld = false;
   let car: Car | undefined;
   let look = 0; // how far the chase camera is swung round from the car's heading
   camera.rotation.order = "YXZ";
@@ -52,7 +92,8 @@ export function attachControls(
   carMesh.visible = false;
 
   const placeCar = (x: number, z: number, heading: number) => {
-    car = newCar(x, z, heading);
+    const clear = solidAt(x, z, CAR_RADIUS); // never inside a building
+    car = newCar(clear.x, clear.z, heading);
     stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, floorAt);
     carMesh.visible = true;
   };
@@ -76,7 +117,7 @@ export function attachControls(
     if (document.pointerLockElement !== dom) void dom.requestPointerLock();
   });
   document.addEventListener("mousemove", (e) => {
-    if (document.pointerLockElement !== dom) return;
+    if (document.pointerLockElement !== dom || lookHeld) return;
     if (mode === "drive") look -= e.movementX * LOOK_SENSITIVITY;
     else yaw -= e.movementX * LOOK_SENSITIVITY;
     pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch - e.movementY * LOOK_SENSITIVITY));
@@ -91,7 +132,9 @@ export function attachControls(
       const spot = beside(at.x, at.z, yaw, 4);
       placeCar(spot.x, spot.z, yaw);
     }
-    if (e.code === "KeyE" && !e.repeat) {
+    if (e.code === "KeyE" && !e.repeat && use()) {
+      // a door took it
+    } else if (e.code === "KeyE" && !e.repeat) {
       if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= REACH) {
         mode = "drive";
         look = 0;
@@ -114,6 +157,56 @@ export function attachControls(
 
   return {
     mode: () => mode,
+    player: () => {
+      if (mode === "walk") return { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z };
+      if (mode === "drive" && car) return { x: car.x, y: car.y, z: car.z };
+      const p = camera.position;
+      return { x: p.x, y: floorAt(p.x, p.z), z: p.z };
+    },
+    heading: () => yaw,
+    setPace: (p: number) => {
+      pace = p;
+    },
+    setUse: (fn: () => boolean) => {
+      use = fn;
+    },
+    holdLook: (h: boolean) => {
+      lookHeld = h;
+    },
+    setIndoors: (points: number[] | undefined) => {
+      indoors = points;
+    },
+    snapshot: (): ControlState => ({
+      mode,
+      camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+      yaw,
+      pitch,
+      walker: { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z },
+      ...(car ? { car: { x: car.x, z: car.z, heading: car.heading, speed: car.speed } } : {}),
+    }),
+    restore: (state: ControlState) => {
+      yaw = state.yaw;
+      pitch = state.pitch;
+      camera.position.set(state.camera.x, state.camera.y, state.camera.z);
+      walker.pos.set(state.walker.x, state.walker.y, state.walker.z);
+      walker.vy = 0;
+      walker.grounded = false;
+      if (state.car) {
+        placeCar(state.car.x, state.car.z, state.car.heading);
+        car!.speed = state.car.speed;
+      }
+      mode = state.mode === "drive" && !car ? "walk" : state.mode;
+      figure.visible = mode === "walk";
+    },
+    look: (y: number, p: number) => {
+      yaw = y;
+      pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, p));
+    },
+    respawn: (x: number, z: number) => {
+      if (car) car.speed = 0;
+      startWalking(x, floorAt(x, z), z);
+      figure.visible = true;
+    },
     mph: () => (car ? Math.abs(car.speed) * MPH : 0),
     car: () => car,
     update(dt: number) {
@@ -130,7 +223,7 @@ export function attachControls(
             surfaceAt,
           );
         } else {
-          stepCar(car, { throttle: 0, steer: 0, handbrake: true }, dt, floorAt); // parked
+          coast(car, dt, floorAt, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
         }
         carMesh.position.set(car.x, car.y, car.z);
         carMesh.rotation.set(car.pitch, car.heading, -car.roll);
@@ -152,7 +245,7 @@ export function attachControls(
       } else {
         stepWalker(
           walker,
-          { forward: axis("KeyW", "KeyS"), right: axis("KeyD", "KeyA"), run: shift(), jump: held.has("Space") },
+          { forward: axis("KeyW", "KeyS"), right: axis("KeyD", "KeyA"), run: shift(), jump: held.has("Space"), pace },
           yaw,
           dt,
           floorAt,
@@ -162,8 +255,17 @@ export function attachControls(
         walker.pos.z = clear.z;
         figure.position.copy(walker.pos);
         figure.rotation.y = yaw;
-        p.copy(followCamera(walker.pos, yaw, pitch, FOLLOW_DISTANCE));
-        keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
+        if (indoors) {
+          // close in over the shoulder, and never through the walls
+          p.copy(followCamera(walker.pos, yaw, Math.max(pitch, -0.6), INDOOR_DISTANCE, SHOULDER * 0.4));
+          const held = keepInside(p.x, p.z, 0.15, indoors);
+          p.x = held.x;
+          p.z = held.z;
+          p.y = Math.min(p.y, walker.pos.y + INDOOR_HEIGHT);
+        } else {
+          p.copy(followCamera(walker.pos, yaw, pitch, FOLLOW_DISTANCE, SHOULDER));
+          keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
+        }
       }
       camera.rotation.set(pitch, yaw, 0);
     },

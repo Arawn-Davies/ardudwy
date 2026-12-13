@@ -1,0 +1,189 @@
+{
+ "crs": "EPSG:27700",
+ "licence": "ODbL-1.0",
+ "osm_base": "2026-12-12T23:57:36Z",
+ "places": [
+  {
+   "id": 29217817,
+   "name": "Ynys",
+   "place": "village",
+   "point": [
+    259713.59,
+    335281.27
+   ]
+  },
+  {
+   "id": 29217836,
+   "name": "Harlech",
+   "place": "town",
+   "point": [
+    258209.22,
+    331110.03
+   ]
+  },
+  {
+   "id": 29218286,
+   "name": "Llandanwg",
+   "place": "village",
+   "point": [
+    256971.85,
+    328350.16
+   ]
+  },
+  {
+   "id": 29218333,
+   "name": "Llanfair",
+   "place": "village",
+   "point": [
+    257708.37,
+    329456.33
+   ]
+  },
+  {
+   "id": 29218338,
+   "name": "Llanbedr",
+   "place": "village",
+   "point": [
+    258592.94,
+    326825.35
+   ]
+  },
+  {
+   "id": 1391574870,
+   "name": "Eisingrug",
+   "place": "hamlet",
+   "point": [
+    261447.45,
+    334412.8
+   ]
+  },
+  {
+   "id": 2387875496,
+   "name": "Soar",
+   "place": "village",
+   "point": [
+    261623.86,
+    335417.18
+   ]
+  },
+  {
+   "id": 2925321643,
+   "name": "Pont Cwmnantcol",
+   "place": "locality",
+   "point": [
+    261611.8,
+    326786.0
+   ]
+  },
+  {
+   "id": 2928411441,
+   "name": "Moel Goedog",
+   "place": "locality",
+   "point": [
+    261380.22,
+    332511.06
+   ]
+  },
+  {
+   "id": 2930902867,
+   "name": "Clogwyn Arllef Hillfort",
+   "place": "locality",
+   "point": [
+    259543.77,
+    328663.71
+   ]
+  },
+  {
+   "id": 2933118615,
+   "name": "Pentre Gwynfryn",
+   "place": "village",
+   "point": [
+    259701.31,
+    327180.81
+   ]
+  },
+  {
+   "id": 3199298107,
+   "name": "Pont Crafnant",
+   "place": "locality",
+   "point": [
+    261733.47,
+    328968.28
+   ]
+  },
+  {
+   "id": 3199298774,
+   "name": "Pont Cwm-yr-Afon",
+   "place": "locality",
+   "point": [
+    262176.51,
+    329836.92
+   ]
+  },
+  {
+   "id": 3200116592,
+   "name": "Pont Pen-y-bont",
+   "place": "locality",
+   "point": [
+    260746.61,
+    328018.88
+   ]
+  },
+  {
+   "id": 3527137656,
+   "name": "Pant Goleu",
+   "place": "hamlet",
+   "point": [
+    258338.45,
+    328052.12
+   ]
+  },
+  {
+   "id": 3625818438,
+   "name": "Pont Las",
+   "place": "locality",
+   "point": [
+    261036.82,
+    334532.28
+   ]
+  },
+  {
+   "id": 3646804169,
+   "name": "Rhiw-goch",
+   "place": "hamlet",
+   "point": [
+    259124.51,
+    330436.15
+   ]
+  },
+  {
+   "id": 3803544579,
+   "name": "Cefn-mine",
+   "place": "locality",
+   "point": [
+    257529.68,
+    332163.2
+   ]
+  },
+  {
+   "id": 9084426105,
+   "name": "Pont Ty-gwyn-gamlas",
+   "place": "locality",
+   "point": [
+    259864.38,
+    335304.09
+   ]
+  },
+  {
+   "id": 14046354649,
+   "name": "Fronhill",
+   "place": "hamlet",
+   "point": [
+    258069.95,
+    329675.02
+   ]
+  }
+ ],
+ "retrieved": "2026-12-12",
+ "source": "OpenStreetMap, via the Overpass API"
+}

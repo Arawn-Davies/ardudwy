@@ -1,0 +1,427 @@
+import * as THREE from "three";
+import { type Building, rectangleOf } from "./buildings";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { type Opening, facadeLayout } from "./facades";
+import { STOREY, type Stairs, floorLevel, planOf } from "./storeys";
+
+/**
+ * Going into buildings: a room the shape of the footprint, with a floor,
+ * plastered walls, a ceiling, a light and furniture to suit what the building
+ * is. Generic, not anyone's real home.
+ */
+
+const DOOR_REACH = 1.5; // metres from the door you can go in or out
+const CEILING = 2.6; // metres above the top floor, at most
+const INSET = 0.9; // metres furniture keeps from the walls
+const LINING = 0.15; // metres the inner walls stand in from the outer ones
+
+type Pt = { x: number; z: number };
+
+function corners(points: number[]): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i < points.length; i += 2) out.push({ x: points[i], z: points[i + 1] });
+  return out;
+}
+
+function inside(poly: Pt[], x: number, z: number): boolean {
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (a.z > z !== b.z > z && x < a.x + ((z - a.z) * (b.x - a.x)) / (b.z - a.z)) hit = !hit;
+  }
+  return hit;
+}
+
+/** The wall nearest (x, z): the closest point on it and the unit normal pointing into the building. */
+function nearestWall(poly: Pt[], x: number, z: number) {
+  let best = { qx: 0, qz: 0, d: Infinity, nx: 0, nz: 0 };
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const ex = b.x - a.x;
+    const ez = b.z - a.z;
+    const len2 = ex * ex + ez * ez;
+    if (len2 === 0) continue;
+    const t = Math.min(1, Math.max(0, ((x - a.x) * ex + (z - a.z) * ez) / len2));
+    const qx = a.x + ex * t;
+    const qz = a.z + ez * t;
+    const d = Math.hypot(x - qx, z - qz);
+    if (d < best.d) {
+      const len = Math.sqrt(len2);
+      let nx = -ez / len;
+      let nz = ex / len;
+      const mx = a.x + ex / 2;
+      const mz = a.z + ez / 2;
+      if (!inside(poly, mx + nx * 0.05, mz + nz * 0.05)) {
+        nx = -nx;
+        nz = -nz;
+      }
+      best = { qx, qz, d, nx, nz };
+    }
+  }
+  return best;
+}
+
+/** Keep a body of `radius` at (x, z) inside the footprint and off its walls. */
+export function keepInside(x: number, z: number, radius: number, points: number[]): Pt {
+  const poly = corners(points);
+  let p = { x, z };
+  for (let pass = 0; pass < 3; pass++) {
+    const w = nearestWall(poly, p.x, p.z);
+    if (inside(poly, p.x, p.z) && w.d >= radius) break;
+    p = { x: w.qx + w.nx * radius, z: w.qz + w.nz * radius };
+  }
+  return p;
+}
+
+/** The building whose door is within reach of (x, z), if any. */
+export function doorNear(x: number, z: number, buildings: Building[]): Building | undefined {
+  let best: Building | undefined;
+  let bestD = DOOR_REACH;
+  for (const b of buildings) {
+    if (!b.door) continue;
+    const d = Math.hypot(b.door[0] - x, b.door[1] - z);
+    if (d <= bestD) {
+      best = b;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+function doorNormal(b: Building): Pt & { dx: number; dz: number } {
+  const [dx, dz] = b.door!;
+  const w = nearestWall(corners(b.points), dx, dz);
+  return { x: w.nx, z: w.nz, dx, dz };
+}
+
+/** Where you stand on coming in: a metre inside the door. */
+export function stepInside(b: Building): Pt {
+  const n = doorNormal(b);
+  return { x: n.dx + n.x * 1.0, z: n.dz + n.z * 1.0 };
+}
+
+/** Where you stand on going out: just outside the door. */
+export function stepOutside(b: Building): Pt {
+  const n = doorNormal(b);
+  return { x: n.dx - n.x * 1.2, z: n.dz - n.z * 1.2 };
+}
+
+const HOMES = new Set(["house", "detached", "semidetached_house", "terrace", "residential", "apartments", "yes", "bungalow", "farm", "cottage"]);
+const SHOPS = new Set(["retail", "commercial", "shop", "supermarket", "kiosk"]);
+const PUBS = new Set(["pub", "hotel", "hostel"]);
+const CHAPELS = new Set(["church", "chapel", "cathedral"]);
+
+/** Floor level inside: the highest ground under the building, so no slope shows through. */
+export const interiorFloor = floorLevel;
+
+/** Spots in a furnished room where people go: behind the bar, at the tables. */
+export type Spots = { bar?: { x: number; z: number; yaw: number }; tables: { x: number; z: number }[] };
+
+/**
+ * The rooms inside a building, in world coordinates: a floor and ceiling per
+ * storey with a stairwell, the stairs, walls lined just inside the outer ones
+ * with the same windows and door as the outside, furniture and lights.
+ * `room.userData.plan` holds the floors and stairs, `room.userData.spots` where people go.
+ */
+export function buildInterior(b: Building, groundHeight: (x: number, z: number) => number = () => b.base): THREE.Group {
+  const room = new THREE.Group();
+  room.name = `interior:${b.id}`;
+  const plan = planOf(b, groundHeight);
+  room.userData.plan = plan;
+  const poly = corners(b.points);
+  const floorY = plan.floor0;
+  const top = floorY + (plan.storeys - 1) * STOREY;
+  const ceilY = top + Math.min(CEILING, Math.max(2.3, b.top - 0.3 - top));
+  const contour = poly.map((p) => new THREE.Vector2(p.x, p.z));
+  const st = plan.stairs;
+  // the stairwell: the stairs' footprint, a little wider, cut out of every floor above the ground
+  const well = st
+    ? [
+        [0, -1],
+        [1, -1],
+        [1, 1],
+        [0, 1],
+      ].map(([t, w]) => new THREE.Vector2(st.x + st.ux * (t * st.run) + st.vx * w * (st.width / 2 + 0.05), st.z + st.uz * (t * st.run) + st.vz * w * (st.width / 2 + 0.05)))
+    : undefined;
+
+  const flat = (y: number, up: boolean, hole: boolean) => {
+    const holes = hole && well ? [well] : [];
+    const all = [...contour, ...holes.flat()];
+    const tris = THREE.ShapeUtils.triangulateShape(contour, holes);
+    const pos: number[] = [];
+    for (const [i, j, k] of tris) {
+      let [a, c, d] = [all[i], all[j], all[k]];
+      const faceUp = (c.y - a.y) * (d.x - a.x) - (c.x - a.x) * (d.y - a.y) > 0;
+      if (faceUp !== up) [c, d] = [d, c];
+      pos.push(a.x, y, a.y, c.x, y, c.y, d.x, y, d.y);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+    g.computeVertexNormals();
+    return g;
+  };
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.8 });
+  const ceilMat = new THREE.MeshStandardMaterial({ color: 0xf2eee6, roughness: 1 });
+  for (let k = 0; k < plan.storeys; k++) {
+    const f = new THREE.Mesh(flat(floorY + k * STOREY, true, k > 0), floorMat);
+    f.name = k === 0 ? "floor" : `floor:${k}`;
+    room.add(f);
+    const last = k === plan.storeys - 1;
+    const c = new THREE.Mesh(flat(last ? ceilY : floorY + (k + 1) * STOREY - 0.05, false, !last), ceilMat);
+    c.name = last ? "ceiling" : `ceiling:${k}`;
+    room.add(c);
+  }
+  if (st) room.add(buildStairs(st, floorY, plan.storeys));
+
+  // the same windows and door as the outside, on every storey
+  const layout = facadeLayout(b, groundHeight);
+  const openings: (Opening & { door: boolean })[] = [
+    ...layout.windows.filter((w) => w.y0 < ceilY).map((w) => ({ ...w, door: false })),
+    ...(layout.door ? [{ ...layout.door, door: true }] : []),
+  ];
+
+  const wallPos: number[] = [];
+  const wallNor: number[] = [];
+  const low = Math.min(b.base, floorY) - 0.1;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const c = poly[(i + 1) % poly.length];
+    const w = nearestWall(poly, (a.x + c.x) / 2, (a.z + c.z) / 2);
+    // line the wall a little inside, meeting its neighbours at the corners
+    const prev = poly[(i - 1 + poly.length) % poly.length];
+    const next = poly[(i + 2) % poly.length];
+    const wp = nearestWall(poly, (prev.x + a.x) / 2, (prev.z + a.z) / 2);
+    const wn = nearestWall(poly, (c.x + next.x) / 2, (c.z + next.z) / 2);
+    const corner = (p: Pt, n1: { nx: number; nz: number }, n2: { nx: number; nz: number }) => {
+      const sx = n1.nx + n2.nx;
+      const sz = n1.nz + n2.nz;
+      const dot = sx * n1.nx + sz * n1.nz || 1;
+      return { x: p.x + (sx * LINING) / dot, z: p.z + (sz * LINING) / dot };
+    };
+    const ia = corner(a, wp, w);
+    const ic = corner(c, w, wn);
+    const len = Math.hypot(ic.x - ia.x, ic.z - ia.z);
+    if (len === 0) continue;
+    const ux = (ic.x - ia.x) / len;
+    const uz = (ic.z - ia.z) / len;
+
+    // the wall as rectangles (s0..s1 along it, y0..y1 up it), leaving holes for the openings, storey by storey
+    const rects: [number, number, number, number][] = [];
+    const bands: [number, number][] = [];
+    for (let k = 0; k < plan.storeys; k++) {
+      const y0 = k === 0 ? low : floorY + k * STOREY;
+      const y1 = k === plan.storeys - 1 ? ceilY : floorY + (k + 1) * STOREY;
+      bands.push([y0, y1]);
+    }
+    for (const [lo, hi] of bands) {
+      const holes = openings
+        .filter((o) => o.wall === i && o.y0 < hi && o.y1 > lo)
+        .map((o) => {
+          const centre = (o.x - ia.x) * ux + (o.z - ia.z) * uz; // where it falls along the lining
+          return { s0: centre - o.w / 2, s1: centre + o.w / 2, y0: Math.max(o.y0, lo), y1: Math.min(o.y1, hi) };
+        })
+        .sort((p, q) => p.s0 - q.s0);
+      let cursor = 0;
+      for (const h of holes) {
+        const s0 = Math.max(h.s0, cursor);
+        const s1 = Math.min(h.s1, len);
+        if (s1 <= s0) continue;
+        if (s0 > cursor) rects.push([cursor, s0, lo, hi]);
+        if (h.y0 > lo) rects.push([s0, s1, lo, h.y0]);
+        if (h.y1 < hi) rects.push([s0, s1, h.y1, hi]);
+        cursor = s1;
+      }
+      if (cursor < len) rects.push([cursor, len, lo, hi]);
+    }
+
+    for (const [s0, s1, y0, y1] of rects) {
+      const p0 = [ia.x + ux * s0, y0, ia.z + uz * s0];
+      const p1 = [ia.x + ux * s1, y0, ia.z + uz * s1];
+      const p2 = [ia.x + ux * s1, y1, ia.z + uz * s1];
+      const p3 = [ia.x + ux * s0, y1, ia.z + uz * s0];
+      // wind each triangle to face the room
+      for (const [p, q, r] of [
+        [p0, p1, p2],
+        [p0, p2, p3],
+      ]) {
+        const vx = q[0] - p[0], vy = q[1] - p[1], vz = q[2] - p[2];
+        const wx = r[0] - p[0], wy = r[1] - p[1], wz = r[2] - p[2];
+        const facing = (vy * wz - vz * wy) * w.nx + (vx * wy - vy * wx) * w.nz;
+        wallPos.push(...p, ...(facing >= 0 ? q : r), ...(facing >= 0 ? r : q));
+        for (let k = 0; k < 3; k++) wallNor.push(w.nx, 0, w.nz);
+      }
+    }
+  }
+  const wg = new THREE.BufferGeometry();
+  wg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(wallPos), 3));
+  wg.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(wallNor), 3));
+  const walls = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: 0xe6dccb, roughness: 1 }));
+  walls.name = "walls";
+  room.add(walls);
+
+  // see-through glass in the window openings, and a glazed front door, on the wall line
+  const pane = (list: Opening[]) => {
+    const pos: number[] = [];
+    const nor: number[] = [];
+    const idx: number[] = [];
+    for (const o of list) {
+      const base = pos.length / 3;
+      const hx = (o.ux * o.w) / 2;
+      const hz = (o.uz * o.w) / 2;
+      const y0 = Math.max(o.y0, low);
+      const y1 = Math.min(o.y1, ceilY);
+      pos.push(o.x - hx, y0, o.z - hz, o.x + hx, y0, o.z + hz, o.x + hx, y1, o.z + hz, o.x - hx, y1, o.z - hz);
+      for (let k = 0; k < 4; k++) nor.push(-o.nx, 0, -o.nz);
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(nor), 3));
+    g.setIndex(idx);
+    return g;
+  };
+  const panes = new THREE.Mesh(
+    pane(openings.filter((o) => !o.door)),
+    new THREE.MeshStandardMaterial({ color: 0xbcd4e0, roughness: 0.05, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }),
+  );
+  panes.name = "panes";
+  room.add(panes);
+  if (layout.door) {
+    const door = new THREE.Mesh(
+      pane([layout.door]),
+      new THREE.MeshStandardMaterial({ color: 0x9a7a52, roughness: 0.4, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    door.name = "door";
+    room.add(door);
+  }
+
+  const clear = (x: number, z: number, half: number) => {
+    if (!st) return true;
+    const along = (x - st.x) * st.ux + (z - st.z) * st.uz;
+    const across = (x - st.x) * st.vx + (z - st.z) * st.vz;
+    return !(along > -half - 1.0 && along < st.run + half + 1.0 && Math.abs(across) < st.width / 2 + half + 0.2);
+  };
+  const centre = poly.reduce((s, p) => ({ x: s.x + p.x / poly.length, z: s.z + p.z / poly.length }), { x: 0, z: 0 });
+  room.userData.spots = furnish(room, b, poly, floorY, b.kind ?? "yes", clear);
+  for (let k = 0; k < plan.storeys; k++) {
+    const y = floorY + k * STOREY;
+    if (k > 0) furnish(room, b, poly, y, HOMES.has(b.kind ?? "yes") ? "bedroom" : "office", clear);
+    if (k < 3) {
+      const light = new THREE.PointLight(0xffe2b8, 14, 20, 1.6);
+      light.position.set(centre.x, (k === plan.storeys - 1 ? ceilY : y + STOREY - 0.05) - 0.3, centre.z);
+      room.add(light);
+    }
+  }
+  return room;
+}
+
+const RISE = 0.18; // metres per step
+
+/** The flights of stairs, one per storey, stacked over the same footprint. */
+function buildStairs(st: Stairs, floorY: number, storeys: number): THREE.Mesh {
+  const steps = Math.round(STOREY / RISE);
+  const rise = STOREY / steps;
+  const tread = st.run / steps;
+  const parts: THREE.BufferGeometry[] = [];
+  const yaw = Math.atan2(-st.uz, st.ux);
+  for (let k = 0; k < storeys - 1; k++) {
+    const f = floorY + k * STOREY;
+    for (let i = 0; i < steps; i++) {
+      const h = (i + 1) * rise;
+      const g = new THREE.BoxGeometry(tread, h, st.width);
+      g.rotateY(yaw);
+      const along = (i + 0.5) * tread;
+      g.translate(st.x + st.ux * along, f + h / 2, st.z + st.uz * along);
+      parts.push(g);
+    }
+  }
+  const mesh = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ color: 0x7a5a3c, roughness: 0.8 }));
+  mesh.name = "stairs";
+  return mesh;
+}
+
+function furnish(
+  room: THREE.Group,
+  b: Building,
+  poly: Pt[],
+  floorY: number,
+  kind: string,
+  clear: (x: number, z: number, half: number) => boolean,
+): Spots {
+  const spots: Spots = { tables: [] };
+  const n = poly.length;
+  const px = (i: number) => poly[i % n].x;
+  const pz = (i: number) => poly[i % n].z;
+  let area = 0;
+  for (let i = 0; i < n; i++) area += px(i) * pz(i + 1) - px(i + 1) * pz(i);
+  const r = rectangleOf(px, pz, n, area / 2);
+  const a0 = r.a0 + INSET, a1 = r.a1 - INSET, b0 = r.b0 + INSET, b1 = r.b1 - INSET;
+  if (a1 <= a0 || b1 <= b0) return spots;
+  const yaw = Math.atan2(-r.u[2], r.u[0]);
+  const wood = new THREE.MeshStandardMaterial({ color: 0x6e4a2c, roughness: 0.7 });
+  const cloth = new THREE.MeshStandardMaterial({ color: 0x55606e, roughness: 1 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.5, metalness: 0.3 });
+  const door = b.door ? { x: b.door[0], z: b.door[1] } : undefined;
+
+  /** A box `w` along the building, `d` across, `h` high, centred at local (a, b). */
+  const piece = (name: string, a: number, bb: number, w: number, d: number, h: number, mat: THREE.Material) => {
+    const [x, , z] = r.at(a, bb, 0);
+    if (!inside(poly, x, z)) return;
+    if (door && Math.hypot(x - door.x, z - door.z) < 1.6) return; // keep the doorway clear
+    const half = Math.hypot(w, d) / 2;
+    for (const p of poly) if (Math.hypot(p.x - x, p.z - z) < half * 0.5) return;
+    if (!clear(x, z, half * 0.7)) return; // and the stairs
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.name = name;
+    m.position.set(x, floorY + h / 2, z);
+    m.rotation.y = yaw;
+    room.add(m);
+    return { x, z };
+  };
+  const ma = (a0 + a1) / 2;
+  const mb = (b0 + b1) / 2;
+  const len = a1 - a0;
+  const dep = b1 - b0;
+
+  if (SHOPS.has(kind)) {
+    piece("counter", a0 + Math.min(1.5, len / 4), mb, 0.7, Math.min(2.6, dep * 0.6), 1.0, wood);
+    for (let a = a0 + 2.5; a < a1 - 0.5; a += 1.6) {
+      piece("shelf", a, b0 + 0.25, 1.2, 0.45, 1.8, steel);
+      piece("shelf", a, b1 - 0.25, 1.2, 0.45, 1.8, steel);
+    }
+  } else if (PUBS.has(kind)) {
+    const barLen = Math.min(4, len * 0.6);
+    const bar = piece("bar", ma, b0 + 0.4, barLen, 0.7, 1.1, wood);
+    if (bar) {
+      const [bx, , bz] = r.at(ma, b0 - 0.35, 0);
+      spots.bar = { x: bx, z: bz, yaw: Math.atan2(-r.v[0], -r.v[2]) + Math.PI };
+      const bottles = new THREE.MeshStandardMaterial({ color: 0x3d6a3a, roughness: 0.2, metalness: 0.2 });
+      piece("backbar", ma, b0 - 0.6, barLen, 0.25, 1.9, bottles);
+      for (let a = ma - barLen / 2 + 0.4; a < ma + barLen / 2; a += 0.8) piece("stool", a, b0 + 1.15, 0.35, 0.35, 0.75, wood);
+    }
+    for (let a = a0 + 1; a < a1 - 0.5; a += 2.2) {
+      const t = piece("table", a, b1 - 1, 0.8, 0.8, 0.75, wood);
+      if (t) spots.tables.push(t);
+    }
+  } else if (CHAPELS.has(kind)) {
+    for (let a = a0 + 1.5; a < a1 - 0.5; a += 1.1) {
+      piece("pew", a, b0 + dep * 0.27, 0.45, dep * 0.38, 0.9, wood);
+      piece("pew", a, b1 - dep * 0.27, 0.45, dep * 0.38, 0.9, wood);
+    }
+    piece("altar", a0 + 0.4, mb, 0.8, 1.6, 1.0, cloth);
+  } else if (kind === "bedroom") {
+    piece("bed", ma, b1 - 1.0, 2.0, 1.5, 0.55, cloth);
+    piece("wardrobe", a0 + 0.3, b0 + 0.3, 1.0, 0.6, 1.9, wood);
+  } else if (HOMES.has(kind)) {
+    piece("table", ma, mb, Math.min(1.6, len * 0.4), Math.min(0.9, dep * 0.4), 0.75, wood);
+    piece("sofa", ma, b1 - 0.35, Math.min(2.0, len * 0.5), 0.8, 0.8, cloth);
+    piece("dresser", a0 + 0.3, b0 + 0.3, 1.0, 0.45, 1.0, wood);
+  } else {
+    for (let a = a0 + 0.8; a < a1 - 0.5; a += 1.8) {
+      for (let bb = b0 + 0.6; bb < b1 - 0.3; bb += 1.6) piece("desk", a, bb, 1.2, 0.7, 0.75, wood);
+    }
+  }
+  return spots;
+}

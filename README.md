@@ -39,9 +39,117 @@ about 12 seconds to reach 60. Off the road it has half the grip and far more
 drag, so it is slower and gives up on hills it would climb on tarmac, and
 nothing drives up a cliff.
 
-People walk the streets and paths. On foot you cannot walk through them; hit
-one with the car and they are knocked down, lie there a few seconds, then
-get up and carry on.
+A car you jump out of keeps rolling until it stops, and still hits people
+and walls on the way. You can see yourself at the wheel through the glass.
+
+The game saves itself every couple of seconds in the browser, so a refresh
+puts you back where you were (an address with ?e= and n= starts you there
+instead).
+
+Packets lie about the streets: walk over one to pick it up. T chooses what
+to take from what you carry and G takes it: cannabis, cocaine, speed, MDMA,
+ketamine, heroin, LSD or magic mushrooms. Each has stylised effects of its
+kind on your speed, the damage you take, healing, aim and the view, and many
+wear off into a come-down or withdrawal. Doubling up or mixing costs health.
+Sanity runs down once you have gone two minutes without anything working;
+a dose lifts it (the stronger, the more), it holds while the dose works, and
+the come-down knocks a little off and lets it slip. Low sanity sways and
+greys the view and spoils your aim, and at none you black out. Taking anything where the police can
+see is a crime.
+
+About one person in thirty is a dealer, in a dark hoodie and grey joggers.
+Each works a street corner of their own, standing just off a junction and
+watching it; scare one off and they drift back once things are quiet. You
+start a new game with £100.
+Press E next to one to buy what they sell (cannabis £10 up to cocaine £50).
+With no cash at all they give you one free, once every two minutes. Anyone
+you knock out drops some cash (£5 to £40); walk over it to pick it up.
+
+Light aircraft take off from Llanbedr airfield, about 5 km south, fly a
+circuit over Harlech and the bay, and land again; three are about at a time.
+One flight in a hundred dives on wherever you are.
+
+On foot, C talks to whoever is next to you; they stop while you talk, and 1
+to 4 choose your reply (C or Escape ends it). Locals greet you, tell you
+where's worth seeing, might spare a pound or two, and may take offence;
+dealers tell you what they have and sell it; police say whether you are in
+trouble, and being rude to them is a crime. Drunk or high, you talk
+differently and people notice: slurring after a few pints, telling everyone
+you love them on MDMA, insisting the castle is breathing on LSD, and the
+police will ask what you've taken.
+
+Traffic drives the roads on the left, at about the limit for each road,
+keeping its distance, stopping for people and for you, and turning at
+random at junctions. It follows the time of day: busiest in the morning
+and evening rush, steady through the day, thin in the small hours. Cars
+come and go out of your sight, are solid, and have their lights on after
+dark; they show as grey dots on the map.
+
+About half the houses have something outside the front door: mostly what
+you'd expect (a wheelie bin, recycling boxes, plant pots, a bike, a bench,
+wellies, gas bottles), sometimes odd (a traffic cone, a shopping trolley,
+an old armchair, a kayak, a stack of tyres, a gnome), and now and then
+bizarre (a bathtub of geraniums, plastic flamingos, a red dragon, a red
+phone box, a suit of armour, a toilet planter, a mannequin in a raincoat).
+
+Under the mini-map are where you are, the date, the time and the weather.
+Where you are comes from OpenStreetMap: a named area you're in (Castell
+Harlech, Traeth Harlech, an estate, the golf course, Morfa Harlech), else
+the nearest town, village or hamlet, else open country; Harlech itself
+splits into its Upper and Lower Town. A new game starts on today's date and
+the date turns over at midnight. At night the stars come out where the sky
+is clear, and the moon rises with its real phase for the date, about fifty
+minutes later each night; how much light it gives depends on how full it is.
+
+Time passes at a minute every two seconds, so a day lasts 48 minutes; the
+clock and the weather are shown under the mini-map. The sun rises about six
+and sets about six. The weather turns between clear, cloudy, rain and fog.
+Street lamps, lit windows and car headlights come on after dark or when the
+weather closes in.
+
+Weapons come in five slots: melee, pistols, shotguns, submachine guns and
+rifles. You start with fists and a pistol; the rest lie about the streets,
+marked on the map with a red star, and you pick them up by walking over
+them. The melee slot runs from the real (cricket bat, crowbar, golf club,
+claw hammer, machete) to the ridiculous (a frozen leek, a giant love spoon,
+an inflatable daffodil, a wet fish, a slab of Blaenau slate). Hold Q for the
+weapon wheel: time slows, move the mouse to a slot, scroll to change the
+weapon in it, let go to take it up. 1 to 5 choose a slot directly. Whatever
+you carry is in your hand, and guns are raised to aim.
+
+N shows or hides the corner map; M opens a large map with a key to every
+symbol: drug packets by colour, cash, dealers, police (a pig in a blue hat),
+pubs (a pint), weapons, aircraft and your car.
+
+Buildings have a storey for every row of windows, and the floors inside line
+up with the windows outside; houses of more than one storey have stairs
+along a side wall up to each floor.
+
+There are pubs and bars wherever OpenStreetMap has one in Harlech, under
+made-up names and with a sign over the door: Yr Hebog at the crossroads,
+Tafarn y Graig down the hill, Y Llong Lwyd and Bar y Seren. Go to the bar
+and press C to order from ten drinks; drink makes the world sway and wears
+off at a unit an hour. On 44% of visits the barman drops a glass, and the
+whole pub cheers.
+
+Most buildings have a front door on the wall facing the nearest road. Press E
+at it to go in: a room the shape of the building, with a floor, walls, a
+ceiling light and furniture to suit it (a counter and shelves in a shop, a
+bar in a pub, pews in a chapel, a table and sofa in a house). E at the door
+again to come out. Ground floors only for now.
+
+People walk the streets and paths, 600 of them, drawn at 0.6 of life size. On foot you cannot walk
+through them; hit one with the car and they are knocked down.
+
+On foot, click to use your weapon: 1 is fists, 2 a pistol. The camera sits
+over your right shoulder and shots go through the crosshair. People who see
+or hear trouble run, and about one in four comes at you with their fists.
+Witnessed crimes raise your wanted level (Heddlu, up to five); the police
+turn out in proportion, coming to grab you at one and shooting from two.
+Stay out of their sight for 20 seconds to drop a level. Your health (Iechyd)
+recovers when you are left alone; at none you come round by the castle with
+the slate wiped clean. Knocked-out people are back on their feet elsewhere
+after 25 seconds.
 
 Buildings and the castle walls are solid on foot and in the car: the car
 stops against a wall it hits square on and slides along one it grazes. Where

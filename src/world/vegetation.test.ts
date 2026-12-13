@@ -52,3 +52,14 @@ test("bushes are wider for their height than trees", () => {
 
 test("no plants gives an empty mesh", () =>
   expect(buildVegetationMesh(new Float32Array([]), () => 0, "tree").count).toBe(0));
+
+test("tree crowns are slender: no wider than half their height", () => {
+  const mesh = buildVegetationMesh(new Float32Array([0, 0, 10, 5, 5, 10, 9, 9, 10]), () => 0, "tree");
+  const m = new THREE.Matrix4();
+  const s = new THREE.Vector3();
+  for (let i = 0; i < 3; i++) {
+    mesh.getMatrixAt(i, m);
+    m.decompose(new THREE.Vector3(), new THREE.Quaternion(), s);
+    expect(s.x / s.y).toBeLessThanOrEqual(0.5);
+  }
+});

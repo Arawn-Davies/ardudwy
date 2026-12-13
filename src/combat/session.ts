@@ -1,0 +1,324 @@
+import * as THREE from "three";
+import { type Actor, type CombatEvent, alarm, damage, newPlayer, spawnPolice, stepBehaviour } from "../npc/behaviour";
+import { type WalkGraph, knockDown, pedestrianPose } from "../npc/pedestrians";
+import type { Car } from "../player/car";
+import { type ObstacleIndex, resolve } from "../world/obstacles";
+import { firstHit, lineOfSight } from "./rays";
+import { CRIME, crime, newWanted, stepWanted } from "./wanted";
+import { type Arsenal, type Slot, type Weapon, WEAPONS, canFire, cycle, equip, give, newArsenal, pull, select, slotsOf } from "./weapons";
+
+const WEAPON_NUMBER = (id: string) => WEAPONS.findIndex((w) => w.id === id) + 1;
+
+const POLICE_BY_LEVEL = [0, 2, 4, 6, 8, 10];
+export const MAX_POLICE = 10;
+const POLICE_SIGHT = 60; // metres
+const WITNESS = 30; // metres within which a pedestrian sees a quiet crime
+const HEARD = 60; // metres within which a gunshot is heard
+const FIST_ALARM = 12;
+const GUN_ALARM = 45;
+const REGEN = 2; // health per second once you have been left alone
+const REGEN_AFTER = 6; // seconds
+const TRACER_TIME = 0.08;
+const CAR_DAMAGE = 3; // health per metre per second of impact speed
+const BODY_RADIUS = 0.5;
+
+type Controls = {
+  mode(): "fly" | "walk" | "drive";
+  player(): { x: number; y: number; z: number };
+  heading(): number;
+  car(): Car | undefined;
+  respawn(x: number, z: number): void;
+};
+
+export type CombatView = {
+  health: number;
+  wanted: number;
+  weapon: string;
+  aiming: boolean;
+};
+
+/**
+ * The fighting side of the game: weapons, the wanted level, police, and
+ * pedestrians who run or fight back. Owns no rendering beyond shot tracers.
+ */
+export function createCombat(opts: {
+  scene: THREE.Scene;
+  camera: THREE.Camera;
+  actors: Actor[];
+  graph: WalkGraph;
+  /** The figures: how many there is room for, and how to put one in uniform. */
+  crowd: { capacity: number; dress(i: number, police: boolean): void };
+  groundHeight: (x: number, z: number) => number;
+  obstacles: () => ObstacleIndex | undefined;
+  controls: Controls;
+  respawnAt: { x: number; z: number };
+  message: (text: string) => void;
+  /** Told whenever someone is knocked out, where they fell. */
+  onKnockOut?: (x: number, z: number) => void;
+}) {
+  const { scene, camera, actors, graph, crowd, groundHeight, controls } = opts;
+  const arsenal: Arsenal = newArsenal();
+  const wanted = newWanted();
+  const start = controls.player();
+  const player = newPlayer(start.x, start.z);
+  let lastHurt = -Infinity;
+  /** What you have taken does to you: damage taken, healing and aim. */
+  let mods = { resist: 1, regen: 1, spread: 1 };
+  let policeSeed = 7;
+  const tracers: { line: THREE.Line; until: number }[] = [];
+  const tracerMaterial = new THREE.LineBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0.9 });
+
+  const clear = (x: number, z: number) => {
+    const o = opts.obstacles();
+    return o ? resolve(x, z, BODY_RADIUS, o) : { x, z };
+  };
+  const canSee = (x0: number, z0: number, x1: number, z1: number) => lineOfSight(x0, z0, x1, z1, opts.obstacles());
+
+  const tracer = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, now: number) => {
+    const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)]);
+    const line = new THREE.Line(g, tracerMaterial);
+    scene.add(line);
+    tracers.push({ line, until: now + TRACER_TIME });
+  };
+
+  /** Whether a crime at (x, z) is seen or heard by anyone who would report it. */
+  const witnessed = (x: number, z: number, loud: boolean) =>
+    actors.some((a) => {
+      if (a.down) return false;
+      const at = pedestrianPose(a, graph);
+      const d = Math.hypot(at.x - x, at.z - z);
+      if (a.police) return d <= POLICE_SIGHT && canSee(at.x, at.z, x, z);
+      return d <= (loud ? HEARD : WITNESS);
+    });
+
+  const hurt = (a: Actor, amount: number, now: number) => {
+    const from = { x: player.x, z: player.z };
+    const out = damage(a, amount, from, graph);
+    if (out && a.down) opts.onKnockOut?.(a.down.x, a.down.z);
+    const loud = arsenal.current.loud;
+    let seriousness: number = a.police ? CRIME.policeAssault : out ? CRIME.killing : CRIME.assault;
+    if (loud) seriousness = Math.max(seriousness, CRIME.shooting);
+    crime(wanted, seriousness, witnessed(player.x, player.z, loud));
+    void now;
+  };
+
+  const fire = (w: Weapon, me: { x: number; y: number; z: number }, now: number, rand: () => number) => {
+    const origin = camera.getWorldPosition(new THREE.Vector3());
+    const dir = camera.getWorldDirection(new THREE.Vector3());
+    dir.x += (rand() - 0.5) * 2 * w.spread * mods.spread;
+    dir.y += (rand() - 0.5) * 2 * w.spread * mods.spread;
+    dir.normalize();
+    const standing: number[] = [];
+    const people = actors.flatMap((a, i) => {
+      if (a.down) return [];
+      const at = pedestrianPose(a, graph);
+      standing.push(i);
+      return [{ x: at.x, z: at.z, y: groundHeight(at.x, at.z) }];
+    });
+    const hit = firstHit(
+      { x: origin.x, y: origin.y, z: origin.z },
+      { x: dir.x, y: dir.y, z: dir.z },
+      w.range,
+      people,
+      groundHeight,
+      opts.obstacles(),
+    );
+    const end = origin.clone().addScaledVector(dir, hit.distance);
+    tracer(me.x, me.y + 1.3, me.z, end.x, end.y, end.z, now);
+    if (hit.kind === "person" && hit.index !== undefined) {
+      hurt(actors[standing[hit.index]], w.damage, now);
+    } else if (w.loud) {
+      crime(wanted, CRIME.shooting, witnessed(me.x, me.z, true));
+    }
+  };
+
+  return {
+    view(): CombatView {
+      return {
+        health: Math.round(player.health),
+        wanted: wanted.level,
+        weapon: arsenal.current.name,
+        aiming: controls.mode() === "walk",
+      };
+    },
+
+    select(n: number) {
+      select(arsenal, n);
+    },
+    /** Pick up a weapon; false if you already had one. */
+    give(id: string) {
+      return give(arsenal, id);
+    },
+    equip(id: string) {
+      return equip(arsenal, id);
+    },
+    cycle(slot: Slot, dir: number) {
+      cycle(arsenal, slot, dir);
+    },
+    slots: () => slotsOf(arsenal),
+    current: () => arsenal.current,
+
+    setModifiers(m: { resist: number; regen: number; spread: number }) {
+      mods = { resist: m.resist, regen: m.regen, spread: m.spread };
+    },
+
+    /** Lose health directly, from overdoing it. */
+    hurt(amount: number, now: number) {
+      player.health = Math.max(0, player.health - amount);
+      lastHurt = now;
+    },
+
+    /** A crime of `seriousness` that someone saw. */
+    offend(seriousness: number) {
+      crime(wanted, seriousness, true);
+    },
+
+    /** Taking something where the police can see is a crime. */
+    reportUse() {
+      const me = controls.player();
+      const seenByPolice = actors.some((a) => {
+        if (!a.police || a.down) return false;
+        const at = pedestrianPose(a, graph);
+        return Math.hypot(at.x - me.x, at.z - me.z) <= 40 && canSee(at.x, at.z, me.x, me.z);
+      });
+      crime(wanted, CRIME.possession, seenByPolice);
+    },
+
+    snapshot() {
+      return { health: player.health, wanted: wanted.level, weapon: WEAPON_NUMBER(arsenal.current.id), owned: [...arsenal.owned] };
+    },
+
+    restore(s: { health: number; wanted: number; weapon: number; owned?: string[] }) {
+      player.health = s.health;
+      wanted.level = s.wanted;
+      wanted.unseen = 0;
+      for (const id of s.owned ?? []) if (WEAPONS.some((w) => w.id === id)) give(arsenal, id);
+      const w = WEAPONS[s.weapon - 1];
+      if (w) equip(arsenal, w.id);
+    },
+
+    /** Use the current weapon, on foot only. */
+    attack(now: number) {
+      if (controls.mode() !== "walk" || !canFire(arsenal, now)) return;
+      pull(arsenal, now);
+      const me = controls.player();
+      const w = arsenal.current;
+      const rand = Math.random;
+
+      if (w.slot === "melee") {
+        const yaw = controls.heading();
+        const fx = -Math.sin(yaw);
+        const fz = -Math.cos(yaw);
+        let target: Actor | undefined;
+        let best = Infinity;
+        for (const a of actors) {
+          if (a.down) continue;
+          const at = pedestrianPose(a, graph);
+          const dx = at.x - me.x;
+          const dz = at.z - me.z;
+          const d = Math.hypot(dx, dz);
+          if (d > w.range || d < 1e-6 || (dx * fx + dz * fz) / d < 0.5) continue;
+          if (d < best) {
+            best = d;
+            target = a;
+          }
+        }
+        if (target) {
+          hurt(target, w.damage, now);
+          if (w.hitLine) opts.message(w.hitLine);
+          alarm(actors, graph, me.x, me.z, FIST_ALARM, rand);
+        }
+        return;
+      }
+
+      // a gun: fire along the camera's line, through the crosshair; a shotgun fires a spread of pellets
+      for (let shot = 0; shot < (w.pellets ?? 1); shot++) fire(w, me, now, rand);
+      alarm(actors, graph, me.x, me.z, w.loud ? GUN_ALARM : FIST_ALARM, rand);
+    },
+
+    update(dt: number, now: number) {
+      const me = controls.player();
+      player.x = me.x;
+      player.z = me.z;
+      player.wantedLevel = controls.mode() === "fly" ? 0 : wanted.level;
+
+      // running people down
+      const car = controls.car();
+      if (car && Math.abs(car.speed) > 0.5) {
+        // driven or abandoned and still rolling, it knocks people down
+        const speed = Math.abs(car.speed);
+        knockDown(actors, graph, car, clear, (p) => {
+          const a = p as Actor;
+          a.health = Math.max(0, a.health - speed * CAR_DAMAGE);
+          if (a.health === 0 && a.down) {
+            a.down.lasts = Infinity;
+            opts.onKnockOut?.(a.down.x, a.down.z);
+          }
+          const seriousness = a.police ? CRIME.policeAssault : a.health === 0 ? CRIME.killing : CRIME.assault;
+          crime(wanted, seriousness, witnessed(car.x, car.z, false));
+          alarm(actors, graph, car.x, car.z, 20, Math.random);
+        });
+      }
+
+      // the police turn out in proportion to the wanted level
+      const police = actors.filter((a) => a.police);
+      const wantedPolice = POLICE_BY_LEVEL[wanted.level];
+      if (police.length < wantedPolice) {
+        const fresh = spawnPolice(graph, player.x, player.z, wantedPolice - police.length, policeSeed++);
+        for (const p of fresh) {
+          if (actors.length >= crowd.capacity) break;
+          actors.push(p);
+          crowd.dress(actors.length - 1, true);
+        }
+      }
+      if (wanted.level === 0 && police.length > 0) {
+        const stillNear = police.some((a) => {
+          const at = pedestrianPose(a, graph);
+          return Math.hypot(at.x - player.x, at.z - player.z) < 100;
+        });
+        if (!stillNear) {
+          for (let i = actors.length - 1; i >= 0; i--) if (actors[i].police) actors.splice(i, 1);
+        }
+      }
+
+      const before = player.health;
+      stepBehaviour(actors, graph, player, dt, now, clear, canSee, (e: CombatEvent) => {
+        if (e.kind === "shot") {
+          const y0 = groundHeight(e.x, e.z) + 1.4;
+          const y1 = groundHeight(e.toX, e.toZ) + 1.2;
+          tracer(e.x, y0, e.z, e.toX + (e.hit ? 0 : 1.5), y1, e.toZ, now);
+        }
+      });
+      if (player.health < before) {
+        player.health = Math.max(0, before - (before - player.health) * mods.resist);
+        lastHurt = now;
+      }
+
+      const seen = actors.some((a) => {
+        if (!a.police || a.down) return false;
+        const at = pedestrianPose(a, graph);
+        return Math.hypot(at.x - player.x, at.z - player.z) <= POLICE_SIGHT && canSee(at.x, at.z, player.x, player.z);
+      });
+      stepWanted(wanted, dt, seen);
+
+      if (now - lastHurt > REGEN_AFTER) player.health = Math.min(100, player.health + REGEN * mods.regen * dt);
+
+      if (player.health <= 0) {
+        player.health = 100;
+        wanted.level = 0;
+        wanted.unseen = 0;
+        for (let i = actors.length - 1; i >= 0; i--) if (actors[i].police) actors.splice(i, 1);
+        controls.respawn(opts.respawnAt.x, opts.respawnAt.z);
+        opts.message("You were knocked out. You come round by the castle.");
+      }
+
+      for (let i = tracers.length - 1; i >= 0; i--) {
+        if (now >= tracers[i].until) {
+          scene.remove(tracers[i].line);
+          tracers[i].line.geometry.dispose();
+          tracers.splice(i, 1);
+        }
+      }
+    },
+  };
+}

@@ -1,0 +1,96 @@
+import * as THREE from "three";
+import { expect, test } from "vitest";
+import { buildFacadeGeometries } from "./facades";
+
+const RECT = [0, 0, 10, 0, 10, 6, 0, 6];
+const house = { id: 1, base: 0, top: 8, points: RECT, kind: "house", door: [5, 6] as [number, number] };
+const flat = () => 0;
+
+/** Centres of each quad (4 vertices) of a geometry. */
+const quads = (g: THREE.BufferGeometry) => {
+  const p = g.getAttribute("position");
+  const out: { x: number; y: number; z: number; w: number; h: number }[] = [];
+  for (let i = 0; i < p.count; i += 4) {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let k = i; k < i + 4; k++) {
+      x0 = Math.min(x0, p.getX(k)); x1 = Math.max(x1, p.getX(k));
+      y0 = Math.min(y0, p.getY(k)); y1 = Math.max(y1, p.getY(k));
+      z0 = Math.min(z0, p.getZ(k)); z1 = Math.max(z1, p.getZ(k));
+    }
+    out.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2, w: Math.max(x1 - x0, z1 - z0), h: y1 - y0 });
+  }
+  return out;
+};
+
+test("a house has its front door where the door is, about 2 m tall", () => {
+  const { doors } = buildFacadeGeometries([house], flat);
+  const d = quads(doors);
+  expect(d).toHaveLength(1);
+  expect(d[0].x).toBeCloseTo(5);
+  expect(d[0].z).toBeGreaterThan(6); // just proud of the south wall
+  expect(d[0].z).toBeLessThan(6.1);
+  expect(d[0].h).toBeCloseTo(2.05);
+  expect(d[0].y).toBeCloseTo(0.03 + 2.05 / 2); // on the floor level, a hair above the ground
+});
+
+test("windows sit on every wall, on each floor up to the eaves", () => {
+  const { glass } = buildFacadeGeometries([house], flat);
+  const w = quads(glass);
+  const onWall = (pred: (q: (typeof w)[number]) => boolean) => w.filter(pred).length;
+  expect(onWall((q) => q.z < 0)).toBeGreaterThan(0); // north
+  expect(onWall((q) => q.z > 6)).toBeGreaterThan(0); // south
+  expect(onWall((q) => q.x < 0)).toBeGreaterThan(0); // west
+  expect(onWall((q) => q.x > 10)).toBeGreaterThan(0); // east
+  const levels = new Set(w.map((q) => Math.round(q.y)));
+  expect(levels.size).toBe(2); // eaves at 5.9 m: two storeys
+  for (const q of w) expect(q.y + q.h / 2).toBeLessThan(8 - 0.35 * 6); // below the eaves
+});
+
+test("no window is put over the door", () => {
+  const { glass } = buildFacadeGeometries([house], flat);
+  for (const q of quads(glass)) {
+    if (q.z > 6 && q.y < 2.5) expect(Math.abs(q.x - 5)).toBeGreaterThan(1.0);
+  }
+});
+
+test("each window has a frame a little larger than its glass", () => {
+  const { glass, frames } = buildFacadeGeometries([house], flat);
+  const g = quads(glass);
+  const f = quads(frames);
+  expect(f).toHaveLength(g.length);
+  expect(f[0].w).toBeGreaterThan(g[0].w);
+  expect(f[0].h).toBeGreaterThan(g[0].h);
+});
+
+test("windows and doors face outwards", () => {
+  const { glass, doors } = buildFacadeGeometries([house], flat);
+  for (const g of [glass, doors]) {
+    const p = g.getAttribute("position");
+    const n = g.getAttribute("normal");
+    const idx = g.getIndex()!;
+    for (let t = 0; t < idx.count; t += 3) {
+      const a = idx.getX(t);
+      expect((p.getX(a) - 5) * n.getX(a) + (p.getZ(a) - 3) * n.getZ(a)).toBeGreaterThan(0);
+      const [b, c] = [idx.getX(t + 1), idx.getX(t + 2)];
+      const u = [p.getX(b) - p.getX(a), p.getY(b) - p.getY(a), p.getZ(b) - p.getZ(a)];
+      const v = [p.getX(c) - p.getX(a), p.getY(c) - p.getY(a), p.getZ(c) - p.getZ(a)];
+      const cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      expect(cross[0] * n.getX(a) + cross[1] * n.getY(a) + cross[2] * n.getZ(a)).toBeGreaterThan(0);
+    }
+  }
+});
+
+test("on a slope the ground-floor windows follow the ground", () => {
+  const rising = (x: number) => x * 0.2; // 2 m higher at the east end
+  const { glass } = buildFacadeGeometries([{ ...house, base: 0, top: 10 }], rising);
+  for (const q of quads(glass)) {
+    if (q.y < 3) expect(q.y - 0.9 - 0.6).toBeGreaterThan(rising(q.x) - 0.6); // sill above the ground beneath
+  }
+});
+
+test("a building too short for a window gets none, and short walls get none", () => {
+  const shed = { id: 2, base: 0, top: 1.5, points: RECT, kind: "shed" };
+  expect(quads(buildFacadeGeometries([shed], flat).glass)).toHaveLength(0);
+  const narrow = { id: 3, base: 0, top: 6, points: [0, 0, 1.2, 0, 1.2, 1.2, 0, 1.2] };
+  expect(quads(buildFacadeGeometries([narrow], flat).glass)).toHaveLength(0);
+});

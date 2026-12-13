@@ -78,12 +78,12 @@ test("the follow camera sits behind and above the walker, looking where they fac
   const cam = followCamera(new THREE.Vector3(100, 10, 50), 0, 0, 5);
   expect(cam.x).toBeCloseTo(100);
   expect(cam.z).toBeCloseTo(55); // 5 m south of a walker facing north
-  expect(cam.y).toBeCloseTo(11.6); // at head height
+  expect(cam.y).toBeCloseTo(11.3); // just above head height
 });
 
 test("looking down raises the follow camera above the walker", () => {
   const cam = followCamera(new THREE.Vector3(0, 10, 0), 0, -Math.PI / 4, 5);
-  expect(cam.y).toBeGreaterThan(14);
+  expect(cam.y).toBeGreaterThan(13.8);
   expect(cam.z).toBeCloseTo(5 * Math.cos(Math.PI / 4));
 });
 
@@ -91,4 +91,16 @@ test("the follow camera swings round with the heading", () => {
   const cam = followCamera(new THREE.Vector3(0, 10, 0), -Math.PI / 2, 0, 5); // facing east
   expect(cam.x).toBeCloseTo(-5);
   expect(cam.z).toBeCloseTo(0);
+});
+
+test("the follow camera can sit over the walker's right shoulder", () => {
+  const cam = followCamera(new THREE.Vector3(0, 10, 0), 0, 0, 5, 0.8); // facing north
+  expect(cam.x).toBeCloseTo(0.8); // east is their right
+  expect(cam.z).toBeCloseTo(5);
+});
+
+test("a pace above one makes the walker quicker", () => {
+  const w = standing();
+  stepWalker(w, { ...idle, forward: 1, pace: 1.4 }, 0, 1, flat);
+  expect(w.pos.z).toBeCloseTo(-3.5);
 });

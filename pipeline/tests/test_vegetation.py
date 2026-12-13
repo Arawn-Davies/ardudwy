@@ -31,7 +31,7 @@ def rasters(tmp_path):
 def test_a_wood_is_filled_with_trees_at_canopy_height(cfg, rasters):
     v = build_vegetation(snap(way(1, square(0, 0, 70), natural="wood")), cfg, *rasters)
     trees = v["trees"]
-    assert 70 <= len(trees) <= 130  # 70 x 70 m at one tree per 7 x 7 m
+    assert 150 <= len(trees) <= 230  # 70 x 70 m at one tree per 5 x 5 m
     assert all(0 <= x <= 70 and 0 <= z <= 70 for x, z, _ in trees)
     assert all(h == pytest.approx(12.0, abs=0.01) for _, _, h in trees)
     assert v["bushes"] == []
@@ -46,7 +46,7 @@ def test_scrub_becomes_bushes_packed_closer_and_kept_low(cfg, rasters):
 
 def test_forestry_counts_as_trees_and_height_is_capped(cfg, rasters):
     v = build_vegetation(snap(way(3, square(150, 0, 30), landuse="forest")), cfg, *rasters)
-    assert len(v["trees"]) > 5 and all(h == 25.0 for _, _, h in v["trees"])
+    assert len(v["trees"]) > 5 and all(h == 15.0 for _, _, h in v["trees"])
 
 
 def test_where_lidar_shows_no_canopy_plants_get_a_default_height(cfg, rasters):
@@ -55,7 +55,7 @@ def test_where_lidar_shows_no_canopy_plants_get_a_default_height(cfg, rasters):
         cfg,
         *rasters,
     )
-    assert all(h == 8.0 for _, _, h in v["trees"]) and all(h == 1.5 for _, _, h in v["bushes"])
+    assert all(h == 7.0 for _, _, h in v["trees"]) and all(h == 1.5 for _, _, h in v["bushes"])
 
 
 def test_planting_is_the_same_every_time_and_follows_the_outline(cfg, rasters):
@@ -84,3 +84,19 @@ def test_pack_is_little_endian_float32_triples():
     raw = pack([(1.0, 2.0, 3.0), (-4.5, 0.25, 8.0)])
     assert np.frombuffer(raw, dtype="<f4").tolist() == [1.0, 2.0, 3.0, -4.5, 0.25, 8.0]
     assert pack([]) == b""
+
+
+def test_nothing_is_planted_on_or_overhanging_a_road_or_path(cfg, rasters):
+    wood = way(1, square(0, 0, 70), natural="wood")
+    lane = way(2, [(35, -10), (35, 80)], highway="track")
+    path = way(3, [(-10, 20), (80, 20)], highway="footway")
+    v = build_vegetation(snap(wood, lane, path), cfg, *rasters)
+    assert v["trees"]
+    for x, z, _ in v["trees"]:
+        assert abs(x - 35) >= 1.25 + 2.5 - 1e-6  # half the track's 2.5 m width, plus clearance
+        assert abs(z - 20) >= 0.75 + 2.5 - 1e-6
+
+
+def test_woods_are_planted_more_densely_than_before(cfg, rasters):
+    v = build_vegetation(snap(way(1, square(0, 0, 70), natural="wood")), cfg, *rasters)
+    assert len(v["trees"]) >= 170  # one per 5 x 5 m

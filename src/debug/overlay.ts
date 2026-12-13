@@ -21,6 +21,14 @@ export function showFatal(message: string): void {
 export function createOverlay(attribution: string[]): {
   setStats(fps: number, ms: number, e: number, n: number, height: number, mode: string, triangles: number, mph: number, people: number): void;
   showError(message: string): void;
+  /** Health, wanted level, weapon, and the crosshair while on foot. */
+  setCombat(view: { health: number; wanted: number; weapon: string; aiming: boolean; sanity?: number; cash?: number }): void;
+  /** A message in the middle of the screen for a few seconds. */
+  say(text: string): void;
+  /** What you carry and what you are on. */
+  setItems(text: string): void;
+  /** The conversation in progress, or undefined to hide it. */
+  setDialogue(text: string | undefined): void;
 } {
   const stats = box("top:8px;left:8px;");
   const errors = box("top:8px;right:8px;max-width:50vw;white-space:pre-wrap;color:#ffb4a8;");
@@ -29,11 +37,50 @@ export function createOverlay(attribution: string[]): {
   help.textContent =
     "Click to look around · W A S D move · Shift fast · Esc release\n" +
     "Flying: Space/C up/down · Walking: Space jumps · F switches between flying and walking\n" +
-    "V brings the car · E gets in and out · Driving: W/S go and brake, A/D steer, Space handbrake";
+    "V brings the car · E gets in and out · Driving: W/S go and brake, A/D steer, Space handbrake\n" +
+    "On foot: click to punch or shoot · 1–5 weapon slots · hold Q weapon wheel · T choose what to take · G take it\n" +
+    "M large map · N corner map · E next to a dealer (dark hoodie) to buy; with no cash they give you one · C talk to someone (on foot)";
   const credits = box("bottom:8px;right:8px;max-width:60vw;white-space:pre-wrap;font-size:10px;");
   credits.textContent = attribution.join("\n");
 
+  const combat = box("top:8px;left:50%;transform:translateX(-50%);font-size:14px;text-align:center;");
+  const crosshair = box(
+    "top:50%;left:50%;transform:translate(-50%,-50%);padding:0;background:none;font-size:22px;line-height:1;",
+  );
+  crosshair.textContent = "+";
+  const notice = box(
+    "top:38%;left:50%;transform:translateX(-50%);font-size:18px;padding:10px 16px;display:none;white-space:normal;",
+  );
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  const talk = box(
+    "bottom:110px;left:50%;transform:translateX(-50%);font-size:15px;padding:12px 16px;max-width:640px;white-space:pre-wrap;",
+  );
+  talk.style.display = "none";
+  const items = box("top:44px;left:50%;transform:translateX(-50%);font-size:13px;text-align:center;");
+  items.style.display = "none";
+
   return {
+    setCombat({ health, wanted, weapon, aiming, sanity = 100, cash = 0 }) {
+      const bar = (v: number) => "█".repeat(Math.ceil(v / 10)).padEnd(10, "░");
+      const stars = "●".repeat(wanted) + "○".repeat(5 - wanted);
+      combat.textContent = `Iechyd ${bar(health)}   Sanity ${bar(sanity)}   Heddlu ${stars}   £${Number.isInteger(cash) ? cash : cash.toFixed(2)}   ${weapon}`;
+      combat.style.color = wanted > 0 ? "#ffd0c8" : "#fff";
+      crosshair.style.display = aiming ? "block" : "none";
+    },
+    setDialogue(text) {
+      talk.style.display = text ? "block" : "none";
+      if (text) talk.textContent = text;
+    },
+    setItems(text) {
+      items.style.display = text ? "block" : "none";
+      items.textContent = text;
+    },
+    say(text) {
+      notice.textContent = text;
+      notice.style.display = "block";
+      if (noticeTimer) clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => (notice.style.display = "none"), 4000);
+    },
     setStats(fps, ms, e, n, height, mode, triangles, mph, people) {
       stats.textContent =
         `${fps.toFixed(0)} fps  ${ms.toFixed(1)} ms  ${(triangles / 1e6).toFixed(2)}M triangles\n` +
