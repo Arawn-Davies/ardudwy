@@ -34,3 +34,21 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker compose build pipeline
       - run: docker compose run --rm pipeline pytest pipeline/tests -q
+
+  switch:
+    name: Switch port (.nro)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      # the logic bundle and the C++ with devkitPro's toolchain, in Docker; no world data here, so no bake
+      - run: ports/switch/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ardudwy-nro
+          path: ports/switch/out/ardudwy.nro
+          if-no-files-found: error

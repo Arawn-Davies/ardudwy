@@ -4,6 +4,10 @@
 set -e
 cd "$(dirname "$0")/.."
 OUT=ports/build/world/
+if [ ! -f public/world/manifest.json ]; then
+  echo "bake: no world in public/world (run the pipeline first); skipping"
+  exit 0
+fi
 if [ "$1" != "--force" ] && [ -f "$OUT/pack.json" ] && [ -z "$(find public/world ports/core/js/bake.ts src/world -newer "$OUT/pack.json" -print -quit)" ]; then
   echo "bake: up to date"
   exit 0
