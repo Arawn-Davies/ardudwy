@@ -176,10 +176,13 @@ that stretch is left open so the road stays drivable.
   traffic (taking someone's car is a crime if it's seen).
 - **Your car:** V (or R3) brings it to you on the nearest road.
 - **Bicycles** (blue on the map): E to get on and off.
-- **Your aircraft**, on the apron at Llanbedr airfield: W/S throttle, the
-  arrow keys pitch (down lifts the nose), A/D roll, Z/X rudder; the triggers
-  and left stick on a controller. Take off past about 55 knots; land gently,
-  wings level. E climbs out once it's stopped.
+- **Your aircraft**, at Llanbedr airfield: W/S throttle, the
+  arrow keys pitch (down lifts the nose), A/D roll (and steer on the ground),
+  Z/X rudder; the triggers and left stick on a controller. Take off past about
+  55 knots; land gently, wings level. E climbs out once it's stopped; in the
+  air, E bails out under a parachute and the aircraft flies on until it crashes.
+- **The console:** ` (or /) opens it; `help` lists the commands and cheats
+  (`tp`, `spawn`, `give`, `money`, `wanted`, `time`, `weather`, `disaster`, …).
 - **Aiming down the sights:** hold right mouse (or LT) with a gun.
 - **Trains and buses:** J shows the nearest station's (or bus stop's)
   timetable. Nearly every train runs late and most are replaced by a coach.

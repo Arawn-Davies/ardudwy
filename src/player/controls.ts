@@ -27,6 +27,7 @@ const CHASE_DISTANCE = 6.5; // metres the camera trails the car
 const REACH = 5; // metres within which the walker can get into the car
 const WALKER_RADIUS = 0.22; // metres
 const CAR_RADIUS = 0.9;
+const CHUTE_FALL = 5; // m/s down under a parachute
 const MPH = 2.23694; // metres per second to miles per hour
 
 /**
@@ -87,6 +88,10 @@ export function attachControls(
   setSummonGuard(fn: () => boolean): void;
   /** Where a called-for car may park near (x, z): spots on the nearest road, best first. */
   setParking(fn: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[]): void;
+  /** Jump out of an aircraft in flight at (x, y, z), under a parachute that lets you down gently. */
+  bailOut(x: number, y: number, z: number): void;
+  /** Whether you're coming down under a parachute. */
+  parachuting(): boolean;
   /** Take the controls of an aircraft (no argument), or climb out at (x, z). */
   setPiloting(outAt?: { x: number; z: number }): void;
   /** The flight controls from the keys and the controller: throttle change, pitch, roll and rudder, each -1 to 1. */
@@ -101,6 +106,7 @@ export function attachControls(
   let yaw = start.yaw;
   let pitch = start.pitch;
   let mode: Mode = "fly";
+  let parachute = false;
   const walker: Walker = { pos: new THREE.Vector3(), vy: 0, grounded: false };
   const held = new Set<string>();
   let use: () => boolean = () => false;
@@ -349,6 +355,16 @@ export function attachControls(
         figure.visible = false;
       }
     },
+    bailOut: (x: number, y: number, z: number) => {
+      // out of the aircraft in mid-air, under a parachute
+      walker.pos.set(x, y, z);
+      walker.vy = 0;
+      walker.grounded = false;
+      mode = "walk";
+      parachute = true;
+      figure.visible = true;
+    },
+    parachuting: () => parachute,
     setPiloting: (outAt?: { x: number; z: number }) => {
       if (outAt) {
         startWalking(outAt.x, floorAt(outAt.x, outAt.z), outAt.z);
@@ -408,6 +424,11 @@ export function attachControls(
           dt,
           floorAt,
         );
+        // under a parachute: a gentle fall, until you're down
+        if (parachute) {
+          if (walker.grounded) parachute = false;
+          else if (walker.vy < -CHUTE_FALL) walker.vy = -CHUTE_FALL;
+        }
         const clear = solidAt(walker.pos.x, walker.pos.z, WALKER_RADIUS);
         walker.pos.x = clear.x;
         walker.pos.z = clear.z;

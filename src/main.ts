@@ -21,6 +21,8 @@ import { alarm, damage } from "./npc/behaviour";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
+import { createConsole } from "./ui/console";
+import { COMMANDS, parseCommand } from "./game/commands";
 import { MAX_POLICE, createCombat } from "./combat/session";
 import { CRIME } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
@@ -553,11 +555,16 @@ async function start(): Promise<void> {
   // Doors: E within reach of one goes in, and E at it from inside comes out.
   controls.setUse(() => {
     if (controls.mode() === "pilot") {
-      // climbing out: only once it's stopped on the ground
+      // climbing out: once it's stopped on the ground; in the air, bailing out under a parachute
       if (ownPlane.grounded && ownPlane.speed < 3) {
         controls.setPiloting(besideOwnPlane());
         overlay.say("You climb out.");
-      } else overlay.say("Land it first.");
+      } else if (!ownPlane.grounded) {
+        const side = besideOwnPlane();
+        unpiloted.add(ownPlane); // it flies on without you, for a while
+        controls.bailOut(side.x + (side.x - ownPlane.x), ownPlane.y - 2, side.z + (side.z - ownPlane.z));
+        overlay.say("You bail out! The parachute opens. (WASD to steer.)");
+      } else overlay.say("Stop it first.");
       return true;
     }
     if (cycling && controls.mode() === "drive") {
@@ -622,7 +629,7 @@ async function start(): Promise<void> {
     if (nearOwnPlane()) {
       ownPlane = planeInReach()!.craft;
       controls.setPiloting();
-      overlay.say("W/S throttle · ↑/↓ pitch · A/D roll · Z/X rudder · E to climb out once stopped");
+      overlay.say("W/S throttle · ↑/↓ pitch · A/D roll and steer · Z/X rudder · E climbs out (bails out in the air)");
       return true;
     }
     const me = controls.player();
@@ -939,6 +946,32 @@ async function start(): Promise<void> {
     });
   }
   const entryOf = (a: Aircraft) => fleet.find((f) => f.craft === a);
+  const unpiloted = new Set<Aircraft>(); // bailed out of: flying on, nose down, until it comes down
+  // a parachute over you while you come down
+  const canopy = (() => {
+    const g = new THREE.Group();
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(3.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.4),
+      new THREE.MeshStandardMaterial({ color: 0xe8662a, roughness: 0.7, side: THREE.DoubleSide }),
+    );
+    dome.position.y = 4.2;
+    dome.scale.y = 0.55;
+    const stripe = new THREE.Mesh(new THREE.SphereGeometry(3.22, 16, 2, 0, Math.PI * 2, Math.PI / 6, Math.PI / 12), new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+    stripe.position.y = 4.2;
+    stripe.scale.y = 0.55;
+    const lineMat = new THREE.LineBasicMaterial({ color: 0x333333 });
+    const pts: number[] = [];
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      pts.push(0, 1.4, 0, Math.cos(a) * 2.6, 4.2 + 0.3, Math.sin(a) * 2.6);
+    }
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pts), 3));
+    g.add(dome, stripe, new THREE.LineSegments(lg, lineMat));
+    g.visible = false;
+    figure.add(g);
+    return g;
+  })();
   const besideOwnPlane = () => ({ x: ownPlane.x + Math.cos(ownPlane.heading) * 4, z: ownPlane.z - Math.sin(ownPlane.heading) * 4 });
   /** A grounded, sound aircraft within reach on foot, if any. */
   const planeInReach = () => {
@@ -1769,10 +1802,125 @@ async function start(): Promise<void> {
     if (minimap.bigOpen()) minimap.toggleBig();
     overlay.say(`You arrive at ${districtAt(places, tx, tz, Math.max(world.groundHeight(tx, tz), SEA_LEVEL))}.`);
   });
+  // The command console: ` or / opens it
+  const consoleUi = createConsole((line) => {
+    const c = parseCommand(line);
+    if (!c) return [];
+    if ("error" in c) return [`! ${c.error}`];
+    const [a0, a1] = c.args;
+    const n = (v: string | undefined) => (v === undefined ? NaN : Number(v));
+    switch (c.name) {
+      case "help":
+        return COMMANDS.map((x) => `${x.usage.padEnd(34)} ${x.help}`);
+      case "clear":
+        consoleUi.clear();
+        return [];
+      case "tp": {
+        if (Number.isFinite(n(a0)) && Number.isFinite(n(a1))) {
+          leaveEverything();
+          controls.respawn(n(a0), n(a1));
+          return [`At ${a0}, ${a1}.`];
+        }
+        const want = c.args.join(" ").toLowerCase();
+        if (!want) return ["! tp <place> | tp <x> <z>"];
+        const spots = [
+          ...places.places,
+          ...(rail?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
+          { name: "Llanbedr Airfield", x: APRON.x, z: APRON.z },
+        ];
+        const hit =
+          spots.find((p) => p.name.toLowerCase() === want) ??
+          spots.find((p) => p.name.toLowerCase().startsWith(want)) ??
+          spots.find((p) => p.name.toLowerCase().includes(want));
+        if (!hit) return [`! Nowhere called "${c.args.join(" ")}".`];
+        leaveEverything();
+        controls.respawn(hit.x, hit.z);
+        return [`You arrive at ${hit.name}.`];
+      }
+      case "spawn":
+        return a0 === "car" || a0 === "plane" || a0 === "bike" ? [spawn(a0)] : ["! spawn car|plane|bike"];
+      case "give": {
+        if (a0 === "all") {
+          for (const w of WEAPONS) combat.give(w.id);
+          return ["Every weapon, and ammo for the guns."];
+        }
+        if (a0 === "ammo") {
+          combat.give(combat.current().id);
+          return [`More ammunition for the ${combat.current().name.toLowerCase()}.`];
+        }
+        const w = WEAPONS.find((x) => x.id === a0 || x.name.toLowerCase().includes(c.args.join(" ").toLowerCase()));
+        if (!w) return [`! No weapon "${c.args.join(" ")}". Try: ${WEAPONS.map((x) => x.id).join(", ")}`];
+        combat.give(w.id);
+        combat.equip(w.id);
+        return [`${w.name}, in your hand.`];
+      }
+      case "money":
+        if (!Number.isFinite(n(a0))) return ["! money <pounds>"];
+        wallet.cash = Math.max(0, Math.round(n(a0) * 100) / 100);
+        return [`£${wallet.cash.toFixed(2)} in your pocket.`];
+      case "health":
+        if (!Number.isFinite(n(a0))) return ["! health <0-100>"];
+        combat.setHealth(n(a0));
+        return [`Health ${Math.round(combat.view().health)}.`];
+      case "heal":
+        combat.setHealth(100);
+        habit.sanity = 100;
+        habit.active = [];
+        return ["Right as rain."];
+      case "sanity":
+        if (!Number.isFinite(n(a0))) return ["! sanity <0-100>"];
+        habit.sanity = Math.max(0, Math.min(100, n(a0)));
+        return [`Sanity ${habit.sanity}.`];
+      case "wanted":
+        if (!Number.isFinite(n(a0))) return ["! wanted <0-5>"];
+        combat.setWanted(n(a0));
+        return [`Wanted level ${combat.view().wanted}.`];
+      case "time": {
+        const m = /^(\d{1,2}):?(\d{2})?$/.exec(a0 ?? "");
+        if (!m || Number(m[1]) > 23 || Number(m[2] ?? 0) > 59) return ["! time <hh:mm>"];
+        clock.minutes = Number(m[1]) * 60 + Number(m[2] ?? 0);
+        return [`It's ${clockText(clock.minutes)}.`];
+      }
+      case "weather": {
+        if (a0 !== "clear" && a0 !== "cloudy" && a0 !== "rain" && a0 !== "fog") return ["! weather clear|cloudy|rain|fog"];
+        weather.kind = weather.next = a0;
+        weather.blend = 1;
+        return [`The weather: ${a0}.`];
+      }
+      case "disaster":
+        if (a0 !== "surge" && a0 !== "earthquake" && a0 !== "gale") return ["! disaster surge|earthquake|gale"];
+        startDisaster({ kind: a0, start: gameMinute(), length: 0 });
+        return [`A ${a0 === "surge" ? "storm surge" : a0}.`];
+      case "god":
+        if (a0 !== "on" && a0 !== "off") return [`! god on|off (it's ${god.on ? "on" : "off"})`];
+        god = { ...god, on: a0 === "on" };
+        saveGod();
+        return [`God Mode ${a0}.`];
+      case "fly":
+        if (controls.mode() !== "fly") {
+          window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyF" }));
+          window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyF" }));
+        }
+        return ["The free camera. F to walk again."];
+    }
+    return [];
+  });
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (consoleUi.isOpen() || menu.isOpen() || e.repeat) return;
+      if (e.code === "Backquote" || e.code === "Slash") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        consoleUi.open();
+      }
+    },
+    { capture: true },
+  );
   let pointerWasLocked = false;
   document.addEventListener("pointerlockchange", () => {
     const locked = document.pointerLockElement === canvas;
-    if (pointerWasLocked && !locked && !menu.isOpen() && !talk && !ordering && !minimap.bigOpen()) openMenu(); // the map lets the mouse go to drag it
+    if (pointerWasLocked && !locked && !menu.isOpen() && !talk && !ordering && !minimap.bigOpen() && !consoleUi.isOpen()) openMenu(); // the map lets the mouse go to drag it
     pointerWasLocked = locked;
   });
   window.addEventListener("gamepadconnected", (e) => overlay.say(`Controller connected: ${(e as GamepadEvent).gamepad.id}`));
@@ -1938,6 +2086,30 @@ async function start(): Promise<void> {
     ui.cycle<"standard" | "high">("Tree detail (after a reload)", ["standard", "high"], (v) => v, () => gfx.trees, set("trees"));
     ui.toggle("Rendering: direct (compatibility)", () => gfx.direct, set("direct"));
   }, { under: "options", label: "Video Settings…" });
+  /** A vehicle beside you, there and then (God Mode, and the console's spawn). */
+  const spawn = (kind: "car" | "plane" | "bike"): string => {
+    const me = controls.player();
+    const h = controls.heading();
+    const ahead = (d: number) => ({ x: me.x - Math.sin(h) * d, z: me.z - Math.cos(h) * d, heading: h });
+    if (kind === "car") {
+      if (cycling) getOffBike();
+      const at = ahead(5);
+      controls.parkCarAt(at.x, at.z, at.heading);
+      return "A car, as ordered. E to get in.";
+    }
+    if (kind === "plane") {
+      const at = ahead(15);
+      wheelOut({ x: at.x, z: at.z, heading: at.heading });
+      return "An aircraft, 15 m ahead. Walk up and press E. (Somewhere open to take off.)";
+    }
+    const at = ahead(2);
+    const mesh = buildBikeMesh(0x2a6fb0);
+    mesh.position.set(at.x, airGround(at.x, at.z), at.z);
+    mesh.rotation.set(0, at.heading, 0.25);
+    scene.add(mesh);
+    bikes.push({ x: at.x, z: at.z, heading: at.heading, mesh });
+    return "A bicycle. E to ride it.";
+  };
   const buildGodMode = () => menu.addSection("God Mode", (ui) => {
     ui.toggle("God mode", () => god.on, set("on"));
     ui.note("Nothing below applies until God mode is on. Kept between visits.");
@@ -1964,35 +2136,9 @@ async function start(): Promise<void> {
       for (const sub of SUBSTANCES) habit.stash[sub.id] += 5;
       overlay.say("Five of everything.");
     });
-    // Spawning: a vehicle beside you, there and then
-    const ahead = (d: number) => {
-      const me = controls.player();
-      const h = controls.heading();
-      return { x: me.x - Math.sin(h) * d, z: me.z - Math.cos(h) * d, heading: h };
-    };
-    ui.action("Spawn a car beside you", () => {
-      if (cycling) getOffBike();
-      const at = ahead(5);
-      controls.parkCarAt(at.x, at.z, at.heading);
-      menu.close();
-      overlay.say("A car, as ordered. E to get in.");
-    });
-    ui.action("Spawn an aircraft in front of you", () => {
-      const at = ahead(15);
-      wheelOut({ x: at.x, z: at.z, heading: at.heading });
-      menu.close();
-      overlay.say("An aircraft, 15 m ahead. Walk up and press E. (Somewhere open to take off.)");
-    });
-    ui.action("Spawn a bicycle beside you", () => {
-      const at = ahead(2);
-      const mesh = buildBikeMesh(0x2a6fb0);
-      mesh.position.set(at.x, airGround(at.x, at.z), at.z);
-      mesh.rotation.set(0, at.heading, 0.25);
-      scene.add(mesh);
-      bikes.push({ x: at.x, z: at.z, heading: at.heading, mesh });
-      menu.close();
-      overlay.say("A bicycle. E to ride it.");
-    });
+    ui.action("Spawn a car beside you", () => (menu.close(), overlay.say(spawn("car"))));
+    ui.action("Spawn an aircraft in front of you", () => (menu.close(), overlay.say(spawn("plane"))));
+    ui.action("Spawn a bicycle beside you", () => (menu.close(), overlay.say(spawn("bike"))));
     ui.action("Start a natural disaster", () => {
       const kinds = ["surge", "earthquake", "gale"] as const;
       startDisaster({ kind: kinds[Math.floor(Math.random() * 3)], start: gameMinute(), length: 0 });
@@ -2488,7 +2634,7 @@ async function start(): Promise<void> {
   const frame = (now: number) => {
     const real = Math.min((now - last) / 1000, 0.1);
     // paused in the menu; time slows while you choose a weapon
-    const dt = menu.isOpen() || minimap.bigOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1); // the big map pauses, as GTA's does
+    const dt = menu.isOpen() || minimap.bigOpen() || consoleUi.isOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1); // the big map pauses, as GTA's does
     // the big map open: WASD or the arrows move it
     if (minimap.bigOpen()) {
       const ax = (mapKeys.has("KeyD") || mapKeys.has("ArrowRight") ? 1 : 0) - (mapKeys.has("KeyA") || mapKeys.has("ArrowLeft") ? 1 : 0);
@@ -3221,6 +3367,23 @@ async function start(): Promise<void> {
           camera.up.set(0, 1, 0);
         }
       }
+      // aircraft bailed out of fly on, nose dropping, banking, until they hit something
+      for (const a of unpiloted) {
+        if (a.wrecked) {
+          unpiloted.delete(a);
+          continue;
+        }
+        let ev = stepAircraft(a, { throttle: -0.3, pitch: -0.12, roll: 0.15, yaw: 0 }, dt, airGround);
+        if (obstacles && a.y - airGround(a.x, a.z) < 14 && Math.hypot(resolve(a.x, a.z, 2, obstacles).x - a.x, resolve(a.x, a.z, 2, obstacles).z - a.z) > 0.3) ev = "crash";
+        if (ev === "landed" || ev === "crash" || a.grounded) {
+          a.wrecked = true;
+          unpiloted.delete(a);
+          explode(a.x, a.y, a.z, secs);
+          const me = controls.player();
+          if (Math.hypot(me.x - a.x, me.z - a.z) < 15 && Math.abs(me.y - a.y) < 10) combat.hurt(100, secs, "Your own plane came down on you");
+        }
+      }
+      canopy.visible = controls.parachuting();
       // wrecks are cleared away after a minute
       for (let i = fleet.length - 1; i >= 0; i--) {
         const f = fleet[i];

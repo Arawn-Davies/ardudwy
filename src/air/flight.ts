@@ -62,7 +62,8 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
 
   if (a.grounded) {
     // steering on the ground with the rudder (and the roll keys), nose held level until flying speed
-    a.heading += (input.yaw + input.roll * 0.5) * 0.5 * dt * Math.min(1, a.speed / 10);
+    // D (roll right) steers right on the ground, as it banks right in the air (heading: positive is left)
+    a.heading += (input.yaw - input.roll * 0.5) * 0.5 * dt * Math.min(1, a.speed / 10);
     a.roll = 0;
     const canFly = a.speed >= LIFT_OFF;
     a.pitch = canFly ? clamp(a.pitch + input.pitch * PITCH_RATE * dt, 0, MAX_PITCH) : 0;

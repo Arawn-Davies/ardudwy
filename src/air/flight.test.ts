@@ -72,3 +72,14 @@ test("let go of the stick and the nose settles back towards level", () => {
   run(a, idle, 8);
   expect(Math.abs(a.pitch)).toBeLessThan(0.15);
 });
+
+test("on the ground, D steers right and A left, as they bank in the air", () => {
+  const a = newAircraft(0, 0, 0, flat);
+  Object.assign(a, { speed: 12, throttle: 0.3 });
+  run(a, { ...idle, roll: 1 }, 2); // D
+  expect(a.heading).toBeLessThan(0); // turned right (heading: positive is left)
+  const b = newAircraft(0, 0, 0, flat);
+  Object.assign(b, { speed: 12, throttle: 0.3 });
+  run(b, { ...idle, roll: -1 }, 2); // A
+  expect(b.heading).toBeGreaterThan(0);
+});
