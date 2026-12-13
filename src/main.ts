@@ -44,7 +44,7 @@ import { cheer, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, parseSettings, readPad } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
-import { GRAPHICS_KEY, type Graphics, PRESETS, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, presetOf } from "./ui/graphics";
+import { GRAPHICS_KEY, type Graphics, PRESETS, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
 import { BEACH_CAR_PARK, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
 import { GOD_DEFAULTS, type GodState, type GodWeather, LIMITS, parseGod } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
@@ -80,7 +80,21 @@ async function fetchBuf(url: string): Promise<ArrayBuffer> {
 
 async function start(): Promise<void> {
   if (!document.createElement("canvas").getContext("webgl2")) {
-    showFatal("This game needs WebGL 2, which this browser does not provide.");
+    const anyWebGL = !!document.createElement("canvas").getContext("webgl");
+    const crashed = (() => {
+      try {
+        return localStorage.getItem("ardudwy-gpu-lost") !== null;
+      } catch {
+        return false;
+      }
+    })();
+    showFatal(
+      crashed || !anyWebGL
+        ? "The browser has switched off 3D graphics for this page, usually after the graphics ran out of memory.\n" +
+            "Close the browser completely and open it again (on Xbox: press the Xbox button, highlight Edge, Menu, Quit), then reload.\n" +
+            "The game will start on lighter graphics settings."
+        : "This game needs WebGL 2, which this browser does not provide.",
+    );
     return;
   }
 
@@ -97,6 +111,28 @@ async function start(): Promise<void> {
   const canvas = document.getElementById("view") as HTMLCanvasElement;
   // anti-aliasing is done after the scene (the effect composer's samples, set by the graphics settings), not on the canvas too
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true });
+  // Lost the graphics (usually out of memory on a console or a small graphics card): save a lighter preset
+  // and restart on it, rather than sitting on a blank screen until the browser switches 3D off for the page
+  canvas.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault();
+    const lighter = lighterThan(gfx);
+    try {
+      localStorage.setItem(GRAPHICS_KEY, JSON.stringify(lighter));
+      localStorage.setItem("ardudwy-gpu-lost", new Date().toISOString());
+    } catch {
+      /* not kept */
+    }
+    showFatal(`The graphics ran out of memory. Restarting on the "${presetOf(lighter)}" preset…`);
+    setTimeout(() => location.reload(), 2500);
+  });
+  // a minute without losing it: the earlier loss no longer explains anything
+  setTimeout(() => {
+    try {
+      localStorage.removeItem("ardudwy-gpu-lost");
+    } catch {
+      /* nothing kept */
+    }
+  }, 60_000);
   let gfx = graphicsWanted();
   let renderChecks = 0;
   // a shader this device can't compile (a custom surface): fall back to plain surfaces after a reload, once

@@ -93,6 +93,14 @@ the browser warns that the certificate is self-made: choose Advanced, then
 Continue. (`.superpowers/` is git-ignored, so the key never reaches the
 repository.) On Edge for Xbox the controller drives the game directly.
 
+With nothing saved, a console (Edge on Xbox) starts on the ultra low preset
+and a device reporting 4 GB of memory or less on low; anything else starts
+on high. If the graphics run out of memory mid-game, the game saves the next
+lighter preset and restarts on it. If a page says the browser has switched
+off 3D graphics, that happened too often: the browser blocks WebGL for the
+site until it's restarted. Close it completely (on Xbox: the Xbox button,
+highlight Edge, Menu, Quit) and open it again.
+
 If a device shows the HUD and map but no world, open the menu (Escape or
 Menu), Options, Video Settings and turn on "Rendering: direct
 (compatibility)", which skips the effects pass some graphics hardware can't
