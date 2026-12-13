@@ -445,3 +445,10 @@ test("a tuned engine pulls harder and goes faster flat out", () => {
   }
   expect(tuned.speed).toBeGreaterThan(stock.speed * 1.3);
 });
+
+test("putting a car down (a step of no time) leaves every number about it real, so it can be drawn", () => {
+  const car = newCar(5, 5, 1);
+  stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, () => 3);
+  stepCar(car, { throttle: 0, steer: 0, handbrake: false }, 1 / 60, () => 3);
+  for (const [k, v] of Object.entries(car)) if (typeof v === "number") expect(Number.isFinite(v), k).toBe(true);
+});

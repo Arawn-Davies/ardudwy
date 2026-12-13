@@ -83,6 +83,12 @@ export function attachControls(
   restore(state: ControlState): void;
   /** Where to tell the player things (the car arriving, say). */
   setTell(fn: (text: string) => void): void;
+  /** Asked first when V is pressed; returning true means something else took it (a write-off, say). */
+  setSummonGuard(fn: () => boolean): void;
+  /** Bring the car to you, as V does. */
+  bringCar(): void;
+  /** Leave a fresh car at (x, z), getting you out of any you're in. */
+  parkCarAt(x: number, z: number, heading: number): void;
 } {
   let yaw = start.yaw;
   let pitch = start.pitch;
@@ -94,6 +100,7 @@ export function attachControls(
   let indoors: number[] | undefined;
   let lookHeld = false;
   let tell: (text: string) => void = () => {};
+  let summonGuard: () => boolean = () => false;
   const flyVelocity = new THREE.Vector3(); // the free camera eases up to speed and drifts to a stop
   let pad = { x: 0, y: 0, throttle: 0, brake: 0 };
   let sensitivity = 1;
@@ -120,6 +127,20 @@ export function attachControls(
    * where it was put, rather than shoving it somewhere else (into a wall, out
    * of water). Falls back to the nearest if none is quite clear.
    */
+  /** Bring the car to you (getting you out first if you're in one), and say where it is. */
+  const bringCar = () => {
+    let fresh = false;
+    if (mode === "drive" && car) {
+      // in a car (perhaps a wreck): out you get, and the car is brought to you
+      const door = beside(car.x, car.z, car.heading, -2);
+      yaw = car.heading;
+      startWalking(door.x, floorAt(door.x, door.z), door.z);
+      fresh = true;
+    }
+    const at = mode === "walk" ? walker.pos : camera.position;
+    const where = summonCar(at.x, at.z, yaw);
+    tell(fresh ? `Out you get; your car is parked beside you (${where} when you called it).` : `Your car has been parked ${where} from where you stood.`);
+  };
   const summonCar = (x: number, z: number, heading: number): string => {
     const fx = -Math.sin(heading);
     const fz = -Math.cos(heading);
@@ -168,19 +189,7 @@ export function attachControls(
       if (mode === "fly") startWalking(camera.position.x, camera.position.y, camera.position.z);
       else mode = "fly";
     }
-    if (e.code === "KeyV" && !e.repeat) {
-      let fresh = false;
-      if (mode === "drive" && car) {
-        // in a car (perhaps a wreck): out you get, and a fresh one is brought to you
-        const door = beside(car.x, car.z, car.heading, -2);
-        yaw = car.heading;
-        startWalking(door.x, floorAt(door.x, door.z), door.z);
-        fresh = true;
-      }
-      const at = mode === "walk" ? walker.pos : camera.position;
-      const where = summonCar(at.x, at.z, yaw);
-      tell(fresh ? `Out you get; a fresh car is beside you (${where}).` : `Your car is here, ${where}.`);
-    }
+    if (e.code === "KeyV" && !e.repeat && !summonGuard()) bringCar();
     if (e.code === "KeyE" && !e.repeat && use()) {
       // a door took it
     } else if (e.code === "KeyE" && !e.repeat) {
@@ -235,6 +244,18 @@ export function attachControls(
     },
     setTell: (fn: (text: string) => void) => {
       tell = fn;
+    },
+    setSummonGuard: (fn: () => boolean) => {
+      summonGuard = fn;
+    },
+    bringCar: () => bringCar(),
+    parkCarAt: (x: number, z: number, heading: number) => {
+      if (mode === "drive" && car) {
+        const door = beside(car.x, car.z, car.heading, -2);
+        yaw = car.heading;
+        startWalking(door.x, floorAt(door.x, door.z), door.z);
+      }
+      placeCar(x, z, heading);
     },
     holdLook: (h: boolean) => {
       lookHeld = h;

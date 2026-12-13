@@ -146,6 +146,11 @@ than about 48 degrees); kerbs and stairs are no trouble, and you can always
 go down. V (or R3) always says where it has put your car: it tries either
 side of you, ahead and behind for a spot that's clear and dry.
 
+A wrecked car isn't replaced for nothing: V or R3 offers the garage's
+terms: £30 to have it repaired and delivered to you, or £10 for the repair
+and you collect it yourself from the beach car park (1, 2 or 3; A, X or B on
+a controller).
+
 Escape (or a controller's Menu button) pauses the game and opens the menu:
 settings (controller on or off, look sensitivity, invert look, stick
 deadzone, all kept between visits), every control for keyboard and

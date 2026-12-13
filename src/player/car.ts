@@ -131,6 +131,10 @@ export function stepCar(
   ground: (x: number, z: number) => number,
   surfaceAt: (x: number, z: number) => Surface = () => ROAD_SURFACE,
 ): void {
+  if (dt <= 0) {
+    settle(car, ground); // just put down: sit it on the ground, nothing more (no time has passed to move or lean)
+    return;
+  }
   if (car.airborne) return fly(car, dt, ground);
   const speedAtStart = car.speed;
   const yBefore = car.y;

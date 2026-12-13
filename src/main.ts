@@ -44,6 +44,7 @@ import { cheer, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, parseSettings, readPad } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
+import { BEACH_CAR_PARK, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
 import { GOD_DEFAULTS, type GodState, type GodWeather, LIMITS, parseGod } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
@@ -1006,7 +1007,7 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (e.code !== "Escape" || e.repeat) return;
     if (menu.isOpen()) menu.close();
-    else if (!talk && !ordering && !wheel.isOpen()) openMenu();
+    else if (!talk && !ordering && !recovering && !wheel.isOpen()) openMenu();
   });
   // Escape while the pointer is captured releases it rather than sending a key: open the menu then too
   let pointerWasLocked = false;
@@ -1042,6 +1043,15 @@ async function start(): Promise<void> {
     const st = readPad(gp, settings);
     const { down, up } = buttonEdges(padHeld, st.pressed);
     padHeld = st.pressed;
+    if (recovering) {
+      // A, X, B for the garage's three choices
+      for (const b of down) {
+        if (b === 0) chooseRecovery(1);
+        if (b === 2) chooseRecovery(2);
+        if (b === 1) chooseRecovery(3);
+      }
+      return;
+    }
     if (menu.isOpen()) {
       for (const b of down) {
         if (b === 12) menu.move(-1);
@@ -1283,6 +1293,44 @@ async function start(): Promise<void> {
       overlay.say(combat.view().wanted === 0 ? `"Not that I know of. Mind how you go."` : `"You're in a lot of trouble, sunshine."`);
     }
   };
+  // A write-off: V offers the garage's terms instead of a car out of nowhere
+  let recovering = false;
+  const showRecovery = () => overlay.setDialogue(recovering ? recoveryLines(wallet.cash).join("\n") : undefined);
+  controls.setSummonGuard(() => {
+    const car = controls.car();
+    if (!car || car.damage < 100) return false;
+    recovering = true;
+    showRecovery();
+    return true;
+  });
+  const chooseRecovery = (n: number) => {
+    if (!recovering) return;
+    recovering = false;
+    showRecovery();
+    if (n === 3) return;
+    const r = recover(n === 1 ? "deliver" : "collect", wallet);
+    if (!r.ok) {
+      overlay.say(`"That's £${n === 1 ? DELIVER_COST : COLLECT_COST}. You're £${r.short} short."`);
+      return;
+    }
+    burningSince = undefined;
+    if (r.where === "here") {
+      controls.bringCar();
+      const car = controls.car();
+      if (car) car.damage = 0;
+      overlay.say(`Repaired and delivered: £${DELIVER_COST}.`);
+    } else {
+      controls.parkCarAt(BEACH_CAR_PARK.x, BEACH_CAR_PARK.z, BEACH_CAR_PARK.heading);
+      overlay.say(`Repaired: £${COLLECT_COST}. It's waiting at the beach car park (the red square on the map).`);
+    }
+  };
+  window.addEventListener("keydown", (e) => {
+    if (!recovering) return;
+    const n = ["Digit1", "Digit2", "Digit3"].indexOf(e.code);
+    if (n >= 0) chooseRecovery(n + 1);
+    if (e.code === "Escape") chooseRecovery(3);
+  });
+
   // Ordering at the bar: C near the barman; 1 to 9 and 0 to buy; C or Escape to stop.
   const drunk = newDrunk();
   let ordering = false;
