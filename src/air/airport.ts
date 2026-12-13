@@ -274,3 +274,26 @@ export function buildCanopy(): THREE.Group {
   g.visible = false;
   return g;
 }
+
+/** God Mode's (and the console's) aircraft, by what you ask for. */
+export const PLANE_SPAWNS: Record<string, AircraftKind> = { plane: "light", jet: "twinjet", widebody: "trijet" };
+
+/**
+ * An aircraft wheeled out ahead of you (at x, z, facing `heading`), far enough off for its size: what to
+ * say, or undefined if `what` isn't an aircraft. Shared by the web game and the native ports.
+ */
+export function spawnPlane(
+  wheelOut: (spot: { x: number; z: number; heading: number; kind?: AircraftKind }) => void,
+  x: number,
+  z: number,
+  heading: number,
+  what: string,
+): string | undefined {
+  const kind = PLANE_SPAWNS[what];
+  if (!kind) return undefined;
+  const type = AIRCRAFT[kind];
+  const d = Math.round(10 + Math.max(type.length, type.span) / 2);
+  wheelOut({ x: x - Math.sin(heading) * d, z: z - Math.cos(heading) * d, heading, kind });
+  const runway = kind === "light" ? "somewhere open" : `about ${Math.round(type.liftOff ** 2 / (2 * type.thrust * 0.85) / 100) * 100} m of runway`;
+  return `A ${type.name}, ${d} m ahead. Walk up and press E. (It needs ${runway} to take off.)`;
+}

@@ -30,7 +30,7 @@ import { PACKET_COLOURS, createLoot } from "../game/loot";
 import { SLOTS, WEAPONS, wheelPick } from "../combat/weapons";
 import { mapMarkers } from "../ui/mapMarkers";
 import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
-import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach } from "../air/airport";
+import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach, spawnPlane } from "../air/airport";
 import { type Aircraft, stepAircraft } from "../air/flight";
 import { AIRCRAFT } from "../air/types";
 import { damage } from "../npc/behaviour";
@@ -484,7 +484,9 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
         return "Your car, beside you. E to get in.";
       }
-      return "Aircraft aren't on the Switch yet.";
+      // an aircraft wheeled out ahead of you, as the web game's (the airport's own fleet, so it flies the same)
+      if (airport) return spawnPlane(airport.wheelOut, me.x, me.z, yaw, what) ?? "";
+      return "There's no airfield in this world to send an aircraft from.";
     },
     repairCar: () => {
       car.damage = 0;

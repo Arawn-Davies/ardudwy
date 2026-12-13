@@ -13,8 +13,8 @@ import { scatterIndoors } from "./items/pickups";
 import { STARTING_CASH, dropCash } from "./items/cash";
 import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/dealers";
 import { createMinimap, type MapMarker } from "./ui/minimap";
-import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as planeInReachOf } from "./air/airport";
-import { AIRCRAFT, type AircraftKind } from "./air/types";
+import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as planeInReachOf, spawnPlane } from "./air/airport";
+import { AIRCRAFT } from "./air/types";
 import { setWrecked } from "./world/wreck";
 import { type Aircraft, stepAircraft } from "./air/flight";
 import { BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "./items/bikes";
@@ -1819,7 +1819,6 @@ async function start(): Promise<void> {
     ui.toggle("Rendering: direct (compatibility)", () => gfx.direct, set("direct"));
   }, { under: "options", label: "Video Settings…" });
   /** A vehicle beside you, there and then (God Mode, and the console's spawn). */
-  const PLANE_SPAWNS: Record<string, AircraftKind> = { plane: "light", jet: "twinjet", widebody: "trijet" };
   const spawn = (kind: "car" | "plane" | "jet" | "widebody" | "bike"): string => {
     const me = controls.player();
     const h = controls.heading();
@@ -1830,15 +1829,8 @@ async function start(): Promise<void> {
       controls.parkCarAt(at.x, at.z, at.heading);
       return "A car, as ordered. E to get in.";
     }
-    const planeKind = PLANE_SPAWNS[kind];
-    if (planeKind) {
-      const type = AIRCRAFT[planeKind];
-      const d = Math.round(10 + Math.max(type.length, type.span) / 2);
-      const at = ahead(d);
-      wheelOut({ x: at.x, z: at.z, heading: at.heading, kind: planeKind });
-      const runway = planeKind === "light" ? "somewhere open" : `about ${Math.round((type.liftOff ** 2 / (2 * type.thrust * 0.85)) / 100) * 100} m of runway`;
-      return `A ${type.name}, ${d} m ahead. Walk up and press E. (It needs ${runway} to take off.)`;
-    }
+    const plane = spawnPlane(wheelOut, me.x, me.z, h, kind);
+    if (plane) return plane;
     const at = ahead(2);
     const mesh = buildBikeMesh(0x2a6fb0);
     mesh.position.set(at.x, airGround(at.x, at.z), at.z);
