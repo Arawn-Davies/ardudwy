@@ -12,8 +12,9 @@ import { collect, scatterIndoors, scatterPickups } from "./items/pickups";
 import { type CashDrop, dropCash, pickUpCash, scatterCash } from "./items/cash";
 import { PRICES, chooseDealers, deal, dealerCorners, dealerOffer } from "./items/dealers";
 import { createMinimap, type MapMarker } from "./ui/minimap";
-import { type Plane, newFlight, stepPlane } from "./air/planes";
+import { AIRFIELD, type Plane, newFlight, stepPlane } from "./air/planes";
 import { buildPlaneMesh } from "./air/planeMesh";
+import { type Aircraft, newAircraft, stepAircraft } from "./air/flight";
 import { alarm, damage } from "./npc/behaviour";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
@@ -510,7 +511,20 @@ async function start(): Promise<void> {
   });
   // Doors: E within reach of one goes in, and E at it from inside comes out.
   controls.setUse(() => {
+    if (controls.mode() === "pilot") {
+      // climbing out: only once it's stopped on the ground
+      if (ownPlane.grounded && ownPlane.speed < 3) {
+        controls.setPiloting(besideOwnPlane());
+        overlay.say("You climb out.");
+      } else overlay.say("Land it first.");
+      return true;
+    }
     if (controls.mode() !== "walk") return false;
+    if (nearOwnPlane()) {
+      controls.setPiloting();
+      overlay.say("W/S throttle · ↑/↓ pitch · A/D roll · Z/X rudder · E to climb out once stopped");
+      return true;
+    }
     const me = controls.player();
     if (Math.hypot(me.x - RESERVOIR_GATE.x, me.z - RESERVOIR_GATE.z) < 3.5) {
       overlay.say(operateGate(reservoirGate));
@@ -628,6 +642,18 @@ async function start(): Promise<void> {
     scene.add(mesh);
     flights.push({ plane: newFlight(k, Math.random), mesh, waitUntil: performance.now() / 1000 + k * 90 });
   }
+  // Your own aircraft, parked on the apron at Llanbedr: E to climb in, fly it, land it, E to climb out
+  const APRON = { x: AIRFIELD.x + Math.cos(AIRFIELD.heading) * 45, z: AIRFIELD.z - Math.sin(AIRFIELD.heading) * 45 }; // east of the runway's start
+  const airGround = (x: number, z: number) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
+  const ownPlaneMesh = buildPlaneMesh();
+  scene.add(ownPlaneMesh);
+  let ownPlane: Aircraft = newAircraft(APRON.x, 0, APRON.z, airGround, AIRFIELD.heading);
+  let ownPlaneWreckedAt = 0;
+  const besideOwnPlane = () => ({ x: ownPlane.x + Math.cos(ownPlane.heading) * 4, z: ownPlane.z - Math.sin(ownPlane.heading) * 4 });
+  const nearOwnPlane = () => {
+    const me = controls.player();
+    return controls.mode() === "walk" && !ownPlane.wrecked && Math.hypot(me.x - ownPlane.x, me.z - ownPlane.z) < 7;
+  };
   const blasts: { mesh: THREE.Mesh; light: THREE.PointLight; born: number }[] = [];
   const explode = (x: number, y: number, z: number, at: number) => {
     const mesh = new THREE.Mesh(
@@ -1883,6 +1909,7 @@ async function start(): Promise<void> {
         .concat(dealerLine)
         .concat(drunk.units >= 0.5 ? `Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}` : "")
         .concat(atBar() && !ordering ? "C: order at the bar" : "")
+        .concat(nearOwnPlane() ? "E: fly your aircraft" : "")
         .concat(controls.mode() === "walk" && Math.hypot(controls.player().x - RESERVOIR_GATE.x, controls.player().z - RESERVOIR_GATE.z) < 3.5 ? gateHint(reservoirGate) : "")
         .concat((() => {
           const k = boardableTrain();
@@ -1948,7 +1975,9 @@ async function start(): Promise<void> {
       carSeen = myCar;
       carYear = 1996 + Math.floor(Math.random() * 29);
     }
-    const carLine = controls.mode() === "drive" && myCar ? `\n${carYear} hatchback · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
+    const carLine = controls.mode() === "pilot"
+      ? `\nYour aircraft · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - airGround(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`
+      : controls.mode() === "drive" && myCar ? `\n${carYear} hatchback · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
     clockEl.textContent = `${district}${carLine}\n${dateText(clock.day)}\n${clockText(clock.minutes)} · ${{ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next]}${light.night > 0.5 ? `\n${lunar.name}` : ""}`;
 
     headMaterial.emissive.setHex(light.lampsOn ? 0xffc070 : 0x000000);
@@ -2110,6 +2139,43 @@ async function start(): Promise<void> {
           }
         }
       });
+    }
+
+    // your aircraft
+    {
+      const secs = now / 1000;
+      if (controls.mode() === "pilot" && !ownPlane.wrecked) {
+        let ev = stepAircraft(ownPlane, controls.flightInput(), dt, airGround);
+        // flying into a building, low down, is a crash too
+        if (!ownPlane.grounded && !ownPlane.wrecked && obstacles && ownPlane.y - airGround(ownPlane.x, ownPlane.z) < 14) {
+          const c = resolve(ownPlane.x, ownPlane.z, 2, obstacles);
+          if (Math.hypot(c.x - ownPlane.x, c.z - ownPlane.z) > 0.3) {
+            ownPlane.wrecked = true;
+            ev = "crash";
+          }
+        }
+        if (ev === "takeoff") overlay.say("Airborne.");
+        if (ev === "landed") overlay.say("Down safely.");
+        if (ev === "crash") {
+          ownPlaneWreckedAt = secs;
+          explode(ownPlane.x, ownPlane.y, ownPlane.z, secs);
+          controls.setPiloting(besideOwnPlane());
+          combat.hurt(100, secs, "Crashed the plane");
+        } else {
+          // the chase camera, behind and a little above
+          const h = ownPlane.heading, pt = ownPlane.pitch;
+          const fx = -Math.sin(h) * Math.cos(pt), fy = Math.sin(pt), fz = -Math.cos(h) * Math.cos(pt);
+          camera.position.set(ownPlane.x - fx * 16, ownPlane.y + 4.5 - fy * 16, ownPlane.z - fz * 16);
+          camera.position.y = Math.max(camera.position.y, airGround(camera.position.x, camera.position.z) + 1.5);
+          camera.up.set(Math.sin(ownPlane.roll) * 0.25 * Math.cos(h), 1, -Math.sin(ownPlane.roll) * 0.25 * Math.sin(h)).normalize();
+          camera.lookAt(ownPlane.x + fx * 30, ownPlane.y + fy * 30 + 1, ownPlane.z + fz * 30);
+          camera.up.set(0, 1, 0);
+        }
+      }
+      // a wreck stays a minute; then there's a fresh one on the apron
+      if (ownPlane.wrecked && secs - ownPlaneWreckedAt > 60) ownPlane = newAircraft(APRON.x, 0, APRON.z, airGround, AIRFIELD.heading);
+      ownPlaneMesh.position.set(ownPlane.x, ownPlane.y, ownPlane.z);
+      ownPlaneMesh.rotation.set(ownPlane.wrecked ? -0.5 : ownPlane.pitch, ownPlane.heading, ownPlane.wrecked ? 0.6 : -ownPlane.roll);
     }
 
     // planes

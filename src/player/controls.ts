@@ -5,9 +5,9 @@ import { keepInside } from "../world/interiors";
 import { coast, driveStep } from "./drive";
 import { type Walker, followCamera, stepWalker } from "./walker";
 
-export type Mode = "fly" | "walk" | "drive";
+export type Mode = "fly" | "walk" | "drive" | "pilot";
 export type ControlState = {
-  mode: Mode;
+  mode: Exclude<Mode, "pilot">;
   camera: { x: number; y: number; z: number };
   yaw: number;
   pitch: number;
@@ -87,6 +87,10 @@ export function attachControls(
   setSummonGuard(fn: () => boolean): void;
   /** Where a called-for car may park near (x, z): spots on the nearest road, best first. */
   setParking(fn: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[]): void;
+  /** Take the controls of an aircraft (no argument), or climb out at (x, z). */
+  setPiloting(outAt?: { x: number; z: number }): void;
+  /** The flight controls from the keys and the controller: throttle change, pitch, roll and rudder, each -1 to 1. */
+  flightInput(): { throttle: number; pitch: number; roll: number; yaw: number };
   /** Bring the car to you, as V does. */
   bringCar(): void;
   /** Leave a fresh car at (x, z), getting you out of any you're in. */
@@ -214,6 +218,13 @@ export function attachControls(
     turn(e.movementX, e.movementY);
   });
   window.addEventListener("keydown", (e) => {
+    if (mode === "pilot") {
+      // at the controls of an aircraft: only E (climbing out, handled by the game) goes through
+      if (e.code === "KeyE" && !e.repeat) use();
+      if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
+      held.add(e.code);
+      return;
+    }
     if (e.code === "KeyF" && !e.repeat) {
       if (mode === "fly") startWalking(camera.position.x, camera.position.y, camera.position.z);
       else mode = "fly";
@@ -296,7 +307,7 @@ export function attachControls(
       indoors = points;
     },
     snapshot: (): ControlState => ({
-      mode,
+      mode: mode === "pilot" ? "walk" : mode, // saved in the air, you come back on foot
       camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
       yaw,
       pitch,
@@ -327,6 +338,21 @@ export function attachControls(
       figure.visible = true;
     },
     mph: () => (car ? Math.abs(car.speed) * MPH : 0),
+    setPiloting: (outAt?: { x: number; z: number }) => {
+      if (outAt) {
+        startWalking(outAt.x, floorAt(outAt.x, outAt.z), outAt.z);
+        figure.visible = true;
+      } else {
+        mode = "pilot";
+        figure.visible = false;
+      }
+    },
+    flightInput: () => ({
+      throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake),
+      pitch: clamp1(keyAxis("ArrowDown", "ArrowUp") - pad.y), // back on the stick (down) lifts the nose
+      roll: clamp1(keyAxis("KeyD", "KeyA") + pad.x),
+      yaw: keyAxis("KeyZ", "KeyX"),
+    }),
     car: () => car,
     update(dt: number) {
       const p = camera.position;
@@ -347,6 +373,7 @@ export function attachControls(
         carMesh.position.set(car.x, car.y, car.z);
         carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean)); // the body on its springs
       }
+      if (mode === "pilot") return; // the game flies the aircraft and its camera
       if (mode === "drive" && car) {
         yaw = car.heading + look;
         pitch = Math.min(0.2, Math.max(-0.7, pitch));

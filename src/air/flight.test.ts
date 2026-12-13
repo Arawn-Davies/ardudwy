@@ -1,0 +1,74 @@
+import { expect, test } from "vitest";
+import { type Aircraft, newAircraft, stepAircraft } from "./flight";
+
+const flat = () => 0;
+const idle = { throttle: 0, pitch: 0, roll: 0, yaw: 0 };
+const run = (a: Aircraft, input: typeof idle, seconds: number, ground: (x: number, z: number) => number = flat) => {
+  const events: string[] = [];
+  for (let t = 0; t < seconds; t += 1 / 60) {
+    const e = stepAircraft(a, input, 1 / 60, ground);
+    if (e) events.push(e);
+  }
+  return events;
+};
+
+test("parked, with the engine idle, it stays put on the ground", () => {
+  const a = newAircraft(0, 0, 0, flat);
+  run(a, idle, 5);
+  expect(a.speed).toBeCloseTo(0, 3);
+  expect(a.grounded).toBe(true);
+});
+
+test("full throttle rolls it down the runway, and pulling back past flying speed takes off", () => {
+  const a = newAircraft(0, 0, 0, flat);
+  run(a, { ...idle, throttle: 1 }, 3);
+  expect(a.throttle).toBeCloseTo(1, 2);
+  const events = run(a, { ...idle, pitch: 0.6 }, 20);
+  expect(events).toContain("takeoff");
+  expect(a.grounded).toBe(false);
+  expect(a.y).toBeGreaterThan(10);
+  expect(a.z).toBeLessThan(-100); // north, the way it faced
+});
+
+test("banking turns it", () => {
+  const a = newAircraft(0, 200, 0, flat);
+  Object.assign(a, { grounded: false, speed: 45, throttle: 0.7 });
+  run(a, { ...idle, roll: 1 }, 1.5);
+  const before = a.heading;
+  run(a, idle, 3);
+  expect(Math.abs(a.heading - before)).toBeGreaterThan(0.2);
+});
+
+test("too slow, it stalls and sinks", () => {
+  const a = newAircraft(0, 300, 0, flat);
+  Object.assign(a, { grounded: false, speed: 15, throttle: 0 });
+  const y0 = a.y;
+  run(a, idle, 3);
+  expect(a.y).toBeLessThan(y0 - 15);
+});
+
+test("a gentle touchdown lands; diving into the ground crashes", () => {
+  const soft = newAircraft(0, 1.4, 0, flat); // in the flare, just off the runway
+  Object.assign(soft, { grounded: false, speed: 30, throttle: 0.3, pitch: -0.04 });
+  expect(run(soft, idle, 4)).toContain("landed");
+  expect(soft.grounded).toBe(true);
+
+  const hard = newAircraft(0, 60, 0, flat);
+  Object.assign(hard, { grounded: false, speed: 55, throttle: 1, pitch: -0.7 });
+  expect(run(hard, { ...idle, pitch: -1 }, 5)).toContain("crash"); // stick held forward, into the ground
+  expect(hard.wrecked).toBe(true);
+});
+
+test("hitting a hillside crashes too", () => {
+  const hill = (_x: number, z: number) => (z < -150 ? 400 : 0);
+  const a = newAircraft(0, 60, 0, flat);
+  Object.assign(a, { grounded: false, speed: 50, throttle: 0.8 });
+  expect(run(a, idle, 8, hill)).toContain("crash");
+});
+
+test("let go of the stick and the nose settles back towards level", () => {
+  const a = newAircraft(0, 500, 0, flat);
+  Object.assign(a, { grounded: false, speed: 45, throttle: 0.7, pitch: 0.5 });
+  run(a, idle, 8);
+  expect(Math.abs(a.pitch)).toBeLessThan(0.15);
+});

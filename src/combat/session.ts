@@ -23,7 +23,7 @@ const CAR_DAMAGE = 3; // health per metre per second of impact speed
 const BODY_RADIUS = 0.5;
 
 type Controls = {
-  mode(): "fly" | "walk" | "drive";
+  mode(): "fly" | "walk" | "drive" | "pilot";
   player(): { x: number; y: number; z: number };
   heading(): number;
   car(): Car | undefined;
