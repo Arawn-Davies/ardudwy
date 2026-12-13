@@ -203,10 +203,9 @@ test("each window has a pane of see-through glass inside, where the outside glas
   expect(count).toBe(facadeLayout(house, () => 0).windows.length);
 });
 
-test("the front door is glazed, so you can see out through it", () => {
+test("the front door stands in the doorway of the front wall", () => {
   const room = buildInterior(house);
   const door = room.getObjectByName("door") as THREE.Mesh;
-  expect((door.material as THREE.Material).transparent).toBe(true);
   door.geometry.computeBoundingBox();
   const b = door.geometry.boundingBox!;
   expect((b.min.x + b.max.x) / 2).toBeCloseTo(5);
@@ -228,4 +227,31 @@ test("nothing inside a building rises above its eaves, however low the building"
       });
     }
   }
+});
+
+import { occupantKind } from "./interiors";
+
+test("homes have residents; shops, offices and the like have someone working; sheds have nobody", () => {
+  expect(occupantKind("house")).toBe("resident");
+  expect(occupantKind("terrace")).toBe("resident");
+  expect(occupantKind("retail")).toBe("worker");
+  expect(occupantKind("office")).toBe("worker");
+  expect(occupantKind("shed")).toBeUndefined();
+  expect(occupantKind("garage")).toBeUndefined();
+});
+
+test("the front door is a solid panelled door, and each floor has a closed door on another wall", () => {
+  const room = buildInterior(house);
+  const front = room.getObjectByName("door") as THREE.Mesh;
+  expect((front.material as THREE.MeshStandardMaterial).transparent).toBe(false);
+  const inner: THREE.Object3D[] = [];
+  room.traverse((o) => o.name === "door:inner" && inner.push(o));
+  expect(inner.length).toBe((room.userData.plan as { storeys: number }).storeys);
+});
+
+test("there are places for people to stand inside, clear of the walls", () => {
+  const room = buildInterior(house);
+  const spots = room.userData.people as { x: number; z: number }[];
+  expect(spots.length).toBeGreaterThan(0);
+  for (const s of spots) expect(keepInside(s.x, s.z, 0.5, house.points)).toEqual({ x: s.x, z: s.z });
 });

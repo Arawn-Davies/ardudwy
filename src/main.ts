@@ -40,7 +40,7 @@ import { attachControls } from "./player/controls";
 import { streamChunks } from "./world/chunks";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
-import { type Spots, buildInterior, doorNear, keepInside, stepInside, stepOutside } from "./world/interiors";
+import { type Spots, buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import type { Building } from "./world/buildings";
 import { type Plan, floorLevel, floorUnder } from "./world/storeys";
@@ -278,7 +278,9 @@ async function start(): Promise<void> {
   const TRAFFIC_RADIUS = 1.3; // metres: a small car, seen as a circle
   const STEAL_REACH = 3.2; // metres from a car in the traffic to take it
   type PubVisit = { name: string; dropAt?: number; since: number; dropped: boolean; crowd: ReturnType<typeof buildHumanFigure>[]; bar?: Spots["bar"] };
-  let indoors: { building: Building; room: THREE.Object3D; plan: Plan; pub?: PubVisit } | undefined;
+  // someone inside a building you can talk to (C)
+  type Occupant = { figure: ReturnType<typeof buildHumanFigure>; speaker: "resident" | "worker" | "regular"; seed: number };
+  let indoors: { building: Building; room: THREE.Object3D; plan: Plan; pub?: PubVisit; people: Occupant[] } | undefined;
   let roadIndex: RoadIndex | undefined;
   let crowd: { pedestrians: Pedestrian[]; graph: WalkGraph } | undefined;
   const ON_FOOT = 0.5; // metres: bodies narrower than this are people (the car is wider)
@@ -639,7 +641,7 @@ async function start(): Promise<void> {
     const room = buildInterior(b, world.groundHeight);
     scene.add(room);
     const plan = room.userData.plan as Plan;
-    indoors = { building: b, room, plan };
+    indoors = { building: b, room, plan, people: [] };
     const name = pubNames.get(b.id);
     if (name) {
       // the barman behind the bar, and the regulars at the tables and the bar
@@ -659,6 +661,22 @@ async function start(): Promise<void> {
         if (i % 2 === 0) put(b.id + i * 57, t.x - 0.7, t.z, -Math.PI / 2);
       });
       indoors.pub = { name, ...planVisit(Math.random), since: performance.now() / 1000, dropped: false, crowd, bar: spots.bar };
+      // the barman works; everyone else is a regular with a story or two
+      indoors.people = crowd.map((f, i) => ({ figure: f, speaker: i === 0 && spots.bar ? "worker" : "regular", seed: b.id + i * 13 }));
+    } else {
+      // at home, or at work: one or two people, facing the door as you come in
+      const speaker = occupantKind(b.kind);
+      const places = (room.userData.people as { x: number; z: number }[] | undefined) ?? [];
+      const n = speaker === "resident" ? b.id % 3 : speaker ? 1 : 0; // some houses are empty
+      places.slice(0, n).forEach((pl, i) => {
+        const f = buildHumanFigure(b.id * 7 + i);
+        const door = b.door ?? [pl.x, pl.z];
+        f.group.position.set(pl.x, plan.floor0, pl.z);
+        f.group.rotation.y = Math.atan2(-(door[0] - pl.x), -(door[1] - pl.z));
+        f.group.traverse((o) => (o.castShadow = true));
+        room.add(f.group);
+        indoors!.people.push({ figure: f, speaker: speaker!, seed: b.id + i * 13 });
+      });
     }
     controls.setIndoors(b.points);
     const at = stepInside(b);
@@ -1558,7 +1576,7 @@ async function start(): Promise<void> {
     "background:radial-gradient(circle at 50% 50%, transparent 0 32vh, rgba(0,0,0,.55) 34vh, rgba(0,0,0,.92) 48vh);";
   document.body.appendChild(scope);
   // Talking: C next to someone on foot; 1 to 4 to reply; C or Escape to stop.
-  let talk: { who: number; tree: Tree; node: string } | undefined;
+  let talk: { who: number; tree: Tree; node: string; indoor?: Occupant } | undefined;
   const showTalk = () => {
     if (!talk) return overlay.setDialogue(undefined);
     const n = talk.tree[talk.node];
@@ -1576,6 +1594,24 @@ async function start(): Promise<void> {
   };
   const startTalk = () => {
     const me = controls.player();
+    if (indoors) {
+      // someone in here
+      let near: Occupant | undefined;
+      let bestD = 2.6;
+      for (const o of indoors.people) {
+        const d = Math.hypot(o.figure.group.position.x - me.x, o.figure.group.position.z - me.z);
+        if (d < bestD) {
+          bestD = d;
+          near = o;
+        }
+      }
+      if (!near) return overlay.say("There's nobody close enough to talk to.");
+      const mind = { drunk: drunkWobble(drunk), on: habit.active.filter((h) => !h.down).map((h) => h.id) };
+      talk = { who: -1, indoor: near, node: "start", tree: treeFor(near.speaker, near.seed, { mind }) };
+      near.figure.group.rotation.y = Math.atan2(-(me.x - near.figure.group.position.x), -(me.z - near.figure.group.position.z)); // they turn to you
+      showTalk();
+      return;
+    }
     let who: number | undefined;
     let best = 2.5;
     pedestrians.forEach((p, i) => {
@@ -1601,8 +1637,27 @@ async function start(): Promise<void> {
   const act = (action: string) => {
     if (!talk) return;
     const who = talk.who;
+    const indoor = talk.indoor;
     const p = pedestrians[who];
     endTalk();
+    if (indoor) {
+      if (action === "beg") overlay.say(Math.random() < 0.3 ? (wallet.cash += 2, `"Here's two quid. Don't spend it all at once."`) : `"In my house, asking for money? The cheek."`);
+      else if (action === "insult") {
+        if (indoor.speaker === "resident") overlay.say(`"Right, out. OUT. Before I call the police."`);
+        else if (indoor.speaker === "worker") {
+          combat.report(CRIME.assault, indoors?.building.door?.[0] ?? 0, indoors?.building.door?.[1] ?? 0);
+          overlay.say(`"I'm pressing the alarm. Get out of my shop."`);
+        } else overlay.say(`"Oi! Outside, you. Now."`);
+      } else if (action === "round") {
+        if (wallet.cash >= ROUND_COST) {
+          wallet.cash -= ROUND_COST;
+          indoors?.pub?.crowd.forEach((f) => f.cheer(true));
+          setTimeout(() => indoors?.pub?.crowd.forEach((f) => f.cheer(false)), 3000);
+          overlay.say(`You get a round in (£${ROUND_COST}). A great cheer goes up: "Iechyd da!"`);
+        } else overlay.say(`"That's £${ROUND_COST} for a round, butt. You're short."`);
+      }
+      return;
+    }
     if (action === "beg") {
       if (Math.random() < 0.3) {
         const n = 1 + Math.floor(Math.random() * 5);
@@ -1627,6 +1682,7 @@ async function start(): Promise<void> {
       overlay.say(combat.view().wanted === 0 ? `"Not that I know of. Mind how you go."` : `"You're in a lot of trouble, sunshine."`);
     }
   };
+  const ROUND_COST = 12;
   // A write-off: V offers the garage's terms instead of a car out of nowhere
   let recovering = false;
   const showRecovery = () => overlay.setDialogue(recovering ? recoveryLines(wallet.cash).join("\n") : undefined);

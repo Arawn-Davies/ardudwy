@@ -6,7 +6,7 @@
 
 import type { SubstanceId } from "../items/substances";
 
-export type Action = "end" | "beg" | "insult" | "buy" | "wanted";
+export type Action = "end" | "beg" | "insult" | "buy" | "wanted" | "round";
 export type Choice = { text: string; next?: string; action?: Action };
 export type Node = { say: string; choices: Choice[] };
 export type Tree = Record<string, Node>;
@@ -88,8 +88,11 @@ function voiceOf(mind: Mind | undefined): Voice | undefined {
 }
 
 /** A conversation with someone of `kind`; `seed` varies what they say; `mind` is your state. */
+/** Who you're talking to: out on the street, at home, at work, or propping up the bar. */
+export type Speaker = "local" | "dealer" | "police" | "resident" | "worker" | "regular";
+
 export function treeFor(
-  kind: "local" | "dealer" | "police",
+  kind: Speaker,
   seed: number,
   ctx: { offer?: string; price?: number; mind?: Mind },
 ): Tree {
@@ -103,7 +106,10 @@ export function treeFor(
   return tree;
 }
 
-function soberTree(kind: "local" | "dealer" | "police", seed: number, ctx: { offer?: string; price?: number }): Tree {
+function soberTree(kind: Speaker, seed: number, ctx: { offer?: string; price?: number }): Tree {
+  if (kind === "resident") return residentTree(seed);
+  if (kind === "worker") return workerTree(seed);
+  if (kind === "regular") return regularTree(seed);
   const bye = pick(CHEERIO, seed, 3);
   if (kind === "dealer") {
     return {
@@ -165,4 +171,186 @@ export function choose(tree: Tree, node: string, index: number): { node?: string
   const c = tree[node]?.choices[index];
   if (!c) return {};
   return c.next ? { node: c.next } : { action: c.action };
+}
+
+// Indoors: people at home, at work, and in the pub
+
+const STARTLED = [
+  "Who let you in?!",
+  "Oh! You gave me a fright, coming in like that.",
+  "Are you the one about the boiler? You're three weeks late.",
+  "If you're selling something, we're not interested.",
+  "Shut the door, you're letting the heat out.",
+  "Duw, I didn't hear you knock.",
+];
+const TEA = [
+  "Go on then. Milk and two, is it? Sit by there.",
+  "Kettle's just boiled. Mind the dog, he bites.",
+  "I've only got the cheap bags, mind. Don't tell anyone.",
+];
+const GOSSIP = [
+  "Her at number nine's got a new car again. Where's the money coming from, that's what I want to know.",
+  "Train was late again this morning. Ninety-six times out of a hundred, I swear.",
+  "Somebody's been feeding the sheep chips down by the beach. They follow the bus now.",
+  "They lit the castle up lovely last night. You could see it from Porthmadog.",
+  "Planes out of Llanbedr have been flying low again. Shook the plates off the dresser.",
+  "Bridge at Penrhyn was shut for weeks. Telecoms, they said. Telecoms!",
+];
+const HOME = [
+  "Thank you. My mam's, this was. Seventy years in this family.",
+  "Damp, mind. It's always damp. Everything's damp here.",
+  "It's alright. Bit of a view of the castle if you lean out the bathroom window.",
+];
+
+function residentTree(seed: number): Tree {
+  return {
+    start: {
+      say: pick(STARTLED, seed),
+      choices: [
+        { text: "Sorry, wrong house.", action: "end" },
+        { text: "Any chance of a cuppa?", next: "tea" },
+        { text: "Nice place you've got.", next: "home" },
+        { text: "Got any spare change?", action: "beg" },
+      ],
+    },
+    tea: {
+      say: pick(TEA, seed, 1),
+      choices: [
+        { text: "Diolch. Any news?", next: "gossip" },
+        { text: "Actually, I'd better be off.", action: "end" },
+      ],
+    },
+    home: {
+      say: pick(HOME, seed, 2),
+      choices: [
+        { text: "Heard anything interesting lately?", next: "gossip" },
+        { text: "What are you looking at?", action: "insult" },
+        { text: "I'll leave you be.", action: "end" },
+      ],
+    },
+    gossip: {
+      say: pick(GOSSIP, seed, 3),
+      choices: [
+        { text: "Anything else?", next: "gossip2" },
+        { text: "Ta-ra.", action: "end" },
+      ],
+    },
+    gossip2: { say: pick(GOSSIP, seed, 4), choices: [{ text: "Right, I'm off.", action: "end" }] },
+  };
+}
+
+const SHOP = [
+  "Can I help you there?",
+  "We close at five, just so you know.",
+  "Are you looking for anything in particular?",
+  "Bore da. Mind the step.",
+];
+const SELLS = [
+  "Bit of everything. Bread, milk, buckets and spades, lottery tickets. Batteries are behind the counter, people kept pinching them.",
+  "Paperwork, mostly. Nobody comes in here for fun.",
+  "Postcards of the castle, fudge, and a tea towel with a sheep on it. Twelve pound.",
+]
+const JOBS = [
+  "Jobs? We can't afford the one we've got.",
+  "Try the chip shop in Porthmadog, they're always short in summer.",
+  "Fill in a form. We'll lose it, but fill it in.",
+];
+
+function workerTree(seed: number): Tree {
+  return {
+    start: {
+      say: pick(SHOP, seed),
+      choices: [
+        { text: "Just looking, diolch.", action: "end" },
+        { text: "What do you sell here?", next: "sells" },
+        { text: "Any jobs going?", next: "job" },
+        { text: "Hand over the till.", action: "insult" },
+      ],
+    },
+    sells: { say: pick(SELLS, seed, 1), choices: [{ text: "I'll have a think.", action: "end" }, { text: "Any jobs going?", next: "job" }] },
+    job: { say: pick(JOBS, seed, 2), choices: [{ text: "Fair enough.", action: "end" }] },
+  };
+}
+
+const CRAIC = [
+  "Ah, look who it is! Pull up a stool.",
+  "You're just in time, Dai's about to tell the one about the sheep again.",
+  "Sit down, sit down, we're arguing about the rugby.",
+  "Iechyd da! Who's buying?",
+  "Don't mind him, he's been here since dinner time.",
+];
+const STORIES = [
+  "So there's Gwyn, right, three pints in, swears blind he can swim to Ynys Gifftan. Coastguard had to fetch him off a sandbank in his pants.",
+  "My uncle drove the train to Pwllheli for thirty years. Never once on time. Proudest man you ever met.",
+  "Rail replacement bus took the wrong turn at Talsarnau and ended up at the bottom of someone's drive. Whole bus cheered.",
+  "Last summer a tourist asked me which way the castle was. Standing right under it, he was. Right under it.",
+  "Pont Briwet, they shut it. I drove the long way round for weeks. Forty minutes to go a mile and a half.",
+  "Mari's sheepdog won the trials at the show and then ate the rosette. Still counts, she says.",
+];
+const JOKES = [
+  "What do you call a sheep with no legs? A cloud. Go on, laugh.",
+  "Why don't Welsh trains ever get lost? Because they never leave the station!",
+  "My wife said I should do lunges to stay in shape. That would be a big step forward.",
+  "What's the difference between a Cardi and a coconut? You can get a drink out of a coconut. Don't tell Huw, he's from Aberaeron.",
+  "I told the barman a joke about the train. He said it'd arrive eventually.",
+];
+const BANTER = [
+  "Wales will win the Six Nations. Mark my words. Mark them.",
+  "Best chips are in Porthmadog, and I'll fight anyone who says otherwise.",
+  "Rain's coming in from Llŷn. You can smell it.",
+  "Thirty-one years I've been coming in here. Still haven't got a tab.",
+];
+
+function regularTree(seed: number): Tree {
+  return {
+    start: {
+      say: pick(CRAIC, seed),
+      choices: [
+        { text: "Go on, tell us a story.", next: "story" },
+        { text: "Heard any good jokes?", next: "joke" },
+        { text: "I'll get a round in. (£12)", action: "round" },
+        { text: "I'll leave you to it.", action: "end" },
+      ],
+    },
+    story: {
+      say: pick(STORIES, seed, 1),
+      choices: [
+        { text: "No way! Another one?", next: "story2" },
+        { text: "Got any jokes?", next: "joke" },
+        { text: "What's your take on the rugby?", next: "banter" },
+        { text: "Iechyd da.", action: "end" },
+      ],
+    },
+    story2: {
+      say: pick(STORIES, seed, 2),
+      choices: [
+        { text: "That's brilliant. A joke now!", next: "joke" },
+        { text: "Round's on me. (£12)", action: "round" },
+        { text: "Iechyd da.", action: "end" },
+      ],
+    },
+    joke: {
+      say: pick(JOKES, seed, 3),
+      choices: [
+        { text: "Groan. Another!", next: "joke2" },
+        { text: "Tell us a story instead.", next: "story" },
+        { text: "That's awful. Cheers.", action: "end" },
+      ],
+    },
+    joke2: {
+      say: pick(JOKES, seed, 4),
+      choices: [
+        { text: "You should be on the telly.", next: "banter" },
+        { text: "I'm off.", action: "end" },
+      ],
+    },
+    banter: {
+      say: pick(BANTER, seed, 5),
+      choices: [
+        { text: "You're not wrong.", action: "end" },
+        { text: "Rubbish!", action: "insult" },
+        { text: "I'll get a round in. (£12)", action: "round" },
+      ],
+    },
+  };
 }

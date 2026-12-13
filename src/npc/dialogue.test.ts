@@ -5,6 +5,9 @@ const kinds = [
   ["local", {}],
   ["dealer", { offer: "Cocaine", price: 50 }],
   ["police", {}],
+  ["resident", {}],
+  ["worker", {}],
+  ["regular", {}],
 ] as const;
 
 test.each(kinds)("a %s's conversation hangs together: it starts, every reply goes somewhere", (kind, ctx) => {
@@ -94,4 +97,20 @@ test.each(["local", "dealer", "police"] as const)("a %s's conversation still wor
 test("the police can tell when you've taken something", () => {
   const t = treeFor("police", 1, { mind: { drunk: 0, on: ["cocaine"] } });
   expect(t.start.say).toMatch(/taken|pupils|eyes|sniff|state/i);
+});
+
+test("people at home are startled to see you, and you can always leave", () => {
+  for (let seed = 0; seed < 6; seed++) {
+    const t = treeFor("resident", seed, {});
+    expect(t.start.choices.some((c) => c.action === "end")).toBe(true);
+  }
+});
+
+test("pub regulars have stories and jokes, and you can stand them a round", () => {
+  const t = treeFor("regular", 2, {});
+  const words = Object.values(t).map((n) => n.say).join(" ");
+  expect(t.story).toBeDefined();
+  expect(t.joke).toBeDefined();
+  expect(Object.values(t).some((n) => n.choices.some((c) => c.action === "round"))).toBe(true);
+  expect(words.length).toBeGreaterThan(200);
 });

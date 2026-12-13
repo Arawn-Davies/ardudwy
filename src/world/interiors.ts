@@ -109,6 +109,49 @@ export function stepOutside(b: Building): Pt {
 }
 
 const HOMES = new Set(["house", "detached", "semidetached_house", "terrace", "residential", "apartments", "yes", "bungalow", "farm", "cottage"]);
+const WORKPLACES = new Set(["retail", "commercial", "office", "shop", "supermarket", "kiosk", "church", "chapel", "hotel", "school", "public", "civic", "industrial", "train_station", "hospital"]);
+
+/** Who you'll find in a building of this kind: someone at home, someone at work, or nobody. */
+export function occupantKind(kind: string | undefined): "resident" | "worker" | undefined {
+  const k = kind ?? "yes";
+  if (HOMES.has(k)) return "resident";
+  if (WORKPLACES.has(k)) return "worker";
+  return undefined;
+}
+
+/** A panelled wooden door with a brass knob, drawn once (only where there's a page to draw on). */
+let doorTex: THREE.Texture | undefined;
+function doorTexture(): THREE.Texture | undefined {
+  if (doorTex || typeof document === "undefined") return doorTex;
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 256;
+  const g = c.getContext("2d");
+  if (!g) return undefined;
+  g.fillStyle = "#7a4e2c";
+  g.fillRect(0, 0, 128, 256);
+  // the grain
+  for (let y = 0; y < 256; y += 3) {
+    g.fillStyle = `rgba(40,20,8,${0.05 + ((y * 37) % 11) / 110})`;
+    g.fillRect(0, y, 128, 1);
+  }
+  // four sunk panels
+  for (const [x, y, w, h] of [[16, 18, 40, 92], [72, 18, 40, 92], [16, 130, 40, 108], [72, 130, 40, 108]]) {
+    g.fillStyle = "rgba(0,0,0,0.25)";
+    g.fillRect(x, y, w, h);
+    g.fillStyle = "#86593a";
+    g.fillRect(x + 4, y + 4, w - 8, h - 8);
+  }
+  // the knob
+  g.fillStyle = "#d4af37";
+  g.beginPath();
+  g.arc(108, 132, 6, 0, Math.PI * 2);
+  g.fill();
+  doorTex = new THREE.CanvasTexture(c);
+  doorTex.colorSpace = THREE.SRGBColorSpace;
+  return doorTex;
+}
+const doorMaterial = () => new THREE.MeshStandardMaterial({ color: doorTexture() ? 0xffffff : 0x7a4e2c, map: doorTexture() ?? null, roughness: 0.55 });
 const SHOPS = new Set(["retail", "commercial", "shop", "supermarket", "kiosk"]);
 const PUBS = new Set(["pub", "hotel", "hostel"]);
 const CHAPELS = new Set(["church", "chapel", "cathedral"]);
@@ -294,10 +337,8 @@ export function buildInterior(
   panes.name = "panes";
   room.add(panes);
   if (layout.door) {
-    const door = new THREE.Mesh(
-      pane([layout.door]),
-      new THREE.MeshStandardMaterial({ color: 0x9a7a52, roughness: 0.4, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide }),
-    );
+    const door = new THREE.Mesh(pane([layout.door]), doorMaterial()); // a solid panelled door
+    (door.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
     door.name = "door";
     room.add(door);
   }
@@ -309,6 +350,56 @@ export function buildInterior(
     return !(along > -half - 1.0 && along < st.run + half + 1.0 && Math.abs(across) < st.width / 2 + half + 0.2);
   };
   const centre = poly.reduce((s, p) => ({ x: s.x + p.x / poly.length, z: s.z + p.z / poly.length }), { x: 0, z: 0 });
+  // a closed door on each floor, on the longest wall away from the front door: the rest of the house
+  {
+    let best = -1;
+    let bestScore = -Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], c = poly[(i + 1) % poly.length];
+      const len = Math.hypot(c.x - a.x, c.z - a.z);
+      const mid = { x: (a.x + c.x) / 2, z: (a.z + c.z) / 2 };
+      const fromFront = b.door ? Math.hypot(mid.x - b.door[0], mid.z - b.door[1]) : 0;
+      if (len < 2) continue;
+      const score = len + fromFront * 0.5;
+      if (score > bestScore) {
+        bestScore = score;
+        best = i;
+      }
+    }
+    if (best >= 0) {
+      const a = poly[best], c = poly[(best + 1) % poly.length];
+      const len = Math.hypot(c.x - a.x, c.z - a.z);
+      const ux = (c.x - a.x) / len, uz = (c.z - a.z) / len;
+      let nx = -uz, nz = ux; // pointing into the room
+      if ((centre.x - a.x) * nx + (centre.z - a.z) * nz < 0) {
+        nx = -nx;
+        nz = -nz;
+      }
+      const t = len * 0.3; // along the wall, off-centre
+      const mat = doorMaterial();
+      for (let k = 0; k < plan.storeys; k++) {
+        const y = floorY + k * STOREY;
+        const d = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.0), mat);
+        d.position.set(a.x + ux * t + nx * 0.16, y + 1.0, a.z + uz * t + nz * 0.16);
+        d.rotation.y = Math.atan2(nx, nz);
+        d.name = "door:inner";
+        room.add(d);
+      }
+    }
+  }
+  // where people stand: near the middle of the ground floor, clear of the stairs and the walls
+  {
+    const spots: { x: number; z: number }[] = [];
+    for (const [dx, dz] of [[0, 0], [1.2, 0.8], [-1.2, -0.8], [0.8, -1.4], [-0.8, 1.4]]) {
+      const x = centre.x + dx, z = centre.z + dz;
+      const held = keepInside(x, z, 0.5, b.points);
+      if (held.x !== x || held.z !== z || !clear(x, z, 0.4)) continue;
+      if (spots.some((s) => Math.hypot(s.x - x, s.z - z) < 1.2)) continue;
+      spots.push({ x, z });
+      if (spots.length >= 2) break;
+    }
+    room.userData.people = spots;
+  }
   room.userData.spots = furnish(room, b, poly, floorY, b.kind ?? "yes", clear);
   for (let k = 0; k < plan.storeys; k++) {
     const y = floorY + k * STOREY;
