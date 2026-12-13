@@ -91,6 +91,8 @@ export function attachControls(
   setPiloting(outAt?: { x: number; z: number }): void;
   /** The flight controls from the keys and the controller: throttle change, pitch, roll and rudder, each -1 to 1. */
   flightInput(): { throttle: number; pitch: number; roll: number; yaw: number };
+  /** Get behind the wheel of your car, if it's within reach (as E does). */
+  enterCar(): void;
   /** Bring the car to you, as V does. */
   bringCar(): void;
   /** Leave a fresh car at (x, z), getting you out of any you're in. */
@@ -338,6 +340,14 @@ export function attachControls(
       figure.visible = true;
     },
     mph: () => (car ? Math.abs(car.speed) * MPH : 0),
+    enterCar: () => {
+      if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= REACH + 2) {
+        mode = "drive";
+        look = 0;
+        pitch = -0.15;
+        figure.visible = false;
+      }
+    },
     setPiloting: (outAt?: { x: number; z: number }) => {
       if (outAt) {
         startWalking(outAt.x, floorAt(outAt.x, outAt.z), outAt.z);

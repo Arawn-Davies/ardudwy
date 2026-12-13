@@ -20,6 +20,7 @@ import { type Tree, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { MAX_POLICE, createCombat } from "./combat/session";
+import { CRIME } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
 import { buildHumanFigure, createCrowd, strideAfter } from "./npc/human";
 import {
@@ -67,7 +68,7 @@ const WORLD_URL = "world/";
 const MAX_RENDER_WIDTH = 1920;
 const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
-const PEDESTRIANS = 600; // people walking the streets and paths
+const PEDESTRIANS = 1400; // people walking the streets and paths, of all the towns
 const PEDESTRIAN_RANGE = 500; // metres within which they are drawn
 const SEA_LEVEL = 0.4;
 const STARTING_CASH = 100; // pounds in your pocket at the start of a new game // placeholder sea until the real one (spec step 5)
@@ -273,6 +274,7 @@ async function start(): Promise<void> {
   let groundAt: ((x: number, z: number) => number) | undefined;
   let onDeck: (x: number, z: number) => boolean = () => false;
   const TRAFFIC_RADIUS = 1.3; // metres: a small car, seen as a circle
+  const STEAL_REACH = 3.2; // metres from a car in the traffic to take it
   type PubVisit = { name: string; dropAt?: number; since: number; dropped: boolean; crowd: ReturnType<typeof buildHumanFigure>[]; bar?: Spots["bar"] };
   let indoors: { building: Building; room: THREE.Object3D; plan: Plan; pub?: PubVisit } | undefined;
   let roadIndex: RoadIndex | undefined;
@@ -520,6 +522,31 @@ async function start(): Promise<void> {
       return true;
     }
     if (controls.mode() !== "walk") return false;
+    // a car in the traffic, close by: haul the driver out and take it (unless your own car is nearer)
+    {
+      const me = controls.player();
+      const own = controls.car();
+      const ownD = own ? Math.hypot(own.x - me.x, own.z - me.z) : Infinity;
+      let best = -1;
+      let bestD = STEAL_REACH;
+      trafficPoses.forEach((p, k) => {
+        const d = Math.hypot(p.x - me.x, p.z - me.z);
+        if (d < bestD && d < ownD) {
+          bestD = d;
+          best = k;
+        }
+      });
+      if (best >= 0) {
+        const pose = trafficPoses[best];
+        traffic.splice(best, 1);
+        trafficPoses.splice(best, 1);
+        controls.parkCarAt(pose.x, pose.z, pose.heading);
+        controls.enterCar();
+        combat.report(CRIME.carTheft, pose.x, pose.z);
+        overlay.say("You haul the driver out and take the car.");
+        return true;
+      }
+    }
     if (nearOwnPlane()) {
       controls.setPiloting();
       overlay.say("W/S throttle · ↑/↓ pitch · A/D roll · Z/X rudder · E to climb out once stopped");
@@ -1628,6 +1655,7 @@ async function start(): Promise<void> {
       rail: () => rail,
       riding: () => riding,
       traffic: () => traffic,
+      trafficPoses: () => trafficPoses,
       indoors: () => indoors,
       weaponPickups: () => weaponPickups,
       weather: () => weather,

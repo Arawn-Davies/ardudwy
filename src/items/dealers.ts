@@ -13,7 +13,7 @@ export const PRICES: Record<SubstanceId, number> = {
   mushrooms: 15,
 };
 
-const DEALER_SHARE = 1 / 30;
+const DEALER_SHARE = 1 / 18;
 /** Seconds between free samples from the same dealer. */
 export const FREE_EVERY = 120;
 
@@ -63,7 +63,7 @@ export function deal(
 }
 
 /** Metres kept between the corners dealers work. */
-export const CORNER_APART = 110;
+export const CORNER_APART = 80;
 const STAND_OFF = 3.2; // metres from the middle of the junction
 
 /**

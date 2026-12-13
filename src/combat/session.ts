@@ -9,8 +9,8 @@ import { type Arsenal, type Slot, type Weapon, WEAPONS, canFire, cycle, equip, f
 
 const WEAPON_NUMBER = (id: string) => WEAPONS.findIndex((w) => w.id === id) + 1;
 
-const POLICE_BY_LEVEL = [0, 2, 4, 6, 8, 10];
-export const MAX_POLICE = 10;
+const POLICE_BY_LEVEL = [0, 1, 2, 4, 5, 7]; // fewer police than there were: a wanted level is a chase, not a siege
+export const MAX_POLICE = 7;
 const POLICE_SIGHT = 60; // metres
 const WITNESS = 30; // metres within which a pedestrian sees a quiet crime
 const HEARD = 60; // metres within which a gunshot is heard
@@ -155,6 +155,10 @@ export function createCombat(opts: {
     /** God mode: set health outright. */
     setHealth(h: number) {
       player.health = Math.max(0, Math.min(100, h));
+    },
+    /** A crime of `seriousness` at (x, z): it counts towards the wanted level if anyone sees (or hears) it. */
+    report(seriousness: number, x: number, z: number, loud = false) {
+      crime(wanted, seriousness, witnessed(x, z, loud));
     },
     /** God mode: set the wanted level outright. */
     setWanted(level: number) {
