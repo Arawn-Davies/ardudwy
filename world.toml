@@ -1,7 +1,19 @@
 origin_e = 258100
 origin_n = 331250
 tile_size = 256
-bounds_e = [256800, 259200]
-bounds_n = [330200, 332400]
+# the whole stretch, Llanbedr to Porthmadog and Penrhyndeudraeth (British National Grid)
+bounds_e = [255900, 262300]
+bounds_n = [324600, 339600]
 backdrop_spacing = 100
 backdrop_samples = 801
+# the detailed tiles cover these areas (e_min, n_min, e_max, n_max): the towns, the A496 and the
+# Cambrian Coast line between them, not the open sea and estuary
+areas = [
+  [256300, 324600, 258300, 326300],  # Llanbedr airfield
+  [256500, 326200, 259300, 330300],  # Llanbedr, Llandanwg, Llanfair
+  [256800, 330200, 259200, 332400],  # Harlech
+  [258300, 332300, 260600, 335300],  # Harlech to Ynys
+  [259300, 335100, 262300, 337600],  # Ynys, Talsarnau, Llandecwyn
+  [259300, 337400, 262300, 339400],  # Pont Briwet, Penrhyndeudraeth, Minffordd
+  [255900, 337400, 259400, 339600],  # Porthmadog, the Cob, Boston Lodge
+]
