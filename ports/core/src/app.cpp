@@ -328,6 +328,39 @@ void App::hud(int width, int height) {
     bx += label(money) + gap;
     text_->write(h.weapon, bx, ty, fs, glm::vec3(1));
   }
+  // aiming a rifle: the scope's dark ring closes in (row by row, outside a circle), with its cross
+  if (view_.scope > 0.01f) {
+    const float r0 = height * 0.32f, r1 = height * 0.48f, cx = width / 2.0f, cy = height / 2.0f;
+    for (int y = 0; y < height; y += 4) {
+      const float dy = std::fabs(y + 2 - cy);
+      const float half = dy < r0 ? std::sqrt(r0 * r0 - dy * dy) : 0;
+      const float a = view_.scope * std::min(0.92f, 0.55f + 0.37f * std::max(0.0f, (dy - r0) / (r1 - r0)));
+      text_->rect(0, float(y), cx - half, 4, glm::vec3(0), dy < r0 ? view_.scope * 0.55f : a);
+      text_->rect(cx + half, float(y), width - cx - half, 4, glm::vec3(0), dy < r0 ? view_.scope * 0.55f : a);
+    }
+    if (view_.scope > 0.5f) {
+      text_->rect(cx - r0, cy - 0.5f, 2 * r0, 1, glm::vec3(0), 0.8f);
+      text_->rect(cx - 0.5f, cy - r0, 1, 2 * r0, glm::vec3(0), 0.8f);
+    }
+  }
+  // the weapon wheel: a slot round the middle each, the one pointed at lit gold, what's in hand in the middle
+  if (!view_.wheel.empty()) {
+    const float R = 150 * s, bw = 150 * s, bh = 62 * s, cx = width / 2.0f, cy = height / 2.0f;
+    const int n = int(view_.wheel.size());
+    for (int i = 0; i < n; i++) {
+      const auto& sl = view_.wheel[size_t(i)];
+      const float a = -1.5708f + i * 6.2832f / n;
+      const float bx = cx + std::cos(a) * R - bw / 2, by = cy + std::sin(a) * R - bh / 2;
+      const bool on = i == view_.wheelHover && !sl.empty;
+      text_->rect(bx, by, bw, bh, on ? glm::vec3(0.9f, 0.75f, 0.27f) : glm::vec3(0.08f, 0.09f, 0.11f), sl.empty ? 0.45f : 0.85f);
+      const glm::vec3 ink = sl.empty ? glm::vec3(0.6f) : on ? glm::vec3(0.07f) : glm::vec3(1);
+      text_->write(std::to_string(i + 1) + " " + sl.label, bx + bw / 2, by + 20 * s, 13 * s, ink, 0.5f);
+      text_->write(sl.weapon, bx + bw / 2, by + 40 * s, 15 * s, ink, 0.5f);
+      if (!sl.more.empty()) text_->write(sl.more, bx + bw / 2, by + 56 * s, 11 * s, ink, 0.5f);
+    }
+    text_->rect(cx - 60 * s, cy - 18 * s, 120 * s, 36 * s, glm::vec3(0.04f), 0.85f);
+    text_->write(view_.wheelCurrent, cx, cy + 5 * s, 13 * s, glm::vec3(1), 0.5f);
+  }
   // someone talking to you: their words, then your choices (the highlighted one lit), bottom centre
   if (view_.talkPick >= 0) {
     const float fs = 17 * s, line = 24 * s, w = std::min(760 * s, width * 0.9f);

@@ -19,6 +19,7 @@ struct PadInput {
   bool use = false;               // Y, pressed this frame: in or out of a car
   bool fly = false;               // −, pressed this frame: fly the camera freely, or walk from where it is
   bool sink = false;              // B held: flying, sink
+  bool lb = false;                // LB held: the weapon wheel
   // pressed this frame (not held): the menu's buttons
   bool plus = false, a = false, b = false, up = false, down = false, left = false, right = false, rb = false, x = false;
 };
@@ -67,7 +68,15 @@ struct View {
   std::vector<std::string> talkChoices;
   int talkPick = -1;
   // what you've taken does to the view: a roll, the field of view's scale, a colour matrix and a blur
-  float roll = 0, fovScale = 1, blur = 0;
+  float roll = 0, fovScale = 1, blur = 0, scope = 0;
+  // the weapon wheel while LB's held: each slot's name, weapon and "n of m", empty or not; which is pointed at
+  struct WheelSlot {
+    std::string label, weapon, more;
+    bool empty = false;
+  };
+  std::vector<WheelSlot> wheel;
+  int wheelHover = -1;
+  std::string wheelCurrent;
   float colour[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, offset[3] = {0, 0, 0};
   bool filtered() const {
     static const float id[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};

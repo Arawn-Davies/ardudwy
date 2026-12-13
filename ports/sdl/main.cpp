@@ -269,6 +269,7 @@ int main(int argc, char** argv) {
       in.run = held(pad, SDL_CONTROLLER_BUTTON_LEFTSTICK);  // L3, as the web game's pad (B talks)
       in.jump = held(pad, SDL_CONTROLLER_BUTTON_A);
       in.sink = held(pad, SDL_CONTROLLER_BUTTON_B);
+      in.lb = held(pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       in.moveY += float(keys[SDL_SCANCODE_S]) - float(keys[SDL_SCANCODE_W]);
       in.moveX += float(keys[SDL_SCANCODE_D]) - float(keys[SDL_SCANCODE_A]);
@@ -277,6 +278,7 @@ int main(int argc, char** argv) {
       in.run = in.run || keys[SDL_SCANCODE_LSHIFT];
       in.jump = in.jump || keys[SDL_SCANCODE_SPACE];
       in.sink = in.sink || keys[SDL_SCANCODE_C];
+      in.lb = in.lb || keys[SDL_SCANCODE_Q];
       in.throttle += float(keys[SDL_SCANCODE_W]);
       in.brake += float(keys[SDL_SCANCODE_S]);
       if (gas) in.throttle = 1;

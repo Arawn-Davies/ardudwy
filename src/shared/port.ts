@@ -27,6 +27,7 @@ import type { Actor } from "../npc/behaviour";
 import { STARTING_CASH } from "../items/cash";
 import { hospitalsOf, nearbyStreet, nearestOf } from "../game/wakeUp";
 import { PACKET_COLOURS, createLoot } from "../game/loot";
+import { SLOTS, WEAPONS, wheelPick } from "../combat/weapons";
 import { mapMarkers } from "../ui/mapMarkers";
 import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach } from "../air/airport";
@@ -87,6 +88,8 @@ export type PadInput = {
   /** RB: choose what to take; X: take it (or reload, with a gun in hand). Pressed this frame. */
   rb?: boolean;
   x?: boolean;
+  /** LB held: the weapon wheel is open (the right stick points; let go to take it up). */
+  lb?: boolean;
   /** −, pressed this frame: fly the camera freely, or (flying) walk again from right where it is. */
   fly?: boolean;
   /** B held (A held is `jump`): flying, sink (A rises), as the web pad's. */
@@ -112,6 +115,10 @@ export type View = {
   /** On foot, at the wheel, flying an aircraft or the free camera; how fast (mph) when driving. */
   mode: "walk" | "drive" | "pilot" | "fly";
   mph: number;
+  /** Aiming with a rifle: how far the scope's dark ring has come in (0 to 1). */
+  scope: number;
+  /** The weapon wheel, while LB's held: each slot (its name, the weapon in it), which is pointed at, what's in hand. */
+  wheel?: { slots: { label: string; weapon: string; more: string; empty: boolean }[]; hover: number; current: string };
   /** What you've taken does to the view: a roll (radians), the field of view's scale, and a colour filter. */
   roll: number;
   fovScale: number;
@@ -346,7 +353,13 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   figure.group.add(canopy);
   let stride = 0;
   let heldId = "";
+  let aimZoom = 1; // the field of view's scale, aiming
+  let scope = 0;
   let planeRoll = 0; // the chase camera banks with the aircraft
+  // the weapon wheel (LB) and aiming down the sights (LT on foot), as the web game's
+  let wheelOpen = false;
+  let wheelX = 0, wheelY = 0;
+  let ads = 0;
   let lastCam = { x, y: walker.pos.y + 3, z }; // where the camera was last frame (flying starts there)
   let lastX = x, lastZ = z;
   // your car: parked beside you at the start, as the web game's own car
@@ -760,6 +773,39 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       // on foot, ZR fights (as the web game's RT); the D-pad goes through the weapon slots
       you!.attack = mode === "walk" && (pad.throttle ?? 0) > 0.5;
       you!.slot = pad.left ? -1 : pad.right ? 1 : 0;
+      // the weapon wheel: hold LB, point with the right stick (the look stands still), D-pad left and right
+      // change the weapon in the slot pointed at (the web game's scroll), let go to take it up
+      if (combat && mode === "walk" && pad.lb) {
+        if (!wheelOpen) {
+          wheelOpen = true;
+          wheelX = wheelY = 0;
+        }
+        wheelX += pad.lookX * 14 * 60 * dt;
+        wheelY += pad.lookY * 14 * 60 * dt;
+        const d = Math.hypot(wheelX, wheelY);
+        if (d > 150) {
+          wheelX = (wheelX / d) * 150;
+          wheelY = (wheelY / d) * 150;
+        }
+        const i = wheelPick(wheelX, wheelY, SLOTS.length);
+        if (i !== undefined && (pad.left || pad.right)) combat.cycle(SLOTS[i], pad.right ? 1 : -1);
+        pad = { ...pad, lookX: 0, lookY: 0, left: false, right: false };
+      } else if (wheelOpen) {
+        wheelOpen = false;
+        const i = wheelPick(wheelX, wheelY, SLOTS.length);
+        const chosen = i !== undefined ? combat?.slots().find((sl) => sl.slot === SLOTS[i])?.chosen : undefined;
+        if (chosen) combat?.equip(chosen);
+      }
+      if (wheelOpen) you!.slot = 0;
+      // aiming down the sights: LT on foot with a gun in hand; the view closes in (a rifle's scope most)
+      {
+        const gun = combat?.current();
+        const want = mode === "walk" && (pad.brake ?? 0) > 0.5 && !!gun?.magazine && !wheelOpen;
+        ads += ((want ? 1 : 0) - ads) * Math.min(1, dt * 10);
+        combat?.setAiming(ads > 0.5);
+        aimZoom = 1 - ads * (1 - (gun?.slot === "rifle" ? 0.3 : 0.6));
+        scope = gun?.slot === "rifle" ? ads : ads * 0.35;
+      }
       // what you carry: RB chooses, X takes it (X with a gun in hand reloads), as the web game's pad
       const carried = SUBSTANCES.filter((sub) => habit.stash[sub.id] > 0);
       if (pad.rb && carried.length) {
@@ -777,7 +823,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
           }
         }
       }
-      const speed = LOOK_SPEED * settings.sensitivity;
+      const speed = LOOK_SPEED * settings.sensitivity * aimZoom; // slower aiming down the sights
       const lx = deadzone(pad.lookX), ly = deadzone(pad.lookY) * (settings.invertY ? -1 : 1);
       let cam: { x: number; y: number; z: number };
       let target: { x: number; y: number; z: number };
@@ -945,7 +991,20 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         mph: mode === "drive" ? Math.abs(car.speed) * MPH : 0,
         // what you've taken: the view sways, and its colours change (the web game's canvas filter)
         roll: planeRoll + Math.sin(clockNow * 1.1) * 0.035 * Math.min(1, high.wobble + drunkWobble(drunk)),
-        fovScale: 1 + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble + drunkWobble(drunk))) / 60,
+        fovScale: aimZoom + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble + drunkWobble(drunk))) / 60,
+        scope,
+        wheel: wheelOpen && combat
+          ? {
+              slots: combat.slots().map((sl) => ({
+                label: t({ melee: "Melee", pistol: "Pistols", shotgun: "Shotguns", smg: "SMGs", rifle: "Rifles" }[sl.slot]),
+                weapon: sl.weapons.length ? t(WEAPONS.find((w) => w.id === sl.chosen)?.name ?? "") : "—",
+                more: sl.weapons.length > 1 ? `${sl.weapons.indexOf(sl.chosen ?? "") + 1} of ${sl.weapons.length} · D-pad` : "",
+                empty: sl.weapons.length === 0,
+              })),
+              hover: wheelPick(wheelX, wheelY, SLOTS.length) ?? -1,
+              current: t(WEAPONS.find((w) => w.id === combat!.current().id)?.name ?? ""),
+            }
+          : undefined,
         drink: drunk.units >= 0.5 ? t(`Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}`) : "",
         filter: cssFilter(high.filter),
         talk: ordering

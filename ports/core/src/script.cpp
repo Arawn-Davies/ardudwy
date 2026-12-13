@@ -186,6 +186,7 @@ View Script::step(const PadInput& pad, float dt) {
   JS_SetPropertyStr(ctx, in, "brake", JS_NewFloat64(ctx, pad.brake));
   JS_SetPropertyStr(ctx, in, "use", JS_NewBool(ctx, pad.use));
   JS_SetPropertyStr(ctx, in, "fly", JS_NewBool(ctx, pad.fly));
+  JS_SetPropertyStr(ctx, in, "lb", JS_NewBool(ctx, pad.lb));
   JS_SetPropertyStr(ctx, in, "sink", JS_NewBool(ctx, pad.sink));
   JS_SetPropertyStr(ctx, in, "rb", JS_NewBool(ctx, pad.rb));
   JS_SetPropertyStr(ctx, in, "a", JS_NewBool(ctx, pad.a));
@@ -241,6 +242,24 @@ View Script::step(const PadInput& pad, float dt) {
       JS_FreeValue(ctx, cs);
     }
     JS_FreeValue(ctx, tk);
+  }
+  v.scope = float(num(ctx, r, "scope"));
+  {
+    JSValue wh = JS_GetPropertyStr(ctx, r, "wheel");
+    if (JS_IsObject(wh)) {
+      v.wheelHover = int(num(ctx, wh, "hover"));
+      v.wheelCurrent = str(ctx, wh, "current");
+      JSValue sl = JS_GetPropertyStr(ctx, wh, "slots");
+      for (int k = 0, n = int(num(ctx, sl, "length")); k < n; k++) {
+        JSValue e = JS_GetPropertyUint32(ctx, sl, uint32_t(k));
+        JSValue em = JS_GetPropertyStr(ctx, e, "empty");
+        v.wheel.push_back({str(ctx, e, "label"), str(ctx, e, "weapon"), str(ctx, e, "more"), bool(JS_ToBool(ctx, em))});
+        JS_FreeValue(ctx, em);
+        JS_FreeValue(ctx, e);
+      }
+      JS_FreeValue(ctx, sl);
+    }
+    JS_FreeValue(ctx, wh);
   }
   v.roll = float(num(ctx, r, "roll"));
   v.fovScale = float(num(ctx, r, "fovScale"));
