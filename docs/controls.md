@@ -86,6 +86,7 @@ back through what you've typed, Tab finishes a command's name, and Esc or `` ` `
 | `tp <place>` or `tp <x> <z>` | go to a town, village or station by name, or to world x, z |
 | `spawn car\|plane\|jet\|widebody\|bike` | a vehicle beside you (plane: light aircraft; jet: twin-jet; widebody: tri-jet) |
 | `give <weapon>\|all\|ammo` | a weapon, every weapon, or full ammunition |
+| `give <drug> [n]`, `give drugs` | a substance (n of it, default 5; by name or street name: `give coke 3`, `give shrooms`), or five of each |
 | `money <pounds>` | set the cash in your pocket |
 | `health <0-100>` / `heal` | set your health / full health and sanity, nothing in your system |
 | `sanity <0-100>` | set your sanity |

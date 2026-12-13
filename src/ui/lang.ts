@@ -106,6 +106,8 @@ export const CY: Record<string, string> = {
   "Drink (units)": "Diod (unedau)",
   "Give every weapon (and its ammo)": "Pob arf (a'i fwledi)",
   "Five of every substance": "Pump o bob sylwedd",
+  Substance: "Sylwedd",
+  "Give five of it": "Rhoi pump ohono",
   "Spawn a car beside you": "Car wrth eich ochr",
   "Spawn a light aircraft in front of you": "Awyren ysgafn o'ch blaen",
   "Spawn a twin-jet airliner in front of you": "Awyren jet ddwy injan o'ch blaen",
