@@ -1019,6 +1019,7 @@ async function start(): Promise<void> {
     return { ...b, mesh };
   });
   const riderBike = buildBikeMesh(0x2a6fb0);
+  const BIKE_SEAT = { y: 0.29, z: 0.27 }; // the seated figure's place on the bike: its hips on the saddle (bikeMesh.ts)
   riderBike.visible = false;
   carMesh.add(riderBike);
   let cycling: { carAt: { x: number; z: number; heading: number; damage: number } } | undefined;
@@ -2687,6 +2688,10 @@ async function start(): Promise<void> {
     pollPad(now, real);
     controls.update(dt);
     driver.group.visible = controls.mode() === "drive";
+    // on a bicycle you sit on its saddle (in the middle, over the back wheel), not in the car's
+    // right-hand-drive seat that the same figure uses when driving
+    if (cycling) driver.group.position.set(0, BIKE_SEAT.y, BIKE_SEAT.z);
+    else driver.group.position.set(0.3, 0.38 + (CAR_KINDS[carKind].scale[1] - 1) * 0.9, 0.25);
     {
       // coming down hard off a crest, a wall or a cliff hurts whoever is driving
       const car = controls.car();
@@ -3070,7 +3075,6 @@ async function start(): Promise<void> {
       carKind = nextCar?.kind ?? carKindFor(Math.random());
       setCarShape(carMesh, CAR_KINDS[carKind].scale);
       setCarPaint(carMesh, nextCar?.colour ?? 0xb4202a);
-      driver.group.position.y = 0.38 + (CAR_KINDS[carKind].scale[1] - 1) * 0.9; // sitting on the seat, however high
       nextCar = undefined;
     }
     const carLine = controls.mode() === "pilot"
