@@ -475,17 +475,17 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         mesh.rotation.set(0, yaw, 0.25);
         movers.add(mesh);
         bikes.push({ x: ax, z: az, heading: yaw, mesh });
-        return "A bicycle. E to ride it.";
+        return "A bicycle. Y to ride it.";
       }
       if (what === "car") {
         if (cycling) getOffBike();
         const at = clearOf(me.x + Math.cos(yaw) * 3, me.z - Math.sin(yaw) * 3, CAR_RADIUS);
         car = newCar(at.x, at.z, yaw);
         stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
-        return "Your car, beside you. E to get in.";
+        return "Your car, beside you. Y to get in.";
       }
       // an aircraft wheeled out ahead of you, as the web game's (the airport's own fleet, so it flies the same)
-      if (airport) return spawnPlane(airport.wheelOut, me.x, me.z, yaw, what) ?? "";
+      if (airport) return (spawnPlane(airport.wheelOut, me.x, me.z, yaw, what) ?? "").replace("press E", "press Y");
       return "There's no airfield in this world to send an aircraft from.";
     },
     repairCar: () => {

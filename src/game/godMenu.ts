@@ -28,7 +28,44 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
   const god = d.god;
   let substancePick: SubstanceId = "cannabis";
   let teleportPick = 0;
+  const drunk = d.drunk;
+  const spawn = d.spawn;
+  const repair = d.repairCar;
+  const disaster = d.disaster;
   ui.toggle("God mode", () => god().on, d.set("on"));
+  // the quick actions first: what you reach for most, at the top, whether God mode is on or not
+  ui.note("Quick actions");
+  if (spawn) {
+    ui.action("Spawn a car beside you", () => (d.close(), d.say(spawn("car"))));
+    ui.action("Spawn a light aircraft in front of you", () => (d.close(), d.say(spawn("plane"))));
+    ui.action("Spawn a twin-jet airliner in front of you", () => (d.close(), d.say(spawn("jet"))));
+    ui.action("Spawn a tri-jet wide-body in front of you", () => (d.close(), d.say(spawn("widebody"))));
+    ui.action("Spawn a bicycle beside you", () => (d.close(), d.say(spawn("bike"))));
+  }
+  ui.action("Give every weapon (and its ammo)", () => {
+    for (const w of WEAPONS) d.combat.give(w.id);
+    d.say("Every weapon, and ammo for the guns.");
+  });
+  ui.action("Five of every substance", () => {
+    for (const sub of SUBSTANCES) d.habit.stash[sub.id] += 5;
+    d.say("Five of everything.");
+  });
+  ui.action("Full health", () => {
+    d.combat.setHealth(100);
+    d.say("Right as rain.");
+  });
+  ui.action("£1,000", () => {
+    d.wallet.cash += 1000;
+    d.say("£1,000 richer.");
+  });
+  ui.action("Sober up", () => {
+    d.habit.active = [];
+    if (drunk) drunk.units = 0;
+    d.say("Clear-headed again.");
+  });
+  if (repair) ui.action("Repair the car", repair);
+  if (disaster) ui.action("Start a natural disaster", () => (disaster(), d.close()));
+  // then the switches and sliders
   ui.note("Nothing below applies until God mode is on. Kept between visits.");
   ui.toggle("Infinite health", () => god().infiniteHealth, d.set("infiniteHealth"));
   ui.toggle("Infinite sanity", () => god().infiniteSanity, d.set("infiniteSanity"));
@@ -44,43 +81,13 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
   ui.slider("Time of day (hours)", 0, 23.99, 0.25, () => d.clock.minutes / 60, (h) => (d.clock.minutes = h * 60));
   ui.slider("Health", 1, 100, 1, () => d.combat.view().health, (h) => d.combat.setHealth(h));
   ui.slider("Sanity", 0, 100, 1, () => d.habit.sanity, (v) => (d.habit.sanity = v));
-  const drunk = d.drunk;
   if (drunk) ui.slider("Drink (units)", 0, 30, 0.5, () => drunk.units, (v) => (drunk.units = v));
-  ui.action("Give every weapon (and its ammo)", () => {
-    for (const w of WEAPONS) d.combat.give(w.id);
-    d.say("Every weapon, and ammo for the guns.");
-  });
-  ui.action("Five of every substance", () => {
-    for (const sub of SUBSTANCES) d.habit.stash[sub.id] += 5;
-    d.say("Five of everything.");
-  });
-  // or just the one: choose it, then give it
+  // or just the one substance: choose it, then give it
   ui.cycle("Substance", SUBSTANCES.map((sub) => sub.id), (id) => substance(id).name, () => substancePick, (id) => (substancePick = id));
   ui.action("Give five of it", () => {
     d.habit.stash[substancePick] += 5;
     d.say(`5 × ${substance(substancePick).name}. T to choose it, G to take it.`);
   });
-  const spawn = d.spawn;
-  if (spawn) {
-    ui.action("Spawn a car beside you", () => (d.close(), d.say(spawn("car"))));
-    ui.action("Spawn a light aircraft in front of you", () => (d.close(), d.say(spawn("plane"))));
-    ui.action("Spawn a twin-jet airliner in front of you", () => (d.close(), d.say(spawn("jet"))));
-    ui.action("Spawn a tri-jet wide-body in front of you", () => (d.close(), d.say(spawn("widebody"))));
-    ui.action("Spawn a bicycle beside you", () => (d.close(), d.say(spawn("bike"))));
-  }
-  const disaster = d.disaster;
-  if (disaster) ui.action("Start a natural disaster", () => (disaster(), d.close()));
-  ui.action("£1,000", () => {
-    d.wallet.cash += 1000;
-    d.say("£1,000 richer.");
-  });
-  ui.action("Sober up", () => {
-    d.habit.active = [];
-    if (drunk) drunk.units = 0;
-    d.say("Clear-headed again.");
-  });
-  const repair = d.repairCar;
-  if (repair) ui.action("Repair the car", repair);
   const tp = d.teleport;
   if (tp) {
     ui.cycle("Teleport to", Array.from({ length: 80 }, (_, i) => i), (i) => tp.targets()[i % Math.max(1, tp.targets().length)]?.name ?? "-", () => teleportPick, (i) => (teleportPick = i));
