@@ -326,6 +326,18 @@ int Script::setSolids(const std::vector<uint8_t>& bytes, float tileSize) {
   return n;
 }
 
+int Script::setBuildings(const std::string& json) {
+  JSContext* ctx = impl_->ctx;
+  JSValue v = JS_ParseJSON(ctx, json.c_str(), json.size(), "buildings.json");
+  check(ctx, v, "buildings.json");
+  JSValue args[1] = {v};
+  JSValue r = callMethod(ctx, impl_->game, "setBuildings", 1, args);
+  int32_t n = 0;
+  JS_ToInt32(ctx, &n, r);
+  JS_FreeValue(ctx, r);
+  return n;
+}
+
 int Script::createTrains(const std::string& railJson) {
   JSContext* ctx = impl_->ctx;
   JSValue rail = JS_ParseJSON(ctx, railJson.c_str(), railJson.size(), "railway-built.json");

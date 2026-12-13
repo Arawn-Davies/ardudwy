@@ -4,7 +4,7 @@
  * follow camera, the place names, the language, the look), so the two versions can't drift apart.
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
-import { CAMERA_CLEARANCE, FOLLOW_DISTANCE, REACH, SHOULDER, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
+import { CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "../world/obstacles";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { lang, t, useLang, type Lang } from "../ui/lang";
@@ -27,6 +27,10 @@ import type { Actor } from "../npc/behaviour";
 import { STARTING_CASH } from "../items/cash";
 import { hospitalsOf, nearbyStreet, nearestOf } from "../game/wakeUp";
 import { createLoot } from "../game/loot";
+import { type Building, parseBuildings } from "../world/buildings";
+import { doorNear, keepInside, stepInside, stepOutside } from "../world/interiors";
+import { type Plan, floorUnder } from "../world/storeys";
+import { type Occupant, type PubVisit, furnishRoom, pubNamesOf } from "../world/rooms";
 import { type StreetTalk, endStreetTalk, startStreetTalk, streetAct } from "../game/talk";
 import { type Tree, choose as chooseLine } from "../npc/dialogue";
 import { GOD_DEFAULTS, type GodState } from "../game/god";
@@ -132,6 +136,19 @@ let combat: ReturnType<typeof createCombat> | undefined;
 const wallet = { cash: STARTING_CASH };
 /** What you've taken and carry, and your sanity: the web game's own (items/substances.ts). */
 const habit = newHabit();
+/** The buildings (for their doors and rooms) and which are pubs, once read (setBuildings). */
+let buildings: Building[] = [];
+let pubNames = new Map<number, string>();
+/** Inside a building: which, its rooms (drawn with the movers), its floors, who's there. */
+let indoors: { building: Building; room: THREE.Object3D; plan: Plan; people: Occupant[]; pub?: PubVisit } | undefined;
+
+/** Read the buildings (the bake's buildings.json), as the web game's loader does; returns how many. */
+export function setBuildings(json: unknown): number {
+  buildings = parseBuildings(json);
+  pubNames = pubNamesOf(buildings);
+  return buildings.length;
+}
+
 /** Talking to someone in the street (the web game's own, game/talk.ts), once the town's made. */
 let street: StreetTalk | undefined;
 let talking: { who: number; tree: Tree; node: string; pick: number } | undefined;
@@ -300,6 +317,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       heading: () => yaw,
       car: () => car,
       respawn: (px: number, pz: number) => {
+        leaveIndoors();
         mode = "walk";
         walker.pos.x = px;
         walker.pos.z = pz;
@@ -389,7 +407,41 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   };
   setCarPaint(carMesh, paint);
 
+  // indoors the floor is the building's own (its storeys and stairs), and its walls keep you in
+  const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : floorAt(px, pz));
+  const leaveIndoors = () => {
+    if (!indoors) return;
+    movers.remove(indoors.room);
+    indoors = undefined;
+  };
   const use = () => {
+    // a door: in, or (inside, at the door) out again
+    if (mode === "walk") {
+      const me0 = walker.pos;
+      if (indoors) {
+        if (me0.y > indoors.plan.floor0 + 1 || !doorNear(me0.x, me0.z, [indoors.building])) return;
+        const out = stepOutside(indoors.building);
+        leaveIndoors();
+        walker.pos.x = out.x;
+        walker.pos.z = out.z;
+        walker.pos.y = floorAt(out.x, out.z);
+        walker.vy = 0;
+        return;
+      }
+      const b = doorNear(me0.x, me0.z, buildings);
+      if (b) {
+        const f = furnishRoom(b, (px, pz) => floorAt(px, pz), pubNames.get(b.id), clockNow);
+        movers.add(f.room);
+        indoors = { building: b, room: f.room, plan: f.plan, people: f.people, pub: f.pub };
+        const at = stepInside(b);
+        walker.pos.x = at.x;
+        walker.pos.z = at.z;
+        walker.pos.y = f.plan.floor0;
+        walker.vy = 0;
+        say(t(f.arrival).replace(/\bE\b/, "Y").replace(/press C/, "press B"));
+        return;
+      }
+    }
     if (mode === "drive" && cycling) {
       // off the bike, beside it; it stays where you leave it
       const at = { x: car.x, z: car.z, heading: car.heading };
@@ -565,14 +617,24 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         const w0 = Date.now();
         yaw -= lx * speed * dt;
         pitch = Math.max(-1.2, Math.min(0.6, pitch - ly * speed * dt));
-        stepWalker(walker, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), run: pad.run, jump: pad.jump, pace: high.pace * (god.on ? god.walkPace : 1) }, yaw, dt, floorAt);
-        const clear = solidAt(me.x, me.z, WALKER_RADIUS);
+        stepWalker(walker, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), run: pad.run, jump: pad.jump, pace: high.pace * (god.on ? god.walkPace : 1) }, yaw, dt, floorHere);
+        const clear = indoors ? keepInside(me.x, me.z, WALKER_RADIUS, indoors.building.points) : solidAt(me.x, me.z, WALKER_RADIUS);
         me.x = clear.x;
         me.z = clear.z;
         prof.walk += Date.now() - w0;
-        // over your right shoulder, looking where you aim, as the web game's follow camera
-        const c = followCamera(me, yaw, pitch, FOLLOW_DISTANCE, SHOULDER);
-        c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE); // never under the ground
+        // over your right shoulder, looking where you aim, as the web game's follow camera; indoors, close
+        // in over the shoulder and never through the walls or the ceiling
+        let c: THREE.Vector3;
+        if (indoors) {
+          c = followCamera(me, yaw, Math.max(pitch, -0.6), INDOOR_DISTANCE, SHOULDER * 0.4);
+          const held = keepInside(c.x, c.z, 0.15, indoors.building.points);
+          c.x = held.x;
+          c.z = held.z;
+          c.y = Math.min(c.y, me.y + INDOOR_HEIGHT);
+        } else {
+          c = followCamera(me, yaw, pitch, FOLLOW_DISTANCE, SHOULDER);
+          c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE); // never under the ground
+        }
         cam = c;
         const dir = lookDirection(yaw, pitch);
         target = { x: c.x + dir.x, y: c.y + dir.y, z: c.z + dir.z };
@@ -580,7 +642,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         const near = Math.hypot(car.x - me.x, car.z - me.z) < REACH;
         const steal = (town?.traffic.poses() ?? []).some((p) => Math.hypot(p.x - me.x, p.z - me.z) < STEAL_REACH);
         const bike = bikes.some((b) => b.mesh.visible && Math.hypot(b.x - me.x, b.z - me.z) < BIKE_REACH);
-        if (hintFor <= 0) hint = bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : near ? t("Y: get in") : "";
+        const door = !indoors && !!doorNear(me.x, me.z, buildings);
+        if (hintFor <= 0) hint = indoors ? "" : door ? t("Y: go in") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : near ? t("Y: get in") : "";
       }
       hintFor -= dt;
       // the figure walks with you, and the car sits on its springs, as the web game draws them

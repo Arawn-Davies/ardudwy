@@ -94,6 +94,9 @@ class Script {
   /** Everything solid (solids.bin's bytes), for walking round; returns how many footprints. */
   int setSolids(const std::vector<uint8_t>& bytes, float tileSize);
 
+  /** The buildings (buildings.json's text), for their doors and rooms; returns how many. */
+  int setBuildings(const std::string& json);
+
   /** The trains (railway-built.json's text), on the floor; returns how many stations. */
   int createTrains(const std::string& railJson);
 

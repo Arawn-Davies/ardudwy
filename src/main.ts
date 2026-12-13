@@ -56,11 +56,11 @@ import { type Disaster, intensityOf, rollDisaster } from "./world/disasters";
 import { nearestNode, routeBetween } from "./npc/busroute";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
-import { type Spots, buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
+import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import type { Building } from "./world/buildings";
 import { type Plan, floorLevel, floorUnder } from "./world/storeys";
-import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, planVisit, stepDrunk } from "./items/pubs";
+import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "./items/pubs";
 import { cheer, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, parseSettings, readPad } from "./input/gamepad";
@@ -83,6 +83,7 @@ import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { inPoly, publicLand } from "./world/publicLand";
 import { worldSolids } from "./world/worldSolids";
+import { type Occupant, type PubVisit, furnishRoom, pubNamesOf } from "./world/rooms";
 import { PACKET_COLOURS, createLoot } from "./game/loot";
 import { buildGodMode as buildGodModePage } from "./game/godMenu";
 import { type StreetTalk, endStreetTalk, startStreetTalk, streetAct } from "./game/talk";
@@ -290,9 +291,6 @@ async function start(): Promise<void> {
   let groundAt: ((x: number, z: number) => number) | undefined;
   let floodRise = 0; // metres the sea stands above its usual level in a storm surge
   let onDeck: (x: number, z: number) => boolean = () => false;
-  type PubVisit = { name: string; dropAt?: number; since: number; dropped: boolean; crowd: ReturnType<typeof buildHumanFigure>[]; bar?: Spots["bar"] };
-  // someone inside a building you can talk to (C)
-  type Occupant = { figure: ReturnType<typeof buildHumanFigure>; speaker: "resident" | "worker" | "regular"; seed: number };
   let indoors: { building: Building; room: THREE.Object3D; plan: Plan; pub?: PubVisit; people: Occupant[] } | undefined;
   /**
    * Free what a room (or glimpse) held on the graphics card: its shapes. Not its materials: freeing those
@@ -401,14 +399,11 @@ async function start(): Promise<void> {
   onDeck = world.onBridge;
   floorAt = (x, z) => (indoors ? floorUnder(indoors.plan, x, z, controls.player().y) : Math.max(world.floorHeight(x, z), SEA_LEVEL));
   // The pubs and bars, where OpenStreetMap has them, under made-up names, with a sign over the door.
-  const pubNames = new Map<number, string>();
+  const pubNames = pubNamesOf(world.buildings);
   const signs: THREE.Sprite[] = [];
   for (const pub of PUBS) {
     const b = world.buildings.find((x) => x.id === pub.building);
-    if (!b) continue;
-    b.kind = "pub";
-    pubNames.set(b.id, pub.name);
-    if (!b.door) continue;
+    if (!b?.door) continue;
     const sign = document.createElement("canvas");
     sign.width = 512;
     sign.height = 128;
@@ -661,7 +656,8 @@ async function start(): Promise<void> {
       disposeTree(glimpse);
       glimpses.delete(b.id);
     }
-    const room = buildInterior(b, world.groundHeight, { lights: false });
+    const furnished = furnishRoom(b, world.groundHeight, pubNames.get(b.id), performance.now() / 1000);
+    const room = furnished.room;
     scene.add(room);
     // its shaders compiled in the background (no stall), on a layer the camera doesn't draw till they're
     // ready: a frame or two. (Deferred to the end of this handler, once the people are in it too.)
@@ -681,52 +677,12 @@ async function start(): Promise<void> {
       roomLights[0].distance = 24;
       roomLights[0].intensity = 18;
     }
-    const plan = room.userData.plan as Plan;
-    indoors = { building: b, room, plan, people: [] };
-    const name = pubNames.get(b.id);
-    if (name) {
-      // the barman behind the bar, and the regulars at the tables and the bar
-      const spots = room.userData.spots as Spots;
-      const crowd: ReturnType<typeof buildHumanFigure>[] = [];
-      const put = (seed: number, x: number, z: number, yaw: number) => {
-        const f = buildHumanFigure(seed);
-        f.group.position.set(x, plan.floor0, z);
-        f.group.rotation.y = yaw;
-        f.group.traverse((o) => (o.castShadow = true));
-        room.add(f.group);
-        crowd.push(f);
-      };
-      if (spots.bar) put(b.id % 997, spots.bar.x, spots.bar.z, spots.bar.yaw);
-      spots.tables.forEach((t, i) => {
-        put(b.id + i * 31, t.x + 0.7, t.z, Math.PI / 2);
-        if (i % 2 === 0) put(b.id + i * 57, t.x - 0.7, t.z, -Math.PI / 2);
-      });
-      indoors.pub = { name, ...planVisit(Math.random), since: performance.now() / 1000, dropped: false, crowd, bar: spots.bar };
-      // the barman works; everyone else is a regular with a story or two
-      indoors.people = crowd.map((f, i) => ({ figure: f, speaker: i === 0 && spots.bar ? "worker" : "regular", seed: b.id + i * 13 }));
-    } else {
-      // at home, or at work: one or two people, facing the door as you come in
-      const speaker = occupantKind(b.kind);
-      const places = (room.userData.people as { x: number; z: number }[] | undefined) ?? [];
-      const n = speaker === "resident" ? b.id % 3 : speaker ? 1 : 0; // some houses are empty
-      places.slice(0, n).forEach((pl, i) => {
-        const f = buildHumanFigure(b.id * 7 + i);
-        const door = b.door ?? [pl.x, pl.z];
-        f.group.position.set(pl.x, plan.floor0, pl.z);
-        f.group.rotation.y = Math.atan2(-(door[0] - pl.x), -(door[1] - pl.z));
-        f.group.traverse((o) => (o.castShadow = true));
-        room.add(f.group);
-        indoors!.people.push({ figure: f, speaker: speaker!, seed: b.id + i * 13 });
-      });
-    }
+    const plan = furnished.plan;
+    indoors = { building: b, room, plan, people: furnished.people, pub: furnished.pub };
     controls.setIndoors(b.points);
     const at = stepInside(b);
     controls.respawn(at.x, at.z);
-    overlay.say(
-      name
-        ? `${name}. Go to the bar and press C to order. E at the door to leave.`
-        : `Inside: ${(b.kind ?? "building").replace(/_/g, " ")}${plan.storeys > 1 ? `, ${plan.storeys} floors; the stairs are along a side wall` : ""}. E at the door to leave.`,
-    );
+    overlay.say(furnished.arrival);
     return true;
   });
 

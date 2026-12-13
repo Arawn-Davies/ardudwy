@@ -400,7 +400,7 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
 writeFileSync(out + "roads-public.json", JSON.stringify(publicLand(world).publicRoads));
 
 // the rest the game reads (place names, the railway, the airfield), as they are
-for (const f of ["places.json", "railway.json", "airfield.json"]) {
+for (const f of ["places.json", "railway.json", "airfield.json", "buildings.json"]) {
   const bytes = read("world/" + f);
   if (bytes) writeFileSync(out + f, new Uint8Array(bytes));
 }
