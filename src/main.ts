@@ -595,6 +595,8 @@ async function start(): Promise<void> {
       });
       if (best >= 0) {
         const pose = trafficPoses[best];
+        // your own car, if it's a write-off, is still that (taking someone else's doesn't mend it)
+        if ((controls.car()?.damage ?? 0) >= 100) ownCarWrecked = true;
         traffic.splice(best, 1);
         trafficPoses.splice(best, 1);
         controls.parkCarAt(pose.x, pose.z, pose.heading);
@@ -651,6 +653,15 @@ async function start(): Promise<void> {
     }
     const room = buildInterior(b, world.groundHeight, { lights: false });
     scene.add(room);
+    // its shaders compiled in the background (no stall), on a layer the camera doesn't draw till they're
+    // ready: a frame or two. (Deferred to the end of this handler, once the people are in it too.)
+    void Promise.resolve()
+      .then(() => {
+        room.traverse((o) => o.layers.set(1));
+        return renderer.compileAsync(room, camera, scene);
+      })
+      .catch(() => undefined)
+      .then(() => room.traverse((o) => o.layers.set(0)));
     // the room's lights: the pooled ones, moved in
     const spots = (room.userData.lightSpots as THREE.Vector3[] | undefined) ?? [];
     if (spots.length) {
@@ -1399,21 +1410,42 @@ async function start(): Promise<void> {
     g.fillStyle = grad;
     g.fillRect(0, 0, 128, 128);
     const tex = new THREE.CanvasTexture(c);
-    const make = (geo: THREE.BufferGeometry, opacity: number) => {
-      const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0xffc070, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, fog: true, polygonOffset: true, polygonOffsetFactor: -4 });
-      const mesh = new THREE.InstancedMesh(geo, mat, lamps.length);
+    // the pool on the road: a small grid laid over the ground (on a slope a flat square would cut into it)
+    const ground = (() => {
+      const N = 5, SIZE = 16;
+      const pos = new Float32Array(lamps.length * (N + 1) * (N + 1) * 3);
+      const uv = new Float32Array(lamps.length * (N + 1) * (N + 1) * 2);
+      const idx: number[] = [];
+      lamps.forEach((l, k) => {
+        const base = k * (N + 1) * (N + 1);
+        for (let j = 0; j <= N; j++)
+          for (let i = 0; i <= N; i++) {
+            const x = l.x + (i / N - 0.5) * SIZE, z = l.z + (j / N - 0.5) * SIZE;
+            const v = base + j * (N + 1) + i;
+            pos.set([x, Math.max(world.groundHeight(x, z), SEA_LEVEL) + 0.18, z], v * 3);
+            uv.set([i / N, j / N], v * 2);
+          }
+        for (let j = 0; j < N; j++)
+          for (let i = 0; i < N; i++) {
+            const a = base + j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1;
+            idx.push(a, c, b, b, c, d);
+          }
+      });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      g.computeBoundingSphere();
+      const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0xffc070, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 });
+      const mesh = new THREE.Mesh(g, mat);
       mesh.frustumCulled = false;
       mesh.visible = false;
       scene.add(mesh);
       return { mesh, mat };
-    };
-    const ground = make(new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2), 0.45); // the pool on the road
-    const q = new THREE.Quaternion();
-    const one = new THREE.Vector3(1, 1, 1);
+    })();
     const at = new Float32Array(lamps.length * 3);
     lamps.forEach((l, i) => {
       const y = Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL);
-      ground.mesh.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(l.x, y + 0.2, l.z), q, one));
       at.set([l.x, y + 5.85, l.z], i * 3);
     });
     // round each head, a glow that always faces you (points, drawn all at once)
@@ -2028,10 +2060,17 @@ async function start(): Promise<void> {
   };
   // A write-off: V offers the garage's terms instead of a car out of nowhere
   let recovering = false;
+  let ownCarWrecked = false; // a write-off left behind for a stolen car
   const showRecovery = () => overlay.setDialogue(recovering ? recoveryLines(wallet.cash).join("\n") : undefined);
   // a car you call for parks on the nearest road you can drive (never on the private reservoir land)
   controls.setParking((x, z, reach) => roadSpots(publicRoads, x, z, reach));
   controls.setSummonGuard(() => {
+    if (ownCarWrecked && !cycling) {
+      // calling your own car while it's a write-off: the garage's terms, whatever you're driving now
+      recovering = true;
+      showRecovery();
+      return true;
+    }
     if (cycling) {
       overlay.say("Get off the bike first (E).");
       return true;
@@ -2053,6 +2092,7 @@ async function start(): Promise<void> {
       return;
     }
     burningSince = undefined;
+    ownCarWrecked = false; // paid: it's mended
     if (r.where === "here") {
       controls.bringCar();
       const car = controls.car();

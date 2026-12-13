@@ -416,6 +416,41 @@ export function createMinimap(base: {
         }
       }
       const k = Math.max(1, size / 500);
+      // labels never overprint one another: each takes its space, and one that would land on another is left off
+      const taken: [number, number, number, number][] = [];
+      const texts: (() => void)[] = []; // drawn last, over the symbols
+      const room = (x0: number, y0: number, x1: number, y1: number) => {
+        if (taken.some(([a, b, c, d]) => x0 < c && x1 > a && y0 < d && y1 > b)) return false;
+        taken.push([x0, y0, x1, y1]);
+        return true;
+      };
+      {
+        const at = toMap(player.x, player.z, centre, range, size); // your arrow's spot is kept clear
+        room(at.px - 14 * k, at.py - 14 * k, at.px + 14 * k, at.py + 14 * k);
+      }
+      // the towns and villages first, biggest first, so they win any argument over space
+      const order = { town: 0, village: 1 } as Record<string, number>;
+      for (const p of [...places].sort((a, b) => (order[a.kind] ?? 2) - (order[b.kind] ?? 2))) {
+        const big = p.kind === "town" || p.kind === "village";
+        if (!big && range > 4000) continue;
+        const { px, py } = toMap(p.x, p.z, centre, range, size);
+        if (px < -60 || py < -20 || px > size + 60 || py > size + 20) continue;
+        g.font = p.kind === "town" ? `bold ${Math.round(16 * k)}px Georgia, serif` : big ? `bold ${Math.round(13 * k)}px Georgia, serif` : `italic ${Math.round(11 * k)}px Georgia, serif`;
+        const w = g.measureText(p.name).width;
+        const h = (p.kind === "town" ? 16 : big ? 13 : 11) * k;
+        if (!room(px - w / 2, py - h, px + w / 2, py + 3)) continue;
+        const font = g.font;
+        texts.push(() => {
+          g.font = font;
+          g.textAlign = "center";
+          g.lineWidth = 4;
+          g.strokeStyle = "rgba(0,0,0,.8)";
+          g.fillStyle = p.kind === "town" ? "#fff4c8" : "#f2f2f2";
+          g.strokeText(p.name, px, py);
+          g.fillText(p.name, px, py);
+          g.textAlign = "left";
+        });
+      }
       g.font = `bold ${Math.round(11 * k)}px ui-monospace, Menlo, monospace`;
       for (const m of markers) {
         // zoomed right out, small things would bury the towns: keep only the big symbols, without names
@@ -424,29 +459,20 @@ export function createMinimap(base: {
         const { px, py } = toMap(m.x, m.z, centre, range, size);
         if (px < -10 || py < -10 || px > size + 10 || py > size + 10) continue;
         drawSymbol(g, m.shape ?? "dot", m.colour, px, py, m.size * k);
-        if (m.label && !far) {
-          g.fillStyle = "#fff";
-          g.strokeStyle = "rgba(0,0,0,.85)";
-          g.lineWidth = 3;
-          g.strokeText(m.label, px + 8 * k, py + 4 * k);
-          g.fillText(m.label, px + 8 * k, py + 4 * k);
+        if (m.label && !far && room(px + 8 * k, py - 8 * k, px + 8 * k + g.measureText(m.label).width, py + 5 * k)) {
+          const label = m.label;
+          const font = g.font;
+          texts.push(() => {
+            g.font = font;
+            g.fillStyle = "#fff";
+            g.strokeStyle = "rgba(0,0,0,.85)";
+            g.lineWidth = 3;
+            g.strokeText(label, px + 8 * k, py + 4 * k);
+            g.fillText(label, px + 8 * k, py + 4 * k);
+          });
         }
       }
-      // towns, villages and hamlets by name, the smaller ones only when zoomed in enough to need them
-      for (const p of places) {
-        const big = p.kind === "town" || p.kind === "village";
-        if (!big && range > 4000) continue;
-        const { px, py } = toMap(p.x, p.z, centre, range, size);
-        if (px < -60 || py < -20 || px > size + 60 || py > size + 20) continue;
-        g.font = p.kind === "town" ? `bold ${Math.round(16 * k)}px Georgia, serif` : big ? `bold ${Math.round(13 * k)}px Georgia, serif` : `italic ${Math.round(11 * k)}px Georgia, serif`;
-        g.textAlign = "center";
-        g.lineWidth = 4;
-        g.strokeStyle = "rgba(0,0,0,.8)";
-        g.fillStyle = p.kind === "town" ? "#fff4c8" : "#f2f2f2";
-        g.strokeText(p.name, px, py);
-        g.fillText(p.name, px, py);
-        g.textAlign = "left";
-      }
+      for (const t of texts) t(); // the names, over everything else
       g.font = `bold ${Math.round(11 * k)}px ui-monospace, Menlo, monospace`;
       {
         // you, wherever you are on it (just off the edge: an arrow pinned to the edge, pointing your way)
@@ -459,7 +485,7 @@ export function createMinimap(base: {
       g.fillStyle = "#fff";
       g.fillRect(16, size - 22, bar, 4);
       g.fillText(metres >= 1000 ? `${metres / 1000} km` : `${metres} m`, 16, size - 30);
-      g.fillText("drag to move · scroll to zoom · double-click to go there", size - 430 * k * 0.9, size - 12);
+
       if (panned) {
         // a crosshair in the middle: where a controller's X takes you
         g.strokeStyle = "rgba(255,255,255,.85)";
@@ -473,7 +499,8 @@ export function createMinimap(base: {
       }
       // the licence asks for credit where its data is shown as a map
       g.font = `${Math.round(9 * k)}px ui-monospace, Menlo, monospace`;
-      g.fillText("© OpenStreetMap contributors", 16, size - 8);
+      g.fillText("© OpenStreetMap contributors", 16, 18 * k); // up in the corner, clear of the scale bar
+      g.fillText("drag to move · scroll to zoom · double-click to go there", 16, 32 * k);
       g.fillText("N ↑", size - 46, 26);
     },
   };
