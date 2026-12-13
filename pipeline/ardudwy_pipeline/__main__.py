@@ -1,4 +1,4 @@
-"""Command line: python -m ardudwy_pipeline fetch | build | coverage | refresh-osm | refresh-places | places"""
+"""Command line: python -m ardudwy_pipeline fetch | build | coverage | refresh-osm | refresh-places | places | refresh-railway | railway"""
 
 import sys
 from pathlib import Path
@@ -118,7 +118,48 @@ def cmd_places() -> None:
     print(f"{len(out['places'])} places and {len(out['areas'])} areas written to {PLACES_FILE}")
 
 
-COMMANDS = {"refresh-places": cmd_refresh_places, "places": cmd_places, "refresh-osm": cmd_refresh_osm, "fetch": cmd_fetch, "build": cmd_build, "coverage": cmd_coverage}
+RAILWAY_SNAPSHOT = Path("pipeline/data/osm-railway.json")
+RAILWAY_FILE = OUT / "railway.json"
+
+
+def cmd_refresh_railway() -> None:
+    """Rewrite the railway snapshot from live OpenStreetMap."""
+    import datetime
+    import json
+    import urllib.parse
+    import urllib.request
+
+    from . import osm
+    from .railway import normalise_railway, railway_query
+
+    cfg = load_config(CONFIG)
+    data = urllib.parse.urlencode({"data": railway_query(*osm.bbox_lonlat(osm.coverage_for(cfg, PLACES_MARGIN)))}).encode()
+    req = urllib.request.Request(osm.OVERPASS_URL, data=data, headers={"User-Agent": osm.USER_AGENT})
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        raw = json.load(resp)
+    lonlats = sorted(
+        {(g["lon"], g["lat"]) for el in raw["elements"] for g in el.get("geometry", [])}
+        | {(el["lon"], el["lat"]) for el in raw["elements"] if el.get("type") == "node"}
+    )
+    table = dict(zip(lonlats, osm.lonlat_to_bng(lonlats)))
+    snap = normalise_railway(raw, lambda lon, lat: table[(lon, lat)], datetime.date.today().isoformat())
+    RAILWAY_SNAPSHOT.write_text(json.dumps(snap, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"{len(snap['rails'])} pieces of line, {len(snap['stations'])} stations written to {RAILWAY_SNAPSHOT}")
+
+
+def cmd_railway() -> None:
+    """Write public/world/railway.json from the railway snapshot."""
+    import json
+
+    from .railway import build_railway
+
+    cfg = load_config(CONFIG)
+    out = build_railway(json.loads(RAILWAY_SNAPSHOT.read_text(encoding="utf-8")), cfg)
+    RAILWAY_FILE.write_text(json.dumps(out, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"line of {len(out['line']) // 2} points, {len(out['stations'])} stations written to {RAILWAY_FILE}")
+
+
+COMMANDS = {"refresh-railway": cmd_refresh_railway, "railway": cmd_railway, "refresh-places": cmd_refresh_places, "places": cmd_places, "refresh-osm": cmd_refresh_osm, "fetch": cmd_fetch, "build": cmd_build, "coverage": cmd_coverage}
 
 
 def main(argv: list[str]) -> int:

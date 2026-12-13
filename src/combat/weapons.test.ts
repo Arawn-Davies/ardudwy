@@ -80,3 +80,63 @@ test("a weapon cannot be used again until it is ready", () => {
   expect(canFire(a, 10 + a.current.cooldown / 2)).toBe(false);
   expect(canFire(a, 10 + a.current.cooldown)).toBe(true);
 });
+
+// --- ammunition ---
+import { ammoOf, fireRound, reload, stepReload } from "./weapons";
+
+test("guns hold a magazine and spare rounds; fists and clubs need none", () => {
+  const a = newArsenal();
+  expect(ammoOf(a, "pistol")).toEqual({ mag: weapon("pistol").magazine, spare: weapon("pistol").magazine! * 3 });
+  expect(weapon("fists").magazine).toBeUndefined();
+  for (const w of WEAPONS) if (w.slot !== "melee") expect(w.magazine, w.id).toBeGreaterThan(0);
+});
+
+test("each shot uses a round; an empty gun clicks, then reloads from the spares over a moment", () => {
+  const a = newArsenal();
+  select(a, 2);
+  const mag = weapon("pistol").magazine!;
+  for (let i = 0; i < mag; i++) expect(fireRound(a, i, false)).toBe("fired");
+  expect(fireRound(a, 100, false)).toBe("empty"); // starts the reload
+  expect(a.reloadingUntil).toBeGreaterThan(100);
+  expect(fireRound(a, 100.1, false)).toBe("reloading");
+  stepReload(a, 100 + weapon("pistol").reload! + 0.01);
+  expect(ammoOf(a, "pistol")).toEqual({ mag, spare: mag * 2 });
+});
+
+test("with nothing left at all, it just clicks", () => {
+  const a = newArsenal();
+  select(a, 2);
+  a.ammo.pistol = { mag: 0, spare: 0 };
+  expect(fireRound(a, 0, false)).toBe("dry");
+});
+
+test("reloading tops the magazine up from what's spare", () => {
+  const a = newArsenal();
+  select(a, 2);
+  a.ammo.pistol = { mag: 3, spare: 5 };
+  reload(a, 0);
+  stepReload(a, 10);
+  expect(ammoOf(a, "pistol")).toEqual({ mag: Math.min(weapon("pistol").magazine!, 8), spare: 8 - Math.min(weapon("pistol").magazine!, 8) });
+});
+
+test("picking up a gun you have gives you its ammo instead", () => {
+  const a = newArsenal();
+  const before = ammoOf(a, "pistol")!.spare;
+  expect(give(a, "pistol")).toBe(false);
+  expect(ammoOf(a, "pistol")!.spare).toBe(before + weapon("pistol").magazine! * 2);
+  give(a, "shotgun");
+  expect(ammoOf(a, "shotgun")!.mag).toBe(weapon("shotgun").magazine);
+});
+
+test("with infinite ammo the magazine never goes down", () => {
+  const a = newArsenal();
+  select(a, 2);
+  const mag = weapon("pistol").magazine!;
+  for (let i = 0; i < mag * 3; i++) expect(fireRound(a, i, true)).toBe("fired");
+  expect(ammoOf(a, "pistol")!.mag).toBe(mag);
+});
+
+test("melee weapons always swing", () => {
+  const a = newArsenal();
+  expect(fireRound(a, 0, false)).toBe("fired");
+});

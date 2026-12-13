@@ -1,11 +1,15 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Sky } from "three/addons/objects/Sky.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { clockText, lightingAt, newWeather, placeStreetLights, stepClock, stepWeather, sunAt } from "./world/sky";
 import { parseStartView } from "./camera/startView";
 import { SAVE_KEY, parseSave, serialiseSave } from "./save";
-import { collect, scatterPickups } from "./items/pickups";
-import { type CashDrop, dropCash, pickUpCash } from "./items/cash";
+import { collect, scatterIndoors, scatterPickups } from "./items/pickups";
+import { type CashDrop, dropCash, pickUpCash, scatterCash } from "./items/cash";
 import { PRICES, chooseDealers, deal, dealerCorners, dealerOffer } from "./items/dealers";
 import { createMinimap, type MapMarker } from "./ui/minimap";
 import { type Plane, newFlight, stepPlane } from "./air/planes";
@@ -34,13 +38,21 @@ import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacl
 import { type Spots, buildInterior, doorNear, keepInside, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import type { Building } from "./world/buildings";
-import { type Plan, floorUnder } from "./world/storeys";
+import { type Plan, floorLevel, floorUnder } from "./world/storeys";
 import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, planVisit, stepDrunk } from "./items/pubs";
 import { cheer, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
+import { BUTTONS, FIRE, buttonEdges, parseSettings, readPad } from "./input/gamepad";
+import { createMenu } from "./ui/menu";
+import { GRAPHICS_KEY, type Graphics, PRESETS, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, presetOf } from "./ui/graphics";
+import { BEACH_CAR_PARK, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
+import { GOD_DEFAULTS, type GodState, type GodWeather, LIMITS, parseGod } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
+import { lineSolids, postSolid } from "./world/solids";
+import { canCross, gateHint, newGate, operateGate, roadsOutside, zoneTest } from "./world/reservoir";
+import { type Railway, type Train, newTrain, parseRailway, stepTrain, trackAt } from "./world/railway";
 import { type Vehicle, buildDriveGraph, densityAt, spawnVehicle, stepTraffic, vehiclePose } from "./npc/traffic";
 import { WEAPONS } from "./combat/weapons";
 import { buildWeaponMesh } from "./combat/weaponMesh";
@@ -83,7 +95,9 @@ async function start(): Promise<void> {
   // ?e=&n=&h=&heading=&pitch= in the address starts the camera somewhere else
   const START = parseStartView(window.location.search, manifest.origin, DEFAULT_START);
   const canvas = document.getElementById("view") as HTMLCanvasElement;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
+  // anti-aliasing is done after the scene (the effect composer's samples, set by the graphics settings), not on the canvas too
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true });
+  let gfx = graphicsWanted();
   const scene = new THREE.Scene();
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.9;
@@ -101,6 +115,26 @@ async function start(): Promise<void> {
   skyUniforms.mieDirectionalG.value = 0.8;
   skyUniforms.sunPosition.value.copy(SUN_DIR);
   scene.add(sky);
+  // The sky also lights the world: rendered into a reflection map, rebuilt as the sun moves
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const skyForLight = new THREE.Scene();
+  const skyMirror = new Sky();
+  skyMirror.material = sky.material; // the same sky, sun and haze
+  skyMirror.scale.setScalar(900);
+  skyForLight.add(skyMirror);
+  let envTarget: THREE.WebGLRenderTarget | undefined;
+  const litFor = new THREE.Vector3(2, 2, 2);
+  let litAt = -1e9;
+  const relight = (now: number) => {
+    const sunAt = skyUniforms.sunPosition.value as THREE.Vector3;
+    if (litFor.distanceTo(sunAt) < 0.03 && now - litAt < 20000) return;
+    litFor.copy(sunAt);
+    litAt = now;
+    const next = pmrem.fromScene(skyForLight, 0, 1, 2000);
+    envTarget?.dispose();
+    envTarget = next;
+    scene.environment = next.texture;
+  };
   scene.fog = new THREE.FogExp2(SKY, 0.000032);
   const skyLight = new THREE.HemisphereLight(0xcfe3f5, 0x4a5236, 0.9);
   scene.add(skyLight);
@@ -157,6 +191,32 @@ async function start(): Promise<void> {
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
+  const clutterSolids: number[][] = [];
+  const shelterSolids: number[][] = [];
+  let inReservoir: (x: number, z: number) => boolean = () => false;
+  const reservoirGate = newGate();
+  const RESERVOIR_GATE_AT = { x: 372.8, z: 181.5 };
+  let lastWalkerAt: { x: number; z: number } | undefined;
+  let lastCarAt: { x: number; z: number } | undefined;
+  let gateLeftWarned = false;
+  let solidRebuild: (() => void) | undefined;
+  let lastDry = { x: 0, z: 0 };
+  let waterBodies: { level: number; points: number[] }[] = [];
+  const inPoly = (pts: number[], x: number, z: number) => {
+    let c = false;
+    const n = pts.length / 2;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const xi = pts[i * 2], zi = pts[i * 2 + 1], xj = pts[j * 2], zj = pts[j * 2 + 1];
+      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+    }
+    return c;
+  };
+  /** Water a car can't drive into: a lake or the reservoir, or the sea where the ground is below it. */
+  const wet = (x: number, z: number) => {
+    if (groundAt && groundAt(x, z) < SEA_LEVEL - 0.25) return true;
+    return waterBodies.some((w) => inPoly(w.points, x, z));
+  };
+  let groundAt: ((x: number, z: number) => number) | undefined;
   const TRAFFIC_RADIUS = 1.3; // metres: a small car, seen as a circle
   type PubVisit = { name: string; dropAt?: number; since: number; dropped: boolean; crowd: ReturnType<typeof buildHumanFigure>[]; bar?: Spots["bar"] };
   let indoors: { building: Building; room: THREE.Object3D; plan: Plan; pub?: PubVisit } | undefined;
@@ -173,6 +233,14 @@ async function start(): Promise<void> {
     (x, z, radius) => {
       if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
       let clear = obstacles ? resolve(x, z, radius, obstacles) : { x, z };
+      // the private reservoir's boundary can only be crossed through its open gate
+      const was = radius >= ON_FOOT ? lastCarAt : lastWalkerAt;
+      if (was && !canCross(was, clear, inReservoir, reservoirGate, RESERVOIR_GATE_AT)) clear = { ...was };
+      // no driving into water: the car stops at the bank of a lake, the reservoir or the sea
+      if (radius >= ON_FOOT) {
+        if (wet(clear.x, clear.z)) clear = { ...lastDry };
+        else lastDry = { x: clear.x, z: clear.z };
+      }
       // the traffic is solid: you and your car are pushed clear of it
       for (const p of trafficPoses) {
         const dx = clear.x - p.x;
@@ -187,14 +255,49 @@ async function start(): Promise<void> {
     (x, z) => (roadIndex && onRoad(x, z, roadIndex) ? ROAD_SURFACE : GROUND_SURFACE),
   );
   const overlay = createOverlay(manifest.attribution);
+  controls.setTell((text) => overlay.say(text));
+  // A newer build ready? Say so quietly; never reload the page from under you.
+  {
+    const note = document.createElement("div");
+    note.style.cssText =
+      "position:fixed;left:8px;bottom:8px;padding:6px 10px;background:rgba(20,24,20,.8);color:#e8c66a;" +
+      "font:12px ui-monospace,Menlo,monospace;border-radius:4px;display:none;pointer-events:none;z-index:30;";
+    note.textContent = "A newer version is ready: refresh (F5) when it suits you. Your game is saved.";
+    document.body.appendChild(note);
+    const builtAt = async () => {
+      try {
+        const r = await fetch(`version.json?${Date.now()}`, { cache: "no-store" });
+        return r.ok ? ((await r.json()) as { built?: string }).built : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    void builtAt().then((first) => {
+      if (!first) return; // the development server has no version.json
+      setInterval(() => {
+        void builtAt().then((now) => {
+          if (now && now !== first) note.style.display = "block";
+        });
+      }, 60_000);
+    });
+  }
 
+  // After the scene is drawn: a soft glow round anything bright (lamps, lit windows, the moon, glints), then tone mapping
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.45, 0.92);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+  renderer.info.autoReset = false; // count the whole frame, not just the last pass
   const resize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio, MAX_RENDER_WIDTH / w, MAX_RENDER_HEIGHT / h),
-    );
+    // the graphics' render resolution scales a sensible base (the screen's, capped at 1080p)
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_RENDER_WIDTH / w, MAX_RENDER_HEIGHT / h) * gfx.resolution);
     renderer.setSize(w, h, false);
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(w, h);
+    bloom.resolution.set(w / 2, h / 2);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   };
@@ -211,6 +314,8 @@ async function start(): Promise<void> {
     o.castShadow = caster;
     o.receiveShadow = !name.startsWith("backdrop");
   });
+  waterBodies = world.water;
+  groundAt = world.groundHeight;
   floorAt = (x, z) => (indoors ? floorUnder(indoors.plan, x, z, controls.player().y) : Math.max(world.floorHeight(x, z), SEA_LEVEL));
   // The pubs and bars, where OpenStreetMap has them, under made-up names, with a sign over the door.
   const pubNames = new Map<number, string>();
@@ -247,12 +352,92 @@ async function start(): Promise<void> {
   }
   obstacles = buildObstacleIndex(world.solid, manifest.tileSize);
 
-  const walkGraph = buildWalkGraph(world.roads);
+  // The private reservoir: no one else goes on its land; you hold the key to its gate
+  const RESERVOIR_WATER = 331141224; // OpenStreetMap way of the reservoir
+  const RESERVOIR_GATE = { x: 372.8, z: 181.5 }; // where the access track leaves the service road off the lane
+  const reservoirWater = world.water.find((w) => w.id === RESERVOIR_WATER);
+  const publicWays = world.roads.filter((r) => ["primary", "secondary", "tertiary", "unclassified", "residential", "service"].includes(r.kind));
+  inReservoir = reservoirWater ? zoneTest(reservoirWater.points, publicWays, 6) : () => false;
+  const publicRoads = roadsOutside(world.roads, inReservoir);
+  // the gate (a five-bar farm gate on two posts) and a post-and-wire fence round the private land
+  const gateLeaf = new THREE.Group();
+  {
+    const metal = new THREE.MeshStandardMaterial({ color: 0x6b7378, roughness: 0.5, metalness: 0.6 });
+    const ground = (x: number, z: number) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
+    const y0 = ground(RESERVOIR_GATE.x, RESERVOIR_GATE.z);
+    // the gate spans the track: turn it across the access road's direction
+    const along = Math.atan2(-(373 - 372), -(182 - 177));
+    const width = 3.6;
+    const hinge = new THREE.Group();
+    hinge.position.set(RESERVOIR_GATE.x - Math.cos(along) * (width / 2), y0, RESERVOIR_GATE.z + Math.sin(along) * (width / 2));
+    hinge.rotation.y = along;
+    for (const h of [0.25, 0.5, 0.75, 1.0, 1.25]) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(width, 0.06, 0.06), metal);
+      bar.position.set(width / 2, h, 0);
+      gateLeaf.add(bar);
+    }
+    for (const x of [0.03, width / 2, width - 0.03]) {
+      const upright = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.3, 0.06), metal);
+      upright.position.set(x, 0.65, 0);
+      gateLeaf.add(upright);
+    }
+    hinge.add(gateLeaf);
+    scene.add(hinge);
+    const post = (x: number, z: number) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.6, 8), new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.9 }));
+      m.position.set(x, ground(x, z) + 0.8, z);
+      m.castShadow = true;
+      scene.add(m);
+    };
+    post(hinge.position.x, hinge.position.z);
+    post(RESERVOIR_GATE.x + Math.cos(along) * (width / 2), RESERVOIR_GATE.z - Math.sin(along) * (width / 2));
+    // the fence: posts every 3 m round the edge of the private land, wire between, leaving the gate and the lane clear
+    if (reservoirWater) {
+      const w = reservoirWater.points;
+      const n = w.length / 2;
+      let cx = 0;
+      let cz = 0;
+      for (let i = 0; i < n; i++) {
+        cx += w[i * 2] / n;
+        cz += w[i * 2 + 1] / n;
+      }
+      const ring: { x: number; z: number }[] = [];
+      for (let i = 0; i < n; i++) {
+        const x = w[i * 2], z = w[i * 2 + 1];
+        const x2 = w[((i + 1) % n) * 2], z2 = w[((i + 1) % n) * 2 + 1];
+        const steps = Math.max(1, Math.floor(Math.hypot(x2 - x, z2 - z) / 3));
+        for (let k = 0; k < steps; k++) {
+          const px = x + ((x2 - x) * k) / steps;
+          const pz = z + ((z2 - z) * k) / steps;
+          const d = Math.hypot(px - cx, pz - cz) || 1;
+          ring.push({ x: px + ((px - cx) / d) * 5.8, z: pz + ((pz - cz) / d) * 5.8 });
+        }
+      }
+      const wire: number[] = [];
+      let prev: { x: number; z: number } | undefined;
+      for (const p of ring) {
+        // no fence across the gateway, or where the ring would cross the public lane (off the private land there)
+        const skip = Math.hypot(p.x - RESERVOIR_GATE.x, p.z - RESERVOIR_GATE.z) < 3 || !inReservoir(p.x, p.z);
+        if (skip) {
+          prev = undefined;
+          continue;
+        }
+        post(p.x, p.z);
+        if (prev) for (const h of [0.5, 1.0, 1.4]) wire.push(prev.x, ground(prev.x, prev.z) + h, prev.z, p.x, ground(p.x, p.z) + h, p.z);
+        prev = p;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(wire), 3));
+      scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x8a8f93 })));
+    }
+  }
+  const walkGraph = buildWalkGraph(publicRoads);
+  const strayCash = (): CashDrop[] => scatterCash(walkGraph, 160, 777);
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   const figures = createCrowd(pedestrians.length + MAX_POLICE);
   // Money, and the dealers among the crowd.
   const wallet = { cash: STARTING_CASH };
-  const cashDrops: CashDrop[] = [];
+  const cashDrops: CashDrop[] = []; // money lying about, and what people drop when knocked out
   let dropSeed = 1;
   const dealers = chooseDealers(pedestrians.length, 31);
   for (const i of dealers) figures.dress(i, false, true);
@@ -285,6 +470,7 @@ async function start(): Promise<void> {
   scene.add(figures.group);
   figures.group.traverse((o) => (o.castShadow = true));
   crowd = { pedestrians, graph: walkGraph };
+  cashDrops.push(...strayCash());
   const combat = createCombat({
     scene,
     camera,
@@ -294,7 +480,13 @@ async function start(): Promise<void> {
     groundHeight: (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL),
     obstacles: () => obstacles,
     controls,
-    respawnAt: { x: DEFAULT_START.x, z: DEFAULT_START.z },
+    respawnAt: () => {
+      // somewhere on Harlech's streets, chosen at random each time
+      const n = walkGraph.streets[Math.floor(Math.random() * walkGraph.streets.length)];
+      const x = walkGraph.x(n);
+      const z = walkGraph.z(n);
+      return { x, z, name: districtAt(places, x, z, Math.max(world.groundHeight(x, z), SEA_LEVEL)) };
+    },
     message: (text) => overlay.say(text),
     onKnockOut: (x, z) => dropCash(cashDrops, x, z, dropSeed++),
   });
@@ -302,6 +494,23 @@ async function start(): Promise<void> {
   controls.setUse(() => {
     if (controls.mode() !== "walk") return false;
     const me = controls.player();
+    if (Math.hypot(me.x - RESERVOIR_GATE.x, me.z - RESERVOIR_GATE.z) < 3.5) {
+      overlay.say(operateGate(reservoirGate));
+      gateLeftWarned = false;
+      return true;
+    }
+    const k = boardableTrain();
+    if (k !== undefined && k >= 0) {
+      const t = trains[k].t;
+      const to = nextStation({ ...t, along: t.along + t.dir * 2 });
+      if (wallet.cash >= 3.5) {
+        wallet.cash = Math.round((wallet.cash - 3.5) * 100) / 100;
+        overlay.say(`You buy a ticket (£3.50) and get on. Next stop: ${to?.name ?? "the end of the line"}.`);
+      } else overlay.say(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`);
+      riding = { train: k, from: t.at ?? "" };
+      figure.visible = false;
+      return true;
+    }
     if (indoors) {
       if (me.y > indoors.plan.floor0 + 1 || !doorNear(me.x, me.z, [indoors.building])) return false;
       const out = stepOutside(indoors.building);
@@ -326,6 +535,11 @@ async function start(): Promise<void> {
     }
     const b = doorNear(me.x, me.z, world.buildings);
     if (!b) return false;
+    const glimpse = glimpses.get(b.id);
+    if (glimpse) {
+      scene.remove(glimpse);
+      glimpses.delete(b.id);
+    }
     const room = buildInterior(b, world.groundHeight);
     scene.add(room);
     const plan = room.userData.plan as Plan;
@@ -363,7 +577,7 @@ async function start(): Promise<void> {
 
   // Substances: packets lying about, picked up by walking over them; T chooses, G takes.
   const habit = newHabit();
-  const pickups = scatterPickups(walkGraph, 450, 99);
+  const pickups = scatterPickups(walkGraph, 450, 99).concat(scatterIndoors(world.buildings, (b) => floorLevel(b as Building, world.groundHeight), 0.33, 4321));
   const PACKET_COLOURS: Record<SubstanceId, number> = {
     cannabis: 0x4e8a3a, cocaine: 0xf4f4f4, speed: 0xe8d6a0, mdma: 0xd070c8,
     ketamine: 0xb8d8f0, heroin: 0x7a5a3a, lsd: 0xf0e040, mushrooms: 0xa07850,
@@ -432,6 +646,9 @@ async function start(): Promise<void> {
       { colour: "#ffffff", shape: "plane" as const, text: "Aircraft" },
       { colour: "#d02a30", shape: "square" as const, text: "Your car" },
       { colour: "#c9ccd0", shape: "dot" as const, text: "Traffic" },
+      { colour: "#f2c21a", shape: "diamond" as const, text: "Train" },
+      { colour: "#ffffff", shape: "square" as const, text: "Station" },
+      { line: "#2a2a2a", width: 3, text: "Railway" },
       { line: "#d9d6cf", width: 5, text: "Road" },
       { line: "#b9ad8a", width: 2, text: "Footpath or track" },
       { area: "#8a857c", text: "Building" },
@@ -441,6 +658,9 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyM" && !e.repeat) minimap.toggleBig();
     if (e.code === "KeyN" && !e.repeat) minimap.toggle();
+    if (e.code === "KeyR" && !e.repeat && controls.mode() === "walk") combat.reload();
+    if (minimap.bigOpen() && (e.code === "Equal" || e.code === "NumpadAdd")) minimap.zoomBig(1);
+    if (minimap.bigOpen() && (e.code === "Minus" || e.code === "NumpadSubtract")) minimap.zoomBig(-1);
   });
 
   // Time of day and weather: two real seconds to a game minute.
@@ -462,6 +682,7 @@ async function start(): Promise<void> {
       if (!mine.length) continue;
       const mesh = new THREE.InstancedMesh(buildClutterGeometry(kind.id), clutterMat, mine.length);
       mine.forEach((p, i) => {
+        clutterSolids.push(postSolid(p.x, p.z, 0.35));
         q.setFromAxisAngle(up, p.yaw);
         m4.compose(new THREE.Vector3(p.x, Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL), p.z), q, one);
         mesh.setMatrixAt(i, m4);
@@ -473,8 +694,191 @@ async function start(): Promise<void> {
     }
   }
 
+  // The railway: the Cambrian Line from OpenStreetMap, its stations, and two trains running it.
+  let rail: Railway | undefined;
+  const trains: { t: Train; cars: THREE.Group[] }[] = [];
+  let riding: { train: number; from: string } | undefined;
+  const CAR_LENGTH = 23; // metres: a two-car diesel unit
+  const buildTrainCar = (front: boolean) => {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.0, CAR_LENGTH - 0.6), new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.4, metalness: 0.3 }));
+    body.position.y = 2.0;
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.84, 0.35, CAR_LENGTH - 0.6), new THREE.MeshStandardMaterial({ color: 0xb8202a, roughness: 0.5 }));
+    stripe.position.y = 1.0;
+    const windows = new THREE.Mesh(new THREE.BoxGeometry(2.86, 0.8, CAR_LENGTH - 3), new THREE.MeshStandardMaterial({ color: 0x1b2530, roughness: 0.1, metalness: 0.5, emissive: 0x000000 }));
+    windows.position.y = 2.5;
+    windows.name = "trainWindows";
+    const under = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.7, CAR_LENGTH - 4), new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 }));
+    under.position.y = 0.55;
+    g.add(body, stripe, windows, under);
+    if (front) {
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(2.7, 1.6, 0.6), new THREE.MeshStandardMaterial({ color: 0xf2c21a, roughness: 0.5 })); // the yellow warning front
+      nose.position.set(0, 1.6, -(CAR_LENGTH / 2 - 0.2));
+      g.add(nose);
+    }
+    g.traverse((o) => (o.castShadow = true));
+    scene.add(g);
+    return g;
+  };
+  fetch(`${WORLD_URL}railway.json`)
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`railway.json: ${r.status}`))))
+    .then((j) => {
+      const r = parseRailway(j);
+      rail = r;
+      const ground = (x: number, z: number) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
+      // the track: ballast, sleepers and two rails, sampled every few metres along the line
+      const STEP = 3;
+      const ballast: number[] = [];
+      const rails: number[] = [];
+      const strip = (out: number[], a: { x: number; z: number; heading: number }, b: { x: number; z: number; heading: number }, off: number, half: number, lift: number) => {
+        const corner = (p: { x: number; z: number; heading: number }, side: number) => {
+          const rx = Math.cos(p.heading);
+          const rz = -Math.sin(p.heading);
+          const x = p.x + rx * (off + side * half);
+          const z = p.z + rz * (off + side * half);
+          return [x, ground(p.x, p.z) + lift, z];
+        };
+        const [a0, a1, b0, b1] = [corner(a, -1), corner(a, 1), corner(b, -1), corner(b, 1)];
+        out.push(...a0, ...b0, ...a1, ...a1, ...b0, ...b1);
+      };
+      for (let s = 0; s + STEP <= r.length; s += STEP) {
+        const a = trackAt(r, s);
+        const b = trackAt(r, s + STEP);
+        strip(ballast, a, b, 0, 1.6, 0.12);
+        strip(rails, a, b, -0.72, 0.04, 0.32);
+        strip(rails, a, b, 0.72, 0.04, 0.32);
+      }
+      const mesh = (pos: number[], colour: number, rough: number, metal = 0) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+        g.computeVertexNormals();
+        const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: colour, roughness: rough, metalness: metal, side: THREE.DoubleSide }));
+        m.receiveShadow = true;
+        m.name = "railway";
+        scene.add(m);
+      };
+      mesh(ballast, 0x6f6a62, 1);
+      mesh(rails, 0x8c8f93, 0.3, 0.8);
+      const sleeperCount = Math.floor(r.length / 0.7);
+      const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 0.14, 0.26), new THREE.MeshStandardMaterial({ color: 0x4a3a2c, roughness: 0.9 }), sleeperCount);
+      const m4 = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const up = new THREE.Vector3(0, 1, 0);
+      const one = new THREE.Vector3(1, 1, 1);
+      for (let i = 0; i < sleeperCount; i++) {
+        const p = trackAt(r, i * 0.7);
+        q.setFromAxisAngle(up, p.heading);
+        sleepers.setMatrixAt(i, m4.compose(new THREE.Vector3(p.x, ground(p.x, p.z) + 0.2, p.z), q, one));
+      }
+      sleepers.receiveShadow = true;
+      scene.add(sleepers);
+      // platforms and stations: a raised slab, a shelter and the name on a sign
+      const slab = new THREE.MeshStandardMaterial({ color: 0x9a968c, roughness: 0.9 });
+      for (const pl of r.platforms) {
+        for (let i = 0; i + 3 < pl.length; i += 2) {
+          const ax = pl[i], az = pl[i + 1], bx = pl[i + 2], bz = pl[i + 3];
+          const len = Math.hypot(bx - ax, bz - az);
+          if (len < 0.5) continue;
+          const m = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.9, len + 1.2), slab);
+          m.position.set((ax + bx) / 2, ground((ax + bx) / 2, (az + bz) / 2) + 0.45, (az + bz) / 2);
+          m.rotation.y = Math.atan2(-(bx - ax), -(bz - az));
+          m.receiveShadow = true;
+          scene.add(m);
+        }
+      }
+      for (const st of r.stations) {
+        const p = trackAt(r, st.along);
+        const rx = Math.cos(p.heading);
+        const rz = -Math.sin(p.heading);
+        const side = Math.sign((st.x - p.x) * rx + (st.z - p.z) * rz) || 1;
+        const sx = p.x + rx * side * 5.5;
+        const sz = p.z + rz * side * 5.5;
+        const shelter = new THREE.Mesh(new THREE.BoxGeometry(3, 2.4, 1.4), new THREE.MeshStandardMaterial({ color: 0x2f4a3a, roughness: 0.6, transparent: true, opacity: 0.85 }));
+        shelter.position.set(sx, ground(sx, sz) + 1.2, sz);
+        shelter.rotation.y = p.heading;
+        shelter.castShadow = true;
+        scene.add(shelter);
+        shelterSolids.push(postSolid(sx, sz, 1.5));
+        const c = document.createElement("canvas");
+        c.width = 512;
+        c.height = 128;
+        const g = c.getContext("2d")!;
+        g.fillStyle = "#f4f4f4";
+        g.fillRect(0, 0, 512, 128);
+        g.fillStyle = "#b8202a";
+        g.fillRect(0, 96, 512, 32);
+        g.fillStyle = "#1a1a1a";
+        g.font = "bold 64px Helvetica, Arial, sans-serif";
+        g.textAlign = "center";
+        g.fillText(st.name, 256, 72);
+        const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c) }));
+        sign.scale.set(4, 1, 1);
+        sign.position.set(sx + rx * side * 1.5, ground(sx, sz) + 3.4, sz + rz * side * 1.5);
+        scene.add(sign);
+      }
+      // two trains, one each way
+      for (const [along, dir] of [[0, 1], [r.length, -1]] as const) trains.push({ t: newTrain(along, dir), cars: [buildTrainCar(true), buildTrainCar(false)] });
+      solidRebuild?.();
+      minimap.addLine(r.points, "#2a2a2a", 3);
+      minimap.addLine(r.points, "#e8e8e8", 1.5, [6, 6]);
+    })
+    .catch((e) => console.warn(e));
+  const trainPose = (k: number, car: number) => {
+    const t = trains[k].t;
+    // the front car leads in the direction of travel
+    const along = t.along + t.dir * (car === 0 ? CAR_LENGTH / 2 : -CAR_LENGTH / 2);
+    const p = trackAt(rail!, along);
+    return { ...p, heading: t.dir === 1 ? p.heading : p.heading + Math.PI };
+  };
+  const nextStation = (t: Train) => {
+    if (!rail) return undefined;
+    const ahead = rail.stations.filter((s) => (s.along - t.along) * t.dir > 1);
+    return t.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
+  };
+  const boardableTrain = () => {
+    if (!rail || riding || controls.mode() !== "walk") return undefined;
+    const me = controls.player();
+    // a train stood at a station, with you within a few metres of either car
+    return trains.findIndex(({ t }, k) => t.waiting > 0 && !!t.at && [0, 1].some((c) => {
+      const p = trainPose(k, c);
+      return Math.hypot(p.x - me.x, p.z - me.z) < 9;
+    }));
+  };
+
+  // Rooms you can see into: the furnished interiors of the buildings nearest you, built a few at a time.
+  const glimpses = new Map<number, THREE.Group>();
+  const GLIMPSE_RANGE = 40; // metres: past this the glass has gone dark (see GLASS_CLEAR, GLASS_OPAQUE)
+  const GLIMPSE_MAX = () => gfx.rooms; // the graphics setting: how many nearby buildings show their rooms
+  let glimpseCheck = 0;
+  const updateGlimpses = (now: number) => {
+    if (now - glimpseCheck < 400) return;
+    glimpseCheck = now;
+    const me = controls.player();
+    const near = world.buildings
+      .filter((b) => Math.hypot(b.points[0] - me.x, b.points[1] - me.z) < GLIMPSE_RANGE && b.id !== indoors?.building.id)
+      .sort((a, b) => Math.hypot(a.points[0] - me.x, a.points[1] - me.z) - Math.hypot(b.points[0] - me.x, b.points[1] - me.z))
+      .slice(0, GLIMPSE_MAX());
+    const keep = new Set(near.map((b) => b.id));
+    for (const [id, room] of glimpses) {
+      if (keep.has(id)) continue;
+      scene.remove(room);
+      room.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+      glimpses.delete(id);
+    }
+    // build at most one a check, nearest first, so walking about never stutters
+    const next = near.find((b) => !glimpses.has(b.id));
+    if (next) {
+      const room = buildInterior(next, world.groundHeight, { lights: false });
+      room.traverse((o) => {
+        if (o.name === "panes" || o.name === "door") o.visible = false; // the outside glass and door are already there
+      });
+      scene.add(room);
+      glimpses.set(next.id, room);
+    }
+  };
+
   // Traffic: cars on the roads, more by day and at rush hour, few at night, coming and going out of sight.
-  const driveGraph = buildDriveGraph(world.roads);
+  const driveGraph = buildDriveGraph(publicRoads); // no traffic on the private land either
   const driveNodes = Array.from({ length: driveGraph.count }, (_, n) => n).filter((n) => driveGraph.neighbours(n).length > 0);
   const traffic: Vehicle[] = [];
   const MAX_TRAFFIC = 36;
@@ -519,9 +923,24 @@ async function start(): Promise<void> {
   let places: Places = { places: [], areas: [] };
   fetch(`${WORLD_URL}places.json`)
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`places.json: ${r.status}`))))
-    .then((j) => (places = parsePlaces(j)))
+    .then((j) => {
+      places = parsePlaces(j);
+      minimap.setPlaces(places.places);
+    })
     .catch((e) => console.warn(e));
   let district = "";
+  // smoke and fire from a damaged car
+  let wreckOf: unknown;
+  let burningSince: number | undefined;
+  const smoke = Array.from({ length: 40 }, () => {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 6), new THREE.MeshBasicMaterial({ color: 0x777777, transparent: true, opacity: 0, depthWrite: false }));
+    mesh.visible = false;
+    scene.add(mesh);
+    return { mesh, life: 0 };
+  });
+  // the car you're in: its kind and year (a new car brought with V gets its own year)
+  let carSeen: unknown;
+  let carYear = 2009;
   let districtAt0 = 0;
   const clock = { minutes: 9 * 60, day: today() }; // a new game starts at nine this morning, today's real date
 
@@ -677,6 +1096,265 @@ async function start(): Promise<void> {
   setInterval(save, 2000);
   window.addEventListener("pagehide", save);
 
+  // Settings, the pause menu, and controllers (wired or Bluetooth, through the Gamepad API).
+  const SETTINGS_KEY = "ardudwy-settings";
+  let settings = (() => {
+    try {
+      return parseSettings(localStorage.getItem(SETTINGS_KEY));
+    } catch {
+      return parseSettings(null);
+    }
+  })();
+  controls.setLook(settings.sensitivity, settings.invertY);
+  const connectedPad = () => (navigator.getGamepads?.() ?? []).find((g) => g && g.connected) ?? undefined;
+  const menu = createMenu({
+    settings: { ...settings },
+    controllerName: () => connectedPad()?.id,
+    about:
+      "Ardudwy: an open world set in and around Harlech, Gwynedd.\n" +
+      "The ground is real (Welsh Government 1 m LiDAR, OS Terrain 50); roads, buildings, the railway and place names come from OpenStreetMap; everything else is made up.\n\n" +
+      manifest.attribution.join("\n"),
+    onChange: (next) => {
+      settings = next;
+      controls.setLook(settings.sensitivity, settings.invertY);
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      } catch {
+        /* settings just won't be kept */
+      }
+    },
+  });
+  menu.onClose(() => {
+    if (!connectedPad()) void canvas.requestPointerLock?.();
+  });
+  const openMenu = () => {
+    if (menu.isOpen()) return;
+    if (document.pointerLockElement) document.exitPointerLock();
+    menu.open();
+  };
+  window.addEventListener("keydown", (e) => {
+    if (e.code !== "Escape" || e.repeat) return;
+    if (menu.isOpen()) menu.back();
+    else if (!talk && !ordering && !recovering && !wheel.isOpen()) openMenu();
+  });
+  // Escape while the pointer is captured releases it rather than sending a key: open the menu then too
+  let pointerWasLocked = false;
+  document.addEventListener("pointerlockchange", () => {
+    const locked = document.pointerLockElement === canvas;
+    if (pointerWasLocked && !locked && !menu.isOpen() && !talk && !ordering) openMenu();
+    pointerWasLocked = locked;
+  });
+  window.addEventListener("gamepadconnected", (e) => overlay.say(`Controller connected: ${(e as GamepadEvent).gamepad.id}`));
+  window.addEventListener("gamepaddisconnected", () => overlay.say("Controller disconnected."));
+  let padHeld = new Set<number>();
+  const key = (code: string, down: boolean) => window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code }));
+  const KEYBOARD_HELP =
+    "Click to look around · W A S D move · Shift fast · Esc menu\n" +
+    "Flying: Space/C up/down · Walking: Space jumps · F switches between flying and walking\n" +
+    "V brings the car · E gets in and out · Driving: W/S go and brake, A/D steer, Space handbrake\n" +
+    "On foot: click to punch or shoot · 1–5 weapon slots · hold Q weapon wheel · T choose what to take · G take it\n" +
+    "M large map · N corner map · E next to a dealer to buy · C talk to someone (on foot)";
+  const PAD_HELP =
+    "Controller: left stick move · right stick look · RT shoot/accelerate · LT brake · A jump/handbrake\n" +
+    "Y use (doors, car, dealer, train) · B talk · X take · RB choose what to take · LB (hold) weapon wheel\n" +
+    "D-pad: up large map, down corner map, left/right weapon slot · View walk/fly · L3 run · R3 car · Menu pause";
+  /** Read the controller once a frame: menu navigation when paused, otherwise the game. */
+  const pollPad = (now: number, dt: number) => {
+    const gp = settings.controller ? connectedPad() : undefined;
+    overlay.setHelp(gp ? PAD_HELP : KEYBOARD_HELP);
+    if (!gp) {
+      for (const b of padHeld) if (BUTTONS[b]?.key) key(BUTTONS[b].key!, false);
+      padHeld = new Set();
+      controls.setPad({ x: 0, y: 0, throttle: 0, brake: 0 });
+      return;
+    }
+    const st = readPad(gp, settings);
+    const { down, up } = buttonEdges(padHeld, st.pressed);
+    padHeld = st.pressed;
+    if (recovering) {
+      // A, X, B for the garage's three choices
+      for (const b of down) {
+        if (b === 0) chooseRecovery(1);
+        if (b === 2) chooseRecovery(2);
+        if (b === 1) chooseRecovery(3);
+      }
+      return;
+    }
+    if (menu.isOpen()) {
+      for (const b of down) {
+        if (b === 12) menu.move(-1);
+        if (b === 13) menu.move(1);
+        if (b === 14) menu.adjust(-1);
+        if (b === 15) menu.adjust(1);
+        if (b === 0) menu.choose();
+        if (b === 1) menu.back();
+        if (b === 9) menu.close();
+      }
+      return;
+    }
+    for (const b of down) {
+      if (b === 2 && combat.current().magazine && controls.mode() === "walk") {
+        combat.reload(); // X with a gun in hand reloads it
+        continue;
+      }
+      if (BUTTONS[b]?.key) key(BUTTONS[b].key!, true);
+      if ((b === 14 || b === 15) && minimap.bigOpen()) {
+        minimap.zoomBig(b === 15 ? 1 : -1); // with the map open, the d-pad zooms it
+        continue;
+      }
+      if (b === 14 || b === 15) {
+        // the previous or next weapon slot you have something in
+        const slots = combat.slots();
+        const at = slots.findIndex((x) => x.slot === combat.current().slot);
+        for (let k = 1; k <= slots.length; k++) {
+          const i = (at + (b === 15 ? k : -k) + slots.length * 2) % slots.length;
+          if (slots[i].weapons.length) {
+            combat.select(i + 1);
+            break;
+          }
+        }
+      }
+    }
+    for (const b of up) if (BUTTONS[b]?.key) key(BUTTONS[b].key!, false);
+    const driving = controls.mode() === "drive";
+    controls.setPad({ x: st.move.x, y: st.move.y, throttle: driving ? st.throttle : 0, brake: driving ? st.brake : 0 });
+    if (!driving && controls.mode() === "walk" && st.throttle > 0.5) combat.attack(now / 1000);
+    if (wheel.isOpen()) wheel.move(st.look.x * 14, st.look.y * 14);
+    else controls.lookBy(st.look.x * 900 * dt, st.look.y * 600 * dt);
+  };
+  void FIRE;
+
+  // God mode: a switchboard in the menu for bending the rules; applied each frame while it's on
+  const GOD_KEY = "ardudwy-god";
+  let god: GodState = (() => {
+    try {
+      return parseGod(localStorage.getItem(GOD_KEY));
+    } catch {
+      return { ...GOD_DEFAULTS };
+    }
+  })();
+  const saveGod = () => {
+    try {
+      localStorage.setItem(GOD_KEY, JSON.stringify(god));
+    } catch {
+      /* not kept */
+    }
+  };
+  const set = <K extends keyof GodState>(k: K) => (v: GodState[K]) => {
+    god = { ...god, [k]: v };
+    saveGod();
+  };
+  const teleportTargets = () => [
+    { name: "Castell Harlech", x: 0, z: 30 },
+    ...places.places.filter((p) => p.kind === "town" || p.kind === "village" || p.kind === "hamlet").map((p) => ({ name: p.name, x: p.x, z: p.z })),
+    ...(rail?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
+    ...PUBS.map((pub) => {
+      const b = world.buildings.find((x) => x.id === pub.building);
+      return b?.door ? { name: pub.name, x: b.door[0] + 2, z: b.door[1] + 2 } : undefined;
+    }).filter((t): t is { name: string; x: number; z: number } => !!t),
+  ];
+  let teleportPick = 0;
+  // built just before the game loop starts, once everything it reads (the clock, drink, health...) exists
+  // Graphics: presets and every setting, applied at once where it can be (surfaces and trees after a reload)
+  const applyGraphics = () => {
+    try {
+      localStorage.setItem(GRAPHICS_KEY, JSON.stringify(gfx));
+    } catch {
+      /* not kept */
+    }
+    resize();
+    composer.renderTarget1.samples = gfx.antialias;
+    composer.renderTarget2.samples = gfx.antialias;
+    const size = SHADOW_SIZE[gfx.shadows];
+    if (size && sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.set(size, size);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    if (!gfx.skyLight) scene.environment = null;
+    else litAt = -1e9; // rebuild the sky light next frame
+  };
+  const buildGraphics = () => menu.addSection("Video Settings", (ui) => {
+    const set = <K extends keyof Graphics>(k: K) => (v: Graphics[K]) => {
+      gfx = { ...gfx, [k]: v };
+      applyGraphics();
+    };
+    // cycles through the five presets; from custom settings it starts again at ultra low
+    ui.cycle<PresetName | "custom">("Preset", [...PRESET_NAMES], (v) => v, () => presetOf(gfx), (v) => {
+      if (v === "custom") return;
+      gfx = { ...PRESETS[v] };
+      applyGraphics();
+    });
+    ui.note("A preset sets everything below; change any one and it becomes custom.");
+    ui.slider("Render resolution", 0.5, 1.25, 0.05, () => gfx.resolution, set("resolution"), (v) => `${Math.round(v * 100)}%`);
+    ui.slider("Render distance", 0.5, 1.5, 0.05, () => gfx.distance, set("distance"), (v) => `${Math.round(v * 100)}%`);
+    ui.cycle<Shadows>("Shadows", ["off", "low", "medium", "high", "ultra"], (v) => v, () => gfx.shadows, set("shadows"));
+    ui.cycle<0 | 2 | 4>("Anti-aliasing", [0, 2, 4], (v) => (v ? `${v}x` : "off"), () => gfx.antialias, set("antialias"));
+    ui.toggle("Night glow", () => gfx.bloom, set("bloom"));
+    ui.toggle("Sky lighting", () => gfx.skyLight, set("skyLight"));
+    ui.cycle("Rooms seen through windows", [0, 6, 12, 20], (v) => (v ? `nearest ${v} buildings` : "off"), () => gfx.rooms, set("rooms"));
+    ui.cycle<Surfaces>("Surfaces (after a reload)", ["plain", "detail", "photos"], (v) => ({ plain: "plain colour", detail: "made-up detail", photos: "photographed" })[v], () => gfx.surfaces, set("surfaces"));
+    ui.cycle<"standard" | "high">("Tree detail (after a reload)", ["standard", "high"], (v) => v, () => gfx.trees, set("trees"));
+  }, { under: "options", label: "Video Settings…" });
+  const buildGodMode = () => menu.addSection("God Mode", (ui) => {
+    ui.toggle("God mode", () => god.on, set("on"));
+    ui.note("Nothing below applies until God mode is on. Kept between visits.");
+    ui.toggle("Infinite health", () => god.infiniteHealth, set("infiniteHealth"));
+    ui.toggle("Infinite sanity", () => god.infiniteSanity, set("infiniteSanity"));
+    ui.toggle("Infinite ammo", () => god.infiniteAmmo, set("infiniteAmmo"));
+    ui.toggle("Rapid fire", () => god.rapidFire, set("rapidFire"));
+    ui.toggle("Cars take no damage", () => god.noCarDamage, set("noCarDamage"));
+    ui.cycle("Wanted level", [-1, 0, 1, 2, 3, 4, 5], (v) => (v < 0 ? "as the game decides" : `held at ${v} ★`), () => god.wantedLock, set("wantedLock"));
+    ui.slider("Time speed (x)", LIMITS.timeScale[0], LIMITS.timeScale[1], 0.5, () => god.timeScale, set("timeScale"));
+    ui.slider("Walking speed (x)", LIMITS.walkPace[0], LIMITS.walkPace[1], 0.25, () => god.walkPace, set("walkPace"));
+    ui.slider("Car power (x)", LIMITS.carPower[0], LIMITS.carPower[1], 0.25, () => god.carPower, set("carPower"));
+    ui.slider("Traffic (x)", LIMITS.traffic[0], LIMITS.traffic[1], 0.1, () => god.traffic, set("traffic"));
+    ui.cycle<GodWeather>("Weather", ["any", "clear", "cloudy", "rain", "fog"], (v) => (v === "any" ? "changes as it will" : `held: ${v}`), () => god.weather, set("weather"));
+    ui.slider("Time of day (hours)", 0, 23.99, 0.25, () => clock.minutes / 60, (h) => (clock.minutes = h * 60));
+    ui.slider("Health", 1, 100, 1, () => combat.view().health, (h) => combat.setHealth(h));
+    ui.slider("Sanity", 0, 100, 1, () => habit.sanity, (v) => (habit.sanity = v));
+    ui.slider("Drink (units)", 0, 30, 0.5, () => drunk.units, (v) => (drunk.units = v));
+    ui.action("Give every weapon (and its ammo)", () => {
+      for (const w of WEAPONS) combat.give(w.id);
+      overlay.say("Every weapon, and ammo for the guns.");
+    });
+    ui.action("Five of every substance", () => {
+      for (const sub of SUBSTANCES) habit.stash[sub.id] += 5;
+      overlay.say("Five of everything.");
+    });
+    ui.action("£1,000", () => {
+      wallet.cash += 1000;
+      overlay.say("£1,000 richer.");
+    });
+    ui.action("Sober up", () => {
+      habit.active = [];
+      drunk.units = 0;
+      overlay.say("Clear-headed again.");
+    });
+    ui.action("Repair the car", () => {
+      const car = controls.car();
+      if (car) {
+        car.damage = 0;
+        burningSince = undefined;
+        overlay.say("Good as new.");
+      }
+    });
+    ui.cycle("Teleport to", Array.from({ length: 80 }, (_, i) => i), (i) => teleportTargets()[i % Math.max(1, teleportTargets().length)]?.name ?? "-", () => teleportPick, (i) => (teleportPick = i));
+    ui.action("Go there", () => {
+      const list = teleportTargets();
+      const t = list[teleportPick % Math.max(1, list.length)];
+      if (!t) return;
+      if (indoors) {
+        scene.remove(indoors.room);
+        indoors = undefined;
+        controls.setIndoors(undefined);
+      }
+      controls.respawn(t.x, t.z);
+      overlay.say(`You arrive at ${t.name}.`);
+      menu.close();
+    });
+  });
+
   // The weapon wheel: hold Q, point, scroll to change the weapon in a slot, let go to take it up.
   const wheel = createWheel();
   window.addEventListener("keydown", (e) => {
@@ -696,6 +1374,7 @@ async function start(): Promise<void> {
     if (wheel.isOpen()) wheel.move(e.movementX, e.movementY);
   });
   window.addEventListener("wheel", (e) => {
+    if (minimap.bigOpen()) minimap.zoomBig(e.deltaY < 0 ? 1 : -1);
     const slot = wheel.isOpen() ? wheel.hovered() : undefined;
     if (slot) combat.cycle(slot, e.deltaY > 0 ? 1 : -1);
   });
@@ -784,6 +1463,44 @@ async function start(): Promise<void> {
       overlay.say(combat.view().wanted === 0 ? `"Not that I know of. Mind how you go."` : `"You're in a lot of trouble, sunshine."`);
     }
   };
+  // A write-off: V offers the garage's terms instead of a car out of nowhere
+  let recovering = false;
+  const showRecovery = () => overlay.setDialogue(recovering ? recoveryLines(wallet.cash).join("\n") : undefined);
+  controls.setSummonGuard(() => {
+    const car = controls.car();
+    if (!car || car.damage < 100) return false;
+    recovering = true;
+    showRecovery();
+    return true;
+  });
+  const chooseRecovery = (n: number) => {
+    if (!recovering) return;
+    recovering = false;
+    showRecovery();
+    if (n === 3) return;
+    const r = recover(n === 1 ? "deliver" : "collect", wallet);
+    if (!r.ok) {
+      overlay.say(`"That's £${n === 1 ? DELIVER_COST : COLLECT_COST}. You're £${r.short} short."`);
+      return;
+    }
+    burningSince = undefined;
+    if (r.where === "here") {
+      controls.bringCar();
+      const car = controls.car();
+      if (car) car.damage = 0;
+      overlay.say(`Repaired and delivered: £${DELIVER_COST}.`);
+    } else {
+      controls.parkCarAt(BEACH_CAR_PARK.x, BEACH_CAR_PARK.z, BEACH_CAR_PARK.heading);
+      overlay.say(`Repaired: £${COLLECT_COST}. It's waiting at the beach car park (the red square on the map).`);
+    }
+  };
+  window.addEventListener("keydown", (e) => {
+    if (!recovering) return;
+    const n = ["Digit1", "Digit2", "Digit3"].indexOf(e.code);
+    if (n >= 0) chooseRecovery(n + 1);
+    if (e.code === "Escape") chooseRecovery(3);
+  });
+
   // Ordering at the bar: C near the barman; 1 to 9 and 0 to buy; C or Escape to stop.
   const drunk = newDrunk();
   let ordering = false;
@@ -849,6 +1566,13 @@ async function start(): Promise<void> {
       dealers: () => [...dealers],
       pickups: () => pickups,
       clock: () => clock,
+      lamps: () => lamps,
+      roads: () => world.roads,
+      peds: () => pedestrians,
+      groundHeight: (x: number, z: number) => Math.max(world.floorHeight(x, z), SEA_LEVEL),
+      trains: () => trains,
+      rail: () => rail,
+      riding: () => riding,
       traffic: () => traffic,
       indoors: () => indoors,
       weaponPickups: () => weaponPickups,
@@ -876,21 +1600,110 @@ async function start(): Promise<void> {
   let last = performance.now();
   let frames = 0;
   let windowStart = last;
+  // Everything solid besides buildings: walls, fences and hedges (not where the map has one across a road),
+  // tree trunks, lampposts, the things outside front doors, and station shelters
+  const solidThings = () => {
+    const roads = buildRoadIndex(world.roads, manifest.tileSize);
+    const extra: number[][] = [];
+    const HALF: Record<string, number> = { wall: 0.3, fence: 0.12, hedge: 0.5 };
+    for (const b of world.barriers) extra.push(...lineSolids(b.points, HALF[b.kind] ?? 0.2, (x, z) => onRoad(x, z, roads)));
+    for (let i = 0; i < world.trees.length; i += 3) extra.push(postSolid(world.trees[i], world.trees[i + 1], 0.22));
+    for (const l of lamps) extra.push(postSolid(l.x, l.z, 0.12));
+    for (const c of clutterSolids) extra.push(c);
+    for (const sh of shelterSolids) extra.push(sh);
+    obstacles = buildObstacleIndex([...world.solid, ...extra], manifest.tileSize);
+  };
+  solidThings();
+  solidRebuild = solidThings;
+  buildGraphics();
+  buildGodMode();
+  applyGraphics();
   renderer.setAnimationLoop((now) => {
-    const dt = Math.min((now - last) / 1000, 0.1) * (wheel.isOpen() ? 0.25 : 1); // time slows while you choose a weapon
+    const real = Math.min((now - last) / 1000, 0.1);
+    // paused in the menu; time slows while you choose a weapon
+    const dt = menu.isOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1);
     last = now;
+    pollPad(now, real);
     controls.update(dt);
     driver.group.visible = controls.mode() === "drive";
+    {
+      // coming down hard off a crest, a wall or a cliff hurts whoever is driving
+      const car = controls.car();
+      if (car && car.impact > 0) {
+        if (controls.mode() === "drive" && car.impact > 10) {
+          combat.hurt((car.impact - 10) * 6, now / 1000, "A hard landing"); // a 25 m drop lands at about 22 m/s: badly hurt, not dead
+          if (car.impact > 14) overlay.say(car.impact > 22 ? "That landing nearly killed you." : "Oof. That was a hard landing.");
+        }
+        car.impact = 0;
+      }
+      // hitting things: hurts in a big crash, and a car you hit in traffic stops
+      if (car && car.crash > 0) {
+        if (controls.mode() === "drive" && car.crash > 14) combat.hurt((car.crash - 14) * 5, now / 1000, "A car crash");
+        for (let i = 0; i < trafficPoses.length; i++) {
+          if (Math.hypot(trafficPoses[i].x - car.x, trafficPoses[i].z - car.z) < 4.5) traffic[i].parked = Math.max(traffic[i].parked, 8);
+        }
+        car.crash = 0;
+      }
+      // smoke when it's badly knocked about; on fire when wrecked, then it goes up
+      if (car) {
+        if (car !== wreckOf) {
+          wreckOf = car;
+          burningSince = undefined;
+        }
+        if (car.damage >= 100 && burningSince === undefined) {
+          burningSince = now / 1000;
+          overlay.say("The engine's caught fire. Get out!");
+        }
+        if (burningSince !== undefined && burningSince > 0 && now / 1000 - burningSince > 6) {
+          explode(car.x, car.y, car.z, now / 1000);
+          if (controls.mode() === "drive") combat.hurt(100, now / 1000, "Burned in a wrecked car");
+          burningSince = -1; // done: a burnt-out shell
+        }
+        if (car.damage > 50 && Math.random() < dt * (car.damage >= 100 ? 30 : 8)) {
+          const puff = smoke.find((p) => p.life <= 0);
+          if (puff) {
+            const fx = -Math.sin(car.heading);
+            const fz = -Math.cos(car.heading);
+            puff.mesh.position.set(car.x + fx * 1.3, car.y + 1.0, car.z + fz * 1.3);
+            puff.life = 2.5;
+            (puff.mesh.material as THREE.MeshBasicMaterial).color.setHex(burningSince !== undefined ? 0xff7a20 : 0x777777);
+          }
+        }
+      }
+      for (const p of smoke) {
+        if (p.life <= 0) continue;
+        p.life -= dt;
+        p.mesh.visible = p.life > 0;
+        p.mesh.position.y += dt * 1.6;
+        p.mesh.scale.setScalar(0.5 + (2.5 - p.life) * 0.7);
+        (p.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, p.life / 2.5) * 0.5;
+        if (burningSince === undefined || burningSince < 0) (p.mesh.material as THREE.MeshBasicMaterial).color.lerp(new THREE.Color(0x555555), dt);
+      }
+    }
     const focus = controls.player();
     followSun(focus.x, focus.y, focus.z);
-    updateVisibility(world.chunks, camera.position.x, camera.position.z);
+    updateVisibility(world.chunks, camera.position.x, camera.position.z, gfx.distance);
     // what you have taken, and what you pick up
     stepHabit(habit, dt);
     const high = effects(habit);
-    controls.setPace(high.pace);
+    controls.setPace(high.pace * (god.on ? god.walkPace : 1));
+    combat.setRapidFire(god.on && god.rapidFire);
+    combat.setInfiniteAmmo(god.on && god.infiniteAmmo);
+    if (god.on) {
+      if (god.infiniteHealth) combat.setHealth(100);
+      if (god.infiniteSanity) habit.sanity = 100;
+      if (god.wantedLock >= 0) combat.setWanted(god.wantedLock);
+    }
+    {
+      const car = controls.car();
+      if (car) {
+        car.tune = god.on ? god.carPower : 1;
+        if (god.on && god.noCarDamage) car.damage = 0;
+      }
+    }
     combat.setModifiers(high);
     if (habit.harm > 0) {
-      combat.hurt(habit.harm, now / 1000);
+      combat.hurt(habit.harm, now / 1000, "Overdosed");
       habit.harm = 0;
     }
     if (habit.breakdown) {
@@ -964,11 +1777,11 @@ async function start(): Promise<void> {
         if (p.taken || Math.hypot(p.x - me.x, p.z - me.z) > 1.0) continue;
         p.taken = true;
         const w = WEAPONS.find((x) => x.id === p.id)!;
-        overlay.say(combat.give(p.id) ? `Picked up: ${w.name}. Hold Q for the weapon wheel.` : `${w.name}: you've already got one.`);
+        overlay.say(combat.give(p.id) ? `Picked up: ${w.name}. Hold Q for the weapon wheel.` : w.magazine ? `${w.name}: you take its ammo.` : `${w.name}: you've already got one.`);
       }
       const found = pickUpCash(cashDrops, wallet, me.x, me.z, 1.0);
       if (found > 0) overlay.say(`Picked up £${found}.`);
-      for (const id of collect(pickups, me.x, me.z, 0.9)) {
+      for (const id of collect(pickups.filter((p) => !!p.indoors === !!indoors), me.x, me.z, 0.9)) {
         habit.stash[id] += 1;
         overlay.say(`Picked up: ${substance(id).name}`);
       }
@@ -979,7 +1792,7 @@ async function start(): Promise<void> {
         packets.setMatrixAt(i, spin.makeScale(0, 0, 0));
         return;
       }
-      const y = Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL) + 0.35 + Math.sin(now / 400 + i) * 0.08;
+      const y = (p.y !== undefined ? p.y - 0.2 : Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL)) + 0.35 + Math.sin(now / 400 + i) * 0.08;
       spin.makeRotationY(now / 700 + i).setPosition(p.x, y, p.z);
       packets.setMatrixAt(i, spin);
     });
@@ -1013,6 +1826,13 @@ async function start(): Promise<void> {
         const at = pedestrianPose(a, walkGraph);
         marks.push({ x: at.x, z: at.z, colour: "#1c3fb0", size: 3.5, shape: "pig" });
       }
+      if (rail) {
+        for (const st of rail.stations) marks.push({ x: st.x, z: st.z, colour: "#ffffff", size: 3, shape: "square", label: st.name });
+        trains.forEach((_, k) => {
+          const p = trainPose(k, 0);
+          marks.push({ x: p.x, z: p.z, colour: "#f2c21a", size: 4, shape: "diamond" });
+        });
+      }
       for (const p of trafficPoses) marks.push({ x: p.x, z: p.z, colour: "#c9ccd0", size: 2 });
       for (const f of flights) if (f.mesh.visible) marks.push({ x: f.plane.x, z: f.plane.z, colour: "#ffffff", size: 3.5, shape: "plane" });
       const car = controls.car();
@@ -1033,12 +1853,24 @@ async function start(): Promise<void> {
         .concat(dealerLine)
         .concat(drunk.units >= 0.5 ? `Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}` : "")
         .concat(atBar() && !ordering ? "C: order at the bar" : "")
+        .concat(controls.mode() === "walk" && Math.hypot(controls.player().x - RESERVOIR_GATE.x, controls.player().z - RESERVOIR_GATE.z) < 3.5 ? gateHint(reservoirGate) : "")
+        .concat((() => {
+          const k = boardableTrain();
+          if (k === undefined || k < 0) return riding ? "On the train" : "";
+          const t = trains[k].t;
+          return `E: board the train to ${nextStation({ ...t, along: t.along + t.dir * 2 })?.name ?? "the end of the line"} (£3.50)`;
+        })())
         .filter(Boolean)
         .join("   "),
     );
 
     // the clock, the weather and the light
-    stepClock(clock, dt);
+    stepClock(clock, dt * (god.on ? god.timeScale : 1));
+    if (god.on && god.weather !== "any") {
+      weather.kind = weather.next = god.weather;
+      weather.blend = 1;
+      weather.left = 9999;
+    }
     stepWeather(weather, dt, Math.random);
     const light = lightingAt(clock.minutes, weather);
     const sunNow = sunAt(clock.minutes);
@@ -1063,8 +1895,13 @@ async function start(): Promise<void> {
       drawMoon(lunar.phase);
     }
     sun.color.setHex(sunNow.y > -0.05 ? 0xfff0d8 : 0x9fb4d8);
-    sun.castShadow = sun.intensity > 0.2;
-    skyLight.intensity = light.ambient;
+    sun.castShadow = gfx.shadows !== "off" && sun.intensity > 0.2;
+    // the sky's reflection map does much of the lighting now; the hemisphere light just fills in
+    if (gfx.skyLight) relight(now);
+    else scene.environment = null;
+    bloom.enabled = gfx.bloom && light.night > 0.55; // by day the bright sky would bloom the whole screen; glows are for the dark
+    scene.environmentIntensity = (0.01 + 0.05 * (1 - light.night)) * (1 - light.cover * 0.35); // the sky is very bright in HDR: a little goes a long way
+    skyLight.intensity = light.ambient * 0.5;
     fogColour.copy(daySky).lerp(greySky, Math.min(1, light.fog * 900)).lerp(nightSky, light.night);
     (scene.fog as THREE.FogExp2).color.copy(fogColour);
     (scene.fog as THREE.FogExp2).density = light.fog * (1 + light.night * 0.5);
@@ -1074,7 +1911,13 @@ async function start(): Promise<void> {
       district = districtAt(places, me.x, me.z, Math.max(world.groundHeight(me.x, me.z), SEA_LEVEL));
       districtAt0 = now;
     }
-    clockEl.textContent = `${district}\n${dateText(clock.day)}\n${clockText(clock.minutes)} · ${{ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next]}${light.night > 0.5 ? `\n${lunar.name}` : ""}`;
+    const myCar = controls.car();
+    if (myCar && myCar !== carSeen) {
+      carSeen = myCar;
+      carYear = 1996 + Math.floor(Math.random() * 29);
+    }
+    const carLine = controls.mode() === "drive" && myCar ? `\n${carYear} hatchback · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
+    clockEl.textContent = `${district}${carLine}\n${dateText(clock.day)}\n${clockText(clock.minutes)} · ${{ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next]}${light.night > 0.5 ? `\n${lunar.name}` : ""}`;
 
     headMaterial.emissive.setHex(light.lampsOn ? 0xffc070 : 0x000000);
     headMaterial.emissiveIntensity = light.lampsOn ? 2 : 0;
@@ -1126,7 +1969,7 @@ async function start(): Promise<void> {
     // traffic: keep the numbers to the time of day, then drive
     {
       const me = controls.player();
-      const want = Math.round(MAX_TRAFFIC * densityAt(clock.minutes));
+      const want = Math.min(traffic.length + 3, Math.round(MAX_TRAFFIC * densityAt(clock.minutes) * (god.on ? god.traffic : 1)), MAX_TRAFFIC);
       for (let i = traffic.length - 1; i >= 0; i--) {
         const p = vehiclePose(traffic[i], driveGraph);
         const d = Math.hypot(p.x - me.x, p.z - me.z);
@@ -1173,6 +2016,70 @@ async function start(): Promise<void> {
       headlightMat.emissiveIntensity = light.lampsOn ? 3 : 0;
     }
 
+    if (!indoors) updateGlimpses(now);
+    {
+      // where you and the car were this frame, for the reservoir boundary next frame
+      const me = controls.player();
+      lastWalkerAt = { x: me.x, z: me.z };
+      const car = controls.car();
+      lastCarAt = car ? { x: car.x, z: car.z } : undefined;
+      // the gate swings to where it's set
+      const want = reservoirGate.open ? -1.75 : 0;
+      gateLeaf.rotation.y += (want - gateLeaf.rotation.y) * Math.min(1, dt * 3);
+      // leave it open or unlocked and walk off: a reminder, once
+      const away = Math.hypot(me.x - RESERVOIR_GATE.x, me.z - RESERVOIR_GATE.z) > 30 && !inReservoir(me.x, me.z);
+      if (away && !reservoirGate.locked && !gateLeftWarned) {
+        gateLeftWarned = true;
+        overlay.say(reservoirGate.open ? "You've left the reservoir gate open." : "You've left the reservoir gate unlocked.");
+      }
+    }
+
+    // trains
+    if (rail) {
+      const me = controls.player();
+      trains.forEach(({ t, cars }, k) => {
+        const ev = stepTrain(t, rail!, dt);
+        cars.forEach((g, c) => {
+          const p = trainPose(k, c);
+          g.position.set(p.x, Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL) + 0.3, p.z);
+          g.rotation.y = p.heading;
+          const w = g.getObjectByName("trainWindows") as THREE.Mesh;
+          (w.material as THREE.MeshStandardMaterial).emissive.setHex(light.lampsOn ? 0xffe0a0 : 0x000000);
+          (w.material as THREE.MeshStandardMaterial).emissiveIntensity = light.lampsOn ? 0.6 : 0;
+        });
+        if (riding?.train === k) {
+          if (ev?.arrived) {
+            // off on the platform side, beside the train
+            const p = trainPose(k, 0);
+            const st = rail!.stations.find((s) => s.name === ev.arrived)!;
+            const rx = Math.cos(p.heading);
+            const rz = -Math.sin(p.heading);
+            const side = Math.sign((st.x - p.x) * rx + (st.z - p.z) * rz) || 1;
+            riding = undefined;
+            figure.visible = true;
+            controls.respawn(p.x + rx * side * 3.2, p.z + rz * side * 3.2);
+            overlay.say(`${ev.arrived}. You get off the train.`);
+          } else {
+            const p = trainPose(k, 1);
+            controls.respawn(p.x, p.z); // you ride in the back car
+          }
+        } else if (controls.mode() === "walk" && t.speed > 2) {
+          // standing on the line in front of a moving train is the end of you
+          for (let c = 0; c < 2; c++) {
+            const p = trainPose(k, c);
+            const fx = -Math.sin(p.heading);
+            const fz = -Math.cos(p.heading);
+            const ax = me.x - p.x;
+            const az = me.z - p.z;
+            if (Math.abs(ax * fx + az * fz) < CAR_LENGTH / 2 && Math.abs(-ax * fz + az * fx) < 1.8) {
+              combat.hurt(100, now / 1000, "Hit by a train");
+              overlay.say("You were hit by a train.");
+            }
+          }
+        }
+      });
+    }
+
     // planes
     const secs = now / 1000;
     const me3 = controls.player();
@@ -1186,7 +2093,7 @@ async function start(): Promise<void> {
       if (ev === "crash") {
         explode(f.plane.x, f.plane.y, f.plane.z, secs);
         if (Math.hypot(f.plane.x - me3.x, f.plane.z - me3.z) < 15) {
-          combat.hurt(100, secs);
+          combat.hurt(100, secs, "A plane came down on you");
           overlay.say("A plane came down on top of you.");
         }
         for (const a of pedestrians) {
@@ -1220,7 +2127,7 @@ async function start(): Promise<void> {
     }
 
     combat.update(dt, now / 1000);
-    stepPedestrians(pedestrians, walkGraph, dt);
+    stepPedestrians(pedestrians, walkGraph, dt, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (x, z) => (obstacles ? resolve(x, z, 0.3, obstacles) : { x, z }));
     const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(figure.position.x - lastFigure.x, figure.position.z - lastFigure.z);
     lastFigure.copy(figure.position);
     if (moved < 3) stride = strideAfter(stride, moved);
@@ -1234,7 +2141,8 @@ async function start(): Promise<void> {
       PEDESTRIAN_RANGE,
       dt,
     );
-    renderer.render(scene, camera);
+    renderer.info.reset();
+    composer.render();
 
     frames++;
     if (now - windowStart >= 500) {

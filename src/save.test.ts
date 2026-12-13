@@ -65,3 +65,9 @@ test("the date is saved as a whole day number", () => {
   expect(parseSave(serialiseSave({ ...state, day: 20434 }))!.day).toBe(20434);
   expect(parseSave(JSON.stringify({ ...state, day: 1.5 }))!.day).toBeUndefined();
 });
+
+test("the rounds in each gun are saved; anything malformed is dropped", () => {
+  const ammo = { pistol: { mag: 7, spare: 24 }, shotgun: { mag: 2, spare: 0 } };
+  expect(parseSave(serialiseSave({ ...state, ammo }))!.ammo).toEqual(ammo);
+  expect(parseSave(JSON.stringify({ ...state, ammo: { pistol: { mag: -1, spare: 2 }, rifle: "lots" } }))!.ammo).toEqual({});
+});

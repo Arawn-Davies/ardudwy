@@ -1,4 +1,4 @@
-import { type Car, type CarInput, type Surface, stepCar } from "./car";
+import { type Car, type CarInput, type Surface, crashDamage, stepCar } from "./car";
 
 const CONTACT = 1e-3; // metres: smaller corrections are rounding, not a collision
 const MAX_STEPS = 64;
@@ -33,9 +33,14 @@ export function driveStep(
     car.x = clear.x;
     car.z = clear.z;
     if (d <= CONTACT) continue;
-    // the push direction is the wall's normal; cancel the speed going into it
+    // the push direction is the wall's normal; cancel the speed going into it, and that much is the hit
     const along = (-Math.sin(car.heading) * dx - Math.cos(car.heading) * dz) / d;
-    if (car.speed * along < 0) car.speed *= Math.max(0, 1 - along * along);
+    if (car.speed * along < 0) {
+      const into = Math.abs(car.speed * along);
+      car.crash = Math.max(car.crash, into);
+      car.damage = Math.min(100, car.damage + crashDamage(into));
+      car.speed *= Math.max(0, 1 - along * along);
+    }
   }
 }
 

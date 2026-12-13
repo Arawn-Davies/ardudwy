@@ -173,7 +173,14 @@ export function buildFacadeGeometries(
       upright(doors, x + nx * PROUD.door, z + nz * PROUD.door, ux, uz, nx, nz, w, y0, y1, colour);
     }
     for (const { x, z, ux, uz, nx, nz, w, y0, y1 } of windows) {
-      upright(frames, x + nx * PROUD.frame, z + nz * PROUD.frame, ux, uz, nx, nz, w + 2 * FRAME, y0 - FRAME, y1 + FRAME);
+      // the frame round the glass: four bars, leaving the glass clear to see through
+      const fx = x + nx * PROUD.frame;
+      const fz = z + nz * PROUD.frame;
+      const side = (w + FRAME) / 2;
+      upright(frames, fx, fz, ux, uz, nx, nz, w + 2 * FRAME, y0 - FRAME, y0); // sill
+      upright(frames, fx, fz, ux, uz, nx, nz, w + 2 * FRAME, y1, y1 + FRAME); // head
+      upright(frames, fx - ux * side, fz - uz * side, ux, uz, nx, nz, FRAME, y0, y1); // jambs
+      upright(frames, fx + ux * side, fz + uz * side, ux, uz, nx, nz, FRAME, y0, y1);
       upright(glass, x + nx * PROUD.glass, z + nz * PROUD.glass, ux, uz, nx, nz, w, y0, y1);
     }
   }

@@ -104,3 +104,31 @@ test("a pace above one makes the walker quicker", () => {
   stepWalker(w, { ...idle, forward: 1, pace: 1.4 }, 0, 1, flat);
   expect(w.pos.z).toBeCloseTo(-3.5);
 });
+
+// --- you can't walk up a cliff ---
+const ramp = (grade: number) => (_x: number, z: number) => 10 + Math.max(0, -z) * grade; // rising northwards from z = 0
+
+test("a walker climbs a steep street but not a cliff face", () => {
+  const street = standing();
+  for (let i = 0; i < 120; i++) stepWalker(street, { ...idle, forward: 1 }, 0, 1 / 60, ramp(0.6)); // about 31 degrees
+  expect(street.pos.z).toBeLessThan(-4);
+  const cliff = standing();
+  for (let i = 0; i < 120; i++) stepWalker(cliff, { ...idle, forward: 1 }, 0, 1 / 60, ramp(2)); // about 63 degrees
+  expect(cliff.pos.z).toBeGreaterThan(-0.3);
+  expect(cliff.pos.y).toBeLessThan(10.5);
+});
+
+test("a kerb or a stair is no cliff: you step up it", () => {
+  const kerb = (_x: number, z: number) => (z < -1 ? 10.15 : 10);
+  const w = standing();
+  for (let i = 0; i < 120; i++) stepWalker(w, { ...idle, forward: 1 }, 0, 1 / 60, kerb);
+  expect(w.pos.z).toBeLessThan(-2);
+  expect(w.pos.y).toBeCloseTo(10.15);
+});
+
+test("you can still go down a steep slope", () => {
+  const down = (_x: number, z: number) => 30 - Math.max(0, -z) * 2;
+  const w = { pos: new THREE.Vector3(0, 30, 0), vy: 0, grounded: true };
+  for (let i = 0; i < 120; i++) stepWalker(w, { ...idle, forward: 1 }, 0, 1 / 60, down);
+  expect(w.pos.z).toBeLessThan(-3);
+});

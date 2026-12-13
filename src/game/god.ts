@@ -1,0 +1,88 @@
+/**
+ * God mode: a switchboard in the pause menu for bending the game's rules.
+ * Nothing here applies until `on` is set. Kept in the browser between visits.
+ */
+
+export type GodWeather = "any" | "clear" | "cloudy" | "rain" | "fog";
+
+export type GodState = {
+  /** The master switch: none of the rest applies while it's off. */
+  on: boolean;
+  /** Health never falls. */
+  infiniteHealth: boolean;
+  /** Sanity never falls. */
+  infiniteSanity: boolean;
+  /** The magazine never runs down. */
+  infiniteAmmo: boolean;
+  /** No wait between shots or swings. */
+  rapidFire: boolean;
+  /** The wanted level held at this many stars, or -1 to leave it to the game. */
+  wantedLock: number;
+  /** Cars take no damage. */
+  noCarDamage: boolean;
+  /** Game time runs at this many times its usual pace; 0 stops the clock. */
+  timeScale: number;
+  /** Walking and running speed, times. */
+  walkPace: number;
+  /** The car's engine power, times (top speed rises with it). */
+  carPower: number;
+  /** Traffic on the roads, times the usual for the hour. */
+  traffic: number;
+  /** Weather held fixed, or "any" to let it change. */
+  weather: GodWeather;
+};
+
+export const GOD_DEFAULTS: GodState = {
+  on: false,
+  infiniteHealth: false,
+  infiniteSanity: false,
+  infiniteAmmo: false,
+  rapidFire: false,
+  wantedLock: -1,
+  noCarDamage: false,
+  timeScale: 1,
+  walkPace: 1,
+  carPower: 1,
+  traffic: 1,
+  weather: "any",
+};
+
+export const LIMITS = {
+  timeScale: [0, 60],
+  walkPace: [0.25, 8],
+  carPower: [0.25, 8],
+  traffic: [0, 3],
+  wantedLock: [-1, 5],
+} as const;
+
+const WEATHERS: GodWeather[] = ["any", "clear", "cloudy", "rain", "fog"];
+
+export function parseGod(text: string | null): GodState {
+  let o: Record<string, unknown>;
+  try {
+    o = JSON.parse(text ?? "") as Record<string, unknown>;
+    if (!o || typeof o !== "object") return { ...GOD_DEFAULTS };
+  } catch {
+    return { ...GOD_DEFAULTS };
+  }
+  const flag = (k: keyof GodState) => (typeof o[k] === "boolean" ? (o[k] as boolean) : (GOD_DEFAULTS[k] as boolean));
+  const num = (k: keyof typeof LIMITS) => {
+    const v = o[k];
+    if (typeof v !== "number" || !Number.isFinite(v)) return GOD_DEFAULTS[k] as number;
+    return Math.min(LIMITS[k][1], Math.max(LIMITS[k][0], v));
+  };
+  return {
+    on: flag("on"),
+    infiniteHealth: flag("infiniteHealth"),
+    infiniteSanity: flag("infiniteSanity"),
+    infiniteAmmo: flag("infiniteAmmo"),
+    rapidFire: flag("rapidFire"),
+    wantedLock: Math.round(num("wantedLock")),
+    noCarDamage: flag("noCarDamage"),
+    timeScale: num("timeScale"),
+    walkPace: num("walkPace"),
+    carPower: num("carPower"),
+    traffic: num("traffic"),
+    weather: WEATHERS.includes(o.weather as GodWeather) ? (o.weather as GodWeather) : "any",
+  };
+}

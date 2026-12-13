@@ -74,7 +74,21 @@ export function attachControls(
   setIndoors(points: number[] | undefined): void;
   /** While true the mouse does not turn the view (something else, such as the weapon wheel, has it). */
   holdLook(held: boolean): void;
+  /** Analogue input from a controller: stick movement (-1 to 1) and triggers (0 to 1), added to the keys. */
+  setPad(p: { x: number; y: number; throttle: number; brake: number }): void;
+  /** Turn the view by (dx, dy), in the same units as mouse movement. */
+  lookBy(dx: number, dy: number): void;
+  /** Look speed and whether up is down, for mouse and controller alike. */
+  setLook(sensitivity: number, invertY: boolean): void;
   restore(state: ControlState): void;
+  /** Where to tell the player things (the car arriving, say). */
+  setTell(fn: (text: string) => void): void;
+  /** Asked first when V is pressed; returning true means something else took it (a write-off, say). */
+  setSummonGuard(fn: () => boolean): void;
+  /** Bring the car to you, as V does. */
+  bringCar(): void;
+  /** Leave a fresh car at (x, z), getting you out of any you're in. */
+  parkCarAt(x: number, z: number, heading: number): void;
 } {
   let yaw = start.yaw;
   let pitch = start.pitch;
@@ -85,6 +99,12 @@ export function attachControls(
   let pace = 1;
   let indoors: number[] | undefined;
   let lookHeld = false;
+  let tell: (text: string) => void = () => {};
+  let summonGuard: () => boolean = () => false;
+  const flyVelocity = new THREE.Vector3(); // the free camera eases up to speed and drifts to a stop
+  let pad = { x: 0, y: 0, throttle: 0, brake: 0 };
+  let sensitivity = 1;
+  let invert = 1;
   let car: Car | undefined;
   let look = 0; // how far the chase camera is swung round from the car's heading
   camera.rotation.order = "YXZ";
@@ -101,6 +121,45 @@ export function attachControls(
     x: x + Math.cos(heading) * right,
     z: z - Math.sin(heading) * right,
   });
+  /**
+   * Bring the car to you: the first of several spots round (x, z) (either side,
+   * ahead, behind, a little further out) that the world lets a car stand on
+   * where it was put, rather than shoving it somewhere else (into a wall, out
+   * of water). Falls back to the nearest if none is quite clear.
+   */
+  /** Bring the car to you (getting you out first if you're in one), and say where it is. */
+  const bringCar = () => {
+    let fresh = false;
+    if (mode === "drive" && car) {
+      // in a car (perhaps a wreck): out you get, and the car is brought to you
+      const door = beside(car.x, car.z, car.heading, -2);
+      yaw = car.heading;
+      startWalking(door.x, floorAt(door.x, door.z), door.z);
+      fresh = true;
+    }
+    const at = mode === "walk" ? walker.pos : camera.position;
+    const where = summonCar(at.x, at.z, yaw);
+    tell(fresh ? `Out you get; your car is parked beside you (${where} when you called it).` : `Your car has been parked ${where} from where you stood.`);
+  };
+  const summonCar = (x: number, z: number, heading: number): string => {
+    const fx = -Math.sin(heading);
+    const fz = -Math.cos(heading);
+    const spots = [
+      beside(x, z, heading, 4), beside(x, z, heading, -4),
+      { x: x + fx * 6, z: z + fz * 6 }, { x: x - fx * 6, z: z - fz * 6 },
+      beside(x, z, heading, 8), beside(x, z, heading, -8),
+      { x: x + fx * 10, z: z + fz * 10 }, { x: x - fx * 10, z: z - fz * 10 },
+    ];
+    for (const spot of spots) {
+      const clear = solidAt(spot.x, spot.z, CAR_RADIUS);
+      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5) {
+        placeCar(clear.x, clear.z, heading);
+        return `${Math.round(Math.hypot(clear.x - x, clear.z - z))} m away`;
+      }
+    }
+    placeCar(spots[0].x, spots[0].z, heading);
+    return "as near as it could get";
+  };
   const startWalking = (x: number, y: number, z: number) => {
     const floor = floorAt(x, z);
     walker.pos.set(x, Math.max(floor, Math.min(y, floor + 3)), z);
@@ -108,30 +167,29 @@ export function attachControls(
     walker.grounded = false;
     mode = "walk";
     if (!car) {
-      const spot = beside(x, z, yaw, 4);
-      placeCar(spot.x, spot.z, yaw); // the first time you walk, the car is parked beside you
+      summonCar(x, z, yaw); // the first time you walk, the car is parked beside you
     }
   };
 
+  const turn = (dx: number, dy: number, flip = invert) => {
+    const k = LOOK_SENSITIVITY * sensitivity;
+    if (mode === "drive") look -= dx * k;
+    else yaw -= dx * k;
+    pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch - dy * k * flip));
+  };
   dom.addEventListener("click", () => {
     if (document.pointerLockElement !== dom) void dom.requestPointerLock();
   });
   document.addEventListener("mousemove", (e) => {
     if (document.pointerLockElement !== dom || lookHeld) return;
-    if (mode === "drive") look -= e.movementX * LOOK_SENSITIVITY;
-    else yaw -= e.movementX * LOOK_SENSITIVITY;
-    pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch - e.movementY * LOOK_SENSITIVITY));
+    turn(e.movementX, e.movementY);
   });
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyF" && !e.repeat) {
       if (mode === "fly") startWalking(camera.position.x, camera.position.y, camera.position.z);
       else mode = "fly";
     }
-    if (e.code === "KeyV" && !e.repeat && mode !== "drive") {
-      const at = mode === "walk" ? walker.pos : camera.position;
-      const spot = beside(at.x, at.z, yaw, 4);
-      placeCar(spot.x, spot.z, yaw);
-    }
+    if (e.code === "KeyV" && !e.repeat && !summonGuard()) bringCar();
     if (e.code === "KeyE" && !e.repeat && use()) {
       // a door took it
     } else if (e.code === "KeyE" && !e.repeat) {
@@ -152,7 +210,11 @@ export function attachControls(
   window.addEventListener("keyup", (e) => held.delete(e.code));
   window.addEventListener("blur", () => held.clear());
 
-  const axis = (plus: string, minus: string) => (held.has(plus) ? 1 : 0) - (held.has(minus) ? 1 : 0);
+  const keyAxis = (plus: string, minus: string) => (held.has(plus) ? 1 : 0) - (held.has(minus) ? 1 : 0);
+  const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
+  // keys and the controller's left stick together
+  const axis = (plus: string, minus: string) =>
+    clamp1(keyAxis(plus, minus) + (plus === "KeyW" ? pad.y : plus === "KeyD" ? pad.x : 0));
   const shift = () => held.has("ShiftLeft") || held.has("ShiftRight");
 
   return {
@@ -169,6 +231,31 @@ export function attachControls(
     },
     setUse: (fn: () => boolean) => {
       use = fn;
+    },
+    setPad: (p) => {
+      pad = p;
+    },
+    lookBy: (dx, dy) => {
+      if (!lookHeld) turn(dx, dy, 1); // a controller's reading has already had invert applied
+    },
+    setLook: (s, inv) => {
+      sensitivity = s;
+      invert = inv ? -1 : 1;
+    },
+    setTell: (fn: (text: string) => void) => {
+      tell = fn;
+    },
+    setSummonGuard: (fn: () => boolean) => {
+      summonGuard = fn;
+    },
+    bringCar: () => bringCar(),
+    parkCarAt: (x: number, z: number, heading: number) => {
+      if (mode === "drive" && car) {
+        const door = beside(car.x, car.z, car.heading, -2);
+        yaw = car.heading;
+        startWalking(door.x, floorAt(door.x, door.z), door.z);
+      }
+      placeCar(x, z, heading);
     },
     holdLook: (h: boolean) => {
       lookHeld = h;
@@ -215,7 +302,7 @@ export function attachControls(
         if (mode === "drive") {
           driveStep(
             car,
-            { throttle: axis("KeyW", "KeyS"), steer: axis("KeyD", "KeyA"), handbrake: held.has("Space") },
+            { throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake), steer: axis("KeyD", "KeyA"), handbrake: held.has("Space") },
             dt,
             floorAt,
             solidAt,
@@ -226,7 +313,7 @@ export function attachControls(
           coast(car, dt, floorAt, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
         }
         carMesh.position.set(car.x, car.y, car.z);
-        carMesh.rotation.set(car.pitch, car.heading, -car.roll);
+        carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean)); // the body on its springs
       }
       if (mode === "drive" && car) {
         yaw = car.heading + look;
@@ -240,6 +327,7 @@ export function attachControls(
           pitch,
           { forward: axis("KeyW", "KeyS"), right: axis("KeyD", "KeyA"), up: axis("Space", "KeyC"), boost: shift() },
           dt,
+          flyVelocity,
         );
         keepAboveGround(p, floorAt(p.x, p.z), EYE_CLEARANCE);
       } else {

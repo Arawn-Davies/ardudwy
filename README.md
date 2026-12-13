@@ -11,23 +11,27 @@ The design is in `docs/superpowers/specs/`.
 ## Building
 
 You need Docker, Node and npm. Nothing else is installed on your machine;
-the geodata tools run in a container.
+the geodata tools run in a container. Step-by-step instructions for
+Windows, macOS and Linux, with the snags on each, are in
+[docs/building.md](docs/building.md).
 
 ```sh
 # 1. Download the source data (about 200 MB, cached in data/cache/)
 docker compose run --rm pipeline python -m ardudwy_pipeline fetch
 
-# 2. Build the world into public/world/
+# 2. Build the world into public/world/, then its place names and railway
 docker compose run --rm pipeline python -m ardudwy_pipeline build
+docker compose run --rm pipeline python -m ardudwy_pipeline places
+docker compose run --rm pipeline python -m ardudwy_pipeline railway
 
 # 3. Run the game
-npm install
+npm ci
 npm run dev
 ```
 
 Then open the address Vite prints. Click the view to look around; W A S D
 move, Shift is fast, Esc releases the mouse. You start flying (Space and C go
-up and down); press F to drop to the ground and walk (Shift runs, Space
+up and down; the free camera eases up to speed and drifts to a stop); press F to drop to the ground and walk (Shift runs, Space
 jumps), and F again to fly. The ground and the sea are solid.
 
 A car is parked beside you the first time you walk; V brings it to you again.
@@ -78,6 +82,104 @@ differently and people notice: slurring after a few pints, telling everyone
 you love them on MDMA, insisting the castle is breathing on LSD, and the
 police will ask what you've taken.
 
+The Cambrian Line runs through, where OpenStreetMap has it, from Tygwyn
+through Harlech, Llandanwg and Pensarn to Llanbedr: ballast, sleepers and
+rails, platforms, shelters and station signs. Two trains run it end to end
+and back, slowing for each station, standing for twenty seconds and going
+on. At a station, E boards a standing train (a ticket is £3.50; with no
+money you ride anyway) and you get off at the next stop. Don't stand on the
+line. The line, stations and trains are on both maps. `refresh-railway` and
+`railway` in the pipeline refresh and write `public/world/railway.json`.
+
+You can see into buildings through their windows: the walls have openings
+where the windows are, the glass is clear up close and darkens with
+distance, and the dozen buildings nearest you have their rooms furnished.
+
+Cars leave the ground where it falls away faster than gravity could pull
+them down: over a crest taken fast, off a wall or a cliff edge. In the air
+the wheels do nothing; you land with a bump that takes some speed off, and
+a hard landing hurts. 0 to 60 takes about eight seconds; 90 mph flat out.
+While you drive, the kind and year of the car show under the mini-map.
+
+Tyres have a grip limit: past it the front runs wide; the handbrake lets
+the back step out into a slide; grass and mud slide where tarmac holds; and
+the body leans in corners and dips under braking. You can't drive into the
+sea, the lakes or the reservoir. Cars take damage from what they hit and
+from hard landings, lose power past half-wrecked, smoke, and when wrecked
+catch fire and go up; a big crash hurts the driver. V (or R3) always brings
+a fresh car, even from inside a wreck. Go down and you're told what did it
+("WASTED: Shot by the police") and come round somewhere random in town.
+
+With photographed surfaces (high and ultra), walls, the castle, roofs, roads and the ground wear
+photographed materials (CC0, from ambientCG; see public/textures/README.md)
+with colour, roughness and relief that catches the light, laid on by world
+position. Otherwise the world is textured without a single image file: grass and earth grain
+on the ground, grit on the roads, coursed stone on the walls and the
+castle, slate on the roofs, all made in code and laid on by world position,
+fading out with distance so it never shows as a repeating pattern. Trees
+have lumpy, leafy crowns in varied greens. The sky lights the world through
+a reflection map rebuilt as the sun moves, and after dark lamps, lit
+windows, headlights and the moon glow. The pause menu's Graphics section has five
+presets (ultra low, low, medium, high, ultra) and every setting on its own:
+render resolution (50% to 125%), render distance, shadows (off to ultra),
+anti-aliasing, the night glow, sky lighting, how many nearby buildings show
+their rooms, surfaces (plain, made-up detail or photographed) and tree
+detail. Change one and the preset becomes custom; all are kept.
+
+Knocked down, people go as ragdolls: thrown the way the blow came (a car,
+a punch, a bullet), tumbling with arms and legs flailing, bouncing and
+sliding to a stop sprawled on the ground, stopped by walls.
+
+Guns carry ammunition: a magazine and spare rounds (the pistol starts with
+12 and 36 more). An empty gun reloads by itself if there are spares; R
+reloads (X on a controller with a gun in hand); picking up a gun you already
+have gives you its ammo. The HUD shows what's left, as "Pistol 9/36".
+
+God mode, in the pause menu, bends the rules while it's switched on:
+infinite health, sanity or ammo, rapid fire, no car damage, the wanted level
+held at any number of stars, time sped up, slowed or stopped, walking speed,
+car power, traffic, fixed weather, the time of day, health, sanity and drink
+set outright, every weapon, five of every substance, £1,000, sobering up,
+repairing the car, and teleporting to any town, station or pub. It's kept
+between visits.
+
+The controls and the data credits live in the pause menu, not on screen.
+
+On foot you can walk up a steep street but not a cliff (anything steeper
+than about 48 degrees); kerbs and stairs are no trouble, and you can always
+go down. V (or R3) always says where it has put your car: it tries either
+side of you, ahead and behind for a spot that's clear and dry.
+
+A wrecked car isn't replaced for nothing: V or R3 offers the garage's
+terms: £30 to have it repaired and delivered to you, or £10 for the repair
+and you collect it yourself from the beach car park (1, 2 or 3; A, X or B on
+a controller).
+
+The reservoir is private: no one else (walkers, police, traffic) ever goes
+on its land, and a post-and-wire fence marks it. You hold the key to its
+gate, where the track leaves the service road off the lane: E at the gate
+unlocks it, opens it, shuts it and locks it, in turn, and you can only cross
+onto or off the land through the open gate. Walk off leaving it open or
+unlocked and you'll be reminded.
+
+Walls, fences and hedges are solid, as are tree trunks, lampposts, the
+things outside front doors and station shelters: you and your car stop
+against them and slide along them. Where the map has a wall across a road,
+that stretch is left open so the road stays drivable.
+
+Escape (or a controller's Menu button) pauses the game and opens a menu laid
+out like Minecraft's: Back to Game, Options (controller settings, and Video
+Settings for graphics), God Mode, Controls, and About & Credits, each page in
+two columns of buttons and sliders ending in Done; Escape or B goes back a
+page. It holds
+settings (controller on or off, look sensitivity, invert look, stick
+deadzone, all kept between visits), every control for keyboard and
+controller, and About. Controllers work wired or over Bluetooth: anything
+the browser sees in the standard layout (Xbox, PlayStation, Switch Pro),
+paired with the computer first. Left stick moves and steers, right stick
+looks, RT shoots and accelerates, LT brakes; the buttons stand in for the
+keys, and the help in the corner switches to the controller's buttons.
+
 Traffic drives the roads on the left, at about the limit for each road,
 keeping its distance, stopping for people and for you, and turning at
 random at junctions. It follows the time of day: busiest in the morning
@@ -117,8 +219,13 @@ weapon wheel: time slows, move the mouse to a slot, scroll to change the
 weapon in it, let go to take it up. 1 to 5 choose a slot directly. Whatever
 you carry is in your hand, and guns are raised to aim.
 
+Money lies about the streets too, £1 to £100 a time, mostly small change;
+and about a third of the buildings you can go into have a packet or two
+lying on the floor inside, which you can spot through the windows.
+
 N shows or hides the corner map; M opens a large map with a key to every
-symbol: drug packets by colour, cash, dealers, police (a pig in a blue hat),
+symbol (scroll, + and -, or the D-pad zoom it from a street, where every
+building is drawn, out to the whole coast with its towns and villages named): drug packets by colour, cash, dealers, police (a pig in a blue hat),
 pubs (a pint), weapons, aircraft and your car.
 
 Buildings have a storey for every row of windows, and the floors inside line

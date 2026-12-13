@@ -1,0 +1,99 @@
+"""The Cambrian Line through Harlech, from OpenStreetMap.
+
+Running lines (not sidings), stations and halts, platforms and level
+crossings go into their own small snapshot, pipeline/data/osm-railway.json,
+refreshed with `refresh-railway`; `railway` joins the pieces of line into
+one and writes it, in world metres, to public/world/railway.json.
+"""
+
+from typing import Callable
+
+
+def railway_query(south: float, west: float, north: float, east: float) -> str:
+    bbox = f"{south:.5f},{west:.5f},{north:.5f},{east:.5f}"
+    return (
+        "[out:json][timeout:90];("
+        f'way["railway"="rail"]({bbox});'
+        f'way["railway"="platform"]({bbox});'
+        f'node["railway"~"station|halt"]({bbox});'
+        f'node["railway"="level_crossing"]({bbox});'
+        ");out geom;"
+    )
+
+
+def normalise_railway(raw: dict, to_bng: Callable[[float, float], tuple[float, float]], retrieved: str) -> dict:
+    def pt(lon: float, lat: float) -> list[float]:
+        e, n = to_bng(lon, lat)
+        return [round(e, 2), round(n, 2)]
+
+    rails, platforms, stations, crossings = [], [], [], []
+    for el in raw.get("elements", []):
+        tags = el.get("tags", {})
+        kind = tags.get("railway")
+        if el.get("type") == "way" and el.get("geometry"):
+            points = [pt(g["lon"], g["lat"]) for g in el["geometry"]]
+            if kind == "rail" and "service" not in tags:
+                rails.append({"id": el["id"], "points": points})
+            elif kind == "platform":
+                platforms.append({"id": el["id"], "points": points})
+        elif el.get("type") == "node":
+            if kind in ("station", "halt") and tags.get("name"):
+                stations.append({"id": el["id"], "name": tags["name"], "point": pt(el["lon"], el["lat"])})
+            elif kind == "level_crossing":
+                crossings.append(pt(el["lon"], el["lat"]))
+    for group in (rails, platforms, stations):
+        group.sort(key=lambda x: x["id"])
+    crossings.sort()
+    return {
+        "source": "OpenStreetMap, via the Overpass API",
+        "licence": "ODbL-1.0",
+        "retrieved": retrieved,
+        "osm_base": raw.get("osm3s", {}).get("timestamp_osm_base", ""),
+        "crs": "EPSG:27700",
+        "rails": rails,
+        "platforms": platforms,
+        "stations": stations,
+        "crossings": crossings,
+    }
+
+
+def chain(pieces: list[list[list[float]]]) -> list[list[float]]:
+    """Join pieces of line that meet end to end into the longest single run."""
+    left = [list(p) for p in pieces if len(p) >= 2]
+    if not left:
+        return []
+    line = left.pop(0)
+    grew = True
+    while grew and left:
+        grew = False
+        for i, p in enumerate(left):
+            if p[0] == line[-1]:
+                line += p[1:]
+            elif p[-1] == line[-1]:
+                line += p[::-1][1:]
+            elif p[-1] == line[0]:
+                line = p[:-1] + line
+            elif p[0] == line[0]:
+                line = p[::-1][:-1] + line
+            else:
+                continue
+            left.pop(i)
+            grew = True
+            break
+    return line
+
+
+def build_railway(snap: dict, cfg) -> dict:
+    def world(e: float, n: float) -> list[float]:
+        return [round(float(e - cfg.origin_e), 2), round(float(cfg.origin_n - n), 2)]
+
+    line = chain([r["points"] for r in snap["rails"]])
+    flat = [v for p in line for v in world(*p)]
+    return {
+        "source": "OpenStreetMap",
+        "licence": "ODbL-1.0",
+        "line": flat,
+        "stations": [{"name": s["name"], **dict(zip(("x", "z"), world(*s["point"])))} for s in snap["stations"]],
+        "platforms": [[v for p in pl["points"] for v in world(*p)] for pl in snap["platforms"]],
+        "crossings": [world(*c) for c in snap["crossings"]],
+    }

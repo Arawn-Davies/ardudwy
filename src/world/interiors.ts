@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type Building, rectangleOf } from "./buildings";
+import { type Building, rectangleOf, roofOf } from "./buildings";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { type Opening, facadeLayout } from "./facades";
 import { STOREY, type Stairs, floorLevel, planOf } from "./storeys";
@@ -125,7 +125,11 @@ export type Spots = { bar?: { x: number; z: number; yaw: number }; tables: { x: 
  * with the same windows and door as the outside, furniture and lights.
  * `room.userData.plan` holds the floors and stairs, `room.userData.spots` where people go.
  */
-export function buildInterior(b: Building, groundHeight: (x: number, z: number) => number = () => b.base): THREE.Group {
+export function buildInterior(
+  b: Building,
+  groundHeight: (x: number, z: number) => number = () => b.base,
+  opts: { lights?: boolean } = {},
+): THREE.Group {
   const room = new THREE.Group();
   room.name = `interior:${b.id}`;
   const plan = planOf(b, groundHeight);
@@ -133,7 +137,8 @@ export function buildInterior(b: Building, groundHeight: (x: number, z: number) 
   const poly = corners(b.points);
   const floorY = plan.floor0;
   const top = floorY + (plan.storeys - 1) * STOREY;
-  const ceilY = top + Math.min(CEILING, Math.max(2.3, b.top - 0.3 - top));
+  // never above the eaves, where the outside walls stop and the roof begins
+  const ceilY = Math.min(top + Math.min(CEILING, Math.max(2.3, b.top - 0.3 - top)), roofOf(b).eaves - 0.02);
   const contour = poly.map((p) => new THREE.Vector2(p.x, p.z));
   const st = plan.stairs;
   // the stairwell: the stairs' footprint, a little wider, cut out of every floor above the ground
@@ -308,7 +313,7 @@ export function buildInterior(b: Building, groundHeight: (x: number, z: number) 
   for (let k = 0; k < plan.storeys; k++) {
     const y = floorY + k * STOREY;
     if (k > 0) furnish(room, b, poly, y, HOMES.has(b.kind ?? "yes") ? "bedroom" : "office", clear);
-    if (k < 3) {
+    if (k < 3 && opts.lights !== false) {
       const light = new THREE.PointLight(0xffe2b8, 14, 20, 1.6);
       light.position.set(centre.x, (k === plan.storeys - 1 ? ceilY : y + STOREY - 0.05) - 0.3, centre.z);
       room.add(light);

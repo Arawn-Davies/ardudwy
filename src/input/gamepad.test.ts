@@ -1,0 +1,47 @@
+import { expect, test } from "vitest";
+import { BUTTONS, DEFAULT_SETTINGS, buttonEdges, parseSettings, readPad } from "./gamepad";
+
+const pad = (axes: number[], pressed: number[] = [], values: Record<number, number> = {}) => ({
+  axes,
+  buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i), value: values[i] ?? (pressed.includes(i) ? 1 : 0) })),
+});
+
+test("small stick movements inside the deadzone count as nothing; beyond it, smoothly from zero", () => {
+  const s = { ...DEFAULT_SETTINGS, deadzone: 0.2 };
+  expect(readPad(pad([0.1, -0.15, 0.05, 0]), s).move).toEqual({ x: 0, y: 0 });
+  const r = readPad(pad([0.6, 0, 0, 0]), s);
+  expect(r.move.x).toBeCloseTo(0.5); // (0.6 - 0.2) / 0.8
+  expect(readPad(pad([1, 0, 0, 0]), s).move.x).toBeCloseTo(1);
+});
+
+test("pushing the left stick up is forward; the right stick looks, upside down if you like it that way", () => {
+  const up = readPad(pad([0, -1, 0, -1]), DEFAULT_SETTINGS);
+  expect(up.move.y).toBeCloseTo(1);
+  expect(up.look.y).toBeCloseTo(-1);
+  expect(readPad(pad([0, 0, 0, -1]), { ...DEFAULT_SETTINGS, invertY: true }).look.y).toBeCloseTo(1);
+});
+
+test("the triggers are throttle and brake, by how far they're pulled", () => {
+  const r = readPad(pad([0, 0, 0, 0], [], { 6: 0.25, 7: 0.75 }), DEFAULT_SETTINGS);
+  expect(r.throttle).toBeCloseTo(0.75);
+  expect(r.brake).toBeCloseTo(0.25);
+});
+
+test("every button does something, and nothing is mapped twice", () => {
+  const names = Object.values(BUTTONS).map((b) => b.does);
+  expect(new Set(names).size).toBe(names.length);
+  for (const i of [0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15]) expect(BUTTONS[i], `button ${i}`).toBeDefined();
+});
+
+test("a button going down and coming up is told apart from one held", () => {
+  expect(buttonEdges(new Set([0]), new Set([0, 3]))).toEqual({ down: [3], up: [] });
+  expect(buttonEdges(new Set([0, 3]), new Set([3]))).toEqual({ down: [], up: [0] });
+  expect(buttonEdges(new Set([3]), new Set([3]))).toEqual({ down: [], up: [] });
+});
+
+test("saved settings are read back, and anything odd falls back to the defaults", () => {
+  expect(parseSettings(JSON.stringify({ ...DEFAULT_SETTINGS, controller: true, sensitivity: 1.5 }))).toMatchObject({ controller: true, sensitivity: 1.5 });
+  expect(parseSettings("not json")).toEqual(DEFAULT_SETTINGS);
+  expect(parseSettings(JSON.stringify({ sensitivity: 99, deadzone: -1, invertY: "yes" }))).toEqual(DEFAULT_SETTINGS);
+  expect(parseSettings(null)).toEqual(DEFAULT_SETTINGS);
+});

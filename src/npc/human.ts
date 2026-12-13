@@ -176,6 +176,11 @@ export function createCrowd(capacity: number) {
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   const up = new THREE.Vector3(0, 1, 0);
   const across = new THREE.Vector3(1, 0, 0);
+  const forward = new THREE.Vector3(0, 0, 1);
+  const spin = new THREE.Quaternion();
+  const flail = new THREE.Matrix4();
+  // a ragdoll turns about the middle of the body, not the feet (figures are drawn scaled)
+  const centre = new THREE.Matrix4().makeTranslation(0, -0.9, 0);
 
   return {
     group,
@@ -207,13 +212,22 @@ export function createCrowd(capacity: number) {
         if (moved < 3 && pose.fallen === 0) phase[i] = strideAfter(phase[i], moved);
         lastX[i] = pose.x;
         lastZ[i] = pose.z;
-        pos.set(pose.x, groundHeight(pose.x, pose.z) + LIE_LIFT * pose.fallen, pose.z);
-        quat.copy(turn.setFromAxisAngle(up, pose.heading)).multiply(tip.setFromAxisAngle(across, (-Math.PI / 2) * pose.fallen));
-        body.compose(pos, quat, one);
+        const rag = pose.rag;
+        if (rag) {
+          // a ragdoll: the body where it has been thrown, tumbled and rolled; the middle of the body at its height
+          pos.set(rag.x, rag.y, rag.z);
+          quat.copy(turn.setFromAxisAngle(up, rag.heading)).multiply(tip.setFromAxisAngle(across, rag.pitch)).multiply(spin.setFromAxisAngle(forward, rag.roll));
+          body.compose(pos, quat, one).multiply(centre);
+        } else {
+          pos.set(pose.x, groundHeight(pose.x, pose.z) + LIE_LIFT * pose.fallen, pose.z);
+          quat.copy(turn.setFromAxisAngle(up, pose.heading)).multiply(tip.setFromAxisAngle(across, (-Math.PI / 2) * pose.fallen));
+          body.compose(pos, quat, one);
+        }
         const walking = pose.fallen === 0 && moved > 1e-4 ? 1 : 0;
         PARTS.forEach((part, k) => {
           joint.makeTranslation(part.pivot[0], part.pivot[1], part.pivot[2]);
-          swing.makeRotationX(part.swing * Math.sin(phase[i]) * part.reach * walking);
+          if (rag) swing.makeRotationX(rag.limbs[k % rag.limbs.length].angle).multiply(flail.makeRotationZ(rag.limbs[(k + 3) % rag.limbs.length].angle * 0.5));
+          else swing.makeRotationX(part.swing * Math.sin(phase[i]) * part.reach * walking);
           out.multiplyMatrices(body, joint).multiply(swing);
           meshes[k].setMatrixAt(i, out);
         });

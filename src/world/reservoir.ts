@@ -1,0 +1,106 @@
+import type { Road } from "./roads";
+
+/**
+ * A private reservoir: the water and a strip round it are private land that
+ * no one else (walkers, police, traffic) ever goes on. You hold the key to
+ * its gate: unlock it, open it, go through, shut it and lock it behind you.
+ * The boundary can only be crossed through the open gate.
+ */
+
+export type Pt = { x: number; z: number };
+
+function inside(pts: number[], x: number, z: number): boolean {
+  let c = false;
+  const n = pts.length / 2;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = pts[i * 2], zi = pts[i * 2 + 1], xj = pts[j * 2], zj = pts[j * 2 + 1];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+
+function distToLine(pts: number[], x: number, z: number, closed: boolean): number {
+  let best = Infinity;
+  const n = pts.length / 2;
+  const last = closed ? n : n - 1;
+  for (let i = 0; i < last; i++) {
+    const j = (i + 1) % n;
+    const ax = pts[i * 2], az = pts[i * 2 + 1], bx = pts[j * 2], bz = pts[j * 2 + 1];
+    const ex = bx - ax, ez = bz - az;
+    const len2 = ex * ex + ez * ez || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / len2));
+    best = Math.min(best, Math.hypot(x - ax - ex * t, z - az - ez * t));
+  }
+  return best;
+}
+
+/**
+ * Whether a point is on the private land: in the water or within `margin`
+ * metres of it, but never on or beside one of the public `lanes`.
+ */
+export function zoneTest(water: number[], lanes: Road[], margin: number): (x: number, z: number) => boolean {
+  return (x, z) => {
+    if (!inside(water, x, z) && distToLine(water, x, z, true) > margin) return false;
+    return !lanes.some((l) => distToLine(l.points, x, z, false) < l.width / 2 + 1);
+  };
+}
+
+export type Gate = { locked: boolean; open: boolean; /** Opened since it was unlocked: shut again, the next press locks it. */ used?: boolean };
+export const newGate = (): Gate => ({ locked: true, open: false });
+
+/** What pressing E at the gate will do next. */
+export function gateHint(g: Gate): string {
+  if (g.locked) return "E: unlock the gate (you have the key)";
+  if (g.open) return "E: shut the gate";
+  return g.used ? "E: lock the gate" : "E: open the gate";
+}
+
+/** Press E at the gate: unlock, open, shut, lock, in turn. Returns what happened. */
+export function operateGate(g: Gate): string {
+  if (g.locked) {
+    g.locked = false;
+    g.used = false;
+    return "You unlock the gate.";
+  }
+  if (g.open) {
+    g.open = false;
+    return "You shut the gate. E again to lock it.";
+  }
+  if (g.used) {
+    g.locked = true;
+    g.used = false;
+    return "You lock the gate.";
+  }
+  g.open = true;
+  g.used = true;
+  return "You open the gate.";
+}
+
+const GATE_REACH = 4; // metres from the gate that count as going through it
+
+/** Whether a mover may go from `from` to `to`: freely on either side, across the boundary only through the open gate. */
+export function canCross(from: Pt, to: Pt, inZone: (x: number, z: number) => boolean, gate: Gate, at: Pt): boolean {
+  if (inZone(from.x, from.z) === inZone(to.x, to.z)) return true;
+  return gate.open && Math.min(Math.hypot(from.x - at.x, from.z - at.z), Math.hypot(to.x - at.x, to.z - at.z)) <= GATE_REACH;
+}
+
+/** The roads and paths with every stretch on the private land cut out (a road split where it crosses becomes two). */
+export function roadsOutside(roads: Road[], inZone: (x: number, z: number) => boolean): Road[] {
+  const out: Road[] = [];
+  for (const r of roads) {
+    let run: number[] = [];
+    let part = 0;
+    const flush = () => {
+      if (run.length >= 4) out.push({ ...r, id: part === 0 && run.length === r.points.length ? r.id : `${r.id}~${part}`, points: run });
+      if (run.length) part++;
+      run = [];
+    };
+    for (let i = 0; i < r.points.length; i += 2) {
+      const x = r.points[i], z = r.points[i + 1];
+      if (inZone(x, z)) flush();
+      else run.push(x, z);
+    }
+    flush();
+  }
+  return out;
+}

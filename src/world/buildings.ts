@@ -112,9 +112,13 @@ export function roofOf(b: Building) {
  * Rectangular buildings get a gabled roof rising to their measured top, with
  * the ridge along their length; others a flat roof a little below the top;
  * buildings too low for a roof keep a flat one at the top.
- */export function buildBuildingGeometries(
+ * `holes`, if given, says where each building's windows are, to leave open.
+ */
+export type WallHole = { wall: number; along: number; w: number; y0: number; y1: number };
+export function buildBuildingGeometries(
   buildings: Building[],
   footing: number,
+  holes?: (b: Building) => WallHole[],
 ): { walls: THREE.BufferGeometry; roofs: THREE.BufferGeometry } {
   const wallPos: number[] = [];
   const wallNor: number[] = [];
@@ -139,6 +143,7 @@ export function roofOf(b: Building) {
     const sign = area >= 0 ? 1 : -1;
     const lo = b.base - footing;
     const { rect, depth, gabled, rise, eaves } = roofOf(b);
+    const wallHoles = holes?.(b);
 
     for (let i = 0; i < n; i++) {
       const dx = px(i + 1) - px(i);
@@ -146,10 +151,31 @@ export function roofOf(b: Building) {
       const len = Math.hypot(dx, dz);
       if (len === 0) continue;
       const normal: V = [(sign * dz) / len, 0, (-sign * dx) / len];
-      const a: V = [px(i), lo, pz(i)];
-      const c: V = [px(i + 1), eaves, pz(i + 1)];
-      tri(wallPos, wallNor, a, [px(i + 1), lo, pz(i + 1)], c, normal);
-      tri(wallPos, wallNor, a, c, [px(i), eaves, pz(i)], normal);
+      // the wall as rectangles along it (s) and up it (y), leaving the window holes open
+      const mine = (wallHoles ?? []).filter((h) => h.wall === i).sort((p, q) => p.along - q.along);
+      const rects: [number, number, number, number][] = [];
+      let cursor = 0;
+      for (const h of mine) {
+        const s0 = Math.max(cursor, h.along - h.w / 2);
+        const s1 = Math.min(len, h.along + h.w / 2);
+        if (s1 <= s0) continue;
+        if (s0 > cursor) rects.push([cursor, s0, lo, eaves]);
+        rects.push([s0, s1, lo, Math.max(lo, h.y0)]);
+        rects.push([s0, s1, Math.min(eaves, h.y1), eaves]);
+        cursor = s1;
+      }
+      if (cursor < len) rects.push([cursor, len, lo, eaves]);
+      const ux = dx / len;
+      const uz = dz / len;
+      for (const [s0, s1, y0, y1] of rects) {
+        if (y1 - y0 < 1e-6) continue;
+        const a: V = [px(i) + ux * s0, y0, pz(i) + uz * s0];
+        const b1: V = [px(i) + ux * s1, y0, pz(i) + uz * s1];
+        const c: V = [px(i) + ux * s1, y1, pz(i) + uz * s1];
+        const d: V = [px(i) + ux * s0, y1, pz(i) + uz * s0];
+        tri(wallPos, wallNor, a, b1, c, normal);
+        tri(wallPos, wallNor, a, c, d, normal);
+      }
     }
 
     if (gabled) {
@@ -190,3 +216,4 @@ export function roofOf(b: Building) {
   }
   return { walls: geometry(wallPos, wallNor), roofs: geometry(roofPos, roofNor) };
 }
+

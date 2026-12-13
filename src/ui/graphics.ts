@@ -1,0 +1,89 @@
+/**
+ * Graphics settings, as in Minecraft: five presets from ultra low to ultra,
+ * and every setting adjustable on its own (which makes the preset "custom").
+ * Kept in the browser between visits.
+ */
+
+export type Shadows = "off" | "low" | "medium" | "high" | "ultra";
+export type Surfaces = "plain" | "detail" | "photos";
+
+export type Graphics = {
+  /** Share of the screen's resolution the game renders at, 0.5 to 1.25 (above 1 is sharper than the screen). */
+  resolution: number;
+  /** How far buildings, trees and roads are drawn, times the usual: 0.5 to 1.5. */
+  distance: number;
+  shadows: Shadows;
+  /** Surfaces: plain colour, made-up detail, or photographed materials. Needs a reload. */
+  surfaces: Surfaces;
+  /** Smoothing of jagged edges: 0 (off), 2 or 4 samples. */
+  antialias: 0 | 2 | 4;
+  /** The glow round lamps, lit windows and headlights at night. */
+  bloom: boolean;
+  /** The world lit by the sky itself (reflections, softer light). */
+  skyLight: boolean;
+  /** How many of the nearest buildings have furnished rooms you can see through the windows. */
+  rooms: number;
+  /** Tree crowns: standard or high detail. Needs a reload. */
+  trees: "standard" | "high";
+};
+
+export const PRESET_NAMES = ["ultra low", "low", "medium", "high", "ultra"] as const;
+export type PresetName = (typeof PRESET_NAMES)[number];
+
+export const PRESETS: Record<PresetName, Graphics> = {
+  "ultra low": { resolution: 0.5, distance: 0.5, shadows: "off", surfaces: "plain", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard" },
+  low: { resolution: 0.75, distance: 0.75, shadows: "off", surfaces: "detail", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard" },
+  medium: { resolution: 1, distance: 1, shadows: "low", surfaces: "detail", antialias: 2, bloom: true, skyLight: true, rooms: 6, trees: "standard" },
+  high: { resolution: 1, distance: 1, shadows: "medium", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 12, trees: "standard" },
+  ultra: { resolution: 1.25, distance: 1.5, shadows: "ultra", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 20, trees: "high" },
+};
+
+/** Shadow map size in pixels for each shadow setting. */
+export const SHADOW_SIZE: Record<Shadows, number> = { off: 0, low: 1024, medium: 2048, high: 3072, ultra: 4096 };
+
+export const GRAPHICS_KEY = "ardudwy-graphics";
+
+/** The preset these settings match, or "custom". */
+export function presetOf(g: Graphics): PresetName | "custom" {
+  for (const name of PRESET_NAMES) {
+    const p = PRESETS[name];
+    if ((Object.keys(p) as (keyof Graphics)[]).every((k) => p[k] === g[k])) return name;
+  }
+  return "custom";
+}
+
+const clamp = (v: unknown, lo: number, hi: number, fallback: number) =>
+  typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
+
+export function parseGraphics(text: string | null): Graphics {
+  const d = PRESETS.high;
+  let o: Record<string, unknown>;
+  try {
+    o = JSON.parse(text ?? "") as Record<string, unknown>;
+    if (!o || typeof o !== "object") return { ...d };
+  } catch {
+    return { ...d };
+  }
+  const pick = <T extends string>(v: unknown, options: readonly T[], fallback: T): T => (options.includes(v as T) ? (v as T) : fallback);
+  return {
+    resolution: clamp(o.resolution, 0.5, 1.25, d.resolution),
+    distance: clamp(o.distance, 0.5, 1.5, d.distance),
+    shadows: pick(o.shadows, ["off", "low", "medium", "high", "ultra"] as const, d.shadows),
+    surfaces: pick(o.surfaces, ["plain", "detail", "photos"] as const, d.surfaces),
+    antialias: o.antialias === 0 || o.antialias === 2 || o.antialias === 4 ? o.antialias : d.antialias,
+    bloom: typeof o.bloom === "boolean" ? o.bloom : d.bloom,
+    skyLight: typeof o.skyLight === "boolean" ? o.skyLight : d.skyLight,
+    rooms: Math.round(clamp(o.rooms, 0, 20, d.rooms)),
+    trees: pick(o.trees, ["standard", "high"] as const, d.trees),
+  };
+}
+
+/** The graphics settings as saved, readable from anywhere (high where there's no storage). */
+export function graphicsWanted(): Graphics {
+  try {
+    if (new URLSearchParams(globalThis.location?.search ?? "").has("plain")) return { ...PRESETS.high, surfaces: "plain" };
+    return parseGraphics(globalThis.localStorage?.getItem(GRAPHICS_KEY) ?? null);
+  } catch {
+    return { ...PRESETS.high };
+  }
+}

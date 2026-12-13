@@ -112,3 +112,42 @@ test("several buildings are merged", () => {
   expect(walls.getAttribute("position").count).toBe(2 * one.walls.getAttribute("position").count);
   expect(roofs.getAttribute("position").count).toBe(2 * one.roofs.getAttribute("position").count);
 });
+
+// --- windows you can see through: holes in the walls, and something inside ---
+
+const areaOf = (g: import("three").BufferGeometry) => {
+  const p = g.getAttribute("position");
+  let a = 0;
+  for (let i = 0; i < p.count; i += 3) {
+    const ux = p.getX(i + 1) - p.getX(i), uy = p.getY(i + 1) - p.getY(i), uz = p.getZ(i + 1) - p.getZ(i);
+    const vx = p.getX(i + 2) - p.getX(i), vy = p.getY(i + 2) - p.getY(i), vz = p.getZ(i + 2) - p.getZ(i);
+    a += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+  }
+  return a;
+};
+
+test("walls have holes where their windows are, so you can see in", () => {
+  const solid = areaOf(buildBuildingGeometries([house(RECT)], 0.5).walls);
+  const holes = [
+    { wall: 0, along: 3, w: 1, y0: 1, y1: 2.2 },
+    { wall: 2, along: 5, w: 1, y0: 1, y1: 2.2 },
+  ];
+  const holed = areaOf(buildBuildingGeometries([house(RECT)], 0.5, () => holes).walls);
+  expect(holed).toBeCloseTo(solid - 2 * 1.2, 1);
+});
+
+test("a hole is where the window is along its wall", () => {
+  const holes = [{ wall: 0, along: 3, w: 1, y0: 1, y1: 2.2 }]; // wall 0 runs x 0 to 10 at z 0
+  const { walls } = buildBuildingGeometries([house(RECT)], 0.5, () => holes);
+  const p = walls.getAttribute("position");
+  // no triangle of wall 0 covers the middle of the window
+  for (let i = 0; i < p.count; i += 3) {
+    const zs = [p.getZ(i), p.getZ(i + 1), p.getZ(i + 2)];
+    if (zs.some((z) => Math.abs(z) > 1e-6)) continue;
+    const xs = [p.getX(i), p.getX(i + 1), p.getX(i + 2)];
+    const ys = [p.getY(i), p.getY(i + 1), p.getY(i + 2)];
+    const inside = Math.min(...xs) < 3 && Math.max(...xs) > 3 && Math.min(...ys) < 1.6 && Math.max(...ys) > 1.6;
+    expect(inside).toBe(false);
+  }
+});
+

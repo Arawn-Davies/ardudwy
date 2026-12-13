@@ -1,3 +1,4 @@
+import { newRagdoll } from "./ragdoll";
 import { type Pedestrian, type WalkGraph, draw, nearestNode, pedestrianPose } from "./pedestrians";
 
 /** A pedestrian who can be hurt, frightened, angered, or is a police officer. */
@@ -45,7 +46,19 @@ export function damage(p: Actor, amount: number, from: { x: number; z: number },
   p.health = Math.max(0, p.health - amount);
   if (p.health > 0) return false;
   const at = pedestrianPose(p, graph);
-  p.down = { x: at.x, z: at.z, heading: Math.atan2(-(at.x - from.x), -(at.z - from.z)), elapsed: 0, lasts: Infinity };
+  // knocked off their feet away from whoever hit them
+  const dx = at.x - from.x;
+  const dz = at.z - from.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const blow = Math.min(4, 1.5 + amount * 0.04);
+  p.down = {
+    x: at.x,
+    z: at.z,
+    heading: Math.atan2(-dx, -dz),
+    elapsed: 0,
+    lasts: Infinity,
+    rag: newRagdoll(at.x, 0, at.z, { x: (dx / d) * blow, y: 1, z: (dz / d) * blow }, Math.round(at.x * 31 + at.z * 17)),
+  };
   delete p.free;
   delete p.mood;
   return true;

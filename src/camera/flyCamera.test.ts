@@ -8,33 +8,33 @@ test("stepFly moves forward along yaw (yaw 0 looks north, -z)", () => {
   const p = new THREE.Vector3();
   stepFly(p, 0, 0, { ...still, forward: 1 }, 1);
   expect(p.x).toBeCloseTo(0);
-  expect(p.z).toBeCloseTo(-30);
+  expect(p.z).toBeCloseTo(-22);
 });
 
-test("stepFly boost is 10x", () => {
+test("stepFly boost is 5x", () => {
   const p = new THREE.Vector3();
   stepFly(p, 0, 0, { ...still, forward: 1, boost: true }, 1);
-  expect(p.z).toBeCloseTo(-300);
+  expect(p.z).toBeCloseTo(-110);
 });
 
 test("stepFly right at yaw 0 is east (+x)", () => {
   const p = new THREE.Vector3();
   stepFly(p, 0, 0, { ...still, right: 1 }, 1);
-  expect(p.x).toBeCloseTo(30);
+  expect(p.x).toBeCloseTo(22);
   expect(p.z).toBeCloseTo(0);
 });
 
 test("stepFly forward follows pitch", () => {
   const p = new THREE.Vector3();
   stepFly(p, 0, Math.PI / 2, { ...still, forward: 1 }, 1);
-  expect(p.y).toBeCloseTo(30);
+  expect(p.y).toBeCloseTo(22);
   expect(p.z).toBeCloseTo(0);
 });
 
 test("stepFly up is world up and scales with dt", () => {
   const p = new THREE.Vector3();
   stepFly(p, 1.2, 0.3, { ...still, up: 1 }, 0.5);
-  expect(p.toArray().map((v) => +v.toFixed(6))).toEqual([0, 15, 0]);
+  expect(p.toArray().map((v) => +v.toFixed(6))).toEqual([0, 11, 0]);
 });
 
 test("stepFly with no input does not move", () => {
@@ -59,4 +59,28 @@ test("keepAboveGround holds the camera exactly at the clearance when resting on 
   const p = new THREE.Vector3(0, 52, 0);
   keepAboveGround(p, 50, 2);
   expect(p.y).toBe(52);
+});
+
+// --- easing: the free camera builds up speed and drifts to a stop ---
+const fly = (p: THREE.Vector3, v: THREE.Vector3, input: typeof still, seconds: number) => {
+  for (let i = 0; i < seconds * 60; i++) stepFly(p, 0, 0, input, 1 / 60, v);
+};
+
+test("pushing forward, the camera gathers speed over about a second rather than leaping to it", () => {
+  const p = new THREE.Vector3();
+  const v = new THREE.Vector3();
+  fly(p, v, { ...still, forward: 1 }, 0.1);
+  expect(v.length()).toBeLessThan(22 * 0.3);
+  fly(p, v, { ...still, forward: 1 }, 1.5);
+  expect(v.length()).toBeGreaterThan(22 * 0.9);
+  expect(v.length()).toBeLessThanOrEqual(22 + 1e-6);
+});
+
+test("letting go, it drifts to a stop", () => {
+  const p = new THREE.Vector3();
+  const v = new THREE.Vector3(0, 0, -22);
+  fly(p, v, still, 0.1);
+  expect(v.length()).toBeGreaterThan(5);
+  fly(p, v, still, 2);
+  expect(v.length()).toBeLessThan(0.5);
 });

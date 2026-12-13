@@ -53,13 +53,16 @@ test("no window is put over the door", () => {
   }
 });
 
-test("each window has a frame a little larger than its glass", () => {
+test("each window has a frame round its glass: sill, head and two jambs, leaving the glass clear", () => {
   const { glass, frames } = buildFacadeGeometries([house], flat);
   const g = quads(glass);
   const f = quads(frames);
-  expect(f).toHaveLength(g.length);
-  expect(f[0].w).toBeGreaterThan(g[0].w);
-  expect(f[0].h).toBeGreaterThan(g[0].h);
+  expect(f).toHaveLength(g.length * 4);
+  const bars = f.slice(0, 4);
+  expect(Math.max(...bars.map((b) => b.w))).toBeGreaterThan(g[0].w); // sill and head span the glass
+  expect(Math.max(...bars.map((b) => b.h))).toBeCloseTo(g[0].h); // jambs run its height
+  // no bar covers the middle of the glass
+  for (const b of bars) expect(Math.abs(b.y - g[0].y) < b.h / 2 && b.w > g[0].w * 0.5).toBe(false);
 });
 
 test("windows and doors face outwards", () => {

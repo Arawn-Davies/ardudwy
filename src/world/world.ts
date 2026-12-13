@@ -6,11 +6,17 @@ import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry } from "./structures";
-import { buildFacadeGeometries } from "./facades";
+import { buildFacadeGeometries, facadeLayout } from "./facades";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
-import { buildWaterGeometry, parseWater } from "./water";
+import { type Water, buildWaterGeometry, parseWater } from "./water";
+import { addDetail, detailWanted, makeDetail } from "./surfaces";
+import { addPhoto, loadPhotoSet } from "./photo";
+import { graphicsWanted } from "../ui/graphics";
+
+/** Photographed materials where there's a browser to load them and the graphics are set high; made-up detail otherwise. */
+const photos = () => typeof document !== "undefined" && detailWanted() && graphicsWanted().surfaces === "photos";
 import { tileKey, tileOf, tileOrigin } from "./tileGrid";
 
 export type LoadResult = {
@@ -30,10 +36,20 @@ export type LoadResult = {
   solid: number[][];
   /** Every building that was read, with its kind and door. */
   buildings: Building[];
+  /** Walls, fences and hedges, as lines. */
+  barriers: { kind: string; points: number[] }[];
+  /** Trees as x, z, height triples. */
+  trees: Float32Array<ArrayBufferLike>;
+  /** Lakes and the reservoir, which cars cannot drive into. */
+  water: Water[];
   /** The roads and paths that were read, in world coordinates. */
   roads: Road[];
 };
 
+/** Window glass: see-through up to GLASS_CLEAR metres away, where the rooms behind are furnished, opaque by GLASS_OPAQUE. */
+export const GLASS_CLEAR = 25;
+export const GLASS_OPAQUE = 45;
+const GLASS_NEAR_OPACITY = 0.22;
 const TILE_STRIDE = 2; // the nearest, finest level: also the surface things stand on
 // Coarser levels of each tile and the distance (m) beyond which each is used.
 const TILE_LEVELS = [
@@ -83,6 +99,15 @@ export async function loadWorld(
 
   const tileMaterial = new THREE.MeshStandardMaterial({ color: 0x6f8f5a, roughness: 1 });
   const coveredMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  // grass and earth grain on the ground, at two scales so it never looks tiled
+  if (photos()) {
+    const grass = loadPhotoSet("grass004");
+    addPhoto(tileMaterial, grass, { metres: 4, from: "above", colour: "brightness", relief: 0.6 });
+    addPhoto(coveredMaterial, grass, { metres: 4, from: "above", colour: "brightness", relief: 0.6 });
+  } else {
+    addDetail(tileMaterial, makeDetail("ground"), 7, 0.5, "above");
+    addDetail(coveredMaterial, makeDetail("ground"), 7, 0.55, "above");
+  }
   const COVER_VARIATION = 0.07;
   const backdropMaterial = new THREE.MeshStandardMaterial({ color: 0x7d9478, roughness: 1 });
 
@@ -217,6 +242,8 @@ export async function loadWorld(
           polygonOffsetFactor: -2,
           polygonOffsetUnits: -2,
         });
+        if (photos() && surface === "paved") addPhoto(material, loadPhotoSet("asphalt031"), { metres: 3, from: "above", wash: 0.6, relief: 0.5 });
+        else addDetail(material, makeDetail(surface === "paved" ? "tarmac" : "ground"), surface === "paved" ? 2.5 : 4, surface === "paved" ? 0.55 : 0.45, "above");
         const byChunk = groupByChunk(some, (r) => ({ x: r.points[0], z: r.points[1] }), tileSize);
         for (const [key, list] of byChunk) {
           const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT), material);
@@ -231,11 +258,16 @@ export async function loadWorld(
     }
   }
 
+  let waterList: Water[] = [];
+  let barrierList: { kind: string; points: number[] }[] = [];
+  let treeList: Float32Array<ArrayBufferLike> = new Float32Array(0);
   if (manifest.water) {
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.water.file));
+      const bodies = parseWater(JSON.parse(text));
+      waterList = bodies;
       const mesh = new THREE.Mesh(
-        buildWaterGeometry(parseWater(JSON.parse(text)), WATER_LIFT),
+        buildWaterGeometry(bodies, WATER_LIFT),
         new THREE.MeshStandardMaterial({
           color: WATER_COLOUR,
           roughness: 0.35,
@@ -263,6 +295,7 @@ export async function loadWorld(
           throw new Error(`expected ${entry.count} plants, got ${plants.length / 3}`);
         }
         if (entry.count === 0) continue;
+        if (kind === "tree") treeList = plants;
         const records = Array.from({ length: entry.count }, (_, i) => i);
         const byChunk = groupByChunk(records, (i) => ({ x: plants[i * 3], z: plants[i * 3 + 1] }), tileSize);
         for (const [key, list] of byChunk) {
@@ -283,6 +316,7 @@ export async function loadWorld(
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.barriers.file));
       const all = parseBarriers(JSON.parse(text));
+      barrierList = all;
       const barrierGroup = new THREE.Group();
       barrierGroup.name = "barriers";
       for (const [kind, spec] of Object.entries(BARRIER_KINDS)) {
@@ -310,13 +344,32 @@ export async function loadWorld(
       const buildingGroup = new THREE.Group();
       buildingGroup.name = "buildings";
       const wallMaterial = new THREE.MeshStandardMaterial({ color: WALL_COLOUR, roughness: 1 });
-      const roofMaterial = new THREE.MeshStandardMaterial({ color: ROOF_COLOUR, roughness: 0.9 });
-      const glassMaterial = new THREE.MeshStandardMaterial({ color: 0x2b3946, roughness: 0.12, metalness: 0.5 });
+      const roofMaterial = new THREE.MeshStandardMaterial({ color: ROOF_COLOUR, roughness: 0.75 });
+      if (photos()) {
+        addPhoto(wallMaterial, loadPhotoSet("tiles130"), { metres: 2.6, wash: 0.85, relief: 0.9 }); // Harlech's stone walls
+        addPhoto(roofMaterial, loadPhotoSet("roofingtiles003"), { metres: 2.2, wash: 0.35, relief: 1, gain: 3.2 }); // and slate roofs
+      } else {
+        addDetail(wallMaterial, makeDetail("stone"), 3.2, 0.55);
+        addDetail(roofMaterial, makeDetail("slate"), 2.4, 0.6);
+      }
+      // window glass you can see through up close, where the rooms behind are furnished, turning to
+      // dark reflective glass with distance, so a far building is never seen straight through
+      const glassMaterial = new THREE.MeshStandardMaterial({ color: 0x2b3946, roughness: 0.08, metalness: 0.4, transparent: true, depthWrite: false });
+      glassMaterial.customProgramCacheKey = () => "glass-fades-with-distance";
+      glassMaterial.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <dithering_fragment>",
+          `#include <dithering_fragment>
+          float glassDistance = length(vViewPosition);
+          gl_FragColor.a = mix(${GLASS_NEAR_OPACITY.toFixed(2)}, 1.0, smoothstep(${GLASS_CLEAR.toFixed(1)}, ${GLASS_OPAQUE.toFixed(1)}, glassDistance));`,
+        );
+      };
       const frameMaterial = new THREE.MeshStandardMaterial({ color: 0xeeece6, roughness: 0.7 });
       const doorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
       const byChunk = groupByChunk(all, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
       for (const [key, list] of byChunk) {
-        const { walls, roofs } = buildBuildingGeometries(list, BUILDING_FOOTING);
+        const holesFor = (b: Building) => facadeLayout(b, groundHeight).windows;
+        const { walls, roofs } = buildBuildingGeometries(list, BUILDING_FOOTING, holesFor);
         const wallMesh = new THREE.Mesh(walls, wallMaterial);
         wallMesh.name = `buildings:walls:${key}`;
         const roofMesh = new THREE.Mesh(roofs, roofMaterial);
@@ -340,6 +393,8 @@ export async function loadWorld(
   }
 
   const structureMaterial = new THREE.MeshStandardMaterial({ color: STRUCTURE_COLOUR, roughness: 1 });
+  if (photos()) addPhoto(structureMaterial, loadPhotoSet("tiles130"), { metres: 3.5, wash: 0.9, relief: 1 }); // the castle's masonry
+  else addDetail(structureMaterial, makeDetail("stone"), 4, 0.6);
   for (const s of manifest.structures) {
     try {
       const heights = decodeGrid(await fetchBuf(baseUrl + s.file), s.cols, s.rows, height);
@@ -392,5 +447,5 @@ export async function loadWorld(
     }
   }
 
-  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList };
+  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList };
 }

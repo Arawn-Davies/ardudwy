@@ -1,0 +1,42 @@
+import { expect, test } from "vitest";
+import { GRAPHICS_KEY, PRESETS, PRESET_NAMES, graphicsWanted, parseGraphics, presetOf } from "./graphics";
+
+test("five presets from ultra low to ultra, each a full set of settings", () => {
+  expect(PRESET_NAMES).toEqual(["ultra low", "low", "medium", "high", "ultra"]);
+  for (const name of PRESET_NAMES) expect(Object.keys(PRESETS[name]).sort()).toEqual(Object.keys(PRESETS.high).sort());
+});
+
+test("the presets climb: each asks no less of the computer than the one below", () => {
+  const rank = { off: 0, plain: 0, detail: 1, photos: 2, low: 1, medium: 2, high: 3, ultra: 4, standard: 0 } as Record<string, number>;
+  for (let i = 1; i < PRESET_NAMES.length; i++) {
+    const a = PRESETS[PRESET_NAMES[i - 1]];
+    const b = PRESETS[PRESET_NAMES[i]];
+    expect(b.resolution).toBeGreaterThanOrEqual(a.resolution);
+    expect(b.distance).toBeGreaterThanOrEqual(a.distance);
+    expect(b.antialias).toBeGreaterThanOrEqual(a.antialias);
+    expect(b.rooms).toBeGreaterThanOrEqual(a.rooms);
+    expect(rank[b.shadows]).toBeGreaterThanOrEqual(rank[a.shadows]);
+    expect(rank[b.surfaces]).toBeGreaterThanOrEqual(rank[a.surfaces]);
+  }
+  expect(PRESETS["ultra low"].shadows).toBe("off");
+  expect(PRESETS.ultra.surfaces).toBe("photos");
+});
+
+test("settings that match a preset are named after it; anything else is custom", () => {
+  expect(presetOf(PRESETS.medium)).toBe("medium");
+  expect(presetOf({ ...PRESETS.medium, bloom: !PRESETS.medium.bloom })).toBe("custom");
+});
+
+test("saved settings are read back; nonsense falls back to high", () => {
+  expect(parseGraphics(JSON.stringify(PRESETS.low))).toEqual(PRESETS.low);
+  expect(parseGraphics("nope")).toEqual(PRESETS.high);
+  const odd = parseGraphics(JSON.stringify({ ...PRESETS.low, resolution: 9, shadows: "max", rooms: -3 }));
+  expect(odd.resolution).toBeLessThanOrEqual(1.25);
+  expect(odd.shadows).toBe(PRESETS.high.shadows);
+  expect(odd.rooms).toBe(0);
+});
+
+test("the graphics can be read anywhere in the page (and default to high where there's no storage)", () => {
+  expect(GRAPHICS_KEY).toBe("ardudwy-graphics");
+  expect(graphicsWanted()).toEqual(PRESETS.high);
+});

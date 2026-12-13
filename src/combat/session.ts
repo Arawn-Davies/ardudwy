@@ -5,7 +5,7 @@ import type { Car } from "../player/car";
 import { type ObstacleIndex, resolve } from "../world/obstacles";
 import { firstHit, lineOfSight } from "./rays";
 import { CRIME, crime, newWanted, stepWanted } from "./wanted";
-import { type Arsenal, type Slot, type Weapon, WEAPONS, canFire, cycle, equip, give, newArsenal, pull, select, slotsOf } from "./weapons";
+import { type Arsenal, type Slot, type Weapon, WEAPONS, canFire, cycle, equip, fireRound, give, newArsenal, pull, reload, select, slotsOf, stepReload } from "./weapons";
 
 const WEAPON_NUMBER = (id: string) => WEAPONS.findIndex((w) => w.id === id) + 1;
 
@@ -51,7 +51,8 @@ export function createCombat(opts: {
   groundHeight: (x: number, z: number) => number;
   obstacles: () => ObstacleIndex | undefined;
   controls: Controls;
-  respawnAt: { x: number; z: number };
+  /** Where you come round after being knocked out, and what that place is called. */
+  respawnAt: () => { x: number; z: number; name: string };
   message: (text: string) => void;
   /** Told whenever someone is knocked out, where they fell. */
   onKnockOut?: (x: number, z: number) => void;
@@ -61,6 +62,9 @@ export function createCombat(opts: {
   const wanted = newWanted();
   const start = controls.player();
   const player = newPlayer(start.x, start.z);
+  let infiniteAmmo = false; // God mode
+  let rapid = false; // God mode
+  let lastCause = "Hurt"; // what last hurt you, for when you go down
   let lastHurt = -Infinity;
   /** What you have taken does to you: damage taken, healing and aim. */
   let mods = { resist: 1, regen: 1, spread: 1 };
@@ -137,11 +141,38 @@ export function createCombat(opts: {
       return {
         health: Math.round(player.health),
         wanted: wanted.level,
-        weapon: arsenal.current.name,
+        weapon: (() => {
+          const w = arsenal.current;
+          const am = arsenal.ammo[w.id];
+          if (!w.magazine || !am) return w.name;
+          if (infiniteAmmo) return `${w.name} ∞`;
+          return arsenal.reloadingUntil ? `${w.name} reloading` : `${w.name} ${am.mag}/${am.spare}`;
+        })(),
         aiming: controls.mode() === "walk",
       };
     },
 
+    /** God mode: set health outright. */
+    setHealth(h: number) {
+      player.health = Math.max(0, Math.min(100, h));
+    },
+    /** God mode: set the wanted level outright. */
+    setWanted(level: number) {
+      wanted.level = Math.max(0, Math.min(5, Math.round(level)));
+      wanted.unseen = 0;
+    },
+    /** God mode: the magazine never runs down. */
+    setInfiniteAmmo(on: boolean) {
+      infiniteAmmo = on;
+    },
+    /** R: reload the gun in hand. */
+    reload() {
+      if (reload(arsenal, performance.now() / 1000)) opts.message("Reloading...");
+    },
+    /** God mode: no wait between shots or swings. */
+    setRapidFire(on: boolean) {
+      rapid = on;
+    },
     select(n: number) {
       select(arsenal, n);
     },
@@ -163,8 +194,9 @@ export function createCombat(opts: {
     },
 
     /** Lose health directly, from overdoing it. */
-    hurt(amount: number, now: number) {
+    hurt(amount: number, now: number, cause = "Hurt") {
       player.health = Math.max(0, player.health - amount);
+      if (amount > 0) lastCause = cause;
       lastHurt = now;
     },
 
@@ -185,14 +217,15 @@ export function createCombat(opts: {
     },
 
     snapshot() {
-      return { health: player.health, wanted: wanted.level, weapon: WEAPON_NUMBER(arsenal.current.id), owned: [...arsenal.owned] };
+      return { health: player.health, wanted: wanted.level, weapon: WEAPON_NUMBER(arsenal.current.id), owned: [...arsenal.owned], ammo: JSON.parse(JSON.stringify(arsenal.ammo)) as Record<string, { mag: number; spare: number }> };
     },
 
-    restore(s: { health: number; wanted: number; weapon: number; owned?: string[] }) {
+    restore(s: { health: number; wanted: number; weapon: number; owned?: string[]; ammo?: Record<string, { mag: number; spare: number }> }) {
       player.health = s.health;
       wanted.level = s.wanted;
       wanted.unseen = 0;
       for (const id of s.owned ?? []) if (WEAPONS.some((w) => w.id === id)) give(arsenal, id);
+      for (const [id, am] of Object.entries(s.ammo ?? {})) if (arsenal.owned.has(id)) arsenal.ammo[id] = { mag: am.mag, spare: am.spare };
       const w = WEAPONS[s.weapon - 1];
       if (w) equip(arsenal, w.id);
     },
@@ -200,7 +233,19 @@ export function createCombat(opts: {
     /** Use the current weapon, on foot only. */
     attack(now: number) {
       if (controls.mode() !== "walk" || !canFire(arsenal, now)) return;
+      const shot = fireRound(arsenal, now, infiniteAmmo);
+      if (shot === "reloading") return;
+      if (shot === "empty") {
+        opts.message("Reloading...");
+        return;
+      }
+      if (shot === "dry") {
+        pull(arsenal, now);
+        opts.message(`Click. No ${arsenal.current.slot === "shotgun" ? "shells" : "rounds"} left for the ${arsenal.current.name.toLowerCase()}.`);
+        return;
+      }
       pull(arsenal, now);
+      if (rapid) arsenal.readyAt = now + 0.06;
       const me = controls.player();
       const w = arsenal.current;
       const rand = Math.random;
@@ -237,6 +282,7 @@ export function createCombat(opts: {
     },
 
     update(dt: number, now: number) {
+      stepReload(arsenal, now);
       const me = controls.player();
       player.x = me.x;
       player.z = me.z;
@@ -282,8 +328,10 @@ export function createCombat(opts: {
       }
 
       const before = player.health;
+      let shotAt = false;
       stepBehaviour(actors, graph, player, dt, now, clear, canSee, (e: CombatEvent) => {
         if (e.kind === "shot") {
+          if (e.hit) shotAt = true;
           const y0 = groundHeight(e.x, e.z) + 1.4;
           const y1 = groundHeight(e.toX, e.toZ) + 1.2;
           tracer(e.x, y0, e.z, e.toX + (e.hit ? 0 : 1.5), y1, e.toZ, now);
@@ -292,6 +340,7 @@ export function createCombat(opts: {
       if (player.health < before) {
         player.health = Math.max(0, before - (before - player.health) * mods.resist);
         lastHurt = now;
+        lastCause = shotAt ? "Shot by the police" : "Beaten up";
       }
 
       const seen = actors.some((a) => {
@@ -308,8 +357,10 @@ export function createCombat(opts: {
         wanted.level = 0;
         wanted.unseen = 0;
         for (let i = actors.length - 1; i >= 0; i--) if (actors[i].police) actors.splice(i, 1);
-        controls.respawn(opts.respawnAt.x, opts.respawnAt.z);
-        opts.message("You were knocked out. You come round by the castle.");
+        const wake = opts.respawnAt();
+        controls.respawn(wake.x, wake.z);
+        opts.message(`WASTED: ${lastCause}. You come round in ${wake.name}.`);
+        lastCause = "Hurt";
       }
 
       for (let i = tracers.length - 1; i >= 0; i--) {

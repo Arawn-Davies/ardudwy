@@ -64,3 +64,49 @@ test("with nothing solid nearby driveStep is just the car model", () => {
   expect(car.speed).toBeGreaterThan(8);
   expect(car.x).toBeCloseTo(0);
 });
+
+// --- damage ---
+import { crashDamage, stepCar } from "./car";
+
+test("hitting a wall hard dents the car badly and tells the game how hard it hit", () => {
+  const wall = [-20, -6.5, 20, -6.5, 20, -6, -20, -6];
+  const car = newCar(0, 0, 0);
+  car.speed = 20;
+  for (let i = 0; i < 60; i++) driveStep(car, { ...full, throttle: 0 }, 1 / 60, flat, solidIn(wall), RADIUS);
+  expect(car.crash).toBeGreaterThan(15);
+  expect(car.damage).toBeGreaterThan(50);
+});
+
+test("a gentle nudge does next to nothing; grazing a wall does a little", () => {
+  const wall = [-20, -6.5, 20, -6.5, 20, -6, -20, -6];
+  const nudge = newCar(0, 0, 0);
+  nudge.speed = 2;
+  for (let i = 0; i < 300; i++) driveStep(nudge, { throttle: 0.15, steer: 0, handbrake: false }, 1 / 60, flat, solidIn(wall), RADIUS);
+  expect(nudge.damage).toBeLessThan(2);
+  const graze = newCar(0, 0, 0);
+  graze.speed = 20;
+  graze.heading = 0;
+  const side = [1.3, -200, 2, -200, 2, 200, 1.3, 200];
+  graze.steerAngle = -0.05;
+  for (let i = 0; i < 120; i++) driveStep(graze, full, 1 / 60, flat, solidIn(side), RADIUS);
+  expect(graze.damage).toBeLessThan(30);
+});
+
+test("damage grows faster than the speed of the hit", () => {
+  expect(crashDamage(2)).toBe(0);
+  expect(crashDamage(20)).toBeGreaterThan(crashDamage(10) * 2.5);
+  expect(crashDamage(60)).toBe(100);
+});
+
+test("a badly damaged car loses power; a wrecked one won't go at all", () => {
+  const ground = () => 0;
+  const go = (damage: number) => {
+    const car = newCar(0, 0, 0);
+    car.damage = damage;
+    for (let i = 0; i < 600; i++) stepCar(car, full, 1 / 60, ground);
+    return car.speed;
+  };
+  expect(go(80)).toBeLessThan(go(0) * 0.85);
+  expect(go(30)).toBeCloseTo(go(0), 1);
+  expect(go(100)).toBe(0);
+});

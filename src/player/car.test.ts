@@ -241,12 +241,12 @@ test("flat out on a level road the car does 90 mph", () => {
   expect(car.speed * MPH).toBeLessThan(91);
 });
 
-test("it is brisk off the line but takes a while to build speed", () => {
-  expect(timeTo(30)).toBeLessThan(5);
-  expect(timeTo(60)).toBeGreaterThan(9);
-  expect(timeTo(60)).toBeLessThan(15);
-  expect(timeTo(80)).toBeGreaterThan(22);
-  expect(timeTo(80)).toBeLessThan(45);
+test("it is brisk off the line and still takes a while to build to motorway speeds", () => {
+  expect(timeTo(30)).toBeLessThan(4);
+  expect(timeTo(60)).toBeGreaterThan(6.5);
+  expect(timeTo(60)).toBeLessThan(9.5);
+  expect(timeTo(80)).toBeGreaterThan(14);
+  expect(timeTo(80)).toBeLessThan(30);
 });
 
 test("acceleration tails off as speed rises", () => {
@@ -258,4 +258,197 @@ test("acceleration tails off as speed rises", () => {
   };
   expect(gain(5)).toBeGreaterThan(gain(20) * 1.5);
   expect(gain(20)).toBeGreaterThan(gain(35) * 1.5);
+});
+
+// --- leaving the ground: cliffs, crests and landings ---
+const step = (car: Car, input: typeof coast, ground: (x: number, z: number) => number, each?: (c: Car) => void) => {
+  stepCar(car, input, 1 / 120, ground);
+  each?.(car);
+};
+const full = { throttle: 1, steer: 0, handbrake: false };
+
+test("driving off a cliff, the car flies on and falls, rather than sliding down the face", () => {
+  // a flat top that ends at z = -40 in a 25 m drop
+  const cliff = (_x: number, z: number) => (z > -40 ? 30 : 5);
+  const car = newCar(0, 0, 0);
+  car.speed = 20;
+  let leftAt: { z: number; y: number } | undefined;
+  let landedAt: number | undefined;
+  for (let i = 0; i < 120 * 6 && landedAt === undefined; i++) {
+    step(car, coast, cliff);
+    if (car.airborne && !leftAt) leftAt = { z: car.z, y: car.y };
+    if (leftAt && !car.airborne) landedAt = car.z;
+  }
+  expect(leftAt).toBeDefined();
+  expect(leftAt!.z).toBeGreaterThan(-42); // off at the edge
+  // falling 25 m takes about 2.26 s; at about 20 m/s it carries on 40-odd metres past the edge
+  expect(landedAt!).toBeLessThan(-40 - 30);
+  expect(car.impact).toBeGreaterThan(15); // a hard landing, for the game to hurt you with
+  expect(car.y).toBeCloseTo(5, 1);
+});
+
+test("over a sharp crest at speed it leaves the ground for a moment", () => {
+  // up a 20% ramp to z = -30, then down a 40% slope
+  const crest = (_x: number, z: number) => (z > -30 ? -z * 0.2 : 6 - (-z - 30) * 0.4);
+  const car = newCar(0, 0, 0);
+  car.speed = 28;
+  let air = 0;
+  for (let i = 0; i < 120 * 3; i++) step(car, full, crest, (c) => (air += c.airborne ? 1 : 0));
+  expect(air).toBeGreaterThan(10);
+});
+
+test("on an ordinary hill it stays planted on its wheels", () => {
+  const hill = (_x: number, z: number) => z * 0.12; // going north is downhill
+  const car = newCar(0, 0, 0);
+  car.speed = 25;
+  for (let i = 0; i < 120 * 5; i++) {
+    step(car, full, hill);
+    expect(car.airborne).toBe(false);
+  }
+});
+
+test("in the air the wheels do nothing: no steering, no throttle", () => {
+  const cliff = (_x: number, z: number) => (z > -5 ? 50 : 0);
+  const car = newCar(0, 0, 0);
+  car.speed = 20;
+  for (let i = 0; i < 60 && !car.airborne; i++) step(car, coast, cliff);
+  expect(car.airborne).toBe(true);
+  const heading = car.heading;
+  const speed = car.speed;
+  for (let i = 0; i < 30; i++) step(car, { throttle: 1, steer: 1, handbrake: false }, cliff);
+  expect(car.heading).toBeCloseTo(heading);
+  expect(car.speed).toBeLessThanOrEqual(speed + 1e-9);
+});
+
+test("downhill it gathers speed faster than on the flat; uphill slower", () => {
+  const down = newCar(0, 0, 0);
+  const flatCar = newCar(0, 0, 0);
+  const up = newCar(0, 0, Math.PI);
+  const slope = (_x: number, z: number) => z * 0.1;
+  for (let i = 0; i < 120 * 4; i++) {
+    step(down, full, slope);
+    step(flatCar, full, flat);
+    step(up, full, slope);
+  }
+  expect(down.speed).toBeGreaterThan(flatCar.speed + 2);
+  expect(up.speed).toBeLessThan(flatCar.speed - 2);
+});
+
+test("it pulls away briskly: 0 to 60 mph in about eight seconds, and still 90 mph flat out", () => {
+  const car = newCar(0, 0, 0);
+  let t = 0;
+  while (car.speed < 26.8 && t < 20) {
+    stepCar(car, full, 1 / 60, flat);
+    t += 1 / 60;
+  }
+  expect(t).toBeGreaterThan(6.5);
+  expect(t).toBeLessThan(9.5);
+  for (let i = 0; i < 60 * 120; i++) stepCar(car, full, 1 / 60, flat);
+  expect(car.speed * 2.237).toBeGreaterThan(85);
+  expect(car.speed * 2.237).toBeLessThan(95);
+});
+
+// --- tyres: grip, understeer, sliding ---
+import { GROUND_SURFACE as OFF_ROAD, ROAD_SURFACE as TARMAC } from "./car";
+
+const drive = (car: Car, input: typeof coast, seconds: number, surface = TARMAC, each?: (c: Car) => void) => {
+  for (let i = 0; i < seconds * 120; i++) {
+    stepCar(car, input, 1 / 120, flat, () => surface);
+    each?.(car);
+  }
+};
+const holdSpeed = (v: number) => (c: Car) => {
+  c.speed = v; // a cruise control, so corners can be compared at one speed
+};
+const lateral = (c: Car) => Math.abs((c.speed * c.speed * Math.tan(c.steerAngle)) / 1.9);
+
+test("taking a bend gently, the tyres grip: no sliding", () => {
+  const car = newCar(0, 0, 0);
+  car.speed = 12;
+  let worst = 0;
+  drive(car, { throttle: 0, steer: 0.3, handbrake: false }, 3, TARMAC, (c) => {
+    holdSpeed(12)(c);
+    worst = Math.max(worst, Math.abs(c.slip));
+  });
+  expect(worst).toBeLessThan(0.6);
+});
+
+test("full lock at speed, the front washes wide: it can't corner harder than the tyres allow", () => {
+  const car = newCar(0, 0, 0);
+  car.speed = 30;
+  const h0 = car.heading;
+  drive(car, { throttle: 0, steer: 1, handbrake: false }, 1, TARMAC, holdSpeed(30));
+  const turned = Math.abs(car.heading - h0);
+  // turning at the grip limit, 0.9 g, at 30 m/s is about 0.29 rad/s
+  expect(turned).toBeLessThan(0.29 * 1.25);
+  expect(turned).toBeGreaterThan(0.29 * 0.6);
+  void lateral;
+});
+
+test("pulling the handbrake in a turn, the back steps out and it slides", () => {
+  const plain = newCar(0, 0, 0);
+  const yanked = newCar(0, 0, 0);
+  plain.speed = yanked.speed = 16;
+  drive(plain, { throttle: 0, steer: 1, handbrake: false }, 0.8);
+  drive(yanked, { throttle: 0, steer: 1, handbrake: true }, 0.8);
+  expect(Math.abs(yanked.heading)).toBeGreaterThan(Math.abs(plain.heading) * 1.2);
+  let most = 0;
+  const y2 = newCar(0, 0, 0);
+  y2.speed = 16;
+  drive(y2, { throttle: 0, steer: 1, handbrake: true }, 0.8, TARMAC, (c) => (most = Math.max(most, Math.abs(c.slip))));
+  expect(most).toBeGreaterThan(2);
+});
+
+test("on grass there's far less grip: the same bend at the same speed slides where tarmac holds", () => {
+  const road = newCar(0, 0, 0);
+  const grass = newCar(0, 0, 0);
+  let roadSlip = 0;
+  let grassSlip = 0;
+  drive(road, { throttle: 0, steer: 0.6, handbrake: false }, 2, TARMAC, (c) => {
+    holdSpeed(15)(c);
+    roadSlip = Math.max(roadSlip, Math.abs(c.slip));
+  });
+  drive(grass, { throttle: 0, steer: 0.6, handbrake: false }, 2, OFF_ROAD, (c) => {
+    holdSpeed(15)(c);
+    grassSlip = Math.max(grassSlip, Math.abs(c.slip));
+  });
+  expect(grassSlip).toBeGreaterThan(roadSlip + 0.3);
+  expect(Math.abs(grass.heading)).toBeLessThan(Math.abs(road.heading));
+});
+
+test("straightening up gathers a slide back in", () => {
+  const car = newCar(0, 0, 0);
+  car.speed = 16;
+  drive(car, { throttle: 0, steer: 1, handbrake: true }, 0.8);
+  drive(car, { throttle: 0.3, steer: 0, handbrake: false }, 3);
+  expect(Math.abs(car.slip)).toBeLessThan(0.2);
+});
+
+test("the body leans out of a corner and dips its nose under braking", () => {
+  const corner = newCar(0, 0, 0);
+  corner.speed = 20;
+  drive(corner, { throttle: 0, steer: 0.5, handbrake: false }, 1, TARMAC, holdSpeed(20));
+  expect(Math.abs(corner.lean)).toBeGreaterThan(0.02);
+  const brake = newCar(0, 0, 0);
+  brake.speed = 25;
+  drive(brake, { throttle: -1, steer: 0, handbrake: false }, 0.5);
+  expect(brake.dive).toBeLessThan(-0.01); // nose down
+});
+
+test("a tuned engine pulls harder and goes faster flat out", () => {
+  const stock = newCar(0, 0, 0);
+  const tuned = newCar(0, 0, 0);
+  tuned.tune = 4;
+  for (let i = 0; i < 60 * 120; i++) {
+    stepCar(stock, { throttle: 1, steer: 0, handbrake: false }, 1 / 60, () => 0);
+    stepCar(tuned, { throttle: 1, steer: 0, handbrake: false }, 1 / 60, () => 0);
+  }
+  expect(tuned.speed).toBeGreaterThan(stock.speed * 1.3);
+});
+
+test("putting a car down (a step of no time) leaves every number about it real, so it can be drawn", () => {
+  const car = newCar(5, 5, 1);
+  stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, () => 3);
+  stepCar(car, { throttle: 0, steer: 0, handbrake: false }, 1 / 60, () => 3);
+  for (const [k, v] of Object.entries(car)) if (typeof v === "number") expect(Number.isFinite(v), k).toBe(true);
 });
