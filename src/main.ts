@@ -1033,7 +1033,7 @@ async function start(): Promise<void> {
   };
   window.addEventListener("keydown", (e) => {
     if (e.code !== "Escape" || e.repeat) return;
-    if (menu.isOpen()) menu.close();
+    if (menu.isOpen()) menu.back();
     else if (!talk && !ordering && !recovering && !wheel.isOpen()) openMenu();
   });
   // Escape while the pointer is captured releases it rather than sending a key: open the menu then too
@@ -1086,7 +1086,8 @@ async function start(): Promise<void> {
         if (b === 14) menu.adjust(-1);
         if (b === 15) menu.adjust(1);
         if (b === 0) menu.choose();
-        if (b === 1 || b === 9) menu.close();
+        if (b === 1) menu.back();
+        if (b === 9) menu.close();
       }
       return;
     }
@@ -1172,7 +1173,7 @@ async function start(): Promise<void> {
     if (!gfx.skyLight) scene.environment = null;
     else litAt = -1e9; // rebuild the sky light next frame
   };
-  const buildGraphics = () => menu.addSection("Graphics", (ui) => {
+  const buildGraphics = () => menu.addSection("Video Settings", (ui) => {
     const set = <K extends keyof Graphics>(k: K) => (v: Graphics[K]) => {
       gfx = { ...gfx, [k]: v };
       applyGraphics();
@@ -1184,8 +1185,8 @@ async function start(): Promise<void> {
       applyGraphics();
     });
     ui.note("A preset sets everything below; change any one and it becomes custom.");
-    ui.slider("Render resolution", 0.5, 1.25, 0.05, () => gfx.resolution, set("resolution"));
-    ui.slider("Render distance", 0.5, 1.5, 0.05, () => gfx.distance, set("distance"));
+    ui.slider("Render resolution", 0.5, 1.25, 0.05, () => gfx.resolution, set("resolution"), (v) => `${Math.round(v * 100)}%`);
+    ui.slider("Render distance", 0.5, 1.5, 0.05, () => gfx.distance, set("distance"), (v) => `${Math.round(v * 100)}%`);
     ui.cycle<Shadows>("Shadows", ["off", "low", "medium", "high", "ultra"], (v) => v, () => gfx.shadows, set("shadows"));
     ui.cycle<0 | 2 | 4>("Anti-aliasing", [0, 2, 4], (v) => (v ? `${v}x` : "off"), () => gfx.antialias, set("antialias"));
     ui.toggle("Night glow", () => gfx.bloom, set("bloom"));
@@ -1193,8 +1194,8 @@ async function start(): Promise<void> {
     ui.cycle("Rooms seen through windows", [0, 6, 12, 20], (v) => (v ? `nearest ${v} buildings` : "off"), () => gfx.rooms, set("rooms"));
     ui.cycle<Surfaces>("Surfaces (after a reload)", ["plain", "detail", "photos"], (v) => ({ plain: "plain colour", detail: "made-up detail", photos: "photographed" })[v], () => gfx.surfaces, set("surfaces"));
     ui.cycle<"standard" | "high">("Tree detail (after a reload)", ["standard", "high"], (v) => v, () => gfx.trees, set("trees"));
-  });
-  const buildGodMode = () => menu.addSection("God mode", (ui) => {
+  }, { under: "options", label: "Video Settings…" });
+  const buildGodMode = () => menu.addSection("God Mode", (ui) => {
     ui.toggle("God mode", () => god.on, set("on"));
     ui.note("Nothing below applies until God mode is on. Kept between visits.");
     ui.toggle("Infinite health", () => god.infiniteHealth, set("infiniteHealth"));

@@ -155,7 +155,11 @@ terms: £30 to have it repaired and delivered to you, or £10 for the repair
 and you collect it yourself from the beach car park (1, 2 or 3; A, X or B on
 a controller).
 
-Escape (or a controller's Menu button) pauses the game and opens the menu:
+Escape (or a controller's Menu button) pauses the game and opens a menu laid
+out like Minecraft's: Back to Game, Options (controller settings, and Video
+Settings for graphics), God Mode, Controls, and About & Credits, each page in
+two columns of buttons and sliders ending in Done; Escape or B goes back a
+page. It holds
 settings (controller on or off, look sensitivity, invert look, stick
 deadzone, all kept between visits), every control for keyboard and
 controller, and About. Controllers work wired or over Bluetooth: anything
