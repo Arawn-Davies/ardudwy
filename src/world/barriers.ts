@@ -224,7 +224,11 @@ export function buildPostAndRail(barriers: Barrier[], groundHeight: (x: number, 
   return g;
 }
 
-const OPEN_FOR = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service", "track", "runway", "taxiway"]);
+// every road and path (a fence never crosses one: where the map has it so, there's a gate or a stile)
+const OPEN_FOR = new Set([
+  "motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service", "track",
+  "footway", "path", "steps", "cycleway", "bridleway", "pedestrian", "runway", "taxiway",
+]);
 const GAP_MARGIN = 0.6; // metres either side of the road the gap runs to
 const CROSSING = Math.cos((25 * Math.PI) / 180); // more than 25 degrees off the road's line counts as crossing it
 
@@ -309,6 +313,80 @@ export function openAtRoads(
     if (run.length >= 4) runs.push(run);
     if (!anyCut) out.push(b);
     else runs.forEach((pts, k) => out.push({ ...b, id: `${b.id}~${k}`, points: pts }));
+  }
+  return out;
+}
+
+const GATE = 4; // metres: a field gateway, wide enough for a car
+const GATE_FROM = 12; // metres: a stretch at least this long gets a gate
+const TWO_GATES = 150; // metres: and two once it's this long
+
+/**
+ * Gateways in walls, fences and hedges, so every enclosed space (a field, a yard) has a way in and out:
+ * one in any stretch at least 12 m long, two in one over 150 m. A gate goes where the line comes nearest
+ * a road or path (as a real field gate does), or failing that in the middle.
+ */
+export function addGates(barriers: Barrier[], roads: { kind: string; width: number; points: number[] }[]): Barrier[] {
+  const roadPts: [number, number][] = [];
+  for (const r of roads) if (OPEN_FOR.has(r.kind)) for (let i = 0; i + 1 < r.points.length; i += 2) roadPts.push([r.points[i], r.points[i + 1]]);
+  const CELL = 64;
+  const grid = new Map<string, [number, number][]>();
+  for (const p of roadPts) {
+    const key = `${Math.floor(p[0] / CELL)}_${Math.floor(p[1] / CELL)}`;
+    const list = grid.get(key);
+    if (list) list.push(p);
+    else grid.set(key, [p]);
+  }
+  const roadDist = (x: number, z: number) => {
+    let best = Infinity;
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) for (const [px, pz] of grid.get(`${i}_${j}`) ?? []) best = Math.min(best, Math.hypot(px - x, pz - z));
+    return best;
+  };
+  const out: Barrier[] = [];
+  for (const b of barriers) {
+    const p = b.points;
+    const along = [0];
+    for (let i = 2; i < p.length; i += 2) along.push(along[along.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
+    const total = along[along.length - 1];
+    if (total < GATE_FROM) {
+      out.push(b);
+      continue;
+    }
+    const at = (d: number): [number, number] => {
+      let k = 1;
+      while (k < along.length - 1 && along[k] < d) k++;
+      const t = (d - along[k - 1]) / (along[k] - along[k - 1] || 1);
+      return [p[(k - 1) * 2] + (p[k * 2] - p[(k - 1) * 2]) * t, p[(k - 1) * 2 + 1] + (p[k * 2 + 1] - p[(k - 1) * 2 + 1]) * t];
+    };
+    // where to put the gates: the points nearest a road (sampled every 2 m), else evenly along
+    const count = total >= TWO_GATES ? 2 : 1;
+    const lo = GATE, hi = total - GATE;
+    const centres: number[] = [];
+    let best: { d: number; dist: number } | undefined;
+    for (let d = lo; d <= hi; d += 2) {
+      const [x, z] = at(d);
+      const dist = roadDist(x, z);
+      if (dist < 40 && (!best || dist < best.dist)) best = { d, dist };
+    }
+    if (best) centres.push(best.d);
+    for (let k = 1; centres.length < count && k <= count; k++) {
+      const d = (total * k) / (count + 1);
+      if (centres.every((c) => Math.abs(c - d) > GATE * 3)) centres.push(d);
+    }
+    centres.sort((a, b2) => a - b2);
+    // the pieces between the gates
+    const cuts = centres.flatMap((c) => [Math.max(0, c - GATE / 2), Math.min(total, c + GATE / 2)]);
+    const bounds = [0, ...cuts, total];
+    let k = 0;
+    for (let i = 0; i + 1 < bounds.length; i += 2) {
+      const from = bounds[i], to = bounds[i + 1];
+      if (to - from < 0.5) continue;
+      const pts: number[] = [...at(from)];
+      for (let v = 1; v < along.length - 1; v++) if (along[v] > from && along[v] < to) pts.push(p[v * 2], p[v * 2 + 1]);
+      pts.push(...at(to));
+      out.push({ ...b, id: `${b.id}^${k++}`, points: pts });
+    }
   }
   return out;
 }

@@ -125,10 +125,6 @@ test("a fence running alongside a road is left whole", () => {
   expect(openAtRoads(along, [lane])).toEqual(along);
 });
 
-test("footpaths don't open fences (only roads you can drive)", () => {
-  const path = { kind: "footway", width: 2, points: [0, -100, 0, 100] };
-  expect(openAtRoads([{ id: "f", kind: "wall", points: [-30, 0, 30, 0] }], [path])).toHaveLength(1);
-});
 
 test("a wall running at a shallow angle across the carriageway is still cut where it's in the road", () => {
   const out = openAtRoads([{ id: "w", kind: "wall", points: [-3, -40, 3, 40] }], [lane]); // crosses x = 0 at about 4 degrees
@@ -142,4 +138,36 @@ test("no fence across a runway, and none on an apron", () => {
   const apron = [200, -50, 300, -50, 300, 50, 200, 50];
   const out = openAtRoads([{ id: "g", kind: "fence", points: [150, 0, 350, 0] }], [], [apron]);
   for (const b of out) for (let i = 0; i < b.points.length; i += 2) expect(b.points[i] <= 200 || b.points[i] >= 300).toBe(true); // up to its edge, never on it
+});
+
+import { addGates } from "./barriers";
+
+test("footpaths open a gap too: no fence goes over any road or path", () => {
+  const path = { kind: "footway", width: 2, points: [0, -100, 0, 100] };
+  expect(openAtRoads([{ id: "f", kind: "fence", points: [-30, 0, 30, 0] }], [path])).toHaveLength(2);
+});
+
+const lengthOf = (p: number[]) => { let l = 0; for (let i = 0; i + 3 < p.length; i += 2) l += Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]); return l; };
+
+test("a field closed all round gets a gate, so there's always a way in and out", () => {
+  const field = [{ id: "field", kind: "fence", points: [0, 0, 100, 0, 100, 80, 0, 80, 0, 0] }];
+  const out = addGates(field, []);
+  expect(out.length).toBeGreaterThan(1); // broken somewhere
+  const total = out.reduce((s, b) => s + lengthOf(b.points), 0);
+  expect(360 - total).toBeGreaterThanOrEqual(3.9); // at least one 4 m gateway
+});
+
+test("the gate goes where the field meets a road, if one runs by", () => {
+  const field = [{ id: "field", kind: "fence", points: [0, 0, 100, 0, 100, 80, 0, 80, 0, 0] }];
+  const lane = { kind: "unclassified", width: 4, points: [-50, 90, 150, 90] }; // along the north side (z = 80 side)
+  const out = addGates(field, [lane]);
+  // the gap is on the side by the lane (z = 80)
+  const ends = out.flatMap((b) => [[b.points[0], b.points[1]], [b.points[b.points.length - 2], b.points[b.points.length - 1]]]);
+  expect(ends.some(([, z]) => Math.abs(z - 80) < 1e-6)).toBe(true);
+});
+
+test("short bits of wall are left as they are; long boundaries get two gates", () => {
+  expect(addGates([{ id: "s", kind: "wall", points: [0, 0, 8, 0] }], [])).toHaveLength(1);
+  const long = addGates([{ id: "l", kind: "fence", points: [0, 0, 400, 0] }], []);
+  expect(long).toHaveLength(3);
 });
