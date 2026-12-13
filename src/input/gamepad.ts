@@ -40,7 +40,7 @@ export function parseSettings(text: string | null): Settings {
 export const BUTTONS: Record<number, { does: string; key?: string; label: string }> = {
   0: { does: "jump / handbrake / fly up", key: "Space", label: "A" },
   1: { does: "talk / fly down", key: "KeyC", label: "B" },
-  2: { does: "take what you're holding", key: "KeyG", label: "X" },
+  2: { does: "reload (gun in hand) / take what you're holding", key: "KeyG", label: "X" },
   3: { does: "use: doors, car, dealer, train", key: "KeyE", label: "Y" },
   4: { does: "weapon wheel (hold)", key: "KeyQ", label: "LB" },
   5: { does: "choose what to take", key: "KeyT", label: "RB" },

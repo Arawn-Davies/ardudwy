@@ -44,6 +44,7 @@ import { cheer, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, parseSettings, readPad } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
+import { GOD_DEFAULTS, type GodState, type GodWeather, LIMITS, parseGod } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
@@ -530,6 +531,7 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyM" && !e.repeat) minimap.toggleBig();
     if (e.code === "KeyN" && !e.repeat) minimap.toggle();
+    if (e.code === "KeyR" && !e.repeat && controls.mode() === "walk") combat.reload();
     if (minimap.bigOpen() && (e.code === "Equal" || e.code === "NumpadAdd")) minimap.zoomBig(1);
     if (minimap.bigOpen() && (e.code === "Minus" || e.code === "NumpadSubtract")) minimap.zoomBig(-1);
   });
@@ -1051,6 +1053,10 @@ async function start(): Promise<void> {
       return;
     }
     for (const b of down) {
+      if (b === 2 && combat.current().magazine && controls.mode() === "walk") {
+        combat.reload(); // X with a gun in hand reloads it
+        continue;
+      }
       if (BUTTONS[b]?.key) key(BUTTONS[b].key!, true);
       if ((b === 14 || b === 15) && minimap.bigOpen()) {
         minimap.zoomBig(b === 15 ? 1 : -1); // with the map open, the d-pad zooms it
@@ -1077,6 +1083,96 @@ async function start(): Promise<void> {
     else controls.lookBy(st.look.x * 900 * dt, st.look.y * 600 * dt);
   };
   void FIRE;
+
+  // God mode: a switchboard in the menu for bending the rules; applied each frame while it's on
+  const GOD_KEY = "ardudwy-god";
+  let god: GodState = (() => {
+    try {
+      return parseGod(localStorage.getItem(GOD_KEY));
+    } catch {
+      return { ...GOD_DEFAULTS };
+    }
+  })();
+  const saveGod = () => {
+    try {
+      localStorage.setItem(GOD_KEY, JSON.stringify(god));
+    } catch {
+      /* not kept */
+    }
+  };
+  const set = <K extends keyof GodState>(k: K) => (v: GodState[K]) => {
+    god = { ...god, [k]: v };
+    saveGod();
+  };
+  const teleportTargets = () => [
+    { name: "Castell Harlech", x: 0, z: 30 },
+    ...places.places.filter((p) => p.kind === "town" || p.kind === "village" || p.kind === "hamlet").map((p) => ({ name: p.name, x: p.x, z: p.z })),
+    ...(rail?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
+    ...PUBS.map((pub) => {
+      const b = world.buildings.find((x) => x.id === pub.building);
+      return b?.door ? { name: pub.name, x: b.door[0] + 2, z: b.door[1] + 2 } : undefined;
+    }).filter((t): t is { name: string; x: number; z: number } => !!t),
+  ];
+  let teleportPick = 0;
+  // built just before the game loop starts, once everything it reads (the clock, drink, health...) exists
+  const buildGodMode = () => menu.addSection("God mode", (ui) => {
+    ui.toggle("God mode", () => god.on, set("on"));
+    ui.note("Nothing below applies until God mode is on. Kept between visits.");
+    ui.toggle("Infinite health", () => god.infiniteHealth, set("infiniteHealth"));
+    ui.toggle("Infinite sanity", () => god.infiniteSanity, set("infiniteSanity"));
+    ui.toggle("Infinite ammo", () => god.infiniteAmmo, set("infiniteAmmo"));
+    ui.toggle("Rapid fire", () => god.rapidFire, set("rapidFire"));
+    ui.toggle("Cars take no damage", () => god.noCarDamage, set("noCarDamage"));
+    ui.cycle("Wanted level", [-1, 0, 1, 2, 3, 4, 5], (v) => (v < 0 ? "as the game decides" : `held at ${v} ★`), () => god.wantedLock, set("wantedLock"));
+    ui.slider("Time speed (x)", LIMITS.timeScale[0], LIMITS.timeScale[1], 0.5, () => god.timeScale, set("timeScale"));
+    ui.slider("Walking speed (x)", LIMITS.walkPace[0], LIMITS.walkPace[1], 0.25, () => god.walkPace, set("walkPace"));
+    ui.slider("Car power (x)", LIMITS.carPower[0], LIMITS.carPower[1], 0.25, () => god.carPower, set("carPower"));
+    ui.slider("Traffic (x)", LIMITS.traffic[0], LIMITS.traffic[1], 0.1, () => god.traffic, set("traffic"));
+    ui.cycle<GodWeather>("Weather", ["any", "clear", "cloudy", "rain", "fog"], (v) => (v === "any" ? "changes as it will" : `held: ${v}`), () => god.weather, set("weather"));
+    ui.slider("Time of day (hours)", 0, 23.99, 0.25, () => clock.minutes / 60, (h) => (clock.minutes = h * 60));
+    ui.slider("Health", 1, 100, 1, () => combat.view().health, (h) => combat.setHealth(h));
+    ui.slider("Sanity", 0, 100, 1, () => habit.sanity, (v) => (habit.sanity = v));
+    ui.slider("Drink (units)", 0, 30, 0.5, () => drunk.units, (v) => (drunk.units = v));
+    ui.action("Give every weapon (and its ammo)", () => {
+      for (const w of WEAPONS) combat.give(w.id);
+      overlay.say("Every weapon, and ammo for the guns.");
+    });
+    ui.action("Five of every substance", () => {
+      for (const sub of SUBSTANCES) habit.stash[sub.id] += 5;
+      overlay.say("Five of everything.");
+    });
+    ui.action("£1,000", () => {
+      wallet.cash += 1000;
+      overlay.say("£1,000 richer.");
+    });
+    ui.action("Sober up", () => {
+      habit.active = [];
+      drunk.units = 0;
+      overlay.say("Clear-headed again.");
+    });
+    ui.action("Repair the car", () => {
+      const car = controls.car();
+      if (car) {
+        car.damage = 0;
+        burningSince = undefined;
+        overlay.say("Good as new.");
+      }
+    });
+    ui.cycle("Teleport to", Array.from({ length: 80 }, (_, i) => i), (i) => teleportTargets()[i % Math.max(1, teleportTargets().length)]?.name ?? "-", () => teleportPick, (i) => (teleportPick = i));
+    ui.action("Go there", () => {
+      const list = teleportTargets();
+      const t = list[teleportPick % Math.max(1, list.length)];
+      if (!t) return;
+      if (indoors) {
+        scene.remove(indoors.room);
+        indoors = undefined;
+        controls.setIndoors(undefined);
+      }
+      controls.respawn(t.x, t.z);
+      overlay.say(`You arrive at ${t.name}.`);
+      menu.close();
+    });
+  });
 
   // The weapon wheel: hold Q, point, scroll to change the weapon in a slot, let go to take it up.
   const wheel = createWheel();
@@ -1283,6 +1379,7 @@ async function start(): Promise<void> {
   let last = performance.now();
   let frames = 0;
   let windowStart = last;
+  buildGodMode();
   renderer.setAnimationLoop((now) => {
     const real = Math.min((now - last) / 1000, 0.1);
     // paused in the menu; time slows while you choose a weapon
@@ -1351,7 +1448,21 @@ async function start(): Promise<void> {
     // what you have taken, and what you pick up
     stepHabit(habit, dt);
     const high = effects(habit);
-    controls.setPace(high.pace);
+    controls.setPace(high.pace * (god.on ? god.walkPace : 1));
+    combat.setRapidFire(god.on && god.rapidFire);
+    combat.setInfiniteAmmo(god.on && god.infiniteAmmo);
+    if (god.on) {
+      if (god.infiniteHealth) combat.setHealth(100);
+      if (god.infiniteSanity) habit.sanity = 100;
+      if (god.wantedLock >= 0) combat.setWanted(god.wantedLock);
+    }
+    {
+      const car = controls.car();
+      if (car) {
+        car.tune = god.on ? god.carPower : 1;
+        if (god.on && god.noCarDamage) car.damage = 0;
+      }
+    }
     combat.setModifiers(high);
     if (habit.harm > 0) {
       combat.hurt(habit.harm, now / 1000, "Overdosed");
@@ -1428,7 +1539,7 @@ async function start(): Promise<void> {
         if (p.taken || Math.hypot(p.x - me.x, p.z - me.z) > 1.0) continue;
         p.taken = true;
         const w = WEAPONS.find((x) => x.id === p.id)!;
-        overlay.say(combat.give(p.id) ? `Picked up: ${w.name}. Hold Q for the weapon wheel.` : `${w.name}: you've already got one.`);
+        overlay.say(combat.give(p.id) ? `Picked up: ${w.name}. Hold Q for the weapon wheel.` : w.magazine ? `${w.name}: you take its ammo.` : `${w.name}: you've already got one.`);
       }
       const found = pickUpCash(cashDrops, wallet, me.x, me.z, 1.0);
       if (found > 0) overlay.say(`Picked up £${found}.`);
@@ -1515,7 +1626,12 @@ async function start(): Promise<void> {
     );
 
     // the clock, the weather and the light
-    stepClock(clock, dt);
+    stepClock(clock, dt * (god.on ? god.timeScale : 1));
+    if (god.on && god.weather !== "any") {
+      weather.kind = weather.next = god.weather;
+      weather.blend = 1;
+      weather.left = 9999;
+    }
     stepWeather(weather, dt, Math.random);
     const light = lightingAt(clock.minutes, weather);
     const sunNow = sunAt(clock.minutes);
@@ -1614,7 +1730,7 @@ async function start(): Promise<void> {
     // traffic: keep the numbers to the time of day, then drive
     {
       const me = controls.player();
-      const want = Math.round(MAX_TRAFFIC * densityAt(clock.minutes));
+      const want = Math.min(traffic.length + 3, Math.round(MAX_TRAFFIC * densityAt(clock.minutes) * (god.on ? god.traffic : 1)), MAX_TRAFFIC);
       for (let i = traffic.length - 1; i >= 0; i--) {
         const p = vehiclePose(traffic[i], driveGraph);
         const d = Math.hypot(p.x - me.x, p.z - me.z);

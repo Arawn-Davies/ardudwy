@@ -20,6 +20,7 @@ const KEYBOARD: [string, string][] = [
   ["Q (hold)", "weapon wheel"],
   ["1-5", "weapon slots"],
   ["T / G", "choose / take what you're holding"],
+  ["R", "reload"],
   ["M / N", "large map / corner map"],
   ["Esc", "this menu"],
 ];
@@ -156,6 +157,7 @@ export function createMenu(opts: {
   note.style.cssText = "margin-top:8px;color:#a9b4ad;";
   panel.appendChild(note);
 
+  const aboutAt = panel.childElementCount; // extra sections go in before About
   heading("About");
   const about = document.createElement("div");
   about.textContent = opts.about;
@@ -204,9 +206,43 @@ export function createMenu(opts: {
   };
   let onClose = () => {};
   close = () => api.close();
+  /** Add a section of settings (before About): switches, sliders, choices and one-press actions. */
+  const addSection = (title: string, build: (ui: {
+    toggle: (label: string, get: () => boolean, set: (v: boolean) => void) => void;
+    slider: (label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void) => void;
+    cycle: <T extends string | number>(label: string, options: T[], show: (v: T) => string, get: () => T, set: (v: T) => void) => void;
+    action: (label: string, act: () => void) => void;
+    note: (text: string) => void;
+  }) => void) => {
+    const before = panel.children[aboutAt] ?? null;
+    const start = panel.childElementCount;
+    heading(title);
+    build({
+      toggle: (label, get, set) => {
+        button(() => `${label}: ${get() ? "on" : "off"}`, () => set(!get()));
+      },
+      slider,
+      cycle: (label, options, show, get, set) => {
+        button(() => `${label}: ${show(get())}`, () => set(options[(options.indexOf(get()) + 1) % options.length]));
+      },
+      action: (label, act) => {
+        button(() => label, act);
+      },
+      note: (text) => {
+        const n = document.createElement("div");
+        n.textContent = text;
+        n.style.cssText = "margin:2px 10px 8px;color:#a9b4ad;";
+        panel.appendChild(n);
+      },
+    });
+    // move what was just added to sit before About
+    const added = Array.from(panel.children).slice(start);
+    for (const el of added) panel.insertBefore(el, before);
+  };
   return Object.assign(api, {
     onClose(fn: () => void) {
       onClose = fn;
     },
+    addSection,
   });
 }

@@ -434,3 +434,14 @@ test("the body leans out of a corner and dips its nose under braking", () => {
   drive(brake, { throttle: -1, steer: 0, handbrake: false }, 0.5);
   expect(brake.dive).toBeLessThan(-0.01); // nose down
 });
+
+test("a tuned engine pulls harder and goes faster flat out", () => {
+  const stock = newCar(0, 0, 0);
+  const tuned = newCar(0, 0, 0);
+  tuned.tune = 4;
+  for (let i = 0; i < 60 * 120; i++) {
+    stepCar(stock, { throttle: 1, steer: 0, handbrake: false }, 1 / 60, () => 0);
+    stepCar(tuned, { throttle: 1, steer: 0, handbrake: false }, 1 / 60, () => 0);
+  }
+  expect(tuned.speed).toBeGreaterThan(stock.speed * 1.3);
+});

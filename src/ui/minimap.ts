@@ -372,6 +372,9 @@ export function createMinimap(base: {
       g.fillRect(16, size - 22, bar, 4);
       g.fillText(metres >= 1000 ? `${metres / 1000} km` : `${metres} m`, 16, size - 30);
       g.fillText("scroll or + / - to zoom", size - 200 * k * 0.9, size - 12);
+      // the licence asks for credit where its data is shown as a map
+      g.font = `${Math.round(9 * k)}px ui-monospace, Menlo, monospace`;
+      g.fillText("© OpenStreetMap contributors", 16, size - 8);
       g.fillText("N ↑", size - 46, 26);
     },
   };

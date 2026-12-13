@@ -38,6 +38,8 @@ export type Car = {
   damage: number;
   /** The hardest it hit something solid since the game last looked, m/s; the game reads it and sets it back to 0. */
   crash: number;
+  /** Engine power, times stock (God mode); top speed rises with it. */
+  tune?: number;
 };
 
 const SAFE_HIT = 3; // m/s: bumps below this leave no mark
@@ -146,7 +148,8 @@ export function stepCar(
       if (car.speed < -STILL) {
         braking += BRAKE * input.throttle; // rolling backwards: W is the brake first
       } else {
-        const pull = Math.min(ENGINE, POWER / Math.max(Math.abs(car.speed), 1e-6)) * enginePower(car.damage);
+        const tune = car.tune ?? 1;
+        const pull = Math.min(ENGINE * tune, (POWER * tune) / Math.max(Math.abs(car.speed), 1e-6)) * enginePower(car.damage);
         drive = Math.min(pull * input.throttle, traction);
       }
     } else if (input.throttle < 0) {

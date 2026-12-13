@@ -21,6 +21,8 @@ export type SaveState = {
   cash?: number;
   /** Weapons you own, by id. */
   owned?: string[];
+  /** Rounds in each gun: in the magazine and spare. */
+  ammo?: Record<string, { mag: number; spare: number }>;
   /** The date, as days since 1 January 1970. */
   day?: number;
   /** Game time, minutes past midnight. */
@@ -65,6 +67,13 @@ export function parseSave(text: string | null): SaveState | undefined {
     weapon: o.weapon as number,
   };
   if (o.car !== undefined) s.car = o.car as SaveState["car"];
+  if (o.ammo && typeof o.ammo === "object") {
+    s.ammo = {};
+    for (const [id, v] of Object.entries(o.ammo as Record<string, unknown>)) {
+      const a = v as { mag?: unknown; spare?: unknown };
+      if (a && Number.isInteger(a.mag) && Number.isInteger(a.spare) && (a.mag as number) >= 0 && (a.spare as number) >= 0) s.ammo[id] = { mag: a.mag as number, spare: a.spare as number };
+    }
+  }
   if (Array.isArray(o.owned) && o.owned.every((v) => typeof v === "string")) s.owned = o.owned as string[];
   if (Number.isInteger(o.day)) s.day = o.day as number;
   if (finite(o.minutes)) s.minutes = ((o.minutes % 1440) + 1440) % 1440;

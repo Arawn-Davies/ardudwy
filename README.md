@@ -126,6 +126,21 @@ Knocked down, people go as ragdolls: thrown the way the blow came (a car,
 a punch, a bullet), tumbling with arms and legs flailing, bouncing and
 sliding to a stop sprawled on the ground, stopped by walls.
 
+Guns carry ammunition: a magazine and spare rounds (the pistol starts with
+12 and 36 more). An empty gun reloads by itself if there are spares; R
+reloads (X on a controller with a gun in hand); picking up a gun you already
+have gives you its ammo. The HUD shows what's left, as "Pistol 9/36".
+
+God mode, in the pause menu, bends the rules while it's switched on:
+infinite health, sanity or ammo, rapid fire, no car damage, the wanted level
+held at any number of stars, time sped up, slowed or stopped, walking speed,
+car power, traffic, fixed weather, the time of day, health, sanity and drink
+set outright, every weapon, five of every substance, £1,000, sobering up,
+repairing the car, and teleporting to any town, station or pub. It's kept
+between visits.
+
+The controls and the data credits live in the pause menu, not on screen.
+
 Escape (or a controller's Menu button) pauses the game and opens the menu:
 settings (controller on or off, look sensitivity, invert look, stick
 deadzone, all kept between visits), every control for keyboard and
