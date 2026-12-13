@@ -1,0 +1,166 @@
+#include "text.h"
+
+#include <algorithm>
+#include <fstream>
+#include <iterator>
+
+#include "gl.h"
+
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "stb_truetype.h"
+
+namespace {
+
+constexpr int ATLAS = 1024;
+
+// the characters baked: printable ASCII, Latin-1, Latin Extended-A
+const int RANGES[][2] = {{32, 95}, {160, 96}, {0x100, 128}};
+
+const char* VS = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec2 aUv;
+layout(location = 2) in vec3 aColour;
+uniform vec2 uScreen;
+out vec2 vUv;
+out vec3 vColour;
+void main() {
+  vUv = aUv;
+  vColour = aColour;
+  gl_Position = vec4(aPos.x / uScreen.x * 2.0 - 1.0, 1.0 - aPos.y / uScreen.y * 2.0, 0.0, 1.0);
+}
+)";
+
+const char* FS = R"(#version 300 es
+precision highp float;
+in vec2 vUv;
+in vec3 vColour;
+uniform sampler2D uAtlas;
+out vec4 outColour;
+void main() { outColour = vec4(vColour, texture(uAtlas, vUv).r); }
+)";
+
+unsigned compile(unsigned kind, const char* src) {
+  unsigned s = glCreateShader(kind);
+  glShaderSource(s, 1, &src, nullptr);
+  glCompileShader(s);
+  return s;
+}
+
+/** The next code point of a UTF-8 string, from `i` (moved on past it). */
+unsigned nextCode(const std::string& s, size_t& i) {
+  const unsigned char c = s[i++];
+  if (c < 0x80) return c;
+  int extra = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : 1;
+  unsigned code = c & (0x3F >> extra);
+  while (extra-- > 0 && i < s.size()) code = (code << 6) | (s[i++] & 0x3F);
+  return code;
+}
+
+}  // namespace
+
+Text::Text(const std::string& ttf) {
+  std::ifstream f(ttf, std::ios::binary);
+  std::vector<unsigned char> font((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  if (font.empty()) return;
+  std::vector<unsigned char> atlas(size_t(ATLAS) * ATLAS);
+  stbtt_pack_context pack;
+  if (!stbtt_PackBegin(&pack, atlas.data(), ATLAS, ATLAS, 0, 1, nullptr)) return;
+  stbtt_PackSetOversampling(&pack, 2, 2);
+  for (const auto& r : RANGES) {
+    std::vector<stbtt_packedchar> chars(r[1]);
+    stbtt_PackFontRange(&pack, font.data(), 0, bakedSize_, r[0], r[1], chars.data());
+    for (int k = 0; k < r[1]; k++) {
+      stbtt_aligned_quad q;
+      float x = 0, y = 0;
+      stbtt_GetPackedQuad(chars.data(), ATLAS, ATLAS, k, &x, &y, &q, 0);
+      glyphs_.push_back({q.x0, q.y0, q.x1, q.y1, q.s0, q.t0, q.s1, q.t1, chars[k].xadvance});
+      codes_.push_back(unsigned(r[0] + k));
+    }
+  }
+  stbtt_PackEnd(&pack);
+
+  glGenTextures(1, &texture_);
+  glBindTexture(GL_TEXTURE_2D, texture_);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, ATLAS, ATLAS, 0, GL_RED, GL_UNSIGNED_BYTE, atlas.data());
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  program_ = glCreateProgram();
+  glAttachShader(program_, compile(GL_VERTEX_SHADER, VS));
+  glAttachShader(program_, compile(GL_FRAGMENT_SHADER, FS));
+  glLinkProgram(program_);
+  glGenVertexArrays(1, &vao_);
+  glBindVertexArray(vao_);
+  glGenBuffers(1, &vbo_);
+  glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+  glEnableVertexAttribArray(0);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 7 * sizeof(float), nullptr);
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 7 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
+  glEnableVertexAttribArray(2);
+  glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 7 * sizeof(float), reinterpret_cast<void*>(4 * sizeof(float)));
+  glBindVertexArray(0);
+}
+
+Text::~Text() {
+  if (texture_) glDeleteTextures(1, &texture_);
+  if (vbo_) glDeleteBuffers(1, &vbo_);
+  if (vao_) glDeleteVertexArrays(1, &vao_);
+  if (program_) glDeleteProgram(program_);
+}
+
+const Text::Glyph* Text::glyph(unsigned code) const {
+  auto it = std::lower_bound(codes_.begin(), codes_.end(), code);
+  if (it == codes_.end() || *it != code) it = std::lower_bound(codes_.begin(), codes_.end(), unsigned('?'));
+  return &glyphs_[size_t(it - codes_.begin())];
+}
+
+void Text::begin(int width, int height) {
+  width_ = width;
+  height_ = height;
+  verts_.clear();
+}
+
+void Text::write(const std::string& utf8, float x, float y, float size, glm::vec3 colour, float align) {
+  if (!texture_) return;
+  const float k = size / bakedSize_;
+  float total = 0;
+  for (size_t i = 0; i < utf8.size();) total += glyph(nextCode(utf8, i))->advance * k;
+  x -= total * align;
+  // a shadow, then the text, as the web game's HUD
+  for (int pass = 0; pass < 2; pass++) {
+    const float off = pass == 0 ? std::max(1.0f, size / 14) : 0;
+    const glm::vec3 c = pass == 0 ? glm::vec3(0) : colour;
+    float pen = x + off;
+    for (size_t i = 0; i < utf8.size();) {
+      const Glyph* g = glyph(nextCode(utf8, i));
+      const float x0 = pen + g->x0 * k, x1 = pen + g->x1 * k, y0 = y + off + g->y0 * k, y1 = y + off + g->y1 * k;
+      const float quad[6][4] = {{x0, y0, g->s0, g->t0}, {x1, y0, g->s1, g->t0}, {x0, y1, g->s0, g->t1},
+                                {x1, y0, g->s1, g->t0}, {x1, y1, g->s1, g->t1}, {x0, y1, g->s0, g->t1}};
+      for (const auto& v : quad) verts_.insert(verts_.end(), {v[0], v[1], v[2], v[3], c.r, c.g, c.b});
+      pen += g->advance * k;
+    }
+  }
+}
+
+void Text::end() {
+  if (!texture_ || verts_.empty()) return;
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glUseProgram(program_);
+  glUniform2f(glGetUniformLocation(program_, "uScreen"), float(width_), float(height_));
+  glUniform1i(glGetUniformLocation(program_, "uAtlas"), 0);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, texture_);
+  glBindVertexArray(vao_);
+  glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(verts_.size() * sizeof(float)), verts_.data(), GL_STREAM_DRAW);
+  glDrawArrays(GL_TRIANGLES, 0, GLsizei(verts_.size() / 7));
+  glBindVertexArray(0);
+  glDisable(GL_BLEND);
+  glEnable(GL_DEPTH_TEST);
+  glEnable(GL_CULL_FACE);
+}

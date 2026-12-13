@@ -1,18 +1,6 @@
 import * as THREE from "three";
 
-/** Ground colours by land-cover class name (sRGB). Unknown classes are drawn as grass. */
-const COLOURS: Record<string, number> = {
-  grass: 0x5d7b42,
-  field: 0x7b964c,
-  gardens: 0x657f48,
-  fairway: 0x6e9a46,
-  heath: 0x6d6a3c,
-  woodland: 0x3d5530,
-  marsh: 0x58684a,
-  sand: 0xcdbf90,
-  rock: 0x7b776d,
-  shore: 0x9c9379,
-};
+import { COVER_COLOURS as COLOURS } from "../shared/look";
 
 /** Read a square uint8 land-cover grid, checking its size. */
 export function decodeCover(buf: ArrayBuffer, samples: number): Uint8Array {

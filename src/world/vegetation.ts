@@ -21,14 +21,10 @@ export function decodePlants(buf: ArrayBuffer): Float32Array {
   return out;
 }
 
-/** One instanced mesh: a rounded crown per plant, standing on the ground. */
-export function buildVegetationMesh(
-  plants: Float32Array,
-  groundHeight: (x: number, z: number) => number,
-  kind: PlantKind,
-): THREE.InstancedMesh {
+/** A plant's crown, one unit tall with its foot at y = 0: a lumpy polyhedron (finer for `high` detail). */
+export function plantGeometry(kind: PlantKind, high: boolean): THREE.BufferGeometry {
   const shape = SHAPES[kind];
-  const geometry = new THREE.IcosahedronGeometry(0.5, shape.detail + (graphicsWanted().trees === "high" ? 1 : 0));
+  const geometry = new THREE.IcosahedronGeometry(0.5, shape.detail + (high ? 1 : 0));
   // a lumpy crown, not a smooth ball: push each point in or out a little, the same for shared corners
   const p = geometry.getAttribute("position");
   for (let i = 0; i < p.count; i++) {
@@ -42,32 +38,65 @@ export function buildVegetationMesh(
   const box = geometry.boundingBox!;
   geometry.translate(0, -box.min.y, 0);
   geometry.scale(1, 1 / (box.max.y - box.min.y), 1);
-  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
-  addDetail(material, makeDetail("ground"), 1.6, 0.7); // clumps of leaves
+  return geometry;
+}
+
+/**
+ * Where each plant stands, how big and which way it's turned (a 4 x 4 matrix each, column-major), and
+ * its green (linear RGB): varied repeatably by its index `first + i`, so a wood isn't a grid of clones.
+ */
+export function plantTransforms(
+  plants: Float32Array,
+  groundHeight: (x: number, z: number) => number,
+  kind: PlantKind,
+  first = 0,
+): { matrices: Float32Array; colours: Float32Array } {
+  const shape = SHAPES[kind];
   const count = plants.length / 3;
-  const mesh = new THREE.InstancedMesh(geometry, material, count);
+  const matrices = new Float32Array(count * 16);
+  const colours = new Float32Array(count * 3);
   const m = new THREE.Matrix4();
   const pos = new THREE.Vector3();
   const quat = new THREE.Quaternion();
   const scale = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
   const tint = new THREE.Color();
-  for (let i = 0; i < count; i++) {
-    const x = plants[i * 3];
-    const z = plants[i * 3 + 1];
-    const h = plants[i * 3 + 2];
-    // vary girth and turn each plant, repeatably, so a wood is not a grid of clones
+  for (let k = 0; k < count; k++) {
+    const i = first + k;
+    const x = plants[k * 3];
+    const z = plants[k * 3 + 1];
+    const h = plants[k * 3 + 2];
     const vary = ((i * 2654435761) >>> 0) / 4294967296;
     const w = h * shape.width * (0.8 + 0.4 * vary);
     pos.set(x, groundHeight(x, z), z);
     quat.setFromAxisAngle(up, vary * Math.PI * 2);
     scale.set(w, h, w);
-    mesh.setMatrixAt(i, m.compose(pos, quat, scale));
+    m.compose(pos, quat, scale).toArray(matrices, k * 16);
     // no two trees quite the same green
     const vary2 = ((i * 1597334677) >>> 0) / 4294967296;
     tint.set(shape.colour).offsetHSL((vary2 - 0.5) * 0.05, (vary - 0.5) * 0.15, (vary2 - 0.5) * 0.12);
-    mesh.setColorAt(i, tint);
+    colours[k * 3] = tint.r;
+    colours[k * 3 + 1] = tint.g;
+    colours[k * 3 + 2] = tint.b;
   }
+  return { matrices, colours };
+}
+
+/** One instanced mesh: a rounded crown per plant, standing on the ground. */
+export function buildVegetationMesh(
+  plants: Float32Array,
+  groundHeight: (x: number, z: number) => number,
+  kind: PlantKind,
+): THREE.InstancedMesh {
+  const geometry = plantGeometry(kind, graphicsWanted().trees === "high");
+  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
+  addDetail(material, makeDetail("ground"), 1.6, 0.7); // clumps of leaves
+  const count = plants.length / 3;
+  const mesh = new THREE.InstancedMesh(geometry, material, count);
+  const { matrices, colours } = plantTransforms(plants, groundHeight, kind);
+  mesh.instanceMatrix.array.set(matrices);
+  const tint = new THREE.Color();
+  for (let i = 0; i < count; i++) mesh.setColorAt(i, tint.setRGB(colours[i * 3], colours[i * 3 + 1], colours[i * 3 + 2]));
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   mesh.instanceMatrix.needsUpdate = true;
   mesh.computeBoundingSphere();

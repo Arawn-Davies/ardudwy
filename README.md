@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/brand/logo-512.png" alt="Ardudwy" width="200"></p>
+
 # Ardudwy
 
 **An open-world sandbox game set on the real coast of north-west Wales, playable in your browser.**
@@ -70,6 +72,7 @@ Every control, for each vehicle, is in [docs/controls.md](docs/controls.md) and 
 - [Controls](docs/controls.md): every key and button, and the console's commands.
 - [Building and running](docs/building.md): setup on each platform and the data pipeline.
 - [Data sources](docs/data-sources.md): where every piece of the world comes from.
+- [Native ports](ports/README.md): the Switch (homebrew) port, and how the ports share the web game's code.
 
 ```sh
 npm test                                                  # the game's tests

@@ -7,3 +7,6 @@ __pycache__/
 .superpowers/
 photos/
 .DS_Store
+/ports/build/
+/ports/*/out/
+/ports/switch/build/
