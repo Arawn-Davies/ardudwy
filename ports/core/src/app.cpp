@@ -212,6 +212,11 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       script_->saveGame();
       saveAge_ = 0;
     }
+    boardsAge_ += dt;
+    if (boardsAge_ > 1) {
+      boards_ = script_->boards(view_.x, view_.z);
+      boardsAge_ = 0;
+    }
     marksAge_ += dt;
     if (marksAge_ > 0.25f) {
       marks_ = script_->mapMarks();
@@ -236,6 +241,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   const glm::vec3 look(view_.lookX, view_.lookY, view_.lookZ);
   const glm::vec3 up = glm::vec3(glm::rotate(glm::mat4(1), view_.roll, glm::normalize(look - eye)) * glm::vec4(0, 1, 0, 0));
   f.viewProj = proj * glm::lookAt(eye, look, up);
+  viewProj_ = f.viewProj;
   f.eye = eye;
   // the light, from the web game's sky: the sun where the clock puts it, the weather's haze
   f.sunDir = glm::normalize(glm::vec3(sky_.sunX, std::max(sky_.sunY, 0.05f), sky_.sunZ));
@@ -374,6 +380,28 @@ void App::hud(int width, int height) {
     }
     text_->rect(cx - 60 * s, cy - 18 * s, 120 * s, 36 * s, glm::vec3(0.04f), 0.85f);
     text_->write(view_.wheelCurrent, cx, cy + 5 * s, 13 * s, glm::vec3(1), 0.5f);
+  }
+  drawBoards(width, height);
+  // a panel of text (the timetable), bottom centre, as the web game's dialogue box
+  if (!view_.panel.empty()) {
+    std::vector<std::string> lines;
+    std::string cur;
+    for (char c : view_.panel) {
+      if (c == '\n') {
+        lines.push_back(cur);
+        cur.clear();
+      } else
+        cur += c;
+    }
+    lines.push_back(cur);
+    const float fs = 16 * s, line = 22 * s;
+    float w = 0;
+    for (const auto& l : lines) w = std::max(w, text_->width(l, fs));
+    w = std::min(w + 32 * s, width * 0.94f);
+    const float h = 24 * s + line * float(lines.size());
+    const float bx = (width - w) / 2, by = height - h - 60 * s;
+    text_->rect(bx, by, w, h, glm::vec3(0.06f, 0.07f, 0.08f), 0.88f);
+    for (size_t k = 0; k < lines.size(); k++) text_->write(lines[k], bx + 16 * s, by + 12 * s + fs + line * float(k), fs, glm::vec3(1));
   }
   // someone talking to you: their words, then your choices (the highlighted one lit), bottom centre
   if (view_.talkPick >= 0) {
@@ -532,4 +560,29 @@ void App::drawBigMap(int width, int height) {
   }
   text_->write("Map · left stick: move · D-pad ←/→: zoom · A: back to you · X: go there · B: close", x0, pad + 12 * s, 15 * s, glm::vec3(1));
   text_->end();
+}
+
+void App::drawBoards(int width, int height) {
+  // the departure boards on the platforms, as the web game's (a navy board, the station in amber, the next
+  // three departures, on time in green, late or replaced in red): drawn where each stands, sized by distance
+  for (const auto& b : boards_) {
+    const glm::vec4 c = viewProj_ * glm::vec4(b.x, b.y, b.z, 1);
+    if (c.w < 1) continue;  // behind you
+    const float px = (c.x / c.w * 0.5f + 0.5f) * width, py = (0.5f - c.y / c.w * 0.5f) * height;
+    // the web game's sprite is 4 m by 2 m; its height on screen, from how far off it is
+    const float bh = 2.0f / (c.w * std::tan(glm::radians(30.0f))) * height * 0.5f;
+    if (bh < 14) continue;  // too far to read
+    const float bw = bh * 2, k = bh / 256;  // in the web board's 512 x 256 units
+    if (px + bw / 2 < 0 || px - bw / 2 > width || py + bh / 2 < 0 || py - bh / 2 > height) continue;
+    const float x0 = px - bw / 2, y0 = py - bh / 2;
+    const glm::vec3 amber = rgb(0xffb000);
+    text_->rect(x0, y0, bw, bh, rgb(0x0b1a2e), 1);
+    text_->write(b.name.substr(0, 24), x0 + 16 * k, y0 + 40 * k, 30 * k, amber, 0);
+    for (size_t i = 0; i < b.rows.size(); i++) {
+      const auto& r = b.rows[i];
+      text_->write(r.due + " " + r.to.substr(0, 16), x0 + 16 * k, y0 + (96 + 56 * float(i)) * k, 24 * k, amber, 0);
+      text_->write(r.status, x0 + 16 * k, y0 + (122 + 56 * float(i)) * k, 24 * k, r.onTime ? rgb(0x7ee07a) : rgb(0xff6b4a), 0);
+    }
+    if (b.rows.empty()) text_->write("No more trains today", x0 + 16 * k, y0 + 110 * k, 24 * k, amber, 0);
+  }
 }

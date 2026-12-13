@@ -291,6 +291,7 @@ View Script::step(const PadInput& pad, float dt) {
     JS_FreeValue(ctx, tk);
   }
   v.scope = float(num(ctx, r, "scope"));
+  v.panel = str(ctx, r, "panel");
   {
     JSValue wh = JS_GetPropertyStr(ctx, r, "wheel");
     if (JS_IsObject(wh)) {
@@ -514,6 +515,22 @@ bool Script::loadGame(float& x, float& z) {
 }
 
 void Script::saveGame() { JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "saveGame", 0, nullptr)); }
+
+std::vector<Script::Board> Script::boards(float x, float z) {
+  JSValue args[2] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z)};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "boards", 2, args);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const nlohmann::json j = nlohmann::json::parse(s ? s : "[]");
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  std::vector<Board> out;
+  for (const auto& b : j) {
+    Board bd{b[0].get<float>(), b[1].get<float>(), b[2].get<float>(), b[3].get<std::string>(), {}};
+    for (const auto& row : b[4]) bd.rows.push_back({row[0].get<std::string>(), row[1].get<std::string>(), row[2].get<std::string>(), row[3].get<bool>()});
+    out.push_back(std::move(bd));
+  }
+  return out;
+}
 
 void Script::teleport(float x, float z) {
   JSValue args[2] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z)};

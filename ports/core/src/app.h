@@ -63,6 +63,7 @@ class App {
   void drawMenu(int width, int height);
   void drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels);
   void drawBigMap(int width, int height);
+  void drawBoards(int width, int height);
 
   std::unique_ptr<Pack> pack_;
   std::unique_ptr<Script> script_;
@@ -82,6 +83,9 @@ class App {
   MenuView menu_;
   std::vector<Script::Mark> marks_;  // the maps' markers, refreshed a few times a second
   float marksAge_ = 1;
+  std::vector<Script::Board> boards_;  // the departure boards near you, refreshed each second
+  float boardsAge_ = 1;
+  glm::mat4 viewProj_{1};
   float saveAge_ = 0;  // the game is saved every two seconds, as the web game's
   int screenH_ = 720;
   // the large map (D-pad up): open, how far across, where it looks (following you until panned)

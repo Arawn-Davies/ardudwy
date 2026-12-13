@@ -52,7 +52,8 @@ import { dropCash } from "../items/cash";
 import { type Effects, SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "../items/substances";
 import { type ColourFilter, cssFilter } from "./cssFilter";
 import { buildWeaponMesh } from "../combat/weaponMesh";
-import { parseRailway } from "../world/railway";
+import { parseRailway, type Railway } from "../world/railway";
+import { type BusStop, boardLines, boardSpots, createCoaches, nearestStop, placeBusStops, stopEncounter, timetableText } from "../world/busService";
 import { buildHumanFigure, strideAfter } from "../npc/human";
 import { BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
 import { BIKE_SEAT, buildBikeMesh } from "../items/bikeMesh";
@@ -116,6 +117,8 @@ export type View = {
   /** On foot, at the wheel, flying an aircraft or the free camera; how fast (mph) when driving. */
   mode: "walk" | "drive" | "pilot" | "fly";
   mph: number;
+  /** A panel of text over the game (the timetable), or "". */
+  panel: string;
   /** Aiming with a rifle: how far the scope's dark ring has come in (0 to 1). */
   scope: number;
   /** The weapon wheel, while LB's held: each slot (its name, the weapon in it), which is pointed at, what's in hand. */
@@ -410,6 +413,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   figure.group.add(canopy);
   let stride = 0;
   let heldId = "";
+  let timetable: string | undefined; // the timetable, while it's up
   let aimZoom = 1; // the field of view's scale, aiming
   let scope = 0;
   let planeRoll = 0; // the chase camera banks with the aircraft
@@ -824,9 +828,21 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
             near.figure.group.rotation.y = Math.atan2(-(me.x - near.figure.group.position.x), -(me.z - near.figure.group.position.z)); // they turn to you
           }
         }
+      } else if (pad.b && mode === "walk" && timetable) {
+        timetable = undefined; // B puts the timetable away
       } else if (pad.b && mode === "walk" && street) {
         const t2 = startStreetTalk(street, walker.pos.x, walker.pos.z);
         if (t2) talking = { ...t2, pick: 0 };
+      }
+      // the timetable for the nearest station (or the bus stop you're at): D-pad down, as the web game's J
+      if (pad.down && !talking && !ordering && !wheelOpen && railway && skyClock) {
+        timetable = timetable ? undefined : `${t(timetableText(railway, busStops, walker.pos.x, walker.pos.z, skyClock.minutes, skyClock.day ?? 0))}\n\n${t("(D-pad down or B to close)")}`;
+      }
+      // whoever's waiting at the bus stop you've come to may have a word
+      if (mode === "walk" && skyClock) {
+        const stop = nearestStop(busStops, walker.pos.x, walker.pos.z, 6);
+        const said = stop && stopEncounter(stop, skyClock.day ?? 0, skyClock.minutes, wallet, habit);
+        if (said) say(`${t(said)}  ·  ${t("D-pad down: the timetable")}`);
       }
       // walked off, or they went down: the talk's over
       if (talking?.indoor) {
@@ -1110,6 +1126,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
           ? t(`Your ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - floorAt(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`)
           : mode === "drive" ? `${carYear} ${t(cycling ? "bicycle" : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}` : "",
         hint,
+        panel: timetable ?? "",
       };
     },
   };
@@ -1123,6 +1140,12 @@ export const goneDown = (r: number, language: Lang) => wastedWord(r, language);
 let skyClock: Clock | undefined;
 /** The trains, once the railway's read. */
 let trainService: ReturnType<typeof createTrainService> | undefined;
+/** The railway, its bus stops (the poles and who's waiting are in the captured scenery), the departure
+ * boards and the replacement coaches: the web game's own (world/busService.ts). */
+let railway: Railway | undefined;
+let busStops: BusStop[] = [];
+let boardAt: { name: string; x: number; y: number; z: number }[] = [];
+let coaches: ReturnType<typeof createCoaches> | undefined;
 
 /** The railway (the bake's railway-built.json): the web game's own trains, to its timetable. */
 export function createTrains(railJson: unknown, floorAt: FloorAt) {
@@ -1149,6 +1172,13 @@ export function createTrains(railJson: unknown, floorAt: FloorAt) {
     return best >= 0 ? h[best + 2] : floorAt(x, z);
   };
   trainService = createTrainService(rail, railHeight, (car) => movers.add(car));
+  railway = rail;
+  const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
+  boardAt = boardSpots(rail).map((b) => ({ ...b, y: railHeight(b.x, b.z) + 2.0 }));
+  if (town && you) {
+    busStops = placeBusStops(rail.stations, you.places, town.traffic.driveGraph, ground, () => {}).stops;
+    coaches = createCoaches(town.traffic.driveGraph, ground, (o) => movers.add(o));
+  }
   return rail.stations.length;
 }
 
@@ -1199,6 +1229,10 @@ const SWITCH_CONTROLS: [string, string][] = [
   ["Y", "get in or out of your car; take one from the traffic"],
   ["ZR / ZL", "accelerate / brake and reverse"],
   ["Left stick (driving)", "steer; A: handbrake"],
+  ["LB (hold)", "the weapon wheel: right stick points, D-pad changes the weapon"],
+  ["ZL (on foot, a gun in hand)", "aim down the sights"],
+  ["D-pad up", "the large map"],
+  ["D-pad down", "the timetable for the nearest station or bus stop"],
   ["−", "fly freely; again, walk from right there"],
   ["+", "this menu"],
   ["D-pad, A, B", "move about the menu, choose, back"],
@@ -1435,7 +1469,9 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       }
       // the trains: sent out by the timetable, run on along the line (drawn with the movers)
       if (trainService && skyClock) {
-        trainService.dispatch(skyClock.day ?? 0, skyClock.minutes);
+        // what's due goes out; a coach by road for each one cancelled
+        for (const { svc, minutesIn } of trainService.dispatch(skyClock.day ?? 0, skyClock.minutes)) if (minutesIn < 30 && railway) coaches?.send(railway.stations, svc.dir, svc.id);
+        coaches?.step(dt);
         const events = trainService.step(dt, lampsOn, (k) => riding?.train === k);
         // riding: off on the platform side at the next stop
         const ev = riding ? events[riding.train] : undefined;
@@ -1604,6 +1640,16 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
 }
 
 /**
+ * The departure boards within `range` metres of (x, z), as JSON: [x, y, z, name, [[due, to, status, on
+ * time], ...]] each (the web game's own words, from the timetable).
+ */
+export function boards(x: number, z: number, range = 80): string {
+  if (!railway || !skyClock) return "[]";
+  const near = boardAt.filter((b) => Math.hypot(b.x - x, b.z - z) < range);
+  return JSON.stringify(near.map((b) => [b.x, b.y, b.z, b.name, boardLines(b.name, skyClock!.minutes, skyClock!.day ?? 0, railway!).map((r) => [r.due, r.to, t(r.status), r.onTime])]));
+}
+
+/**
  * The maps' markers (ui/mapMarkers.ts, the web game's), as JSON: [x, z, colour (sRGB hex), size, shape,
  * label?] each, for the corner map and the large map.
  */
@@ -1620,6 +1666,8 @@ export function mapMarks(): string {
     dealers: people ? [...people.dealers].map((i) => people.peds[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, people.graph)) : [],
     police: people ? people.peds.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, people.graph)) : [],
     stations: trainService?.stations,
+    busStops,
+    coaches: coaches?.running(),
     trains: trainService ? trainService.trains.map((tr, k) => (tr.done ? undefined : trainService!.pose(k, 0))).filter((p): p is { x: number; z: number; heading: number } => !!p) : [],
     traffic: town?.traffic.poses(),
     flights: airport?.flights.filter((f) => f.mesh.visible).map((f) => f.plane),

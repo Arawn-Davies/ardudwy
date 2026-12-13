@@ -69,6 +69,7 @@ struct View {
   int talkPick = -1;
   // what you've taken does to the view: a roll, the field of view's scale, a colour matrix and a blur
   float roll = 0, fovScale = 1, blur = 0, scope = 0;
+  std::string panel;  // text over the game (the timetable), or empty
   // the weapon wheel while LB's held: each slot's name, weapon and "n of m", empty or not; which is pointed at
   struct WheelSlot {
     std::string label, weapon, more;
@@ -152,6 +153,17 @@ class Script {
     std::string shape, label;
   };
   std::vector<Mark> mapMarks();
+  /** The departure boards near (x, z): where each stands, its station, its next departures. */
+  struct Board {
+    float x, y, z;
+    std::string name;
+    struct Row {
+      std::string due, to, status;
+      bool onTime;
+    };
+    std::vector<Row> rows;
+  };
+  std::vector<Board> boards(float x, float z);
   /** You, at (x, z) (the large map's "go there"). */
   void teleport(float x, float z);
   /** The splash's line `seconds` into the load (src/ui/loading.ts), from `start`, in `lang`. */
