@@ -237,6 +237,82 @@ for (const t of order) {
 }
 const left = world.chunks.filter((c) => !done.has(c));
 for (const c of left) bakeChunk(c);
+
+// what main.ts adds beside the world (ports/capture.sh): the railway, platforms, street lamps, doorstep
+// clutter, bus stops, signs. Instanced sets split by tile, each tile's part drawn within EXTRA_RANGE;
+// single things drawn within their own size, or always if they're big (the railway)
+const EXTRA_RANGE = 600;
+const extrasFile = process.argv[4] ?? "ports/build/extras.json";
+let extras = 0;
+try {
+  const list = JSON.parse(readFileSync(extrasFile, "utf8")) as {
+    name: string; position: string; normal: string; colour: string; index: string; matrix: number[]; hex: number; glow: number; instances?: string; tints?: string;
+  }[];
+  const f32 = (b: string) => (b ? new Float32Array(Uint8Array.from(Buffer.from(b, "base64")).buffer) : undefined);
+  const u32 = (b: string) => (b ? new Uint32Array(Uint8Array.from(Buffer.from(b, "base64")).buffer) : undefined);
+  for (const e of list) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(f32(e.position)!, 3));
+    const n = f32(e.normal);
+    if (n) g.setAttribute("normal", new THREE.BufferAttribute(n, 3));
+    const c = f32(e.colour);
+    if (c) g.setAttribute("color", new THREE.BufferAttribute(c, 3));
+    const ix = u32(e.index);
+    if (ix) g.setIndex(new THREE.BufferAttribute(ix, 1));
+    const mat = new THREE.MeshStandardMaterial({ color: e.hex, vertexColors: !!c });
+    if (e.glow) mat.emissive.setHex(0xffffff);
+    const world4 = new THREE.Matrix4().fromArray(e.matrix);
+    const inst = f32(e.instances ?? "");
+    if (inst) {
+      const tints = f32(e.tints ?? "");
+      const byTile = new Map<string, number[]>();
+      const at = new THREE.Vector3();
+      for (let i = 0; i < inst.length / 16; i++) {
+        at.set(inst[i * 16 + 12], inst[i * 16 + 13], inst[i * 16 + 14]).applyMatrix4(world4);
+        const key = `${Math.floor(at.x / manifest.tileSize)}_${Math.floor(at.z / manifest.tileSize)}`;
+        (byTile.get(key) ?? byTile.set(key, []).get(key)!).push(i);
+      }
+      for (const [key, ids] of byTile) {
+        const [tx, tz] = key.split("_").map(Number);
+        const m = new THREE.InstancedMesh(g, mat, ids.length);
+        m.name = e.name;
+        ids.forEach((i, k) => {
+          m.setMatrixAt(k, new THREE.Matrix4().fromArray(inst, i * 16));
+          if (tints) m.setColorAt(k, new THREE.Color(tints[i * 3], tints[i * 3 + 1], tints[i * 3 + 2]));
+        });
+        world4.decompose(m.position, m.quaternion, m.scale);
+        m.updateMatrixWorld(true);
+        const u: Unit = { kind: "chunk", x: (tx + 0.5) * manifest.tileSize, z: (tz + 0.5) * manifest.tileSize, range: EXTRA_RANGE, meshes: [] };
+        const packedMesh = packMesh(m, {});
+        if (packedMesh) {
+          u.meshes.push(packedMesh);
+          units.push(u);
+        }
+      }
+    } else {
+      const m = new THREE.Mesh(g, mat);
+      m.name = e.name;
+      world4.decompose(m.position, m.quaternion, m.scale);
+      m.updateMatrixWorld(true);
+      const packedMesh = packMesh(m, {});
+      if (!packedMesh) continue;
+      const size = Math.max(packedMesh.hi[0] - packedMesh.lo[0], packedMesh.hi[2] - packedMesh.lo[2]);
+      if (size > 2000) always.meshes.push(packedMesh);
+      else
+        units.push({
+          kind: "chunk",
+          x: (packedMesh.lo[0] + packedMesh.hi[0]) / 2,
+          z: (packedMesh.lo[2] + packedMesh.hi[2]) / 2,
+          range: Math.max(EXTRA_RANGE, size),
+          meshes: [packedMesh],
+        });
+    }
+    extras++;
+  }
+} catch (e) {
+  console.log(`extras: none (${extrasFile}: ${(e as Error).message}); run ports/capture.sh for the railway, lamps and the rest`);
+}
+if (extras) console.log(`extras: ${extras} from ${extrasFile}`);
 closeSync(pack);
 
 // the floor, on a 2 m grid over each tile, as the tiles' heights are encoded
