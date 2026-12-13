@@ -24,7 +24,7 @@ static const char* LOGIC_FILE = "romfs:/logic.js";
 static const char* LOGO_FILE = "romfs:/logo.png";
 static const char* FONT_FILE = "romfs:/DejaVuSans-Bold.ttf";
 #else
-static const char* WORLD_DIR = "public/world/";
+static const char* WORLD_DIR = "ports/build/world/";  // ports/bake.sh
 static const char* LOGIC_FILE = "ports/build/logic.js";
 static const char* LOGO_FILE = "public/logo.png";
 static const char* FONT_FILE = "ports/core/assets/DejaVuSans-Bold.ttf";

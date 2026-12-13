@@ -1,9 +1,8 @@
-// Meshes on the CPU: those from the shared code (the world, mirrored), the sea, the player.
+// Meshes on the CPU: the world's (baked, pack.*), the sea, the player.
 #pragma once
 
 #include "render.h"
 #include "script.h"
-#include "world.h"
 
 #include <string>
 #include <unordered_map>

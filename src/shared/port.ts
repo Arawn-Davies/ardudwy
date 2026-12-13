@@ -9,7 +9,6 @@ import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { t, useLang, type Lang } from "../ui/lang";
 import { wastedWord } from "../ui/wasted";
 import * as look from "./look";
-export { createWorldMirror } from "./portWorld";
 import { clockText, lightingAt, newWeather, stepClock, stepWeather, sunAt, type Clock } from "../world/sky";
 import { dateText, moonPhase, today } from "../world/calendar";
 

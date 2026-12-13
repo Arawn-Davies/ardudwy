@@ -4,6 +4,7 @@
 #   ports/desktop/build.sh shot 109 140 ports/desktop/out/harlech.png
 set -e
 cd "$(dirname "$0")/../.."
+ports/bake.sh
 npx vite build --config ports/core/js/vite.config.ts >/dev/null
 docker build -q -t ardudwy-desktop ports/desktop >/dev/null
 docker run --rm -v "$PWD":/work ardudwy-desktop sh -c \

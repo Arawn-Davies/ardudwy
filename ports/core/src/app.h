@@ -1,24 +1,23 @@
-// The game, for every native port. The world is the web game's own, built by its loader on the world
-// thread (builder.*) and mirrored here as meshes; the rules (walking, the camera, the sky, the place
-// names) are the web game's own, run from the logic bundle. This does the drawing and the HUD. A port's
-// shell (ports/sdl/) gives it a GL context, the controller and the time, and calls frame() each frame.
+// The game, for every native port. The world is the web game's own, baked on the computer
+// (ports/core/js/bake.ts) and streamed here from the card (pack.*); the rules (walking, the camera, the
+// sky, the place names) are the web game's own, run from the logic bundle. This draws them and the HUD.
+// A port's shell (ports/sdl/) gives it a GL context, the controller and the time, and calls frame().
 #pragma once
 
 #include <memory>
 #include <string>
-#include <unordered_map>
+#include <vector>
 
 #include <glm/glm.hpp>
 
-#include "builder.h"
 #include "geometry.h"
+#include "pack.h"
 #include "render.h"
 #include "script.h"
 #include "text.h"
-#include "world.h"
 
 struct AppConfig {
-  std::string worldDir;     // public/world/, ending in '/'
+  std::string worldDir;     // the baked world (pack.json, pack.bin, floor.bin) and places.json, ending in '/'
   std::string logicSource;  // the logic bundle's text
   std::string fontFile;     // a TrueType font for the HUD
   std::string lang = "en";
@@ -32,29 +31,31 @@ class App {
   void frame(const PadInput& pad, float dt, int width, int height);
   const View& view() const { return view_; }
   const Sky& sky() const { return sky_; }
-  /** Whether the world thread has the world up yet. */
-  bool worldReady() const { return builder_->ready(); }
+  /** The ground round the start is read before play, so the world is always ready. */
+  bool worldReady() const { return true; }
 
  private:
-  struct Item {
+  struct Drawn {
     Mesh mesh;
-    Instanced instanced;  // set for an instanced mesh (trees, bushes)
-    glm::mat4 model{1};
-    glm::vec3 lo{0}, hi{0};  // bounds in the world
-    bool shown = true;
+    Instanced instanced;
   };
-  void apply(WorldUpdate& u);
+  struct Unit {
+    enum State { Out, Loading, In } state = Out;
+    bool shown = false;
+    std::vector<Drawn> drawn;  // one per mesh, in the pack's order
+  };
+  void upload(LoadedUnit& u);
+  void stream(float x, float z);
   float floorAt(float x, float z) const;
   void hud(int width, int height);
 
-  World world_;  // the coarse heights: the ground until the web game's own has come
+  std::unique_ptr<Pack> pack_;
   std::unique_ptr<Script> script_;
-  std::unique_ptr<Builder> builder_;
   std::unique_ptr<Renderer> renderer_;
   std::unique_ptr<Text> text_;
-  std::unordered_map<int, Item> items_;
-  FloorPatch floor_;
+  std::vector<Unit> units_;
   Mesh sea_, figure_;
+  float seaLevel_ = 0;
   View view_;
   Sky sky_;
 };

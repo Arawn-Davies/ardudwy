@@ -1,6 +1,7 @@
 #include "app.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -8,13 +9,14 @@
 #include <stdexcept>
 
 #include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/type_ptr.hpp>
 
 namespace {
 
-constexpr float DRAW_RANGE = 3200;     // metres: mirrored meshes drawn within this of you
-constexpr int UPDATES_PER_FRAME = 4;   // batches of changes applied a frame (the rest wait their turn)
-constexpr float BIG = 20000;           // metres across: the backdrop (pushed back in depth, never culled by range)
+// as the web game streams its chunks (src/world/chunks.ts): freed past range x 1.3 + 150 m
+constexpr float FREE_FACTOR = 1.3f;
+constexpr float FREE_MARGIN = 150;
+constexpr int UPLOADS_PER_FRAME = 2;  // units uploaded a frame (the rest wait their turn)
+constexpr float BIG = 20000;          // metres across: the backdrop, pushed back in depth
 
 std::string readText(const std::string& path) {
   std::ifstream f(path, std::ios::binary);
@@ -25,74 +27,89 @@ std::string readText(const std::string& path) {
 
 }  // namespace
 
-App::App(const AppConfig& cfg) : world_(cfg.worldDir) {
+App::App(const AppConfig& cfg) {
+  pack_ = std::make_unique<Pack>(cfg.worldDir);
   script_ = std::make_unique<Script>(cfg.logicSource, [this](float x, float z) { return floorAt(x, z); });
   // the look comes from the web game's own code, through the bundle
-  world_.seaLevel = float(script_->look("SEA_LEVEL"));
+  seaLevel_ = float(script_->look("SEA_LEVEL"));
   Look look;
   look.sea = uint32_t(script_->look("SEA_COLOUR"));
   setLook(look);
   script_->createPlayer(cfg.startX, cfg.startZ, readText(cfg.worldDir + "places.json"), cfg.lang);
   script_->createSky();
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
-  // the world: the web game's loader, on a thread of its own (it reads world/... under worldDir's parent)
-  std::string root = cfg.worldDir;
-  if (root.size() >= 6 && root.compare(root.size() - 6, 6, "world/") == 0) root.resize(root.size() - 6);
-  builder_ = std::make_unique<Builder>(cfg.logicSource, root, cfg.startX, cfg.startZ);
 
   renderer_ = std::make_unique<Renderer>();
-  sea_.upload(seaMesh(45000, world_.seaLevel));
+  sea_.upload(seaMesh(45000, seaLevel_));
   figure_.upload(figureMesh(0x7c6a9a, 0x1f2430));
   text_ = std::make_unique<Text>(cfg.fontFile);
+
+  // what's always there (the coarse ground everywhere, the backdrop, water) and the chunks round the
+  // start, read before play so you never stand in an empty world
+  const auto t0 = std::chrono::steady_clock::now();
+  units_.resize(pack_->units().size());
+  for (size_t k = 0; k < units_.size(); k++) {
+    const PackUnit& u = pack_->units()[k];
+    const bool start = u.kind == PackUnit::Chunk && std::hypot(u.x - cfg.startX, u.z - cfg.startZ) <= u.range;
+    if (u.kind == PackUnit::Chunk && !start) continue;
+    LoadedUnit l = pack_->loadNow(int(k));
+    upload(l);
+  }
+  std::printf("world: read in %.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
 }
 
 float App::floorAt(float x, float z) const {
-  // the web game's own ground (detailed tiles, decks) round you, else the coarse heights until it comes
-  const float h = floor_.at(x, z);
-  return std::isnan(h) ? world_.floorHeight(x, z) : h;
+  const float h = pack_->floorAt(x, z);
+  return std::isnan(h) ? seaLevel_ : h;
 }
 
-void App::apply(WorldUpdate& u) {
-  for (int id : u.changes.remove) {
-    auto it = items_.find(id);
-    if (it == items_.end()) continue;
-    it->second.instanced.free();
-    it->second.mesh.free();
-    items_.erase(it);
+void App::upload(LoadedUnit& l) {
+  Unit& u = units_[size_t(l.unit)];
+  const PackUnit& pu = pack_->units()[size_t(l.unit)];
+  u.drawn.resize(pu.meshes.size());
+  for (size_t k = 0; k < pu.meshes.size(); k++) {
+    u.drawn[k].mesh.upload(l.geometry[k]);
+    if (!l.instances[k].empty()) u.drawn[k].instanced.upload(u.drawn[k].mesh, l.instances[k], l.tints[k]);
   }
-  for (MirrorMesh& m : u.changes.add) {
-    Item& it = items_[m.id];
-    it.model = glm::make_mat4(m.matrix);
-    it.mesh.upload(fromArrays(m.arrays, m.hex, m.glow));
-    if (!it.mesh.ready()) {
-      items_.erase(m.id);
+  u.state = Unit::In;
+}
+
+void App::stream(float x, float z) {
+  // what the loader has read since
+  LoadedUnit l;
+  for (int n = 0; n < UPLOADS_PER_FRAME && pack_->take(l); n++) upload(l);
+  if (const std::string e = pack_->error(); !e.empty()) throw std::runtime_error("world: " + e);
+  // the chunks: shown in range, read when they come in range, freed well past it
+  const auto& units = pack_->units();
+  for (size_t k = 0; k < units.size(); k++) {
+    const PackUnit& pu = units[k];
+    Unit& u = units_[k];
+    if (pu.kind != PackUnit::Chunk) {
+      u.shown = true;
       continue;
     }
-    if (!m.instances.empty()) {
-      std::vector<float> tints = m.tints;
-      if (tints.size() * 16 != m.instances.size() * 3) tints.assign(m.instances.size() / 16 * 3, 1.0f);
-      it.instanced.upload(it.mesh, m.instances, tints);
-      // the plants' box, moved into the world by the mesh's own matrix
-      it.lo = glm::vec3(it.model * glm::vec4(it.instanced.lo, 1));
-      it.hi = glm::vec3(it.model * glm::vec4(it.instanced.hi, 1));
-    } else {
-      // the mesh's box, moved into the world
-      glm::vec3 lo(1e9f), hi(-1e9f);
-      for (int k = 0; k < 8; k++) {
-        const glm::vec3 c(k & 1 ? it.mesh.hi.x : it.mesh.lo.x, k & 2 ? it.mesh.hi.y : it.mesh.lo.y, k & 4 ? it.mesh.hi.z : it.mesh.lo.z);
-        const glm::vec3 w = glm::vec3(it.model * glm::vec4(c, 1));
-        lo = glm::min(lo, w);
-        hi = glm::max(hi, w);
+    const float d = std::hypot(pu.x - x, pu.z - z);
+    if (d <= pu.range) {
+      if (u.state == Unit::Out) {
+        u.state = Unit::Loading;
+        pack_->request(int(k));
       }
-      it.lo = lo;
-      it.hi = hi;
+      u.shown = u.state == Unit::In;
+    } else {
+      u.shown = false;
+      if (u.state == Unit::In && d > pu.range * FREE_FACTOR + FREE_MARGIN) {
+        for (Drawn& dr : u.drawn) {
+          dr.instanced.free();
+          dr.mesh.free();
+        }
+        u.drawn.clear();
+        u.state = Unit::Out;
+      }
     }
   }
-  for (int id : u.changes.show)
-    if (auto it = items_.find(id); it != items_.end()) it->second.shown = true;
-  for (int id : u.changes.hide)
-    if (auto it = items_.find(id); it != items_.end()) it->second.shown = false;
-  if (u.floor.n) floor_ = std::move(u.floor);
+  // a tile's coarse ground shows wherever its detailed ground doesn't
+  for (size_t k = 0; k < units.size(); k++)
+    if (units[k].standIn >= 0 && units_[k].shown) units_[size_t(units[k].standIn)].shown = false;
 }
 
 void App::frame(const PadInput& pad, float dt, int width, int height) {
@@ -100,12 +117,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   view_ = script_->step(pad, std::min(dt, 0.1f));
   if (view_.place != was) std::printf("%s\n", view_.place.c_str());
   sky_ = script_->tickSky(std::min(dt, 0.1f));
-
-  // the world thread: where you are, and what it's built since
-  builder_->viewer(view_.x, view_.z);
-  if (const std::string e = builder_->error(); !e.empty()) throw std::runtime_error("world: " + e);
-  WorldUpdate u;
-  for (int n = 0; n < UPDATES_PER_FRAME && builder_->take(u); n++) apply(u);
+  stream(view_.x, view_.z);
 
   Frame f;
   const glm::vec3 eye(view_.camX, view_.camY, view_.camZ);
@@ -124,12 +136,26 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   renderer_->begin(f, width, height);
 
   renderer_->draw(sea_, glm::translate(glm::mat4(1), glm::vec3(eye.x, 0, eye.z)));
-  for (const auto& [id, it] : items_) {
-    if (!it.shown) continue;
-    const bool big = it.hi.x - it.lo.x > BIG;
-    if (!renderer_->visible(it.lo, it.hi, big ? 1e9f : DRAW_RANGE)) continue;
-    if (it.instanced.count) renderer_->draw(it.instanced, it.model);
-    else renderer_->draw(it.mesh, it.model, big);
+  const auto& units = pack_->units();
+  for (size_t k = 0; k < units.size(); k++) {
+    const Unit& u = units_[k];
+    if (!u.shown || u.state != Unit::In) continue;
+    const PackUnit& pu = units[k];
+    for (size_t m = 0; m < u.drawn.size(); m++) {
+      const PackMesh& pm = pu.meshes[m];
+      const Drawn& dr = u.drawn[m];
+      if (pm.hidden || !dr.mesh.ready()) continue;
+      // the web game's rules for when it's drawn: a terrain level by distance, window trims when near
+      if (pm.lod) {
+        const float d = glm::distance(eye, pm.lodCentre);
+        if (d < pm.lodFrom || d >= pm.lodTo) continue;
+      }
+      if (pm.near && std::hypot(pm.nearX - view_.x, pm.nearZ - view_.z) >= pm.nearRange) continue;
+      const bool big = pm.hi.x - pm.lo.x > BIG;
+      if (!renderer_->visible(pm.lo, pm.hi, big ? 1e9f : 1e9f)) continue;
+      if (dr.instanced.count) renderer_->draw(dr.instanced, pm.matrix);
+      else renderer_->draw(dr.mesh, pm.matrix, big);
+    }
   }
   glm::mat4 me = glm::translate(glm::mat4(1), glm::vec3(view_.x, view_.y, view_.z));
   me = glm::rotate(me, view_.yaw, glm::vec3(0, 1, 0));
@@ -149,6 +175,5 @@ void App::hud(int width, int height) {
     text_->write(line, x, y, 22 * s, glm::vec3(1), 1);
     y += 28 * s;
   }
-  if (!builder_->ready()) text_->write("Building the world…", width / 2.0f, height - 40 * s, 20 * s, glm::vec3(1), 0.5f);
   text_->end();
 }
