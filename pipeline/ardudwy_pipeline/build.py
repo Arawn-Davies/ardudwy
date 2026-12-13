@@ -29,6 +29,10 @@ OSM_LICENCE = "ODbL-1.0 https://opendatacommons.org/licenses/odbl/1-0/"
 OSM_SOURCE = "© OpenStreetMap contributors https://www.openstreetmap.org/copyright"
 
 
+COARSE_FILE = "coarse.bin"
+COARSE_STRIDE = 4
+
+
 def _write_heights(path: Path, values) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(values.astype("<u2").tobytes())
@@ -73,10 +77,12 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
         carve.append((ring + ring[:1], body["level"]))
 
     tiles = []
+    coarse = []  # every tile on a 4 m grid, in one file: the game's heights everywhere from the start
     for tx, tz in slice_tiles(cfg):
         rel = f"tiles/{tx}_{tz}/height.bin"
         encoded = build_tile(tx, tz, cfg, dtm, terrain50, water=carve)
         _write_heights(out_dir / rel, encoded)
+        coarse.append(encoded[::COARSE_STRIDE, ::COARSE_STRIDE].astype("<u2").tobytes())
         entry = {"file": rel, "tx": tx, "tz": tz}
         if snapshot is not None:
             cover_rel = f"tiles/{tx}_{tz}/cover.bin"
@@ -85,6 +91,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
             entry["cover"] = cover_rel
         tiles.append(entry)
 
+    (out_dir / COARSE_FILE).write_bytes(b"".join(coarse))
     _write_heights(out_dir / BACKDROP_FILE, build_backdrop(cfg, terrain50, dtm))
 
     manifest = {
@@ -94,6 +101,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm) -> None:
             "samples": cfg.backdrop_samples,
             "spacing": cfg.backdrop_spacing,
         },
+        "coarse": {"file": COARSE_FILE, "samples": cfg.tile_size // COARSE_STRIDE + 1, "stride": COARSE_STRIDE},
         "height": {"offset": int(HEIGHT_OFFSET), "scale": HEIGHT_SCALE},
         "origin": {"e": cfg.origin_e, "n": cfg.origin_n},
         "samples": cfg.tile_size + 1,

@@ -147,5 +147,32 @@ export function placeStreetLights(roads: Road[]): { x: number; z: number }[] {
       carry = t - len;
     }
   }
-  return out;
+  // none left standing in a road (where a lamp along one road lands in a side road at a junction)
+  const CELL = 32;
+  const cells = new Map<string, { ax: number; az: number; bx: number; bz: number; half: number }[]>();
+  for (const road of roads) {
+    if (!DRIVABLE_KINDS.has(road.kind)) continue;
+    for (let i = 0; i + 3 < road.points.length; i += 2) {
+      const seg = { ax: road.points[i], az: road.points[i + 1], bx: road.points[i + 2], bz: road.points[i + 3], half: road.width / 2 + 0.5 };
+      const x0 = Math.floor((Math.min(seg.ax, seg.bx) - seg.half) / CELL), x1 = Math.floor((Math.max(seg.ax, seg.bx) + seg.half) / CELL);
+      const z0 = Math.floor((Math.min(seg.az, seg.bz) - seg.half) / CELL), z1 = Math.floor((Math.max(seg.az, seg.bz) + seg.half) / CELL);
+      for (let x = x0; x <= x1; x++)
+        for (let z = z0; z <= z1; z++) {
+          const key = `${x}_${z}`;
+          const list = cells.get(key);
+          if (list) list.push(seg);
+          else cells.set(key, [seg]);
+        }
+    }
+  }
+  const inRoad = (x: number, z: number) =>
+    (cells.get(`${Math.floor(x / CELL)}_${Math.floor(z / CELL)}`) ?? []).some((s) => {
+      const dx = s.bx - s.ax, dz = s.bz - s.az;
+      const l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / l2));
+      return Math.hypot(s.ax + dx * t - x, s.az + dz * t - z) < s.half;
+    });
+  return out.filter((l) => !inRoad(l.x, l.z));
 }
+
+const DRIVABLE_KINDS = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service"]);

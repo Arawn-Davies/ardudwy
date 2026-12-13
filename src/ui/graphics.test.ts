@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { GRAPHICS_KEY, PRESETS, PRESET_NAMES, graphicsWanted, parseGraphics, presetOf } from "./graphics";
+import { GRAPHICS_KEY, PRESETS, PRESET_NAMES, graphicsWanted, lighterThan, parseGraphics, presetOf, startingPreset } from "./graphics";
 
 test("five presets from ultra low to ultra, each a full set of settings", () => {
   expect(PRESET_NAMES).toEqual(["ultra low", "low", "medium", "high", "ultra"]);
@@ -39,4 +39,29 @@ test("saved settings are read back; nonsense falls back to high", () => {
 test("the graphics can be read anywhere in the page (and default to high where there's no storage)", () => {
   expect(GRAPHICS_KEY).toBe("ardudwy-graphics");
   expect(graphicsWanted()).toEqual(PRESETS.high);
+});
+
+test("a compatibility switch draws the scene directly, skipping the effects pass; off in every preset, kept when set", () => {
+  for (const name of PRESET_NAMES) expect(PRESETS[name].direct).toBe(false);
+  expect(parseGraphics(JSON.stringify({ ...PRESETS.high, direct: true })).direct).toBe(true);
+  expect(parseGraphics(JSON.stringify({ ...PRESETS.high, direct: "yes" })).direct).toBe(false);
+});
+
+test("a console or a low-memory device starts on ultra low; anything else on high", () => {
+  const xbox = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0";
+  const pc = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0";
+  expect(startingPreset(xbox, 8)).toBe("ultra low");
+  expect(startingPreset(pc, 2)).toBe("ultra low");
+  expect(startingPreset(pc, 4)).toBe("low");
+  expect(startingPreset(pc, 8)).toBe("high");
+  expect(startingPreset(pc, undefined)).toBe("high");
+});
+
+test("after the graphics run out of memory, the next start is one preset lighter (never below ultra low)", () => {
+  expect(lighterThan(PRESETS.ultra)).toEqual(PRESETS.high);
+  expect(lighterThan(PRESETS.high)).toEqual(PRESETS.medium);
+  expect(lighterThan(PRESETS["ultra low"])).toEqual(PRESETS["ultra low"]);
+  // custom settings drop to the preset below the heaviest one they don't exceed... simply: the first preset lighter in shadows or surfaces
+  const custom = { ...PRESETS.high, rooms: 3 };
+  expect(presetOf(lighterThan(custom))).toBe("medium");
 });

@@ -7,7 +7,7 @@ import numpy as np
 
 from .config import WorldConfig
 from .geometry import area as _area
-from .grid import bng_to_world
+from .grid import bng_to_world, on_tiles
 from .roads import EDGE_MARGIN, ROAD_WIDTHS, tile_extent
 from .roofs import find_unmapped_buildings
 from .geometry import inside as _inside
@@ -146,7 +146,7 @@ def build_buildings(
         if len(pts) < 4 or pts[0] != pts[-1] or abs(_area(pts)) < 1.0:
             continue
         world = [bng_to_world(e, n, cfg) for e, n in pts[:-1]]
-        if not all(lo_x <= x <= hi_x and lo_z <= z <= hi_z for x, z in world):
+        if not all(lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg) for x, z in world):
             continue
         base, typical, height = _measure(pts, dsm, dtm)
         if height is None:

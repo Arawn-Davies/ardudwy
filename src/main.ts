@@ -12,13 +12,19 @@ import { collect, scatterIndoors, scatterPickups } from "./items/pickups";
 import { type CashDrop, dropCash, pickUpCash, scatterCash } from "./items/cash";
 import { PRICES, chooseDealers, deal, dealerCorners, dealerOffer } from "./items/dealers";
 import { createMinimap, type MapMarker } from "./ui/minimap";
-import { type Plane, newFlight, stepPlane } from "./air/planes";
+import { AIRFIELD, type Plane, newFlight, stepPlane } from "./air/planes";
 import { buildPlaneMesh } from "./air/planeMesh";
+import { type Aircraft, newAircraft, stepAircraft } from "./air/flight";
+import { placeBikes } from "./items/bikes";
+import { buildBikeMesh } from "./items/bikeMesh";
 import { alarm, damage } from "./npc/behaviour";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
+import { createConsole } from "./ui/console";
+import { COMMANDS, parseCommand } from "./game/commands";
 import { MAX_POLICE, createCombat } from "./combat/session";
+import { CRIME } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
 import { buildHumanFigure, createCrowd, strideAfter } from "./npc/human";
 import {
@@ -29,13 +35,20 @@ import {
   pedestrianPose,
   spawnPedestrians,
   stepPedestrians,
+  type PoseGrid,
+  avoidInGrid,
+  poseGrid,
 } from "./npc/pedestrians";
 import { GROUND_SURFACE, ROAD_SURFACE } from "./player/car";
 import { buildCarMesh } from "./player/carMesh";
 import { attachControls } from "./player/controls";
-import { updateVisibility } from "./world/chunks";
+import { streamChunks } from "./world/chunks";
+import { boardFor, hhmm, servicesFor, timeAt } from "./world/timetable";
+import { type Disaster, intensityOf, rollDisaster } from "./world/disasters";
+import { nearestNode, routeBetween } from "./npc/busroute";
+import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
-import { type Spots, buildInterior, doorNear, keepInside, stepInside, stepOutside } from "./world/interiors";
+import { type Spots, buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import type { Building } from "./world/buildings";
 import { type Plan, floorLevel, floorUnder } from "./world/storeys";
@@ -44,16 +57,16 @@ import { cheer, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, parseSettings, readPad } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
-import { GRAPHICS_KEY, type Graphics, PRESETS, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, presetOf } from "./ui/graphics";
+import { GRAPHICS_KEY, type Graphics, PRESETS, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
 import { BEACH_CAR_PARK, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
 import { GOD_DEFAULTS, type GodState, type GodWeather, LIMITS, parseGod } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
 import { lineSolids, postSolid } from "./world/solids";
-import { canCross, gateHint, newGate, operateGate, roadsOutside, zoneTest } from "./world/reservoir";
-import { type Railway, type Train, newTrain, parseRailway, stepTrain, trackAt } from "./world/railway";
-import { type Vehicle, buildDriveGraph, densityAt, spawnVehicle, stepTraffic, vehiclePose } from "./npc/traffic";
+import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate, roadsOutside, zoneTest } from "./world/reservoir";
+import { LINE_SPEED, type Railway, type Train, newTrain, parseRailway, stepTrain, trackAt, trimRailway } from "./world/railway";
+import { type Vehicle, buildDriveGraph, densityAt, laneOffset, spawnVehicle, stepTraffic, vehiclePose } from "./npc/traffic";
 import { WEAPONS } from "./combat/weapons";
 import { buildWeaponMesh } from "./combat/weaponMesh";
 import { scatter } from "./items/pickups";
@@ -65,7 +78,8 @@ const WORLD_URL = "world/";
 const MAX_RENDER_WIDTH = 1920;
 const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
-const PEDESTRIANS = 600; // people walking the streets and paths
+const DRIVE_KINDS = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service"]);
+const PEDESTRIANS = 1400; // people walking the streets and paths, of all the towns
 const PEDESTRIAN_RANGE = 500; // metres within which they are drawn
 const SEA_LEVEL = 0.4;
 const STARTING_CASH = 100; // pounds in your pocket at the start of a new game // placeholder sea until the real one (spec step 5)
@@ -80,7 +94,21 @@ async function fetchBuf(url: string): Promise<ArrayBuffer> {
 
 async function start(): Promise<void> {
   if (!document.createElement("canvas").getContext("webgl2")) {
-    showFatal("This game needs WebGL 2, which this browser does not provide.");
+    const anyWebGL = !!document.createElement("canvas").getContext("webgl");
+    const crashed = (() => {
+      try {
+        return localStorage.getItem("ardudwy-gpu-lost") !== null;
+      } catch {
+        return false;
+      }
+    })();
+    showFatal(
+      crashed || !anyWebGL
+        ? "The browser has switched off 3D graphics for this page, usually after the graphics ran out of memory.\n" +
+            "Close the browser completely and open it again (on Xbox: press the Xbox button, highlight Edge, Menu, Quit), then reload.\n" +
+            "The game will start on lighter graphics settings."
+        : "This game needs WebGL 2, which this browser does not provide.",
+    );
     return;
   }
 
@@ -97,7 +125,45 @@ async function start(): Promise<void> {
   const canvas = document.getElementById("view") as HTMLCanvasElement;
   // anti-aliasing is done after the scene (the effect composer's samples, set by the graphics settings), not on the canvas too
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true });
+  // Lost the graphics (usually out of memory on a console or a small graphics card): save a lighter preset
+  // and restart on it, rather than sitting on a blank screen until the browser switches 3D off for the page
+  canvas.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault();
+    const lighter = lighterThan(gfx);
+    try {
+      localStorage.setItem(GRAPHICS_KEY, JSON.stringify(lighter));
+      localStorage.setItem("ardudwy-gpu-lost", new Date().toISOString());
+    } catch {
+      /* not kept */
+    }
+    showFatal(`The graphics ran out of memory. Restarting on the "${presetOf(lighter)}" preset…`);
+    setTimeout(() => location.reload(), 2500);
+  });
+  // a minute without losing it: the earlier loss no longer explains anything
+  setTimeout(() => {
+    try {
+      localStorage.removeItem("ardudwy-gpu-lost");
+    } catch {
+      /* nothing kept */
+    }
+  }, 60_000);
   let gfx = graphicsWanted();
+  const CHUNKS_PER_FRAME = 2;
+  let renderChecks = 0;
+  // a shader this device can't compile (a custom surface): fall back to plain surfaces after a reload, once
+  renderer.debug.onShaderError = (gl, _program, vs, fs) => {
+    console.error("shader failed:", gl.getShaderInfoLog(vs) || gl.getShaderInfoLog(fs));
+    if (gfx.surfaces !== "plain" && !sessionStorage.getItem("ardudwy-shader-fallback")) {
+      sessionStorage.setItem("ardudwy-shader-fallback", "1");
+      gfx = { ...gfx, surfaces: "plain" };
+      try {
+        localStorage.setItem(GRAPHICS_KEY, JSON.stringify(gfx));
+      } catch {
+        /* not kept */
+      }
+      location.reload();
+    }
+  };
   const scene = new THREE.Scene();
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.9;
@@ -195,7 +261,6 @@ async function start(): Promise<void> {
   const shelterSolids: number[][] = [];
   let inReservoir: (x: number, z: number) => boolean = () => false;
   const reservoirGate = newGate();
-  const RESERVOIR_GATE_AT = { x: 372.8, z: 181.5 };
   let lastWalkerAt: { x: number; z: number } | undefined;
   let lastCarAt: { x: number; z: number } | undefined;
   let gateLeftWarned = false;
@@ -213,15 +278,28 @@ async function start(): Promise<void> {
   };
   /** Water a car can't drive into: a lake or the reservoir, or the sea where the ground is below it. */
   const wet = (x: number, z: number) => {
-    if (groundAt && groundAt(x, z) < SEA_LEVEL - 0.25) return true;
+    if (onDeck(x, z)) return false; // a bridge carries you over
+    if (groundAt && groundAt(x, z) < SEA_LEVEL + floodRise - 0.25) return true; // the sea, or a storm surge over the low ground
     return waterBodies.some((w) => inPoly(w.points, x, z));
   };
   let groundAt: ((x: number, z: number) => number) | undefined;
+  let floodRise = 0; // metres the sea stands above its usual level in a storm surge
+  let onDeck: (x: number, z: number) => boolean = () => false;
   const TRAFFIC_RADIUS = 1.3; // metres: a small car, seen as a circle
+  const STEAL_REACH = 3.2; // metres from a car in the traffic to take it
   type PubVisit = { name: string; dropAt?: number; since: number; dropped: boolean; crowd: ReturnType<typeof buildHumanFigure>[]; bar?: Spots["bar"] };
-  let indoors: { building: Building; room: THREE.Object3D; plan: Plan; pub?: PubVisit } | undefined;
+  // someone inside a building you can talk to (C)
+  type Occupant = { figure: ReturnType<typeof buildHumanFigure>; speaker: "resident" | "worker" | "regular"; seed: number };
+  let indoors: { building: Building; room: THREE.Object3D; plan: Plan; pub?: PubVisit; people: Occupant[] } | undefined;
+  /**
+   * Free what a room (or glimpse) held on the graphics card: its shapes. Not its materials: freeing those
+   * lets their compiled shaders go too, and the next room would stall compiling them all over again.
+   */
+  const disposeTree = (o: THREE.Object3D) => o.traverse((n) => (n as THREE.Mesh).geometry?.dispose());
+  let leaveIndoors: () => void = () => {};
   let roadIndex: RoadIndex | undefined;
   let crowd: { pedestrians: Pedestrian[]; graph: WalkGraph } | undefined;
+  let pedGrid: PoseGrid | undefined;
   const ON_FOOT = 0.5; // metres: bodies narrower than this are people (the car is wider)
   const controls = attachControls(
     camera,
@@ -235,7 +313,7 @@ async function start(): Promise<void> {
       let clear = obstacles ? resolve(x, z, radius, obstacles) : { x, z };
       // the private reservoir's boundary can only be crossed through its open gate
       const was = radius >= ON_FOOT ? lastCarAt : lastWalkerAt;
-      if (was && !canCross(was, clear, inReservoir, reservoirGate, RESERVOIR_GATE_AT)) clear = { ...was };
+      if (was && !canCross(was, clear, inReservoir, reservoirGate, RESERVOIR_GATE)) clear = { ...was };
       // no driving into water: the car stops at the bank of a lake, the reservoir or the sea
       if (radius >= ON_FOOT) {
         if (wet(clear.x, clear.z)) clear = { ...lastDry };
@@ -250,7 +328,7 @@ async function start(): Promise<void> {
         if (d < need && d > 1e-6) clear = { x: p.x + (dx / d) * need, z: p.z + (dz / d) * need };
       }
       if (!crowd || radius >= ON_FOOT) return clear;
-      return avoidPedestrians(clear.x, clear.z, radius, crowd.pedestrians, crowd.graph);
+      return pedGrid ? avoidInGrid(clear.x, clear.z, radius, pedGrid) : avoidPedestrians(clear.x, clear.z, radius, crowd.pedestrians, crowd.graph);
     },
     (x, z) => (roadIndex && onRoad(x, z, roadIndex) ? ROAD_SURFACE : GROUND_SURFACE),
   );
@@ -283,7 +361,14 @@ async function start(): Promise<void> {
   }
 
   // After the scene is drawn: a soft glow round anything bright (lamps, lit windows, the moon, glints), then tone mapping
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+  // what this device can draw into: high-precision colour only where supported (not on Edge for Xbox, nor some
+  // Windows drivers), and no more anti-aliasing samples than it allows
+  const floatTargets = renderer.extensions.has("EXT_color_buffer_float") || renderer.extensions.has("EXT_color_buffer_half_float");
+  const maxSamples = renderer.capabilities.maxSamples ?? 0;
+  const composer = new EffectComposer(
+    renderer,
+    new THREE.WebGLRenderTarget(1, 1, { type: floatTargets ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: Math.min(4, maxSamples) }),
+  );
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.45, 0.92);
   composer.addPass(bloom);
@@ -304,18 +389,13 @@ async function start(): Promise<void> {
   window.addEventListener("resize", resize);
   resize();
 
-  const world = await loadWorld(manifest, WORLD_URL, fetchBuf);
+  const world = await loadWorld(manifest, WORLD_URL, fetchBuf, { x: START.x, z: START.z });
   scene.add(world.group);
-  // Buildings, the castle, trees and people cast shadows; the ground, roads and water receive them.
-  world.group.traverse((o) => {
-    const name = o.name;
-    if (!(o as THREE.Mesh).isMesh) return;
-    const caster = /^(buildings|structure|vegetation:trees|barriers:(wall|hedge))/.test(name);
-    o.castShadow = caster;
-    o.receiveShadow = !name.startsWith("backdrop");
-  });
+  // everything in range of the start, built before the first frame (shadows are set as each piece is built)
+  streamChunks(world.chunks, START.x, START.z, gfx.distance, Infinity);
   waterBodies = world.water;
   groundAt = world.groundHeight;
+  onDeck = world.onBridge;
   floorAt = (x, z) => (indoors ? floorUnder(indoors.plan, x, z, controls.player().y) : Math.max(world.floorHeight(x, z), SEA_LEVEL));
   // The pubs and bars, where OpenStreetMap has them, under made-up names, with a sign over the door.
   const pubNames = new Map<number, string>();
@@ -354,23 +434,37 @@ async function start(): Promise<void> {
 
   // The private reservoir: no one else goes on its land; you hold the key to its gate
   const RESERVOIR_WATER = 331141224; // OpenStreetMap way of the reservoir
-  const RESERVOIR_GATE = { x: 372.8, z: 181.5 }; // where the access track leaves the service road off the lane
   const reservoirWater = world.water.find((w) => w.id === RESERVOIR_WATER);
   const publicWays = world.roads.filter((r) => ["primary", "secondary", "tertiary", "unclassified", "residential", "service"].includes(r.kind));
   inReservoir = reservoirWater ? zoneTest(reservoirWater.points, publicWays, 6) : () => false;
-  const publicRoads = roadsOutside(world.roads, inReservoir);
+  // Llanbedr airfield's airside (runways, taxiways, aprons, and a margin) is no place for walkers or traffic
+  const airLines = world.airfield ? [...world.airfield.runways, ...world.airfield.taxiways] : [];
+  const nearLine = (p: number[], x: number, z: number, reach: number) => {
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1];
+      const l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - p[i]) * dx + (z - p[i + 1]) * dz) / l2));
+      if (Math.hypot(p[i] + dx * t - x, p[i + 1] + dz * t - z) < reach) return true;
+    }
+    return false;
+  };
+  const inAirside = (x: number, z: number) =>
+    !!world.airfield && (world.airfield.aprons.some((a) => inPoly(a, x, z)) || airLines.some((l) => nearLine(l.points, x, z, l.width / 2 + 10)));
+  const publicRoads = roadsOutside(world.roads, (x, z) => inReservoir(x, z) || inAirside(x, z));
   // the gate (a five-bar farm gate on two posts) and a post-and-wire fence round the private land
   const gateLeaf = new THREE.Group();
   {
     const metal = new THREE.MeshStandardMaterial({ color: 0x6b7378, roughness: 0.5, metalness: 0.6 });
     const ground = (x: number, z: number) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
     const y0 = ground(RESERVOIR_GATE.x, RESERVOIR_GATE.z);
-    // the gate spans the track: turn it across the access road's direction
-    const along = Math.atan2(-(373 - 372), -(182 - 177));
-    const width = 3.6;
+    // the gate hangs in the gap in the boundary wall, lined up with the wall
+    const wallDir = { x: 375.1 - 370.6, z: 181.7 - 182.7 }; // the wall's direction either side of the gateway (OSM way 969279611)
+    const len = Math.hypot(wallDir.x, wallDir.z);
+    const ux = wallDir.x / len, uz = wallDir.z / len;
+    const width = GATEWAY_HALF * 2 - 0.2;
     const hinge = new THREE.Group();
-    hinge.position.set(RESERVOIR_GATE.x - Math.cos(along) * (width / 2), y0, RESERVOIR_GATE.z + Math.sin(along) * (width / 2));
-    hinge.rotation.y = along;
+    hinge.position.set(RESERVOIR_GATE.x - ux * (width / 2), y0, RESERVOIR_GATE.z - uz * (width / 2));
+    hinge.rotation.y = Math.atan2(-uz, ux);
     for (const h of [0.25, 0.5, 0.75, 1.0, 1.25]) {
       const bar = new THREE.Mesh(new THREE.BoxGeometry(width, 0.06, 0.06), metal);
       bar.position.set(width / 2, h, 0);
@@ -390,46 +484,7 @@ async function start(): Promise<void> {
       scene.add(m);
     };
     post(hinge.position.x, hinge.position.z);
-    post(RESERVOIR_GATE.x + Math.cos(along) * (width / 2), RESERVOIR_GATE.z - Math.sin(along) * (width / 2));
-    // the fence: posts every 3 m round the edge of the private land, wire between, leaving the gate and the lane clear
-    if (reservoirWater) {
-      const w = reservoirWater.points;
-      const n = w.length / 2;
-      let cx = 0;
-      let cz = 0;
-      for (let i = 0; i < n; i++) {
-        cx += w[i * 2] / n;
-        cz += w[i * 2 + 1] / n;
-      }
-      const ring: { x: number; z: number }[] = [];
-      for (let i = 0; i < n; i++) {
-        const x = w[i * 2], z = w[i * 2 + 1];
-        const x2 = w[((i + 1) % n) * 2], z2 = w[((i + 1) % n) * 2 + 1];
-        const steps = Math.max(1, Math.floor(Math.hypot(x2 - x, z2 - z) / 3));
-        for (let k = 0; k < steps; k++) {
-          const px = x + ((x2 - x) * k) / steps;
-          const pz = z + ((z2 - z) * k) / steps;
-          const d = Math.hypot(px - cx, pz - cz) || 1;
-          ring.push({ x: px + ((px - cx) / d) * 5.8, z: pz + ((pz - cz) / d) * 5.8 });
-        }
-      }
-      const wire: number[] = [];
-      let prev: { x: number; z: number } | undefined;
-      for (const p of ring) {
-        // no fence across the gateway, or where the ring would cross the public lane (off the private land there)
-        const skip = Math.hypot(p.x - RESERVOIR_GATE.x, p.z - RESERVOIR_GATE.z) < 3 || !inReservoir(p.x, p.z);
-        if (skip) {
-          prev = undefined;
-          continue;
-        }
-        post(p.x, p.z);
-        if (prev) for (const h of [0.5, 1.0, 1.4]) wire.push(prev.x, ground(prev.x, prev.z) + h, prev.z, p.x, ground(p.x, p.z) + h, p.z);
-        prev = p;
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(wire), 3));
-      scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x8a8f93 })));
-    }
+    post(RESERVOIR_GATE.x + ux * (width / 2), RESERVOIR_GATE.z + uz * (width / 2));
   }
   const walkGraph = buildWalkGraph(publicRoads);
   const strayCash = (): CashDrop[] => scatterCash(walkGraph, 160, 777);
@@ -471,6 +526,19 @@ async function start(): Promise<void> {
   figures.group.traverse((o) => (o.castShadow = true));
   crowd = { pedestrians, graph: walkGraph };
   cashDrops.push(...strayCash());
+  // anything that puts you somewhere new (waking up after dying, a blackout, a teleport) first takes you
+  // out of whatever you were in: a building, a train, off a bicycle, out of the aircraft, a conversation
+  let leaveEverything: () => void = () => {};
+  /** A street within a mile or so of you, chosen at random (where you come round): the coast is long. */
+  const nearbyStreet = () => {
+    const me = controls.player();
+    const near = walkGraph.streets.filter((s) => Math.hypot(walkGraph.x(s) - me.x, walkGraph.z(s) - me.z) < 1500);
+    const pool = near.length ? near : walkGraph.streets;
+    const n = pool[Math.floor(Math.random() * pool.length)];
+    const x = walkGraph.x(n);
+    const z = walkGraph.z(n);
+    return { x, z, name: districtAt(places, x, z, Math.max(world.groundHeight(x, z), SEA_LEVEL)) };
+  };
   const combat = createCombat({
     scene,
     camera,
@@ -479,20 +547,91 @@ async function start(): Promise<void> {
     crowd: figures,
     groundHeight: (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL),
     obstacles: () => obstacles,
-    controls,
-    respawnAt: () => {
-      // somewhere on Harlech's streets, chosen at random each time
-      const n = walkGraph.streets[Math.floor(Math.random() * walkGraph.streets.length)];
-      const x = walkGraph.x(n);
-      const z = walkGraph.z(n);
-      return { x, z, name: districtAt(places, x, z, Math.max(world.groundHeight(x, z), SEA_LEVEL)) };
-    },
+    controls: { ...controls, respawn: (x: number, z: number) => (leaveEverything(), controls.respawn(x, z)) },
+    respawnAt: () => nearbyStreet(),
     message: (text) => overlay.say(text),
     onKnockOut: (x, z) => dropCash(cashDrops, x, z, dropSeed++),
   });
   // Doors: E within reach of one goes in, and E at it from inside comes out.
   controls.setUse(() => {
+    if (controls.mode() === "pilot") {
+      // climbing out: once it's stopped on the ground; in the air, bailing out under a parachute
+      if (ownPlane.grounded && ownPlane.speed < 3) {
+        controls.setPiloting(besideOwnPlane());
+        overlay.say("You climb out.");
+      } else if (!ownPlane.grounded) {
+        const side = besideOwnPlane();
+        unpiloted.add(ownPlane); // it flies on without you, for a while
+        controls.bailOut(side.x + (side.x - ownPlane.x), ownPlane.y - 2, side.z + (side.z - ownPlane.z));
+        overlay.say("You bail out! The parachute opens. (WASD to steer.)");
+      } else overlay.say("Stop it first.");
+      return true;
+    }
+    if (cycling && controls.mode() === "drive") {
+      getOffBike();
+      return true;
+    }
     if (controls.mode() !== "walk") return false;
+    if (indoors) {
+      // indoors, E is only ever the door
+      const me = controls.player();
+      if (me.y > indoors.plan.floor0 + 1 || !doorNear(me.x, me.z, [indoors.building])) return true;
+      const out = stepOutside(indoors.building);
+      leaveIndoors();
+      controls.respawn(out.x, out.z);
+      return true;
+    }
+    {
+      const b = nearestBike();
+      if (b) {
+        const car = controls.car();
+        cycling = { carAt: car ? { x: car.x, z: car.z, heading: car.heading, damage: car.damage } : { x: b.x, z: b.z, heading: b.heading, damage: 0 } };
+        b.mesh.visible = false;
+        controls.parkCarAt(b.x, b.z, b.heading);
+        const bike = controls.car();
+        if (bike) {
+          bike.tune = BIKE_POWER;
+          bike.topSpeed = BIKE_TOP;
+        }
+        controls.enterCar();
+        showBikeBody(true);
+        overlay.say("On your bike. E to get off.");
+        return true;
+      }
+    }
+    // a car in the traffic, close by: haul the driver out and take it (unless your own car is nearer)
+    {
+      const me = controls.player();
+      const own = controls.car();
+      const ownD = own ? Math.hypot(own.x - me.x, own.z - me.z) : Infinity;
+      let best = -1;
+      let bestD = STEAL_REACH;
+      trafficPoses.forEach((p, k) => {
+        const d = Math.hypot(p.x - me.x, p.z - me.z);
+        if (d < bestD && d < ownD) {
+          bestD = d;
+          best = k;
+        }
+      });
+      if (best >= 0) {
+        const pose = trafficPoses[best];
+        // your own car, if it's a write-off, is still that (taking someone else's doesn't mend it)
+        if ((controls.car()?.damage ?? 0) >= 100) ownCarWrecked = true;
+        traffic.splice(best, 1);
+        trafficPoses.splice(best, 1);
+        controls.parkCarAt(pose.x, pose.z, pose.heading);
+        controls.enterCar();
+        combat.report(CRIME.carTheft, pose.x, pose.z);
+        overlay.say("You haul the driver out and take the car.");
+        return true;
+      }
+    }
+    if (nearOwnPlane()) {
+      ownPlane = planeInReach()!.craft;
+      controls.setPiloting();
+      overlay.say("W/S throttle · ↑/↓ pitch · A/D roll and steer · Z/X rudder · E climbs out (bails out in the air)");
+      return true;
+    }
     const me = controls.player();
     if (Math.hypot(me.x - RESERVOIR_GATE.x, me.z - RESERVOIR_GATE.z) < 3.5) {
       overlay.say(operateGate(reservoirGate));
@@ -509,15 +648,6 @@ async function start(): Promise<void> {
       } else overlay.say(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`);
       riding = { train: k, from: t.at ?? "" };
       figure.visible = false;
-      return true;
-    }
-    if (indoors) {
-      if (me.y > indoors.plan.floor0 + 1 || !doorNear(me.x, me.z, [indoors.building])) return false;
-      const out = stepOutside(indoors.building);
-      scene.remove(indoors.room);
-      indoors = undefined;
-      controls.setIndoors(undefined);
-      controls.respawn(out.x, out.z);
       return true;
     }
     const dealerAt = nearestDealer(me.x, me.z);
@@ -538,12 +668,31 @@ async function start(): Promise<void> {
     const glimpse = glimpses.get(b.id);
     if (glimpse) {
       scene.remove(glimpse);
+      disposeTree(glimpse);
       glimpses.delete(b.id);
     }
-    const room = buildInterior(b, world.groundHeight);
+    const room = buildInterior(b, world.groundHeight, { lights: false });
     scene.add(room);
+    // its shaders compiled in the background (no stall), on a layer the camera doesn't draw till they're
+    // ready: a frame or two. (Deferred to the end of this handler, once the people are in it too.)
+    void Promise.resolve()
+      .then(() => {
+        room.traverse((o) => o.layers.set(1));
+        return renderer.compileAsync(room, camera, scene);
+      })
+      .catch(() => undefined)
+      .then(() => room.traverse((o) => o.layers.set(0)));
+    // the room's lights: the pooled ones, moved in
+    const spots = (room.userData.lightSpots as THREE.Vector3[] | undefined) ?? [];
+    if (spots.length) {
+      // one light for the room, a little brighter and further-reaching than a room's own would be
+      roomLights[0].position.copy(spots[0]);
+      roomLights[0].color.setHex(0xffe2b8);
+      roomLights[0].distance = 24;
+      roomLights[0].intensity = 18;
+    }
     const plan = room.userData.plan as Plan;
-    indoors = { building: b, room, plan };
+    indoors = { building: b, room, plan, people: [] };
     const name = pubNames.get(b.id);
     if (name) {
       // the barman behind the bar, and the regulars at the tables and the bar
@@ -563,6 +712,22 @@ async function start(): Promise<void> {
         if (i % 2 === 0) put(b.id + i * 57, t.x - 0.7, t.z, -Math.PI / 2);
       });
       indoors.pub = { name, ...planVisit(Math.random), since: performance.now() / 1000, dropped: false, crowd, bar: spots.bar };
+      // the barman works; everyone else is a regular with a story or two
+      indoors.people = crowd.map((f, i) => ({ figure: f, speaker: i === 0 && spots.bar ? "worker" : "regular", seed: b.id + i * 13 }));
+    } else {
+      // at home, or at work: one or two people, facing the door as you come in
+      const speaker = occupantKind(b.kind);
+      const places = (room.userData.people as { x: number; z: number }[] | undefined) ?? [];
+      const n = speaker === "resident" ? b.id % 3 : speaker ? 1 : 0; // some houses are empty
+      places.slice(0, n).forEach((pl, i) => {
+        const f = buildHumanFigure(b.id * 7 + i);
+        const door = b.door ?? [pl.x, pl.z];
+        f.group.position.set(pl.x, plan.floor0, pl.z);
+        f.group.rotation.y = Math.atan2(-(door[0] - pl.x), -(door[1] - pl.z));
+        f.group.traverse((o) => (o.castShadow = true));
+        room.add(f.group);
+        indoors!.people.push({ figure: f, speaker: speaker!, seed: b.id + i * 13 });
+      });
     }
     controls.setIndoors(b.points);
     const at = stepInside(b);
@@ -602,14 +767,296 @@ async function start(): Promise<void> {
   notes.count = 0;
   scene.add(notes);
 
-  // Light aircraft out of Llanbedr: three about at a time, staggered.
+  // Light aircraft out of Llanbedr: six about at a time, a take-off every half minute or so.
+  const FLIGHTS = 6;
   const flights: { plane: Plane; mesh: THREE.Group; waitUntil: number }[] = [];
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < FLIGHTS; k++) {
     const mesh = buildPlaneMesh();
     mesh.visible = false;
     scene.add(mesh);
-    flights.push({ plane: newFlight(k, Math.random), mesh, waitUntil: performance.now() / 1000 + k * 90 });
+    flights.push({ plane: newFlight(k, Math.random), mesh, waitUntil: performance.now() / 1000 + k * 25 });
   }
+  // Your own aircraft, parked on the apron at Llanbedr: E to climb in, fly it, land it, E to climb out
+  // Llanbedr airfield as mapped: the planes roll from the end of its longest runway, park on its main
+  // apron and outside its hangars
+  const field = world.airfield;
+  const lineLength = (p: number[]) => {
+    let l = 0;
+    for (let i = 0; i + 3 < p.length; i += 2) l += Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
+    return l;
+  };
+  const polyArea = (p: number[]) => {
+    let a = 0;
+    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) a += (p[j] + p[i]) * (p[j + 1] - p[i + 1]);
+    return Math.abs(a / 2);
+  };
+  const centroidOf = (p: number[]) => {
+    let x = 0, z = 0;
+    for (let i = 0; i < p.length; i += 2) {
+      x += p[i] / (p.length / 2);
+      z += p[i + 1] / (p.length / 2);
+    }
+    return { x, z };
+  };
+  if (field?.runways.length) {
+    const main = field.runways.reduce((a, b) => (lineLength(a.points) >= lineLength(b.points) ? a : b)).points;
+    const end = main.length - 2;
+    Object.assign(AIRFIELD, { x: main[0], z: main[1], heading: Math.atan2(-(main[end] - main[0]), -(main[end + 1] - main[1])) });
+  }
+  const mainApron = field?.aprons.length ? field.aprons.reduce((a, b) => (polyArea(a) >= polyArea(b) ? a : b)) : undefined;
+  const APRON = mainApron ? centroidOf(mainApron) : { x: AIRFIELD.x + Math.cos(AIRFIELD.heading) * 45, z: AIRFIELD.z - Math.sin(AIRFIELD.heading) * 45 };
+  const airGround = (x: number, z: number) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
+  // where aircraft are parked: a row on the main apron, and one outside each hangar's doors
+  const parkingSlots: { x: number; z: number; heading: number }[] = [];
+  {
+    const faceRunway = (x: number, z: number) => Math.atan2(-(AIRFIELD.x - x), -(AIRFIELD.z - z));
+    if (mainApron) {
+      const c = centroidOf(mainApron);
+      const spots: { x: number; z: number; d: number }[] = [];
+      for (let dx = -80; dx <= 80; dx += 22)
+        for (let dz = -60; dz <= 60; dz += 22) {
+          const x = c.x + dx, z = c.z + dz;
+          // well inside the apron, wings clear of its edges
+          if ([[0, 0], [9, 0], [-9, 0], [0, 9], [0, -9]].every(([ox, oz]) => inPoly(mainApron, x + ox, z + oz))) spots.push({ x, z, d: Math.hypot(dx, dz) });
+        }
+      for (const sp of spots.sort((a, b) => a.d - b.d).slice(0, 4)) parkingSlots.push({ x: sp.x, z: sp.z, heading: faceRunway(sp.x, sp.z) });
+    }
+    for (const h of field?.hangars ?? []) {
+      const hc = centroidOf(h);
+      const dx = APRON.x - hc.x, dz = APRON.z - hc.z, l = Math.hypot(dx, dz) || 1;
+      const out = Math.sqrt(polyArea(h)) / 2 + 14; // just outside its doors, towards the apron
+      const x = hc.x + (dx / l) * out, z = hc.z + (dz / l) * out;
+      parkingSlots.push({ x, z, heading: Math.atan2(dx / l, dz / l) + Math.PI }); // nose out of the hangar
+    }
+    if (!parkingSlots.length) parkingSlots.push({ x: APRON.x, z: APRON.z, heading: AIRFIELD.heading });
+  }
+  // The airfield's aircraft: one at every spot to begin with; as they're taken, more are wheeled out to
+  // the spots left empty; the ones you leave stay where you left them (a dozen at most).
+  type Parked = { craft: Aircraft; mesh: THREE.Group; wreckedAt?: number };
+  const fleet: Parked[] = [];
+  const FLEET_MAX = 12;
+  const KEEP_READY = 4; // aircraft standing ready at the field, at least
+  const RESTOCK_EVERY = 20; // seconds between wheeling out another, while there are too few
+  let lastRestock = -Infinity;
+  const wheelOut = (spot = parkingSlots[0]) => {
+    const mesh = buildPlaneMesh();
+    scene.add(mesh);
+    const entry: Parked = { craft: newAircraft(spot.x, 0, spot.z, airGround, spot.heading), mesh };
+    fleet.push(entry);
+    return entry;
+  };
+  for (const spot of parkingSlots) wheelOut(spot);
+  let ownPlane: Aircraft = fleet[0].craft; // the one you're in, or last climbed into
+  // The airfield drawn over the ground: runways (with their centre lines), taxiways, aprons
+  if (field) {
+    const tarmac = new THREE.MeshStandardMaterial({ color: 0x34373a, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 });
+    const apronMat = new THREE.MeshStandardMaterial({ color: 0x5d5f61, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 });
+    const paint = new THREE.MeshStandardMaterial({ color: 0xf0f0f0, roughness: 0.8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5 });
+    const lift = (x: number, z: number, up: number) => airGround(x, z) + up;
+    /** A ribbon along a line, `width` wide, laid over the ground in pieces no longer or wider than 10 m. */
+    const ribbon = (pts: number[], width: number, up: number, mat: THREE.Material, dash?: [number, number]) => {
+      const pos: number[] = [];
+      const idx: number[] = [];
+      let n = 0;
+      let along = 0;
+      const across = Math.max(1, Math.ceil(width / 10));
+      for (let i = 0; i + 3 < pts.length; i += 2) {
+        const ax = pts[i], az = pts[i + 1], bx = pts[i + 2], bz = pts[i + 3];
+        const len = Math.hypot(bx - ax, bz - az);
+        if (len < 0.01) continue;
+        const ux = (bx - ax) / len, uz = (bz - az) / len, rx = -uz, rz = ux;
+        for (let t = 0; t < len; t += 10) {
+          const t1 = Math.min(len, t + 10);
+          const d = along + t;
+          if (dash && d % (dash[0] + dash[1]) >= dash[0]) continue;
+          for (let k = 0; k < across; k++) {
+            const c0 = -width / 2 + (width * k) / across, c1 = -width / 2 + (width * (k + 1)) / across;
+            for (const tt of [t, t1])
+              for (const cc of [c0, c1]) {
+                const x = ax + ux * tt + rx * cc, z = az + uz * tt + rz * cc;
+                pos.push(x, lift(x, z, up), z);
+              }
+            idx.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
+            n += 4;
+          }
+        }
+        along += len;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, mat);
+      m.receiveShadow = true;
+      scene.add(m);
+    };
+    /** An area (an apron) filled with 5 m squares laid over the ground. */
+    const area = (poly: number[], up: number, mat: THREE.Material) => {
+      const xs = poly.filter((_, i) => i % 2 === 0), zs = poly.filter((_, i) => i % 2 === 1);
+      const pos: number[] = [];
+      const idx: number[] = [];
+      let n = 0;
+      for (let x = Math.min(...xs); x < Math.max(...xs); x += 5)
+        for (let z = Math.min(...zs); z < Math.max(...zs); z += 5) {
+          if (!inPoly(poly, x + 2.5, z + 2.5)) continue;
+          for (const [px, pz] of [[x, z], [x + 5, z], [x, z + 5], [x + 5, z + 5]]) pos.push(px, lift(px, pz, up), pz);
+          idx.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
+          n += 4;
+        }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, mat);
+      m.receiveShadow = true;
+      scene.add(m);
+    };
+    for (const r of field.runways) {
+      ribbon(r.points, r.width, 0.12, tarmac);
+      ribbon(r.points, 0.9, 0.16, paint, [24, 16]); // the centre line
+    }
+    for (const t of field.taxiways) ribbon(t.points, t.width, 0.1, tarmac);
+    for (const a of field.aprons) area(a, 0.11, apronMat);
+  }
+  // A few people working there, and the airfield's fire engine and ambulance, by the hangars
+  {
+    const by = parkingSlots.slice(-2);
+    const truck = (colour: number, stripe: number, len: number, x: number, z: number, heading: number) => {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.8, len), new THREE.MeshStandardMaterial({ color: colour, roughness: 0.5 }));
+      body.position.y = 1.6;
+      const band = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.4, len + 0.02), new THREE.MeshStandardMaterial({ color: stripe, roughness: 0.5 }));
+      band.position.y = 1.2;
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.2, 0.3), new THREE.MeshStandardMaterial({ color: 0x2060ff, emissive: 0x1040ff, emissiveIntensity: 0.8 }));
+      lamp.position.set(0, 3.1, -len / 2 + 0.6);
+      g.add(body, band, lamp);
+      g.traverse((o) => (o.castShadow = true));
+      g.position.set(x, airGround(x, z), z);
+      g.rotation.y = heading;
+      scene.add(g);
+    };
+    if (by[0]) truck(0xc8102e, 0xf2d21a, 7.5, by[0].x + 18, by[0].z + 6, by[0].heading); // the fire engine
+    if (by[1]) truck(0xf4f4f0, 0x2a8a3a, 5.6, by[1].x - 16, by[1].z + 6, by[1].heading); // the ambulance
+    parkingSlots.slice(0, 4).forEach((sp, i) => {
+      const f = buildHumanFigure(7700 + i);
+      f.group.position.set(sp.x + 6, airGround(sp.x + 6, sp.z + 3), sp.z + 3);
+      f.group.rotation.y = sp.heading + 1.2;
+      f.group.traverse((o) => (o.castShadow = true));
+      scene.add(f.group);
+    });
+  }
+  const entryOf = (a: Aircraft) => fleet.find((f) => f.craft === a);
+  const unpiloted = new Set<Aircraft>(); // bailed out of: flying on, nose down, until it comes down
+  // a parachute over you while you come down
+  const canopy = (() => {
+    const g = new THREE.Group();
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(3.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.4),
+      new THREE.MeshStandardMaterial({ color: 0xe8662a, roughness: 0.7, side: THREE.DoubleSide }),
+    );
+    dome.position.y = 4.2;
+    dome.scale.y = 0.55;
+    const stripe = new THREE.Mesh(new THREE.SphereGeometry(3.22, 16, 2, 0, Math.PI * 2, Math.PI / 6, Math.PI / 12), new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+    stripe.position.y = 4.2;
+    stripe.scale.y = 0.55;
+    const lineMat = new THREE.LineBasicMaterial({ color: 0x333333 });
+    const pts: number[] = [];
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      pts.push(0, 1.4, 0, Math.cos(a) * 2.6, 4.2 + 0.3, Math.sin(a) * 2.6);
+    }
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pts), 3));
+    g.add(dome, stripe, new THREE.LineSegments(lg, lineMat));
+    g.visible = false;
+    figure.add(g);
+    return g;
+  })();
+  const besideOwnPlane = () => ({ x: ownPlane.x + Math.cos(ownPlane.heading) * 4, z: ownPlane.z - Math.sin(ownPlane.heading) * 4 });
+  /** A grounded, sound aircraft within reach on foot, if any. */
+  const planeInReach = () => {
+    if (controls.mode() !== "walk") return undefined;
+    const me = controls.player();
+    let best: Parked | undefined;
+    let bestD = 7;
+    for (const f of fleet) {
+      const a = f.craft;
+      if (a.wrecked || !a.grounded || Math.abs(me.y - a.y) > 3) continue;
+      const d = Math.hypot(me.x - a.x, me.z - a.z);
+      if (d < bestD) {
+        bestD = d;
+        best = f;
+      }
+    }
+    return best;
+  };
+  const nearOwnPlane = () => planeInReach() !== undefined;
+  // Bicycles about the towns: E to ride one (it goes where you leave it); your car waits where it was
+  const bikes = placeBikes(publicRoads, 90, 11).map((b) => {
+    const mesh = buildBikeMesh([0x2a6fb0, 0xb02a2a, 0x2a8a3a, 0x222222, 0xd8b020][Math.floor(Math.abs(b.x * 7 + b.z)) % 5]);
+    mesh.position.set(b.x, airGround(b.x, b.z), b.z);
+    mesh.rotation.set(0, b.heading, 0.25); // leaning on its stand
+    scene.add(mesh);
+    return { ...b, mesh };
+  });
+  const riderBike = buildBikeMesh(0x2a6fb0);
+  riderBike.visible = false;
+  carMesh.add(riderBike);
+  let cycling: { carAt: { x: number; z: number; heading: number; damage: number } } | undefined;
+  const BIKE_POWER = 0.5; // of the car's pull (2.6 m/s²): gets going uphill and on grass; the top speed holds it back
+  const BIKE_TOP = 10; // m/s, about 22 mph: a bicycle's legs
+  const nearestBike = () => {
+    if (controls.mode() !== "walk") return undefined;
+    const me = controls.player();
+    let best: (typeof bikes)[number] | undefined;
+    let bestD = 2.5;
+    for (const b of bikes) {
+      const d = Math.hypot(b.x - me.x, b.z - me.z);
+      if (d < bestD && b.mesh.visible) {
+        bestD = d;
+        best = b;
+      }
+    }
+    return best;
+  };
+  const showBikeBody = (on: boolean) => {
+    for (const c of carMesh.children) c.visible = c === riderBike ? on : !on;
+  };
+  /** Off the bike: it stays where it is; your car goes back where you left it. */
+  const getOffBike = () => {
+    if (!cycling) return;
+    const bike = controls.car();
+    const { carAt } = cycling;
+    cycling = undefined;
+    if (bike) {
+      const spot = bikes.find((b) => !b.mesh.visible) ?? bikes[0];
+      Object.assign(spot, { x: bike.x, z: bike.z, heading: bike.heading });
+      spot.mesh.position.set(bike.x, airGround(bike.x, bike.z), bike.z);
+      spot.mesh.rotation.set(0, bike.heading, 0.25);
+      spot.mesh.visible = true;
+    }
+    controls.parkCarAt(carAt.x, carAt.z, carAt.heading);
+    const car = controls.car();
+    if (car) {
+      car.damage = carAt.damage;
+      car.tune = undefined;
+      car.topSpeed = undefined;
+    }
+    if (bike) controls.respawn(bike.x + Math.cos(bike.heading) * 1.2, bike.z - Math.sin(bike.heading) * 1.2);
+    showBikeBody(false);
+  };
+  // Lights are never added or removed once the game is going (each change rebuilds every shader, a stall
+  // of seconds): a few are always in the scene, at nothing, and are moved and turned up when wanted
+  // One small pool of point lights serves everything (each light, lit or not, costs every pixel on the
+  // screen): the nearest street lamps after dark, a room's light indoors (slot 0), a blast (slot 3)
+  const pointPool = Array.from({ length: 4 }, () => {
+    const l = new THREE.PointLight(0xffc98a, 0, 28, 1.6);
+    scene.add(l);
+    return l;
+  });
+  const blastLights = [pointPool[3]];
+  const roomLights = [pointPool[0]];
+  let nextBlastLight = 0;
   const blasts: { mesh: THREE.Mesh; light: THREE.PointLight; born: number }[] = [];
   const explode = (x: number, y: number, z: number, at: number) => {
     const mesh = new THREE.Mesh(
@@ -617,9 +1064,12 @@ async function start(): Promise<void> {
       new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.9 }),
     );
     mesh.position.set(x, y + 1, z);
-    const light = new THREE.PointLight(0xffa040, 60, 80, 1.5);
+    const light = blastLights[nextBlastLight++ % blastLights.length];
     light.position.copy(mesh.position);
-    scene.add(mesh, light);
+    light.color.setHex(0xffa040);
+    light.distance = 80;
+    light.intensity = 60;
+    scene.add(mesh);
     blasts.push({ mesh, light, born: at });
   };
 
@@ -643,7 +1093,11 @@ async function start(): Promise<void> {
       { colour: "#1c3fb0", shape: "pig" as const, text: "Police officer" },
       { colour: "#e0a020", shape: "pint" as const, text: "Pub or bar" },
       { colour: "#ff3b3b", shape: "weapon" as const, text: "Weapon" },
-      { colour: "#ffffff", shape: "plane" as const, text: "Aircraft" },
+      { colour: "#ffffff", shape: "plane" as const, text: "Aircraft (flying)" },
+      { colour: "#9fe3ff", shape: "plane" as const, text: "Aircraft you can take (E)" },
+      { colour: "#5ab0ff", shape: "bike" as const, text: "Bicycle" },
+      { colour: "#ffd23f", shape: "square" as const, text: "Bus stop (J: timetable)" },
+      { colour: "#c8102e", shape: "square" as const, text: "Rail replacement coach" },
       { colour: "#d02a30", shape: "square" as const, text: "Your car" },
       { colour: "#c9ccd0", shape: "dot" as const, text: "Traffic" },
       { colour: "#f2c21a", shape: "diamond" as const, text: "Train" },
@@ -696,7 +1150,91 @@ async function start(): Promise<void> {
 
   // The railway: the Cambrian Line from OpenStreetMap, its stations, and two trains running it.
   let rail: Railway | undefined;
-  const trains: { t: Train; cars: THREE.Group[] }[] = [];
+  // trains and rail replacement coaches, sent out by the timetable (a slot is reused once its run is done)
+  const trains: { t: Train; cars: THREE.Group[]; done?: boolean; service?: string }[] = [];
+  const coaches: { mesh: THREE.Group; path: { x: number; z: number }[]; leg: number; at: number; wait: number; stops: number[]; service: string; done?: boolean }[] = [];
+  const sent = new Set<string>(); // services already under way today
+  const boards: { name: string; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; shown: string }[] = [];
+  const COACH_SPEED = 12; // m/s
+  // Bus stops: at every station (where the replacement coach calls) and on the main road through each town
+  // and village, a pole and a sign, with someone waiting who may have a word
+  type BusStop = { x: number; z: number; name: string; station?: string; waiting: ReturnType<typeof buildHumanFigure>[]; spokeHour: number };
+  const busStops: BusStop[] = [];
+  const ENCOUNTERS: { say: string; cash?: number; sanity?: number }[] = [
+    { say: "Bus is forty minutes late. Again. I could've walked to Porthmadog by now." },
+    { say: "Want half my pasty? I can't finish it.", sanity: 4 },
+    { say: "Got fifty pee for the bus? I'm short.", cash: -1 },
+    { say: "Rail replacement bus, is it? I'll believe it when I see it." },
+    { say: "Found this on the seat. Not mine. Have it.", cash: 5 },
+    { say: "My nain waited here in 1974. Same bus, I reckon." },
+    { say: "You look like you need a lift. My cousin's got a van. Don't ask what's in the back." },
+    { say: "Sheep got on the bus last week. Driver let it ride to Talsarnau." },
+  ];
+  let stopsBuilt = false;
+  const buildStops = () => {
+    if (stopsBuilt || !rail || !places.places.length) return;
+    stopsBuilt = true;
+    const wanted: { x: number; z: number; name: string; station?: string }[] = [
+      ...rail.stations.map((st) => ({ x: st.x, z: st.z, name: st.name, station: st.name })),
+      ...places.places.filter((p) => p.kind === "town" || p.kind === "village").map((p) => ({ x: p.x, z: p.z, name: p.name })),
+    ];
+    // the nearest point on a plain stretch of road (not a junction, where the kerb runs into the side road)
+    const plainNear = (x: number, z: number) => {
+      let best: number | undefined;
+      let bestD = Infinity;
+      for (const n of driveNodes) {
+        if (driveGraph.neighbours(n).length !== 2) continue;
+        const d = (driveGraph.x(n) - x) ** 2 + (driveGraph.z(n) - z) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = n;
+        }
+      }
+      return best ?? nearestNode(driveGraph, x, z);
+    };
+    for (const w of wanted) {
+      const n = plainNear(w.x, w.z);
+      if (n === undefined) continue;
+      const rx = driveGraph.x(n), rz = driveGraph.z(n);
+      if (Math.hypot(rx - w.x, rz - w.z) > 400) continue; // no road anywhere near
+      if (busStops.some((b) => Math.hypot(b.x - rx, b.z - rz) < 150)) continue;
+      // by the kerb: off the road to one side, however the road runs
+      const nb = driveGraph.neighbours(n)[0];
+      const ex = nb !== undefined ? driveGraph.x(nb) - rx : 1, ez = nb !== undefined ? driveGraph.z(nb) - rz : 0;
+      const el = Math.hypot(ex, ez) || 1;
+      const out = (nb !== undefined ? driveGraph.edge(n, nb).width : 5) / 2 + 1.5;
+      const x = rx - (ez / el) * out, z = rz + (ex / el) * out;
+      const y = Math.max(world.groundHeight(x, z), SEA_LEVEL);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.7, 6), new THREE.MeshStandardMaterial({ color: 0x555a60, roughness: 0.6 }));
+      pole.position.set(x, y + 1.35, z);
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.45, 0.6), new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.5 }));
+      flag.position.set(x, y + 2.5, z + 0.3);
+      scene.add(pole, flag);
+      const waiting: ReturnType<typeof buildHumanFigure>[] = [];
+      for (let k = 0; k < 1 + (Math.abs(Math.round(x + z)) % 2); k++) {
+        const f = buildHumanFigure(Math.round(x * 3 + z) + k);
+        f.group.position.set(x + 0.8 + k * 0.7, y, z - 0.6);
+        f.group.rotation.y = Math.PI / 2;
+        scene.add(f.group);
+        waiting.push(f);
+      }
+      busStops.push({ x, z, name: w.name, station: w.station, waiting, spokeHour: -1 });
+    }
+  };
+  const nearestStop = (x: number, z: number, within: number) => busStops.find((b) => Math.hypot(b.x - x, b.z - z) < within);
+  const buildCoach = () => {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.5, 3.0, 11.5), new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.5 }));
+    body.position.y = 1.9;
+    const band = new THREE.Mesh(new THREE.BoxGeometry(2.52, 0.5, 11.52), new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.5 }));
+    band.position.y = 1.2;
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(2.54, 0.9, 10.5), new THREE.MeshStandardMaterial({ color: 0x223040, roughness: 0.1, metalness: 0.3 }));
+    glass.position.y = 2.6;
+    g.add(body, band, glass);
+    g.traverse((o) => (o.castShadow = true));
+    scene.add(g);
+    return g;
+  };
   let riding: { train: number; from: string } | undefined;
   const CAR_LENGTH = 23; // metres: a two-car diesel unit
   const buildTrainCar = (front: boolean) => {
@@ -723,9 +1261,15 @@ async function start(): Promise<void> {
   fetch(`${WORLD_URL}railway.json`)
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`railway.json: ${r.status}`))))
     .then((j) => {
-      const r = parseRailway(j);
+      // only the stations in the built world (the line runs on south, to Dyffryn and beyond, off the map)
+      const built = new Set(manifest.tiles.map((t) => `${t.tx}_${t.tz}`));
+      const r = trimRailway(parseRailway(j), (x, z) => built.has(`${Math.floor(x / manifest.tileSize)}_${Math.floor(z / manifest.tileSize)}`));
       rail = r;
-      const ground = (x: number, z: number) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
+      // the line has its own heights: the terrain and its own bridges, never a road bridge over it
+      const ground = (x: number, z: number) => Math.max(world.railHeight(x, z), SEA_LEVEL);
+      // the line's bridges (Pont Briwet): the ground follows their decks, so the track and trains cross them
+      const bridgesOfLine = (j as { bridges?: number[][] }).bridges ?? [];
+      if (bridgesOfLine.length) world.addBridges(bridgesOfLine.map((points) => ({ points, width: 6 })), "rail");
       // the track: ballast, sleepers and two rails, sampled every few metres along the line
       const STEP = 3;
       const ballast: number[] = [];
@@ -816,8 +1360,21 @@ async function start(): Promise<void> {
         sign.position.set(sx + rx * side * 1.5, ground(sx, sz) + 3.4, sz + rz * side * 1.5);
         scene.add(sign);
       }
-      // two trains, one each way
-      for (const [along, dir] of [[0, 1], [r.length, -1]] as const) trains.push({ t: newTrain(along, dir), cars: [buildTrainCar(true), buildTrainCar(false)] });
+      // departure boards under each station's sign, kept up to date from the timetable
+      for (const st of r.stations) {
+        const c = document.createElement("canvas");
+        c.width = 512;
+        c.height = 256;
+        const tex = new THREE.CanvasTexture(c);
+        const board = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex }));
+        board.scale.set(4, 2, 1);
+        // on the platform, beside the track (not on the line itself, where you'd stand in it)
+        const tp = trackAt(r, st.along);
+        const bx = st.x + Math.cos(tp.heading) * 5, bz = st.z - Math.sin(tp.heading) * 5;
+        board.position.set(bx, ground(bx, bz) + 2.0, bz);
+        scene.add(board);
+        boards.push({ name: st.name, canvas: c, tex, shown: "" });
+      }
       solidRebuild?.();
       minimap.addLine(r.points, "#2a2a2a", 3);
       minimap.addLine(r.points, "#e8e8e8", 1.5, [6, 6]);
@@ -880,6 +1437,13 @@ async function start(): Promise<void> {
   // Traffic: cars on the roads, more by day and at rush hour, few at night, coming and going out of sight.
   const driveGraph = buildDriveGraph(publicRoads); // no traffic on the private land either
   const driveNodes = Array.from({ length: driveGraph.count }, (_, n) => n).filter((n) => driveGraph.neighbours(n).length > 0);
+  const driveNodesByTile = new Map<string, number[]>(); // the road points, by 256 m tile, for spawning near you
+  for (const n of driveNodes) {
+    const key = `${Math.floor(driveGraph.x(n) / 256)}_${Math.floor(driveGraph.z(n) / 256)}`;
+    const list = driveNodesByTile.get(key);
+    if (list) list.push(n);
+    else driveNodesByTile.set(key, [n]);
+  }
   const traffic: Vehicle[] = [];
   const MAX_TRAFFIC = 36;
   const TRAFFIC_NEAR = 650; // metres: cars further than this from you are taken off
@@ -1030,11 +1594,68 @@ async function start(): Promise<void> {
   posts.castShadow = true;
   posts.name = "lamps";
   scene.add(posts, heads);
-  const lampLights = Array.from({ length: 8 }, () => {
-    const l = new THREE.PointLight(0xffc98a, 0, 28, 1.6);
-    scene.add(l);
-    return l;
-  });
+  // Every lamp's pool of light on the ground beneath it, and a glow round its head, after dark: drawn all
+  // at once and cheaply (only the nearest few lamps have a real light; each real light costs every pixel)
+  const pools = (() => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const g = c.getContext("2d")!;
+    const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, "rgba(255,255,255,1)");
+    grad.addColorStop(0.35, "rgba(255,255,255,0.55)");
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c);
+    // the pool on the road: a small grid laid over the ground (on a slope a flat square would cut into it)
+    const ground = (() => {
+      const N = 5, SIZE = 16;
+      const pos = new Float32Array(lamps.length * (N + 1) * (N + 1) * 3);
+      const uv = new Float32Array(lamps.length * (N + 1) * (N + 1) * 2);
+      const idx: number[] = [];
+      lamps.forEach((l, k) => {
+        const base = k * (N + 1) * (N + 1);
+        for (let j = 0; j <= N; j++)
+          for (let i = 0; i <= N; i++) {
+            const x = l.x + (i / N - 0.5) * SIZE, z = l.z + (j / N - 0.5) * SIZE;
+            const v = base + j * (N + 1) + i;
+            pos.set([x, Math.max(world.groundHeight(x, z), SEA_LEVEL) + 0.18, z], v * 3);
+            uv.set([i / N, j / N], v * 2);
+          }
+        for (let j = 0; j < N; j++)
+          for (let i = 0; i < N; i++) {
+            const a = base + j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1;
+            idx.push(a, c, b, b, c, d);
+          }
+      });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      g.computeBoundingSphere();
+      const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0xffc070, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 });
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      scene.add(mesh);
+      return { mesh, mat };
+    })();
+    const at = new Float32Array(lamps.length * 3);
+    lamps.forEach((l, i) => {
+      const y = Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL);
+      at.set([l.x, y + 5.85, l.z], i * 3);
+    });
+    // round each head, a glow that always faces you (points, drawn all at once)
+    const glowGeo = new THREE.BufferGeometry();
+    glowGeo.setAttribute("position", new THREE.BufferAttribute(at, 3));
+    const glowMat = new THREE.PointsMaterial({ map: tex, color: 0xffc070, size: 2.4, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const glowPoints = new THREE.Points(glowGeo, glowMat);
+    glowPoints.frustumCulled = false;
+    glowPoints.visible = false;
+    scene.add(glowPoints);
+    return { ground, glow: { mesh: glowPoints, mat: glowMat } };
+  })();
+  const lampLights = pointPool;
   const headlight = new THREE.SpotLight(0xfff2d8, 0, 60, 0.55, 0.5, 1.2);
   headlight.position.set(0, 0.7, -1.5);
   headlight.target.position.set(0, 0, -20);
@@ -1072,6 +1693,7 @@ async function start(): Promise<void> {
   });
   let lastFilter = "none";
   const baseFov = camera.fov;
+  let aimZoom = 1;
 
   // Carry on where you left off, unless the address asks to start somewhere.
   const asked = /[?&](e|n)=/.test(window.location.search);
@@ -1088,7 +1710,7 @@ async function start(): Promise<void> {
   }
   const save = () => {
     try {
-      localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...controls.snapshot(), ...combat.snapshot(), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash, minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next }));
+      localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...savedControls(), ...combat.snapshot(), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash, minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next }));
     } catch {
       // storage full or blocked: the game goes on unsaved
     }
@@ -1107,6 +1729,9 @@ async function start(): Promise<void> {
   })();
   controls.setLook(settings.sensitivity, settings.invertY);
   const connectedPad = () => (navigator.getGamepads?.() ?? []).find((g) => g && g.connected) ?? undefined;
+  // Edge on Xbox: hand the controller to the game rather than steering a mouse pointer with it
+  const nav = navigator as Navigator & { gamepadInputEmulation?: string };
+  if ("gamepadInputEmulation" in nav) nav.gamepadInputEmulation = "gamepad";
   const menu = createMenu({
     settings: { ...settings },
     controllerName: () => connectedPad()?.id,
@@ -1135,13 +1760,167 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (e.code !== "Escape" || e.repeat) return;
     if (menu.isOpen()) menu.back();
-    else if (!talk && !ordering && !recovering && !wheel.isOpen()) openMenu();
+    else if (!talk && !ordering && !recovering && !timetableOpen && !wheel.isOpen()) openMenu();
   });
   // Escape while the pointer is captured releases it rather than sending a key: open the menu then too
+  // With the big map open, its keys are the map's: moving it, back to you; nothing reaches the game
+  const MAP_PAN = 0.6; // map-widths a second
+  const mapKeys = new Set<string>();
+  const MAP_PASS = new Set(["KeyM", "Escape", "Equal", "Minus", "NumpadAdd", "NumpadSubtract"]);
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (!minimap.bigOpen() || MAP_PASS.has(e.code)) return;
+      if (e.code === "Space" || e.code === "KeyC") minimap.recentreBig();
+      mapKeys.add(e.code);
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
+  window.addEventListener("keyup", (e) => mapKeys.delete(e.code), { capture: true });
+  window.addEventListener("blur", () => mapKeys.clear());
+  // Picking somewhere on the big map takes you there (in the car, if you were driving)
+  minimap.setTeleport((x, z) => {
+    let tx = x;
+    let tz = z;
+    if (wet(tx, tz)) {
+      // in the sea or a lake: the nearest road instead
+      const spot = roadSpots(publicRoads, x, z, 5000)[0];
+      if (!spot) return overlay.say("You can't go there.");
+      tx = spot.x;
+      tz = spot.z;
+    }
+    const driving = controls.mode() === "drive" && !cycling;
+    const heading = controls.car()?.heading ?? controls.heading();
+    leaveEverything();
+    if (driving) {
+      controls.parkCarAt(tx, tz, heading);
+      controls.respawn(tx + 2, tz);
+      controls.enterCar();
+    } else controls.respawn(tx, tz);
+    if (minimap.bigOpen()) minimap.toggleBig();
+    overlay.say(`You arrive at ${districtAt(places, tx, tz, Math.max(world.groundHeight(tx, tz), SEA_LEVEL))}.`);
+  });
+  // The command console: ` or / opens it
+  const consoleUi = createConsole((line) => {
+    const c = parseCommand(line);
+    if (!c) return [];
+    if ("error" in c) return [`! ${c.error}`];
+    const [a0, a1] = c.args;
+    const n = (v: string | undefined) => (v === undefined ? NaN : Number(v));
+    switch (c.name) {
+      case "help":
+        return COMMANDS.map((x) => `${x.usage.padEnd(34)} ${x.help}`);
+      case "clear":
+        consoleUi.clear();
+        return [];
+      case "tp": {
+        if (Number.isFinite(n(a0)) && Number.isFinite(n(a1))) {
+          leaveEverything();
+          controls.respawn(n(a0), n(a1));
+          return [`At ${a0}, ${a1}.`];
+        }
+        const want = c.args.join(" ").toLowerCase();
+        if (!want) return ["! tp <place> | tp <x> <z>"];
+        const spots = [
+          ...places.places,
+          ...(rail?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
+          { name: "Llanbedr Airfield", x: APRON.x, z: APRON.z },
+        ];
+        const hit =
+          spots.find((p) => p.name.toLowerCase() === want) ??
+          spots.find((p) => p.name.toLowerCase().startsWith(want)) ??
+          spots.find((p) => p.name.toLowerCase().includes(want));
+        if (!hit) return [`! Nowhere called "${c.args.join(" ")}".`];
+        leaveEverything();
+        controls.respawn(hit.x, hit.z);
+        return [`You arrive at ${hit.name}.`];
+      }
+      case "spawn":
+        return a0 === "car" || a0 === "plane" || a0 === "bike" ? [spawn(a0)] : ["! spawn car|plane|bike"];
+      case "give": {
+        if (a0 === "all") {
+          for (const w of WEAPONS) combat.give(w.id);
+          return ["Every weapon, and ammo for the guns."];
+        }
+        if (a0 === "ammo") {
+          combat.give(combat.current().id);
+          return [`More ammunition for the ${combat.current().name.toLowerCase()}.`];
+        }
+        const w = WEAPONS.find((x) => x.id === a0 || x.name.toLowerCase().includes(c.args.join(" ").toLowerCase()));
+        if (!w) return [`! No weapon "${c.args.join(" ")}". Try: ${WEAPONS.map((x) => x.id).join(", ")}`];
+        combat.give(w.id);
+        combat.equip(w.id);
+        return [`${w.name}, in your hand.`];
+      }
+      case "money":
+        if (!Number.isFinite(n(a0))) return ["! money <pounds>"];
+        wallet.cash = Math.max(0, Math.round(n(a0) * 100) / 100);
+        return [`£${wallet.cash.toFixed(2)} in your pocket.`];
+      case "health":
+        if (!Number.isFinite(n(a0))) return ["! health <0-100>"];
+        combat.setHealth(n(a0));
+        return [`Health ${Math.round(combat.view().health)}.`];
+      case "heal":
+        combat.setHealth(100);
+        habit.sanity = 100;
+        habit.active = [];
+        return ["Right as rain."];
+      case "sanity":
+        if (!Number.isFinite(n(a0))) return ["! sanity <0-100>"];
+        habit.sanity = Math.max(0, Math.min(100, n(a0)));
+        return [`Sanity ${habit.sanity}.`];
+      case "wanted":
+        if (!Number.isFinite(n(a0))) return ["! wanted <0-5>"];
+        combat.setWanted(n(a0));
+        return [`Wanted level ${combat.view().wanted}.`];
+      case "time": {
+        const m = /^(\d{1,2}):?(\d{2})?$/.exec(a0 ?? "");
+        if (!m || Number(m[1]) > 23 || Number(m[2] ?? 0) > 59) return ["! time <hh:mm>"];
+        clock.minutes = Number(m[1]) * 60 + Number(m[2] ?? 0);
+        return [`It's ${clockText(clock.minutes)}.`];
+      }
+      case "weather": {
+        if (a0 !== "clear" && a0 !== "cloudy" && a0 !== "rain" && a0 !== "fog") return ["! weather clear|cloudy|rain|fog"];
+        weather.kind = weather.next = a0;
+        weather.blend = 1;
+        return [`The weather: ${a0}.`];
+      }
+      case "disaster":
+        if (a0 !== "surge" && a0 !== "earthquake" && a0 !== "gale") return ["! disaster surge|earthquake|gale"];
+        startDisaster({ kind: a0, start: gameMinute(), length: 0 });
+        return [`A ${a0 === "surge" ? "storm surge" : a0}.`];
+      case "god":
+        if (a0 !== "on" && a0 !== "off") return [`! god on|off (it's ${god.on ? "on" : "off"})`];
+        god = { ...god, on: a0 === "on" };
+        saveGod();
+        return [`God Mode ${a0}.`];
+      case "fly":
+        if (controls.mode() !== "fly") {
+          window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyF" }));
+          window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyF" }));
+        }
+        return ["The free camera. F to walk again."];
+    }
+    return [];
+  });
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (consoleUi.isOpen() || menu.isOpen() || e.repeat) return;
+      if (e.code === "Backquote" || e.code === "Slash") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        consoleUi.open();
+      }
+    },
+    { capture: true },
+  );
   let pointerWasLocked = false;
   document.addEventListener("pointerlockchange", () => {
     const locked = document.pointerLockElement === canvas;
-    if (pointerWasLocked && !locked && !menu.isOpen() && !talk && !ordering) openMenu();
+    if (pointerWasLocked && !locked && !menu.isOpen() && !talk && !ordering && !minimap.bigOpen() && !consoleUi.isOpen()) openMenu(); // the map lets the mouse go to drag it
     pointerWasLocked = locked;
   });
   window.addEventListener("gamepadconnected", (e) => overlay.say(`Controller connected: ${(e as GamepadEvent).gamepad.id}`));
@@ -1171,6 +1950,8 @@ async function start(): Promise<void> {
     const st = readPad(gp, settings);
     const { down, up } = buttonEdges(padHeld, st.pressed);
     padHeld = st.pressed;
+    // let go of a button whatever's open (a menu, the garage's offer), so nothing is left held down
+    for (const b of up) if (BUTTONS[b]?.key) key(BUTTONS[b].key!, false);
     if (recovering) {
       // A, X, B for the garage's three choices
       for (const b of down) {
@@ -1192,7 +1973,14 @@ async function start(): Promise<void> {
       }
       return;
     }
+    if (minimap.bigOpen()) {
+      // the map open: the left stick moves it, A brings it back to you; the d-pad still zooms, M/Back closes
+      if (Math.abs(st.move.x) > 0.15 || Math.abs(st.move.y) > 0.15) minimap.panBig(st.move.x * dt * MAP_PAN, -st.move.y * dt * MAP_PAN);
+      if (down.includes(0)) minimap.recentreBig();
+      if (down.includes(2)) minimap.teleportToCentre(); // X: go to the crosshair
+    }
     for (const b of down) {
+      if (minimap.bigOpen() && (b === 0 || b === 2)) continue;
       if (b === 2 && combat.current().magazine && controls.mode() === "walk") {
         combat.reload(); // X with a gun in hand reloads it
         continue;
@@ -1215,9 +2003,10 @@ async function start(): Promise<void> {
         }
       }
     }
-    for (const b of up) if (BUTTONS[b]?.key) key(BUTTONS[b].key!, false);
-    const driving = controls.mode() === "drive";
+    // the triggers are throttle and brake in a car or an aircraft; on foot, LT aims down the sights
+    const driving = controls.mode() === "drive" || controls.mode() === "pilot";
     controls.setPad({ x: st.move.x, y: st.move.y, throttle: driving ? st.throttle : 0, brake: driving ? st.brake : 0 });
+    padAiming = !driving && st.brake > 0.5;
     if (!driving && controls.mode() === "walk" && st.throttle > 0.5) combat.attack(now / 1000);
     if (wheel.isOpen()) wheel.move(st.look.x * 14, st.look.y * 14);
     else controls.lookBy(st.look.x * 900 * dt, st.look.y * 600 * dt);
@@ -1263,8 +2052,8 @@ async function start(): Promise<void> {
       /* not kept */
     }
     resize();
-    composer.renderTarget1.samples = gfx.antialias;
-    composer.renderTarget2.samples = gfx.antialias;
+    composer.renderTarget1.samples = Math.min(gfx.antialias, maxSamples);
+    composer.renderTarget2.samples = Math.min(gfx.antialias, maxSamples);
     const size = SHADOW_SIZE[gfx.shadows];
     if (size && sun.shadow.mapSize.x !== size) {
       sun.shadow.mapSize.set(size, size);
@@ -1295,7 +2084,32 @@ async function start(): Promise<void> {
     ui.cycle("Rooms seen through windows", [0, 6, 12, 20], (v) => (v ? `nearest ${v} buildings` : "off"), () => gfx.rooms, set("rooms"));
     ui.cycle<Surfaces>("Surfaces (after a reload)", ["plain", "detail", "photos"], (v) => ({ plain: "plain colour", detail: "made-up detail", photos: "photographed" })[v], () => gfx.surfaces, set("surfaces"));
     ui.cycle<"standard" | "high">("Tree detail (after a reload)", ["standard", "high"], (v) => v, () => gfx.trees, set("trees"));
+    ui.toggle("Rendering: direct (compatibility)", () => gfx.direct, set("direct"));
   }, { under: "options", label: "Video Settings…" });
+  /** A vehicle beside you, there and then (God Mode, and the console's spawn). */
+  const spawn = (kind: "car" | "plane" | "bike"): string => {
+    const me = controls.player();
+    const h = controls.heading();
+    const ahead = (d: number) => ({ x: me.x - Math.sin(h) * d, z: me.z - Math.cos(h) * d, heading: h });
+    if (kind === "car") {
+      if (cycling) getOffBike();
+      const at = ahead(5);
+      controls.parkCarAt(at.x, at.z, at.heading);
+      return "A car, as ordered. E to get in.";
+    }
+    if (kind === "plane") {
+      const at = ahead(15);
+      wheelOut({ x: at.x, z: at.z, heading: at.heading });
+      return "An aircraft, 15 m ahead. Walk up and press E. (Somewhere open to take off.)";
+    }
+    const at = ahead(2);
+    const mesh = buildBikeMesh(0x2a6fb0);
+    mesh.position.set(at.x, airGround(at.x, at.z), at.z);
+    mesh.rotation.set(0, at.heading, 0.25);
+    scene.add(mesh);
+    bikes.push({ x: at.x, z: at.z, heading: at.heading, mesh });
+    return "A bicycle. E to ride it.";
+  };
   const buildGodMode = () => menu.addSection("God Mode", (ui) => {
     ui.toggle("God mode", () => god.on, set("on"));
     ui.note("Nothing below applies until God mode is on. Kept between visits.");
@@ -1322,6 +2136,14 @@ async function start(): Promise<void> {
       for (const sub of SUBSTANCES) habit.stash[sub.id] += 5;
       overlay.say("Five of everything.");
     });
+    ui.action("Spawn a car beside you", () => (menu.close(), overlay.say(spawn("car"))));
+    ui.action("Spawn an aircraft in front of you", () => (menu.close(), overlay.say(spawn("plane"))));
+    ui.action("Spawn a bicycle beside you", () => (menu.close(), overlay.say(spawn("bike"))));
+    ui.action("Start a natural disaster", () => {
+      const kinds = ["surge", "earthquake", "gale"] as const;
+      startDisaster({ kind: kinds[Math.floor(Math.random() * 3)], start: gameMinute(), length: 0 });
+      menu.close();
+    });
     ui.action("£1,000", () => {
       wallet.cash += 1000;
       overlay.say("£1,000 richer.");
@@ -1344,11 +2166,7 @@ async function start(): Promise<void> {
       const list = teleportTargets();
       const t = list[teleportPick % Math.max(1, list.length)];
       if (!t) return;
-      if (indoors) {
-        scene.remove(indoors.room);
-        indoors = undefined;
-        controls.setIndoors(undefined);
-      }
+      leaveEverything();
       controls.respawn(t.x, t.z);
       overlay.say(`You arrive at ${t.name}.`);
       menu.close();
@@ -1392,9 +2210,25 @@ async function start(): Promise<void> {
   canvas.addEventListener("mousedown", (e) => {
     if (wheel.isOpen()) return;
     if (e.button === 0 && document.pointerLockElement === canvas) combat.attack(performance.now() / 1000);
+    if (e.button === 2) mouseAiming = true;
   });
+  window.addEventListener("mouseup", (e) => {
+    if (e.button === 2) mouseAiming = false;
+  });
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  // Aiming down the sights: right mouse or LT, on foot with a gun: the view closes in (a rifle's scope
+  // most), the shots go truer, and the look slows for fine aim
+  let mouseAiming = false;
+  let padAiming = false;
+  let adsAmount = 0; // 0 hip, 1 fully aimed
+  const scope = document.createElement("div");
+  scope.style.cssText =
+    "position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;transition:none;" +
+    "background:radial-gradient(circle at 50% 50%, transparent 0 32vh, rgba(0,0,0,.55) 34vh, rgba(0,0,0,.92) 48vh);";
+  document.body.appendChild(scope);
   // Talking: C next to someone on foot; 1 to 4 to reply; C or Escape to stop.
-  let talk: { who: number; tree: Tree; node: string } | undefined;
+  let talk: { who: number; tree: Tree; node: string; indoor?: Occupant } | undefined;
+  let timetableOpen = false;
   const showTalk = () => {
     if (!talk) return overlay.setDialogue(undefined);
     const n = talk.tree[talk.node];
@@ -1412,6 +2246,24 @@ async function start(): Promise<void> {
   };
   const startTalk = () => {
     const me = controls.player();
+    if (indoors) {
+      // someone in here
+      let near: Occupant | undefined;
+      let bestD = 2.6;
+      for (const o of indoors.people) {
+        const d = Math.hypot(o.figure.group.position.x - me.x, o.figure.group.position.z - me.z);
+        if (d < bestD) {
+          bestD = d;
+          near = o;
+        }
+      }
+      if (!near) return overlay.say("There's nobody close enough to talk to.");
+      const mind = { drunk: drunkWobble(drunk), on: habit.active.filter((h) => !h.down).map((h) => h.id) };
+      talk = { who: -1, indoor: near, node: "start", tree: treeFor(near.speaker, near.seed, { mind }) };
+      near.figure.group.rotation.y = Math.atan2(-(me.x - near.figure.group.position.x), -(me.z - near.figure.group.position.z)); // they turn to you
+      showTalk();
+      return;
+    }
     let who: number | undefined;
     let best = 2.5;
     pedestrians.forEach((p, i) => {
@@ -1437,8 +2289,27 @@ async function start(): Promise<void> {
   const act = (action: string) => {
     if (!talk) return;
     const who = talk.who;
+    const indoor = talk.indoor;
     const p = pedestrians[who];
     endTalk();
+    if (indoor) {
+      if (action === "beg") overlay.say(Math.random() < 0.3 ? (wallet.cash += 2, `"Here's two quid. Don't spend it all at once."`) : `"In my house, asking for money? The cheek."`);
+      else if (action === "insult") {
+        if (indoor.speaker === "resident") overlay.say(`"Right, out. OUT. Before I call the police."`);
+        else if (indoor.speaker === "worker") {
+          combat.report(CRIME.assault, indoors?.building.door?.[0] ?? 0, indoors?.building.door?.[1] ?? 0);
+          overlay.say(`"I'm pressing the alarm. Get out of my shop."`);
+        } else overlay.say(`"Oi! Outside, you. Now."`);
+      } else if (action === "round") {
+        if (wallet.cash >= ROUND_COST) {
+          wallet.cash -= ROUND_COST;
+          indoors?.pub?.crowd.forEach((f) => f.cheer(true));
+          setTimeout(() => indoors?.pub?.crowd.forEach((f) => f.cheer(false)), 3000);
+          overlay.say(`You get a round in (£${ROUND_COST}). A great cheer goes up: "Iechyd da!"`);
+        } else overlay.say(`"That's £${ROUND_COST} for a round, butt. You're short."`);
+      }
+      return;
+    }
     if (action === "beg") {
       if (Math.random() < 0.3) {
         const n = 1 + Math.floor(Math.random() * 5);
@@ -1463,10 +2334,86 @@ async function start(): Promise<void> {
       overlay.say(combat.view().wanted === 0 ? `"Not that I know of. Mind how you go."` : `"You're in a lot of trouble, sunshine."`);
     }
   };
+  const ROUND_COST = 12;
+  /** Your position for the save; on a bicycle, your car is where you left it, not under you. */
+  const savedControls = () => {
+    const snap = controls.snapshot();
+    if (cycling && snap.car) snap.car = { ...snap.car, x: cycling.carAt.x, z: cycling.carAt.z, heading: cycling.carAt.heading, speed: 0 };
+    if (cycling && snap.mode === "drive") snap.mode = "walk";
+    if (indoors) {
+      // saved inside: you come back on the doorstep (rooms aren't saved)
+      const out = stepOutside(indoors.building);
+      snap.walker = { x: out.x, y: Math.max(world.groundHeight(out.x, out.z), SEA_LEVEL), z: out.z };
+      snap.mode = "walk";
+    }
+    return snap;
+  };
+  leaveIndoors = () => {
+    if (!indoors) return;
+    if (talk?.indoor) endTalk();
+    ordering = false;
+    scene.remove(indoors.room);
+    disposeTree(indoors.room);
+    indoors = undefined;
+    controls.setIndoors(undefined);
+    roomLights.forEach((l) => (l.intensity = 0));
+  };
+  leaveEverything = () => {
+    leaveIndoors();
+    if (talk) endTalk();
+    if (timetableOpen) {
+      timetableOpen = false;
+      overlay.setDialogue(undefined);
+    }
+    if (riding) {
+      riding = undefined;
+      figure.visible = true;
+    }
+    if (cycling) getOffBike();
+    if (controls.mode() === "pilot") {
+      // out of the aircraft: if it was in the air, it's lost (the apron is restocked as usual)
+      if (!ownPlane.grounded) {
+        const e = entryOf(ownPlane);
+        if (e) e.wreckedAt = -Infinity; // cleared away straight off
+        ownPlane.wrecked = true;
+      }
+      controls.setPiloting(besideOwnPlane());
+    }
+  };
+  let disaster: Disaster | undefined;
+  let disasterHour = -1;
+  let quake = 0;
+  let lightningUntil = 0;
+  const gameMinute = () => (clock.day ?? 0) * 1440 + clock.minutes;
+  const startDisaster = (d: Disaster) => {
+    disaster = { ...d, length: d.length || { surge: 90, earthquake: 3, gale: 120 }[d.kind] };
+    const me = controls.player();
+    if (d.kind === "earthquake") alarm(pedestrians, walkGraph, me.x, me.z, 120, Math.random); // everyone runs
+    overlay.say(
+      d.kind === "surge"
+        ? "STORM SURGE: the sea's coming in over the low ground. Get up high, and keep the car out of it."
+        : d.kind === "earthquake"
+          ? "EARTHQUAKE! Everything's shaking."
+          : "GALE WARNING: a storm's blowing in off the bay. Mind the gusts on the road.",
+    );
+  };
   // A write-off: V offers the garage's terms instead of a car out of nowhere
   let recovering = false;
+  let ownCarWrecked = false; // a write-off left behind for a stolen car
   const showRecovery = () => overlay.setDialogue(recovering ? recoveryLines(wallet.cash).join("\n") : undefined);
+  // a car you call for parks on the nearest road you can drive (never on the private reservoir land)
+  controls.setParking((x, z, reach) => roadSpots(publicRoads, x, z, reach));
   controls.setSummonGuard(() => {
+    if (ownCarWrecked && !cycling) {
+      // calling your own car while it's a write-off: the garage's terms, whatever you're driving now
+      recovering = true;
+      showRecovery();
+      return true;
+    }
+    if (cycling) {
+      overlay.say("Get off the bike first (E).");
+      return true;
+    }
     const car = controls.car();
     if (!car || car.damage < 100) return false;
     recovering = true;
@@ -1484,6 +2431,7 @@ async function start(): Promise<void> {
       return;
     }
     burningSince = undefined;
+    ownCarWrecked = false; // paid: it's mended
     if (r.where === "here") {
       controls.bringCar();
       const car = controls.car();
@@ -1497,8 +2445,10 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (!recovering) return;
     const n = ["Digit1", "Digit2", "Digit3"].indexOf(e.code);
-    if (n >= 0) chooseRecovery(n + 1);
-    if (e.code === "Escape") chooseRecovery(3);
+    if (n >= 0 || e.code === "Escape") {
+      chooseRecovery(n >= 0 ? n + 1 : 3);
+      e.stopImmediatePropagation(); // the choice, not a weapon slot or the menu as well
+    }
   });
 
   // Ordering at the bar: C near the barman; 1 to 9 and 0 to buy; C or Escape to stop.
@@ -1532,7 +2482,12 @@ async function start(): Promise<void> {
       }
       return;
     }
-    if (e.code === "KeyC" && !e.repeat && !talk && atBar()) {
+    // at the bar, C orders; unless one of the regulars is right beside you, when it's them you talk to
+    const regularBeside = () => {
+      const me = controls.player();
+      return !!indoors?.people.some((o) => o.speaker === "regular" && Math.hypot(o.figure.group.position.x - me.x, o.figure.group.position.z - me.z) < 2);
+    };
+    if (e.code === "KeyC" && !e.repeat && !talk && atBar() && !regularBeside()) {
       ordering = true;
       showMenu();
       return;
@@ -1551,6 +2506,26 @@ async function start(): Promise<void> {
       return;
     }
     if (e.code === "KeyC" && !e.repeat && controls.mode() === "walk") startTalk();
+    // J: the timetable for the nearest station (or bus stop); J or Escape again to put it away
+    if (e.code === "KeyJ" && !e.repeat && rail) {
+      if (timetableOpen) {
+        timetableOpen = false;
+        overlay.setDialogue(undefined);
+      } else {
+        const me = controls.player();
+        const st = [...rail.stations].sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];
+        const stop = nearestStop(me.x, me.z, 60);
+        const rows = boardFor(stop?.station ?? st.name, clock.minutes, clock.day ?? 0, rail, 6);
+        const lines = rows.map((r) => `${hhmm(r.due)}  to ${r.to.padEnd(18)} ${r.status}`);
+        const head = stop && !stop.station ? `${stop.name} bus stop. Local bus every hour at :15 and :45.\nTrains from ${st.name}:` : `${st.name} station: departures`;
+        overlay.setDialogue(`${head}\n\n${lines.join("\n") || "No more trains today."}\n\n(J to close)`);
+        timetableOpen = true;
+      }
+    }
+    if (e.code === "Escape" && timetableOpen) {
+      timetableOpen = false;
+      overlay.setDialogue(undefined);
+    }
     const slotKey = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"].indexOf(e.code);
     if (slotKey >= 0) combat.select(slotKey + 1);
   });
@@ -1558,6 +2533,7 @@ async function start(): Promise<void> {
     // for checking things by hand while developing: where everyone is, as grid references
     (window as unknown as { ardudwyDebug: unknown }).ardudwyDebug = {
       scene,
+      renderer,
       figures,
       camera,
       buildings: () => world.buildings,
@@ -1568,18 +2544,29 @@ async function start(): Promise<void> {
       clock: () => clock,
       lamps: () => lamps,
       roads: () => world.roads,
+      barriers: () => world.barriers,
       peds: () => pedestrians,
       groundHeight: (x: number, z: number) => Math.max(world.floorHeight(x, z), SEA_LEVEL),
       trains: () => trains,
       rail: () => rail,
       riding: () => riding,
       traffic: () => traffic,
+      trafficPoses: () => trafficPoses,
+      bikes: () => bikes,
+      fleet: () => fleet,
+      airfield: () => world.airfield,
+      trainsAll: () => trains,
+      coaches: () => coaches,
+      busStops: () => busStops,
+      disaster: (kind: "surge" | "earthquake" | "gale") => startDisaster({ kind, start: gameMinute(), length: 0 }),
       indoors: () => indoors,
       weaponPickups: () => weaponPickups,
       weather: () => weather,
       flights: () => flights,
       controls,
       combat: () => combat,
+      railHeight: (x: number, z: number) => world.railHeight(x, z),
+      terrainAndDeck: (x: number, z: number) => world.groundHeight(x, z),
       people: () =>
         pedestrians.map((p) => {
           const at = pedestrianPose(p, walkGraph);
@@ -1603,10 +2590,14 @@ async function start(): Promise<void> {
   // Everything solid besides buildings: walls, fences and hedges (not where the map has one across a road),
   // tree trunks, lampposts, the things outside front doors, and station shelters
   const solidThings = () => {
-    const roads = buildRoadIndex(world.roads, manifest.tileSize);
+    const drivable = buildRoadIndex(world.roads.filter((r) => DRIVE_KINDS.has(r.kind)), manifest.tileSize);
     const extra: number[][] = [];
-    const HALF: Record<string, number> = { wall: 0.3, fence: 0.12, hedge: 0.5 };
-    for (const b of world.barriers) extra.push(...lineSolids(b.points, HALF[b.kind] ?? 0.2, (x, z) => onRoad(x, z, roads)));
+    const HALF: Record<string, number> = { wall: 0.3, fence: 0.12, hedge: 0.5, barbed: 0.12 };
+    // a wall or fence is left open only where it crosses a road you can drive (mapped across the
+    // carriageway): its middle on the road, its ends not both on it. One running alongside a road or a
+    // path stays solid.
+    for (const b of world.barriers)
+      extra.push(...lineSolids(b.points, HALF[b.kind] ?? 0.2, (mx, mz, ax, az, bx, bz) => onRoad(mx, mz, drivable) && !(onRoad(ax, az, drivable) && onRoad(bx, bz, drivable))));
     for (let i = 0; i < world.trees.length; i += 3) extra.push(postSolid(world.trees[i], world.trees[i + 1], 0.22));
     for (const l of lamps) extra.push(postSolid(l.x, l.z, 0.12));
     for (const c of clutterSolids) extra.push(c);
@@ -1615,13 +2606,41 @@ async function start(): Promise<void> {
   };
   solidThings();
   solidRebuild = solidThings;
+  // compile an interior's shaders now, on a sample room, so the first door you go through doesn't stall
+  {
+    const sample = world.buildings.find((b) => b.door && occupantKind(b.kind) === "resident");
+    if (sample) {
+      const room = buildInterior(sample, world.groundHeight, { lights: false });
+      room.add(buildHumanFigure(1).group);
+      scene.add(room);
+      // and the lamps' pools and glows, which only show after dark (compiled now, not at dusk)
+      pools.ground.mesh.visible = pools.glow.mesh.visible = true;
+      renderer.compile(scene, camera);
+      // and the night's glow (bloom), drawn once now so its shaders are ready before dark
+      if (gfx.bloom && !gfx.direct) {
+        const was = bloom.enabled;
+        bloom.enabled = true;
+        composer.render();
+        bloom.enabled = was;
+      }
+      pools.ground.mesh.visible = pools.glow.mesh.visible = false;
+      scene.remove(room);
+      disposeTree(room);
+    }
+  }
   buildGraphics();
   buildGodMode();
   applyGraphics();
-  renderer.setAnimationLoop((now) => {
+  const frame = (now: number) => {
     const real = Math.min((now - last) / 1000, 0.1);
     // paused in the menu; time slows while you choose a weapon
-    const dt = menu.isOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1);
+    const dt = menu.isOpen() || minimap.bigOpen() || consoleUi.isOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1); // the big map pauses, as GTA's does
+    // the big map open: WASD or the arrows move it
+    if (minimap.bigOpen()) {
+      const ax = (mapKeys.has("KeyD") || mapKeys.has("ArrowRight") ? 1 : 0) - (mapKeys.has("KeyA") || mapKeys.has("ArrowLeft") ? 1 : 0);
+      const az = (mapKeys.has("KeyS") || mapKeys.has("ArrowDown") ? 1 : 0) - (mapKeys.has("KeyW") || mapKeys.has("ArrowUp") ? 1 : 0);
+      if (ax || az) minimap.panBig(ax * real * MAP_PAN, az * real * MAP_PAN);
+    }
     last = now;
     pollPad(now, real);
     controls.update(dt);
@@ -1682,11 +2701,15 @@ async function start(): Promise<void> {
     }
     const focus = controls.player();
     followSun(focus.x, focus.y, focus.z);
-    updateVisibility(world.chunks, camera.position.x, camera.position.z, gfx.distance);
+    // build what's come into range (a couple of pieces a frame, nearest first) and free what's far behind
+    world.update(camera.position.x, camera.position.z); // detailed ground fetched near you, dropped far away
+    streamChunks(world.chunks, camera.position.x, camera.position.z, gfx.distance, CHUNKS_PER_FRAME);
     // what you have taken, and what you pick up
     stepHabit(habit, dt);
     const high = effects(habit);
-    controls.setPace(high.pace * (god.on ? god.walkPace : 1));
+    // wading through floodwater is slow going
+    const wading = controls.mode() === "walk" && floodRise > 0.2 && (groundAt?.(controls.player().x, controls.player().z) ?? 99) < SEA_LEVEL + floodRise - 0.3;
+    controls.setPace(high.pace * (god.on ? god.walkPace : 1) * (wading ? 0.45 : 1));
     combat.setRapidFire(god.on && god.rapidFire);
     combat.setInfiniteAmmo(god.on && god.infiniteAmmo);
     if (god.on) {
@@ -1697,7 +2720,7 @@ async function start(): Promise<void> {
     {
       const car = controls.car();
       if (car) {
-        car.tune = god.on ? god.carPower : 1;
+        car.tune = (cycling ? BIKE_POWER : 1) * (god.on ? god.carPower : 1); // a bicycle has pedal power
         if (god.on && god.noCarDamage) car.damage = 0;
       }
     }
@@ -1706,18 +2729,16 @@ async function start(): Promise<void> {
       combat.hurt(habit.harm, now / 1000, "Overdosed");
       habit.harm = 0;
     }
+    if (habit.sanity <= 0) habit.breakdown = true; // however it got there (the slider, an earthquake, the drugs)
     if (habit.breakdown) {
       // sanity gone: you black out and come round, shaken, somewhere familiar
       habit.breakdown = false;
       habit.active = [];
       habit.sanity = 40;
-      if (indoors) {
-        scene.remove(indoors.room);
-        indoors = undefined;
-        controls.setIndoors(undefined);
-      }
-      controls.respawn(DEFAULT_START.x, DEFAULT_START.z);
-      overlay.say("You lost your grip. You come round by the castle, shaking.");
+      leaveEverything();
+      const woke = nearbyStreet();
+      controls.respawn(woke.x, woke.z);
+      overlay.say(`You lost your grip. You come round in ${woke.name}, shaking.`);
     }
     if (high.filter !== lastFilter) {
       canvas.style.filter = high.filter;
@@ -1749,14 +2770,25 @@ async function start(): Promise<void> {
       }
       if (pub.dropped && pub.dropAt !== undefined && inFor > pub.dropAt + 3) pub.crowd.forEach((f) => f.cheer(false));
     }
+    // aiming down the sights
+    {
+      const gun = combat.current();
+      const want = (mouseAiming || padAiming) && controls.mode() === "walk" && !!gun.magazine && !wheel.isOpen();
+      adsAmount += ((want ? 1 : 0) - adsAmount) * Math.min(1, dt * 10);
+      const zoom = gun.slot === "rifle" ? 0.3 : 0.6; // a rifle's scope closes in most
+      combat.setAiming(adsAmount > 0.5);
+      controls.setLook(settings.sensitivity * (1 - adsAmount * (1 - zoom)), settings.invertY);
+      scope.style.opacity = gun.slot === "rifle" ? String(adsAmount) : String(adsAmount * 0.35);
+      aimZoom = 1 - adsAmount * (1 - zoom);
+    }
     const sway = Math.min(1, high.wobble + drunkWobble(drunk));
     if (sway > 0) {
       const t = now / 1000;
       camera.rotation.z += Math.sin(t * 1.1) * 0.035 * sway;
-      camera.fov = baseFov + Math.sin(t * 0.6) * 5 * sway;
+      camera.fov = baseFov * aimZoom + Math.sin(t * 0.6) * 5 * sway;
       camera.updateProjectionMatrix();
-    } else if (camera.fov !== baseFov) {
-      camera.fov = baseFov;
+    } else if (camera.fov !== baseFov * aimZoom) {
+      camera.fov = baseFov * aimZoom;
       camera.updateProjectionMatrix();
     }
     if (wheel.isOpen()) wheel.draw(combat.slots(), combat.current().id);
@@ -1815,6 +2847,11 @@ async function start(): Promise<void> {
       for (const p of pickups) if (!p.taken) marks.push({ x: p.x, z: p.z, colour: PACKET_CSS[p.id], size: 2.5 });
       for (const p of weaponPickups) if (!p.taken) marks.push({ x: p.x, z: p.z, colour: "#ff3b3b", size: 3, shape: "weapon" });
       for (const d of cashDrops) if (!d.taken) marks.push({ x: d.x, z: d.z, colour: "#7ee07a", size: 2.5, shape: "square" });
+      for (const b of bikes) if (b.mesh.visible) marks.push({ x: b.x, z: b.z, colour: "#5ab0ff", size: 2.5, shape: "bike" });
+      for (const b of busStops) marks.push({ x: b.x, z: b.z, colour: "#ffd23f", size: 3, shape: "square" });
+      marks.push({ x: APRON.x, z: APRON.z - 60, colour: "#9fe3ff", size: 0.1, label: "Llanbedr Airfield" });
+      for (const f of fleet) if (!f.craft.wrecked && f.craft.grounded) marks.push({ x: f.craft.x, z: f.craft.z, colour: "#9fe3ff", size: 4.5, shape: "plane" });
+      for (const c of coaches) if (!c.done) marks.push({ x: c.mesh.position.x, z: c.mesh.position.z, colour: "#c8102e", size: 4, shape: "square" });
       for (const i of dealers) {
         const p = pedestrians[i];
         if (!p || p.down) continue;
@@ -1828,7 +2865,8 @@ async function start(): Promise<void> {
       }
       if (rail) {
         for (const st of rail.stations) marks.push({ x: st.x, z: st.z, colour: "#ffffff", size: 3, shape: "square", label: st.name });
-        trains.forEach((_, k) => {
+        trains.forEach((tr, k) => {
+          if (tr.done) return; // its run is over
           const p = trainPose(k, 0);
           marks.push({ x: p.x, z: p.z, colour: "#f2c21a", size: 4, shape: "diamond" });
         });
@@ -1853,6 +2891,9 @@ async function start(): Promise<void> {
         .concat(dealerLine)
         .concat(drunk.units >= 0.5 ? `Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}` : "")
         .concat(atBar() && !ordering ? "C: order at the bar" : "")
+        .concat(nearOwnPlane() ? "E: fly your aircraft" : "")
+        .concat(nearestBike() ? "E: ride the bicycle" : "")
+        .concat(controls.mode() === "walk" && !indoors && trafficPoses.some((p) => Math.hypot(p.x - controls.player().x, p.z - controls.player().z) < STEAL_REACH) ? "E: take the car (a crime if seen)" : "")
         .concat(controls.mode() === "walk" && Math.hypot(controls.player().x - RESERVOIR_GATE.x, controls.player().z - RESERVOIR_GATE.z) < 3.5 ? gateHint(reservoirGate) : "")
         .concat((() => {
           const k = boardableTrain();
@@ -1872,6 +2913,44 @@ async function start(): Promise<void> {
       weather.left = 9999;
     }
     stepWeather(weather, dt, Math.random);
+    // natural disasters: a one-in-a-hundred chance each game hour
+    {
+      const nowMin = gameMinute();
+      const hour = Math.floor(nowMin / 60);
+      if (hour !== disasterHour) {
+        disasterHour = hour;
+        if (!disaster) {
+          const d = rollDisaster(Math.random, nowMin);
+          if (d) startDisaster(d);
+        }
+      }
+      const I = disaster ? intensityOf(disaster, nowMin) : 0;
+      if (disaster && nowMin > disaster.start + disaster.length) {
+        overlay.say(disaster.kind === "surge" ? "The water's going down." : disaster.kind === "gale" ? "The wind's dropping." : "The ground's still at last.");
+        disaster = undefined;
+      }
+      floodRise = disaster?.kind === "surge" ? 3 * I : 0;
+      sea.position.y = SEA_LEVEL + floodRise;
+      if (disaster?.kind === "gale" && I > 0) {
+        weather.kind = weather.next = "rain";
+        weather.blend = 1;
+        weather.left = Math.max(weather.left, 60);
+        // gusts shove the car about
+        const car = controls.car();
+        if (car && controls.mode() === "drive") {
+          const gust = Math.sin(now / 700) * Math.sin(now / 2300) * 2.5 * I;
+          car.x += gust * dt;
+        }
+        // lightning
+        if (Math.random() < dt * 0.25 * I) lightningUntil = now + 120;
+      }
+      if (disaster?.kind === "earthquake" && I > 0) {
+        quake = 0.35 * I;
+        const car = controls.car();
+        if (car && controls.mode() === "drive") car.damage = Math.min(99, car.damage + dt * 4 * I);
+        habit.sanity = Math.max(0, habit.sanity - dt * 1.5 * I);
+      } else quake = 0;
+    }
     const light = lightingAt(clock.minutes, weather);
     const sunNow = sunAt(clock.minutes);
     const moonNow = moonAt(clock.day, clock.minutes);
@@ -1895,17 +2974,24 @@ async function start(): Promise<void> {
       drawMoon(lunar.phase);
     }
     sun.color.setHex(sunNow.y > -0.05 ? 0xfff0d8 : 0x9fb4d8);
-    sun.castShadow = gfx.shadows !== "off" && sun.intensity > 0.2;
+    sun.castShadow = gfx.shadows !== "off"; // never switched with the time of day: that would rebuild every shader at dusk and dawn
     // the sky's reflection map does much of the lighting now; the hemisphere light just fills in
     if (gfx.skyLight) relight(now);
     else scene.environment = null;
+    // the castle's floodlights come on with the street lights, fading in with the dark
+    world.floodlit.value = light.lampsOn ? Math.min(1, 0.4 + light.night) : 0;
     bloom.enabled = gfx.bloom && light.night > 0.55; // by day the bright sky would bloom the whole screen; glows are for the dark
     scene.environmentIntensity = (0.01 + 0.05 * (1 - light.night)) * (1 - light.cover * 0.35); // the sky is very bright in HDR: a little goes a long way
     skyLight.intensity = light.ambient * 0.5;
     fogColour.copy(daySky).lerp(greySky, Math.min(1, light.fog * 900)).lerp(nightSky, light.night);
     (scene.fog as THREE.FogExp2).color.copy(fogColour);
     (scene.fog as THREE.FogExp2).density = light.fog * (1 + light.night * 0.5);
-    renderer.toneMappingExposure = 0.9 + 0.2 * light.night; // let the eye adjust a little at night
+    renderer.toneMappingExposure = (0.9 + 0.2 * light.night) * (now < lightningUntil ? 3.5 : 1); // let the eye adjust a little at night; lightning lights everything
+    if (quake > 0) {
+      camera.position.x += (Math.random() - 0.5) * quake;
+      camera.position.y += (Math.random() - 0.5) * quake;
+      camera.rotation.z += (Math.random() - 0.5) * quake * 0.05;
+    }
     if (now - districtAt0 > 500) {
       const me = controls.player();
       district = districtAt(places, me.x, me.z, Math.max(world.groundHeight(me.x, me.z), SEA_LEVEL));
@@ -1916,25 +3002,42 @@ async function start(): Promise<void> {
       carSeen = myCar;
       carYear = 1996 + Math.floor(Math.random() * 29);
     }
-    const carLine = controls.mode() === "drive" && myCar ? `\n${carYear} hatchback · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
+    const carLine = controls.mode() === "pilot"
+      ? `\nYour aircraft · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - airGround(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`
+      : controls.mode() === "drive" && myCar ? `\n${carYear} hatchback · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
     clockEl.textContent = `${district}${carLine}\n${dateText(clock.day)}\n${clockText(clock.minutes)} · ${{ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next]}${light.night > 0.5 ? `\n${lunar.name}` : ""}`;
 
+    pools.ground.mesh.visible = pools.glow.mesh.visible = light.lampsOn && !indoors;
+    if (light.lampsOn) {
+      pools.ground.mat.opacity = 0.25 + 0.3 * light.night;
+    }
     headMaterial.emissive.setHex(light.lampsOn ? 0xffc070 : 0x000000);
     headMaterial.emissiveIntensity = light.lampsOn ? 2 : 0;
-    if (light.lampsOn) {
-      const c = camera.position;
-      const near = lamps
-        .map((l, i) => ({ i, d: (l.x - c.x) ** 2 + (l.z - c.z) ** 2 }))
-        .sort((a, b) => a.d - b.d)
-        .slice(0, lampLights.length);
-      near.forEach(({ i }, k) => {
-        const l = lamps[i];
-        lampLights[k].position.set(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL) + 5.8, l.z);
-        lampLights[k].intensity = 30;
-      });
-    } else for (const l of lampLights) l.intensity = 0;
+    {
+      // the pool's free slots go to the nearest street lamps after dark (slot 0 is the room's, slot 3 a blast's)
+      const free = lampLights.filter((_l, k) => !(k === 0 && indoors) && !(k === 3 && blasts.length > 0));
+      if (light.lampsOn) {
+        const c = camera.position;
+        const near: { i: number; d: number }[] = [];
+        for (let i = 0; i < lamps.length; i++) {
+          const dx = lamps[i].x - c.x, dz = lamps[i].z - c.z;
+          if (Math.abs(dx) > 200 || Math.abs(dz) > 200) continue; // only those round about
+          near.push({ i, d: dx * dx + dz * dz });
+        }
+        near.sort((a, b) => a.d - b.d);
+        free.forEach((pl, k) => {
+          const n = near[k];
+          if (!n) return void (pl.intensity = 0);
+          const l = lamps[n.i];
+          pl.position.set(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL) + 5.8, l.z);
+          pl.color.setHex(0xffc98a);
+          pl.distance = 28;
+          pl.intensity = 30;
+        });
+      } else for (const l of free) l.intensity = 0;
+    }
     headlight.intensity = light.lampsOn && controls.car() ? 40 : 0;
-    if (!windowMaterials) {
+    if (!windowMaterials || windowMaterials.length === 0) {
       windowMaterials = [];
       world.group.traverse((o) => {
         if (o.name.startsWith("buildings:glass")) {
@@ -1978,11 +3081,23 @@ async function start(): Promise<void> {
       }
       if (now / 1000 > trafficSpawnAt && traffic.length < want && driveNodes.length) {
         trafficSpawnAt = now / 1000 + 0.4;
-        const n = driveNodes[Math.floor(Math.random() * driveNodes.length)];
-        const d = Math.hypot(driveGraph.x(n) - me.x, driveGraph.z(n) - me.z);
-        if (d > 180 && d < 550) {
-          const next = driveGraph.neighbours(n);
-          traffic.push(spawnVehicle(driveGraph, n, next[Math.floor(Math.random() * next.length)], Math.random));
+        // a road point 180-550 m off: drawn from the tiles round about (the whole map is far too big to
+        // pick from at random), a few tries
+        const tx = Math.floor(me.x / 256), tz = Math.floor(me.z / 256);
+        const near: number[][] = [];
+        for (let i = tx - 3; i <= tx + 3; i++) for (let j = tz - 3; j <= tz + 3; j++) {
+          const list = driveNodesByTile.get(`${i}_${j}`);
+          if (list) near.push(list);
+        }
+        for (let tries = 0; tries < 6 && near.length; tries++) {
+          const list = near[Math.floor(Math.random() * near.length)];
+          const n = list[Math.floor(Math.random() * list.length)];
+          const d = Math.hypot(driveGraph.x(n) - me.x, driveGraph.z(n) - me.z);
+          if (d > 180 && d < 550) {
+            const next = driveGraph.neighbours(n);
+            traffic.push(spawnVehicle(driveGraph, n, next[Math.floor(Math.random() * next.length)], Math.random));
+            break;
+          }
         }
       }
       const inTheWay: { x: number; z: number }[] = [];
@@ -2034,14 +3149,143 @@ async function start(): Promise<void> {
       }
     }
 
+    // bus stops, and whoever's waiting at the one you've come to
+    buildStops();
+    if (controls.mode() === "walk") {
+      const me = controls.player();
+      const stop = nearestStop(me.x, me.z, 6);
+      const hour = Math.floor(((clock.day ?? 0) * 1440 + clock.minutes) / 60);
+      if (stop && stop.spokeHour !== hour) {
+        stop.spokeHour = hour;
+        const e = ENCOUNTERS[(hour * 7 + Math.round(stop.x)) % ENCOUNTERS.length];
+        if (e.cash && wallet.cash + e.cash >= 0) wallet.cash += e.cash;
+        if (e.sanity) habit.sanity = Math.min(100, habit.sanity + e.sanity);
+        overlay.say(`At the bus stop: "${e.say}"${e.cash ? (e.cash > 0 ? ` (+£${e.cash})` : ` (-£${-e.cash})`) : ""}  ·  J for the timetable`);
+      }
+    }
+
+    // the timetable: send out what's due; coaches for the cancelled ones
+    if (rail) {
+      const day = clock.day ?? 0;
+      const services = servicesFor(day, rail);
+      for (const svc of services) {
+        const leaves = svc.depart + svc.delay;
+        const runFor = (timeAt(svc, rail, svc.dir === 1 ? rail.stations[rail.stations.length - 1].name : rail.stations[0].name) ?? svc.depart) - svc.depart;
+        if (sent.has(svc.id) || clock.minutes < leaves || clock.minutes > leaves + runFor) continue;
+        sent.add(svc.id);
+        const minutesIn = clock.minutes - leaves; // already on its way when the game began
+        if (!svc.replaced) {
+          const startAlong = svc.dir === 1 ? 0 : rail.length;
+          const along = Math.min(rail.length, Math.max(0, startAlong + svc.dir * minutesIn * 2 * LINE_SPEED * 0.8));
+          const slot = trains.find((x) => x.done);
+          if (slot) {
+            Object.assign(slot.t, newTrain(along, svc.dir));
+            slot.done = false;
+            slot.service = svc.id;
+            slot.cars.forEach((c) => (c.visible = true));
+          } else trains.push({ t: newTrain(along, svc.dir), cars: [buildTrainCar(true), buildTrainCar(false)], service: svc.id });
+        } else if (minutesIn < 30) {
+          // a rail replacement coach, by road from station to station
+          const order = svc.dir === 1 ? rail.stations : [...rail.stations].reverse();
+          const path: { x: number; z: number }[] = [];
+          const stops: number[] = [];
+          for (let i = 0; i + 1 < order.length; i++) {
+            const leg = routeBetween(driveGraph, order[i], order[i + 1]);
+            if (!leg) continue;
+            if (path.length) leg.shift();
+            path.push(...leg);
+            stops.push(path.length - 1);
+          }
+          if (path.length > 1) {
+            const slot = coaches.find((c) => c.done);
+            const coach = slot ?? { mesh: buildCoach(), path, leg: 0, at: 0, wait: 0, stops, service: svc.id };
+            Object.assign(coach, { path, leg: 0, at: 0, wait: 20, stops, service: svc.id, done: false });
+            coach.mesh.visible = true;
+            if (!slot) coaches.push(coach);
+          }
+        }
+      }
+      // the coaches drive on, waiting a while at each station
+      for (const c of coaches) {
+        if (c.done) continue;
+        if (c.wait > 0) {
+          c.wait -= dt;
+        } else {
+          let move = COACH_SPEED * dt;
+          while (move > 0 && c.leg + 1 < c.path.length) {
+            const a = c.path[c.leg], b = c.path[c.leg + 1];
+            const len = Math.hypot(b.x - a.x, b.z - a.z);
+            if (c.at + move < len) {
+              c.at += move;
+              move = 0;
+            } else {
+              move -= len - c.at;
+              c.leg++;
+              c.at = 0;
+              if (c.stops.includes(c.leg)) {
+                c.wait = 20;
+                break;
+              }
+            }
+          }
+          if (c.leg + 1 >= c.path.length) {
+            c.done = true;
+            c.mesh.visible = false;
+          }
+        }
+        if (!c.done) {
+          const a = c.path[c.leg], b = c.path[Math.min(c.leg + 1, c.path.length - 1)];
+          const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+          const x = a.x + ((b.x - a.x) * c.at) / len, z = a.z + ((b.z - a.z) * c.at) / len;
+          const side = laneOffset(6.5);
+          const h = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+          c.mesh.position.set(x + Math.cos(h) * side, Math.max(world.groundHeight(x, z), SEA_LEVEL), z - Math.sin(h) * side);
+          c.mesh.rotation.y = h;
+        }
+      }
+      // the departure boards, redrawn when what they say changes
+      for (const b of boards) {
+        const rows = boardFor(b.name, clock.minutes, day, rail, 3);
+        const text = rows.map((r) => `${hhmm(r.due)} ${r.to} ${r.status}`).join("|");
+        if (text === b.shown) continue;
+        b.shown = text;
+        const g = b.canvas.getContext("2d")!;
+        g.fillStyle = "#0b1a2e";
+        g.fillRect(0, 0, 512, 256);
+        g.fillStyle = "#ffb000";
+        g.font = "bold 30px ui-monospace, Menlo, monospace";
+        g.fillText(b.name.slice(0, 24), 16, 40);
+        g.font = "24px ui-monospace, Menlo, monospace";
+        rows.forEach((r, i) => {
+          g.fillStyle = "#ffb000";
+          g.fillText(`${hhmm(r.due)} ${r.to.slice(0, 16)}`, 16, 96 + i * 56);
+          g.fillStyle = r.status === "On time" ? "#7ee07a" : "#ff6b4a";
+          g.fillText(r.status, 16, 122 + i * 56);
+        });
+        if (!rows.length) {
+          g.fillStyle = "#ffb000";
+          g.fillText("No more trains today", 16, 110);
+        }
+        b.tex.needsUpdate = true;
+      }
+    }
+
     // trains
     if (rail) {
       const me = controls.player();
-      trains.forEach(({ t, cars }, k) => {
+      trains.forEach((tr, k) => {
+        const { t, cars } = tr;
+        if (tr.done) return;
         const ev = stepTrain(t, rail!, dt);
+        // at the end of the line, its run is over: the slot waits for the next service
+        if (!t.at && t.waiting > 0 && (t.along <= 0.5 || t.along >= rail!.length - 0.5) && riding?.train !== k && t.waited > 0) {
+          tr.done = true;
+          cars.forEach((c) => (c.visible = false));
+          return;
+        }
         cars.forEach((g, c) => {
           const p = trainPose(k, c);
-          g.position.set(p.x, Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL) + 0.3, p.z);
+          g.position.set(p.x, Math.max(world.railHeight(p.x, p.z), SEA_LEVEL) + 0.3, p.z);
           g.rotation.y = p.heading;
           const w = g.getObjectByName("trainWindows") as THREE.Mesh;
           (w.material as THREE.MeshStandardMaterial).emissive.setHex(light.lampsOn ? 0xffe0a0 : 0x000000);
@@ -2080,6 +3324,103 @@ async function start(): Promise<void> {
       });
     }
 
+    // your aircraft
+    {
+      const secs = now / 1000;
+      if (controls.mode() === "pilot" && !ownPlane.wrecked) {
+        let ev = stepAircraft(ownPlane, controls.flightInput(), dt, airGround);
+        // flying into a building, low down, is a crash too; on the ground it stops you (a crash if fast)
+        if (!ownPlane.wrecked && obstacles && ownPlane.y - airGround(ownPlane.x, ownPlane.z) < 14) {
+          const c = resolve(ownPlane.x, ownPlane.z, 2, obstacles);
+          if (Math.hypot(c.x - ownPlane.x, c.z - ownPlane.z) > 0.3) {
+            if (ownPlane.grounded && ownPlane.speed < 12) {
+              ownPlane.x = c.x;
+              ownPlane.z = c.z;
+              ownPlane.speed = 0;
+            } else {
+              ownPlane.wrecked = true;
+              ev = "crash";
+            }
+          }
+        }
+        // touching down on water isn't a landing: it's ditching
+        if (ev === "landed" && wet(ownPlane.x, ownPlane.z)) {
+          ownPlane.wrecked = true;
+          ev = "crash";
+        }
+        if (ev === "takeoff") overlay.say("Airborne.");
+        if (ev === "landed") overlay.say("Down safely.");
+        if (ev === "crash") {
+          const e = entryOf(ownPlane);
+          if (e) e.wreckedAt = secs;
+          explode(ownPlane.x, ownPlane.y, ownPlane.z, secs);
+          controls.setPiloting(besideOwnPlane());
+          combat.hurt(100, secs, "Crashed the plane");
+        } else {
+          // the chase camera, behind and a little above
+          const h = ownPlane.heading, pt = ownPlane.pitch;
+          const fx = -Math.sin(h) * Math.cos(pt), fy = Math.sin(pt), fz = -Math.cos(h) * Math.cos(pt);
+          camera.position.set(ownPlane.x - fx * 16, ownPlane.y + 4.5 - fy * 16, ownPlane.z - fz * 16);
+          camera.position.y = Math.max(camera.position.y, airGround(camera.position.x, camera.position.z) + 1.5);
+          camera.up.set(Math.sin(ownPlane.roll) * 0.25 * Math.cos(h), 1, -Math.sin(ownPlane.roll) * 0.25 * Math.sin(h)).normalize();
+          camera.lookAt(ownPlane.x + fx * 30, ownPlane.y + fy * 30 + 1, ownPlane.z + fz * 30);
+          camera.up.set(0, 1, 0);
+        }
+      }
+      // aircraft bailed out of fly on, nose dropping, banking, until they hit something
+      for (const a of unpiloted) {
+        if (a.wrecked) {
+          unpiloted.delete(a);
+          continue;
+        }
+        let ev = stepAircraft(a, { throttle: -0.3, pitch: -0.12, roll: 0.15, yaw: 0 }, dt, airGround);
+        if (obstacles && a.y - airGround(a.x, a.z) < 14 && Math.hypot(resolve(a.x, a.z, 2, obstacles).x - a.x, resolve(a.x, a.z, 2, obstacles).z - a.z) > 0.3) ev = "crash";
+        if (ev === "landed" || ev === "crash" || a.grounded) {
+          a.wrecked = true;
+          unpiloted.delete(a);
+          explode(a.x, a.y, a.z, secs);
+          const me = controls.player();
+          if (Math.hypot(me.x - a.x, me.z - a.z) < 15 && Math.abs(me.y - a.y) < 10) combat.hurt(100, secs, "Your own plane came down on you");
+        }
+      }
+      canopy.visible = controls.parachuting();
+      // wrecks are cleared away after a minute
+      for (let i = fleet.length - 1; i >= 0; i--) {
+        const f = fleet[i];
+        if (f.craft.wrecked && f.wreckedAt === undefined) f.wreckedAt = secs;
+        if (f.craft.wrecked && secs - (f.wreckedAt ?? secs) > 60) {
+          scene.remove(f.mesh);
+          fleet.splice(i, 1);
+        }
+      }
+      // never short of aircraft: while there are fewer than a few standing ready, another is wheeled out to
+      // an empty spot every little while
+      const flying = controls.mode() === "pilot" ? ownPlane : undefined;
+      const atSpot = (f: Parked) => parkingSlots.some((sp) => Math.hypot(f.craft.x - sp.x, f.craft.z - sp.z) < 15);
+      const ready = fleet.filter((f) => f.craft !== flying && !f.craft.wrecked && f.craft.grounded && atSpot(f)).length;
+      if (ready < KEEP_READY && secs - lastRestock > RESTOCK_EVERY) {
+        const free = parkingSlots.find((sp) => !fleet.some((f) => Math.hypot(f.craft.x - sp.x, f.craft.z - sp.z) < 12));
+        if (free) {
+          lastRestock = secs;
+          // a dozen at most: the oldest left far away goes first
+          if (fleet.length >= FLEET_MAX) {
+            const me = controls.player();
+            const k = fleet.findIndex((f) => f.craft !== flying && Math.hypot(f.craft.x - me.x, f.craft.z - me.z) > 300);
+            if (k >= 0) {
+              scene.remove(fleet[k].mesh);
+              fleet.splice(k, 1);
+            }
+          }
+          wheelOut(free);
+        }
+      }
+      for (const f of fleet) {
+        const a = f.craft;
+        f.mesh.position.set(a.x, a.y, a.z);
+        f.mesh.rotation.set(a.wrecked ? -0.5 : a.pitch, a.heading, a.wrecked ? 0.6 : -a.roll);
+      }
+    }
+
     // planes
     const secs = now / 1000;
     const me3 = controls.player();
@@ -2103,7 +3444,7 @@ async function start(): Promise<void> {
       }
       if (f.plane.phase === "landed" || f.plane.phase === "wreck") {
         f.plane = newFlight(0, Math.random);
-        f.waitUntil = secs + (ev === "crash" ? 60 : 20);
+        f.waitUntil = secs + (ev === "crash" ? 45 : 8);
         f.mesh.visible = false;
       }
     }
@@ -2114,20 +3455,29 @@ async function start(): Promise<void> {
       (b.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 - age * 0.6);
       b.light.intensity = Math.max(0, 60 - age * 50);
       if (age > 1.6) {
-        scene.remove(b.mesh, b.light);
+        scene.remove(b.mesh);
         b.mesh.geometry.dispose();
+        (b.mesh.material as THREE.Material).dispose();
+        b.light.intensity = 0; // back to the pool
         blasts.splice(i, 1);
       }
     }
 
     if (talk) {
       const me = controls.player();
-      const at = pedestrianPose(pedestrians[talk.who], walkGraph);
-      if (controls.mode() !== "walk" || pedestrians[talk.who].down || Math.hypot(at.x - me.x, at.z - me.z) > 4) endTalk();
+      if (talk.indoor) {
+        // someone indoors: the talk ends if you walk off or leave
+        const f = talk.indoor.figure.group.position;
+        if (controls.mode() !== "walk" || !indoors || Math.hypot(f.x - me.x, f.z - me.z) > 4) endTalk();
+      } else {
+        const at = pedestrianPose(pedestrians[talk.who], walkGraph);
+        if (controls.mode() !== "walk" || pedestrians[talk.who].down || Math.hypot(at.x - me.x, at.z - me.z) > 4) endTalk();
+      }
     }
 
     combat.update(dt, now / 1000);
     stepPedestrians(pedestrians, walkGraph, dt, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (x, z) => (obstacles ? resolve(x, z, 0.3, obstacles) : { x, z }));
+    pedGrid = poseGrid(pedestrians, walkGraph); // where everyone is, once a frame
     const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(figure.position.x - lastFigure.x, figure.position.z - lastFigure.z);
     lastFigure.copy(figure.position);
     if (moved < 3) stride = strideAfter(stride, moved);
@@ -2142,7 +3492,20 @@ async function start(): Promise<void> {
       dt,
     );
     renderer.info.reset();
-    composer.render();
+    if (gfx.direct) renderer.render(scene, camera);
+    else {
+      composer.render();
+      // a graphics error in the first frames (the effects pass not supported here): draw directly from now on
+      if (renderChecks < 5) {
+        renderChecks++;
+        const err = renderer.getContext().getError();
+        if (err !== 0) {
+          gfx = { ...gfx, direct: true };
+          applyGraphics();
+          overlay.say("This device can't run the effects pass; drawing the scene directly (Video Settings, Rendering).");
+        }
+      }
+    }
 
     frames++;
     if (now - windowStart >= 500) {
@@ -2152,6 +3515,24 @@ async function start(): Promise<void> {
       overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles, controls.mph(), peopleNear);
       frames = 0;
       windowStart = now;
+    }
+  };
+  // One subsystem going wrong must not freeze the screen: log it (once per kind of error), and still draw
+  const frameErrors = new Set<string>();
+  renderer.setAnimationLoop((now) => {
+    try {
+      frame(now);
+    } catch (e) {
+      const what = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+      if (!frameErrors.has(what)) {
+        frameErrors.add(what);
+        console.error("frame:", e);
+      }
+      try {
+        renderer.render(scene, camera);
+      } catch {
+        /* nothing more to be done this frame */
+      }
     }
   });
 }

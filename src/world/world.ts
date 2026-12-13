@@ -1,7 +1,9 @@
 import * as THREE from "three";
-import { BARRIER_KINDS, buildBarrierGeometry, parseBarriers } from "./barriers";
+import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
+import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, addGates, buildPostAndRail, openAtRoads, parseBarriers, withBarbedWire } from "./barriers";
 import { type Building, buildBuildingGeometries, parseBuildings } from "./buildings";
-import { type Chunk, groupByChunk } from "./chunks";
+import { type Chunk, free, groupByChunk, splitAtTiles } from "./chunks";
+import { type BridgeLine, type Bridges, bridgeGeometry, buildBridges, deckAt } from "./bridges";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
@@ -18,6 +20,13 @@ import { graphicsWanted } from "../ui/graphics";
 /** Photographed materials where there's a browser to load them and the graphics are set high; made-up detail otherwise. */
 const photos = () => typeof document !== "undefined" && detailWanted() && graphicsWanted().surfaces === "photos";
 import { tileKey, tileOf, tileOrigin } from "./tileGrid";
+
+export type Airfield = {
+  runways: { points: number[]; width: number }[];
+  taxiways: { points: number[]; width: number }[];
+  aprons: number[][];
+  hangars: number[][];
+};
 
 export type LoadResult = {
   group: THREE.Group;
@@ -44,6 +53,21 @@ export type LoadResult = {
   water: Water[];
   /** The roads and paths that were read, in world coordinates. */
   roads: Road[];
+  /** Llanbedr airfield's runways, taxiways, aprons and hangars, if built. */
+  airfield?: Airfield;
+  /**
+   * Fetch the detailed heights of the tiles near (x, z), a few at a time, and drop those far away (worlds
+   * with a coarse height file only; otherwise every tile is detailed from the start). Call it each frame.
+   */
+  update: (x: number, z: number) => void;
+  /** More bridges (the railway's), whose decks the ground then follows. */
+  addBridges: (lines: BridgeLine[], kind?: "road" | "rail") => void;
+  /** The height the railway runs at: the terrain, or a railway bridge (never lifted onto a road bridge). */
+  railHeight: (x: number, z: number) => number;
+  /** Whether (x, z) is on a bridge deck (so not in the water beneath). */
+  onBridge: (x: number, z: number) => boolean;
+  /** How brightly the castle's floodlights shine, 0 (off) to 1: set it each frame (on with the street lights). */
+  floodlit: { value: number };
 };
 
 /** Window glass: see-through up to GLASS_CLEAR metres away, where the rooms behind are furnished, opaque by GLASS_OPAQUE. */
@@ -57,6 +81,7 @@ const TILE_LEVELS = [
   { stride: 4, distance: 600 },
   { stride: 8, distance: 1200 },
 ];
+const fineRange = TILE_LEVELS[TILE_LEVELS.length - 1].distance; // the finer levels are drawn (and held) this near
 const SKIRT_PER_STRIDE = 1.5; // metres of skirt per metre of cell, hiding gaps between levels
 const BACKDROP_PIECES = [8, 4, 2, 1]; // pieces per side, the largest that divides the grid
 const BACKDROP_STRIDE = 1;
@@ -79,12 +104,44 @@ const TREE_RANGE = 1500;
 const BUSH_RANGE = 700;
 const BARRIER_RANGE = 600;
 
+/** A soft round glow, white in the middle fading to nothing, for lamps seen from afar. */
+let glowTex: THREE.Texture | undefined;
+function glowTexture(): THREE.Texture {
+  if (glowTex) return glowTex;
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x - size / 2 + 0.5, y - size / 2 + 0.5) / (size / 2);
+      const v = Math.max(0, 1 - d) ** 2;
+      data.set([255, 255, 255, Math.round(v * 255)], (y * size + x) * 4);
+    }
+  glowTex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  glowTex.needsUpdate = true;
+  return glowTex;
+}
+
+const SEA_LEVEL_FOR_BRIDGES = 0; // metres (ordnance datum), the sea the decks stay clear of
+
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Buildings, the castle, trees, walls and hedges cast shadows; everything but the backdrop receives them. */
+function shade<T extends THREE.Object3D>(root: T): T {
+  root.traverse((o) => {
+    if (!(o as THREE.Mesh).isMesh) return;
+    const name = o.name || root.name;
+    o.castShadow = /^(buildings|structure|vegetation:trees|barriers:(wall|hedge|barbed|fence))/.test(name);
+    o.receiveShadow = !name.startsWith("backdrop");
+  });
+  return root;
+}
 
 export async function loadWorld(
   manifest: WorldManifest,
   baseUrl: string,
   fetchBuf: (url: string) => Promise<ArrayBuffer>,
+  /** Where play starts: the detailed ground round it is fetched before the world is handed back. */
+  near?: { x: number; z: number },
 ): Promise<LoadResult> {
   const group = new THREE.Group();
   const failed: LoadResult["failed"] = [];
@@ -111,7 +168,9 @@ export async function loadWorld(
   const COVER_VARIATION = 0.07;
   const backdropMaterial = new THREE.MeshStandardMaterial({ color: 0x7d9478, roughness: 1 });
 
-  const tileJobs = manifest.tiles.map(async (t) => {
+  type Tile = WorldManifest["tiles"][number];
+  // A tile's detailed heights and land-cover colours, fetched
+  const fetchTile = async (t: Tile) => {
     const heights = decodeHeights(await fetchBuf(baseUrl + t.file), samples, height);
     let colour: ((i: number, j: number, out: number[]) => void) | undefined;
     if (t.cover && manifest.cover) {
@@ -123,23 +182,48 @@ export async function loadWorld(
         failed.push({ key: `cover:${tileKey(t.tx, t.tz)}`, reason: reasonOf(e) });
       }
     }
-    const mesh = new THREE.LOD();
-    for (const level of TILE_LEVELS) {
-      if ((samples - 1) % level.stride !== 0) continue;
-      const geometry = buildTerrainGeometry(heights, samples, spacing, level.stride, {
-        skirt: spacing * level.stride * SKIRT_PER_STRIDE,
-        colour,
-      });
-      const levelMesh = new THREE.Mesh(geometry, colour ? coveredMaterial : tileMaterial);
-      levelMesh.position.set(-tileSize / 2, 0, -tileSize / 2);
-      mesh.addLevel(levelMesh, level.distance);
-    }
-    // Anchored at the tile's centre, because that is where the level's distance is measured from.
+    return { heights, colour };
+  };
+  const valid = TILE_LEVELS.filter((l) => (samples - 1) % l.stride === 0);
+  const coarsest = valid[valid.length - 1];
+  const centreOf = (t: Tile) => {
     const o = tileOrigin(t.tx, t.tz, tileSize);
-    mesh.name = `tile:${tileKey(t.tx, t.tz)}`;
-    mesh.position.set(o.x + tileSize / 2, 0, o.z + tileSize / 2);
-    return { key: tileKey(t.tx, t.tz), mesh, heights };
-  });
+    return { x: o.x + tileSize / 2, z: o.z + tileSize / 2 };
+  };
+  const levelMesh = (heights: Float32Array, n: number, step: number, stride: number, colour?: (i: number, j: number, out: number[]) => void) => {
+    const m = new THREE.Mesh(
+      buildTerrainGeometry(heights, n, step, stride, { skirt: step * stride * SKIRT_PER_STRIDE, colour }),
+      colour ? coveredMaterial : tileMaterial,
+    );
+    m.position.set(-tileSize / 2, 0, -tileSize / 2);
+    return m;
+  };
+  // the coarsest ground stays for the whole game (it is small), shown wherever the finer levels aren't
+  const coarseMesh = (t: Tile, mesh: THREE.Mesh) => {
+    const coarse = new THREE.Group();
+    coarse.add(mesh);
+    coarse.name = `tile:${tileKey(t.tx, t.tz)}:coarse`;
+    const c = centreOf(t);
+    coarse.position.set(c.x, 0, c.z);
+    return shade(coarse);
+  };
+  // the finer levels are built when you come near and freed when you leave
+  const fineBuild = (t: Tile, heights: Float32Array, colour?: (i: number, j: number, out: number[]) => void) => () => {
+    const lod = new THREE.LOD();
+    for (const level of valid.slice(0, -1)) lod.addLevel(levelMesh(heights, samples, spacing, level.stride, colour), level.distance);
+    // Anchored at the tile's centre, because that is where the level's distance is measured from.
+    lod.name = `tile:${tileKey(t.tx, t.tz)}`;
+    const c = centreOf(t);
+    lod.position.set(c.x, 0, c.z);
+    return shade(lod);
+  };
+  const tileJobs = manifest.coarse
+    ? []
+    : manifest.tiles.map(async (t) => {
+        const { heights, colour } = await fetchTile(t);
+        const coarse = coarseMesh(t, levelMesh(heights, samples, spacing, coarsest.stride, colour));
+        return { key: tileKey(t.tx, t.tz), coarse, build: fineBuild(t, heights, colour), centre: centreOf(t), heights };
+      });
 
   const b = manifest.backdrop;
   const backdropJob = (async () => {
@@ -163,6 +247,7 @@ export async function loadWorld(
     }
     const half = ((b.samples - 1) / 2) * b.spacing;
     mesh.name = "backdrop";
+    shade(mesh);
     mesh.position.set(-half, 0, -half);
     return { mesh, heights, half };
   })();
@@ -172,10 +257,35 @@ export async function loadWorld(
     Promise.allSettled([backdropJob]),
   ]);
 
+  // A world with a coarse height file: every tile's heights on a 4 m grid from the start, the detailed
+  // ones fetched as you come near (update)
+  const coarseHeights = new Map<string, Float32Array>();
+  const coarseStandIns = new Map<string, THREE.Object3D>();
+  if (manifest.coarse) {
+    const c = manifest.coarse;
+    try {
+      const all = await fetchBuf(baseUrl + c.file);
+      const per = c.samples * c.samples * 2;
+      if (all.byteLength !== per * manifest.tiles.length) throw new Error(`expected ${per * manifest.tiles.length} bytes, got ${all.byteLength}`);
+      const step = tileSize / (c.samples - 1);
+      manifest.tiles.forEach((t, k) => {
+        const h = decodeHeights(all.slice(k * per, (k + 1) * per), c.samples, height);
+        const key = tileKey(t.tx, t.tz);
+        coarseHeights.set(key, h);
+        // the distant ground: every other coarse sample (as coarse as the old coarsest level)
+        const standIn = coarseMesh(t, levelMesh(h, c.samples, step, Math.max(1, coarsest.stride / c.stride)));
+        group.add(standIn);
+        coarseStandIns.set(key, standIn);
+      });
+    } catch (e) {
+      failed.push({ key: "coarse", reason: reasonOf(e) });
+    }
+  }
   tiles.forEach((r, i) => {
     const t = manifest.tiles[i];
     if (r.status === "fulfilled") {
-      group.add(r.value.mesh);
+      group.add(r.value.coarse);
+      if (fineRange > 0) chunks.push({ build: r.value.build, parent: group, ...r.value.centre, range: fineRange, standIn: r.value.coarse });
       tileHeights.set(r.value.key, r.value.heights);
     } else {
       failed.push({ key: tileKey(t.tx, t.tz), reason: reasonOf(r.reason) });
@@ -189,16 +299,134 @@ export async function loadWorld(
 
   const tileSurface = (x: number, z: number): number | undefined => {
     const { tx, tz } = tileOf(x, z, tileSize);
-    const heights = tileHeights.get(tileKey(tx, tz));
-    if (!heights) return undefined;
+    const key = tileKey(tx, tz);
     const o = tileOrigin(tx, tz, tileSize);
-    return sampleSurface(heights, samples, spacing, TILE_STRIDE, x - o.x, z - o.z);
+    const heights = tileHeights.get(key);
+    if (heights) return sampleSurface(heights, samples, spacing, TILE_STRIDE, x - o.x, z - o.z);
+    const rough = coarseHeights.get(key);
+    if (rough && manifest.coarse) {
+      const n = manifest.coarse.samples;
+      return sampleSurface(rough, n, tileSize / (n - 1), 1, x - o.x, z - o.z);
+    }
+    return undefined;
   };
+  // Detailed tiles fetched near the viewer and dropped far away (coarse worlds only)
+  const FINE_LOAD = 1600; // metres
+  const FINE_DROP = 2300;
+  const MAX_FETCHING = 4;
+  const fineChunks = new Map<string, Chunk>();
+  const fetching = new Set<string>();
+  const tileFailedAt = new Map<string, number>(); // tiles that wouldn't load, and when they last failed
+  const RETRY_MS = 30_000;
+  const startFine = (t: Tile): Promise<void> => {
+    const key = tileKey(t.tx, t.tz);
+    fetching.add(key);
+    return fetchTile(t)
+      .then(({ heights, colour }) => {
+        tileHeights.set(key, heights);
+        const chunk: Chunk = { build: fineBuild(t, heights, colour), parent: group, ...centreOf(t), range: fineRange, standIn: coarseStandIns.get(key) };
+        chunks.push(chunk);
+        fineChunks.set(key, chunk);
+      })
+      .catch((e) => {
+        // couldn't fetch it: say so once, try again in a while, and make do with the coarse heights meanwhile
+        if (!tileFailedAt.has(key)) failed.push({ key, reason: reasonOf(e) });
+        tileFailedAt.set(key, Date.now());
+      })
+      .finally(() => fetching.delete(key));
+  };
+  const update = (x: number, z: number) => {
+    if (!manifest.coarse) return;
+    const want: { t: Tile; d: number }[] = [];
+    for (const t of manifest.tiles) {
+      const key = tileKey(t.tx, t.tz);
+      const c = centreOf(t);
+      const d = Math.hypot(c.x - x, c.z - z);
+      const resting = Date.now() - (tileFailedAt.get(key) ?? -Infinity) < RETRY_MS;
+      if (d <= FINE_LOAD && !tileHeights.has(key) && !fetching.has(key) && !resting && coarseHeights.has(key)) want.push({ t, d });
+      else if (d > FINE_DROP && tileHeights.has(key)) {
+        // far behind: drop the detailed heights and ground; the coarse stays
+        const chunk = fineChunks.get(key);
+        if (chunk) {
+          free(chunk);
+          chunks.splice(chunks.indexOf(chunk), 1);
+          fineChunks.delete(key);
+          if (chunk.standIn) chunk.standIn.visible = true;
+        }
+        tileHeights.delete(key);
+      }
+    }
+    want.sort((a, b) => a.d - b.d);
+    for (const { t } of want) {
+      if (fetching.size >= MAX_FETCHING) break;
+      void startFine(t);
+    }
+  };
+  // the ground right round the start is detailed before play begins
+  if (manifest.coarse && near) {
+    const close = manifest.tiles.filter((t) => {
+      const c = centreOf(t);
+      return Math.hypot(c.x - near.x, c.z - near.z) <= tileSize * 1.5 && coarseHeights.has(tileKey(t.tx, t.tz));
+    });
+    await Promise.all(close.map(startFine));
+  }
+  /** Things drawn on the ground wait for its detailed heights, where those come later. */
+  const groundReady = (key: string) => () => !manifest.coarse || tileHeights.has(key) || tileFailedAt.has(key);
   const backdropSurface = (x: number, z: number): number => {
     if (!far || Math.abs(x) > far.half || Math.abs(z) > far.half) return 0;
     return sampleSurface(far.heights, b.samples, b.spacing, BACKDROP_STRIDE, x + far.half, z + far.half);
   };
-  const groundHeight = (x: number, z: number) => tileSurface(x, z) ?? backdropSurface(x, z);
+  const terrainHeight = (x: number, z: number) => tileSurface(x, z) ?? backdropSurface(x, z);
+  // Bridges: the deck, where there is one above the terrain (roads now; the railway's when it loads).
+  // Road and railway decks are kept apart, so a train under a road bridge stays on its track, and nothing
+  // on a road, path or railway passing underneath at ground level is lifted onto a deck above it.
+  const roadBridgeLines: BridgeLine[] = [];
+  const railBridgeLines: BridgeLine[] = [];
+  let roadBridges: Bridges | undefined;
+  let railBridges: Bridges | undefined;
+  let levelWays: Bridges | undefined; // every road and path that isn't a bridge, for "is this underneath?"
+  const bridgeMaterial = new THREE.MeshStandardMaterial({ color: 0xa7a59e, roughness: 0.85 }); // concrete
+  let bridgeMesh: THREE.Mesh | undefined;
+  const addBridges = (lines: BridgeLine[], kind: "road" | "rail" = "road") => {
+    (kind === "road" ? roadBridgeLines : railBridgeLines).push(...lines);
+    roadBridges = roadBridgeLines.length ? buildBridges(roadBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
+    railBridges = railBridgeLines.length ? buildBridges(railBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
+    const all = [...roadBridgeLines, ...railBridgeLines];
+    const bridges = all.length ? buildBridges(all, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
+    // the structure: decks and piers, redrawn with each new set of bridges
+    if (bridgeMesh) {
+      group.remove(bridgeMesh);
+      bridgeMesh.geometry.dispose();
+      bridgeMesh = undefined;
+    }
+    if (bridges) {
+      bridgeMesh = new THREE.Mesh(bridgeGeometry(bridges, terrainHeight), bridgeMaterial);
+      bridgeMesh.name = "bridges";
+      bridgeMesh.castShadow = true;
+      bridgeMesh.receiveShadow = true;
+      group.add(bridgeMesh);
+    }
+  };
+  const underneath = (x: number, z: number) => !!levelWays && deckAt(levelWays, x, z) !== undefined;
+  /** The deck above (x, z), road or railway; none where a way at ground level passes underneath. */
+  const deck = (x: number, z: number) => {
+    const r = roadBridges ? deckAt(roadBridges, x, z) : undefined;
+    const t = railBridges ? deckAt(railBridges, x, z) : undefined;
+    const d = r === undefined ? t : t === undefined ? r : Math.max(r, t);
+    if (d === undefined) return undefined;
+    return underneath(x, z) ? undefined : d;
+  };
+  const groundHeight = (x: number, z: number) => {
+    const g = terrainHeight(x, z);
+    const d = deck(x, z);
+    return d !== undefined && d > g ? d : g;
+  };
+  /** The height the railway runs at: the terrain, or a railway bridge's deck (never a road bridge's). */
+  const railHeight = (x: number, z: number) => {
+    const g = terrainHeight(x, z);
+    const d = railBridges ? deckAt(railBridges, x, z) : undefined;
+    return d !== undefined && d > g ? d : g;
+  };
 
   const txs = manifest.tiles.map((t) => t.tx);
   const tzs = manifest.tiles.map((t) => t.tz);
@@ -210,6 +438,8 @@ export async function loadWorld(
     z1: (Math.max(...tzs) + 1) * tileSize - edge,
   };
   const floorHeight = (x: number, z: number) => {
+    const d = deck(x, z);
+    if (d !== undefined) return Math.max(d, terrainHeight(x, z));
     const here = tileSurface(x, z);
     if (here !== undefined) return here;
     const far = backdropSurface(x, z);
@@ -220,6 +450,18 @@ export async function loadWorld(
     return Math.max(far, tileSurface(cx, cz) ?? far);
   };
 
+  /** Line features (roads, walls, fences) cut at tile edges and grouped by tile: each tile draws what's on it. */
+  const byTile = <T extends { id: string; points: number[] }>(items: T[]): Map<string, T[]> => {
+    const out = new Map<string, T[]>();
+    for (const it of items)
+      splitAtTiles(it.points, tileSize).forEach((piece, k) => {
+        const part = { ...it, id: `${it.id}#${k}`, points: piece.points };
+        const list = out.get(piece.key);
+        if (list) list.push(part);
+        else out.set(piece.key, [part]);
+      });
+    return out;
+  };
   const chunkCentre = (key: string) => {
     const [cx, cz] = key.split("_").map(Number);
     return { x: (cx + 0.5) * tileSize, z: (cz + 0.5) * tileSize };
@@ -231,6 +473,8 @@ export async function loadWorld(
       const roads = parseRoads(JSON.parse(text));
       paths = roads.map((r) => r.points);
       roadList = roads;
+      levelWays = buildBridges(roads.filter((r) => !r.bridge).map((r) => ({ points: r.points, width: r.width })), () => 0, -100);
+      addBridges(roads.filter((r) => r.bridge).map((r) => ({ points: r.points, width: r.width + 1 })));
       const roadGroup = new THREE.Group();
       roadGroup.name = "roads";
       for (const surface of ["paved", "track", "path"] as const) {
@@ -244,12 +488,13 @@ export async function loadWorld(
         });
         if (photos() && surface === "paved") addPhoto(material, loadPhotoSet("asphalt031"), { metres: 3, from: "above", wash: 0.6, relief: 0.5 });
         else addDetail(material, makeDetail(surface === "paved" ? "tarmac" : "ground"), surface === "paved" ? 2.5 : 4, surface === "paved" ? 0.55 : 0.45, "above");
-        const byChunk = groupByChunk(some, (r) => ({ x: r.points[0], z: r.points[1] }), tileSize);
-        for (const [key, list] of byChunk) {
-          const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT), material);
-          mesh.name = `roads:${surface}:${key}`;
-          roadGroup.add(mesh);
-          chunks.push({ object: mesh, ...chunkCentre(key), range: ROAD_RANGE });
+        for (const [key, list] of byTile(some)) {
+          const build = () => {
+            const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT), material);
+            mesh.name = `roads:${surface}:${key}`;
+            return shade(mesh);
+          };
+          chunks.push({ build, parent: roadGroup, ...chunkCentre(key), range: ROAD_RANGE, ready: groundReady(key) });
         }
       }
       group.add(roadGroup);
@@ -277,6 +522,7 @@ export async function loadWorld(
         }),
       );
       mesh.name = "water";
+      shade(mesh);
       group.add(mesh);
     } catch (e) {
       failed.push({ key: "water", reason: reasonOf(e) });
@@ -301,10 +547,12 @@ export async function loadWorld(
         for (const [key, list] of byChunk) {
           const some = new Float32Array(list.length * 3);
           list.forEach((i, k) => some.set(plants.subarray(i * 3, i * 3 + 3), k * 3));
-          const mesh = buildVegetationMesh(some, groundHeight, kind);
-          mesh.name = `vegetation:${name}:${key}`;
-          vegetationGroup.add(mesh);
-          chunks.push({ object: mesh, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE });
+          const build = () => {
+            const mesh = buildVegetationMesh(some, groundHeight, kind);
+            mesh.name = `vegetation:${name}:${key}`;
+            return shade(mesh);
+          };
+          chunks.push({ build, parent: vegetationGroup, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE, ready: groundReady(key) });
         }
       } catch (e) {
         failed.push({ key: `vegetation:${name}`, reason: reasonOf(e) });
@@ -312,22 +560,63 @@ export async function loadWorld(
     }
   }
 
+  // Llanbedr airfield (runways, taxiways, aprons, hangars), if it's been built
+  let airfield: Airfield | undefined;
+  try {
+    airfield = JSON.parse(new TextDecoder().decode(await fetchBuf(baseUrl + "airfield.json"))) as Airfield;
+    if (!airfield?.runways) airfield = undefined;
+  } catch {
+    airfield = undefined;
+  }
   if (manifest.barriers) {
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.barriers.file));
-      const all = parseBarriers(JSON.parse(text));
+      // the reservoir's boundary wall has a gateway where the access track meets it (the gate hangs there)
+      // never across a road: a gap wherever one crosses a road you can drive
+      const airLines = airfield ? [...airfield.runways.map((r) => ({ kind: "runway", ...r })), ...airfield.taxiways.map((t) => ({ kind: "taxiway", ...t }))] : [];
+      // never across a road or path (a gap wherever one does), and a gate in every field and yard
+      const all = addGates(openAtRoads(withBarbedWire(parseBarriers(JSON.parse(text))), [...roadList, ...airLines], airfield?.aprons ?? []), roadList).flatMap((b) =>
+        cutGateway(b.points, RESERVOIR_GATE, GATEWAY_HALF).map((points) => ({ ...b, points })),
+      );
       barrierList = all;
       const barrierGroup = new THREE.Group();
       barrierGroup.name = "barriers";
       for (const [kind, spec] of Object.entries(BARRIER_KINDS)) {
+        if (kind === "fence") continue; // fences are posts and rails, below
         const material = new THREE.MeshStandardMaterial({ color: spec.colour, roughness: 1 });
         const some = all.filter((b) => b.kind === kind);
-        for (const [key, list] of groupByChunk(some, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize)) {
-          const mesh = new THREE.Mesh(buildBarrierGeometry(list, kind, groundHeight), material);
-          mesh.name = `barriers:${kind}:${key}`;
-          barrierGroup.add(mesh);
-          chunks.push({ object: mesh, ...chunkCentre(key), range: BARRIER_RANGE });
+        for (const [key, list] of byTile(some)) {
+          const build = () => {
+            const mesh = new THREE.Mesh(buildBarrierGeometry(list, kind, groundHeight), material);
+            mesh.name = `barriers:${kind}:${key}`;
+            return shade(mesh);
+          };
+          chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key) });
         }
+      }
+      // barbed-wire fences: wooden posts and three strands of wire
+      const postMaterial = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95 });
+      const wireMaterial = new THREE.LineBasicMaterial({ color: 0x7d8286 });
+      const barbed = all.filter((b) => b.kind === "barbed");
+      for (const [key, list] of byTile(barbed)) {
+        const build = () => {
+          const { posts, wire } = buildBarbedWire(list, groundHeight);
+          const fence = new THREE.Group();
+          fence.name = `barriers:barbed:${key}`;
+          fence.add(new THREE.Mesh(posts, postMaterial), new THREE.LineSegments(wire, wireMaterial));
+          return shade(fence);
+        };
+        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key) });
+      }
+      // ordinary fences: wooden posts and two rails (see-through, as fences are)
+      const fenceMaterial = new THREE.MeshStandardMaterial({ color: 0x7a6248, roughness: 0.9 });
+      for (const [key, list] of byTile(all.filter((b) => b.kind === "fence"))) {
+        const build = () => {
+          const mesh = new THREE.Mesh(buildPostAndRail(list, groundHeight), fenceMaterial);
+          mesh.name = `barriers:fence:${key}`;
+          return shade(mesh);
+        };
+        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key) });
       }
       group.add(barrierGroup);
     } catch (e) {
@@ -368,6 +657,7 @@ export async function loadWorld(
       const doorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
       const byChunk = groupByChunk(all, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
       for (const [key, list] of byChunk) {
+        const build = () => {
         const holesFor = (b: Building) => facadeLayout(b, groundHeight).windows;
         const { walls, roofs } = buildBuildingGeometries(list, BUILDING_FOOTING, holesFor);
         const wallMesh = new THREE.Mesh(walls, wallMaterial);
@@ -381,10 +671,12 @@ export async function loadWorld(
         frameMesh.name = `buildings:frames:${key}`;
         const doorMesh = new THREE.Mesh(facade.doors, doorMaterial);
         doorMesh.name = `buildings:doors:${key}`;
-        buildingGroup.add(wallMesh, roofMesh, frameMesh, glassMesh, doorMesh);
-        for (const object of [wallMesh, roofMesh, frameMesh, glassMesh, doorMesh]) {
-          chunks.push({ object, ...chunkCentre(key), range: BUILDING_RANGE });
-        }
+        const piece = new THREE.Group();
+        piece.name = `buildings:${key}`;
+        piece.add(wallMesh, roofMesh, frameMesh, glassMesh, doorMesh);
+        return shade(piece);
+        };
+        chunks.push({ build, parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE });
       }
       group.add(buildingGroup);
     } catch (e) {
@@ -395,6 +687,44 @@ export async function loadWorld(
   const structureMaterial = new THREE.MeshStandardMaterial({ color: STRUCTURE_COLOUR, roughness: 1 });
   if (photos()) addPhoto(structureMaterial, loadPhotoSet("tiles130"), { metres: 3.5, wash: 0.9, relief: 1 }); // the castle's masonry
   else addDetail(structureMaterial, makeDetail("stone"), 4, 0.6);
+  // Floodlit at night, as Harlech castle is: warm lamps at the foot of the walls wash the stone brightest at the
+  // base, fading with height, on the wall faces rather than the tops
+  const floodlit = { value: 0 };
+  const floodGlows: THREE.SpriteMaterial[] = [];
+  const floodCentre = { value: new THREE.Vector2() };
+  {
+    const before = structureMaterial.onBeforeCompile;
+    structureMaterial.onBeforeCompile = (shader, renderer) => {
+      before?.call(structureMaterial, shader, renderer);
+      shader.uniforms.floodlit = floodlit;
+      shader.uniforms.floodCentre = floodCentre;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float aboveGround;\nvarying float vAbove;\nvarying vec3 vFloodNormal;\nvarying vec3 vFloodPos;")
+        .replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\nvAbove = aboveGround;\nvFloodNormal = normalize(mat3(modelMatrix) * objectNormal);\nvFloodPos = (modelMatrix * vec4(transformed, 1.0)).xyz;",
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform float floodlit;\nuniform vec2 floodCentre;\nvarying float vAbove;\nvarying vec3 vFloodNormal;\nvarying vec3 vFloodPos;")
+        .replace(
+          "#include <emissivemap_fragment>",
+          `#include <emissivemap_fragment>
+          {
+            vec3 n = normalize(vFloodNormal);
+            float face = 1.0 - smoothstep(0.35, 0.9, abs(n.y));                          // walls, not tops
+            vec2 out2 = vFloodPos.xz - floodCentre;
+            float outward = smoothstep(-0.2, 0.6, dot(n.xz, out2 / max(length(out2), 1.0))); // the outer faces; the courtyard stays dark
+            float rise = 0.12 + 0.88 * exp(-max(vAbove, 0.0) / 9.0);                      // brightest at the foot, greying up the towers
+            // the masonry: blocks of stone a little lighter or darker, so it reads as stone from afar
+            vec3 cell = floor(vFloodPos * vec3(1.6, 2.4, 1.6));
+            float stone = 0.78 + 0.32 * fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+            totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.7, 0.4) * (0.95 * floodlit * face * outward * rise * stone);
+          }`,
+        );
+    };
+    const key = structureMaterial.customProgramCacheKey.bind(structureMaterial);
+    structureMaterial.customProgramCacheKey = () => `${key()}|floodlit`;
+  }
   for (const s of manifest.structures) {
     try {
       const heights = decodeGrid(await fetchBuf(baseUrl + s.file), s.cols, s.rows, height);
@@ -440,6 +770,40 @@ export async function loadWorld(
         }
       }
       mesh.name = `structure:${s.name}`;
+      shade(mesh);
+      // how high each point of the walls stands above the ground there, for the floodlights' fall-off
+      {
+        const pos = mesh.geometry.getAttribute("position");
+        const above = new Float32Array(pos.count);
+        for (let k = 0; k < pos.count; k++) above[k] = pos.getY(k) - groundHeight(s.x + pos.getX(k), s.z + pos.getZ(k));
+        mesh.geometry.setAttribute("aboveGround", new THREE.BufferAttribute(above, 1));
+      }
+      // the floodlights themselves: warm glows on the ground just outside the walls, every 30 degrees round
+      {
+        let cx = 0, cz = 0, n = 0;
+        for (let j = 0; j < s.rows; j++) for (let i = 0; i < s.cols; i++) if (!Number.isNaN(heights[j * s.cols + i])) { cx += i; cz += j; n++; }
+        cx /= n || 1;
+        cz /= n || 1;
+        floodCentre.value.set(s.x + cx * s.cell, s.z + cz * s.cell);
+        const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < s.cols && j < s.rows && !Number.isNaN(heights[Math.floor(j) * s.cols + Math.floor(i)]);
+        const lamps = new THREE.Group();
+        lamps.name = `floodlights:${s.name}`;
+        const glow = new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffb860, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false });
+        for (let a = 0; a < 360; a += 18) {
+          const dx = Math.cos((a * Math.PI) / 180), dz = Math.sin((a * Math.PI) / 180);
+          // from outside the castle inwards to the outer wall (the middle is an open courtyard)
+          let r = Math.hypot(s.cols, s.rows);
+          while (r > 0 && !inside(cx + dx * r, cz + dz * r)) r -= 0.5;
+          if (r <= 0) continue;
+          const x = s.x + (cx + dx * (r + 1)) * s.cell, z = s.z + (cz + dz * (r + 1)) * s.cell;
+          const sprite = new THREE.Sprite(glow);
+          sprite.position.set(x, groundHeight(x, z) + 1, z);
+          sprite.scale.set(10, 3.5, 1);
+          lamps.add(sprite);
+        }
+        group.add(lamps);
+        floodGlows.push(glow);
+      }
       mesh.position.set(s.x, 0, s.z);
       group.add(mesh);
     } catch (e) {
@@ -447,5 +811,7 @@ export async function loadWorld(
     }
   }
 
-  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList };
+  // the lamps' glows follow the floodlights
+  const flood = { get value() { return floodlit.value; }, set value(v: number) { floodlit.value = v; for (const g of floodGlows) g.opacity = Math.min(1, v * 1.2); } };
+  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
 }

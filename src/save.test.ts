@@ -71,3 +71,8 @@ test("the rounds in each gun are saved; anything malformed is dropped", () => {
   expect(parseSave(serialiseSave({ ...state, ammo }))!.ammo).toEqual(ammo);
   expect(parseSave(JSON.stringify({ ...state, ammo: { pistol: { mag: -1, spare: 2 }, rifle: "lots" } }))!.ammo).toEqual({});
 });
+
+test("cash is kept to the penny", () => {
+  const back = parseSave(serialiseSave({ ...state, cash: 96.5 }));
+  expect(back?.cash).toBe(96.5);
+});

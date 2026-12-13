@@ -52,6 +52,26 @@ export function buildBarrierGeometry(
   for (const b of barriers) {
     if (b.kind !== kind || !spec) continue;
     const half = spec.thickness / 2;
+    // close both ends of the run: a face across the thickness, facing away along the line
+    const cap = (x: number, z: number, dx: number, dz: number) => {
+      const nx = -dz, nz = dx;
+      const g = groundHeight(x, z);
+      quad(
+        [x - nx * half, g - SUNK, z - nz * half],
+        [x + nx * half, g - SUNK, z + nz * half],
+        [x + nx * half, g + spec.height, z + nz * half],
+        [x - nx * half, g + spec.height, z - nz * half],
+        [dx, 0, dz],
+      );
+    };
+    {
+      const p = b.points;
+      const last = p.length - 2;
+      const l0 = Math.hypot(p[2] - p[0], p[3] - p[1]);
+      const l1 = Math.hypot(p[last] - p[last - 2], p[last + 1] - p[last - 1]);
+      if (l0 > 0) cap(p[0], p[1], -(p[2] - p[0]) / l0, -(p[3] - p[1]) / l0);
+      if (l1 > 0) cap(p[last], p[last + 1], (p[last] - p[last - 2]) / l1, (p[last + 1] - p[last - 1]) / l1);
+    }
     for (let i = 0; i + 3 < b.points.length; i += 2) {
       const x0 = b.points[i], z0 = b.points[i + 1], x1 = b.points[i + 2], z1 = b.points[i + 3];
       const len = Math.hypot(x1 - x0, z1 - z0);
@@ -86,4 +106,287 @@ export function buildBarrierGeometry(
   g.setIndex(new THREE.BufferAttribute(new Uint32Array(index), 1));
   g.computeBoundingSphere();
   return g;
+}
+
+/**
+ * The long boundaries along the lane up to the reservoir: mapped as walls, but barbed-wire fences on the
+ * ground (OSM ways, by id).
+ */
+export const BARBED_WIRE = new Set([
+  "360086821", "969279641", "969280874", "969298783", "969298786",
+  "969298789", "969298792", "969298795", "969325804", "969580168",
+]);
+
+/** Barriers with those ways turned into barbed wire (kind "barbed"); the rest unchanged. */
+export function withBarbedWire(barriers: Barrier[]): Barrier[] {
+  return barriers.map((b) => (BARBED_WIRE.has(b.id.split(":")[0]) ? { ...b, kind: "barbed" } : b));
+}
+
+const POST_GAP = 2.5;
+const STRANDS = [0.5, 0.85, 1.2];
+
+/** Barbed-wire fences: wooden posts (boxes) every 2.5 m and three strands of wire (line segments) between. */
+export function buildBarbedWire(
+  barriers: Barrier[],
+  groundHeight: (x: number, z: number) => number,
+): { posts: THREE.BufferGeometry; wire: THREE.BufferGeometry } {
+  const postsAt: { x: number; z: number }[] = [];
+  const wire: number[] = [];
+  for (const b of barriers) {
+    if (b.kind !== "barbed") continue;
+    let prev: { x: number; z: number } | undefined;
+    for (let i = 0; i + 3 < b.points.length; i += 2) {
+      const x0 = b.points[i], z0 = b.points[i + 1], x1 = b.points[i + 2], z1 = b.points[i + 3];
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const n = Math.max(1, Math.round(len / POST_GAP));
+      for (let k = i === 0 ? 0 : 1; k <= n; k++) {
+        const p = { x: x0 + ((x1 - x0) * k) / n, z: z0 + ((z1 - z0) * k) / n };
+        postsAt.push(p);
+        if (prev) {
+          const ga = groundHeight(prev.x, prev.z), gb = groundHeight(p.x, p.z);
+          for (const h of STRANDS) wire.push(prev.x, ga + h, prev.z, p.x, gb + h, p.z);
+        }
+        prev = p;
+      }
+    }
+  }
+  const merged = new THREE.BufferGeometry();
+  const P: number[] = [];
+  const N: number[] = [];
+  const idx: number[] = [];
+  postsAt.forEach((p, i) => {
+    const g = new THREE.BoxGeometry(0.1, 1.5, 0.1);
+    g.translate(p.x, groundHeight(p.x, p.z) + 0.6, p.z);
+    const base = i * 24;
+    P.push(...(g.getAttribute("position").array as Float32Array));
+    N.push(...(g.getAttribute("normal").array as Float32Array));
+    for (const v of g.getIndex()!.array) idx.push(base + v);
+    g.dispose();
+  });
+  merged.setAttribute("position", new THREE.BufferAttribute(new Float32Array(P), 3));
+  merged.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(N), 3));
+  merged.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+  merged.computeBoundingSphere();
+  const w = new THREE.BufferGeometry();
+  w.setAttribute("position", new THREE.BufferAttribute(new Float32Array(wire), 3));
+  w.computeBoundingSphere();
+  return { posts: merged, wire: w };
+}
+
+const FENCE_POST = 1.1; // metres
+const RAILS = [0.45, 0.95];
+
+/** Ordinary fences: wooden posts every 2.5 m and two rails between them, as one geometry. */
+export function buildPostAndRail(barriers: Barrier[], groundHeight: (x: number, z: number) => number): THREE.BufferGeometry {
+  const P: number[] = [];
+  const N: number[] = [];
+  const idx: number[] = [];
+  const add = (g: THREE.BufferGeometry) => {
+    const base = P.length / 3;
+    P.push(...(g.getAttribute("position").array as Float32Array));
+    N.push(...(g.getAttribute("normal").array as Float32Array));
+    for (const v of g.getIndex()!.array) idx.push(base + v);
+    g.dispose();
+  };
+  for (const b of barriers) {
+    if (b.kind !== "fence") continue;
+    let prev: { x: number; z: number; y: number } | undefined;
+    for (let i = 0; i + 3 < b.points.length; i += 2) {
+      const x0 = b.points[i], z0 = b.points[i + 1], x1 = b.points[i + 2], z1 = b.points[i + 3];
+      const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / POST_GAP));
+      for (let k = i === 0 ? 0 : 1; k <= n; k++) {
+        const x = x0 + ((x1 - x0) * k) / n, z = z0 + ((z1 - z0) * k) / n;
+        const y = groundHeight(x, z);
+        const post = new THREE.BoxGeometry(0.09, FENCE_POST + 0.2, 0.09);
+        post.translate(x, y + (FENCE_POST - 0.2) / 2, z);
+        add(post);
+        if (prev) {
+          const len = Math.hypot(x - prev.x, z - prev.z);
+          const yaw = Math.atan2(-(z - prev.z), x - prev.x);
+          const pitch = Math.atan2(y - prev.y, len);
+          for (const h of RAILS) {
+            const rail = new THREE.BoxGeometry(len, 0.09, 0.04);
+            rail.rotateZ(pitch);
+            rail.rotateY(yaw);
+            rail.translate((x + prev.x) / 2, (y + prev.y) / 2 + h, (z + prev.z) / 2);
+            add(rail);
+          }
+        }
+        prev = { x, z, y };
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(P), 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(N), 3));
+  g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+  g.computeBoundingSphere();
+  return g;
+}
+
+// every road and path (a fence never crosses one: where the map has it so, there's a gate or a stile)
+const OPEN_FOR = new Set([
+  "motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service", "track",
+  "footway", "path", "steps", "cycleway", "bridleway", "pedestrian", "runway", "taxiway",
+]);
+const GAP_MARGIN = 0.6; // metres either side of the road the gap runs to
+const CROSSING = Math.cos((25 * Math.PI) / 180); // more than 25 degrees off the road's line counts as crossing it
+
+/**
+ * Walls, fences and hedges with a gap wherever they cross a road you can drive (a gateway, where the map
+ * draws the line straight across): never blocking a road. One running alongside a road is left whole.
+ */
+export function openAtRoads(
+  barriers: Barrier[],
+  roads: { kind: string; width: number; points: number[] }[],
+  /** Areas no wall or fence may stand in at all (an airfield's aprons), as flat x, z outlines. */
+  clearAreas: number[][] = [],
+): Barrier[] {
+  const inArea = (x: number, z: number) =>
+    clearAreas.some((p) => {
+      let inside = false;
+      for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+        if (p[i + 1] > z !== p[j + 1] > z && x < ((p[j] - p[i]) * (z - p[i + 1])) / (p[j + 1] - p[i + 1]) + p[i]) inside = !inside;
+      }
+      return inside;
+    });
+  const CELL = 32;
+  type Seg = { ax: number; az: number; ux: number; uz: number; len: number; half: number };
+  const cells = new Map<string, Seg[]>();
+  for (const r of roads) {
+    if (!OPEN_FOR.has(r.kind)) continue;
+    for (let i = 0; i + 3 < r.points.length; i += 2) {
+      const ax = r.points[i], az = r.points[i + 1], bx = r.points[i + 2], bz = r.points[i + 3];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.01) continue;
+      const seg = { ax, az, ux: (bx - ax) / len, uz: (bz - az) / len, len, half: r.width / 2 + GAP_MARGIN };
+      const x0 = Math.floor((Math.min(ax, bx) - seg.half) / CELL), x1 = Math.floor((Math.max(ax, bx) + seg.half) / CELL);
+      const z0 = Math.floor((Math.min(az, bz) - seg.half) / CELL), z1 = Math.floor((Math.max(az, bz) + seg.half) / CELL);
+      for (let x = x0; x <= x1; x++)
+        for (let z = z0; z <= z1; z++) {
+          const key = `${x}_${z}`;
+          const list = cells.get(key);
+          if (list) list.push(seg);
+          else cells.set(key, [seg]);
+        }
+    }
+  }
+  // is (x, z), on a line heading (dx, dz), where it crosses a road?
+  const crossing = (x: number, z: number, dx: number, dz: number) =>
+    (cells.get(`${Math.floor(x / CELL)}_${Math.floor(z / CELL)}`) ?? []).some((s) => {
+      const t = Math.max(0, Math.min(s.len, (x - s.ax) * s.ux + (z - s.az) * s.uz));
+      const d = Math.hypot(s.ax + s.ux * t - x, s.az + s.uz * t - z);
+      if (d > s.half) return false;
+      if (d <= s.half - GAP_MARGIN) return true; // in the carriageway itself: never, whatever its angle
+      return Math.abs(dx * s.ux + dz * s.uz) < CROSSING; // at the verge: only where it crosses, not alongside
+    });
+  const out: Barrier[] = [];
+  for (const b of barriers) {
+    const p = b.points;
+    const runs: number[][] = [];
+    let run: number[] = [];
+    let last: [number, number] | undefined; // the last open sample, to close a run on
+    let anyCut = false;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const ax = p[i], az = p[i + 1], bx = p[i + 2], bz = p[i + 3];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.01) continue;
+      const dx = (bx - ax) / len, dz = (bz - az) / len;
+      const steps = Math.max(1, Math.ceil(len / 0.5));
+      for (let k = i === 0 ? 0 : 1; k <= steps; k++) {
+        const x = ax + (bx - ax) * (k / steps), z = az + (bz - az) * (k / steps);
+        if (crossing(x, z, dx, dz) || inArea(x, z)) {
+          anyCut = true;
+          // the road: close the run at the last open point
+          if (run.length && last && (run[run.length - 2] !== last[0] || run[run.length - 1] !== last[1])) run.push(last[0], last[1]);
+          if (run.length >= 4) runs.push(run);
+          run = [];
+          last = undefined;
+          continue;
+        }
+        // open ground: a run starts here, and keeps the line's own corners
+        if (!run.length || k === steps) run.push(x, z);
+        last = [x, z];
+      }
+    }
+    if (run.length && last && (run[run.length - 2] !== last[0] || run[run.length - 1] !== last[1])) run.push(last[0], last[1]);
+    if (run.length >= 4) runs.push(run);
+    if (!anyCut) out.push(b);
+    else runs.forEach((pts, k) => out.push({ ...b, id: `${b.id}~${k}`, points: pts }));
+  }
+  return out;
+}
+
+const GATE = 4; // metres: a field gateway, wide enough for a car
+const GATE_FROM = 12; // metres: a stretch at least this long gets a gate
+const TWO_GATES = 150; // metres: and two once it's this long
+
+/**
+ * Gateways in walls, fences and hedges, so every enclosed space (a field, a yard) has a way in and out:
+ * one in any stretch at least 12 m long, two in one over 150 m. A gate goes where the line comes nearest
+ * a road or path (as a real field gate does), or failing that in the middle.
+ */
+export function addGates(barriers: Barrier[], roads: { kind: string; width: number; points: number[] }[]): Barrier[] {
+  const roadPts: [number, number][] = [];
+  for (const r of roads) if (OPEN_FOR.has(r.kind)) for (let i = 0; i + 1 < r.points.length; i += 2) roadPts.push([r.points[i], r.points[i + 1]]);
+  const CELL = 64;
+  const grid = new Map<string, [number, number][]>();
+  for (const p of roadPts) {
+    const key = `${Math.floor(p[0] / CELL)}_${Math.floor(p[1] / CELL)}`;
+    const list = grid.get(key);
+    if (list) list.push(p);
+    else grid.set(key, [p]);
+  }
+  const roadDist = (x: number, z: number) => {
+    let best = Infinity;
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) for (const [px, pz] of grid.get(`${i}_${j}`) ?? []) best = Math.min(best, Math.hypot(px - x, pz - z));
+    return best;
+  };
+  const out: Barrier[] = [];
+  for (const b of barriers) {
+    const p = b.points;
+    const along = [0];
+    for (let i = 2; i < p.length; i += 2) along.push(along[along.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
+    const total = along[along.length - 1];
+    if (total < GATE_FROM) {
+      out.push(b);
+      continue;
+    }
+    const at = (d: number): [number, number] => {
+      let k = 1;
+      while (k < along.length - 1 && along[k] < d) k++;
+      const t = (d - along[k - 1]) / (along[k] - along[k - 1] || 1);
+      return [p[(k - 1) * 2] + (p[k * 2] - p[(k - 1) * 2]) * t, p[(k - 1) * 2 + 1] + (p[k * 2 + 1] - p[(k - 1) * 2 + 1]) * t];
+    };
+    // where to put the gates: the points nearest a road (sampled every 2 m), else evenly along
+    const count = total >= TWO_GATES ? 2 : 1;
+    const lo = GATE, hi = total - GATE;
+    const centres: number[] = [];
+    let best: { d: number; dist: number } | undefined;
+    for (let d = lo; d <= hi; d += 2) {
+      const [x, z] = at(d);
+      const dist = roadDist(x, z);
+      if (dist < 40 && (!best || dist < best.dist)) best = { d, dist };
+    }
+    if (best) centres.push(best.d);
+    for (let k = 1; centres.length < count && k <= count; k++) {
+      const d = (total * k) / (count + 1);
+      if (centres.every((c) => Math.abs(c - d) > GATE * 3)) centres.push(d);
+    }
+    centres.sort((a, b2) => a - b2);
+    // the pieces between the gates
+    const cuts = centres.flatMap((c) => [Math.max(0, c - GATE / 2), Math.min(total, c + GATE / 2)]);
+    const bounds = [0, ...cuts, total];
+    let k = 0;
+    for (let i = 0; i + 1 < bounds.length; i += 2) {
+      const from = bounds[i], to = bounds[i + 1];
+      if (to - from < 0.5) continue;
+      const pts: number[] = [...at(from)];
+      for (let v = 1; v < along.length - 1; v++) if (along[v] > from && along[v] < to) pts.push(p[v * 2], p[v * 2 + 1]);
+      pts.push(...at(to));
+      out.push({ ...b, id: `${b.id}^${k++}`, points: pts });
+    }
+  }
+  return out;
 }

@@ -18,12 +18,103 @@ export function groupByChunk<T>(
   return groups;
 }
 
-/** Something drawn only when the viewer is within `range` metres of (x, z). */
-export type Chunk = { object: THREE.Object3D; x: number; z: number; range: number };
+/**
+ * Something drawn only when the viewer is within `range` metres of (x, z). It is built (`build`) when the
+ * viewer first comes in range, added to `parent`, and freed again once the viewer is well past it, so
+ * only the neighbourhood is ever held in memory. A `standIn` (a tile's coarse ground) is shown
+ * wherever the chunk itself isn't drawn.
+ */
+export type Chunk = {
+  build: () => THREE.Object3D;
+  parent: THREE.Object3D;
+  x: number;
+  z: number;
+  range: number;
+  standIn?: THREE.Object3D;
+  object?: THREE.Object3D;
+  /** Whether it can be built yet (its ground's detailed heights have arrived); always, if absent. */
+  ready?: () => boolean;
+};
 
-/** Show the chunks within range of the viewer and hide the rest. */
+/** Past range by this factor, plus this many metres, a hidden chunk is freed (so a quick turn back is free). */
+const FREE_FACTOR = 1.3;
+const FREE_MARGIN = 150;
+
+export function free(c: Chunk): void {
+  const o = c.object;
+  if (!o) return;
+  c.parent.remove(o);
+  o.traverse((n) => (n as THREE.Mesh).geometry?.dispose());
+  c.object = undefined;
+}
+
+/**
+ * Show what's in range, build up to `budget` missing chunks (nearest first) and free those left well
+ * behind. Returns how many were built.
+ */
+export function streamChunks(chunks: Chunk[], viewerX: number, viewerZ: number, distance: number, budget: number): number {
+  const wanted: { c: Chunk; d: number }[] = [];
+  for (const c of chunks) {
+    const d = Math.hypot(c.x - viewerX, c.z - viewerZ);
+    const reach = c.range * distance;
+    if (d <= reach) {
+      if (c.object) c.object.visible = true;
+      else if (!c.ready || c.ready()) wanted.push({ c, d });
+    } else if (c.object) {
+      if (d > reach * FREE_FACTOR + FREE_MARGIN) free(c);
+      else c.object.visible = false;
+    }
+  }
+  wanted.sort((a, b) => a.d - b.d);
+  let built = 0;
+  for (const { c } of wanted) {
+    if (built >= budget) break;
+    c.object = c.build();
+    c.parent.add(c.object);
+    built++;
+  }
+  for (const c of chunks) if (c.standIn) c.standIn.visible = !(c.object && c.object.visible);
+  return built;
+}
+
+/** Show the chunks within range of the viewer and hide the rest (building nothing new). */
 export function updateVisibility(chunks: Chunk[], viewerX: number, viewerZ: number, distance = 1): void {
   for (const c of chunks) {
-    c.object.visible = Math.hypot(c.x - viewerX, c.z - viewerZ) <= c.range * distance;
+    if (c.object) c.object.visible = Math.hypot(c.x - viewerX, c.z - viewerZ) <= c.range * distance;
+    if (c.standIn) c.standIn.visible = !(c.object && c.object.visible);
   }
+}
+
+/**
+ * A line cut where it crosses from one `size`-metre tile into the next: pieces wholly inside a tile,
+ * each with that tile's key, joining end to end. (A road kilometres long is then drawn tile by tile
+ * as you come to it, not all or nothing with the tile it happens to start in.)
+ */
+export function splitAtTiles(points: number[], size: number): { key: string; points: number[] }[] {
+  const out: { key: string; points: number[] }[] = [];
+  const tile = (x: number, z: number) => tileKey(Math.floor(x / size), Math.floor(z / size));
+  let current: number[] = [points[0], points[1]];
+  let key = tile(points[0], points[1]);
+  for (let i = 0; i + 3 < points.length; i += 2) {
+    const ax = points[i], az = points[i + 1], bx = points[i + 2], bz = points[i + 3];
+    // where this stretch crosses grid lines, in order along it
+    const cuts: number[] = [];
+    for (const [a, b] of [[ax, bx], [az, bz]] as const) {
+      if (a === b) continue;
+      const lo = Math.min(a, b), hi = Math.max(a, b);
+      for (let g = Math.ceil(lo / size) * size; g < hi; g += size) if (g > lo) cuts.push((g - a) / (b - a));
+    }
+    cuts.sort((p, q) => p - q);
+    for (const t of cuts) {
+      const x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+      current.push(x, z);
+      if (current.length >= 4) out.push({ key, points: current });
+      // the next tile: decided a hair past the cut
+      key = tile(ax + (bx - ax) * Math.min(1, t + 1e-6), az + (bz - az) * Math.min(1, t + 1e-6));
+      current = [x, z];
+    }
+    current.push(bx, bz);
+  }
+  if (current.length >= 4) out.push({ key, points: current });
+  return out;
 }

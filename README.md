@@ -1,10 +1,11 @@
 # Ardudwy (working title)
 
-An open-world sandbox game set in Harlech, Gwynedd, built from open geodata
-and playable in a desktop browser. Early work in progress: at the moment you
-can fly a camera over the real terrain of Harlech, with its roads and paths, its
-buildings at their real heights (flat-roofed for now), its reservoir and
-ponds, its woods and scrub, a first blocky model of the castle, and the mountains of Eryri on the horizon.
+An open-world sandbox game set on the coast of Ardudwy, Gwynedd, built from
+open geodata and playable in a desktop browser. The world runs along the A496
+and the Cambrian Coast line from Llanbedr and its airfield, through Llandanwg,
+Llanfair and Harlech, past Ynys and Talsarnau, over Pont Briwet to
+Penrhyndeudraeth and Minffordd, and along the Cob to Porthmadog: the real
+terrain from 1 m LiDAR, its roads, railway, buildings, woods and water.
 
 The design is in `docs/superpowers/specs/`.
 
@@ -108,7 +109,8 @@ sea, the lakes or the reservoir. Cars take damage from what they hit and
 from hard landings, lose power past half-wrecked, smoke, and when wrecked
 catch fire and go up; a big crash hurts the driver. V (or R3) always brings
 a fresh car, even from inside a wreck. Go down and you're told what did it
-("WASTED: Shot by the police") and come round somewhere random in town.
+("WASTED: Shot by the police") and come round on a street within a mile or
+so of where you went down.
 
 With photographed surfaces (high and ultra), walls, the castle, roofs, roads and the ground wear
 photographed materials (CC0, from ambientCG; see public/textures/README.md)
@@ -156,8 +158,8 @@ and you collect it yourself from the beach car park (1, 2 or 3; A, X or B on
 a controller).
 
 The reservoir is private: no one else (walkers, police, traffic) ever goes
-on its land, and a post-and-wire fence marks it. You hold the key to its
-gate, where the track leaves the service road off the lane: E at the gate
+on its land. You hold the key to its gate, in the reservoir's boundary
+wall where the access track meets it: E at the gate
 unlocks it, opens it, shuts it and locks it, in turn, and you can only cross
 onto or off the land through the open gate. Walk off leaving it open or
 unlocked and you'll be reminded.
@@ -166,6 +168,35 @@ Walls, fences and hedges are solid, as are tree trunks, lampposts, the
 things outside front doors and station shelters: you and your car stop
 against them and slide along them. Where the map has a wall across a road,
 that stretch is left open so the road stays drivable.
+
+### Getting about
+
+- **On foot:** WASD, Shift to run, Space to jump. E uses what's in front of
+  you: a door, your car, a bicycle, your aircraft, a train, or a car in the
+  traffic (taking someone's car is a crime if it's seen).
+- **Your car:** V (or R3) brings it to you on the nearest road.
+- **Bicycles** (blue on the map): E to get on and off.
+- **Your aircraft**, at Llanbedr airfield: W/S throttle, the
+  arrow keys pitch (down lifts the nose), A/D roll (and steer on the ground),
+  Z/X rudder; the triggers and left stick on a controller. Take off past about
+  55 knots; land gently, wings level. E climbs out once it's stopped; in the
+  air, E bails out under a parachute and the aircraft flies on until it crashes.
+- **The console:** ` (or /) opens it; `help` lists the commands and cheats
+  (`tp`, `spawn`, `give`, `money`, `wanted`, `time`, `weather`, `disaster`, …).
+- **Aiming down the sights:** hold right mouse (or LT) with a gun.
+- **Trains and buses:** J shows the nearest station's (or bus stop's)
+  timetable. Nearly every train runs late and most are replaced by a coach.
+- **The map:** M opens it (and pauses the game). Drag it with the mouse, or
+  move it with WASD, the arrows or the left stick, to look anywhere from
+  Llanbedr to Porthmadog; scroll or + / - to zoom. "Back to you" (or Space,
+  C, or A on a controller) brings it back to where you are. Double-click anywhere on
+  it to go there (in the car, if you're driving; to the nearest road if you
+  pick the sea); on a controller, move the crosshair there and press X.
+- **Talking:** C, to anyone near, outdoors or in (residents, shop workers,
+  pub regulars); 1 to 4 to reply.
+
+Once in a while (one chance in a hundred each game hour) a storm surge,
+an earthquake or a gale hits the coast.
 
 Escape (or a controller's Menu button) pauses the game and opens a menu laid
 out like Minecraft's: Back to Game, Options (controller settings, and Video
@@ -254,8 +285,8 @@ or hear trouble run, and about one in four comes at you with their fists.
 Witnessed crimes raise your wanted level (Heddlu, up to five); the police
 turn out in proportion, coming to grab you at one and shooting from two.
 Stay out of their sight for 20 seconds to drop a level. Your health (Iechyd)
-recovers when you are left alone; at none you come round by the castle with
-the slate wiped clean. Knocked-out people are back on their feet elsewhere
+recovers when you are left alone; at none you come round on a street nearby
+with the slate wiped clean. Knocked-out people are back on their feet elsewhere
 after 25 seconds.
 
 Buildings and the castle walls are solid on foot and in the car: the car

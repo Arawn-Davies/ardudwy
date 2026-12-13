@@ -159,7 +159,22 @@ def cmd_railway() -> None:
     print(f"line of {len(out['line']) // 2} points, {len(out['stations'])} stations written to {RAILWAY_FILE}")
 
 
-COMMANDS = {"refresh-railway": cmd_refresh_railway, "railway": cmd_railway, "refresh-places": cmd_refresh_places, "places": cmd_places, "refresh-osm": cmd_refresh_osm, "fetch": cmd_fetch, "build": cmd_build, "coverage": cmd_coverage}
+def cmd_airfield() -> None:
+    """Write public/world/airfield.json (runways, taxiways, aprons, hangars) from the OpenStreetMap snapshot."""
+    import json
+
+    from .airfield import build_airfield
+    from .osm import load_snapshot
+
+    cfg = load_config(CONFIG)
+    osm = next(Path(s.url) for s in load_sources(SOURCES) if s.kind == "osm")
+    out = build_airfield(load_snapshot(osm), cfg)
+    dest = OUT / "airfield.json"
+    dest.write_text(json.dumps(out, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"{len(out['runways'])} runways, {len(out['taxiways'])} taxiways, {len(out['aprons'])} aprons, {len(out['hangars'])} hangars written to {dest}")
+
+
+COMMANDS = {"airfield": cmd_airfield, "refresh-railway": cmd_refresh_railway, "railway": cmd_railway, "refresh-places": cmd_refresh_places, "places": cmd_places, "refresh-osm": cmd_refresh_osm, "fetch": cmd_fetch, "build": cmd_build, "coverage": cmd_coverage}
 
 
 def main(argv: list[str]) -> int:

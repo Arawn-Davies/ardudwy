@@ -236,3 +236,21 @@ test("someone thrown at a building lands outside it", () => {
   knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 30 }, clear);
   expect(p.down!.z).toBeGreaterThanOrEqual(-11);
 });
+
+import { avoidInGrid, poseGrid } from "./pedestrians";
+
+test("avoiding people through a grid of where everyone is gives the same answer as checking them all", () => {
+  const g = buildWalkGraph([{ id: "1", kind: "residential", width: 5, points: [0, 0, 400, 0, 400, 400] }]);
+  const peds = spawnPedestrians(g, 200, 9);
+  stepPedestrians(peds, g, 3, () => 0, (x, z) => ({ x, z }));
+  const grid = poseGrid(peds, g);
+  for (const p of peds.slice(0, 40)) {
+    const at = pedestrianPose(p, g);
+    for (const [dx, dz] of [[0.2, 0], [0, 0.3], [2, 2]]) {
+      const a = avoidPedestrians(at.x + dx, at.z + dz, 0.35, peds, g);
+      const b = avoidInGrid(at.x + dx, at.z + dz, 0.35, grid);
+      expect(b.x).toBeCloseTo(a.x, 6);
+      expect(b.z).toBeCloseTo(a.z, 6);
+    }
+  }
+});

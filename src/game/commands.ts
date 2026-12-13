@@ -1,0 +1,37 @@
+/** The command console's commands (cheats included): what they're called, how to use them, what they do. */
+
+export type Command = { name: string; usage: string; help: string };
+
+export const COMMANDS: Command[] = [
+  { name: "help", usage: "help", help: "this list" },
+  { name: "tp", usage: "tp <place> | tp <x> <z>", help: "go to a town, village or station by name, or to world x, z" },
+  { name: "spawn", usage: "spawn car|plane|bike", help: "a vehicle beside you" },
+  { name: "give", usage: "give <weapon>|all|ammo", help: "a weapon (or every weapon, or full ammunition)" },
+  { name: "money", usage: "money <pounds>", help: "set the cash in your pocket" },
+  { name: "health", usage: "health <0-100>", help: "set your health" },
+  { name: "heal", usage: "heal", help: "full health and sanity, nothing in your system" },
+  { name: "sanity", usage: "sanity <0-100>", help: "set your sanity" },
+  { name: "wanted", usage: "wanted <0-5>", help: "set the wanted level" },
+  { name: "time", usage: "time <hh:mm>", help: "set the time of day" },
+  { name: "weather", usage: "weather clear|cloudy|rain|fog", help: "change the weather" },
+  { name: "disaster", usage: "disaster surge|earthquake|gale", help: "start a natural disaster" },
+  { name: "god", usage: "god on|off", help: "God Mode (see the menu for its settings)" },
+  { name: "fly", usage: "fly", help: "the free camera (F to walk again)" },
+  { name: "clear", usage: "clear", help: "clear the console" },
+];
+
+/** A line split into a command and its arguments (quotes keep spaces together), or why it can't be. */
+export function parseCommand(line: string): { name: string; args: string[] } | { error: string } | undefined {
+  const parts = line.trim().match(/"[^"]*"|\S+/g);
+  if (!parts) return undefined;
+  const name = parts[0].toLowerCase();
+  if (!COMMANDS.some((c) => c.name === name)) return { error: `No such command "${parts[0]}". Type help for the list.` };
+  return { name, args: parts.slice(1).map((a) => a.replace(/^"|"$/g, "")) };
+}
+
+/** Tab: finish the command name when what's typed picks out just one. */
+export function complete(typed: string): string {
+  if (typed.includes(" ")) return typed;
+  const hits = COMMANDS.filter((c) => c.name.startsWith(typed.toLowerCase()));
+  return hits.length === 1 ? `${hits[0].name} ` : typed;
+}

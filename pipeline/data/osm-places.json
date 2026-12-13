@@ -1,8 +1,134 @@
 {
  "crs": "EPSG:27700",
  "licence": "ODbL-1.0",
- "osm_base": "2026-12-12T23:57:36Z",
+ "osm_base": "2026-12-13T03:02:05Z",
  "places": [
+  {
+   "id": 25581138,
+   "name": "Tremadog",
+   "place": "village",
+   "point": [
+    256179.07,
+    340159.24
+   ]
+  },
+  {
+   "id": 27431602,
+   "name": "Porthmadog",
+   "place": "town",
+   "point": [
+    256932.28,
+    338587.94
+   ]
+  },
+  {
+   "id": 29208778,
+   "name": "Borth-y-Gêst",
+   "place": "village",
+   "point": [
+    256360.01,
+    337503.22
+   ]
+  },
+  {
+   "id": 29209103,
+   "name": "Morfa Bychan",
+   "place": "village",
+   "point": [
+    254286.03,
+    337332.97
+   ]
+  },
+  {
+   "id": 29209144,
+   "name": "Wern",
+   "place": "hamlet",
+   "point": [
+    254268.95,
+    339946.88
+   ]
+  },
+  {
+   "id": 29209287,
+   "name": "Minffordd",
+   "place": "village",
+   "point": [
+    259671.51,
+    338478.42
+   ]
+  },
+  {
+   "id": 29209378,
+   "name": "Prenteg",
+   "place": "village",
+   "point": [
+    258654.76,
+    341401.96
+   ]
+  },
+  {
+   "id": 29216942,
+   "name": "Tan-lan",
+   "place": "hamlet",
+   "point": [
+    261993.24,
+    342701.8
+   ]
+  },
+  {
+   "id": 29216975,
+   "name": "Llanfrothen",
+   "place": "village",
+   "point": [
+    262409.26,
+    341253.79
+   ]
+  },
+  {
+   "id": 29216976,
+   "name": "Garreg",
+   "place": "village",
+   "point": [
+    261359.66,
+    341729.61
+   ]
+  },
+  {
+   "id": 29216982,
+   "name": "Rhyd",
+   "place": "hamlet",
+   "point": [
+    263761.26,
+    342005.78
+   ]
+  },
+  {
+   "id": 29217067,
+   "name": "Tan-y-bwlch",
+   "place": "hamlet",
+   "point": [
+    265932.59,
+    340884.17
+   ]
+  },
+  {
+   "id": 29217183,
+   "name": "Penrhyndeudraeth",
+   "place": "village",
+   "point": [
+    261169.28,
+    338957.81
+   ]
+  },
+  {
+   "id": 29217518,
+   "name": "Talsarnau",
+   "place": "village",
+   "point": [
+    261229.34,
+    335931.73
+   ]
+  },
   {
    "id": 29217817,
    "name": "Ynys",
@@ -49,12 +175,75 @@
    ]
   },
   {
+   "id": 29218342,
+   "name": "Dyffryn Ardudwy",
+   "place": "village",
+   "point": [
+    258808.74,
+    323182.08
+   ]
+  },
+  {
+   "id": 29218352,
+   "name": "Llanenddwyn",
+   "place": "village",
+   "point": [
+    258254.09,
+    323344.4
+   ]
+  },
+  {
+   "id": 29218436,
+   "name": "Cors-y-gedol",
+   "place": "hamlet",
+   "point": [
+    260001.28,
+    323045.73
+   ]
+  },
+  {
+   "id": 29218471,
+   "name": "Tal-y-bont",
+   "place": "village",
+   "point": [
+    259045.83,
+    321698.88
+   ]
+  },
+  {
+   "id": 925361711,
+   "name": "Penmorfa",
+   "place": "village",
+   "point": [
+    254777.96,
+    340690.65
+   ]
+  },
+  {
    "id": 1391574870,
    "name": "Eisingrug",
    "place": "hamlet",
    "point": [
     261447.45,
     334412.8
+   ]
+  },
+  {
+   "id": 1506145208,
+   "name": "Portmeirion",
+   "place": "village",
+   "point": [
+    258932.03,
+    337176.38
+   ]
+  },
+  {
+   "id": 2336863594,
+   "name": "South Snowdon Wharf",
+   "place": "locality",
+   "point": [
+    257050.68,
+    338301.52
    ]
   },
   {
@@ -67,12 +256,93 @@
    ]
   },
   {
+   "id": 2622205883,
+   "name": "Rhiw Goch",
+   "place": "locality",
+   "point": [
+    262684.53,
+    340521.56
+   ]
+  },
+  {
+   "id": 2899904681,
+   "name": "Graig Uchaf (ruined)",
+   "place": "locality",
+   "point": [
+    264783.25,
+    326421.33
+   ]
+  },
+  {
+   "id": 2920626597,
+   "name": "Pont Scethin",
+   "place": "locality",
+   "point": [
+    263476.0,
+    323559.35
+   ]
+  },
+  {
+   "id": 2923729251,
+   "name": "Pont Cerrig",
+   "place": "locality",
+   "point": [
+    263394.6,
+    326159.33
+   ]
+  },
+  {
+   "id": 2924030403,
+   "name": "Pont Fadog",
+   "place": "locality",
+   "point": [
+    260734.22,
+    322522.6
+   ]
+  },
+  {
+   "id": 2924037174,
+   "name": "Fron Galed",
+   "place": "locality",
+   "point": [
+    259063.24,
+    322327.85
+   ]
+  },
+  {
    "id": 2925321643,
    "name": "Pont Cwmnantcol",
    "place": "locality",
    "point": [
     261611.8,
     326786.0
+   ]
+  },
+  {
+   "id": 2925399499,
+   "name": "Graig Isaf",
+   "place": "locality",
+   "point": [
+    263825.7,
+    325968.71
+   ]
+  },
+  {
+   "id": 2925692533,
+   "name": "Bwlch Tyddiad",
+   "place": "locality",
+   "point": [
+    265621.53,
+    330039.29
+   ]
+  },
+  {
+   "id": 2926074501,
+   "name": "Pont Cae-hewydd",
+   "place": "locality",
+   "point": [
+    263264.57,
+    331303.43
    ]
   },
   {
@@ -103,6 +373,33 @@
    ]
   },
   {
+   "id": 2935567423,
+   "name": "Llanddwywe",
+   "place": "village",
+   "point": [
+    258677.33,
+    322312.73
+   ]
+  },
+  {
+   "id": 3074747653,
+   "name": "Craig y Dinas Hillfort",
+   "place": "locality",
+   "point": [
+    262427.49,
+    323000.27
+   ]
+  },
+  {
+   "id": 3161507873,
+   "name": "Llandecwyn",
+   "place": "hamlet",
+   "point": [
+    263224.24,
+    337555.62
+   ]
+  },
+  {
    "id": 3199298107,
    "name": "Pont Crafnant",
    "place": "locality",
@@ -130,12 +427,48 @@
    ]
   },
   {
+   "id": 3503123663,
+   "name": "Ynys Ceiliog",
+   "place": "locality",
+   "point": [
+    259652.59,
+    340290.43
+   ]
+  },
+  {
    "id": 3527137656,
    "name": "Pant Goleu",
    "place": "hamlet",
    "point": [
     258338.45,
     328052.12
+   ]
+  },
+  {
+   "id": 3607165321,
+   "name": "Pwllgoleulas",
+   "place": "hamlet",
+   "point": [
+    255296.36,
+    340426.34
+   ]
+  },
+  {
+   "id": 3618334107,
+   "name": "Bryn Bwbach",
+   "place": "hamlet",
+   "point": [
+    262678.71,
+    336986.98
+   ]
+  },
+  {
+   "id": 3621556270,
+   "name": "Bryn Cader Faner",
+   "place": "locality",
+   "point": [
+    264822.85,
+    335320.9
    ]
   },
   {
@@ -157,12 +490,111 @@
    ]
   },
   {
+   "id": 3756512372,
+   "name": "Penlan",
+   "place": "neighbourhood",
+   "point": [
+    261215.05,
+    339251.77
+   ]
+  },
+  {
+   "id": 3756512373,
+   "name": "Pen-y-Bwlch",
+   "place": "neighbourhood",
+   "point": [
+    261444.76,
+    339461.11
+   ]
+  },
+  {
+   "id": 3797365817,
+   "name": "Ynys y Gwely",
+   "place": "locality",
+   "point": [
+    259732.93,
+    340606.07
+   ]
+  },
+  {
+   "id": 3797366053,
+   "name": "Morfa Gwyllt",
+   "place": "neighbourhood",
+   "point": [
+    260287.06,
+    341143.15
+   ]
+  },
+  {
+   "id": 3801137373,
+   "name": "Bwlch-y-moch",
+   "place": "hamlet",
+   "point": [
+    257563.67,
+    340535.83
+   ]
+  },
+  {
+   "id": 3801492305,
+   "name": "Traeth Mawr",
+   "place": "neighbourhood",
+   "point": [
+    260532.48,
+    341801.04
+   ]
+  },
+  {
+   "id": 3801493087,
+   "name": "Portreuddyn",
+   "place": "hamlet",
+   "point": [
+    258079.42,
+    340823.85
+   ]
+  },
+  {
    "id": 3803544579,
    "name": "Cefn-mine",
    "place": "locality",
    "point": [
     257529.68,
     332163.2
+   ]
+  },
+  {
+   "id": 8272200919,
+   "name": "Coed-y-Llyn",
+   "place": "hamlet",
+   "point": [
+    253068.8,
+    338229.55
+   ]
+  },
+  {
+   "id": 8272200920,
+   "name": "Port-yr-hirfaen",
+   "place": "hamlet",
+   "point": [
+    252855.79,
+    338014.96
+   ]
+  },
+  {
+   "id": 8272200938,
+   "name": "Cae Shôn",
+   "place": "hamlet",
+   "point": [
+    253244.23,
+    338380.23
+   ]
+  },
+  {
+   "id": 9004870562,
+   "name": "Pont Dolorgan",
+   "place": "locality",
+   "point": [
+    262173.1,
+    335609.54
    ]
   },
   {
@@ -175,6 +607,60 @@
    ]
   },
   {
+   "id": 9205697895,
+   "name": "Coed Ystumgwern",
+   "place": "village",
+   "point": [
+    258465.01,
+    323850.01
+   ]
+  },
+  {
+   "id": 9205697896,
+   "name": "Mochras (Shell Island)",
+   "place": "locality",
+   "point": [
+    255653.99,
+    326709.01
+   ]
+  },
+  {
+   "id": 9370483489,
+   "name": "Waun Hir",
+   "place": "locality",
+   "point": [
+    260619.84,
+    323621.67
+   ]
+  },
+  {
+   "id": 9376916844,
+   "name": "Cil-cychwyn",
+   "place": "hamlet",
+   "point": [
+    263331.18,
+    325969.96
+   ]
+  },
+  {
+   "id": 10804972614,
+   "name": "Top Yard",
+   "place": "locality",
+   "point": [
+    258500.73,
+    337914.87
+   ]
+  },
+  {
+   "id": 11178749210,
+   "name": "Tyddyn Du",
+   "place": "locality",
+   "point": [
+    259141.26,
+    323072.46
+   ]
+  },
+  {
    "id": 14046354649,
    "name": "Fronhill",
    "place": "hamlet",
@@ -184,6 +670,6 @@
    ]
   }
  ],
- "retrieved": "2026-12-12",
+ "retrieved": "2026-12-13",
  "source": "OpenStreetMap, via the Overpass API"
 }

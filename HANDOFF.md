@@ -239,8 +239,10 @@ snapshot. Neither needs a full world rebuild.
 
 ## Servers: playing and developing apart
 
-- **Port 5173 (for playing, on the network):** `npx vite preview --host 0.0.0.0 --port 5173`
-  serves the built `dist/`. It never reloads a player's tab. `npx vite build`
+- **Port 5173 (for playing, http) and 5443 (https, for other devices: Edge on Windows and Xbox only
+  allow controllers over https):** `node scripts/serve.mjs --port 5173` and
+  `node scripts/serve.mjs --port 5443 --https .superpowers/certs` serve the built `dist/`
+  (see docs/building.md for the certificate). It never reloads a player's tab. `npx vite build`
   publishes a new build; the build writes `dist/version.json`, and a running
   game checks it every minute and shows a quiet "refresh when it suits you"
   note. The game saves, so a refresh carries on where you were.

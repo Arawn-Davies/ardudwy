@@ -25,37 +25,46 @@ const KEYBOARD: [string, string][] = [
   ["R", "reload"],
   ["M / N", "large map / corner map"],
   ["Esc", "this menu / back"],
+  ["` or /", "the command console (help lists the commands)"],
 ];
 
 const CSS = `
 .amenu { position:fixed; inset:0; display:none; z-index:40; align-items:center; justify-content:center;
-  background:rgba(8,10,12,.55); backdrop-filter:blur(6px) brightness(.7); -webkit-backdrop-filter:blur(6px) brightness(.7);
-  font:600 15px/1.2 "Trebuchet MS", "Segoe UI", system-ui, sans-serif; color:#fff; }
-.amenu .page { display:none; flex-direction:column; align-items:center; width:min(760px,94vw); max-height:92vh; }
+  background:radial-gradient(ellipse at 30% 20%, rgba(18,28,38,.55), rgba(4,6,8,.82));
+  backdrop-filter:blur(10px) saturate(.8); -webkit-backdrop-filter:blur(10px) saturate(.8);
+  font:500 15px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:#eef2f5; }
+.amenu .page { display:none; flex-direction:column; align-items:stretch; width:min(720px,94vw); max-height:90vh;
+  background:rgba(14,18,22,.78); border:1px solid rgba(255,255,255,.08); border-radius:14px;
+  box-shadow:0 24px 60px rgba(0,0,0,.55); padding:26px 28px 22px; box-sizing:border-box; }
 .amenu .page.on { display:flex; }
-.amenu h1 { margin:0 0 22px; font-size:30px; letter-spacing:.04em; text-shadow:3px 3px 0 #2a2a2a; }
-.amenu h2 { margin:0 0 16px; font-size:20px; text-shadow:2px 2px 0 #2a2a2a; }
-.amenu .scroll { overflow-y:auto; width:100%; padding:2px 6px 10px; box-sizing:border-box; }
-.amenu .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px 10px; width:100%; }
-.amenu .col { display:flex; flex-direction:column; gap:8px; width:min(400px,90vw); }
-.amenu .btn, .amenu .slider { position:relative; height:40px; display:flex; align-items:center; justify-content:center;
-  background:linear-gradient(#8b8b8b,#6f6f6f); border:2px solid #1e1e1e; box-shadow:inset 2px 2px 0 #b5b5b5, inset -2px -3px 0 #4a4a4a;
-  color:#fff; text-shadow:2px 2px 0 #3a3a3a; font:inherit; cursor:pointer; user-select:none; padding:0 10px; box-sizing:border-box; }
+.amenu h1 { margin:0 0 4px; font-size:30px; font-weight:800; letter-spacing:.02em; }
+.amenu h1::after, .amenu h2::after { content:""; display:block; width:56px; height:3px; margin-top:10px; border-radius:2px; background:#c8102e; }
+.amenu h2 { margin:0 0 14px; font-size:21px; font-weight:700; }
+.amenu .scroll { overflow-y:auto; width:100%; padding:10px 2px 6px; box-sizing:border-box; }
+.amenu .grid { display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; width:100%; }
+.amenu .col { display:flex; flex-direction:column; gap:6px; width:100%; }
+.amenu .btn, .amenu .slider { position:relative; height:44px; display:flex; align-items:center; justify-content:flex-start;
+  background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.07); border-radius:8px;
+  color:#eef2f5; font:inherit; cursor:pointer; user-select:none; padding:0 16px; box-sizing:border-box;
+  transition:background .12s, border-color .12s, transform .12s; }
+.amenu .btn::before { content:""; position:absolute; left:0; top:8px; bottom:8px; width:3px; border-radius:2px; background:transparent; transition:background .12s; }
 .amenu .btn:hover, .amenu .btn.focus, .amenu .slider:hover, .amenu .slider.focus {
-  background:linear-gradient(#8f9ed8,#6c7dbd); box-shadow:inset 2px 2px 0 #c3cdf2, inset -2px -3px 0 #3f4b85; outline:2px solid #fff; }
+  background:rgba(255,255,255,.11); border-color:rgba(255,255,255,.18); transform:translateX(3px); }
+.amenu .btn:hover::before, .amenu .btn.focus::before { background:#c8102e; }
 .amenu .wide { grid-column:1 / -1; }
-.amenu .done { width:min(400px,90vw); margin-top:16px; }
-.amenu .slider { cursor:ew-resize; background:linear-gradient(#3a3a3a,#2b2b2b); box-shadow:inset 2px 2px 0 #555, inset -2px -2px 0 #1b1b1b; }
-.amenu .slider .fill { position:absolute; left:0; top:0; bottom:0; background:rgba(255,255,255,.16); pointer-events:none; }
-.amenu .slider .knob { position:absolute; top:-2px; bottom:-2px; width:10px; margin-left:-5px; background:linear-gradient(#c6c6c6,#8a8a8a);
-  border:2px solid #1e1e1e; pointer-events:none; }
-.amenu .slider span { position:relative; pointer-events:none; }
+.amenu .done { width:100%; margin-top:14px; justify-content:center; background:rgba(200,16,46,.22); border-color:rgba(200,16,46,.45); }
+.amenu .done:hover, .amenu .done.focus { background:rgba(200,16,46,.38); }
+.amenu .slider { cursor:ew-resize; justify-content:space-between; }
+.amenu .slider .fill { position:absolute; left:14px; bottom:9px; height:3px; border-radius:2px; background:#c8102e; pointer-events:none; max-width:calc(100% - 28px); }
+.amenu .slider .knob { position:absolute; bottom:5px; width:11px; height:11px; margin-left:-5px; border-radius:50%; background:#fff;
+  box-shadow:0 1px 4px rgba(0,0,0,.5); pointer-events:none; }
+.amenu .slider span { position:relative; pointer-events:none; padding-bottom:8px; }
 .amenu .slider input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:ew-resize; margin:0; }
-.amenu .note { color:#d6d6d6; font-weight:400; font-size:13px; text-shadow:1px 1px 0 #222; text-align:center; padding:2px 6px; }
-.amenu .keys { display:grid; grid-template-columns:1fr 1fr; gap:4px 28px; width:100%; font-weight:400; font-size:14px; text-shadow:1px 1px 0 #222; }
-.amenu .keys b { display:block; margin:0 0 6px; font-size:15px; }
-.amenu .keys div.row { display:grid; grid-template-columns:110px 1fr; gap:8px; padding:2px 0; border-bottom:1px solid rgba(255,255,255,.08); }
-.amenu .about { white-space:pre-wrap; font-weight:400; font-size:14px; line-height:1.5; text-shadow:1px 1px 0 #222; background:rgba(0,0,0,.35); padding:14px 16px; }
+.amenu .note { color:#9fb0bd; font-weight:400; font-size:13px; padding:4px 2px; }
+.amenu .keys { display:grid; grid-template-columns:1fr 1fr; gap:4px 28px; width:100%; font-weight:400; font-size:14px; }
+.amenu .keys b { display:block; margin:6px 0 6px; font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:#9fb0bd; }
+.amenu .keys div.row { display:grid; grid-template-columns:110px 1fr; gap:8px; padding:4px 0; border-bottom:1px solid rgba(255,255,255,.06); }
+.amenu .about { white-space:pre-wrap; font-weight:400; font-size:14px; line-height:1.55; background:rgba(255,255,255,.04); border-radius:8px; padding:14px 16px; }
 `;
 
 type UI = {
@@ -142,8 +151,8 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
       const v = get();
       input.value = String(v);
       const t = (v - min) / (max - min);
-      fill.style.width = `${t * 100}%`;
-      knob.style.left = `${t * 100}%`;
+      fill.style.width = `calc((100% - 28px) * ${t})`; // the track runs 14 px in from each side
+      knob.style.left = `calc(14px + (100% - 28px) * ${t})`;
       text.textContent = `${label}: ${show(v)}`;
     };
     input.addEventListener("input", () => {
@@ -188,6 +197,8 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
   ui.slider("Look sensitivity", 0.25, 3, 0.05, () => s.sensitivity, (v) => ((s.sensitivity = v), changed()), (v) => `${Math.round(v * 100)}%`);
   ui.slider("Stick deadzone", 0, 0.5, 0.01, () => s.deadzone, (v) => ((s.deadzone = v), changed()), (v) => `${Math.round(v * 100)}%`);
   ui.note(() => {
+    if (!window.isSecureContext)
+      return "Controllers only work over a secure connection: open the game at its https:// address (see docs/building.md), or on this computer at localhost.";
     const name = opts.controllerName();
     return name ? `Controller connected: ${name}` : "No controller connected. Wired or Bluetooth: pair it with the computer, then press a button on it.";
   });

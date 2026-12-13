@@ -1,0 +1,70 @@
+/**
+ * The Cambrian Coast timetable: a train from each end of the line every two hours through the day,
+ * calling at every station. As on the real line, hardly anything runs on time: each service has a 96%
+ * chance of running late, and a 60% chance of being a rail replacement bus instead. The same day always
+ * has the same timetable and the same misfortunes.
+ */
+
+import { DWELL, LINE_SPEED, type Railway } from "./railway";
+
+export const DELAY_CHANCE = 0.96;
+export const REPLACE_CHANCE = 0.6;
+const FIRST = 6 * 60; // the first train, minutes past midnight
+const LAST = 22 * 60;
+const EVERY = 120; // minutes between services from each end
+const SECONDS_PER_MINUTE = 2; // the game's clock: two real seconds a game minute
+
+export type Service = { id: string; dir: 1 | -1; depart: number; delay: number; replaced: boolean };
+
+function seeded(seed: number) {
+  let s = seed >>> 0 || 1;
+  return () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 3266489917) >>> 0) / 4294967296);
+}
+
+export function servicesFor(day: number, r: Railway): Service[] {
+  void r;
+  const out: Service[] = [];
+  for (const dir of [1, -1] as const) {
+    for (let t = FIRST + (dir === 1 ? 0 : 60); t <= LAST; t += EVERY) {
+      const rand = seeded(day * 7919 + t * 31 + (dir === 1 ? 1 : 2));
+      const delay = rand() < DELAY_CHANCE ? 2 + Math.floor(rand() * 24) : 0;
+      const replaced = rand() < REPLACE_CHANCE;
+      out.push({ id: `${day}:${dir}:${t}`, dir, depart: t, delay, replaced });
+    }
+  }
+  return out.sort((a, b) => a.depart - b.depart);
+}
+
+/** When (game minutes past midnight, as timetabled) service `s` calls at station `name`. */
+export function timeAt(s: Service, r: Railway, name: string): number | undefined {
+  const st = r.stations.find((x) => x.name === name);
+  if (!st) return undefined;
+  const from = s.dir === 1 ? 0 : r.length;
+  const distance = Math.abs(st.along - from);
+  const stopsBefore = r.stations.filter((x) => Math.abs(x.along - from) < distance - 1).length;
+  const seconds = distance / (LINE_SPEED * 0.8) + stopsBefore * DWELL; // a little under line speed, with stops
+  return s.depart + Math.round(seconds / SECONDS_PER_MINUTE);
+}
+
+export type BoardRow = { due: number; to: string; status: string; service: Service };
+
+/** The next `n` departures from station `name` after `now` (minutes past midnight) on `day`. */
+export function boardFor(name: string, now: number, day: number, r: Railway, n: number): BoardRow[] {
+  const ends = { 1: r.stations[r.stations.length - 1]?.name ?? "", [-1]: r.stations[0]?.name ?? "" } as Record<1 | -1, string>;
+  const rows: BoardRow[] = [];
+  for (const s of servicesFor(day, r)) {
+    if (ends[s.dir] === name) continue; // it ends here
+    const due = timeAt(s, r, name);
+    if (due === undefined || due + s.delay < now) continue;
+    rows.push({
+      due,
+      to: ends[s.dir],
+      status: s.replaced ? "Rail replacement bus" : s.delay > 0 ? `Delayed ${s.delay} min` : "On time",
+      service: s,
+    });
+  }
+  return rows.sort((a, b) => a.due - b.due).slice(0, n);
+}
+
+/** "HH:MM" for minutes past midnight. */
+export const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(Math.round(m) % 60).padStart(2, "0")}`;

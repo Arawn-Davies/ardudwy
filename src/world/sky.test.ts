@@ -86,3 +86,17 @@ test("street lights stand beside roads at intervals, not on footpaths", () => {
     expect(Math.abs(l.z)).toBeLessThan(4);
   }
 });
+
+test("a street lamp is never left standing in another road (at a junction, say)", () => {
+  // a main road east-west, and a side road running north from it: lamps along the main road at
+  // the junction would land in the side road
+  const main = { id: "1", kind: "primary", width: 6.5, points: [-200, 0, 200, 0] };
+  const side = { id: "2", kind: "residential", width: 5, points: [0, 0, 0, -200] };
+  const lamps = placeStreetLights([main, side]);
+  for (const l of lamps) {
+    const inSide = Math.abs(l.x) < side.width / 2 + 0.5 && l.z < 0 && l.z > -200;
+    const inMain = Math.abs(l.z) < main.width / 2 + 0.5 && Math.abs(l.x) < 200;
+    expect(inSide || inMain).toBe(false);
+  }
+  expect(lamps.length).toBeGreaterThan(5);
+});

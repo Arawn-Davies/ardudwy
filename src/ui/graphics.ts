@@ -25,17 +25,19 @@ export type Graphics = {
   rooms: number;
   /** Tree crowns: standard or high detail. Needs a reload. */
   trees: "standard" | "high";
+  /** Compatibility: draw the scene straight to the screen, skipping the effects pass (no glow, single-sample edges). */
+  direct: boolean;
 };
 
 export const PRESET_NAMES = ["ultra low", "low", "medium", "high", "ultra"] as const;
 export type PresetName = (typeof PRESET_NAMES)[number];
 
 export const PRESETS: Record<PresetName, Graphics> = {
-  "ultra low": { resolution: 0.5, distance: 0.5, shadows: "off", surfaces: "plain", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard" },
-  low: { resolution: 0.75, distance: 0.75, shadows: "off", surfaces: "detail", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard" },
-  medium: { resolution: 1, distance: 1, shadows: "low", surfaces: "detail", antialias: 2, bloom: true, skyLight: true, rooms: 6, trees: "standard" },
-  high: { resolution: 1, distance: 1, shadows: "medium", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 12, trees: "standard" },
-  ultra: { resolution: 1.25, distance: 1.5, shadows: "ultra", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 20, trees: "high" },
+  "ultra low": { resolution: 0.5, distance: 0.5, shadows: "off", surfaces: "plain", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard", direct: false },
+  low: { resolution: 0.75, distance: 0.75, shadows: "off", surfaces: "detail", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard", direct: false },
+  medium: { resolution: 1, distance: 1, shadows: "low", surfaces: "detail", antialias: 2, bloom: true, skyLight: true, rooms: 6, trees: "standard", direct: false },
+  high: { resolution: 1, distance: 1, shadows: "medium", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 12, trees: "standard", direct: false },
+  ultra: { resolution: 1.25, distance: 1.5, shadows: "ultra", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 20, trees: "high", direct: false },
 };
 
 /** Shadow map size in pixels for each shadow setting. */
@@ -75,14 +77,48 @@ export function parseGraphics(text: string | null): Graphics {
     skyLight: typeof o.skyLight === "boolean" ? o.skyLight : d.skyLight,
     rooms: Math.round(clamp(o.rooms, 0, 20, d.rooms)),
     trees: pick(o.trees, ["standard", "high"] as const, d.trees),
+    direct: typeof o.direct === "boolean" ? o.direct : false,
   };
+}
+
+/**
+ * The preset to start on when nothing is saved: consoles (Edge on Xbox has a small share of graphics
+ * memory) and devices reporting 2 GB or less start on ultra low, 4 GB on low, the rest on high.
+ */
+export function startingPreset(userAgent: string, deviceMemory: number | undefined): PresetName {
+  if (/xbox|playstation|nintendo/i.test(userAgent)) return "ultra low";
+  if (deviceMemory !== undefined && deviceMemory <= 2) return "ultra low";
+  if (deviceMemory !== undefined && deviceMemory <= 4) return "low";
+  return "high";
+}
+
+/** One preset lighter than these settings (a custom set counts as the heaviest preset it reaches). */
+export function lighterThan(g: Graphics): Graphics {
+  const now = presetOf(g);
+  let at: number;
+  if (now !== "custom") at = PRESET_NAMES.indexOf(now);
+  else {
+    // the heaviest preset whose shadow map and surfaces these settings reach
+    const order = { plain: 0, detail: 1, photos: 2 } as const;
+    at = 0;
+    PRESET_NAMES.forEach((name, i) => {
+      const p = PRESETS[name];
+      if (SHADOW_SIZE[g.shadows] >= SHADOW_SIZE[p.shadows] && order[g.surfaces] >= order[p.surfaces]) at = i;
+    });
+  }
+  return { ...PRESETS[PRESET_NAMES[Math.max(0, at - 1)]] };
 }
 
 /** The graphics settings as saved, readable from anywhere (high where there's no storage). */
 export function graphicsWanted(): Graphics {
   try {
     if (new URLSearchParams(globalThis.location?.search ?? "").has("plain")) return { ...PRESETS.high, surfaces: "plain" };
-    return parseGraphics(globalThis.localStorage?.getItem(GRAPHICS_KEY) ?? null);
+    const saved = globalThis.localStorage?.getItem(GRAPHICS_KEY) ?? null;
+    if (saved === null && globalThis.navigator) {
+      const nav = globalThis.navigator as Navigator & { deviceMemory?: number };
+      return { ...PRESETS[startingPreset(nav.userAgent ?? "", nav.deviceMemory)] };
+    }
+    return parseGraphics(saved);
   } catch {
     return { ...PRESETS.high };
   }

@@ -40,6 +40,8 @@ export type Car = {
   crash: number;
   /** Engine power, times stock (God mode); top speed rises with it. */
   tune?: number;
+  /** A hard limit on speed (a bicycle's legs), metres a second. */
+  topSpeed?: number;
 };
 
 const SAFE_HIT = 3; // m/s: bumps below this leave no mark
@@ -71,6 +73,7 @@ const ENGINE = 5.2; // metres per second squared in low gear: enough to pull up 
 // acceleration falls away as speed rises: about 8 s to 60 mph, 90 mph flat out.
 const POWER = 66; // watts per kilogram
 const REVERSE_ENGINE = 3.0;
+const BIKE_REVERSE = 1.5; // m/s: walking a bicycle backwards
 const MAX_REVERSE = 8.0; // metres per second
 const BRAKE = 9.0;
 const HANDBRAKE = 12.0;
@@ -158,7 +161,7 @@ export function stepCar(
       }
     } else if (input.throttle < 0) {
       if (car.speed > STILL) braking += BRAKE * -input.throttle;
-      else if (car.speed > -MAX_REVERSE) drive = -Math.min(REVERSE_ENGINE * enginePower(car.damage) * -input.throttle, traction);
+      else if (car.speed > -((car.tune ?? 1) < 1 ? BIKE_REVERSE : MAX_REVERSE)) drive = -Math.min(REVERSE_ENGINE * Math.min(1, car.tune ?? 1) * enginePower(car.damage) * -input.throttle, traction); // a bicycle backs up at a walk
     }
   }
   braking = Math.min(braking, traction);
@@ -216,6 +219,7 @@ export function stepCar(
   side = Math.sign(side) * Math.max(0, Math.abs(side) - rearGrip);
   if (sliding) along -= Math.sign(along) * Math.min(Math.abs(along), SCRUB * Math.abs(side) * dt * 10);
   car.speed = Math.abs(along) < STILL && Math.abs(side) < STILL ? 0 : along;
+  if (car.topSpeed !== undefined && Math.abs(car.speed) > car.topSpeed) car.speed = Math.sign(car.speed) * car.topSpeed;
   car.slip = side;
 
   // the body on its springs: leaning out of the turn, nose dipping under braking

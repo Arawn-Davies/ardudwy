@@ -7,7 +7,7 @@ import numpy as np
 
 from .geometry import area as _area
 from .config import WorldConfig
-from .grid import bng_to_world
+from .grid import bng_to_world, on_tiles
 from .roads import EDGE_MARGIN, tile_extent
 from .geometry import inside as _inside
 from .terrain import sample_grid
@@ -60,7 +60,7 @@ def build_water(snapshot: dict, cfg: WorldConfig, dtm: Path) -> list[dict]:
         if len(pts) < 4 or pts[0] != pts[-1] or abs(_area(pts)) < 1.0:
             continue
         world = [bng_to_world(e, n, cfg) for e, n in pts[:-1]]
-        if not all(lo_x <= x <= hi_x and lo_z <= z <= hi_z for x, z in world):
+        if not all(lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg) for x, z in world):
             continue
         level = _level(pts, dtm)
         if level is None:

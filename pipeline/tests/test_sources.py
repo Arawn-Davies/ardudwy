@@ -35,11 +35,13 @@ def test_osm_attribution_carries_the_licence_and_copyright_links():
     assert "opendatacommons.org/licenses/odbl" in osm.attribution
 
 
-def test_committed_snapshot_covers_the_tiles(cfg):
+def test_committed_snapshot_covers_the_tiles():
+    # the committed snapshot against the real world.toml (not the tests' fixed Harlech config)
+    from ardudwy_pipeline.config import load_config
+    from ardudwy_pipeline.osm import coverage_for
     from ardudwy_pipeline.roads import build_roads
 
-    from ardudwy_pipeline.osm import coverage_for
-
+    world = load_config(Path("world.toml"))
     osm = [s for s in load_sources(Path("pipeline/sources.toml")) if s.kind == "osm"][0]
-    assert load_snapshot(Path(osm.url))["coverage_bng"] == list(coverage_for(cfg))
-    assert len(build_roads(load_snapshot(Path(osm.url)), cfg)) > 500
+    assert load_snapshot(Path(osm.url))["coverage_bng"] == list(coverage_for(world))
+    assert len(build_roads(load_snapshot(Path(osm.url)), world)) > 500

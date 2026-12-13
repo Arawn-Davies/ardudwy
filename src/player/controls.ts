@@ -5,14 +5,14 @@ import { keepInside } from "../world/interiors";
 import { coast, driveStep } from "./drive";
 import { type Walker, followCamera, stepWalker } from "./walker";
 
-export type Mode = "fly" | "walk" | "drive";
+export type Mode = "fly" | "walk" | "drive" | "pilot";
 export type ControlState = {
-  mode: Mode;
+  mode: Exclude<Mode, "pilot">;
   camera: { x: number; y: number; z: number };
   yaw: number;
   pitch: number;
   walker: { x: number; y: number; z: number };
-  car?: { x: number; z: number; heading: number; speed: number };
+  car?: { x: number; z: number; heading: number; speed: number; damage?: number };
 };
 
 const LOOK_SENSITIVITY = 0.002; // radians per pixel
@@ -27,6 +27,7 @@ const CHASE_DISTANCE = 6.5; // metres the camera trails the car
 const REACH = 5; // metres within which the walker can get into the car
 const WALKER_RADIUS = 0.22; // metres
 const CAR_RADIUS = 0.9;
+const CHUTE_FALL = 5; // m/s down under a parachute
 const MPH = 2.23694; // metres per second to miles per hour
 
 /**
@@ -85,6 +86,18 @@ export function attachControls(
   setTell(fn: (text: string) => void): void;
   /** Asked first when V is pressed; returning true means something else took it (a write-off, say). */
   setSummonGuard(fn: () => boolean): void;
+  /** Where a called-for car may park near (x, z): spots on the nearest road, best first. */
+  setParking(fn: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[]): void;
+  /** Jump out of an aircraft in flight at (x, y, z), under a parachute that lets you down gently. */
+  bailOut(x: number, y: number, z: number): void;
+  /** Whether you're coming down under a parachute. */
+  parachuting(): boolean;
+  /** Take the controls of an aircraft (no argument), or climb out at (x, z). */
+  setPiloting(outAt?: { x: number; z: number }): void;
+  /** The flight controls from the keys and the controller: throttle change, pitch, roll and rudder, each -1 to 1. */
+  flightInput(): { throttle: number; pitch: number; roll: number; yaw: number };
+  /** Get behind the wheel of your car, if it's within reach (as E does). */
+  enterCar(): void;
   /** Bring the car to you, as V does. */
   bringCar(): void;
   /** Leave a fresh car at (x, z), getting you out of any you're in. */
@@ -93,6 +106,7 @@ export function attachControls(
   let yaw = start.yaw;
   let pitch = start.pitch;
   let mode: Mode = "fly";
+  let parachute = false;
   const walker: Walker = { pos: new THREE.Vector3(), vy: 0, grounded: false };
   const held = new Set<string>();
   let use: () => boolean = () => false;
@@ -139,9 +153,18 @@ export function attachControls(
     }
     const at = mode === "walk" ? walker.pos : camera.position;
     const where = summonCar(at.x, at.z, yaw);
-    tell(fresh ? `Out you get; your car is parked beside you (${where} when you called it).` : `Your car has been parked ${where} from where you stood.`);
+    tell(fresh ? "Out you get." : `Your car's ${where}.`);
   };
+  let parking: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[] = () => [];
   const summonCar = (x: number, z: number, heading: number): string => {
+    // on a road: beside you on it, then further along it, facing along it
+    for (const spot of parking(x, z)) {
+      const clear = solidAt(spot.x, spot.z, CAR_RADIUS);
+      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5) {
+        placeCar(clear.x, clear.z, spot.heading);
+        return `${Math.round(Math.hypot(clear.x - x, clear.z - z))} m away`;
+      }
+    }
     const fx = -Math.sin(heading);
     const fz = -Math.cos(heading);
     const spots = [
@@ -157,8 +180,26 @@ export function attachControls(
         return `${Math.round(Math.hypot(clear.x - x, clear.z - z))} m away`;
       }
     }
+    // nothing clear close by: the nearest clear ground, searching outwards in rings
+    for (let r = 4; r <= 40; r += 2) {
+      for (let k = 0; k < 16; k++) {
+        const a = heading + (k * Math.PI) / 8;
+        const sx = x - Math.sin(a) * r, sz = z - Math.cos(a) * r;
+        const clear = solidAt(sx, sz, CAR_RADIUS);
+        if (Math.hypot(clear.x - sx, clear.z - sz) < 0.5) {
+          placeCar(clear.x, clear.z, heading);
+          return `${Math.round(Math.hypot(clear.x - x, clear.z - z))} m away`;
+        }
+      }
+    }
+    // as GTA does: the nearest road, wherever it is
+    const far = parking(x, z, 2000)[0];
+    if (far) {
+      placeCar(far.x, far.z, far.heading);
+      return `on the road, ${Math.round(Math.hypot(far.x - x, far.z - z))} m away`;
+    }
     placeCar(spots[0].x, spots[0].z, heading);
-    return "as near as it could get";
+    return "right beside you";
   };
   const startWalking = (x: number, y: number, z: number) => {
     const floor = floorAt(x, z);
@@ -185,6 +226,13 @@ export function attachControls(
     turn(e.movementX, e.movementY);
   });
   window.addEventListener("keydown", (e) => {
+    if (mode === "pilot") {
+      // at the controls of an aircraft: only E (climbing out, handled by the game) goes through
+      if (e.code === "KeyE" && !e.repeat) use();
+      if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
+      held.add(e.code);
+      return;
+    }
     if (e.code === "KeyF" && !e.repeat) {
       if (mode === "fly") startWalking(camera.position.x, camera.position.y, camera.position.z);
       else mode = "fly";
@@ -245,6 +293,9 @@ export function attachControls(
     setTell: (fn: (text: string) => void) => {
       tell = fn;
     },
+    setParking: (fn: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[]) => {
+      parking = fn;
+    },
     setSummonGuard: (fn: () => boolean) => {
       summonGuard = fn;
     },
@@ -264,12 +315,12 @@ export function attachControls(
       indoors = points;
     },
     snapshot: (): ControlState => ({
-      mode,
+      mode: mode === "pilot" ? "walk" : mode, // saved in the air, you come back on foot
       camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
       yaw,
       pitch,
       walker: { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z },
-      ...(car ? { car: { x: car.x, z: car.z, heading: car.heading, speed: car.speed } } : {}),
+      ...(car ? { car: { x: car.x, z: car.z, heading: car.heading, speed: car.speed, damage: car.damage } } : {}),
     }),
     restore: (state: ControlState) => {
       yaw = state.yaw;
@@ -281,6 +332,7 @@ export function attachControls(
       if (state.car) {
         placeCar(state.car.x, state.car.z, state.car.heading);
         car!.speed = state.car.speed;
+        car!.damage = state.car.damage ?? 0;
       }
       mode = state.mode === "drive" && !car ? "walk" : state.mode;
       figure.visible = mode === "walk";
@@ -295,6 +347,39 @@ export function attachControls(
       figure.visible = true;
     },
     mph: () => (car ? Math.abs(car.speed) * MPH : 0),
+    enterCar: () => {
+      if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= REACH + 2) {
+        mode = "drive";
+        look = 0;
+        pitch = -0.15;
+        figure.visible = false;
+      }
+    },
+    bailOut: (x: number, y: number, z: number) => {
+      // out of the aircraft in mid-air, under a parachute
+      walker.pos.set(x, y, z);
+      walker.vy = 0;
+      walker.grounded = false;
+      mode = "walk";
+      parachute = true;
+      figure.visible = true;
+    },
+    parachuting: () => parachute,
+    setPiloting: (outAt?: { x: number; z: number }) => {
+      if (outAt) {
+        startWalking(outAt.x, floorAt(outAt.x, outAt.z), outAt.z);
+        figure.visible = true;
+      } else {
+        mode = "pilot";
+        figure.visible = false;
+      }
+    },
+    flightInput: () => ({
+      throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake),
+      pitch: clamp1(keyAxis("ArrowDown", "ArrowUp") - pad.y), // back on the stick (down) lifts the nose
+      roll: clamp1(keyAxis("KeyD", "KeyA") + pad.x),
+      yaw: keyAxis("KeyZ", "KeyX"),
+    }),
     car: () => car,
     update(dt: number) {
       const p = camera.position;
@@ -315,6 +400,7 @@ export function attachControls(
         carMesh.position.set(car.x, car.y, car.z);
         carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean)); // the body on its springs
       }
+      if (mode === "pilot") return; // the game flies the aircraft and its camera
       if (mode === "drive" && car) {
         yaw = car.heading + look;
         pitch = Math.min(0.2, Math.max(-0.7, pitch));
@@ -338,6 +424,11 @@ export function attachControls(
           dt,
           floorAt,
         );
+        // under a parachute: a gentle fall, until you're down
+        if (parachute) {
+          if (walker.grounded) parachute = false;
+          else if (walker.vy < -CHUTE_FALL) walker.vy = -CHUTE_FALL;
+        }
         const clear = solidAt(walker.pos.x, walker.pos.z, WALKER_RADIUS);
         walker.pos.x = clear.x;
         walker.pos.z = clear.z;

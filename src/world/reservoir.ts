@@ -104,3 +104,39 @@ export function roadsOutside(roads: Road[], inZone: (x: number, z: number) => bo
   }
   return out;
 }
+
+/** The gate in the reservoir's boundary wall, where the access track meets it, and half the gateway's width. */
+export const RESERVOIR_GATE = { x: 372.9, z: 182.2 };
+export const GATEWAY_HALF = 1.9;
+
+/** A wall or fence line with the stretch within `half` metres of `at` taken out: the pieces left. */
+export function cutGateway(points: number[], at: Pt, half: number): number[][] {
+  const out: number[][] = [];
+  let cur: number[] = [points[0], points[1]];
+  const inside = (x: number, z: number) => Math.hypot(x - at.x, z - at.z) < half;
+  if (inside(points[0], points[1])) cur = [];
+  for (let i = 0; i + 3 < points.length; i += 2) {
+    const ax = points[i], az = points[i + 1], bx = points[i + 2], bz = points[i + 3];
+    const dx = bx - ax, dz = bz - az;
+    // where the segment crosses the circle: |a + t d - at| = half
+    const fx = ax - at.x, fz = az - at.z;
+    const A = dx * dx + dz * dz, B = 2 * (fx * dx + fz * dz), C = fx * fx + fz * fz - half * half;
+    const disc = B * B - 4 * A * C;
+    const cuts: number[] = [];
+    if (A > 0 && disc > 0) {
+      const r = Math.sqrt(disc);
+      for (const t of [(-B - r) / (2 * A), (-B + r) / (2 * A)]) if (t > 0 && t < 1) cuts.push(t);
+    }
+    for (const t of cuts) {
+      const x = ax + dx * t, z = az + dz * t;
+      if (cur.length) {
+        cur.push(x, z); // leaving the line at the gateway
+        out.push(cur);
+        cur = [];
+      } else cur = [x, z]; // the line picks up again past it
+    }
+    if (cur.length) cur.push(bx, bz);
+  }
+  if (cur.length >= 4) out.push(cur);
+  return out.filter((p) => p.length >= 4);
+}

@@ -68,3 +68,13 @@ def test_snapshot_that_does_not_cover_the_tiles_is_refused(cfg):
 def test_snapshot_that_covers_the_tiles_is_accepted(cfg):
     ok = {"crs": "EPSG:27700", "coverage_bng": [256514, 329920, 259430, 332580], "ways": []}
     assert build_roads(ok, cfg) == []
+
+
+def test_a_bridge_is_marked_so_the_game_can_carry_it_over_what_it_crosses(cfg):
+    roads = build_roads(snap(
+        way(9, [(0, 0), (50, 0)], highway="primary", bridge="yes", layer="1"),
+        way(10, [(0, 10), (50, 10)], highway="primary", bridge="viaduct"),
+        way(11, [(0, 20), (50, 20)], highway="primary", bridge="no"),
+        way(12, [(0, 30), (50, 30)], highway="primary"),
+    ), cfg)
+    assert [r.get("bridge", False) for r in roads] == [True, True, False, False]

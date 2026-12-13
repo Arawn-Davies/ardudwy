@@ -8,7 +8,7 @@ export type SaveState = {
   yaw: number;
   pitch: number;
   walker: { x: number; y: number; z: number };
-  car?: { x: number; z: number; heading: number; speed: number };
+  car?: { x: number; z: number; heading: number; speed: number; damage?: number };
   health: number;
   wanted: number;
   /** 1-based weapon number. */
@@ -66,7 +66,11 @@ export function parseSave(text: string | null): SaveState | undefined {
     wanted: Math.min(5, Math.max(0, Math.round(o.wanted as number))),
     weapon: o.weapon as number,
   };
-  if (o.car !== undefined) s.car = o.car as SaveState["car"];
+  if (o.car !== undefined) {
+    const c = o.car as { x: number; z: number; heading: number; speed: number; damage?: unknown };
+    s.car = { x: c.x, z: c.z, heading: c.heading, speed: c.speed };
+    if (typeof c.damage === "number" && Number.isFinite(c.damage)) s.car.damage = Math.max(0, Math.min(100, c.damage)); // a wreck stays a wreck
+  }
   if (o.ammo && typeof o.ammo === "object") {
     s.ammo = {};
     for (const [id, v] of Object.entries(o.ammo as Record<string, unknown>)) {
@@ -78,7 +82,7 @@ export function parseSave(text: string | null): SaveState | undefined {
   if (Number.isInteger(o.day)) s.day = o.day as number;
   if (finite(o.minutes)) s.minutes = ((o.minutes % 1440) + 1440) % 1440;
   if (o.weather === "clear" || o.weather === "cloudy" || o.weather === "rain" || o.weather === "fog") s.weather = o.weather;
-  if (finite(o.cash)) s.cash = Math.max(0, Math.round(o.cash));
+  if (finite(o.cash)) s.cash = Math.max(0, Math.round(o.cash * 100) / 100); // to the penny: drinks cost £4.20
   if (finite(o.sanity)) s.sanity = Math.min(100, Math.max(1, o.sanity));
   if (typeof o.stash === "object" && o.stash !== null) {
     const kept: Record<string, number> = {};

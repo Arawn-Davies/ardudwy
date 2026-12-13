@@ -452,3 +452,31 @@ test("putting a car down (a step of no time) leaves every number about it real, 
   stepCar(car, { throttle: 0, steer: 0, handbrake: false }, 1 / 60, () => 3);
   for (const [k, v] of Object.entries(car)) if (typeof v === "number") expect(Number.isFinite(v), k).toBe(true);
 });
+
+test("a top speed holds a vehicle to it (a bicycle's legs), however long you pedal", () => {
+  const bike = newCar(0, 0, 0);
+  bike.tune = 0.25;
+  bike.topSpeed = 10;
+  run(bike, { ...coast, throttle: 1 }, 3);
+  expect(bike.speed).toBeGreaterThan(2); // it gets going
+  run(bike, { ...coast, throttle: 1 }, 30);
+  expect(bike.speed).toBeLessThanOrEqual(10);
+  expect(bike.speed).toBeGreaterThan(9);
+});
+
+test("a bicycle (low power) backs up slowly, not at a car's reversing speed", () => {
+  const bike = newCar(0, 0, 0);
+  bike.tune = 0.5;
+  run(bike, { ...coast, throttle: -1 }, 1.5);
+  const car = newCar(0, 0, 0);
+  run(car, { ...coast, throttle: -1 }, 1.5);
+  expect(Math.abs(bike.speed)).toBeLessThan(Math.abs(car.speed) * 0.6);
+});
+
+test("however long you hold reverse on a bicycle, it backs up no faster than a walk", () => {
+  const bike = newCar(0, 0, 0);
+  bike.tune = 0.5;
+  run(bike, { ...coast, throttle: -1 }, 5);
+  expect(bike.speed).toBeLessThan(0);
+  expect(Math.abs(bike.speed)).toBeLessThanOrEqual(1.6);
+});

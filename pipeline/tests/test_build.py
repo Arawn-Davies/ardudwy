@@ -89,7 +89,7 @@ def test_build_is_deterministic(tmp_path, rasters):
     a, b = tmp_path / "a", tmp_path / "b"
     build_world(SMALL, rasters[0], rasters[1], SOURCES, a)
     build_world(SMALL, rasters[0], rasters[1], SOURCES, b)
-    assert hashes(a) == hashes(b) and len(hashes(a)) == 6
+    assert hashes(a) == hashes(b) and len(hashes(a)) == 7  # with coarse.bin
 
 
 def test_build_clears_stale_output(tmp_path, rasters):
@@ -209,10 +209,19 @@ def test_build_with_roads_and_castle_is_deterministic(tmp_path, rasters, extras)
     a, b = tmp_path / "a", tmp_path / "b"
     for d in (a, b):
         build_world(SMALL, rasters[0], rasters[1], SOURCES, d, osm=extras[0], dsm=extras[1])
-    assert hashes(a) == hashes(b) and len(hashes(a)) == 17
+    assert hashes(a) == hashes(b) and len(hashes(a)) == 18  # with coarse.bin
 
 
 def test_build_without_osm_has_no_roads_or_structures(out):
     m = json.loads((out / "manifest.json").read_text())
     assert "roads" not in m and "structures" not in m and "buildings" not in m and "water" not in m and "vegetation" not in m and "cover" not in m and "barriers" not in m
     assert all("cover" not in t for t in m["tiles"])
+
+
+def test_every_tile_also_goes_into_one_coarse_file_on_a_4_m_grid(out):
+    m = json.loads((out / "manifest.json").read_text())
+    assert m["coarse"] == {"file": "coarse.bin", "samples": 65, "stride": 4}
+    coarse = np.frombuffer((out / "coarse.bin").read_bytes(), dtype="<u2").reshape(len(m["tiles"]), 65, 65)
+    for k, t in enumerate(m["tiles"]):
+        full = np.frombuffer((out / t["file"]).read_bytes(), dtype="<u2").reshape(257, 257)
+        assert (coarse[k] == full[::4, ::4]).all()

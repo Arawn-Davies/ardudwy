@@ -58,3 +58,12 @@ test("one more crime at your level does not raise it; it takes a few", () => {
   crime(w, CRIME.shooting, true);
   expect(w.level).toBe(3);
 });
+
+test("stealing a car in front of someone earns a wanted level; unseen, it doesn't", () => {
+  const seen = newWanted();
+  crime(seen, CRIME.carTheft, true);
+  expect(seen.level).toBe(1);
+  const unseen = newWanted();
+  crime(unseen, CRIME.carTheft, false);
+  expect(unseen.level).toBe(0);
+});

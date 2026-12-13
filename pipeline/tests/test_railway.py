@@ -48,3 +48,27 @@ def test_the_world_file_has_one_continuous_line_in_world_metres():
     assert out["stations"] == [{"name": "Harlech", "x": 100.0, "z": -100.0}]
     assert out["crossings"] == [[50.0, -50.0]]
     assert out["platforms"] == [[90.0, -100.0, 110.0, -100.0]]
+
+
+def test_stretches_of_line_on_bridges_are_kept_so_trains_cross_them():
+    raw = {
+        "elements": [
+            {"type": "way", "id": 1, "tags": {"railway": "rail"}, "geometry": [{"lat": 0, "lon": 0}, {"lat": 1, "lon": 1}]},
+            {"type": "way", "id": 2, "tags": {"railway": "rail", "bridge": "yes"}, "geometry": [{"lat": 1, "lon": 1}, {"lat": 2, "lon": 2}]},
+        ]
+    }
+    snap = normalise_railway(raw, to_bng, "x")
+    assert [r.get("bridge", False) for r in snap["rails"]] == [False, True]
+    assert build_railway(snap, CFG)["bridges"] == [[100.0, -100.0, 200.0, -200.0]]
+
+
+def test_stations_off_the_line_are_left_out():
+    raw = {
+        "elements": [
+            {"type": "way", "id": 1, "tags": {"railway": "rail"}, "geometry": [{"lat": 0, "lon": 0}, {"lat": 0, "lon": 10}]},
+            {"type": "node", "id": 5, "lat": 0.2, "lon": 5, "tags": {"railway": "station", "name": "On the line"}},
+            {"type": "node", "id": 6, "lat": 5, "lon": 5, "tags": {"railway": "station", "name": "Narrow gauge, miles off"}},
+        ]
+    }
+    out = build_railway(normalise_railway(raw, to_bng, "x"), CFG)
+    assert [s["name"] for s in out["stations"]] == ["On the line"]

@@ -33,7 +33,10 @@ def normalise_railway(raw: dict, to_bng: Callable[[float, float], tuple[float, f
         if el.get("type") == "way" and el.get("geometry"):
             points = [pt(g["lon"], g["lat"]) for g in el["geometry"]]
             if kind == "rail" and "service" not in tags:
-                rails.append({"id": el["id"], "points": points})
+                rail = {"id": el["id"], "points": points}
+                if tags.get("bridge", "no") != "no":
+                    rail["bridge"] = True  # Pont Briwet, over the Dwyryd
+                rails.append(rail)
             elif kind == "platform":
                 platforms.append({"id": el["id"], "points": points})
         elif el.get("type") == "node":
@@ -83,6 +86,19 @@ def chain(pieces: list[list[list[float]]]) -> list[list[float]]:
     return line
 
 
+STATION_REACH = 80.0  # metres: stations further than this from the line (another railway's) are left out
+
+
+def _distance_to_line(p: list[float], line: list[list[float]]) -> float:
+    best = float("inf")
+    for a, b in zip(line, line[1:]):
+        dx, dz = b[0] - a[0], b[1] - a[1]
+        l2 = dx * dx + dz * dz or 1.0
+        t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2))
+        best = min(best, ((a[0] + dx * t - p[0]) ** 2 + (a[1] + dz * t - p[1]) ** 2) ** 0.5)
+    return best
+
+
 def build_railway(snap: dict, cfg) -> dict:
     def world(e: float, n: float) -> list[float]:
         return [round(float(e - cfg.origin_e), 2), round(float(cfg.origin_n - n), 2)]
@@ -93,7 +109,12 @@ def build_railway(snap: dict, cfg) -> dict:
         "source": "OpenStreetMap",
         "licence": "ODbL-1.0",
         "line": flat,
-        "stations": [{"name": s["name"], **dict(zip(("x", "z"), world(*s["point"])))} for s in snap["stations"]],
+        "stations": [
+            {"name": s["name"], **dict(zip(("x", "z"), world(*s["point"])))}
+            for s in snap["stations"]
+            if _distance_to_line(s["point"], line) <= STATION_REACH
+        ],
         "platforms": [[v for p in pl["points"] for v in world(*p)] for pl in snap["platforms"]],
         "crossings": [world(*c) for c in snap["crossings"]],
+        "bridges": [[v for p in r["points"] for v in world(*p)] for r in snap["rails"] if r.get("bridge")],
     }

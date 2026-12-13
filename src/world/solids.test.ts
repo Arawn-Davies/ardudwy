@@ -22,3 +22,9 @@ test("a lamppost or a tree trunk is a small solid square you walk round", () => 
   const at = resolve(3.05, 3, 0.3, index);
   expect(Math.hypot(at.x - 3, at.z - 3)).toBeGreaterThan(0.4);
 });
+
+test("the skip test is told each stretch's ends as well as its middle", () => {
+  const seen: number[][] = [];
+  lineSolids([0, 0, 10, 0], 0.2, (...args) => (seen.push(args), false));
+  expect(seen).toEqual([[5, 0, 0, 0, 10, 0]]);
+});
