@@ -3,12 +3,12 @@ import { placeBikes } from "./bikes";
 
 const street = (id: string, points: number[], kind = "residential") => ({ id, kind, width: 5, points });
 
-test("bicycles are left on the verge of ordinary streets, facing along them", () => {
+test("bicycles are left at the edge of ordinary streets, on the tarmac, facing along them", () => {
   const roads = [street("1", [0, 0, 1000, 0])];
   const bikes = placeBikes(roads, 10, 7);
   expect(bikes.length).toBeGreaterThan(3);
   for (const b of bikes) {
-    expect(Math.abs(Math.abs(b.z) - 3.5)).toBeLessThan(0.01); // half the street's width and a metre out
+    expect(Math.abs(Math.abs(b.z) - 2.0)).toBeLessThan(0.01); // half a metre in from the edge of the 5 m street
     expect(Math.abs(Math.sin(b.heading))).toBeCloseTo(1, 5); // along the street (east or west)
   }
 });

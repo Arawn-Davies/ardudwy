@@ -463,3 +463,12 @@ test("a top speed holds a vehicle to it (a bicycle's legs), however long you ped
   expect(bike.speed).toBeLessThanOrEqual(10);
   expect(bike.speed).toBeGreaterThan(9);
 });
+
+test("a bicycle (low power) backs up slowly, not at a car's reversing speed", () => {
+  const bike = newCar(0, 0, 0);
+  bike.tune = 0.5;
+  run(bike, { ...coast, throttle: -1 }, 1.5);
+  const car = newCar(0, 0, 0);
+  run(car, { ...coast, throttle: -1 }, 1.5);
+  expect(Math.abs(bike.speed)).toBeLessThan(Math.abs(car.speed) * 0.6);
+});

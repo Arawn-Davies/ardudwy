@@ -116,3 +116,12 @@ test("someone knocked out stays down, then is back on their feet somewhere else,
   expect(p.down).toBeUndefined();
   expect(p.health).toBe(100);
 });
+
+test("with no path 45-120 m away, police turn out from the nearest paths, never the far end of the map", () => {
+  const g = buildWalkGraph([
+    { id: "near", kind: "footway", width: 2, points: [10, 0, 20, 0] },
+    { id: "far", kind: "footway", width: 2, points: [12000, 0, 12010, 0] },
+  ]);
+  const cops = spawnPolice(g, 0, 0, 3, 5);
+  for (const c of cops) expect(Math.hypot(g.x(c.from), g.z(c.from))).toBeLessThan(100);
+});

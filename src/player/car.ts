@@ -160,7 +160,7 @@ export function stepCar(
       }
     } else if (input.throttle < 0) {
       if (car.speed > STILL) braking += BRAKE * -input.throttle;
-      else if (car.speed > -MAX_REVERSE) drive = -Math.min(REVERSE_ENGINE * enginePower(car.damage) * -input.throttle, traction);
+      else if (car.speed > -MAX_REVERSE) drive = -Math.min(REVERSE_ENGINE * Math.min(1, car.tune ?? 1) * enginePower(car.damage) * -input.throttle, traction); // a bicycle backs up at a walk
     }
   }
   braking = Math.min(braking, traction);

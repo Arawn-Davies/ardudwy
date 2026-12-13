@@ -523,8 +523,11 @@ async function start(): Promise<void> {
     obstacles: () => obstacles,
     controls: { ...controls, respawn: (x: number, z: number) => (leaveEverything(), controls.respawn(x, z)) },
     respawnAt: () => {
-      // somewhere on Harlech's streets, chosen at random each time
-      const n = walkGraph.streets[Math.floor(Math.random() * walkGraph.streets.length)];
+      // a street within a mile or so of where you went down, chosen at random each time (the coast is long)
+      const me = controls.player();
+      const near = walkGraph.streets.filter((s) => Math.hypot(walkGraph.x(s) - me.x, walkGraph.z(s) - me.z) < 1500);
+      const pool = near.length ? near : walkGraph.streets;
+      const n = pool[Math.floor(Math.random() * pool.length)];
       const x = walkGraph.x(n);
       const z = walkGraph.z(n);
       return { x, z, name: districtAt(places, x, z, Math.max(world.groundHeight(x, z), SEA_LEVEL)) };
@@ -759,7 +762,7 @@ async function start(): Promise<void> {
   riderBike.visible = false;
   carMesh.add(riderBike);
   let cycling: { carAt: { x: number; z: number; heading: number; damage: number } } | undefined;
-  const BIKE_POWER = 0.25; // of the car's pull: enough to get going and onto grass
+  const BIKE_POWER = 0.5; // of the car's pull (2.6 m/s²): gets going uphill and on grass; the top speed holds it back
   const BIKE_TOP = 10; // m/s, about 22 mph: a bicycle's legs
   const nearestBike = () => {
     if (controls.mode() !== "walk") return undefined;
@@ -932,13 +935,32 @@ async function start(): Promise<void> {
       ...rail.stations.map((st) => ({ x: st.x, z: st.z, name: st.name, station: st.name })),
       ...places.places.filter((p) => p.kind === "town" || p.kind === "village").map((p) => ({ x: p.x, z: p.z, name: p.name })),
     ];
+    // the nearest point on a plain stretch of road (not a junction, where the kerb runs into the side road)
+    const plainNear = (x: number, z: number) => {
+      let best: number | undefined;
+      let bestD = Infinity;
+      for (const n of driveNodes) {
+        if (driveGraph.neighbours(n).length !== 2) continue;
+        const d = (driveGraph.x(n) - x) ** 2 + (driveGraph.z(n) - z) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = n;
+        }
+      }
+      return best ?? nearestNode(driveGraph, x, z);
+    };
     for (const w of wanted) {
-      const n = nearestNode(driveGraph, w.x, w.z);
+      const n = plainNear(w.x, w.z);
       if (n === undefined) continue;
       const rx = driveGraph.x(n), rz = driveGraph.z(n);
       if (Math.hypot(rx - w.x, rz - w.z) > 400) continue; // no road anywhere near
       if (busStops.some((b) => Math.hypot(b.x - rx, b.z - rz) < 150)) continue;
-      const x = rx + 5, z = rz; // by the kerb
+      // by the kerb: off the road to one side, however the road runs
+      const nb = driveGraph.neighbours(n)[0];
+      const ex = nb !== undefined ? driveGraph.x(nb) - rx : 1, ez = nb !== undefined ? driveGraph.z(nb) - rz : 0;
+      const el = Math.hypot(ex, ez) || 1;
+      const out = (nb !== undefined ? driveGraph.edge(n, nb).width : 5) / 2 + 1.5;
+      const x = rx - (ez / el) * out, z = rz + (ex / el) * out;
       const y = Math.max(world.groundHeight(x, z), SEA_LEVEL);
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.7, 6), new THREE.MeshStandardMaterial({ color: 0x555a60, roughness: 0.6 }));
       pole.position.set(x, y + 1.35, z);
@@ -1167,6 +1189,13 @@ async function start(): Promise<void> {
   // Traffic: cars on the roads, more by day and at rush hour, few at night, coming and going out of sight.
   const driveGraph = buildDriveGraph(publicRoads); // no traffic on the private land either
   const driveNodes = Array.from({ length: driveGraph.count }, (_, n) => n).filter((n) => driveGraph.neighbours(n).length > 0);
+  const driveNodesByTile = new Map<string, number[]>(); // the road points, by 256 m tile, for spawning near you
+  for (const n of driveNodes) {
+    const key = `${Math.floor(driveGraph.x(n) / 256)}_${Math.floor(driveGraph.z(n) / 256)}`;
+    const list = driveNodesByTile.get(key);
+    if (list) list.push(n);
+    else driveNodesByTile.set(key, [n]);
+  }
   const traffic: Vehicle[] = [];
   const MAX_TRAFFIC = 36;
   const TRAFFIC_NEAR = 650; // metres: cars further than this from you are taken off
@@ -1462,6 +1491,8 @@ async function start(): Promise<void> {
     const st = readPad(gp, settings);
     const { down, up } = buttonEdges(padHeld, st.pressed);
     padHeld = st.pressed;
+    // let go of a button whatever's open (a menu, the garage's offer), so nothing is left held down
+    for (const b of up) if (BUTTONS[b]?.key) key(BUTTONS[b].key!, false);
     if (recovering) {
       // A, X, B for the garage's three choices
       for (const b of down) {
@@ -1506,7 +1537,6 @@ async function start(): Promise<void> {
         }
       }
     }
-    for (const b of up) if (BUTTONS[b]?.key) key(BUTTONS[b].key!, false);
     // the triggers are throttle and brake in a car or an aircraft; on foot, LT aims down the sights
     const driving = controls.mode() === "drive" || controls.mode() === "pilot";
     controls.setPad({ x: st.move.x, y: st.move.y, throttle: driving ? st.throttle : 0, brake: driving ? st.brake : 0 });
@@ -1817,6 +1847,12 @@ async function start(): Promise<void> {
     const snap = controls.snapshot();
     if (cycling && snap.car) snap.car = { ...snap.car, x: cycling.carAt.x, z: cycling.carAt.z, heading: cycling.carAt.heading, speed: 0 };
     if (cycling && snap.mode === "drive") snap.mode = "walk";
+    if (indoors) {
+      // saved inside: you come back on the doorstep (rooms aren't saved)
+      const out = stepOutside(indoors.building);
+      snap.walker = { x: out.x, y: Math.max(world.groundHeight(out.x, out.z), SEA_LEVEL), z: out.z };
+      snap.mode = "walk";
+    }
     return snap;
   };
   leaveIndoors = () => {
@@ -2158,6 +2194,7 @@ async function start(): Promise<void> {
       combat.hurt(habit.harm, now / 1000, "Overdosed");
       habit.harm = 0;
     }
+    if (habit.sanity <= 0) habit.breakdown = true; // however it got there (the slider, an earthquake, the drugs)
     if (habit.breakdown) {
       // sanity gone: you black out and come round, shaken, somewhere familiar
       habit.breakdown = false;
@@ -2490,11 +2527,23 @@ async function start(): Promise<void> {
       }
       if (now / 1000 > trafficSpawnAt && traffic.length < want && driveNodes.length) {
         trafficSpawnAt = now / 1000 + 0.4;
-        const n = driveNodes[Math.floor(Math.random() * driveNodes.length)];
-        const d = Math.hypot(driveGraph.x(n) - me.x, driveGraph.z(n) - me.z);
-        if (d > 180 && d < 550) {
-          const next = driveGraph.neighbours(n);
-          traffic.push(spawnVehicle(driveGraph, n, next[Math.floor(Math.random() * next.length)], Math.random));
+        // a road point 180-550 m off: drawn from the tiles round about (the whole map is far too big to
+        // pick from at random), a few tries
+        const tx = Math.floor(me.x / 256), tz = Math.floor(me.z / 256);
+        const near: number[][] = [];
+        for (let i = tx - 3; i <= tx + 3; i++) for (let j = tz - 3; j <= tz + 3; j++) {
+          const list = driveNodesByTile.get(`${i}_${j}`);
+          if (list) near.push(list);
+        }
+        for (let tries = 0; tries < 6 && near.length; tries++) {
+          const list = near[Math.floor(Math.random() * near.length)];
+          const n = list[Math.floor(Math.random() * list.length)];
+          const d = Math.hypot(driveGraph.x(n) - me.x, driveGraph.z(n) - me.z);
+          if (d > 180 && d < 550) {
+            const next = driveGraph.neighbours(n);
+            traffic.push(spawnVehicle(driveGraph, n, next[Math.floor(Math.random() * next.length)], Math.random));
+            break;
+          }
         }
       }
       const inTheWay: { x: number; z: number }[] = [];

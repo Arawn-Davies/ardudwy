@@ -123,7 +123,9 @@ function scaleLength(range: number): number {
   for (const m of [50, 100, 250, 500, 1000, 2000, 5000]) if (m >= range / 5) return m;
   return 5000;
 }
-const BAKE = 1; // pixels per metre on the baked map
+const BAKE_MAX = 1; // pixels per metre on the baked map, at most
+const BAKE_PIXELS = 12_000_000; // and never more pixels than this (memory; iOS refuses canvases over ~16.7M)
+let BAKE = BAKE_MAX;
 
 export function createMinimap(base: {
   extent: { x0: number; z0: number; x1: number; z1: number };
@@ -133,6 +135,8 @@ export function createMinimap(base: {
   key: KeyEntry[];
 }) {
   const { x0, z0, x1, z1 } = base.extent;
+  // as fine as the size of the world allows (close up, the big map draws the buildings themselves)
+  BAKE = Math.min(BAKE_MAX, Math.sqrt(BAKE_PIXELS / Math.max(1, (x1 - x0) * (z1 - z0))));
   const baked = document.createElement("canvas");
   baked.width = Math.ceil((x1 - x0) * BAKE);
   baked.height = Math.ceil((z1 - z0) * BAKE);

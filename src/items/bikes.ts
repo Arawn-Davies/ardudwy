@@ -26,7 +26,7 @@ export function placeBikes(roads: Road[], count: number, seed: number): Bike[] {
     const t = rand();
     const ux = (g.bx - g.ax) / len, uz = (g.bz - g.az) / len;
     const side = rand() < 0.5 ? 1 : -1;
-    const off = g.w / 2 + 1; // on the verge
+    const off = Math.max(0.5, g.w / 2 - 0.5); // at the edge of the carriageway, on the tarmac
     const x = g.ax + (g.bx - g.ax) * t - uz * off * side;
     const z = g.az + (g.bz - g.az) * t + ux * off * side;
     if (out.some((b) => Math.hypot(b.x - x, b.z - z) < APART)) continue;

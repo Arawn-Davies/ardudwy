@@ -29,6 +29,7 @@ const SHOT_EVERY = 1.2;
 const SHOT_DAMAGE = 12;
 const SHOT_ACCURACY = 0.45;
 const POLICE_STANDOFF = 12; // metres police keep when they can shoot
+const SIGHT_RANGE = 80; // metres: further off, an officer can't see you whatever's between
 const FLEE_TIME = 20;
 const FIGHT_TIME = 25;
 const GIVE_UP = 60; // metres: an angry pedestrian gives up beyond this
@@ -94,7 +95,11 @@ export function spawnPolice(graph: WalkGraph, x: number, z: number, count: numbe
   }
   if (options.length === 0) return [];
   let pool = options.filter((o) => o.d >= 45 && o.d <= 120);
-  if (pool.length === 0) pool = [...options].sort((a, b) => b.d - a.d).slice(0, Math.max(count, 1));
+  // nowhere at that distance (off the paths, out in the country): the nearest paths, not the far end of the map
+  if (pool.length === 0) {
+    const nearest = Math.min(...options.map((o) => o.d));
+    pool = options.filter((o) => o.d <= nearest + 200);
+  }
   const out: Actor[] = [];
   let s = seed | 0;
   let r: number;
@@ -195,7 +200,8 @@ function stepPolice(
     return;
   }
   const armed = player.wantedLevel >= 2;
-  const sees = canSee(f.x, f.z, player.x, player.z);
+  // only near enough to see you is worth the (costly) line-of-sight check
+  const sees = Math.hypot(f.x - player.x, f.z - player.z) <= SIGHT_RANGE && canSee(f.x, f.z, player.x, player.z);
   const stop = armed && sees ? POLICE_STANDOFF : PUNCH_REACH * 0.8;
   const d = moveTowards(p, player.x, player.z, POLICE_RUN, stop, dt, clear);
   if (now < (p.readyAt ?? 0)) return;
