@@ -206,6 +206,13 @@ The pause menu's Video Settings have five presets: ultra low, low, medium, high 
 - **Out of memory.** If the graphics run out of memory, the game drops to the next lighter preset by
   itself.
 
+## Language
+
+Options → Language · Iaith switches the interface between English and Welsh (Cymraeg): the menus,
+the HUD, the map and its key, the hints, the clock panel and the going-down screen. The game reloads
+to redraw everything, and the choice is kept. People's dialogue and passing messages are in English
+for now.
+
 ## Saving
 
 The game saves itself in the browser every couple of seconds, so a refresh puts you back where you

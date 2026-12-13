@@ -1,3 +1,4 @@
+import { t } from "./lang";
 /**
  * A north-up map in the corner of the screen, centred on you, toggled with N;
  * M opens a large map with a key to every symbol.
@@ -197,7 +198,7 @@ export function createMinimap(base: {
   const keyEl = document.createElement("div");
   keyEl.style.cssText = "background:rgba(20,24,20,.92);padding:14px 16px;border-radius:6px;width:270px;flex:none;line-height:1.5;max-height:90vh;overflow:hidden;";
   const title = document.createElement("div");
-  title.textContent = "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom)";
+  title.textContent = t("Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom)");
   title.style.cssText = "font-weight:bold;margin-bottom:8px;";
   keyEl.appendChild(title);
   for (const entry of base.key) {
@@ -222,7 +223,7 @@ export function createMinimap(base: {
       ic.fillRect(4, 4, 18, 14);
     }
     const label = document.createElement("span");
-    label.textContent = entry.text;
+    label.textContent = t(entry.text);
     row.append(icon, label);
     keyEl.appendChild(row);
   }
@@ -231,7 +232,7 @@ export function createMinimap(base: {
   let lastCentre = { x: 0, z: 0 };
   const clampView = (v: { x: number; z: number }) => ({ x: Math.min(x1, Math.max(x0, v.x)), z: Math.min(z1, Math.max(z0, v.z)) });
   const recentre = document.createElement("button");
-  recentre.textContent = "⌖ Back to you";
+  recentre.textContent = t("⌖ Back to you");
   recentre.style.cssText =
     "position:absolute;top:0;left:0;margin:10px;padding:6px 10px;font:bold 13px ui-monospace,Menlo,monospace;color:#fff;" +
     "background:rgba(20,24,20,.9);border:1px solid rgba(255,255,255,.6);border-radius:5px;cursor:pointer;pointer-events:auto;display:none;";
@@ -459,8 +460,8 @@ export function createMinimap(base: {
         const { px, py } = toMap(m.x, m.z, centre, range, size);
         if (px < -10 || py < -10 || px > size + 10 || py > size + 10) continue;
         drawSymbol(g, m.shape ?? "dot", m.colour, px, py, m.size * k);
-        if (m.label && !far && room(px + 8 * k, py - 8 * k, px + 8 * k + g.measureText(m.label).width, py + 5 * k)) {
-          const label = m.label;
+        const label = m.label ? t(m.label) : "";
+        if (label && !far && room(px + 8 * k, py - 8 * k, px + 8 * k + g.measureText(label).width, py + 5 * k)) {
           const font = g.font;
           texts.push(() => {
             g.font = font;
@@ -500,7 +501,7 @@ export function createMinimap(base: {
       // the licence asks for credit where its data is shown as a map
       g.font = `${Math.round(9 * k)}px ui-monospace, Menlo, monospace`;
       g.fillText("© OpenStreetMap contributors", 16, 18 * k); // up in the corner, clear of the scale bar
-      g.fillText("drag to move · scroll to zoom · double-click to go there", 16, 32 * k);
+      g.fillText(t("drag to move · scroll to zoom · double-click to go there"), 16, 32 * k);
       g.fillText("N ↑", size - 46, 26);
     },
   };

@@ -2,7 +2,7 @@ origin_e = 258100
 origin_n = 331250
 tile_size = 256
 # the whole stretch, Llanbedr to Porthmadog, Tremadog and Penrhyndeudraeth (British National Grid)
-bounds_e = [255200, 262300]
+bounds_e = [255200, 262500]
 bounds_n = [324600, 340900]
 backdrop_spacing = 100
 backdrop_samples = 801
@@ -12,6 +12,7 @@ areas = [
   [256300, 324600, 258300, 326300],  # Llanbedr airfield
   [256500, 326200, 259300, 330300],  # Llanbedr, Llandanwg, Llanfair
   [256800, 330200, 259200, 332400],  # Harlech
+  [259100, 330200, 262500, 332400],  # the hillside east of Harlech: its lanes, farms and paths
   [258300, 332300, 260600, 335300],  # Harlech to Ynys
   [259300, 335100, 262300, 337600],  # Ynys, Talsarnau, Llandecwyn
   [259300, 337400, 262300, 339400],  # Pont Briwet, Penrhyndeudraeth, Minffordd

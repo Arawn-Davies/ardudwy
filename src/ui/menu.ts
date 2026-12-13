@@ -1,4 +1,5 @@
 import { BUTTONS, type Settings } from "../input/gamepad";
+import { lang, setLang, t as tr } from "./lang";
 
 /**
  * The pause menu: a card over the blurred game holding a short main menu
@@ -95,7 +96,7 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
     const el = document.createElement("div");
     el.className = "page";
     const h = document.createElement(opts2.h1 ? "h1" : "h2");
-    h.textContent = title;
+    h.textContent = tr(title);
     const scroll = document.createElement("div");
     scroll.className = "scroll";
     const body = document.createElement("div");
@@ -109,7 +110,7 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
     if (opts2.done !== false) {
       const done = document.createElement("div");
       done.className = "btn done";
-      done.textContent = "Done";
+      done.textContent = tr("Done");
       done.addEventListener("click", () => back());
       el.appendChild(done);
       page.focusable.push(done);
@@ -120,7 +121,7 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
   const addButton = (page: Page, text: () => string, act: () => void, wide = false) => {
     const b = document.createElement("div");
     b.className = `btn${wide ? " wide" : ""}`;
-    const paint = () => (b.textContent = text());
+    const paint = () => (b.textContent = tr(text()));
     paint();
     b.addEventListener("click", () => {
       act();
@@ -152,7 +153,7 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
       const t = (v - min) / (max - min);
       fill.style.width = `calc((100% - 28px) * ${t})`; // the track runs 14 px in from each side
       knob.style.left = `calc(14px + (100% - 28px) * ${t})`;
-      text.textContent = `${label}: ${show(v)}`;
+      text.textContent = `${tr(label)}: ${show(v)}`;
     };
     input.addEventListener("input", () => {
       set(Number(input.value));
@@ -168,17 +169,17 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
   const addNote = (page: Page, text: string | (() => string)) => {
     const n = document.createElement("div");
     n.className = "note wide";
-    const paint = () => (n.textContent = typeof text === "string" ? text : text());
+    const paint = () => (n.textContent = tr(typeof text === "string" ? text : text()));
     paint();
     page.body.appendChild(n);
     page.repaint.push(paint);
   };
 
   const uiFor = (page: Page): UI => ({
-    toggle: (label, get, set) => void addButton(page, () => `${label}: ${get() ? "On" : "Off"}`, () => set(!get())),
+    toggle: (label, get, set) => void addButton(page, () => `${tr(label)}: ${tr(get() ? "On" : "Off")}`, () => set(!get())),
     slider: (label, min, max, step, get, set, show) => addSlider(page, label, min, max, step, get, set, show),
     cycle: (label, options, show, get, set) =>
-      void addButton(page, () => `${label}: ${show(get())}`, () => set(options[(options.indexOf(get()) + 1) % options.length])),
+      void addButton(page, () => `${tr(label)}: ${tr(show(get()))}`, () => set(options[(options.indexOf(get()) + 1) % options.length])),
     action: (label, act) => void addButton(page, () => label, act),
     note: (text) => addNote(page, text),
   });
@@ -191,6 +192,11 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
   const options = makePage("options", "Options", { grid: true });
   const changed = () => opts.onChange({ ...s });
   const ui = uiFor(options);
+  // the language: named in both, so either reader can find it; switching reloads to redraw everything
+  ui.cycle("Language · Iaith", ["en", "cy"] as const, (v) => (v === "en" ? "English" : "Cymraeg"), lang, (v) => {
+    setLang(v);
+    location.reload();
+  });
   ui.toggle("Controller", () => s.controller, (v) => ((s.controller = v), changed()));
   ui.toggle("Invert look up/down", () => s.invertY, (v) => ((s.invertY = v), changed()));
   ui.slider("Look sensitivity", 0.25, 3, 0.05, () => s.sensitivity, (v) => ((s.sensitivity = v), changed()), (v) => `${Math.round(v * 100)}%`);
@@ -209,15 +215,15 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
     const column = (title: string, rows: [string, string][]) => {
       const c = document.createElement("div");
       const t = document.createElement("b");
-      t.textContent = title;
+      t.textContent = tr(title);
       c.appendChild(t);
       for (const [k, v] of rows) {
         const r = document.createElement("div");
         r.className = "row";
         const kk = document.createElement("span");
-        kk.textContent = k;
+        kk.textContent = tr(k);
         const vv = document.createElement("span");
-        vv.textContent = v;
+        vv.textContent = tr(v);
         r.append(kk, vv);
         c.appendChild(r);
       }

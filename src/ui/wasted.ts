@@ -9,7 +9,13 @@ export const WASTED_WORDS = [
   "MULLERED", "RAT-ARSED", "STEAMING", "BATTERED", "KNACKERED", "DONE IN", "SPANNERED", "SMASHED",
 ];
 
-export const wastedWord = (r: number) => WASTED_WORDS[Math.min(WASTED_WORDS.length - 1, Math.floor(r * WASTED_WORDS.length))];
+// in Welsh: drunk, blind drunk, wrecked, smashed
+export const WASTED_WORDS_CY = ["WEDI MEDDWI", "CHWIL", "RACS", "MEDDW GAIB", "MEDDW DWLL", "WEDI CHWALU"];
+
+export const wastedWord = (r: number, lang: "en" | "cy" = "en") => {
+  const words = lang === "cy" ? WASTED_WORDS_CY : WASTED_WORDS;
+  return words[Math.min(words.length - 1, Math.floor(r * words.length))];
+};
 
 const SLOW = 2.8; // seconds slowed and grey, the word up
 const DARK = 0.8; // fading to black

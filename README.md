@@ -28,6 +28,7 @@ late-running Cambrian Coast line, or just wander about.
   and things to buy that you probably shouldn't.
 - **Cheats.** A God Mode menu and a command console (`` ` ``) to spawn vehicles, teleport, and change
   the time, the weather and the rules.
+- **In English or Welsh.** Switch the interface to Cymraeg under Options.
 - **Keyboard and mouse, or a controller.** It also runs in Edge on an Xbox.
 
 ## Play it

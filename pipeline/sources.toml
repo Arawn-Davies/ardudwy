@@ -110,7 +110,7 @@ attribution = "Contains public sector information licensed under the Open Govern
 name = "osm-harlech"
 kind = "osm"
 url = "pipeline/data/osm-harlech.json"
-sha256 = "4f76dd35bc560ee4617ed776544b8cb30240faff889cfef597d7cc382b58fb07"
+sha256 = "b4f215621ebba7d6841f813d6cad2c79d5cfaddef3d5bc16dfa9a376a7ba9540"
 licence = "ODbL-1.0"
 attribution = "Map data © OpenStreetMap contributors (openstreetmap.org/copyright), under the Open Database Licence (opendatacommons.org/licenses/odbl/1-0)."
 
@@ -129,5 +129,23 @@ kind = "dsm"
 url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
 window = [255000, 339200, 257600, 341100]
 sha256 = "291f9d9a6f8772161c0bc927e3396678154689ec3d5368564cf7d4d845590662"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-harlech-east"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [259300, 329900, 262700, 332400]
+sha256 = "c5574c0c12eb677c38b5a003c8e56e84844408f74c4f1b900fc21455d00f2839"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-harlech-east"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [259300, 329900, 262700, 332400]
+sha256 = "b82252d3b31be54774f48820826c41fda63ef41888dfa52d53306181ccf3560c"
 licence = "OGL-UK-3.0"
 attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."

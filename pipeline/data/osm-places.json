@@ -1,7 +1,7 @@
 {
  "crs": "EPSG:27700",
  "licence": "ODbL-1.0",
- "osm_base": "2026-12-13T13:45:35Z",
+ "osm_base": "2026-12-13T14:11:06Z",
  "places": [
   {
    "id": 25581138,
@@ -364,6 +364,15 @@
    ]
   },
   {
+   "id": 2926110107,
+   "name": "Bwlch Gwylim",
+   "place": "locality",
+   "point": [
+    265788.33,
+    332920.42
+   ]
+  },
+  {
    "id": 2928411441,
    "name": "Moel Goedog",
    "place": "locality",
@@ -604,6 +613,15 @@
    "point": [
     263560.05,
     343974.73
+   ]
+  },
+  {
+   "id": 4562357731,
+   "name": "Moelwyn Slate Mine",
+   "place": "locality",
+   "point": [
+    266316.75,
+    343829.43
    ]
   },
   {
