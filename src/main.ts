@@ -74,7 +74,8 @@ import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
 import { lineSolids, postSolid } from "./world/solids";
 import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./world/reservoir";
 import { LINE_SPEED, type Railway, type Train, newTrain, parseRailway, stepTrain, trackAt, trimRailway } from "./world/railway";
-import { type Vehicle, buildDriveGraph, densityAt, laneOffset, spawnVehicle, stepTraffic, vehiclePose } from "./npc/traffic";
+import { laneOffset } from "./npc/traffic";
+import { TRAFFIC_NEAR, createTraffic } from "./npc/trafficSystem";
 import { WEAPONS } from "./combat/weapons";
 import { buildWeaponMesh } from "./combat/weaponMesh";
 import { scatter } from "./items/pickups";
@@ -640,8 +641,7 @@ async function start(): Promise<void> {
         nextCar = { kind: traffic[best].kind ?? "hatchback", colour: traffic[best].colour };
         // your own car, if it's a write-off, is still that (taking someone else's doesn't mend it)
         if ((controls.car()?.damage ?? 0) >= 100) ownCarWrecked = true;
-        traffic.splice(best, 1);
-        trafficPoses.splice(best, 1);
+        trafficSystem.remove(best);
         controls.parkCarAt(pose.x, pose.z, pose.heading);
         controls.enterCar();
         combat.report(CRIME.carTheft, pose.x, pose.z);
@@ -1237,7 +1237,7 @@ async function start(): Promise<void> {
     const plainNear = (x: number, z: number) => {
       let best: number | undefined;
       let bestD = Infinity;
-      for (const n of driveNodes) {
+      for (let n = 0; n < driveGraph.count; n++) {
         if (driveGraph.neighbours(n).length !== 2) continue;
         const d = (driveGraph.x(n) - x) ** 2 + (driveGraph.z(n) - z) ** 2;
         if (d < bestD) {
@@ -1505,53 +1505,10 @@ async function start(): Promise<void> {
   };
 
   // Traffic: cars on the roads, more by day and at rush hour, few at night, coming and going out of sight.
-  const driveGraph = buildDriveGraph(publicRoads); // no traffic on the private land either
-  const driveNodes = Array.from({ length: driveGraph.count }, (_, n) => n).filter((n) => driveGraph.neighbours(n).length > 0);
-  const driveNodesByTile = new Map<string, number[]>(); // the road points, by 256 m tile, for spawning near you
-  for (const n of driveNodes) {
-    const key = `${Math.floor(driveGraph.x(n) / 256)}_${Math.floor(driveGraph.z(n) / 256)}`;
-    const list = driveNodesByTile.get(key);
-    if (list) list.push(n);
-    else driveNodesByTile.set(key, [n]);
-  }
-  const traffic: Vehicle[] = [];
-  const MAX_TRAFFIC = 36;
-  const TRAFFIC_NEAR = 650; // metres: cars further than this from you are taken off
-  const trafficBody = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1.45, 0.62, 3.3).translate(0, 0.5, 0),
-    new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.4 }),
-    MAX_TRAFFIC,
-  );
-  const trafficCabin = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1.3, 0.5, 1.75).translate(0, 1.06, 0.15),
-    new THREE.MeshStandardMaterial({ color: 0x1c2630, roughness: 0.1, metalness: 0.5 }),
-    MAX_TRAFFIC,
-  );
-  const trafficWheels = new THREE.InstancedMesh(
-    (() => {
-      const w = new THREE.CylinderGeometry(0.3, 0.3, 1.5, 12).rotateZ(Math.PI / 2);
-      return mergeGeometries([w.clone().translate(0, 0.3, -1.05), w.clone().translate(0, 0.3, 1.05)])!;
-    })(),
-    new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 }),
-    MAX_TRAFFIC,
-  );
-  const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0x000000 });
-  const trafficLamps = new THREE.InstancedMesh(
-    (() => {
-      const l = new THREE.BoxGeometry(0.3, 0.14, 0.05);
-      return mergeGeometries([l.clone().translate(-0.5, 0.62, -1.66), l.clone().translate(0.5, 0.62, -1.66)])!;
-    })(),
-    headlightMat,
-    MAX_TRAFFIC,
-  );
-  for (const m of [trafficBody, trafficCabin, trafficWheels, trafficLamps]) {
-    m.count = 0;
-    m.castShadow = true;
-    m.frustumCulled = false;
-    m.name = "traffic";
-    scene.add(m);
-  }
-  let trafficSpawnAt = 0;
+  const trafficSystem = createTraffic(publicRoads, (x, z) => world.groundHeight(x, z)); // no traffic on the private land either
+  const traffic = trafficSystem.vehicles;
+  const driveGraph = trafficSystem.driveGraph;
+  for (const m of trafficSystem.meshes) scene.add(m);
 
   // Where you are, by name, from OpenStreetMap's places and named areas.
   let places: Places = { places: [], areas: [] };
@@ -2789,8 +2746,6 @@ async function start(): Promise<void> {
   applyGraphics();
   const SPIN = new THREE.Matrix4();
   const MAP_LOOK = new THREE.Vector3();
-  const T_M4 = new THREE.Matrix4(), T_Q = new THREE.Quaternion(), T_ONE = new THREE.Vector3(1, 1, 1), T_UP = new THREE.Vector3(0, 1, 0), T_POS = new THREE.Vector3(), T_COLOUR = new THREE.Color();
-  const trafficMeshes = () => [trafficBody, trafficCabin, trafficWheels, trafficLamps];
   let hintsAt = 0;
   let boardsAt = 0;
   const NO_BOARDS: typeof boards = [];
@@ -3264,36 +3219,6 @@ async function start(): Promise<void> {
     // traffic: keep the numbers to the time of day, then drive
     {
       const me = controls.player();
-      const want = Math.min(traffic.length + 3, Math.round(MAX_TRAFFIC * densityAt(clock.minutes) * (god.on ? god.traffic : 1)), MAX_TRAFFIC);
-      for (let i = traffic.length - 1; i >= 0; i--) {
-        const p = vehiclePose(traffic[i], driveGraph);
-        const d = Math.hypot(p.x - me.x, p.z - me.z);
-        const seen = Math.hypot(camera.position.x - p.x, camera.position.z - p.z) < 200;
-        if (d > TRAFFIC_NEAR || (traffic.length > want + 2 && d > 250 && !seen)) traffic.splice(i, 1);
-      }
-      if (now / 1000 > trafficSpawnAt && traffic.length < want && driveNodes.length) {
-        trafficSpawnAt = now / 1000 + 0.4;
-        // a road point 180-550 m off: drawn from the tiles round about (the whole map is far too big to
-        // pick from at random), a few tries
-        const tx = Math.floor(me.x / 256), tz = Math.floor(me.z / 256);
-        const near: number[][] = [];
-        for (let i = tx - 3; i <= tx + 3; i++) for (let j = tz - 3; j <= tz + 3; j++) {
-          const list = driveNodesByTile.get(`${i}_${j}`);
-          if (list) near.push(list);
-        }
-        for (let tries = 0; tries < 6 && near.length; tries++) {
-          const list = near[Math.floor(Math.random() * near.length)];
-          const n = list[Math.floor(Math.random() * list.length)];
-          const d = Math.hypot(driveGraph.x(n) - me.x, driveGraph.z(n) - me.z);
-          if (d > 180 && d < 550) {
-            const next = driveGraph.neighbours(n);
-            const v = spawnVehicle(driveGraph, n, next[Math.floor(Math.random() * next.length)], Math.random);
-            v.kind = carKindFor(Math.random());
-            traffic.push(v);
-            break;
-          }
-        }
-      }
       const inTheWay: { x: number; z: number }[] = [];
       for (const a of pedestrians) {
         if (a.down) continue;
@@ -3303,23 +3228,16 @@ async function start(): Promise<void> {
       if (controls.mode() === "walk") inTheWay.push(me);
       const car = controls.car();
       if (car) inTheWay.push({ x: car.x, z: car.z });
-      stepTraffic(traffic, driveGraph, dt, Math.random, inTheWay);
-      trafficPoses = traffic.map((v) => vehiclePose(v, driveGraph));
-      const meshes = trafficMeshes();
-      trafficPoses.forEach((p, i) => {
-        T_Q.setFromAxisAngle(T_UP, p.heading);
-        const sc = CAR_KINDS[traffic[i].kind ?? "hatchback"].scale;
-        T_M4.compose(T_POS.set(p.x, Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL), p.z), T_Q, T_ONE.set(sc[0], sc[1], sc[2]));
-        for (const m of meshes) m.setMatrixAt(i, T_M4);
-        trafficBody.setColorAt(i, T_COLOUR.setHex(traffic[i].colour));
+      trafficPoses = trafficSystem.step({
+        me,
+        camera: camera.position,
+        minutes: clock.minutes,
+        scale: god.on ? god.traffic : 1,
+        inTheWay,
+        dt,
+        now: now / 1000,
+        lampsOn: light.lampsOn,
       });
-      for (const m of meshes) {
-        m.count = traffic.length;
-        m.instanceMatrix.needsUpdate = true;
-      }
-      if (trafficBody.instanceColor) trafficBody.instanceColor.needsUpdate = true;
-      headlightMat.emissive.setHex(light.lampsOn ? 0xfff0c0 : 0x000000);
-      headlightMat.emissiveIntensity = light.lampsOn ? 3 : 0;
     }
 
     if (!indoors) updateGlimpses(now);
