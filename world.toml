@@ -1,9 +1,9 @@
 origin_e = 258100
 origin_n = 331250
 tile_size = 256
-# the whole stretch, Llanbedr to Porthmadog and Penrhyndeudraeth (British National Grid)
-bounds_e = [255900, 262300]
-bounds_n = [324600, 339600]
+# the whole stretch, Llanbedr to Porthmadog, Tremadog and Penrhyndeudraeth (British National Grid)
+bounds_e = [255200, 262300]
+bounds_n = [324600, 340900]
 backdrop_spacing = 100
 backdrop_samples = 801
 # the detailed tiles cover these areas (e_min, n_min, e_max, n_max): the towns, the A496 and the
@@ -16,4 +16,5 @@ areas = [
   [259300, 335100, 262300, 337600],  # Ynys, Talsarnau, Llandecwyn
   [259300, 337400, 262300, 339400],  # Pont Briwet, Penrhyndeudraeth, Minffordd
   [255900, 337400, 259400, 339600],  # Porthmadog, the Cob, Boston Lodge
+  [255200, 339400, 257400, 340900],  # Tremadog and Ysbyty Alltwen
 ]

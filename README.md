@@ -2,8 +2,8 @@
 
 **An open-world sandbox game set on the real coast of north-west Wales, playable in your browser.**
 
-Fifteen kilometres of Gwynedd's Ardudwy coast: from Llanbedr and its airfield, through Harlech and
-its castle, over Pont Briwet to Porthmadog. Built from 1 m LiDAR terrain and OpenStreetMap, with
+Sixteen kilometres of the Gwynedd coast: from Llanbedr and its airfield, through Harlech and its
+castle, over Pont Briwet to Porthmadog and Tremadog. Built from 1 m LiDAR terrain and OpenStreetMap, with
 every road, building, wall, railway line and wood where it really is. Drive it, fly it, ride the
 late-running Cambrian Coast line, or just wander about.
 
@@ -11,14 +11,14 @@ late-running Cambrian Coast line, or just wander about.
 
 | | |
 |---|---|
-| ![Harlech castle floodlit at night, the moon over the bay](docs/screenshots/night.jpg) | ![A street in Harlech's Upper Town](docs/screenshots/street.jpg) |
+| ![Harlech castle floodlit at night, the moon over the bay](docs/screenshots/night.jpg) | ![A street in Harlech, below the castle](docs/screenshots/street.jpg) |
 | ![Airliners and light aircraft on the apron at Llanbedr airfield](docs/screenshots/airfield.jpg) | ![Flying a twin-jet airliner along the coast](docs/screenshots/flying.jpg) |
 | ![The map of Harlech, with pubs, dealers and weapons marked](docs/screenshots/map.jpg) | ![The pause menu](docs/screenshots/menu.jpg) |
 
 ## What's in it
 
-- **The real place.** Harlech, Llanbedr, Llandanwg, Llanfair, Ynys, Talsarnau, Penrhyndeudraeth and
-  Porthmadog, streamed as you travel. Real terrain, roads, buildings, rail and water, with a day and
+- **The real place.** Harlech, Llanbedr, Llandanwg, Llanfair, Ynys, Talsarnau, Penrhyndeudraeth,
+  Porthmadog and Tremadog, streamed as you travel. Real terrain, roads, buildings, rail and water, with a day and
   night, weather, and the moon's real phase.
 - **Drive, ride and fly.** Hatchbacks and SUVs, bicycles, the trains and their replacement coaches,
   and aircraft from Llanbedr: light aircraft, twin-jet airliners and tri-jet wide-bodies.

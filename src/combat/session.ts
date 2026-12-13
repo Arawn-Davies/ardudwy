@@ -56,6 +56,8 @@ export function createCombat(opts: {
   /** Where you come round after being knocked out, and what that place is called. */
   respawnAt: () => { x: number; z: number; name: string };
   message: (text: string) => void;
+  /** Going down: show it (`cause`: what did it), then call `comeRound` to put you back on your feet. */
+  wasted?: (cause: string, comeRound: () => void) => void;
   /** Told whenever someone is knocked out, where they fell. */
   onKnockOut?: (x: number, z: number) => void;
 }) {
@@ -67,6 +69,7 @@ export function createCombat(opts: {
   let infiniteAmmo = false; // God mode
   let rapid = false; // God mode
   let lastCause = "Hurt"; // what last hurt you, for when you go down
+  let dying = false; // gone down: the screen is up, and you come round when it says
   let lastHurt = -Infinity;
   /** What you have taken does to you: damage taken, healing and aim. */
   let mods = { resist: 1, regen: 1, spread: 1 };
@@ -379,16 +382,26 @@ export function createCombat(opts: {
 
       if (now - lastHurt > REGEN_AFTER) player.health = Math.min(100, player.health + REGEN * mods.regen * dt);
 
-      if (player.health <= 0) {
-        player.health = 100;
-        wanted.level = 0;
-        wanted.unseen = 0;
-        for (let i = actors.length - 1; i >= 0; i--) if (actors[i].police) actors.splice(i, 1);
-        const wake = opts.respawnAt();
-        controls.respawn(wake.x, wake.z);
-        opts.message(`WASTED: ${lastCause}. You come round in ${wake.name}.`);
-        lastCause = "Hurt";
+      if (player.health <= 0 && !dying) {
+        const cause = lastCause;
+        const comeRound = () => {
+          dying = false;
+          player.health = 100;
+          wanted.level = 0;
+          wanted.unseen = 0;
+          for (let i = actors.length - 1; i >= 0; i--) if (actors[i].police) actors.splice(i, 1);
+          const wake = opts.respawnAt();
+          controls.respawn(wake.x, wake.z);
+          opts.message(opts.wasted ? `You come round at ${wake.name}.` : `WASTED: ${cause}. You come round in ${wake.name}.`);
+          lastCause = "Hurt";
+        };
+        if (opts.wasted) {
+          dying = true;
+          player.health = 0;
+          opts.wasted(cause, comeRound);
+        } else comeRound();
       }
+      if (dying) player.health = 0;
 
       for (let i = tracers.length - 1; i >= 0; i--) {
         if (now >= tracers[i].until) {
