@@ -401,15 +401,22 @@ export function buildInterior(
     room.userData.people = spots;
   }
   room.userData.spots = furnish(room, b, poly, floorY, b.kind ?? "yes", clear);
+  const lightSpots: THREE.Vector3[] = [];
   for (let k = 0; k < plan.storeys; k++) {
     const y = floorY + k * STOREY;
     if (k > 0) furnish(room, b, poly, y, HOMES.has(b.kind ?? "yes") ? "bedroom" : "office", clear);
-    if (k < 3 && opts.lights !== false) {
-      const light = new THREE.PointLight(0xffe2b8, 14, 20, 1.6);
-      light.position.set(centre.x, (k === plan.storeys - 1 ? ceilY : y + STOREY - 0.05) - 0.3, centre.z);
-      room.add(light);
+    if (k < 3) {
+      const at = new THREE.Vector3(centre.x, (k === plan.storeys - 1 ? ceilY : y + STOREY - 0.05) - 0.3, centre.z);
+      lightSpots.push(at);
+      if (opts.lights === true) {
+        // its own light (the game instead moves a few lights it always has, so no shader is rebuilt)
+        const light = new THREE.PointLight(0xffe2b8, 14, 20, 1.6);
+        light.position.copy(at);
+        room.add(light);
+      }
     }
   }
+  room.userData.lightSpots = lightSpots;
   return room;
 }
 

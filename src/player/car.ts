@@ -40,6 +40,8 @@ export type Car = {
   crash: number;
   /** Engine power, times stock (God mode); top speed rises with it. */
   tune?: number;
+  /** A hard limit on speed (a bicycle's legs), metres a second. */
+  topSpeed?: number;
 };
 
 const SAFE_HIT = 3; // m/s: bumps below this leave no mark
@@ -216,6 +218,7 @@ export function stepCar(
   side = Math.sign(side) * Math.max(0, Math.abs(side) - rearGrip);
   if (sliding) along -= Math.sign(along) * Math.min(Math.abs(along), SCRUB * Math.abs(side) * dt * 10);
   car.speed = Math.abs(along) < STILL && Math.abs(side) < STILL ? 0 : along;
+  if (car.topSpeed !== undefined && Math.abs(car.speed) > car.topSpeed) car.speed = Math.sign(car.speed) * car.topSpeed;
   car.slip = side;
 
   // the body on its springs: leaning out of the turn, nose dipping under braking

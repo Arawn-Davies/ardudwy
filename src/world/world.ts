@@ -52,7 +52,9 @@ export type LoadResult = {
    */
   update: (x: number, z: number) => void;
   /** More bridges (the railway's), whose decks the ground then follows. */
-  addBridges: (lines: BridgeLine[]) => void;
+  addBridges: (lines: BridgeLine[], kind?: "road" | "rail") => void;
+  /** The height the railway runs at: the terrain, or a railway bridge (never lifted onto a road bridge). */
+  railHeight: (x: number, z: number) => number;
   /** Whether (x, z) is on a bridge deck (so not in the water beneath). */
   onBridge: (x: number, z: number) => boolean;
   /** How brightly the castle's floodlights shine, 0 (off) to 1: set it each frame (on with the street lights). */
@@ -305,6 +307,8 @@ export async function loadWorld(
   const MAX_FETCHING = 4;
   const fineChunks = new Map<string, Chunk>();
   const fetching = new Set<string>();
+  const tileFailedAt = new Map<string, number>(); // tiles that wouldn't load, and when they last failed
+  const RETRY_MS = 30_000;
   const startFine = (t: Tile): Promise<void> => {
     const key = tileKey(t.tx, t.tz);
     fetching.add(key);
@@ -316,7 +320,9 @@ export async function loadWorld(
         fineChunks.set(key, chunk);
       })
       .catch((e) => {
-        failed.push({ key, reason: reasonOf(e) });
+        // couldn't fetch it: say so once, try again in a while, and make do with the coarse heights meanwhile
+        if (!tileFailedAt.has(key)) failed.push({ key, reason: reasonOf(e) });
+        tileFailedAt.set(key, Date.now());
       })
       .finally(() => fetching.delete(key));
   };
@@ -327,7 +333,8 @@ export async function loadWorld(
       const key = tileKey(t.tx, t.tz);
       const c = centreOf(t);
       const d = Math.hypot(c.x - x, c.z - z);
-      if (d <= FINE_LOAD && !tileHeights.has(key) && !fetching.has(key) && coarseHeights.has(key)) want.push({ t, d });
+      const resting = Date.now() - (tileFailedAt.get(key) ?? -Infinity) < RETRY_MS;
+      if (d <= FINE_LOAD && !tileHeights.has(key) && !fetching.has(key) && !resting && coarseHeights.has(key)) want.push({ t, d });
       else if (d > FINE_DROP && tileHeights.has(key)) {
         // far behind: drop the detailed heights and ground; the coarse stays
         const chunk = fineChunks.get(key);
@@ -355,20 +362,28 @@ export async function loadWorld(
     await Promise.all(close.map(startFine));
   }
   /** Things drawn on the ground wait for its detailed heights, where those come later. */
-  const groundReady = (key: string) => () => !manifest.coarse || tileHeights.has(key);
+  const groundReady = (key: string) => () => !manifest.coarse || tileHeights.has(key) || tileFailedAt.has(key);
   const backdropSurface = (x: number, z: number): number => {
     if (!far || Math.abs(x) > far.half || Math.abs(z) > far.half) return 0;
     return sampleSurface(far.heights, b.samples, b.spacing, BACKDROP_STRIDE, x + far.half, z + far.half);
   };
   const terrainHeight = (x: number, z: number) => tileSurface(x, z) ?? backdropSurface(x, z);
-  // Bridges: the deck, where there is one above the terrain (roads now; the railway's when it loads)
-  const bridgeLines: BridgeLine[] = [];
-  let bridges: Bridges | undefined;
+  // Bridges: the deck, where there is one above the terrain (roads now; the railway's when it loads).
+  // Road and railway decks are kept apart, so a train under a road bridge stays on its track, and nothing
+  // on a road, path or railway passing underneath at ground level is lifted onto a deck above it.
+  const roadBridgeLines: BridgeLine[] = [];
+  const railBridgeLines: BridgeLine[] = [];
+  let roadBridges: Bridges | undefined;
+  let railBridges: Bridges | undefined;
+  let levelWays: Bridges | undefined; // every road and path that isn't a bridge, for "is this underneath?"
   const bridgeMaterial = new THREE.MeshStandardMaterial({ color: 0xa7a59e, roughness: 0.85 }); // concrete
   let bridgeMesh: THREE.Mesh | undefined;
-  const addBridges = (lines: BridgeLine[]) => {
-    bridgeLines.push(...lines);
-    bridges = bridgeLines.length ? buildBridges(bridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
+  const addBridges = (lines: BridgeLine[], kind: "road" | "rail" = "road") => {
+    (kind === "road" ? roadBridgeLines : railBridgeLines).push(...lines);
+    roadBridges = roadBridgeLines.length ? buildBridges(roadBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
+    railBridges = railBridgeLines.length ? buildBridges(railBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
+    const all = [...roadBridgeLines, ...railBridgeLines];
+    const bridges = all.length ? buildBridges(all, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
     // the structure: decks and piers, redrawn with each new set of bridges
     if (bridgeMesh) {
       group.remove(bridgeMesh);
@@ -383,10 +398,24 @@ export async function loadWorld(
       group.add(bridgeMesh);
     }
   };
-  const deck = (x: number, z: number) => (bridges ? deckAt(bridges, x, z) : undefined);
+  const underneath = (x: number, z: number) => !!levelWays && deckAt(levelWays, x, z) !== undefined;
+  /** The deck above (x, z), road or railway; none where a way at ground level passes underneath. */
+  const deck = (x: number, z: number) => {
+    const r = roadBridges ? deckAt(roadBridges, x, z) : undefined;
+    const t = railBridges ? deckAt(railBridges, x, z) : undefined;
+    const d = r === undefined ? t : t === undefined ? r : Math.max(r, t);
+    if (d === undefined) return undefined;
+    return underneath(x, z) ? undefined : d;
+  };
   const groundHeight = (x: number, z: number) => {
     const g = terrainHeight(x, z);
     const d = deck(x, z);
+    return d !== undefined && d > g ? d : g;
+  };
+  /** The height the railway runs at: the terrain, or a railway bridge's deck (never a road bridge's). */
+  const railHeight = (x: number, z: number) => {
+    const g = terrainHeight(x, z);
+    const d = railBridges ? deckAt(railBridges, x, z) : undefined;
     return d !== undefined && d > g ? d : g;
   };
 
@@ -423,6 +452,7 @@ export async function loadWorld(
       const roads = parseRoads(JSON.parse(text));
       paths = roads.map((r) => r.points);
       roadList = roads;
+      levelWays = buildBridges(roads.filter((r) => !r.bridge).map((r) => ({ points: r.points, width: r.width })), () => 0, -100);
       addBridges(roads.filter((r) => r.bridge).map((r) => ({ points: r.points, width: r.width + 1 })));
       const roadGroup = new THREE.Group();
       roadGroup.name = "roads";
@@ -741,5 +771,5 @@ export async function loadWorld(
 
   // the lamps' glows follow the floodlights
   const flood = { get value() { return floodlit.value; }, set value(v: number) { floodlit.value = v; for (const g of floodGlows) g.opacity = Math.min(1, v * 1.2); } };
-  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
+  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, railHeight, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
 }

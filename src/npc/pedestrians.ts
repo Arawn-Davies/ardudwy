@@ -322,3 +322,52 @@ export function knockDown(
   }
   return hit;
 }
+
+/** Where everyone standing is, worked out once a frame, in cells, so avoiding them checks only those near. */
+export type PoseGrid = { xs: Float64Array; zs: Float64Array; cells: Map<string, number[]>; cell: number };
+const GRID_CELL = 8;
+
+export function poseGrid(peds: Pedestrian[], graph: WalkGraph): PoseGrid {
+  const xs = new Float64Array(peds.length);
+  const zs = new Float64Array(peds.length);
+  const cells = new Map<string, number[]>();
+  peds.forEach((p, i) => {
+    if (p.down) {
+      xs[i] = NaN;
+      return;
+    }
+    const at = pedestrianPose(p, graph);
+    xs[i] = at.x;
+    zs[i] = at.z;
+    const key = `${Math.floor(at.x / GRID_CELL)}_${Math.floor(at.z / GRID_CELL)}`;
+    const list = cells.get(key);
+    if (list) list.push(i);
+    else cells.set(key, [i]);
+  });
+  return { xs, zs, cells, cell: GRID_CELL };
+}
+
+/** As avoidPedestrians, through the grid: the same people, in the same order, so the same answer. */
+export function avoidInGrid(x: number, z: number, radius: number, grid: PoseGrid): { x: number; z: number } {
+  const reach = radius + BODY;
+  const cx = Math.floor(x / grid.cell), cz = Math.floor(z / grid.cell);
+  const near: number[] = [];
+  for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) near.push(...(grid.cells.get(`${i}_${j}`) ?? []));
+  near.sort((a, b) => a - b); // in the order the full check takes them
+  let px = x;
+  let pz = z;
+  for (const k of near) {
+    const ax = grid.xs[k], az = grid.zs[k];
+    const dx = px - ax;
+    const dz = pz - az;
+    const d = Math.hypot(dx, dz);
+    if (d >= reach) continue;
+    if (d < 1e-9) {
+      px = ax + reach;
+    } else {
+      px = ax + (dx / d) * reach;
+      pz = az + (dz / d) * reach;
+    }
+  }
+  return { x: px, z: pz };
+}

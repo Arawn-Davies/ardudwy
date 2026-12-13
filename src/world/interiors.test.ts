@@ -91,10 +91,16 @@ test.each([
   }
 });
 
-test("there is a light inside", () => {
+test("there is a light inside: its own if asked, otherwise where the game should put one", () => {
   let lights = 0;
-  buildInterior(house).traverse((o) => ((o as THREE.Light).isLight ? lights++ : 0));
+  buildInterior(house, undefined, { lights: true }).traverse((o) => ((o as THREE.Light).isLight ? lights++ : 0));
   expect(lights).toBeGreaterThan(0);
+  // by default no light of its own (adding lights makes every shader rebuild), just the places for them
+  let none = 0;
+  const room = buildInterior(house);
+  room.traverse((o) => ((o as THREE.Light).isLight ? none++ : 0));
+  expect(none).toBe(0);
+  expect((room.userData.lightSpots as unknown[]).length).toBeGreaterThan(0);
 });
 
 test("on sloping ground the floor is level with the highest ground under the building", () => {
