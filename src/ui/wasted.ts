@@ -10,7 +10,7 @@ export const WASTED_WORDS = [
 ];
 
 // in Welsh: drunk, blind drunk, wrecked, smashed
-export const WASTED_WORDS_CY = ["WEDI MEDDWI", "CHWIL", "RACS", "MEDDW GAIB", "MEDDW DWLL", "WEDI CHWALU"];
+export const WASTED_WORDS_CY = ["WEDI MEDDWI", "CHWIL", "RACS", "MEDDW GAIB", "MEDDW DWLL", "WEDI CHWALU", "WEDI MEDDWI'N CHWIL"];
 
 export const wastedWord = (r: number, lang: "en" | "cy" = "en") => {
   const words = lang === "cy" ? WASTED_WORDS_CY : WASTED_WORDS;
@@ -71,6 +71,7 @@ export function createWastedScreen() {
     /** Go down: `text` is the word, `why` what did it; `comeRound` runs once the screen is black. */
     show(text: string, why: string, comeRound: () => void) {
       word.textContent = text;
+      word.style.fontSize = text.length > 12 ? "clamp(40px,7vw,100px)" : ""; // a long one still fits the screen
       cause.textContent = why;
       then = comeRound;
       done = false;
