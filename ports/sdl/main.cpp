@@ -1,0 +1,159 @@
+// The shell every native port shares: an SDL2 window with an OpenGL ES 3.0 context, the controller
+// (and keyboard), the clock, and the App from ports/core. Platforms differ only in where the data is
+// and how the app is packaged (ports/switch/, ports/desktop/, later ports/xbox/).
+//
+//   ardudwy [--world DIR/] [--logic FILE] [--lang en|cy] [--at X Z] [--shot OUT.ppm [--frames N]] [--size WxH]
+#include <SDL.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "app.h"
+#include "gl.h"
+
+#ifdef __SWITCH__
+#include <switch.h>
+static const char* WORLD_DIR = "sdmc:/switch/ardudwy/world/";
+static const char* LOGIC_FILE = "romfs:/logic.js";
+#else
+static const char* WORLD_DIR = "public/world/";
+static const char* LOGIC_FILE = "ports/build/logic.js";
+#endif
+
+namespace {
+
+std::string readText(const std::string& path) {
+  std::ifstream f(path, std::ios::binary);
+  std::stringstream ss;
+  ss << f.rdbuf();
+  return ss.str();
+}
+
+float axis(SDL_GameController* pad, SDL_GameControllerAxis a) {
+  if (!pad) return 0;
+  const float v = SDL_GameControllerGetAxis(pad, a) / 32767.0f;
+  return std::fabs(v) < 0.15f ? 0 : v;  // the dead zone
+}
+
+/** The frame as a binary PPM (for checking a build without a screen). */
+void savePpm(const std::string& path, int w, int h) {
+  std::vector<unsigned char> px(size_t(w) * h * 4);
+  glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+  std::ofstream f(path, std::ios::binary);
+  f << "P6\n" << w << " " << h << "\n255\n";
+  for (int y = h - 1; y >= 0; y--)
+    for (int x = 0; x < w; x++) f.write(reinterpret_cast<const char*>(&px[(size_t(y) * w + x) * 4]), 3);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+#ifdef __SWITCH__
+  romfsInit();
+#endif
+  AppConfig cfg;
+  cfg.worldDir = WORLD_DIR;
+  std::string logic = LOGIC_FILE, shot;
+  int frames = 120, width = 1280, height = 720;
+  for (int k = 1; k < argc; k++) {
+    const std::string a = argv[k];
+    if (a == "--world" && k + 1 < argc) cfg.worldDir = argv[++k];
+    else if (a == "--logic" && k + 1 < argc) logic = argv[++k];
+    else if (a == "--lang" && k + 1 < argc) cfg.lang = argv[++k];
+    else if (a == "--at" && k + 2 < argc) {
+      cfg.startX = std::stof(argv[++k]);
+      cfg.startZ = std::stof(argv[++k]);
+    } else if (a == "--shot" && k + 1 < argc) shot = argv[++k];
+    else if (a == "--frames" && k + 1 < argc) frames = std::stoi(argv[++k]);
+    else if (a == "--size" && k + 1 < argc) std::sscanf(argv[++k], "%dx%d", &width, &height);
+  }
+  cfg.logicSource = readText(logic);
+  if (cfg.logicSource.empty()) {
+    std::fprintf(stderr, "can't read %s\n", logic.c_str());
+    return 1;
+  }
+
+  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
+    std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
+    return 1;
+  }
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+  SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+  SDL_Window* win = SDL_CreateWindow("Ardudwy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, SDL_WINDOW_OPENGL);
+  if (!win) {
+    std::fprintf(stderr, "window: %s\n", SDL_GetError());
+    return 1;
+  }
+  SDL_GLContext gl = SDL_GL_CreateContext(win);
+  if (!gl || !gladLoadGLES2(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress))) {
+    std::fprintf(stderr, "OpenGL ES 3.0: %s\n", SDL_GetError());
+    return 1;
+  }
+  SDL_GL_SetSwapInterval(1);
+  std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
+
+  try {
+    App app(cfg);
+    SDL_GameController* pad = nullptr;
+    for (int k = 0; k < SDL_NumJoysticks() && !pad; k++)
+      if (SDL_IsGameController(k)) pad = SDL_GameControllerOpen(k);
+    Uint64 last = SDL_GetPerformanceCounter();
+    bool running = true;
+    for (int frame = 0; running; frame++) {
+      SDL_Event e;
+      while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_QUIT) running = false;
+        if (e.type == SDL_CONTROLLERDEVICEADDED && !pad) pad = SDL_GameControllerOpen(e.cdevice.which);
+        if (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == SDL_CONTROLLER_BUTTON_START) running = false;  // + quits
+        if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) running = false;
+      }
+      const Uint64 now = SDL_GetPerformanceCounter();
+      const float dt = shot.empty() ? float(now - last) / float(SDL_GetPerformanceFrequency()) : 1 / 60.0f;
+      last = now;
+
+      PadInput in;
+      in.moveX = axis(pad, SDL_CONTROLLER_AXIS_LEFTX);
+      in.moveY = axis(pad, SDL_CONTROLLER_AXIS_LEFTY);
+      in.lookX = axis(pad, SDL_CONTROLLER_AXIS_RIGHTX);
+      in.lookY = axis(pad, SDL_CONTROLLER_AXIS_RIGHTY);
+      in.run = pad && (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_B) || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_LEFTSTICK));
+      in.jump = pad && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_A);
+      const Uint8* keys = SDL_GetKeyboardState(nullptr);
+      in.moveY += float(keys[SDL_SCANCODE_S]) - float(keys[SDL_SCANCODE_W]);
+      in.moveX += float(keys[SDL_SCANCODE_D]) - float(keys[SDL_SCANCODE_A]);
+      in.lookX += float(keys[SDL_SCANCODE_RIGHT]) - float(keys[SDL_SCANCODE_LEFT]);
+      in.lookY += float(keys[SDL_SCANCODE_DOWN]) - float(keys[SDL_SCANCODE_UP]);
+      in.run = in.run || keys[SDL_SCANCODE_LSHIFT];
+      in.jump = in.jump || keys[SDL_SCANCODE_SPACE];
+
+      int w = width, h = height;
+      SDL_GL_GetDrawableSize(win, &w, &h);
+      app.frame(in, dt, w, h);
+      if (!shot.empty() && frame + 1 >= frames) {
+        savePpm(shot, w, h);
+        std::printf("saved %s (%dx%d) at %.0f, %.0f: %s\n", shot.c_str(), w, h, app.view().x, app.view().z, app.view().place.c_str());
+        running = false;
+      }
+      SDL_GL_SwapWindow(win);
+    }
+  } catch (const std::exception& ex) {
+    std::fprintf(stderr, "error: %s\n", ex.what());
+    SDL_Quit();
+    return 1;
+  }
+  SDL_GL_DeleteContext(gl);
+  SDL_DestroyWindow(win);
+  SDL_Quit();
+#ifdef __SWITCH__
+  romfsExit();
+#endif
+  return 0;
+}

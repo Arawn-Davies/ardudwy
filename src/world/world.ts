@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ROOF_COLOUR, STRUCTURE_COLOUR, WALL_COLOUR } from "../shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
 import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, addGates, buildPostAndRail, openAtRoads, parseBarriers, withBarbedWire } from "./barriers";
@@ -89,11 +90,8 @@ const BACKDROP_STRIDE = 1;
 
 const ROAD_LIFT = 0.15; // metres above the terrain
 const ROAD_COLOURS: Record<Surface, number> = { paved: 0x3c3f42, track: 0x8a7a5e, path: 0xb5a98c };
-const STRUCTURE_COLOUR = 0x8d877a;
 const WATER_COLOUR = 0x3f6478;
 const WATER_LIFT = 0.05;
-const WALL_COLOUR = 0xa39c8f;
-const ROOF_COLOUR = 0x4a4f57; // slate
 const STRUCTURE_FOOTING = 0.5; // metres the castle walls continue below ground
 const BUILDING_FOOTING = 2.5; // deeper for buildings, which are also seen on coarser distant terrain
 const PASSAGE = 1.3; // metres either side of a mapped path that stay open through a structure

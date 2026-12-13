@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { SEA_LEVEL } from "./shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Sky } from "three/addons/objects/Sky.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -86,7 +87,6 @@ const SKY = 0xa9c1d6;
 const DRIVE_KINDS = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service"]);
 const PEDESTRIANS = 1400; // people walking the streets and paths, of all the towns
 const PEDESTRIAN_RANGE = 500; // metres within which they are drawn
-const SEA_LEVEL = 0.4;
 const STARTING_CASH = 100; // pounds in your pocket at the start of a new game // placeholder sea until the real one (spec step 5)
 // Start south-west of the castle, level with its towers, looking north-east at it.
 const DEFAULT_START = { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 };
