@@ -280,6 +280,18 @@ int Script::setSolids(const std::vector<uint8_t>& bytes, float tileSize) {
   return n;
 }
 
+int Script::createTrains(const std::string& railJson) {
+  JSContext* ctx = impl_->ctx;
+  JSValue rail = JS_ParseJSON(ctx, railJson.c_str(), railJson.size(), "railway-built.json");
+  check(ctx, rail, "railway-built.json");
+  JSValue args[2] = {rail, JS_NewCFunction(ctx, floorAtJs, "floorAt", 2)};
+  JSValue r = callMethod(ctx, impl_->game, "createTrains", 2, args);
+  int32_t n = 0;
+  JS_ToInt32(ctx, &n, r);
+  JS_FreeValue(ctx, r);
+  return n;
+}
+
 void Script::createTown(const std::string& roadsJson) {
   JSContext* ctx = impl_->ctx;
   JSValue roads = JS_ParseJSON(ctx, roadsJson.c_str(), roadsJson.size(), "roads-public.json");

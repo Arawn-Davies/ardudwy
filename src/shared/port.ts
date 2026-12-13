@@ -20,6 +20,8 @@ import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, bu
 import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
+import { createTrainService } from "../world/trainService";
+import { parseRailway } from "../world/railway";
 import { buildHumanFigure, strideAfter } from "../npc/human";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, newCar, stepCar } from "../player/car";
 import { coast, driveStep } from "../player/drive";
@@ -317,8 +319,42 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
 export const goneDown = (r: number, language: Lang) => wastedWord(r, language);
 
 /** The clock, the weather and the light: the web game's own. */
+/** The clock, once the sky's made (the trains run to it). */
+let skyClock: Clock | undefined;
+/** The trains, once the railway's read. */
+let trainService: ReturnType<typeof createTrainService> | undefined;
+
+/** The railway (the bake's railway-built.json): the web game's own trains, to its timetable. */
+export function createTrains(railJson: unknown, floorAt: FloorAt) {
+  const rail = parseRailway(railJson);
+  // the line's own heights, baked every 2 m (x, z, height): the nearest, by a 10 m grid
+  const h = (railJson as { heights?: number[] }).heights ?? [];
+  const grid = new Map<string, number[]>();
+  for (let i = 0; i + 2 < h.length; i += 3) {
+    const key = `${Math.floor(h[i] / 10)}_${Math.floor(h[i + 1] / 10)}`;
+    (grid.get(key) ?? grid.set(key, []).get(key)!).push(i);
+  }
+  const railHeight = (x: number, z: number) => {
+    let best = -1, bestD = Infinity;
+    const cx = Math.floor(x / 10), cz = Math.floor(z / 10);
+    for (let i = cx - 1; i <= cx + 1; i++)
+      for (let j = cz - 1; j <= cz + 1; j++)
+        for (const k of grid.get(`${i}_${j}`) ?? []) {
+          const d = (h[k] - x) ** 2 + (h[k + 1] - z) ** 2;
+          if (d < bestD) {
+            bestD = d;
+            best = k;
+          }
+        }
+    return best >= 0 ? h[best + 2] : floorAt(x, z);
+  };
+  trainService = createTrainService(rail, railHeight, (car) => movers.add(car));
+  return rail.stations.length;
+}
+
 export function createSky(minutes = 10 * 60, day = today()) {
   const clock: Clock = { minutes, day };
+  skyClock = clock;
   const weather = newWeather();
   return {
     /** Advance `dt` seconds, and say how the world is lit and what the clock says. */
@@ -475,6 +511,11 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       if (timing.frames === 1800) {
         console.log(`town: people ${(timing.people / 1800).toFixed(2)} ms, traffic ${(timing.traffic / 1800).toFixed(2)} ms a frame`);
         timing.people = timing.traffic = timing.frames = 0;
+      }
+      // the trains: sent out by the timetable, run on along the line (drawn with the movers)
+      if (trainService && skyClock) {
+        trainService.dispatch(skyClock.day ?? 0, skyClock.minutes);
+        trainService.step(dt, lampsOn);
       }
       return [...people.parts, ...traffic.meshes].map(instancesOf);
     },

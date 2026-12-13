@@ -57,6 +57,8 @@ App::App(const AppConfig& cfg) {
     townShapes_.back().upload(fromArrays(sh.arrays, sh.hex, sh.glow));
   }
   town_.resize(townShapes_.size());
+  // the trains, on the railway the bake cut to the built world
+  if (const std::string rail = readText(cfg.worldDir + "railway-built.json"); !rail.empty()) std::printf("railway: %d stations\n", script_->createTrains(rail));
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
   renderer_ = std::make_unique<Renderer>();

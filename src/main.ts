@@ -51,7 +51,7 @@ import { buildCarMesh, setCarPaint, setCarShape } from "./player/carMesh";
 import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
 import { attachControls } from "./player/controls";
 import { streamChunks } from "./world/chunks";
-import { boardFor, hhmm, servicesFor, timeAt } from "./world/timetable";
+import { boardFor, hhmm } from "./world/timetable";
 import { type Disaster, intensityOf, rollDisaster } from "./world/disasters";
 import { nearestNode, routeBetween } from "./npc/busroute";
 import { roadSpots } from "./player/parking";
@@ -73,7 +73,8 @@ import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
 import { postSolid } from "./world/solids";
 import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./world/reservoir";
-import { LINE_SPEED, type Railway, type Train, newTrain, parseRailway, stepTrain, trackAt, trimRailway } from "./world/railway";
+import { type Railway, type Train, parseRailway, trackAt, trimRailway } from "./world/railway";
+import { CAR_LENGTH, type RunningTrain, createTrainService } from "./world/trainService";
 import { laneOffset } from "./npc/traffic";
 import { STEAL_REACH, TRAFFIC_NEAR, TRAFFIC_RADIUS, createTraffic } from "./npc/trafficSystem";
 import { WEAPONS } from "./combat/weapons";
@@ -1204,9 +1205,9 @@ async function start(): Promise<void> {
   // The railway: the Cambrian Line from OpenStreetMap, its stations, and two trains running it.
   let rail: Railway | undefined;
   // trains and rail replacement coaches, sent out by the timetable (a slot is reused once its run is done)
-  const trains: { t: Train; cars: THREE.Group[]; done?: boolean; service?: string }[] = [];
+  let trains: RunningTrain[] = [];
+  let trainService: ReturnType<typeof createTrainService> | undefined;
   const coaches: { mesh: THREE.Group; path: { x: number; z: number }[]; leg: number; at: number; wait: number; stops: number[]; service: string; done?: boolean }[] = [];
-  const sent = new Set<string>(); // services already under way today
   const boards: { name: string; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; shown: string }[] = [];
   const COACH_SPEED = 12; // m/s
   // Bus stops: at every station (where the replacement coach calls) and on the main road through each town
@@ -1296,28 +1297,6 @@ async function start(): Promise<void> {
     return g;
   };
   let riding: { train: number; from: string } | undefined;
-  const CAR_LENGTH = 23; // metres: a two-car diesel unit
-  const buildTrainCar = (front: boolean) => {
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.0, CAR_LENGTH - 0.6), new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.4, metalness: 0.3 }));
-    body.position.y = 2.0;
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.84, 0.35, CAR_LENGTH - 0.6), new THREE.MeshStandardMaterial({ color: 0xb8202a, roughness: 0.5 }));
-    stripe.position.y = 1.0;
-    const windows = new THREE.Mesh(new THREE.BoxGeometry(2.86, 0.8, CAR_LENGTH - 3), new THREE.MeshStandardMaterial({ color: 0x1b2530, roughness: 0.1, metalness: 0.5, emissive: 0x000000 }));
-    windows.position.y = 2.5;
-    windows.name = "trainWindows";
-    const under = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.7, CAR_LENGTH - 4), new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 }));
-    under.position.y = 0.55;
-    g.add(body, stripe, windows, under);
-    if (front) {
-      const nose = new THREE.Mesh(new THREE.BoxGeometry(2.7, 1.6, 0.6), new THREE.MeshStandardMaterial({ color: 0xf2c21a, roughness: 0.5 })); // the yellow warning front
-      nose.position.set(0, 1.6, -(CAR_LENGTH / 2 - 0.2));
-      g.add(nose);
-    }
-    g.traverse((o) => (o.castShadow = true));
-    scene.add(g);
-    return g;
-  };
   fetch(`${WORLD_URL}railway.json`)
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`railway.json: ${r.status}`))))
     .then((j) => {
@@ -1325,6 +1304,8 @@ async function start(): Promise<void> {
       const built = new Set(manifest.tiles.map((t) => `${t.tx}_${t.tz}`));
       const r = trimRailway(parseRailway(j), (x, z) => built.has(`${Math.floor(x / manifest.tileSize)}_${Math.floor(z / manifest.tileSize)}`));
       rail = r;
+      trainService = createTrainService(r, (x, z) => world.railHeight(x, z), (car) => scene.add(car));
+      trains = trainService.trains;
       // the line has its own heights: the terrain and its own bridges, never a road bridge over it
       const ground = (x: number, z: number) => Math.max(world.railHeight(x, z), SEA_LEVEL);
       // the line's bridges (Pont Briwet): the ground follows their decks, so the track and trains cross them
@@ -1448,13 +1429,7 @@ async function start(): Promise<void> {
       minimap.addLine(r.points, "#e8e8e8", 1.5, [6, 6]);
     })
     .catch((e) => console.warn(e));
-  const trainPose = (k: number, car: number) => {
-    const t = trains[k].t;
-    // the front car leads in the direction of travel
-    const along = t.along + t.dir * (car === 0 ? CAR_LENGTH / 2 : -CAR_LENGTH / 2);
-    const p = trackAt(rail!, along);
-    return { ...p, heading: t.dir === 1 ? p.heading : p.heading + Math.PI };
-  };
+  const trainPose = (k: number, car: number) => trainService!.pose(k, car);
   const nextStation = (t: Train) => {
     if (!rail) return undefined;
     const ahead = rail.stations.filter((s) => (s.along - t.along) * t.dir > 1);
@@ -3262,24 +3237,8 @@ async function start(): Promise<void> {
     // the timetable: send out what's due; coaches for the cancelled ones
     if (rail) {
       const day = clock.day ?? 0;
-      const services = servicesFor(day, rail);
-      for (const svc of services) {
-        const leaves = svc.depart + svc.delay;
-        const runFor = (timeAt(svc, rail, svc.dir === 1 ? rail.stations[rail.stations.length - 1].name : rail.stations[0].name) ?? svc.depart) - svc.depart;
-        if (sent.has(svc.id) || clock.minutes < leaves || clock.minutes > leaves + runFor) continue;
-        sent.add(svc.id);
-        const minutesIn = clock.minutes - leaves; // already on its way when the game began
-        if (!svc.replaced) {
-          const startAlong = svc.dir === 1 ? 0 : rail.length;
-          const along = Math.min(rail.length, Math.max(0, startAlong + svc.dir * minutesIn * 2 * LINE_SPEED * 0.8));
-          const slot = trains.find((x) => x.done);
-          if (slot) {
-            Object.assign(slot.t, newTrain(along, svc.dir));
-            slot.done = false;
-            slot.service = svc.id;
-            slot.cars.forEach((c) => (c.visible = true));
-          } else trains.push({ t: newTrain(along, svc.dir), cars: [buildTrainCar(true), buildTrainCar(false)], service: svc.id });
-        } else if (minutesIn < 30) {
+      for (const { svc, minutesIn } of trainService!.dispatch(day, clock.minutes)) {
+        if (minutesIn < 30) {
           // a rail replacement coach, by road from station to station
           const order = svc.dir === 1 ? rail.stations : [...rail.stations].reverse();
           const path: { x: number; z: number }[] = [];
@@ -3370,24 +3329,11 @@ async function start(): Promise<void> {
     // trains
     if (rail) {
       const me = controls.player();
+      const events = trainService!.step(dt, light.lampsOn, (k) => riding?.train === k);
       trains.forEach((tr, k) => {
-        const { t, cars } = tr;
+        const { t } = tr;
         if (tr.done) return;
-        const ev = stepTrain(t, rail!, dt);
-        // at the end of the line, its run is over: the slot waits for the next service
-        if (!t.at && t.waiting > 0 && (t.along <= 0.5 || t.along >= rail!.length - 0.5) && riding?.train !== k && t.waited > 0) {
-          tr.done = true;
-          cars.forEach((c) => (c.visible = false));
-          return;
-        }
-        cars.forEach((g, c) => {
-          const p = trainPose(k, c);
-          g.position.set(p.x, Math.max(world.railHeight(p.x, p.z), SEA_LEVEL) + 0.3, p.z);
-          g.rotation.y = p.heading;
-          const w = g.getObjectByName("trainWindows") as THREE.Mesh;
-          (w.material as THREE.MeshStandardMaterial).emissive.setHex(light.lampsOn ? 0xffe0a0 : 0x000000);
-          (w.material as THREE.MeshStandardMaterial).emissiveIntensity = light.lampsOn ? 0.6 : 0;
-        });
+        const ev = events[k];
         if (riding?.train === k) {
           if (ev?.arrived) {
             // off on the platform side, beside the train

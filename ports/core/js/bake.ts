@@ -19,7 +19,7 @@ import { tileOrigin } from "../../../src/world/tileGrid";
 import { TRIM_RANGE, loadWorld } from "../../../src/world/world";
 import { publicLand } from "../../../src/world/publicLand";
 import { worldSolids } from "../../../src/world/worldSolids";
-import { parseRailway } from "../../../src/world/railway";
+import { parseRailway, trackAt, trimRailway } from "../../../src/world/railway";
 import { rasterMap } from "./mapRaster";
 import type { Chunk } from "../../../src/world/chunks";
 import { free } from "../../../src/world/chunks";
@@ -184,6 +184,28 @@ const first = manifest.tiles[0];
 const world = await loadWorld(manifest, "world/", fetchBuf, { x: 0, z: 0 });
 console.log(`loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 world.group.updateMatrixWorld(true);
+
+// the railway: cut to the built world (as main.ts does), its bridges added so the floor carries their
+// decks (the trains run on the floor), and written for the port's trains
+{
+  const bytes = read("world/railway.json");
+  if (bytes) {
+    const j = JSON.parse(new TextDecoder().decode(bytes));
+    const built = new Set(manifest.tiles.map((t) => `${t.tx}_${t.tz}`));
+    const r = trimRailway(parseRailway(j), (x, z) => built.has(`${Math.floor(x / manifest.tileSize)}_${Math.floor(z / manifest.tileSize)}`));
+    const bridges = (j as { bridges?: number[][] }).bridges ?? [];
+    if (bridges.length) world.addBridges(bridges.map((points) => ({ points, width: 6 })), "rail");
+    // the line's own height (the terrain and its bridges, never a road bridge over it), every 2 m along
+    const heights: number[] = [];
+    for (let a = 0; a <= r.length; a += 2) {
+      const p = trackAt(r, a);
+      heights.push(Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10, Math.round(world.railHeight(p.x, p.z) * 100) / 100);
+    }
+    writeFileSync(out + "railway-built.json", JSON.stringify({ ...j, line: r.points, stations: r.stations.map((st) => ({ ...st })), heights }));
+    console.log(`railway: ${r.stations.length} stations, ${(r.length / 1000).toFixed(1)} km`);
+  }
+}
+
 
 // what's there from the start: the coarse ground (each tile's stand-in), the backdrop, water, bridges...
 const units: Unit[] = [];
