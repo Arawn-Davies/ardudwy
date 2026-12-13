@@ -22,8 +22,8 @@ export function groupByChunk<T>(
 export type Chunk = { object: THREE.Object3D; x: number; z: number; range: number };
 
 /** Show the chunks within range of the viewer and hide the rest. */
-export function updateVisibility(chunks: Chunk[], viewerX: number, viewerZ: number): void {
+export function updateVisibility(chunks: Chunk[], viewerX: number, viewerZ: number, distance = 1): void {
   for (const c of chunks) {
-    c.object.visible = Math.hypot(c.x - viewerX, c.z - viewerZ) <= c.range;
+    c.object.visible = Math.hypot(c.x - viewerX, c.z - viewerZ) <= c.range * distance;
   }
 }

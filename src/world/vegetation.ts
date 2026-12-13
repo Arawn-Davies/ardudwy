@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { addDetail, makeDetail } from "./surfaces";
+import { graphicsWanted } from "../ui/graphics";
 
 export type PlantKind = "tree" | "bush";
 
@@ -27,7 +28,7 @@ export function buildVegetationMesh(
   kind: PlantKind,
 ): THREE.InstancedMesh {
   const shape = SHAPES[kind];
-  const geometry = new THREE.IcosahedronGeometry(0.5, shape.detail + 1);
+  const geometry = new THREE.IcosahedronGeometry(0.5, shape.detail + (graphicsWanted().trees === "high" ? 1 : 0));
   // a lumpy crown, not a smooth ball: push each point in or out a little, the same for shared corners
   const p = geometry.getAttribute("position");
   for (let i = 0; i < p.count; i++) {

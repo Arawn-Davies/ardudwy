@@ -44,6 +44,7 @@ import { cheer, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, parseSettings, readPad } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
+import { GRAPHICS_KEY, type Graphics, PRESETS, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, presetOf } from "./ui/graphics";
 import { BEACH_CAR_PARK, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
 import { GOD_DEFAULTS, type GodState, type GodWeather, LIMITS, parseGod } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
@@ -92,7 +93,9 @@ async function start(): Promise<void> {
   // ?e=&n=&h=&heading=&pitch= in the address starts the camera somewhere else
   const START = parseStartView(window.location.search, manifest.origin, DEFAULT_START);
   const canvas = document.getElementById("view") as HTMLCanvasElement;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
+  // anti-aliasing is done after the scene (the effect composer's samples, set by the graphics settings), not on the canvas too
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true });
+  let gfx = graphicsWanted();
   const scene = new THREE.Scene();
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.9;
@@ -275,9 +278,8 @@ async function start(): Promise<void> {
   const resize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio, MAX_RENDER_WIDTH / w, MAX_RENDER_HEIGHT / h),
-    );
+    // the graphics' render resolution scales a sensible base (the screen's, capped at 1080p)
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_RENDER_WIDTH / w, MAX_RENDER_HEIGHT / h) * gfx.resolution);
     renderer.setSize(w, h, false);
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(w, h);
@@ -745,7 +747,7 @@ async function start(): Promise<void> {
   // Rooms you can see into: the furnished interiors of the buildings nearest you, built a few at a time.
   const glimpses = new Map<number, THREE.Group>();
   const GLIMPSE_RANGE = 40; // metres: past this the glass has gone dark (see GLASS_CLEAR, GLASS_OPAQUE)
-  const GLIMPSE_MAX = 12;
+  const GLIMPSE_MAX = () => gfx.rooms; // the graphics setting: how many nearby buildings show their rooms
   let glimpseCheck = 0;
   const updateGlimpses = (now: number) => {
     if (now - glimpseCheck < 400) return;
@@ -754,7 +756,7 @@ async function start(): Promise<void> {
     const near = world.buildings
       .filter((b) => Math.hypot(b.points[0] - me.x, b.points[1] - me.z) < GLIMPSE_RANGE && b.id !== indoors?.building.id)
       .sort((a, b) => Math.hypot(a.points[0] - me.x, a.points[1] - me.z) - Math.hypot(b.points[0] - me.x, b.points[1] - me.z))
-      .slice(0, GLIMPSE_MAX);
+      .slice(0, GLIMPSE_MAX());
     const keep = new Set(near.map((b) => b.id));
     for (const [id, room] of glimpses) {
       if (keep.has(id)) continue;
@@ -1151,6 +1153,47 @@ async function start(): Promise<void> {
   ];
   let teleportPick = 0;
   // built just before the game loop starts, once everything it reads (the clock, drink, health...) exists
+  // Graphics: presets and every setting, applied at once where it can be (surfaces and trees after a reload)
+  const applyGraphics = () => {
+    try {
+      localStorage.setItem(GRAPHICS_KEY, JSON.stringify(gfx));
+    } catch {
+      /* not kept */
+    }
+    resize();
+    composer.renderTarget1.samples = gfx.antialias;
+    composer.renderTarget2.samples = gfx.antialias;
+    const size = SHADOW_SIZE[gfx.shadows];
+    if (size && sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.set(size, size);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    if (!gfx.skyLight) scene.environment = null;
+    else litAt = -1e9; // rebuild the sky light next frame
+  };
+  const buildGraphics = () => menu.addSection("Graphics", (ui) => {
+    const set = <K extends keyof Graphics>(k: K) => (v: Graphics[K]) => {
+      gfx = { ...gfx, [k]: v };
+      applyGraphics();
+    };
+    // cycles through the five presets; from custom settings it starts again at ultra low
+    ui.cycle<PresetName | "custom">("Preset", [...PRESET_NAMES], (v) => v, () => presetOf(gfx), (v) => {
+      if (v === "custom") return;
+      gfx = { ...PRESETS[v] };
+      applyGraphics();
+    });
+    ui.note("A preset sets everything below; change any one and it becomes custom.");
+    ui.slider("Render resolution", 0.5, 1.25, 0.05, () => gfx.resolution, set("resolution"));
+    ui.slider("Render distance", 0.5, 1.5, 0.05, () => gfx.distance, set("distance"));
+    ui.cycle<Shadows>("Shadows", ["off", "low", "medium", "high", "ultra"], (v) => v, () => gfx.shadows, set("shadows"));
+    ui.cycle<0 | 2 | 4>("Anti-aliasing", [0, 2, 4], (v) => (v ? `${v}x` : "off"), () => gfx.antialias, set("antialias"));
+    ui.toggle("Night glow", () => gfx.bloom, set("bloom"));
+    ui.toggle("Sky lighting", () => gfx.skyLight, set("skyLight"));
+    ui.cycle("Rooms seen through windows", [0, 6, 12, 20], (v) => (v ? `nearest ${v} buildings` : "off"), () => gfx.rooms, set("rooms"));
+    ui.cycle<Surfaces>("Surfaces (after a reload)", ["plain", "detail", "photos"], (v) => ({ plain: "plain colour", detail: "made-up detail", photos: "photographed" })[v], () => gfx.surfaces, set("surfaces"));
+    ui.cycle<"standard" | "high">("Tree detail (after a reload)", ["standard", "high"], (v) => v, () => gfx.trees, set("trees"));
+  });
   const buildGodMode = () => menu.addSection("God mode", (ui) => {
     ui.toggle("God mode", () => god.on, set("on"));
     ui.note("Nothing below applies until God mode is on. Kept between visits.");
@@ -1453,7 +1496,9 @@ async function start(): Promise<void> {
   let last = performance.now();
   let frames = 0;
   let windowStart = last;
+  buildGraphics();
   buildGodMode();
+  applyGraphics();
   renderer.setAnimationLoop((now) => {
     const real = Math.min((now - last) / 1000, 0.1);
     // paused in the menu; time slows while you choose a weapon
@@ -1518,7 +1563,7 @@ async function start(): Promise<void> {
     }
     const focus = controls.player();
     followSun(focus.x, focus.y, focus.z);
-    updateVisibility(world.chunks, camera.position.x, camera.position.z);
+    updateVisibility(world.chunks, camera.position.x, camera.position.z, gfx.distance);
     // what you have taken, and what you pick up
     stepHabit(habit, dt);
     const high = effects(habit);
@@ -1730,11 +1775,11 @@ async function start(): Promise<void> {
       drawMoon(lunar.phase);
     }
     sun.color.setHex(sunNow.y > -0.05 ? 0xfff0d8 : 0x9fb4d8);
-    sun.castShadow = sun.intensity > 0.2;
+    sun.castShadow = gfx.shadows !== "off" && sun.intensity > 0.2;
     // the sky's reflection map does much of the lighting now; the hemisphere light just fills in
-    if (settings.graphics === "high") relight(now);
+    if (gfx.skyLight) relight(now);
     else scene.environment = null;
-    bloom.enabled = settings.graphics === "high" && light.night > 0.55; // by day the bright sky would bloom the whole screen; glows are for the dark
+    bloom.enabled = gfx.bloom && light.night > 0.55; // by day the bright sky would bloom the whole screen; glows are for the dark
     scene.environmentIntensity = (0.01 + 0.05 * (1 - light.night)) * (1 - light.cover * 0.35); // the sky is very bright in HDR: a little goes a long way
     skyLight.intensity = light.ambient * 0.5;
     fogColour.copy(daySky).lerp(greySky, Math.min(1, light.fog * 900)).lerp(nightSky, light.night);

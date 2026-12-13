@@ -110,7 +110,7 @@ catch fire and go up; a big crash hurts the driver. V (or R3) always brings
 a fresh car, even from inside a wreck. Go down and you're told what did it
 ("WASTED: Shot by the police") and come round somewhere random in town.
 
-On high graphics, walls, the castle, roofs, roads and the ground wear
+With photographed surfaces (high and ultra), walls, the castle, roofs, roads and the ground wear
 photographed materials (CC0, from ambientCG; see public/textures/README.md)
 with colour, roughness and relief that catches the light, laid on by world
 position. Otherwise the world is textured without a single image file: grass and earth grain
@@ -119,8 +119,12 @@ castle, slate on the roofs, all made in code and laid on by world position,
 fading out with distance so it never shows as a repeating pattern. Trees
 have lumpy, leafy crowns in varied greens. The sky lights the world through
 a reflection map rebuilt as the sun moves, and after dark lamps, lit
-windows, headlights and the moon glow. The menu's graphics setting turns all
-this off on slower machines.
+windows, headlights and the moon glow. The pause menu's Graphics section has five
+presets (ultra low, low, medium, high, ultra) and every setting on its own:
+render resolution (50% to 125%), render distance, shadows (off to ultra),
+anti-aliasing, the night glow, sky lighting, how many nearby buildings show
+their rooms, surfaces (plain, made-up detail or photographed) and tree
+detail. Change one and the preset becomes custom; all are kept.
 
 Knocked down, people go as ragdolls: thrown the way the blow came (a car,
 a punch, a bullet), tumbling with arms and legs flailing, bouncing and

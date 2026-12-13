@@ -13,9 +13,10 @@ import { buildVegetationMesh, decodePlants } from "./vegetation";
 import { type Water, buildWaterGeometry, parseWater } from "./water";
 import { addDetail, detailWanted, makeDetail } from "./surfaces";
 import { addPhoto, loadPhotoSet } from "./photo";
+import { graphicsWanted } from "../ui/graphics";
 
 /** Photographed materials where there's a browser to load them and the graphics are set high; made-up detail otherwise. */
-const photos = () => typeof document !== "undefined" && detailWanted();
+const photos = () => typeof document !== "undefined" && detailWanted() && graphicsWanted().surfaces === "photos";
 import { tileKey, tileOf, tileOrigin } from "./tileGrid";
 
 export type LoadResult = {

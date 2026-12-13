@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { graphicsWanted } from "../ui/graphics";
 
 /**
  * Surface detail without image files: greyscale textures made in code (grass
@@ -146,15 +147,7 @@ export function makeDetail(kind: Detail, size = 256): THREE.DataTexture {
  * blending between, so nothing needs texture coordinates.
  */
 /** Whether surface detail is drawn at all (the low graphics setting turns it off). */
-export const detailWanted = (): boolean => {
-  try {
-    if (new URLSearchParams(globalThis.location?.search ?? "").has("plain")) return false;
-    const s = JSON.parse(globalThis.localStorage?.getItem("ardudwy-settings") ?? "{}");
-    return s.graphics !== "low";
-  } catch {
-    return true;
-  }
-};
+export const detailWanted = (): boolean => graphicsWanted().surfaces !== "plain";
 
 export function addDetail(material: THREE.MeshStandardMaterial, texture: THREE.Texture, metres: number, strength: number, from: "above" | "all sides" = "all sides"): void {
   if (!detailWanted()) return;

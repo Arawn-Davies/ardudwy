@@ -15,11 +15,9 @@ export type Settings = {
   invertY: boolean;
   /** How far a stick must move before it counts, 0 to 0.5. */
   deadzone: number;
-  /** High: surface detail, bloom and sky lighting; low: none of them, for slower machines. */
-  graphics: "high" | "low";
 };
 
-export const DEFAULT_SETTINGS: Settings = { controller: true, sensitivity: 1, invertY: false, deadzone: 0.15, graphics: "high" };
+export const DEFAULT_SETTINGS: Settings = { controller: true, sensitivity: 1, invertY: false, deadzone: 0.15 };
 
 export function parseSettings(text: string | null): Settings {
   try {
@@ -29,7 +27,6 @@ export function parseSettings(text: string | null): Settings {
       sensitivity: typeof o.sensitivity === "number" && o.sensitivity >= 0.25 && o.sensitivity <= 3 ? o.sensitivity : DEFAULT_SETTINGS.sensitivity,
       invertY: typeof o.invertY === "boolean" ? o.invertY : DEFAULT_SETTINGS.invertY,
       deadzone: typeof o.deadzone === "number" && o.deadzone >= 0 && o.deadzone <= 0.5 ? o.deadzone : DEFAULT_SETTINGS.deadzone,
-      graphics: o.graphics === "low" ? "low" : "high",
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
