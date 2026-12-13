@@ -28,8 +28,18 @@ std::string readText(const std::string& path) {
 }  // namespace
 
 App::App(const AppConfig& cfg) {
-  pack_ = std::make_unique<Pack>(cfg.worldDir);
+  // the splash's bar and its line, as the start gets on (the lines are the web game's, from the bundle)
+  const auto began = std::chrono::steady_clock::now();
+  const int lineStart = int(std::chrono::duration_cast<std::chrono::milliseconds>(began.time_since_epoch()).count() % 1000);
+  auto stage = [&](float f) {
+    if (!cfg.progress || !script_) return;
+    const float secs = std::chrono::duration<float>(std::chrono::steady_clock::now() - began).count();
+    cfg.progress(f, script_->loadingLine(secs, lineStart, cfg.lang));
+  };
   script_ = std::make_unique<Script>(cfg.logicSource, [this](float x, float z) { return floorAt(x, z); });
+  stage(0.02f);
+  pack_ = std::make_unique<Pack>(cfg.worldDir);
+  stage(0.1f);
   // the look comes from the web game's own code, through the bundle
   seaLevel_ = float(script_->look("SEA_LEVEL"));
   Look look;
@@ -43,6 +53,7 @@ App::App(const AppConfig& cfg) {
       "map data © OpenStreetMap contributors (ODbL).");
   menu_ = script_->menuView();
   // the people: the web game's walkers, near you
+  stage(0.55f);
   // everything solid, so you (and everyone) walk round walls and buildings, not through them
   {
     const auto t1 = std::chrono::steady_clock::now();
@@ -51,6 +62,7 @@ App::App(const AppConfig& cfg) {
     const int n = script_->setSolids(std::vector<uint8_t>(bytes.begin(), bytes.end()), 32);
     std::printf("solids: %d in %.1f s\n", n, std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count());
   }
+  stage(0.7f);
   // Llanbedr airfield, for its aircraft (read before the town, which makes them)
   if (const std::string af = readText(cfg.worldDir + "airfield.json"); !af.empty()) std::printf("airfield: %d runways\n", script_->setAirfield(af));
   // the people and the traffic: the web game's own, near you
@@ -60,6 +72,7 @@ App::App(const AppConfig& cfg) {
     townShapes_.back().upload(fromArrays(sh.arrays, sh.hex, sh.glow));
   }
   town_.resize(townShapes_.size());
+  stage(0.85f);
   // the buildings: their doors, and the rooms behind them
   if (const std::string b = readText(cfg.worldDir + "buildings.json"); !b.empty()) std::printf("buildings: %d\n", script_->setBuildings(b));
   // the trains, on the railway the bake cut to the built world
@@ -81,7 +94,9 @@ App::App(const AppConfig& cfg) {
     if (u.kind == PackUnit::Chunk && !start) continue;
     LoadedUnit l = pack_->loadNow(int(k));
     upload(l);
+    if (k % 64 == 0) stage(0.85f + 0.13f * float(k) / float(units_.size()));
   }
+  stage(0.98f);
   std::printf("world: read in %.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
 }
 

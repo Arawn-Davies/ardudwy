@@ -130,6 +130,8 @@ class Script {
   void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws);
 
   HudView hud();
+  /** The splash's line `seconds` into the load (src/ui/loading.ts), from `start`, in `lang`. */
+  std::string loadingLine(float seconds, int start, const std::string& lang);
 
   /** The pause menu, with `about` on its About page. */
   void createMenu(const std::string& about);

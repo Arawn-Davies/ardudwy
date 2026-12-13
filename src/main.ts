@@ -82,6 +82,7 @@ import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { inPoly, publicLand } from "./world/publicLand";
 import { worldSolids } from "./world/worldSolids";
+import { createSplashProgress } from "./ui/splash";
 import { fallDamage } from "./player/walker";
 import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "./world/rooms";
 import { PACKET_COLOURS, createLoot } from "./game/loot";
@@ -97,10 +98,17 @@ const SKY = 0xa9c1d6;
 // Start south-west of the castle, level with its towers, looking north-east at it.
 const DEFAULT_START = { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 };
 
+// the splash's bar: the manifest, then the world's files as they come in, then setting everything up
+const progress = createSplashProgress();
+const fetched = { started: 0, done: 0 };
 async function fetchBuf(url: string): Promise<ArrayBuffer> {
+  fetched.started++;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.arrayBuffer();
+  const buf = await res.arrayBuffer();
+  fetched.done++;
+  progress.set(0.08 + 0.72 * (fetched.done / Math.max(fetched.started, 24)));
+  return buf;
 }
 
 async function start(): Promise<void> {
@@ -126,6 +134,7 @@ async function start(): Promise<void> {
   let manifest;
   try {
     manifest = await loadManifest(WORLD_URL);
+    progress.set(0.08);
   } catch (e) {
     showFatal(`The world could not be loaded.\n${e instanceof Error ? e.message : String(e)}`);
     return;
@@ -391,6 +400,7 @@ async function start(): Promise<void> {
   resize();
 
   const world = await loadWorld(manifest, WORLD_URL, fetchBuf, { x: START.x, z: START.z });
+  progress.set(0.85);
   scene.add(world.group);
   // everything in range of the start, built before the first frame (shadows are set as each piece is built)
   streamChunks(world.chunks, START.x, START.z, gfx.distance, Infinity);
@@ -3133,6 +3143,8 @@ async function start(): Promise<void> {
     if (!splashGone && splash) {
       splashGone = true;
       requestAnimationFrame(() => {
+        progress.set(1);
+        progress.stop();
         splash.style.opacity = "0";
         setTimeout(() => splash.remove(), 900);
       });

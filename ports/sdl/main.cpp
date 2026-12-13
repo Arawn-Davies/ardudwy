@@ -12,11 +12,13 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <memory>
 #include <vector>
 
 #include "app.h"
 #include "gl.h"
 #include "splash.h"
+#include "text.h"
 
 #ifdef __SWITCH__
 #include <switch.h>
@@ -150,21 +152,38 @@ int main(int argc, char** argv) {
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 
   try {
-    // the logo while the world loads (a few seconds from an SD card)
+    // the logo while the world loads, with the web game's bar and its line of what's going on, redrawn as
+    // the start gets on (App tells us how far, and which line)
+    std::unique_ptr<App> made;
     {
       Splash splash(LOGO_FILE);
-      int w = width, h = height;
-      SDL_GL_GetDrawableSize(win, &w, &h);
-      for (int k = 0; k < 2; k++) {  // both buffers, so it shows whichever is up
+      Text text(cfg.fontFile);
+      bool shotTaken = false;
+      auto drawSplash = [&](float f, const std::string& line) {
+        int w = width, h = height;
+        SDL_GL_GetDrawableSize(win, &w, &h);
         splash.draw(w, h);
-        if (!splashShot.empty() && k == 0) {
+        const float sc = h / 720.0f, barW = std::min(380 * sc, w * 0.6f), top = h * 0.715f;
+        text.begin(w, h);
+        text.write("LOADING THE COAST…", w / 2.0f, top, 13 * sc, glm::vec3(0.79f, 0.73f, 0.66f), 0.5f);
+        text.rect((w - barW) / 2, top + 14 * sc, barW, 5 * sc, glm::vec3(1), 0.12f);
+        text.rect((w - barW) / 2, top + 14 * sc, barW * std::clamp(f, 0.0f, 1.0f), 5 * sc, glm::vec3(0.784f, 0.063f, 0.18f));
+        text.write(line, w / 2.0f, top + 44 * sc, 14 * sc, glm::vec3(0.91f, 0.86f, 0.81f), 0.5f);
+        text.end();
+        if (!splashShot.empty() && !shotTaken && f >= 0.5f) {
           savePpm(splashShot, w, h);
           std::printf("saved %s\n", splashShot.c_str());
+          shotTaken = true;
         }
         SDL_GL_SwapWindow(win);
-      }
+        SDL_PumpEvents();  // (keep the window alive while the start is busy)
+      };
+      for (int k = 0; k < 2; k++) drawSplash(0, "Putting the kettle on…");  // both buffers, so it shows whichever is up
+      cfg.progress = drawSplash;
+      made = std::make_unique<App>(cfg);
+      cfg.progress = nullptr;
     }
-    App app(cfg);
+    App& app = *made;
     SDL_GameController* pad = nullptr;
     for (int k = 0; k < SDL_NumJoysticks() && !pad; k++)
       if (SDL_IsGameController(k)) pad = SDL_GameControllerOpen(k);

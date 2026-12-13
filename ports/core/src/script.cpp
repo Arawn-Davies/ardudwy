@@ -404,6 +404,17 @@ std::vector<Script::Instances> Script::stepTown(float x, float z, float dt, floa
   return out;
 }
 
+std::string Script::loadingLine(float seconds, int start, const std::string& lang) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[3] = {JS_NewFloat64(ctx, seconds), JS_NewInt32(ctx, start), JS_NewString(ctx, lang.c_str())};
+  JSValue r = callMethod(ctx, impl_->game, "loadingLine", 3, args);
+  const char* s = JS_ToCString(ctx, r);
+  std::string out = s ? s : "";
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, r);
+  return out;
+}
+
 HudView Script::hud() {
   JSValue r = callMethod(impl_->ctx, impl_->game, "hud", 0, nullptr);
   const char* s = JS_ToCString(impl_->ctx, r);

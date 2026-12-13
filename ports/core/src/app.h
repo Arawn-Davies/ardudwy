@@ -4,6 +4,7 @@
 // A port's shell (ports/sdl/) gives it a GL context, the controller and the time, and calls frame().
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -26,6 +27,8 @@ struct AppConfig {
   std::string lang = "en";
   float startX = 109, startZ = 140;  // Harlech
   float startMinutes = -1;           // the time of day to start at (-1: mid-morning)
+  /** Told how far the start has got (0 to 1) and the splash's line, to show it: the shell redraws the splash. */
+  std::function<void(float, const std::string&)> progress;
 };
 
 class App {
