@@ -150,6 +150,8 @@ class Script {
   struct MoverDraw {
     int id;
     std::vector<float> matrices, colours;
+    float alpha = 1;     // the material's opacity (below 1: see-through)
+    bool unlit = false;  // a flame or smoke: its own colour, not lit
   };
   void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws);
 

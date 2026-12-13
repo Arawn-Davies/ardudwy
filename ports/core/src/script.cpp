@@ -3,6 +3,7 @@
 #include "json.hpp"
 
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -379,7 +380,10 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
   JSValue d = JS_GetPropertyStr(ctx, r, "draws");
   for (int k = 0, n = int(num(ctx, d, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, d, uint32_t(k));
-    draws.push_back({int(num(ctx, m, "id")), typedArray<float>(ctx, m, "matrices"), typedArray<float>(ctx, m, "colours")});
+    JSValue un = JS_GetPropertyStr(ctx, m, "unlit");
+    const double al = num(ctx, m, "alpha");
+    draws.push_back({int(num(ctx, m, "id")), typedArray<float>(ctx, m, "matrices"), typedArray<float>(ctx, m, "colours"), std::isnan(al) ? 1.0f : float(al), bool(JS_ToBool(ctx, un))});
+    JS_FreeValue(ctx, un);
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, d);

@@ -322,13 +322,16 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     script_->moversFrame(added, draws);
     for (const auto& a : added) moverShapes_[a.id].upload(fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow));
     for (auto& [id, inst] : movers_) inst.count = 0;
-    for (const auto& d : draws) {
-      auto shape = moverShapes_.find(d.id);
-      if (shape == moverShapes_.end() || !shape->second.ready()) continue;
-      Instanced& inst = movers_[d.id];
-      inst.update(shape->second, d.matrices, d.colours.size() * 16 == d.matrices.size() * 3 ? d.colours : std::vector<float>(d.matrices.size() / 16 * 3, 1.0f));
-      renderer_->draw(inst);
-    }
+    // the solid ones first, then the see-through (flames, smoke) over them
+    for (int pass = 0; pass < 2; pass++)
+      for (const auto& d : draws) {
+        if ((d.alpha < 1) != (pass == 1)) continue;
+        auto shape = moverShapes_.find(d.id);
+        if (shape == moverShapes_.end() || !shape->second.ready()) continue;
+        Instanced& inst = movers_[d.id];
+        inst.update(shape->second, d.matrices, d.colours.size() * 16 == d.matrices.size() * 3 ? d.colours : std::vector<float>(d.matrices.size() / 16 * 3, 1.0f));
+        renderer_->draw(inst, glm::mat4(1), d.alpha, d.unlit);
+      }
   }
   if (filtered) post_.end(view_.colour, view_.offset, view_.blur);
   hud(width, height);

@@ -58,14 +58,15 @@ class Renderer {
   void begin(const Frame& f, int width, int height);
   /** Draw `m` moved by `model`. `offset` pushes it back in depth (for the backdrop under the tiles). */
   void draw(const Mesh& m, const glm::mat4& model = glm::mat4(1), bool offset = false);
-  void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1));
+  /** `alpha` below 1: see-through (draw it after the solid things); `unlit`: its own colour, as a flame. */
+  void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false);
   /** Whether a box is in front of the camera and within `range` of it (a cheap cull). */
   bool visible(const glm::vec3& lo, const glm::vec3& hi, float range) const;
 
  private:
   struct Program {
     unsigned id = 0;
-    int viewProj = -1, model = -1, sun = -1, sky = -1, eye = -1, fog = -1, light = -1;
+    int viewProj = -1, model = -1, sun = -1, sky = -1, eye = -1, fog = -1, light = -1, mat = -1;
   };
   Program plain_, instanced_;
   void use(const Program& p);

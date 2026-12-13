@@ -103,6 +103,7 @@ uniform vec3 uSky;
 uniform vec3 uEye;
 uniform vec2 uFog;
 uniform vec3 uLight;  // the sun's strength, the ambient, and the night (0 day to 1 night)
+uniform vec2 uMat;    // the material: its opacity, and 1 if unlit (as three.js's MeshBasicMaterial: flames, smoke)
 out vec4 outColour;
 void main() {
   vec3 n = normalize(vNormal);
@@ -111,10 +112,11 @@ void main() {
   vec3 lit = vColour * (vec3(1.0, 0.96, 0.88) * sun + uSky * skyLight * 0.9 + vec3(0.03));
   // lit windows after dark
   lit += vGlow * uLight.z * vec3(1.0, 0.72, 0.38) * 0.9;
+  if (uMat.y > 0.5) lit = vColour;
   float d = length(vWorld - uEye);
   float fog = clamp((d - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
   vec3 c = mix(lit, uSky, fog * fog);
-  outColour = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
+  outColour = vec4(pow(c, vec3(1.0 / 2.2)), uMat.x);
 }
 )";
 
@@ -152,6 +154,9 @@ Renderer::Renderer() {
     p.eye = glGetUniformLocation(p.id, "uEye");
     p.fog = glGetUniformLocation(p.id, "uFog");
     p.light = glGetUniformLocation(p.id, "uLight");
+    p.mat = glGetUniformLocation(p.id, "uMat");
+    glUseProgram(p.id);
+    glUniform2f(p.mat, 1.0f, 0.0f);  // opaque and lit, unless a draw says otherwise
     return p;
   };
   plain_ = make(false);
@@ -252,13 +257,26 @@ void Instanced::free() {
   count = 0;
 }
 
-void Renderer::draw(const Instanced& m, const glm::mat4& model) {
-  if (!m.count) return;
+void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, bool unlit) {
+  if (!m.count || alpha <= 0) return;
   use(instanced_);
   glUniformMatrix4fv(instanced_.model, 1, GL_FALSE, glm::value_ptr(model));
+  const bool see = alpha < 1;
+  if (see || unlit) glUniform2f(instanced_.mat, alpha, unlit ? 1.0f : 0.0f);
+  if (see) {
+    // see-through (drawn after everything solid): blended, and not hiding what's behind it
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+  }
   glBindVertexArray(m.vao);
   glDrawElementsInstanced(GL_TRIANGLES, m.shape.count, GL_UNSIGNED_INT, nullptr, m.count);
   glBindVertexArray(0);
+  if (see) {
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+  }
+  if (see || unlit) glUniform2f(instanced_.mat, 1.0f, 0.0f);
   use(plain_);
 }
 

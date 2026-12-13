@@ -52,6 +52,7 @@ import { attachControls } from "./player/controls";
 import { streamChunks } from "./world/chunks";
 import { type BusStop, boardLines, boardSpots, createCoaches, nearestStop, placeBusStops, stopEncounter, timetableText } from "./world/busService";
 import { type Disaster, createDisasterRun } from "./world/disasters";
+import { createExplosions } from "./world/explosions";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
 import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
@@ -866,20 +867,16 @@ async function start(): Promise<void> {
   const blastLights = [pointPool[3]];
   const roomLights = [pointPool[0]];
   let nextBlastLight = 0;
-  const blasts: { mesh: THREE.Mesh; light: THREE.PointLight; born: number }[] = [];
+  // the fireballs and the smoke off the fires (world/explosions.ts, shared), each blast with its light
+  const explosions = createExplosions<THREE.PointLight>((o) => scene.add(o), (o) => scene.remove(o));
+  const blasts = explosions.blasts;
   const explode = (x: number, y: number, z: number, at: number) => {
-    const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(1, 16, 12),
-      new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.9 }),
-    );
-    mesh.position.set(x, y + 1, z);
     const light = blastLights[nextBlastLight++ % blastLights.length];
-    light.position.copy(mesh.position);
+    light.position.set(x, y + 1, z);
     light.color.setHex(0xffa040);
     light.distance = 80;
     light.intensity = 60;
-    scene.add(mesh);
-    blasts.push({ mesh, light, born: at });
+    explosions.explode(x, y, z, at, light);
   };
 
   // The mini-map, toggled with M.
@@ -1180,41 +1177,13 @@ async function start(): Promise<void> {
   });
   // Wrecks: burnt black and broken up where they came down, smoking for a while, cleared after two minutes
   const SMOKE_GREY = new THREE.Color(0x555555);
-  const fireSmoke = Array.from({ length: 36 }, () => {
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 6), new THREE.MeshBasicMaterial({ color: 0x2a2a2a, transparent: true, opacity: 0, depthWrite: false }));
-    mesh.visible = false;
-    scene.add(mesh);
-    return { mesh, life: 0 };
-  });
-  // the wrecks and their fires (air/airport.ts); the smoke over them is drawn here
+  // the wrecks and their fires (air/airport.ts); the fireballs and the smoke over them, world/explosions.ts
   const fires = airport.fires;
   const stepWrecks = (dt: number, at: number) => {
     airport.stepWrecks(at);
-    for (let i = fires.length - 1; i >= 0; i--) {
-      const f = fires[i];
-      if (at >= f.until) {
-        fires.splice(i, 1);
-        continue;
-      }
-      if (Math.random() < dt * 9) {
-        const puff = fireSmoke.find((p) => p.life <= 0);
-        if (puff) {
-          puff.mesh.position.set(f.x + (Math.random() - 0.5) * 3, f.y + 0.8, f.z + (Math.random() - 0.5) * 3);
-          puff.life = 4;
-          (puff.mesh.material as THREE.MeshBasicMaterial).color.setHex(Math.random() < 0.3 ? 0xff7a20 : 0x2a2a2a);
-        }
-      }
-    }
-    for (const p of fireSmoke) {
-      if (p.life <= 0) continue;
-      p.life -= dt;
-      p.mesh.visible = p.life > 0;
-      p.mesh.position.y += dt * 2.4;
-      p.mesh.scale.setScalar(0.6 + (4 - p.life) * 1.1);
-      const m = p.mesh.material as THREE.MeshBasicMaterial;
-      m.opacity = Math.max(0, p.life / 4) * 0.6;
-      m.color.lerp(SMOKE_GREY, Math.min(1, dt * 2)); // flame at the base, smoke above
-    }
+    explosions.step(dt, at, fires, (light, age, gone) => {
+      if (light) light.intensity = gone ? 0 : Math.max(0, 60 - age * 50); // back to the pool when it's gone
+    });
   };
   let carShell = false; // the car's mesh is showing a burnt-out shell
   // the car you're in: its kind and year (a new car brought with V gets its own year)
@@ -2784,20 +2753,6 @@ async function start(): Promise<void> {
       }
     });
     stepWrecks(dt, secs);
-    for (let i = blasts.length - 1; i >= 0; i--) {
-      const b = blasts[i];
-      const age = secs - b.born;
-      b.mesh.scale.setScalar(2 + age * 14);
-      (b.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 - age * 0.6);
-      b.light.intensity = Math.max(0, 60 - age * 50);
-      if (age > 1.6) {
-        scene.remove(b.mesh);
-        b.mesh.geometry.dispose();
-        (b.mesh.material as THREE.Material).dispose();
-        b.light.intensity = 0; // back to the pool
-        blasts.splice(i, 1);
-      }
-    }
 
     if (talk) {
       const me = controls.player();

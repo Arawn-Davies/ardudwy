@@ -35,6 +35,7 @@ import { type Aircraft, stepAircraft } from "../air/flight";
 import { AIRCRAFT } from "../air/types";
 import { alarm, damage } from "../npc/behaviour";
 import { createDisasterRun } from "../world/disasters";
+import { createExplosions } from "../world/explosions";
 import type { Airfield } from "../world/world";
 import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pubs";
 import { CRIME } from "../combat/wanted";
@@ -321,8 +322,11 @@ let town: { traffic: ReturnType<typeof createTraffic>; roadIndex: RoadIndex } | 
 
 /** Things that move, drawn by the port: built from the web game's own models (your figure, your car). */
 const movers = new THREE.Group();
+/** The fireballs and the smoke off the fires (world/explosions.ts, the web game's), drawn with the movers. */
+const explosions = createExplosions((o) => movers.add(o), (o) => movers.remove(o));
 const moverIds = new Map<THREE.Mesh, number>();
 let moverNext = 0;
+const moverBaked = new Map<number, THREE.Color>(); // each mover's colour when it was first sent
 /**
  * The movers this frame: shapes not seen before (sent once), then which shapes to draw where (each
  * mesh's world matrix), grouped by shape.
@@ -332,6 +336,7 @@ export function moversFrame() {
   const added: (Shape & { id: number })[] = [];
   const by = new Map<number, number[]>();
   const tints = new Map<number, number[]>();
+  const looks = new Map<number, { alpha: number; unlit: boolean }>();
   const one = new THREE.Matrix4(), each = new THREE.Matrix4(), c = new THREE.Color();
   const walk = (o: THREE.Object3D) => {
     if (!o.visible) return;
@@ -342,7 +347,12 @@ export function moversFrame() {
         id = moverNext++;
         moverIds.set(m, id);
         added.push({ ...meshShape(m), id });
+        const mat0 = m.material as THREE.MeshStandardMaterial;
+        if (mat0?.color) moverBaked.set(id, mat0.color.clone());
       }
+      // see-through (flames, smoke): its opacity, unlit, and its colour now against the one first sent
+      const mat = m.material as THREE.MeshBasicMaterial;
+      looks.set(id, { alpha: mat?.transparent ? mat.opacity : 1, unlit: !!(mat as { isMeshBasicMaterial?: boolean })?.isMeshBasicMaterial });
       const list = by.get(id) ?? [];
       const cols = tints.get(id) ?? [];
       const inst = m as THREE.InstancedMesh;
@@ -359,7 +369,10 @@ export function moversFrame() {
         }
       } else {
         list.push(...m.matrixWorld.elements);
-        cols.push(1, 1, 1);
+        const base = moverBaked.get(id);
+        const now = mat?.color;
+        if (base && now && !base.equals(now)) cols.push(base.r ? now.r / base.r : 1, base.g ? now.g / base.g : 1, base.b ? now.b / base.b : 1);
+        else cols.push(1, 1, 1);
       }
       by.set(id, list);
       tints.set(id, cols);
@@ -367,7 +380,7 @@ export function moversFrame() {
     for (const c of o.children) walk(c);
   };
   walk(movers);
-  return { added, draws: [...by].map(([id, list]) => ({ id, matrices: new Float32Array(list), colours: new Float32Array(tints.get(id) ?? []) })) };
+  return { added, draws: [...by].map(([id, list]) => ({ id, matrices: new Float32Array(list), colours: new Float32Array(tints.get(id) ?? []), ...looks.get(id) })) };
 }
 
 /** Everything solid (the bake's solids.bin), once it's read: the walls you and everyone walk round. */
@@ -997,6 +1010,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         if (ev === "takeoff") say(t("Airborne."));
         if (ev === "landed") say(t("Down safely."));
         if (ev === "crash") {
+          explosions.explode(plane.x, plane.y, plane.z, clockNow);
           const out = besidePlane(plane);
           mode = "walk";
           walker.pos.x = out.x;
@@ -1584,7 +1598,8 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       if (airport && you) {
         const me = you.controls.player();
         airport.stepFleet(clockSeconds, me, you.flying());
-        airport.stepFlights(dt, clockSeconds, me, (px, _py, pz) => {
+        airport.stepFlights(dt, clockSeconds, me, (px, py, pz) => {
+          explosions.explode(px, py, pz, clockSeconds);
           if (Math.hypot(px - me.x, pz - me.z) < 15) {
             combat?.hurt(100, clockSeconds, "A plane came down on you");
             you!.say(t("A plane came down on top of you."));
@@ -1595,6 +1610,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
           }
         });
         airport.stepWrecks(clockSeconds);
+        explosions.step(dt, clockSeconds, airport.fires);
         for (const a of unpiloted) {
           if (a.wrecked) {
             unpiloted.delete(a);
@@ -1604,6 +1620,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
           if (obstacles && a.y - ground(a.x, a.z) < 14 && Math.hypot(resolve(a.x, a.z, 2, obstacles).x - a.x, resolve(a.x, a.z, 2, obstacles).z - a.z) > 0.3) ev = "crash";
           if (ev === "landed" || ev === "crash" || a.grounded) {
             a.wrecked = true;
+            explosions.explode(a.x, a.y, a.z, clockSeconds); // the plane you bailed out of, coming down
             unpiloted.delete(a);
             if (Math.hypot(me.x - a.x, me.z - a.z) < 15 && Math.abs(me.y - a.y) < 10) combat?.hurt(100, clockSeconds, "Your own plane came down on you");
           }
