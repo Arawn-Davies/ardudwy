@@ -89,7 +89,13 @@ struct View {
 class Script {
  public:
   /** Run the bundle `source`; `floorAt` is the ground the player walks on. Throws if the bundle fails. */
-  Script(const std::string& source, std::function<float(float, float)> floorAt);
+  /** `storageDir` (ending in '/', or empty for none) backs the JS side's localStorage: a file a key. */
+  Script(const std::string& source, std::function<float(float, float)> floorAt, const std::string& storageDir = "");
+  /** Your settings and God Mode as you left them; the language kept ("en" or "cy"). */
+  std::string loadSettings();
+  /** Carry on where you left off: true (and where you are) if there was a game saved. */
+  bool loadGame(float& x, float& z);
+  void saveGame();
   ~Script();
   Script(const Script&) = delete;
   Script& operator=(const Script&) = delete;

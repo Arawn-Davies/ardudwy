@@ -7,12 +7,12 @@
 import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "../world/obstacles";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
-import { lang, t, useLang, type Lang } from "../ui/lang";
+import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { wastedWord } from "../ui/wasted";
 import * as look from "./look";
 import { clockText, lightingAt, newWeather, stepClock, stepWeather, sunAt, type Clock } from "../world/sky";
 import { dateText, moonPhase, today } from "../world/calendar";
-import { DEFAULT_SETTINGS, type Settings } from "../input/gamepad";
+import { DEFAULT_SETTINGS, SETTINGS_KEY, parseSettings, type Settings } from "../input/gamepad";
 import { addOptions, createMenuModel } from "../ui/menuModel";
 import * as THREE from "three";
 import type { Road } from "../world/roads";
@@ -45,10 +45,11 @@ import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "../game/talk";
 import { PRICES, dealerOffer } from "../items/dealers";
 import { type Tree, choose as chooseLine } from "../npc/dialogue";
-import { GOD_DEFAULTS, type GodState } from "../game/god";
+import { GOD_DEFAULTS, GOD_KEY, parseGod, type GodState } from "../game/god";
+import { SAVE_KEY, parseSave, serialiseSave, type SaveState } from "../save";
 import { buildGodMode } from "../game/godMenu";
 import { dropCash } from "../items/cash";
-import { type Effects, SUBSTANCES, effects, newHabit, step as stepHabit, substance, take } from "../items/substances";
+import { type Effects, SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "../items/substances";
 import { type ColourFilter, cssFilter } from "./cssFilter";
 import { buildWeaponMesh } from "../combat/weaponMesh";
 import { parseRailway } from "../world/railway";
@@ -155,6 +156,9 @@ let you:
       /** God Mode: a car or bicycle beside you (aircraft not yet), and mending your car. */
       spawn: (kind: "car" | "plane" | "jet" | "widebody" | "bike") => string;
       repairCar: () => void;
+      /** Where you are and what you're in, as the web game saves it (indoors: on the doorstep). */
+      snapshot: () => Pick<SaveState, "mode" | "camera" | "yaw" | "pitch" | "walker" | "car">;
+      restore: (s: SaveState) => void;
     }
   | undefined;
 /** The bicycles parked about the place (the web game's 90, in its colours), once the town's made. */
@@ -211,7 +215,60 @@ const mindNow = (): Mind => ({ drunk: drunkWobble(drunk), on: habit.active.filte
 let god: GodState = { ...GOD_DEFAULTS };
 const setGod = <K extends keyof GodState>(k: K) => (v: GodState[K]) => {
   god = { ...god, [k]: v };
+  keep(GOD_KEY, JSON.stringify(god));
 };
+
+// Keeping things between goes: the web game's own keys and formats, in the host's storage (on the Switch,
+// files on the card; the web game's is the browser's local storage)
+const store = (): Storage | undefined => (globalThis as { localStorage?: Storage }).localStorage;
+const keep = (key: string, value: string) => {
+  try {
+    store()?.setItem(key, value);
+  } catch {
+    /* not kept: the game goes on */
+  }
+};
+const kept = (key: string): string | null => {
+  try {
+    return store()?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+};
+let skyWeather: ReturnType<typeof newWeather> | undefined;
+
+/** Your settings and God Mode, as you left them (before the menu's made). */
+export function loadSettings() {
+  Object.assign(settings, parseSettings(kept(SETTINGS_KEY)));
+  god = parseGod(kept(GOD_KEY));
+  return kept(LANG_KEY) === "cy" ? "cy" : "en";
+}
+
+/** Save the game, as the web game does every two seconds and on leaving. */
+export function saveGame() {
+  if (!you || !combat) return;
+  const weather = skyWeather ? (skyWeather.blend >= 1 ? skyWeather.kind : skyWeather.next) : undefined;
+  keep(
+    SAVE_KEY,
+    serialiseSave({ version: 1, ...you.snapshot(), ...combat.snapshot(), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash, minutes: skyClock?.minutes, day: skyClock?.day, weather }),
+  );
+}
+
+/** Carry on where you left off, if there's a game saved (once you, the town and the sky are made): where you are, if so. */
+export function loadGame(): [number, number] | null {
+  const saved = parseSave(kept(SAVE_KEY));
+  if (!saved || !you) return null;
+  you.restore(saved);
+  combat?.restore(saved);
+  for (const [id, n] of Object.entries(saved.stash ?? {})) habit.stash[id as SubstanceId] = n;
+  if (saved.sanity !== undefined) habit.sanity = saved.sanity;
+  if (saved.cash !== undefined) wallet.cash = saved.cash;
+  if (skyClock && saved.minutes !== undefined) skyClock.minutes = saved.minutes;
+  if (skyClock && saved.day !== undefined) skyClock.day = saved.day;
+  if (skyWeather && saved.weather) skyWeather.kind = skyWeather.next = saved.weather;
+  const at = saved.mode === "fly" ? saved.camera : saved.mode === "drive" && saved.car ? saved.car : saved.walker;
+  return [at.x, at.z];
+}
 
 /** What you've taken is doing to you (pace, sway, the view's colours; the combat's modifiers). */
 let high: Effects = effects(habit);
@@ -427,6 +484,41 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     repairCar: () => {
       car.damage = 0;
       say(t("Good as new."));
+    },
+    snapshot: () => {
+      // as the web game's: on a bike, the car where you left it; flying an aircraft or indoors, on foot
+      // where you'd step out; the free camera, where it is
+      let w = { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z };
+      if (indoors) {
+        const out = stepOutside(indoors.building);
+        w = { x: out.x, y: ground(out.x, out.z), z: out.z };
+      } else if (mode === "pilot" && ownPlane) w = { x: ownPlane.x, y: ground(ownPlane.x, ownPlane.z), z: ownPlane.z };
+      const at = cycling ? cycling.carAt : car;
+      return {
+        mode: mode === "fly" ? "fly" : mode === "drive" && !cycling ? "drive" : "walk",
+        camera: { x: lastCam.x, y: lastCam.y, z: lastCam.z },
+        yaw,
+        pitch,
+        walker: w,
+        car: { x: at.x, z: at.z, heading: at.heading, speed: cycling ? 0 : car.speed, damage: at.damage },
+      };
+    },
+    restore: (sv: SaveState) => {
+      leaveIndoors();
+      walker.pos.x = sv.walker.x;
+      walker.pos.z = sv.walker.z;
+      walker.pos.y = Math.max(sv.walker.y, floorAt(sv.walker.x, sv.walker.z));
+      walker.vy = 0;
+      yaw = sv.yaw;
+      pitch = sv.pitch;
+      if (sv.car) {
+        car = newCar(sv.car.x, sv.car.z, sv.car.heading);
+        car.damage = sv.car.damage ?? 0;
+        stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
+      }
+      mode = sv.mode === "drive" && sv.car ? "drive" : sv.mode === "fly" ? "fly" : "walk";
+      if (mode === "fly") flyAt.set(sv.camera.x, sv.camera.y, sv.camera.z);
+      lastCam = { ...sv.camera };
     },
   };
   const solidAt = (px: number, pz: number, radius: number) => {
@@ -1064,6 +1156,7 @@ export function createSky(minutes = 10 * 60, day = today()) {
   const clock: Clock = { minutes, day };
   skyClock = clock;
   const weather = newWeather();
+  skyWeather = weather;
   return {
     /** Advance `dt` seconds, and say how the world is lit and what the clock says. */
     tick(dt: number, rand = Math.random()) {
@@ -1119,7 +1212,7 @@ const SWITCH_CONTROLS: [string, string][] = [
 export function createMenu(about: string) {
   const model = createMenuModel();
   let quit = false;
-  addOptions(model, settings, () => {}, () => {});
+  addOptions(model, settings, () => keep(SETTINGS_KEY, JSON.stringify(settings)), () => keep(LANG_KEY, lang()));
   model.addSection("God Mode", (ui) =>
     buildGodMode(ui, {
       god: () => god,

@@ -36,7 +36,9 @@ App::App(const AppConfig& cfg) {
     const float secs = std::chrono::duration<float>(std::chrono::steady_clock::now() - began).count();
     cfg.progress(f, script_->loadingLine(secs, lineStart, cfg.lang));
   };
-  script_ = std::make_unique<Script>(cfg.logicSource, [this](float x, float z) { return floorAt(x, z); });
+  script_ = std::make_unique<Script>(cfg.logicSource, [this](float x, float z) { return floorAt(x, z); }, cfg.saveDir);
+  // your settings, God Mode and language, as you left them
+  const std::string lang = cfg.langGiven ? cfg.lang : script_->loadSettings();
   stage(0.02f);
   pack_ = std::make_unique<Pack>(cfg.worldDir);
   stage(0.1f);
@@ -45,7 +47,7 @@ App::App(const AppConfig& cfg) {
   Look look;
   look.sea = uint32_t(script_->look("SEA_COLOUR"));
   setLook(look);
-  script_->createPlayer(cfg.startX, cfg.startZ, readText(cfg.worldDir + "places.json"), cfg.lang);
+  script_->createPlayer(cfg.startX, cfg.startZ, readText(cfg.worldDir + "places.json"), lang);
   script_->createSky();
   script_->createMenu(
       "Ardudwy: the Ardudwy coast of Gwynedd, from Harlech to Barmouth, built from open data.\n"
@@ -77,6 +79,9 @@ App::App(const AppConfig& cfg) {
   if (const std::string b = readText(cfg.worldDir + "buildings.json"); !b.empty()) std::printf("buildings: %d\n", script_->setBuildings(b));
   // the trains, on the railway the bake cut to the built world
   if (const std::string rail = readText(cfg.worldDir + "railway-built.json"); !rail.empty()) std::printf("railway: %d stations\n", script_->createTrains(rail));
+  // carry on where you left off (and read the world round there, not round the start)
+  float startX = cfg.startX, startZ = cfg.startZ;
+  if (script_->loadGame(startX, startZ)) std::printf("save: carrying on at %.0f, %.0f\n", startX, startZ);
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
   renderer_ = std::make_unique<Renderer>();
@@ -90,7 +95,7 @@ App::App(const AppConfig& cfg) {
   units_.resize(pack_->units().size());
   for (size_t k = 0; k < units_.size(); k++) {
     const PackUnit& u = pack_->units()[k];
-    const bool start = u.kind == PackUnit::Chunk && std::hypot(u.x - cfg.startX, u.z - cfg.startZ) <= u.range;
+    const bool start = u.kind == PackUnit::Chunk && std::hypot(u.x - startX, u.z - startZ) <= u.range;
     if (u.kind == PackUnit::Chunk && !start) continue;
     LoadedUnit l = pack_->loadNow(int(k));
     upload(l);
@@ -98,6 +103,10 @@ App::App(const AppConfig& cfg) {
   }
   stage(0.98f);
   std::printf("world: read in %.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+}
+
+App::~App() {
+  if (script_) script_->saveGame();  // leaving: saved, as the web game is on leaving the page
 }
 
 float App::floorAt(float x, float z) const {
@@ -198,6 +207,11 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     view_ = script_->step(in, std::min(dt, 0.1f));
     if (view_.place != was) std::printf("%s\n", view_.place.c_str());
     sky_ = script_->tickSky(std::min(dt, 0.1f));
+    saveAge_ += dt;
+    if (saveAge_ > 2) {
+      script_->saveGame();
+      saveAge_ = 0;
+    }
     marksAge_ += dt;
     if (marksAge_ > 0.25f) {
       marks_ = script_->mapMarks();

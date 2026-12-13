@@ -23,6 +23,7 @@
 
 #ifdef __SWITCH__
 #include <switch.h>
+#include <sys/stat.h>
 static const char* WORLD_DIR = "sdmc:/switch/ardudwy/world/";
 static const char* LOGIC_FILE = "romfs:/logic.js";
 static const char* LOGO_FILE = "romfs:/logo.png";
@@ -103,13 +104,20 @@ int main(int argc, char** argv) {
   AppConfig cfg;
   cfg.worldDir = WORLD_DIR;
   cfg.fontFile = FONT_FILE;
+#ifdef __SWITCH__
+  mkdir("sdmc:/switch/ardudwy/save", 0777);
+  cfg.saveDir = "sdmc:/switch/ardudwy/save/";  // kept on the card, beside the world
+#endif
   std::string logic = LOGIC_FILE, shot, splashShot, presses;
   int frames = 120, width = 1280, height = 720;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
     if (a == "--world" && k + 1 < argc) cfg.worldDir = argv[++k];
     else if (a == "--logic" && k + 1 < argc) logic = argv[++k];
-    else if (a == "--lang" && k + 1 < argc) cfg.lang = argv[++k];
+    else if (a == "--lang" && k + 1 < argc) {
+      cfg.lang = argv[++k];
+      cfg.langGiven = true;
+    } else if (a == "--save" && k + 1 < argc) cfg.saveDir = argv[++k];
     else if (a == "--at" && k + 2 < argc) {
       cfg.startX = std::stof(argv[++k]);
       cfg.startZ = std::stof(argv[++k]);

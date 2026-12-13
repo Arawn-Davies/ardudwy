@@ -2,7 +2,10 @@
 
 #include "json.hpp"
 
+#include <cctype>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <stdexcept>
 
 #include "quickjs.h"
@@ -120,9 +123,48 @@ JSValue consoleLog(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   return JS_UNDEFINED;
 }
 
+// localStorage for the JS side, as the browser's: each key a file in the storage folder, written whole to a
+// temporary file and renamed over the old one, so a game cut off mid-save keeps the last good one
+std::string storageDir;
+std::string keyFile(JSContext* ctx, JSValueConst key) {
+  const char* k = JS_ToCString(ctx, key);
+  std::string name;
+  for (const char* c = k ? k : ""; *c; c++) name += (std::isalnum(static_cast<unsigned char>(*c)) || *c == '-' || *c == '.') ? *c : '_';
+  JS_FreeCString(ctx, k);
+  return storageDir + name + ".json";
+}
+JSValue storageGet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (storageDir.empty() || argc < 1) return JS_NULL;
+  std::ifstream f(keyFile(ctx, argv[0]), std::ios::binary);
+  if (!f) return JS_NULL;
+  std::stringstream ss;
+  ss << f.rdbuf();
+  const std::string v = ss.str();
+  return JS_NewStringLen(ctx, v.data(), v.size());
+}
+JSValue storageSet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (storageDir.empty() || argc < 2) return JS_UNDEFINED;
+  const std::string path = keyFile(ctx, argv[0]);
+  size_t n = 0;
+  const char* v = JS_ToCStringLen(ctx, &n, argv[1]);
+  {
+    std::ofstream f(path + ".tmp", std::ios::binary | std::ios::trunc);
+    if (f && v) f.write(v, std::streamsize(n));
+  }
+  JS_FreeCString(ctx, v);
+  std::remove(path.c_str());  // (rename won't replace a file on every system)
+  std::rename((path + ".tmp").c_str(), path.c_str());
+  return JS_UNDEFINED;
+}
+JSValue storageRemove(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (!storageDir.empty() && argc >= 1) std::remove(keyFile(ctx, argv[0]).c_str());
+  return JS_UNDEFINED;
+}
+
 }  // namespace
 
-Script::Script(const std::string& source, std::function<float(float, float)> floor) : floorAt(std::move(floor)), impl_(new Impl) {
+Script::Script(const std::string& source, std::function<float(float, float)> floor, const std::string& storage) : floorAt(std::move(floor)), impl_(new Impl) {
+  storageDir = storage;
   impl_->rt = JS_NewRuntime();
   impl_->ctx = JS_NewContext(impl_->rt);
   JS_SetContextOpaque(impl_->ctx, this);
@@ -131,6 +173,11 @@ Script::Script(const std::string& source, std::function<float(float, float)> flo
     JSValue console = JS_NewObject(impl_->ctx);
     for (const char* name : {"log", "info", "warn", "error"}) JS_SetPropertyStr(impl_->ctx, console, name, JS_NewCFunction(impl_->ctx, consoleLog, name, 1));
     JS_SetPropertyStr(impl_->ctx, global, "console", console);
+    JSValue ls = JS_NewObject(impl_->ctx);
+    JS_SetPropertyStr(impl_->ctx, ls, "getItem", JS_NewCFunction(impl_->ctx, storageGet, "getItem", 1));
+    JS_SetPropertyStr(impl_->ctx, ls, "setItem", JS_NewCFunction(impl_->ctx, storageSet, "setItem", 2));
+    JS_SetPropertyStr(impl_->ctx, ls, "removeItem", JS_NewCFunction(impl_->ctx, storageRemove, "removeItem", 1));
+    JS_SetPropertyStr(impl_->ctx, global, "localStorage", ls);
     JS_FreeValue(impl_->ctx, global);
   }
   JSValue r = JS_Eval(impl_->ctx, source.c_str(), source.size(), "logic.js", JS_EVAL_TYPE_GLOBAL);
@@ -445,6 +492,28 @@ std::vector<Script::Mark> Script::mapMarks() {
   for (const auto& m : j) out.push_back({m[0].get<float>(), m[1].get<float>(), m[3].get<float>(), m[2].get<uint32_t>(), m[4].get<std::string>(), m[5].get<std::string>()});
   return out;
 }
+
+std::string Script::loadSettings() {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "loadSettings", 0, nullptr);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const std::string out = s ? s : "en";
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  return out;
+}
+
+bool Script::loadGame(float& x, float& z) {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "loadGame", 0, nullptr);
+  const bool ok = JS_IsObject(r);  // [x, z], or null
+  if (ok) {
+    x = float(num(impl_->ctx, r, "0"));
+    z = float(num(impl_->ctx, r, "1"));
+  }
+  JS_FreeValue(impl_->ctx, r);
+  return ok;
+}
+
+void Script::saveGame() { JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "saveGame", 0, nullptr)); }
 
 void Script::teleport(float x, float z) {
   JSValue args[2] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z)};

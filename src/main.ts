@@ -62,11 +62,11 @@ import { type Plan, floorLevel, floorUnder } from "./world/storeys";
 import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "./items/pubs";
 import { cheer, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
-import { BUTTONS, FIRE, buttonEdges, parseSettings, readPad } from "./input/gamepad";
+import { BUTTONS, FIRE, buttonEdges, parseSettings, SETTINGS_KEY, readPad } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
 import { GRAPHICS_KEY, type Graphics, PRESETS, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
 import { BEACH_CAR_PARK, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
-import { GOD_DEFAULTS, type GodState, parseGod } from "./game/god";
+import { GOD_DEFAULTS, type GodState, parseGod, GOD_KEY } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
@@ -1518,7 +1518,6 @@ async function start(): Promise<void> {
   window.addEventListener("pagehide", save);
 
   // Settings, the pause menu, and controllers (wired or Bluetooth, through the Gamepad API).
-  const SETTINGS_KEY = "ardudwy-settings";
   let settings = (() => {
     try {
       return parseSettings(localStorage.getItem(SETTINGS_KEY));
@@ -1824,7 +1823,6 @@ async function start(): Promise<void> {
   void FIRE;
 
   // God mode: a switchboard in the menu for bending the rules; applied each frame while it's on
-  const GOD_KEY = "ardudwy-god";
   let god: GodState = (() => {
     try {
       return parseGod(localStorage.getItem(GOD_KEY));

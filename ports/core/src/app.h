@@ -27,6 +27,9 @@ struct AppConfig {
   std::string lang = "en";
   float startX = 109, startZ = 140;  // Harlech
   float startMinutes = -1;           // the time of day to start at (-1: mid-morning)
+  /** Where the game, the settings and God Mode are kept, ending in '/' (empty: nothing kept, as in shots). */
+  std::string saveDir;
+  bool langGiven = false;            // --lang given: it, not the one kept
   /** Told how far the start has got (0 to 1) and the splash's line, to show it: the shell redraws the splash. */
   std::function<void(float, const std::string&)> progress;
 };
@@ -34,6 +37,7 @@ struct AppConfig {
 class App {
  public:
   explicit App(const AppConfig& cfg);
+  ~App();
   void frame(const PadInput& pad, float dt, int width, int height);
   const View& view() const { return view_; }
   const Sky& sky() const { return sky_; }
@@ -78,6 +82,7 @@ class App {
   MenuView menu_;
   std::vector<Script::Mark> marks_;  // the maps' markers, refreshed a few times a second
   float marksAge_ = 1;
+  float saveAge_ = 0;  // the game is saved every two seconds, as the web game's
   int screenH_ = 720;
   // the large map (D-pad up): open, how far across, where it looks (following you until panned)
   bool bigOpen_ = false, bigPanned_ = false;

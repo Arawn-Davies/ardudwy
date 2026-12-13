@@ -19,6 +19,9 @@ export type Settings = {
 
 export const DEFAULT_SETTINGS: Settings = { controller: true, sensitivity: 1, invertY: false, deadzone: 0.15 };
 
+/** Where the settings are kept (the browser's storage; the Switch's card). */
+export const SETTINGS_KEY = "ardudwy-settings";
+
 export function parseSettings(text: string | null): Settings {
   try {
     const o = JSON.parse(text ?? "") as Partial<Settings>;
