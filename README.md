@@ -106,7 +106,10 @@ catch fire and go up; a big crash hurts the driver. V (or R3) always brings
 a fresh car, even from inside a wreck. Go down and you're told what did it
 ("WASTED: Shot by the police") and come round somewhere random in town.
 
-The world is textured without a single image file: grass and earth grain
+On high graphics, walls, the castle, roofs, roads and the ground wear
+photographed materials (CC0, from ambientCG; see public/textures/README.md)
+with colour, roughness and relief that catches the light, laid on by world
+position. Otherwise the world is textured without a single image file: grass and earth grain
 on the ground, grit on the roads, coursed stone on the walls and the
 castle, slate on the roofs, all made in code and laid on by world position,
 fading out with distance so it never shows as a repeating pattern. Trees
