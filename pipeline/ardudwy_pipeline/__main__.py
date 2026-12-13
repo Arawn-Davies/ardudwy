@@ -54,7 +54,7 @@ def cmd_build() -> None:
     sources = load_sources(SOURCES)
     osm = next((Path(s.url) for s in sources if s.kind == "osm"), None)
     dsm = DSM_VRT if any(s.kind == "dsm" for s in sources) else None
-    build_world(cfg, DTM_VRT, TERRAIN50_VRT, sources, OUT, osm=osm, dsm=dsm)
+    build_world(cfg, DTM_VRT, TERRAIN50_VRT, sources, OUT, osm=osm, dsm=dsm, cache=CACHE / "tiles")
     print(f"built {len(slice_tiles(cfg))} tiles into {OUT}")
 
 

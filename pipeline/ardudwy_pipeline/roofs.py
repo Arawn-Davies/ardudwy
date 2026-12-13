@@ -101,6 +101,15 @@ def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=()
     p = np.pad(filled, 1, mode="edge")
     curve = np.abs(p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:] - 4 * filled)
 
+    # each woodland's box, once: a roof's centre is only tested against the woods whose box holds it
+    boxed = []
+    for a in avoid:
+        aes = [q[0] for q in a]
+        ans = [q[1] for q in a]
+        if max(aes) < e_min or min(aes) > e_max or max(ans) < n_min or min(ans) > n_max:
+            continue
+        boxed.append((min(aes), max(aes), min(ans), max(ans), a))
+
     ee, nn = np.meshgrid(e_min + 0.5 + np.arange(cols), n_max - 0.5 - np.arange(rows))
     taken = np.zeros((rows, cols), dtype=bool)
     for outline in mapped:
@@ -139,7 +148,8 @@ def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=()
             continue
         ce = sum(q[0] for q in outline[:4]) / 4
         cn = sum(q[1] for q in outline[:4]) / 4
-        if any(inside(a, np.array([ce]), np.array([cn]))[0] for a in avoid):
+        if any(e0 <= ce <= e1 and n0 <= cn <= n1 and inside(a, np.array([ce]), np.array([cn]))[0]
+               for e0, e1, n0, n1, a in boxed):
             continue
         found.append(outline)
     found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
