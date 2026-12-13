@@ -78,6 +78,13 @@ differently and people notice: slurring after a few pints, telling everyone
 you love them on MDMA, insisting the castle is breathing on LSD, and the
 police will ask what you've taken.
 
+About half the houses have something outside the front door: mostly what
+you'd expect (a wheelie bin, recycling boxes, plant pots, a bike, a bench,
+wellies, gas bottles), sometimes odd (a traffic cone, a shopping trolley,
+an old armchair, a kayak, a stack of tyres, a gnome), and now and then
+bizarre (a bathtub of geraniums, plastic flamingos, a red dragon, a red
+phone box, a suit of armour, a toilet planter, a mannequin in a raincoat).
+
 Under the mini-map are where you are, the date, the time and the weather.
 Where you are comes from OpenStreetMap: a named area you're in (Castell
 Harlech, Traeth Harlech, an estate, the golf course, Morfa Harlech), else

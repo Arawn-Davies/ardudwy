@@ -39,6 +39,7 @@ import { cheer, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
+import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
 import { WEAPONS } from "./combat/weapons";
 import { buildWeaponMesh } from "./combat/weaponMesh";
 import { scatter } from "./items/pickups";
@@ -430,6 +431,35 @@ async function start(): Promise<void> {
   });
 
   // Time of day and weather: two real seconds to a game minute.
+  // Things outside people's front doors, from the everyday to the bizarre; none left in the road.
+  {
+    const roads = buildRoadIndex(world.roads, manifest.tileSize);
+    const placed = placeClutter(world.buildings, 2026).filter((p) => {
+      if (onRoad(p.x, p.z, roads)) return false;
+      const free = obstacles ? resolve(p.x, p.z, 0.4, obstacles) : p; // not inside a wall or a neighbour's house
+      return Math.hypot(free.x - p.x, free.z - p.z) < 0.05;
+    });
+    const clutterMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
+    const m4 = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const one = new THREE.Vector3(1, 1, 1);
+    for (const kind of CLUTTER) {
+      const mine = placed.filter((p) => p.id === kind.id);
+      if (!mine.length) continue;
+      const mesh = new THREE.InstancedMesh(buildClutterGeometry(kind.id), clutterMat, mine.length);
+      mine.forEach((p, i) => {
+        q.setFromAxisAngle(up, p.yaw);
+        m4.compose(new THREE.Vector3(p.x, Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL), p.z), q, one);
+        mesh.setMatrixAt(i, m4);
+      });
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.name = `clutter:${kind.id}`;
+      scene.add(mesh);
+    }
+  }
+
   // Where you are, by name, from OpenStreetMap's places and named areas.
   let places: Places = { places: [], areas: [] };
   fetch(`${WORLD_URL}places.json`)
@@ -755,6 +785,7 @@ async function start(): Promise<void> {
   if (import.meta.env.DEV) {
     // for checking things by hand while developing: where everyone is, as grid references
     (window as unknown as { ardudwyDebug: unknown }).ardudwyDebug = {
+      scene,
       figures,
       camera,
       buildings: () => world.buildings,
