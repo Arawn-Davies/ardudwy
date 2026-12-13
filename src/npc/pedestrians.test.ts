@@ -1,0 +1,201 @@
+import { expect, test } from "vitest";
+import { buildWalkGraph, pedestrianPose, spawnPedestrians, stepPedestrians } from "./pedestrians";
+
+const road = (id: string, kind: string, points: number[], width = 4) => ({ id, kind, width, points });
+
+// A T junction: a street running east from (0,0) to (20,0), and a path north from its middle.
+const street = road("1:0", "residential", [0, 0, 10, 0, 20, 0]);
+const path = road("2:0", "footway", [10, 0, 10, -15], 1.5);
+
+test("ways that share a point are joined there", () => {
+  const g = buildWalkGraph([street, path]);
+  expect(g.count).toBe(4); // (0,0) (10,0) (20,0) (10,-15)
+  const middle = g.find(10, 0)!;
+  expect(g.neighbours(middle).length).toBe(3);
+  expect(g.neighbours(g.find(0, 0)!)).toEqual([middle]);
+});
+
+test("main roads are left out; people keep to streets and paths", () => {
+  const g = buildWalkGraph([road("3:0", "primary", [0, 50, 100, 50]), street]);
+  expect(g.count).toBe(3);
+  expect(g.find(0, 50)).toBeUndefined();
+});
+
+test("a way with a repeated point does not make a zero-length step", () => {
+  const g = buildWalkGraph([road("4:0", "path", [0, 0, 0, 0, 5, 0])]);
+  expect(g.count).toBe(2);
+  expect(g.neighbours(g.find(0, 0)!)).toEqual([g.find(5, 0)!]);
+});
+
+test("pedestrians are placed on the network, the same way for the same seed", () => {
+  const g = buildWalkGraph([street, path]);
+  const a = spawnPedestrians(g, 25, 7);
+  const b = spawnPedestrians(g, 25, 7);
+  const c = spawnPedestrians(g, 25, 8);
+  expect(a).toHaveLength(25);
+  expect(a).toEqual(b);
+  expect(a).not.toEqual(c);
+  for (const p of a) {
+    expect(g.neighbours(p.from)).toContain(p.to);
+    expect(p.t).toBeGreaterThanOrEqual(0);
+    expect(p.t).toBeLessThan(1);
+    expect(p.speed).toBeGreaterThan(0.8);
+    expect(p.speed).toBeLessThan(1.9);
+  }
+});
+
+test("an empty network has no pedestrians", () =>
+  expect(spawnPedestrians(buildWalkGraph([]), 10, 1)).toEqual([]));
+
+test("a pedestrian walks along their street at their own pace", () => {
+  const g = buildWalkGraph([street]);
+  const p = { from: g.find(0, 0)!, to: g.find(10, 0)!, t: 0, speed: 1.25, seed: 1 };
+  stepPedestrians([p], g, 2);
+  expect(p.t).toBeCloseTo(0.25); // 2.5 m of a 10 m stretch
+  const pose = pedestrianPose(p, g);
+  expect(pose.x).toBeCloseTo(2.5);
+  expect(pose.heading).toBeCloseTo(-Math.PI / 2); // walking east
+});
+
+test("at a junction they carry on to another way rather than turning straight back", () => {
+  const g = buildWalkGraph([street, path]);
+  const start = g.find(0, 0)!;
+  const middle = g.find(10, 0)!;
+  for (let seed = 1; seed <= 20; seed++) {
+    const p = { from: start, to: middle, t: 0.95, speed: 1.5, seed };
+    stepPedestrians([p], g, 1); // 1.5 m: past the junction
+    expect(p.from).toBe(middle);
+    expect(p.to).not.toBe(start);
+    expect(p.t).toBeGreaterThan(0);
+  }
+});
+
+test("at a dead end they turn round", () => {
+  const g = buildWalkGraph([street]);
+  const p = { from: g.find(10, 0)!, to: g.find(20, 0)!, t: 0.9, speed: 1.5, seed: 3 };
+  stepPedestrians([p], g, 1);
+  expect([p.from, p.to]).toEqual([g.find(20, 0)!, g.find(10, 0)!]);
+});
+
+test("they keep to the side of a street and near the middle of a path", () => {
+  const g = buildWalkGraph([street, path]);
+  const onStreet = pedestrianPose({ from: g.find(0, 0)!, to: g.find(10, 0)!, t: 0.5, speed: 1, seed: 1 }, g);
+  expect(Math.abs(onStreet.z)).toBeCloseTo(1.6); // 4 m wide: 0.4 m in from the edge
+  const back = pedestrianPose({ from: g.find(10, 0)!, to: g.find(0, 0)!, t: 0.5, speed: 1, seed: 1 }, g);
+  expect(back.z).toBeCloseTo(-onStreet.z); // the other side when walking the other way
+  const onPath = pedestrianPose({ from: g.find(10, 0)!, to: g.find(10, -15)!, t: 0.5, speed: 1, seed: 1 }, g);
+  expect(Math.abs(onPath.x - 10)).toBeLessThan(0.5);
+});
+
+test("a long step can cross several short stretches without getting lost", () => {
+  const g = buildWalkGraph([road("5:0", "path", [0, 0, 1, 0, 2, 0, 3, 0, 4, 0])]);
+  const p = { from: g.find(0, 0)!, to: g.find(1, 0)!, t: 0, speed: 1.5, seed: 9 };
+  stepPedestrians([p], g, 2); // 3 m
+  const pose = pedestrianPose(p, g);
+  expect(pose.x).toBeCloseTo(3, 0);
+  expect(Number.isFinite(p.t)).toBe(true);
+  expect(g.neighbours(p.from)).toContain(p.to);
+});
+
+test("people start out in the streets, not scattered over hill paths", () => {
+  const hillPath = road("9:0", "path", Array.from({ length: 400 }, (_, i) => (i % 2 === 0 ? 500 + i : 500)), 1);
+  const g = buildWalkGraph([street, hillPath]);
+  const peds = spawnPedestrians(g, 60, 11);
+  expect(peds).toHaveLength(60);
+  for (const p of peds) expect(g.x(p.from)).toBeLessThanOrEqual(20); // every one starts on the street
+});
+
+test("where there are only paths, people start on those", () => {
+  const g = buildWalkGraph([road("9:0", "path", [0, 0, 50, 0, 100, 0], 1)]);
+  expect(spawnPedestrians(g, 10, 3)).toHaveLength(10);
+});
+
+// --- being solid, and being knocked over ---
+import { type Pedestrian, avoidPedestrians, knockDown } from "./pedestrians";
+
+const lone = () => {
+  const g = buildWalkGraph([road("7:0", "footway", [0, 0, 0, -40], 0.8)]);
+  // standing 10 m up a path that runs north; a 0.8 m path keeps them on its centre line
+  const p: Pedestrian = { from: g.find(0, 0)!, to: g.find(0, -40)!, t: 0.25, speed: 1.2, seed: 5 };
+  return { g, p };
+};
+
+test("a walker cannot stand inside a pedestrian", () => {
+  const { g, p } = lone();
+  const out = avoidPedestrians(0.2, -10, 0.35, [p], g);
+  expect(Math.hypot(out.x - 0, out.z + 10)).toBeCloseTo(0.35 + 0.3);
+  expect(out.x).toBeGreaterThan(0);
+  expect(avoidPedestrians(5, -10, 0.35, [p], g)).toEqual({ x: 5, z: -10 });
+});
+
+test("a moving car knocks down the pedestrian it runs into", () => {
+  const { g, p } = lone();
+  const hit = knockDown([p], g, { x: 0, z: -8, heading: 0, speed: 10 });
+  expect(hit).toBe(1);
+  expect(p.down).toBeDefined();
+  stepPedestrians([p], g, 0.1);
+  const pose = pedestrianPose(p, g);
+  expect(pose.fallen).toBeGreaterThan(0); // on their way down
+  expect(pose.fallen).toBeLessThan(1);
+  expect(pose.z).toBeLessThan(-10); // thrown on in the car's direction of travel
+});
+
+test("the car's whole length counts, not just its middle", () => {
+  const { g, p } = lone();
+  // car centre 1.9 m short of them: only the bonnet reaches
+  expect(knockDown([p], g, { x: 0, z: -8.1, heading: 0, speed: 10 })).toBe(1);
+  const again = lone();
+  // 4 m short: a clear miss
+  expect(knockDown([again.p], again.g, { x: 0, z: -6, heading: 0, speed: 10 })).toBe(0);
+});
+
+test("a car that is standing still, or passing wide, knocks no one down", () => {
+  const { g, p } = lone();
+  expect(knockDown([p], g, { x: 0, z: -8.5, heading: 0, speed: 0 })).toBe(0);
+  expect(knockDown([p], g, { x: 3, z: -10, heading: 0, speed: 15 })).toBe(0);
+  expect(p.down).toBeUndefined();
+});
+
+test("reversing into someone knocks them the way the car is travelling", () => {
+  const { g, p } = lone();
+  knockDown([p], g, { x: 0, z: -11.5, heading: 0, speed: -6 }); // facing north, moving south
+  expect(pedestrianPose(p, g).z).toBeGreaterThan(-10);
+});
+
+test("someone knocked down lies where they fell, then gets up and walks on", () => {
+  const { g, p } = lone();
+  knockDown([p], g, { x: 0, z: -8, heading: 0, speed: 10 });
+  const fell = pedestrianPose(p, g);
+  stepPedestrians([p], g, 1);
+  const lying = pedestrianPose(p, g);
+  expect([lying.x, lying.z]).toEqual([fell.x, fell.z]);
+  expect(lying.fallen).toBe(1); // flat on the ground by now
+  stepPedestrians([p], g, 10);
+  expect(p.down).toBeUndefined();
+  const up = pedestrianPose(p, g);
+  expect(up.fallen).toBe(0);
+  expect(up.x).toBeCloseTo(0); // back on their path
+});
+
+test("someone already down is not knocked again", () => {
+  const { g, p } = lone();
+  knockDown([p], g, { x: 0, z: -8, heading: 0, speed: 10 });
+  const first = { ...p.down! };
+  expect(knockDown([p], g, { x: first.x, z: first.z + 1, heading: 0, speed: 10 })).toBe(0);
+  expect(p.down).toEqual(first);
+});
+
+test("a faster car throws them further", () => {
+  const slow = lone();
+  const fast = lone();
+  knockDown([slow.p], slow.g, { x: 0, z: -8, heading: 0, speed: 4 });
+  knockDown([fast.p], fast.g, { x: 0, z: -8, heading: 0, speed: 30 });
+  expect(pedestrianPose(fast.p, fast.g).z).toBeLessThan(pedestrianPose(slow.p, slow.g).z);
+});
+
+test("a pedestrian who is down does not block a walker", () => {
+  const { g, p } = lone();
+  knockDown([p], g, { x: 0, z: -8, heading: 0, speed: 10 });
+  const at = pedestrianPose(p, g);
+  expect(avoidPedestrians(at.x, at.z, 0.35, [p], g)).toEqual({ x: at.x, z: at.z });
+});

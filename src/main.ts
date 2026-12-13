@@ -1,7 +1,23 @@
 import * as THREE from "three";
-import { attachFlyControls } from "./camera/flyCamera";
 import { parseStartView } from "./camera/startView";
 import { createOverlay, showFatal } from "./debug/overlay";
+import { buildPedestrianMesh, updatePedestrianMesh } from "./npc/pedestrianMesh";
+import {
+  type Pedestrian,
+  type WalkGraph,
+  avoidPedestrians,
+  buildWalkGraph,
+  knockDown,
+  pedestrianPose,
+  spawnPedestrians,
+  stepPedestrians,
+} from "./npc/pedestrians";
+import { GROUND_SURFACE, ROAD_SURFACE } from "./player/car";
+import { buildCarMesh } from "./player/carMesh";
+import { attachControls } from "./player/controls";
+import { updateVisibility } from "./world/chunks";
+import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
+import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { loadWorld } from "./world/world";
@@ -10,6 +26,8 @@ const WORLD_URL = "world/";
 const MAX_RENDER_WIDTH = 1920;
 const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
+const PEDESTRIANS = 250; // people walking the streets and paths
+const PEDESTRIAN_RANGE = 500; // metres within which they are drawn
 const SEA_LEVEL = 0.4; // placeholder sea until the real one (spec step 5)
 // Start south-west of the castle, level with its towers, looking north-east at it.
 const DEFAULT_START = { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 };
@@ -58,7 +76,33 @@ async function start(): Promise<void> {
   const camera = new THREE.PerspectiveCamera(60, 1, 1, 80000);
   // The floor is solid: the terrain, or the sea where the terrain is under water.
   let floorAt = (_x: number, _z: number) => SEA_LEVEL;
-  const controls = attachFlyControls(camera, canvas, START.yaw, START.pitch, (x, z) => floorAt(x, z));
+  // A plain stand-in figure for the walker until there is a character model.
+  const figure = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.28, 1.2, 4, 10).translate(0, 0.88, 0),
+    new THREE.MeshStandardMaterial({ color: 0xc8502e, roughness: 0.8 }),
+  );
+  figure.name = "figure";
+  scene.add(figure);
+  const carMesh = buildCarMesh();
+  scene.add(carMesh);
+  let obstacles: ObstacleIndex | undefined;
+  let roadIndex: RoadIndex | undefined;
+  let crowd: { pedestrians: Pedestrian[]; graph: WalkGraph } | undefined;
+  const ON_FOOT = 1; // metres: bodies narrower than this are people, who cannot walk through each other
+  const controls = attachControls(
+    camera,
+    canvas,
+    figure,
+    carMesh,
+    START,
+    (x, z) => floorAt(x, z),
+    (x, z, radius) => {
+      const clear = obstacles ? resolve(x, z, radius, obstacles) : { x, z };
+      if (!crowd || radius >= ON_FOOT) return clear;
+      return avoidPedestrians(clear.x, clear.z, radius, crowd.pedestrians, crowd.graph);
+    },
+    (x, z) => (roadIndex && onRoad(x, z, roadIndex) ? ROAD_SURFACE : GROUND_SURFACE),
+  );
   const overlay = createOverlay(manifest.attribution);
 
   const resize = () => {
@@ -77,6 +121,27 @@ async function start(): Promise<void> {
   const world = await loadWorld(manifest, WORLD_URL, fetchBuf);
   scene.add(world.group);
   floorAt = (x, z) => Math.max(world.floorHeight(x, z), SEA_LEVEL);
+  obstacles = buildObstacleIndex(world.solid, manifest.tileSize);
+
+  const walkGraph = buildWalkGraph(world.roads);
+  const pedestrians = spawnPedestrians(walkGraph, PEDESTRIANS, 2026);
+  const pedestrianMesh = buildPedestrianMesh(pedestrians.length);
+  scene.add(pedestrianMesh);
+  crowd = { pedestrians, graph: walkGraph };
+  if (import.meta.env.DEV) {
+    // for checking things by hand while developing: where everyone is, as grid references
+    (window as unknown as { ardudwyDebug: unknown }).ardudwyDebug = {
+      pedestrianMesh,
+      camera,
+      people: () =>
+        pedestrians.map((p) => {
+          const at = pedestrianPose(p, walkGraph);
+          const { e, n } = worldToBng(at.x, at.z, manifest.origin);
+          return { e: Math.round(e), n: Math.round(n), fallen: at.fallen };
+        }),
+    };
+  }
+  roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
   for (const f of world.failed) {
     const what = /^-?\d+_-?\d+$/.test(f.key)
       ? `Tile ${f.key}`
@@ -92,13 +157,26 @@ async function start(): Promise<void> {
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
     controls.update(dt);
+    updateVisibility(world.chunks, camera.position.x, camera.position.z);
+    const car = controls.car();
+    if (car && controls.mode() === "drive") knockDown(pedestrians, walkGraph, car);
+    stepPedestrians(pedestrians, walkGraph, dt);
+    const peopleNear = updatePedestrianMesh(
+      pedestrianMesh,
+      pedestrians,
+      walkGraph,
+      world.groundHeight,
+      camera.position.x,
+      camera.position.z,
+      PEDESTRIAN_RANGE,
+    );
     renderer.render(scene, camera);
 
     frames++;
     if (now - windowStart >= 500) {
       const ms = (now - windowStart) / frames;
       const { e, n } = worldToBng(camera.position.x, camera.position.z, manifest.origin);
-      overlay.setStats(1000 / ms, ms, e, n, camera.position.y);
+      overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles, controls.mph(), peopleNear);
       frames = 0;
       windowStart = now;
     }

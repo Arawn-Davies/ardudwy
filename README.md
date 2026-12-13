@@ -26,8 +26,32 @@ npm run dev
 ```
 
 Then open the address Vite prints. Click the view to look around; W A S D
-move, Space and C go up and down, Shift is fast, Esc releases the mouse. The
-ground and the sea are solid: the camera cannot go below them.
+move, Shift is fast, Esc releases the mouse. You start flying (Space and C go
+up and down); press F to drop to the ground and walk (Shift runs, Space
+jumps), and F again to fly. The ground and the sea are solid.
+
+A car is parked beside you the first time you walk; V brings it to you again.
+E gets in when you are next to it and out again. Driving, W and S accelerate
+and brake or reverse, A and D steer, and Space is the handbrake. The car is a
+simple model that follows the terrain and feels the slope; it is not yet a
+full physics simulation. It does 90 mph flat out on a level road and takes
+about 12 seconds to reach 60. Off the road it has half the grip and far more
+drag, so it is slower and gives up on hills it would climb on tarmac, and
+nothing drives up a cliff.
+
+People walk the streets and paths. On foot you cannot walk through them; hit
+one with the car and they are knocked down, lie there a few seconds, then
+get up and carry on.
+
+Buildings and the castle walls are solid on foot and in the car: the car
+stops against a wall it hits square on and slides along one it grazes. Where
+a mapped path runs through the castle walls you can walk through, which is
+how you reach the inner ward. Trees, bushes and water are not solid.
+
+Only what is near and in view is drawn: terrain gets coarser with distance,
+and roads, buildings and plants are drawn in tile-sized pieces within a set
+range. The readout in the top-left shows the frame rate and how many
+triangles are being drawn.
 
 To start somewhere else, add a grid reference to the address, for example
 `?e=258480&n=331046&h=140&heading=90&pitch=-30` (easting, northing, height in

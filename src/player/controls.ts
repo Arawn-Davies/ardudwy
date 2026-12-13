@@ -1,0 +1,171 @@
+import * as THREE from "three";
+import { keepAboveGround, stepFly } from "../camera/flyCamera";
+import { type Car, type Surface, newCar, stepCar } from "./car";
+import { driveStep } from "./drive";
+import { type Walker, followCamera, stepWalker } from "./walker";
+
+export type Mode = "fly" | "walk" | "drive";
+
+const LOOK_SENSITIVITY = 0.002; // radians per pixel
+const MAX_PITCH = Math.PI / 2 - 0.01;
+const EYE_CLEARANCE = 1.7; // metres the flying camera stays above the floor
+const FOLLOW_DISTANCE = 5; // metres the camera trails the walker
+const CAMERA_CLEARANCE = 0.4; // metres the follow camera stays above the floor
+const CHASE_DISTANCE = 8; // metres the camera trails the car
+const REACH = 5; // metres within which the walker can get into the car
+const WALKER_RADIUS = 0.35; // metres
+const CAR_RADIUS = 1.2;
+const MPH = 2.23694; // metres per second to miles per hour
+
+/**
+ * Keyboard and mouse control of the view.
+ *
+ * Click captures the pointer and the mouse looks around. In fly mode W/S/A/D
+ * move, Space/C go up and down and Shift is fast. In walk mode W/S/A/D walk,
+ * Shift runs and Space jumps, and the camera follows behind the figure. F
+ * switches mode: walking starts on the ground beneath the camera, flying
+ * starts from where the follow camera is. V brings the car to you, and E gets
+ * in when you are beside it and out again; driving, W/S accelerate and
+ * brake/reverse, A/D steer and Space is the handbrake.
+ */
+export function attachControls(
+  camera: THREE.PerspectiveCamera,
+  dom: HTMLElement,
+  figure: THREE.Object3D,
+  carMesh: THREE.Object3D,
+  start: { yaw: number; pitch: number },
+  floorAt: (x: number, z: number) => number,
+  /** Where a body of `radius` asked to be at (x, z) can actually be, given what is solid. */
+  solidAt: (x: number, z: number, radius: number) => { x: number; z: number },
+  /** What the car's wheels are on at (x, z). */
+  surfaceAt: (x: number, z: number) => Surface,
+): { update(dt: number): void; mode(): Mode; mph(): number; car(): Car | undefined } {
+  let yaw = start.yaw;
+  let pitch = start.pitch;
+  let mode: Mode = "fly";
+  const walker: Walker = { pos: new THREE.Vector3(), vy: 0, grounded: false };
+  const held = new Set<string>();
+  let car: Car | undefined;
+  let look = 0; // how far the chase camera is swung round from the car's heading
+  camera.rotation.order = "YXZ";
+  figure.visible = false;
+  carMesh.visible = false;
+
+  const placeCar = (x: number, z: number, heading: number) => {
+    car = newCar(x, z, heading);
+    stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, floorAt);
+    carMesh.visible = true;
+  };
+  const beside = (x: number, z: number, heading: number, right: number) => ({
+    x: x + Math.cos(heading) * right,
+    z: z - Math.sin(heading) * right,
+  });
+  const startWalking = (x: number, y: number, z: number) => {
+    const floor = floorAt(x, z);
+    walker.pos.set(x, Math.max(floor, Math.min(y, floor + 3)), z);
+    walker.vy = 0;
+    walker.grounded = false;
+    mode = "walk";
+    if (!car) {
+      const spot = beside(x, z, yaw, 4);
+      placeCar(spot.x, spot.z, yaw); // the first time you walk, the car is parked beside you
+    }
+  };
+
+  dom.addEventListener("click", () => {
+    if (document.pointerLockElement !== dom) void dom.requestPointerLock();
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (document.pointerLockElement !== dom) return;
+    if (mode === "drive") look -= e.movementX * LOOK_SENSITIVITY;
+    else yaw -= e.movementX * LOOK_SENSITIVITY;
+    pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch - e.movementY * LOOK_SENSITIVITY));
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "KeyF" && !e.repeat) {
+      if (mode === "fly") startWalking(camera.position.x, camera.position.y, camera.position.z);
+      else mode = "fly";
+    }
+    if (e.code === "KeyV" && !e.repeat && mode !== "drive") {
+      const at = mode === "walk" ? walker.pos : camera.position;
+      const spot = beside(at.x, at.z, yaw, 4);
+      placeCar(spot.x, spot.z, yaw);
+    }
+    if (e.code === "KeyE" && !e.repeat) {
+      if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= REACH) {
+        mode = "drive";
+        look = 0;
+        pitch = -0.15;
+      } else if (mode === "drive" && car) {
+        const door = beside(car.x, car.z, car.heading, -2);
+        yaw = car.heading;
+        startWalking(door.x, floorAt(door.x, door.z), door.z);
+      }
+    }
+    figure.visible = mode === "walk";
+    if (e.code === "Space") e.preventDefault();
+    held.add(e.code);
+  });
+  window.addEventListener("keyup", (e) => held.delete(e.code));
+  window.addEventListener("blur", () => held.clear());
+
+  const axis = (plus: string, minus: string) => (held.has(plus) ? 1 : 0) - (held.has(minus) ? 1 : 0);
+  const shift = () => held.has("ShiftLeft") || held.has("ShiftRight");
+
+  return {
+    mode: () => mode,
+    mph: () => (car ? Math.abs(car.speed) * MPH : 0),
+    car: () => car,
+    update(dt: number) {
+      const p = camera.position;
+      if (car) {
+        if (mode === "drive") {
+          driveStep(
+            car,
+            { throttle: axis("KeyW", "KeyS"), steer: axis("KeyD", "KeyA"), handbrake: held.has("Space") },
+            dt,
+            floorAt,
+            solidAt,
+            CAR_RADIUS,
+            surfaceAt,
+          );
+        } else {
+          stepCar(car, { throttle: 0, steer: 0, handbrake: true }, dt, floorAt); // parked
+        }
+        carMesh.position.set(car.x, car.y, car.z);
+        carMesh.rotation.set(car.pitch, car.heading, -car.roll);
+      }
+      if (mode === "drive" && car) {
+        yaw = car.heading + look;
+        pitch = Math.min(0.2, Math.max(-0.7, pitch));
+        p.copy(followCamera(new THREE.Vector3(car.x, car.y, car.z), yaw, pitch, CHASE_DISTANCE));
+        keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
+      } else if (mode === "fly") {
+        stepFly(
+          p,
+          yaw,
+          pitch,
+          { forward: axis("KeyW", "KeyS"), right: axis("KeyD", "KeyA"), up: axis("Space", "KeyC"), boost: shift() },
+          dt,
+        );
+        keepAboveGround(p, floorAt(p.x, p.z), EYE_CLEARANCE);
+      } else {
+        stepWalker(
+          walker,
+          { forward: axis("KeyW", "KeyS"), right: axis("KeyD", "KeyA"), run: shift(), jump: held.has("Space") },
+          yaw,
+          dt,
+          floorAt,
+        );
+        const clear = solidAt(walker.pos.x, walker.pos.z, WALKER_RADIUS);
+        walker.pos.x = clear.x;
+        walker.pos.z = clear.z;
+        figure.position.copy(walker.pos);
+        figure.rotation.y = yaw;
+        p.copy(followCamera(walker.pos, yaw, pitch, FOLLOW_DISTANCE));
+        keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
+      }
+      camera.rotation.set(pitch, yaw, 0);
+    },
+  };
+}
