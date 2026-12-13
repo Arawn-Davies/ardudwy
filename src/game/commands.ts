@@ -6,7 +6,7 @@ export const COMMANDS: Command[] = [
   { name: "help", usage: "help", help: "this list" },
   { name: "tp", usage: "tp <place> | tp <x> <z>", help: "go to a town, village or station by name, or to world x, z" },
   { name: "spawn", usage: "spawn car|plane|jet|widebody|bike", help: "a vehicle beside you (plane: light aircraft; jet: twin-jet airliner; widebody: tri-jet)" },
-  { name: "give", usage: "give <weapon>|all|ammo", help: "a weapon (or every weapon, or full ammunition)" },
+  { name: "give", usage: "give <weapon>|all|ammo|<drug> [n]|drugs", help: "a weapon (all: every one; ammo: full ammunition), or a substance (n of it, default 5; drugs: five of each)" },
   { name: "money", usage: "money <pounds>", help: "set the cash in your pocket" },
   { name: "health", usage: "health <0-100>", help: "set your health" },
   { name: "heal", usage: "heal", help: "full health and sanity, nothing in your system" },

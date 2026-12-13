@@ -22,7 +22,7 @@ import { placeBikes } from "./items/bikes";
 import { buildBikeMesh } from "./items/bikeMesh";
 import { alarm, damage } from "./npc/behaviour";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
-import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
+import { SUBSTANCES, type SubstanceId, effects, findSubstance, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { createConsole } from "./ui/console";
 import { createWastedScreen, wastedWord } from "./ui/wasted";
@@ -1994,6 +1994,17 @@ async function start(): Promise<void> {
       case "spawn":
         return a0 === "car" || a0 === "plane" || a0 === "jet" || a0 === "widebody" || a0 === "bike" ? [spawn(a0)] : ["! spawn car|plane|jet|widebody|bike"];
       case "give": {
+        // substances: give drugs (five of each), or give <substance> [how many]
+        if (a0 === "drugs") {
+          for (const sub of SUBSTANCES) habit.stash[sub.id] += 5;
+          return ["Five of everything."];
+        }
+        const sub = a0 ? findSubstance(a0) : undefined;
+        if (sub) {
+          const count = Number.isFinite(n(a1)) ? Math.max(1, Math.min(99, Math.round(n(a1)))) : 5;
+          habit.stash[sub] += count;
+          return [`${count} × ${substance(sub).name}. T to choose it, G to take it.`];
+        }
         if (a0 === "all") {
           for (const w of WEAPONS) combat.give(w.id);
           return ["Every weapon, and ammo for the guns."];
@@ -2197,6 +2208,7 @@ async function start(): Promise<void> {
     }).filter((t): t is { name: string; x: number; z: number } => !!t),
   ];
   let teleportPick = 0;
+  let substancePick: SubstanceId = "cannabis";
   // built just before the game loop starts, once everything it reads (the clock, drink, health...) exists
   // Graphics: presets and every setting, applied at once where it can be (surfaces and trees after a reload)
   const applyGraphics = () => {
@@ -2294,6 +2306,12 @@ async function start(): Promise<void> {
     ui.action("Five of every substance", () => {
       for (const sub of SUBSTANCES) habit.stash[sub.id] += 5;
       overlay.say("Five of everything.");
+    });
+    // or just the one: choose it, then give it
+    ui.cycle("Substance", SUBSTANCES.map((sub) => sub.id), (id) => substance(id).name, () => substancePick, (id) => (substancePick = id));
+    ui.action("Give five of it", () => {
+      habit.stash[substancePick] += 5;
+      overlay.say(`5 × ${substance(substancePick).name}. T to choose it, G to take it.`);
     });
     ui.action("Spawn a car beside you", () => (menu.close(), overlay.say(spawn("car"))));
     ui.action("Spawn a light aircraft in front of you", () => (menu.close(), overlay.say(spawn("plane"))));

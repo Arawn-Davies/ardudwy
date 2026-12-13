@@ -205,3 +205,20 @@ export function effects(h: Habit): Effects {
   if (filters.length) e.filter = filters.join(" ");
   return e;
 }
+
+// what people call them
+const ALIASES: Record<string, SubstanceId> = {
+  weed: "cannabis", skunk: "cannabis", hash: "cannabis", coke: "cocaine", charlie: "cocaine", whizz: "speed", amphetamine: "speed",
+  ecstasy: "mdma", pills: "mdma", molly: "mdma", ket: "ketamine", k: "ketamine", smack: "heroin", gear: "heroin", acid: "lsd",
+  shrooms: "mushrooms", mushies: "mushrooms",
+};
+
+/** The substance `query` names: its id, its name, a start of either, or a street name; undefined if none. */
+export function findSubstance(query: string): SubstanceId | undefined {
+  const q = query.trim().toLowerCase();
+  if (!q) return undefined;
+  if (ALIASES[q]) return ALIASES[q];
+  const exact = SUBSTANCES.find((s) => s.id === q || s.name.toLowerCase() === q);
+  if (exact) return exact.id;
+  return SUBSTANCES.find((s) => s.id.startsWith(q) || s.name.toLowerCase().startsWith(q))?.id;
+}

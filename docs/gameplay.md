@@ -186,7 +186,7 @@ God Mode, in the pause menu, bends the rules while it's switched on. It's kept b
   wanted level held at any number of stars.
 - **What you can tune.** The speed of time, walking speed, car power, traffic, fixed weather and
   the time of day.
-- **What it can hand you.** Every weapon, five of every substance, £1,000, a repaired car, and
+- **What it can hand you.** Every weapon, five of every substance (or five of one you choose), £1,000, a repaired car, and
   teleporting to any town, station or pub.
 - **Spawning.** A car, a bicycle, a light aircraft, a twin-jet or a wide-body.
 

@@ -208,3 +208,19 @@ test("at no sanity you break down", () => {
   expect(h.sanity).toBe(0);
   expect(h.breakdown).toBe(true);
 });
+
+import { findSubstance } from "./substances";
+
+test("a substance found by its id, its name, a start of either, or what people call it", () => {
+  expect(findSubstance("cocaine")).toBe("cocaine");
+  expect(findSubstance("Magic mushrooms")).toBe("mushrooms");
+  expect(findSubstance("mush")).toBe("mushrooms");
+  expect(findSubstance("LSD")).toBe("lsd");
+  expect(findSubstance("weed")).toBe("cannabis");
+  expect(findSubstance("coke")).toBe("cocaine");
+  expect(findSubstance("acid")).toBe("lsd");
+  expect(findSubstance("shrooms")).toBe("mushrooms");
+  expect(findSubstance("ket")).toBe("ketamine");
+  expect(findSubstance("pistol")).toBeUndefined();
+  expect(findSubstance("")).toBeUndefined();
+});
