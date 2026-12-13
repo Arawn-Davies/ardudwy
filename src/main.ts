@@ -83,7 +83,7 @@ import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { inPoly, publicLand } from "./world/publicLand";
 import { worldSolids } from "./world/worldSolids";
-import { type Occupant, type PubVisit, furnishRoom, pubNamesOf } from "./world/rooms";
+import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "./world/rooms";
 import { PACKET_COLOURS, createLoot } from "./game/loot";
 import { buildGodMode as buildGodModePage } from "./game/godMenu";
 import { type StreetTalk, endStreetTalk, startStreetTalk, streetAct } from "./game/talk";
@@ -2224,26 +2224,18 @@ async function start(): Promise<void> {
     const indoor = talk.indoor;
     endTalk();
     if (indoor) {
-      if (action === "beg") overlay.say(Math.random() < 0.3 ? (wallet.cash += 2, `"Here's two quid. Don't spend it all at once."`) : `"In my house, asking for money? The cheek."`);
-      else if (action === "insult") {
-        if (indoor.speaker === "resident") overlay.say(`"Right, out. OUT. Before I call the police."`);
-        else if (indoor.speaker === "worker") {
-          combat.report(CRIME.assault, indoors?.building.door?.[0] ?? 0, indoors?.building.door?.[1] ?? 0);
-          overlay.say(`"I'm pressing the alarm. Get out of my shop."`);
-        } else overlay.say(`"Oi! Outside, you. Now."`);
-      } else if (action === "round") {
-        if (wallet.cash >= ROUND_COST) {
-          wallet.cash -= ROUND_COST;
-          indoors?.pub?.crowd.forEach((f) => f.cheer(true));
-          setTimeout(() => indoors?.pub?.crowd.forEach((f) => f.cheer(false)), 3000);
-          overlay.say(`You get a round in (£${ROUND_COST}). A great cheer goes up: "Iechyd da!"`);
-        } else overlay.say(`"That's £${ROUND_COST} for a round, butt. You're short."`);
-      }
+      indoorAct(action, indoor, {
+        wallet,
+        say: (text) => overlay.say(text),
+        report: (x, z) => combat.report(CRIME.assault, x, z),
+        door: indoors?.building.door,
+        pub: indoors?.pub,
+        later: (fn, ms) => setTimeout(fn, ms),
+      });
       return;
     }
     streetAct(street, who, action);
   };
-  const ROUND_COST = 12;
   /** Your position for the save; on a bicycle, your car is where you left it, not under you. */
   const savedControls = () => {
     const snap = controls.snapshot();

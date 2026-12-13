@@ -59,7 +59,7 @@ struct View {
   std::string place;
   bool driving = false;
   float mph = 0;
-  std::string hint, vehicle;
+  std::string hint, vehicle, drink;
   // someone talking to you: what they say, your choices, the highlighted one (-1: nobody)
   std::string talkSay;
   std::vector<std::string> talkChoices;

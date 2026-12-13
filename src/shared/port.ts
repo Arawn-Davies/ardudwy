@@ -27,10 +27,13 @@ import type { Actor } from "../npc/behaviour";
 import { STARTING_CASH } from "../items/cash";
 import { hospitalsOf, nearbyStreet, nearestOf } from "../game/wakeUp";
 import { createLoot } from "../game/loot";
+import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pubs";
+import { CRIME } from "../combat/wanted";
+import { type Mind, treeFor } from "../npc/dialogue";
 import { type Building, parseBuildings } from "../world/buildings";
 import { doorNear, keepInside, stepInside, stepOutside } from "../world/interiors";
 import { type Plan, floorUnder } from "../world/storeys";
-import { type Occupant, type PubVisit, furnishRoom, pubNamesOf } from "../world/rooms";
+import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "../world/rooms";
 import { type StreetTalk, endStreetTalk, startStreetTalk, streetAct } from "../game/talk";
 import { type Tree, choose as chooseLine } from "../npc/dialogue";
 import { GOD_DEFAULTS, type GodState } from "../game/god";
@@ -100,6 +103,8 @@ export type View = {
   roll: number;
   fovScale: number;
   filter: ColourFilter;
+  /** How much you've had to drink, when it's anything. */
+  drink: string;
   /** Someone talking to you: what they say, your choices, and which is highlighted. */
   talk?: { say: string; choices: string[]; pick: number };
   /** Under the place name while driving: the year, the car (or bicycle) and its damage, as the web game shows. */
@@ -151,11 +156,18 @@ export function setBuildings(json: unknown): number {
 
 /** Talking to someone in the street (the web game's own, game/talk.ts), once the town's made. */
 let street: StreetTalk | undefined;
-let talking: { who: number; tree: Tree; node: string; pick: number } | undefined;
+let talking: { who: number; tree: Tree; node: string; pick: number; indoor?: Occupant } | undefined;
 const endTalking = () => {
-  if (talking && street) endStreetTalk(street, talking.who);
+  if (talking && street && !talking.indoor) endStreetTalk(street, talking.who);
   talking = undefined;
 };
+/** How much you've had to drink (the web game's, items/pubs.ts), and ordering at a bar. */
+const drunk = newDrunk();
+let ordering: { pick: number } | undefined;
+/** Things to do after a while (QuickJS has no setTimeout): run from the town's step. */
+const pending: { at: number; fn: () => void }[] = [];
+const later = (fn: () => void, ms: number) => pending.push({ at: clockNow + ms / 1000, fn });
+const mindNow = (): Mind => ({ drunk: drunkWobble(drunk), on: habit.active.filter((h) => !h.down).map((h) => h.id) });
 
 /** God Mode: the web game's switches (game/god.ts), set from the pause menu. */
 let god: GodState = { ...GOD_DEFAULTS };
@@ -533,7 +545,24 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
       // talking: the D-pad picks a choice, A takes it, B walks off (as the web game's number keys and C);
       // B on foot otherwise starts talking to whoever's nearest
-      if (talking) {
+      // at the bar: the drinks (D-pad and A to order one, B or "That's all" to stop), as the web game's list
+      const atBar = () => {
+        const bar = indoors?.pub?.bar;
+        return !!bar && mode === "walk" && Math.hypot(walker.pos.x - bar.x, walker.pos.z - bar.z) < 2.6 && walker.pos.y < indoors!.plan.floor0 + 1;
+      };
+      if (ordering && !atBar()) ordering = undefined;
+      if (ordering) {
+        const n = DRINKS.length + 1;
+        if (pad.up) ordering.pick = (ordering.pick + n - 1) % n;
+        if (pad.down) ordering.pick = (ordering.pick + 1) % n;
+        if (pad.a) {
+          const d = DRINKS[ordering.pick];
+          if (!d) ordering = undefined;
+          else if (buyDrink(wallet, drunk, d) === "bought") say(t(`${d.name}, £${d.price.toFixed(2)}. Iechyd da!`));
+          else say(t(`"That's £${d.price.toFixed(2)}, and you've not got it."`));
+        } else if (pad.b) ordering = undefined;
+        pad = { ...pad, b: false, jump: false };
+      } else if (talking) {
         const n = talking.tree[talking.node].choices.length;
         if (pad.up) talking.pick = (talking.pick + n - 1) % n;
         if (pad.down) talking.pick = (talking.pick + 1) % n;
@@ -544,17 +573,51 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
             talking.pick = 0;
           } else {
             const who = talking.who;
+            const indoor = talking.indoor;
             endTalking();
-            if (r.action) streetAct(street, who, r.action);
+            if (r.action && indoor)
+              indoorAct(r.action, indoor, {
+                wallet,
+                say: (text) => say(t(text)),
+                report: (px, pz) => combat?.report(CRIME.assault, px, pz),
+                door: indoors?.building.door,
+                pub: indoors?.pub,
+                later,
+              });
+            else if (r.action) streetAct(street, who, r.action);
           }
         } else if (pad.b) endTalking();
         pad = { ...pad, jump: false }; // A was for the talk
+      } else if (pad.b && mode === "walk" && indoors) {
+        // inside: at the bar B orders, unless a regular's right beside you; else whoever's nearest
+        const me = walker.pos;
+        const regularBeside = indoors.people.some((o) => o.speaker === "regular" && Math.hypot(o.figure.group.position.x - me.x, o.figure.group.position.z - me.z) < 2);
+        if (atBar() && !regularBeside) ordering = { pick: 0 };
+        else {
+          let near: Occupant | undefined;
+          let bestD = 2.6;
+          for (const o of indoors.people) {
+            const d = Math.hypot(o.figure.group.position.x - me.x, o.figure.group.position.z - me.z);
+            if (d < bestD) {
+              bestD = d;
+              near = o;
+            }
+          }
+          if (!near) say(t("There's nobody close enough to talk to."));
+          else {
+            talking = { who: -1, indoor: near, node: "start", tree: treeFor(near.speaker, near.seed, { mind: mindNow() }), pick: 0 };
+            near.figure.group.rotation.y = Math.atan2(-(me.x - near.figure.group.position.x), -(me.z - near.figure.group.position.z)); // they turn to you
+          }
+        }
       } else if (pad.b && mode === "walk" && street) {
         const t2 = startStreetTalk(street, walker.pos.x, walker.pos.z);
         if (t2) talking = { ...t2, pick: 0 };
       }
       // walked off, or they went down: the talk's over
-      if (talking && street) {
+      if (talking?.indoor) {
+        const f = talking.indoor.figure.group.position;
+        if (!indoors || Math.hypot(f.x - walker.pos.x, f.z - walker.pos.z) > 4) endTalking();
+      } else if (talking && street) {
         const at = pedestrianPose(street.people[talking.who], street.graph);
         if (mode !== "walk" || street.people[talking.who].down || Math.hypot(at.x - walker.pos.x, at.z - walker.pos.z) > 4) endTalking();
       }
@@ -682,10 +745,17 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         mode,
         mph: mode === "drive" ? Math.abs(car.speed) * MPH : 0,
         // what you've taken: the view sways, and its colours change (the web game's canvas filter)
-        roll: Math.sin(clockNow * 1.1) * 0.035 * Math.min(1, high.wobble),
-        fovScale: 1 + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble)) / 60,
+        roll: Math.sin(clockNow * 1.1) * 0.035 * Math.min(1, high.wobble + drunkWobble(drunk)),
+        fovScale: 1 + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble + drunkWobble(drunk))) / 60,
+        drink: drunk.units >= 0.5 ? t(`Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}`) : "",
         filter: cssFilter(high.filter),
-        talk: talking ? { say: t(talking.tree[talking.node].say), choices: talking.tree[talking.node].choices.map((c) => t(c.text)), pick: talking.pick } : undefined,
+        talk: ordering
+          ? {
+              say: t(`What can I get you? (you have £${wallet.cash.toFixed(2)})`),
+              choices: [...DRINKS.map((d) => `${t(d.name)}  £${d.price.toFixed(2)}`), t("That's all")],
+              pick: ordering.pick,
+            }
+          : talking ? { say: t(talking.tree[talking.node].say), choices: talking.tree[talking.node].choices.map((c) => t(c.text)), pick: talking.pick } : undefined,
         vehicle: mode === "drive" ? `${carYear} ${t(cycling ? "bicycle" : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}` : "",
         hint,
       };
@@ -808,6 +878,7 @@ export function createMenu(about: string) {
       },
       habit,
       wallet,
+      drunk,
       say: (text) => you?.say(t(text)),
       close: () => model.close(),
       spawn: (kind) => you?.spawn(kind) ?? "",
@@ -942,7 +1013,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       habit,
       combat,
       say: (text) => me.say(t(text)),
-      mind: () => ({ drunk: 0, on: habit.active.filter((h) => !h.down).map((h) => h.id) }),
+      mind: mindNow,
       now: () => clockNow,
       books: new Map(),
     };
@@ -1012,6 +1083,24 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
         trainService.step(dt, lampsOn);
       }
       loot?.draw(clockSeconds * 1000);
+      stepDrunk(drunk, dt);
+      for (let i = pending.length - 1; i >= 0; i--)
+        if (pending[i].at <= clockSeconds) {
+          const job = pending[i];
+          pending.splice(i, 1);
+          job.fn();
+        }
+      // a visit to the pub: the barman may drop a glass, and the place roars
+      const pub = indoors?.pub;
+      if (pub) {
+        const inFor = clockSeconds - pub.since;
+        if (pub.dropAt !== undefined && !pub.dropped && inFor >= pub.dropAt) {
+          pub.dropped = true;
+          pub.crowd.forEach((f, i) => i > 0 && f.cheer(true));
+          you?.say(t(`CRASH. The barman drops a glass, and the whole of ${pub.name} roars: "WAHEYYYY!"`));
+        }
+        if (pub.dropped && pub.dropAt !== undefined && inFor > pub.dropAt + 3) pub.crowd.forEach((f) => f.cheer(false));
+      }
       // what you've taken: its effects, the harm an overdose does, and losing your grip
       stepHabit(habit, dt);
       high = effects(habit);

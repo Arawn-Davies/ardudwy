@@ -73,3 +73,40 @@ export function furnishRoom(b: Building, ground: (x: number, z: number) => numbe
     : `Inside: ${(b.kind ?? "building").replace(/_/g, " ")}${plan.storeys > 1 ? `, ${plan.storeys} floors; the stairs are along a side wall` : ""}. E at the door to leave.`;
   return { room, plan, people, pub, arrival };
 }
+
+/** Pounds for a round for the whole pub. */
+export const ROUND_COST = 12;
+
+/**
+ * What a choice does talking to someone indoors: beg, insult them (residents throw you out, a worker
+ * presses the alarm: a crime at the door), or get a round in at the pub. `later` runs something after a
+ * while (the cheering stops).
+ */
+export function indoorAct(
+  action: string,
+  who: Occupant,
+  d: {
+    wallet: { cash: number };
+    say: (text: string) => void;
+    report: (x: number, z: number) => void;
+    door?: [number, number];
+    pub?: PubVisit;
+    later: (fn: () => void, ms: number) => void;
+  },
+): void {
+  if (action === "beg") d.say(Math.random() < 0.3 ? ((d.wallet.cash += 2), `"Here's two quid. Don't spend it all at once."`) : `"In my house, asking for money? The cheek."`);
+  else if (action === "insult") {
+    if (who.speaker === "resident") d.say(`"Right, out. OUT. Before I call the police."`);
+    else if (who.speaker === "worker") {
+      d.report(d.door?.[0] ?? 0, d.door?.[1] ?? 0);
+      d.say(`"I'm pressing the alarm. Get out of my shop."`);
+    } else d.say(`"Oi! Outside, you. Now."`);
+  } else if (action === "round") {
+    if (d.wallet.cash >= ROUND_COST) {
+      d.wallet.cash -= ROUND_COST;
+      d.pub?.crowd.forEach((f) => f.cheer(true));
+      d.later(() => d.pub?.crowd.forEach((f) => f.cheer(false)), 3000);
+      d.say(`You get a round in (£${ROUND_COST}). A great cheer goes up: "Iechyd da!"`);
+    } else d.say(`"That's £${ROUND_COST} for a round, butt. You're short."`);
+  }
+}

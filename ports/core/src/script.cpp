@@ -222,6 +222,7 @@ View Script::step(const PadInput& pad, float dt) {
   v.mph = float(num(ctx, r, "mph"));
   v.hint = str(ctx, r, "hint");
   v.vehicle = str(ctx, r, "vehicle");
+  v.drink = str(ctx, r, "drink");
   {
     JSValue tk = JS_GetPropertyStr(ctx, r, "talk");
     if (JS_IsObject(tk)) {
