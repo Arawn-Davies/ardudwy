@@ -92,7 +92,23 @@ export function toMap(x: number, z: number, centre: { x: number; z: number }, ra
 
 const SIZE = 220; // pixels
 const RANGE = 400; // metres across
-const BIG_RANGE = 1800; // metres across the large map
+/** The large map's zoom: metres across, from a single street to the whole coast. */
+export const BIG_RANGE_MIN = 200;
+export const BIG_RANGE_MAX = 12000;
+/** Closer in than this the map is drawn afresh from the roads and buildings themselves, so each house is sharp. */
+export const BIG_DETAIL_BELOW = 900;
+const BIG_RANGE_START = 1800;
+
+/** One step of zoom: in (dir > 0) or out (dir < 0), within the limits. */
+export function zoomRange(range: number, dir: number): number {
+  return Math.min(BIG_RANGE_MAX, Math.max(BIG_RANGE_MIN, range * (dir > 0 ? 0.8 : 1.25)));
+}
+
+/** A round length for the scale bar, about a quarter of the map across. */
+function scaleLength(range: number): number {
+  for (const m of [50, 100, 250, 500, 1000, 2000, 5000]) if (m >= range / 5) return m;
+  return 5000;
+}
 const BAKE = 1; // pixels per metre on the baked map
 
 export function createMinimap(base: {
@@ -148,6 +164,9 @@ export function createMinimap(base: {
   document.body.appendChild(el);
   const c = el.getContext("2d")!;
   let shown = true;
+  let bigRange = BIG_RANGE_START;
+  const lines: { points: number[]; colour: string; width: number; dash: number[] }[] = [];
+  let places: { name: string; kind: string; x: number; z: number }[] = [];
 
   // the large map, with its key alongside
   let big = false;
@@ -160,7 +179,7 @@ export function createMinimap(base: {
   const keyEl = document.createElement("div");
   keyEl.style.cssText = "background:rgba(20,24,20,.92);padding:14px 16px;border-radius:6px;width:270px;flex:none;line-height:1.5;max-height:90vh;overflow:hidden;";
   const title = document.createElement("div");
-  title.textContent = "Map key   (M to close)";
+  title.textContent = "Map key   (M to close · scroll or + / - to zoom)";
   title.style.cssText = "font-weight:bold;margin-bottom:8px;";
   keyEl.appendChild(title);
   for (const entry of base.key) {
@@ -220,6 +239,7 @@ export function createMinimap(base: {
     },
     /** Draw a line onto the map itself (a railway, say), once. */
     addLine(points: number[], colour: string, width: number, dash: number[] = []) {
+      lines.push({ points, colour, width, dash });
       b.save();
       b.strokeStyle = colour;
       b.lineWidth = width;
@@ -227,6 +247,14 @@ export function createMinimap(base: {
       path(points, false);
       b.stroke();
       b.restore();
+    },
+    /** Towns, villages and hamlets to name on the large map. */
+    setPlaces(list: { name: string; kind: string; x: number; z: number }[]) {
+      places = list;
+    },
+    /** Zoom the large map in (dir > 0) or out. */
+    zoomBig(dir: number) {
+      bigRange = zoomRange(bigRange, dir);
     },
     /** Open or close the large map. */
     toggleBig() {
@@ -246,16 +274,73 @@ export function createMinimap(base: {
       const g = bigCanvas.getContext("2d")!;
       g.fillStyle = "#2f4a2a";
       g.fillRect(0, 0, size, size);
-      const sx = (centre.x - BIG_RANGE / 2 - x0) * BAKE;
-      const sy = (centre.z - BIG_RANGE / 2 - z0) * BAKE;
-      g.drawImage(baked, sx, sy, BIG_RANGE * BAKE, BIG_RANGE * BAKE, 0, 0, size, size);
+      const range = bigRange;
+      const scale = size / range;
+      const view = { x0: centre.x - range / 2, z0: centre.z - range / 2, x1: centre.x + range / 2, z1: centre.z + range / 2 };
+      const at = (x: number, z: number) => [(x - view.x0) * scale, (z - view.z0) * scale] as const;
+      if (range >= BIG_DETAIL_BELOW) {
+        // far out: the map drawn once, scaled
+        g.drawImage(baked, (view.x0 - x0) * BAKE, (view.z0 - z0) * BAKE, range * BAKE, range * BAKE, 0, 0, size, size);
+      } else {
+        // close in: draw what is in view from the shapes themselves, every house sharp
+        const inView = (pts: number[]) => {
+          for (let i = 0; i < pts.length; i += 2) {
+            if (pts[i] > view.x0 - 50 && pts[i] < view.x1 + 50 && pts[i + 1] > view.z0 - 50 && pts[i + 1] < view.z1 + 50) return true;
+          }
+          return false;
+        };
+        const trace = (pts: number[], close: boolean) => {
+          g.beginPath();
+          for (let i = 0; i < pts.length; i += 2) {
+            const [px, py] = at(pts[i], pts[i + 1]);
+            if (i === 0) g.moveTo(px, py);
+            else g.lineTo(px, py);
+          }
+          if (close) g.closePath();
+        };
+        g.fillStyle = "#3f5a35";
+        g.fillRect(0, 0, size, size);
+        g.fillStyle = "#3d6a8a";
+        for (const w of base.water) if (inView(w.points)) (trace(w.points, true), g.fill());
+        g.lineCap = "round";
+        g.lineJoin = "round";
+        for (const r of base.roads) {
+          if (!inView(r.points)) continue;
+          const small = ["footway", "path", "steps", "track", "bridleway", "cycleway"].includes(r.kind);
+          g.strokeStyle = small ? "#b9ad8a" : "#d9d6cf";
+          g.lineWidth = Math.max(small ? 1.5 : 3, r.width * scale);
+          trace(r.points, false);
+          g.stroke();
+        }
+        for (const l of lines) {
+          g.save();
+          g.strokeStyle = l.colour;
+          g.lineWidth = l.width * Math.max(1, scale);
+          g.setLineDash(l.dash.map((d) => d * Math.max(1, scale)));
+          trace(l.points, false);
+          g.stroke();
+          g.restore();
+        }
+        g.fillStyle = "#9a948a";
+        g.strokeStyle = "#5e5a52";
+        g.lineWidth = 1;
+        for (const h of base.buildings) {
+          if (!inView(h.points)) continue;
+          trace(h.points, true);
+          g.fill();
+          g.stroke();
+        }
+      }
       const k = Math.max(1, size / 500);
       g.font = `bold ${Math.round(11 * k)}px ui-monospace, Menlo, monospace`;
       for (const m of markers) {
-        const { px, py } = toMap(m.x, m.z, centre, BIG_RANGE, size);
+        // zoomed right out, small things would bury the towns: keep only the big symbols, without names
+        const far = range > 3000;
+        if (far && m.size < 3.5 && m.shape !== "plane") continue;
+        const { px, py } = toMap(m.x, m.z, centre, range, size);
         if (px < -10 || py < -10 || px > size + 10 || py > size + 10) continue;
         drawSymbol(g, m.shape ?? "dot", m.colour, px, py, m.size * k);
-        if (m.label) {
+        if (m.label && !far) {
           g.fillStyle = "#fff";
           g.strokeStyle = "rgba(0,0,0,.85)";
           g.lineWidth = 3;
@@ -263,12 +348,30 @@ export function createMinimap(base: {
           g.fillText(m.label, px + 8 * k, py + 4 * k);
         }
       }
+      // towns, villages and hamlets by name, the smaller ones only when zoomed in enough to need them
+      for (const p of places) {
+        const big = p.kind === "town" || p.kind === "village";
+        if (!big && range > 4000) continue;
+        const { px, py } = toMap(p.x, p.z, centre, range, size);
+        if (px < -60 || py < -20 || px > size + 60 || py > size + 20) continue;
+        g.font = p.kind === "town" ? `bold ${Math.round(16 * k)}px Georgia, serif` : big ? `bold ${Math.round(13 * k)}px Georgia, serif` : `italic ${Math.round(11 * k)}px Georgia, serif`;
+        g.textAlign = "center";
+        g.lineWidth = 4;
+        g.strokeStyle = "rgba(0,0,0,.8)";
+        g.fillStyle = p.kind === "town" ? "#fff4c8" : "#f2f2f2";
+        g.strokeText(p.name, px, py);
+        g.fillText(p.name, px, py);
+        g.textAlign = "left";
+      }
+      g.font = `bold ${Math.round(11 * k)}px ui-monospace, Menlo, monospace`;
       you(g, size / 2, size / 2, heading, 1.4 * k);
-      // a scale bar: 250 m
-      const bar = (250 / BIG_RANGE) * size;
+      // a scale bar of a round length
+      const metres = scaleLength(range);
+      const bar = metres * scale;
       g.fillStyle = "#fff";
       g.fillRect(16, size - 22, bar, 4);
-      g.fillText("250 m", 16, size - 30);
+      g.fillText(metres >= 1000 ? `${metres / 1000} km` : `${metres} m`, 16, size - 30);
+      g.fillText("scroll or + / - to zoom", size - 200 * k * 0.9, size - 12);
       g.fillText("N ↑", size - 46, 26);
     },
   };

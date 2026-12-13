@@ -172,7 +172,8 @@ and about a third of the buildings you can go into have a packet or two
 lying on the floor inside, which you can spot through the windows.
 
 N shows or hides the corner map; M opens a large map with a key to every
-symbol: drug packets by colour, cash, dealers, police (a pig in a blue hat),
+symbol (scroll, + and -, or the D-pad zoom it from a street, where every
+building is drawn, out to the whole coast with its towns and villages named): drug packets by colour, cash, dealers, police (a pig in a blue hat),
 pubs (a pint), weapons, aircraft and your car.
 
 Buildings have a storey for every row of windows, and the floors inside line

@@ -530,6 +530,8 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyM" && !e.repeat) minimap.toggleBig();
     if (e.code === "KeyN" && !e.repeat) minimap.toggle();
+    if (minimap.bigOpen() && (e.code === "Equal" || e.code === "NumpadAdd")) minimap.zoomBig(1);
+    if (minimap.bigOpen() && (e.code === "Minus" || e.code === "NumpadSubtract")) minimap.zoomBig(-1);
   });
 
   // Time of day and weather: two real seconds to a game minute.
@@ -789,7 +791,10 @@ async function start(): Promise<void> {
   let places: Places = { places: [], areas: [] };
   fetch(`${WORLD_URL}places.json`)
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`places.json: ${r.status}`))))
-    .then((j) => (places = parsePlaces(j)))
+    .then((j) => {
+      places = parsePlaces(j);
+      minimap.setPlaces(places.places);
+    })
     .catch((e) => console.warn(e));
   let district = "";
   // smoke and fire from a damaged car
@@ -1047,6 +1052,10 @@ async function start(): Promise<void> {
     }
     for (const b of down) {
       if (BUTTONS[b]?.key) key(BUTTONS[b].key!, true);
+      if ((b === 14 || b === 15) && minimap.bigOpen()) {
+        minimap.zoomBig(b === 15 ? 1 : -1); // with the map open, the d-pad zooms it
+        continue;
+      }
       if (b === 14 || b === 15) {
         // the previous or next weapon slot you have something in
         const slots = combat.slots();
@@ -1088,6 +1097,7 @@ async function start(): Promise<void> {
     if (wheel.isOpen()) wheel.move(e.movementX, e.movementY);
   });
   window.addEventListener("wheel", (e) => {
+    if (minimap.bigOpen()) minimap.zoomBig(e.deltaY < 0 ? 1 : -1);
     const slot = wheel.isOpen() ? wheel.hovered() : undefined;
     if (slot) combat.cycle(slot, e.deltaY > 0 ? 1 : -1);
   });
