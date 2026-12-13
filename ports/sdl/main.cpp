@@ -40,6 +40,28 @@ std::string readText(const std::string& path) {
   return ss.str();
 }
 
+/**
+ * A face button by the label on it. SDL names them by position on an Xbox pad (A at the bottom), but a
+ * Switch pad's A is on the right and B at the bottom, and X on top and Y on the left: swapped in pairs.
+ */
+int labelled(int button) {
+#ifdef __SWITCH__
+  switch (button) {
+    case SDL_CONTROLLER_BUTTON_A: return SDL_CONTROLLER_BUTTON_B;
+    case SDL_CONTROLLER_BUTTON_B: return SDL_CONTROLLER_BUTTON_A;
+    case SDL_CONTROLLER_BUTTON_X: return SDL_CONTROLLER_BUTTON_Y;
+    case SDL_CONTROLLER_BUTTON_Y: return SDL_CONTROLLER_BUTTON_X;
+    default: return button;
+  }
+#else
+  return button;
+#endif
+}
+
+bool held(SDL_GameController* pad, int labelledButton) {
+  return pad && SDL_GameControllerGetButton(pad, SDL_GameControllerButton(labelled(labelledButton)));
+}
+
 float axis(SDL_GameController* pad, SDL_GameControllerAxis a) {
   if (!pad) return 0;
   const float v = SDL_GameControllerGetAxis(pad, a) / 32767.0f;
@@ -165,7 +187,7 @@ int main(int argc, char** argv) {
         if (e.type == SDL_CONTROLLERDEVICEADDED && !pad) pad = SDL_GameControllerOpen(e.cdevice.which);
         if (e.type == SDL_CONTROLLERBUTTONDOWN) {
           // pressed this frame: + opens and shuts the menu, the D-pad, A and B work it
-          switch (e.cbutton.button) {
+          switch (labelled(e.cbutton.button)) {
             case SDL_CONTROLLER_BUTTON_START: pressed.plus = true; break;
             case SDL_CONTROLLER_BUTTON_Y: pressed.use = true; break;
             case SDL_CONTROLLER_BUTTON_A: pressed.a = true; break;
@@ -215,8 +237,8 @@ int main(int argc, char** argv) {
       in.lookY = axis(pad, SDL_CONTROLLER_AXIS_RIGHTY);
       in.throttle = axis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
       in.brake = axis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
-      in.run = pad && (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_B) || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_LEFTSTICK));
-      in.jump = pad && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_A);
+      in.run = held(pad, SDL_CONTROLLER_BUTTON_B) || held(pad, SDL_CONTROLLER_BUTTON_LEFTSTICK);
+      in.jump = held(pad, SDL_CONTROLLER_BUTTON_A);
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       in.moveY += float(keys[SDL_SCANCODE_S]) - float(keys[SDL_SCANCODE_W]);
       in.moveX += float(keys[SDL_SCANCODE_D]) - float(keys[SDL_SCANCODE_A]);
