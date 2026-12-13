@@ -102,3 +102,28 @@ export function stepTrain(t: Train, r: Railway, dt: number): { arrived?: string;
   }
   return undefined;
 }
+
+/**
+ * The line cut down to the stations `keep` accepts (those in the built world), running `beyond` metres
+ * past the first and last of them, so trains and timetables never set off into the unbuilt distance.
+ */
+export function trimRailway(r: Railway, keep: (x: number, z: number) => boolean, beyond = 300): Railway {
+  const kept = r.stations.filter((s) => keep(s.x, s.z));
+  if (kept.length < 2) return r;
+  const from = Math.max(0, kept[0].along - beyond);
+  const to = Math.min(r.length, kept[kept.length - 1].along + beyond);
+  const points: number[] = [];
+  const at = (a: number) => {
+    const p = trackAt(r, a);
+    points.push(p.x, p.z);
+  };
+  at(from);
+  for (let i = 0; i < r.at.length; i++) if (r.at[i] > from && r.at[i] < to) points.push(r.points[i * 2], r.points[i * 2 + 1]);
+  at(to);
+  return parseRailway({
+    line: points,
+    stations: kept.map((s) => ({ name: s.name, x: s.x, z: s.z })),
+    platforms: r.platforms,
+    crossings: r.crossings,
+  });
+}

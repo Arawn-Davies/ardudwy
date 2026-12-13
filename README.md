@@ -109,7 +109,8 @@ sea, the lakes or the reservoir. Cars take damage from what they hit and
 from hard landings, lose power past half-wrecked, smoke, and when wrecked
 catch fire and go up; a big crash hurts the driver. V (or R3) always brings
 a fresh car, even from inside a wreck. Go down and you're told what did it
-("WASTED: Shot by the police") and come round somewhere random in town.
+("WASTED: Shot by the police") and come round on a street within a mile or
+so of where you went down.
 
 With photographed surfaces (high and ultra), walls, the castle, roofs, roads and the ground wear
 photographed materials (CC0, from ambientCG; see public/textures/README.md)
@@ -275,8 +276,8 @@ or hear trouble run, and about one in four comes at you with their fists.
 Witnessed crimes raise your wanted level (Heddlu, up to five); the police
 turn out in proportion, coming to grab you at one and shooting from two.
 Stay out of their sight for 20 seconds to drop a level. Your health (Iechyd)
-recovers when you are left alone; at none you come round by the castle with
-the slate wiped clean. Knocked-out people are back on their feet elsewhere
+recovers when you are left alone; at none you come round on a street nearby
+with the slate wiped clean. Knocked-out people are back on their feet elsewhere
 after 25 seconds.
 
 Buildings and the castle walls are solid on foot and in the car: the car

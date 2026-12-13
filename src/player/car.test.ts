@@ -472,3 +472,11 @@ test("a bicycle (low power) backs up slowly, not at a car's reversing speed", ()
   run(car, { ...coast, throttle: -1 }, 1.5);
   expect(Math.abs(bike.speed)).toBeLessThan(Math.abs(car.speed) * 0.6);
 });
+
+test("however long you hold reverse on a bicycle, it backs up no faster than a walk", () => {
+  const bike = newCar(0, 0, 0);
+  bike.tune = 0.5;
+  run(bike, { ...coast, throttle: -1 }, 5);
+  expect(bike.speed).toBeLessThan(0);
+  expect(Math.abs(bike.speed)).toBeLessThanOrEqual(1.6);
+});

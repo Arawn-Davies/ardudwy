@@ -12,7 +12,7 @@ export type ControlState = {
   yaw: number;
   pitch: number;
   walker: { x: number; y: number; z: number };
-  car?: { x: number; z: number; heading: number; speed: number };
+  car?: { x: number; z: number; heading: number; speed: number; damage?: number };
 };
 
 const LOOK_SENSITIVITY = 0.002; // radians per pixel
@@ -314,7 +314,7 @@ export function attachControls(
       yaw,
       pitch,
       walker: { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z },
-      ...(car ? { car: { x: car.x, z: car.z, heading: car.heading, speed: car.speed } } : {}),
+      ...(car ? { car: { x: car.x, z: car.z, heading: car.heading, speed: car.speed, damage: car.damage } } : {}),
     }),
     restore: (state: ControlState) => {
       yaw = state.yaw;
@@ -326,6 +326,7 @@ export function attachControls(
       if (state.car) {
         placeCar(state.car.x, state.car.z, state.car.heading);
         car!.speed = state.car.speed;
+        car!.damage = state.car.damage ?? 0;
       }
       mode = state.mode === "drive" && !car ? "walk" : state.mode;
       figure.visible = mode === "walk";

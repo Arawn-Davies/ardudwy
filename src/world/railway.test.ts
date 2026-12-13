@@ -61,3 +61,22 @@ test("at the end of the line it turns back", () => {
   }
   expect(turned).toBe(true);
 });
+
+import { trimRailway } from "./railway";
+
+test("the line is trimmed to the stations in the world, and a little beyond the end ones", () => {
+  const r = parseRailway({
+    line: [0, 0, 1000, 0, 2000, 0, 3000, 0],
+    stations: [
+      { name: "Off the map", x: 100, z: 0 },
+      { name: "A", x: 1200, z: 0 },
+      { name: "B", x: 2500, z: 0 },
+    ],
+  });
+  const t = trimRailway(r, (x) => x > 900, 200);
+  expect(t.stations.map((s) => s.name)).toEqual(["A", "B"]);
+  expect(t.points[0]).toBeCloseTo(1000, 3);
+  expect(t.points[t.points.length - 2]).toBeCloseTo(2700, 3);
+  expect(t.stations[0].along).toBeCloseTo(200, 3);
+  expect(t.length).toBeCloseTo(1700, 3);
+});

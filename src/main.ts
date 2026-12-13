@@ -63,7 +63,7 @@ import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
 import { lineSolids, postSolid } from "./world/solids";
 import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate, roadsOutside, zoneTest } from "./world/reservoir";
-import { LINE_SPEED, type Railway, type Train, newTrain, parseRailway, stepTrain, trackAt } from "./world/railway";
+import { LINE_SPEED, type Railway, type Train, newTrain, parseRailway, stepTrain, trackAt, trimRailway } from "./world/railway";
 import { type Vehicle, buildDriveGraph, densityAt, laneOffset, spawnVehicle, stepTraffic, vehiclePose } from "./npc/traffic";
 import { WEAPONS } from "./combat/weapons";
 import { buildWeaponMesh } from "./combat/weaponMesh";
@@ -513,6 +513,16 @@ async function start(): Promise<void> {
   // anything that puts you somewhere new (waking up after dying, a blackout, a teleport) first takes you
   // out of whatever you were in: a building, a train, off a bicycle, out of the aircraft, a conversation
   let leaveEverything: () => void = () => {};
+  /** A street within a mile or so of you, chosen at random (where you come round): the coast is long. */
+  const nearbyStreet = () => {
+    const me = controls.player();
+    const near = walkGraph.streets.filter((s) => Math.hypot(walkGraph.x(s) - me.x, walkGraph.z(s) - me.z) < 1500);
+    const pool = near.length ? near : walkGraph.streets;
+    const n = pool[Math.floor(Math.random() * pool.length)];
+    const x = walkGraph.x(n);
+    const z = walkGraph.z(n);
+    return { x, z, name: districtAt(places, x, z, Math.max(world.groundHeight(x, z), SEA_LEVEL)) };
+  };
   const combat = createCombat({
     scene,
     camera,
@@ -522,16 +532,7 @@ async function start(): Promise<void> {
     groundHeight: (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL),
     obstacles: () => obstacles,
     controls: { ...controls, respawn: (x: number, z: number) => (leaveEverything(), controls.respawn(x, z)) },
-    respawnAt: () => {
-      // a street within a mile or so of where you went down, chosen at random each time (the coast is long)
-      const me = controls.player();
-      const near = walkGraph.streets.filter((s) => Math.hypot(walkGraph.x(s) - me.x, walkGraph.z(s) - me.z) < 1500);
-      const pool = near.length ? near : walkGraph.streets;
-      const n = pool[Math.floor(Math.random() * pool.length)];
-      const x = walkGraph.x(n);
-      const z = walkGraph.z(n);
-      return { x, z, name: districtAt(places, x, z, Math.max(world.groundHeight(x, z), SEA_LEVEL)) };
-    },
+    respawnAt: () => nearbyStreet(),
     message: (text) => overlay.say(text),
     onKnockOut: (x, z) => dropCash(cashDrops, x, z, dropSeed++),
   });
@@ -650,10 +651,13 @@ async function start(): Promise<void> {
     scene.add(room);
     // the room's lights: the pooled ones, moved in
     const spots = (room.userData.lightSpots as THREE.Vector3[] | undefined) ?? [];
-    roomLights.forEach((l, k) => {
-      l.intensity = k < spots.length ? 14 : 0;
-      if (k < spots.length) l.position.copy(spots[k]);
-    });
+    if (spots.length) {
+      // one light for the room, a little brighter and further-reaching than a room's own would be
+      roomLights[0].position.copy(spots[0]);
+      roomLights[0].color.setHex(0xffe2b8);
+      roomLights[0].distance = 24;
+      roomLights[0].intensity = 18;
+    }
     const plan = room.userData.plan as Plan;
     indoors = { building: b, room, plan, people: [] };
     const name = pubNames.get(b.id);
@@ -806,16 +810,15 @@ async function start(): Promise<void> {
   };
   // Lights are never added or removed once the game is going (each change rebuilds every shader, a stall
   // of seconds): a few are always in the scene, at nothing, and are moved and turned up when wanted
-  const blastLights = Array.from({ length: 2 }, () => {
-    const l = new THREE.PointLight(0xffa040, 0, 80, 1.5);
+  // One small pool of point lights serves everything (each light, lit or not, costs every pixel on the
+  // screen): the nearest street lamps after dark, a room's light indoors (slot 0), a blast (slot 3)
+  const pointPool = Array.from({ length: 4 }, () => {
+    const l = new THREE.PointLight(0xffc98a, 0, 28, 1.6);
     scene.add(l);
     return l;
   });
-  const roomLights = Array.from({ length: 3 }, () => {
-    const l = new THREE.PointLight(0xffe2b8, 0, 20, 1.6);
-    scene.add(l);
-    return l;
-  });
+  const blastLights = [pointPool[3]];
+  const roomLights = [pointPool[0]];
   let nextBlastLight = 0;
   const blasts: { mesh: THREE.Mesh; light: THREE.PointLight; born: number }[] = [];
   const explode = (x: number, y: number, z: number, at: number) => {
@@ -826,6 +829,8 @@ async function start(): Promise<void> {
     mesh.position.set(x, y + 1, z);
     const light = blastLights[nextBlastLight++ % blastLights.length];
     light.position.copy(mesh.position);
+    light.color.setHex(0xffa040);
+    light.distance = 80;
     light.intensity = 60;
     scene.add(mesh);
     blasts.push({ mesh, light, born: at });
@@ -1018,7 +1023,9 @@ async function start(): Promise<void> {
   fetch(`${WORLD_URL}railway.json`)
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`railway.json: ${r.status}`))))
     .then((j) => {
-      const r = parseRailway(j);
+      // only the stations in the built world (the line runs on south, to Dyffryn and beyond, off the map)
+      const built = new Set(manifest.tiles.map((t) => `${t.tx}_${t.tz}`));
+      const r = trimRailway(parseRailway(j), (x, z) => built.has(`${Math.floor(x / manifest.tileSize)}_${Math.floor(z / manifest.tileSize)}`));
       rail = r;
       // the line has its own heights: the terrain and its own bridges, never a road bridge over it
       const ground = (x: number, z: number) => Math.max(world.railHeight(x, z), SEA_LEVEL);
@@ -1123,7 +1130,10 @@ async function start(): Promise<void> {
         const tex = new THREE.CanvasTexture(c);
         const board = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex }));
         board.scale.set(4, 2, 1);
-        board.position.set(st.x, ground(st.x, st.z) + 2.0, st.z);
+        // on the platform, beside the track (not on the line itself, where you'd stand in it)
+        const tp = trackAt(r, st.along);
+        const bx = st.x + Math.cos(tp.heading) * 5, bz = st.z - Math.sin(tp.heading) * 5;
+        board.position.set(bx, ground(bx, bz) + 2.0, bz);
         scene.add(board);
         boards.push({ name: st.name, canvas: c, tex, shown: "" });
       }
@@ -1346,11 +1356,7 @@ async function start(): Promise<void> {
   posts.castShadow = true;
   posts.name = "lamps";
   scene.add(posts, heads);
-  const lampLights = Array.from({ length: 8 }, () => {
-    const l = new THREE.PointLight(0xffc98a, 0, 28, 1.6);
-    scene.add(l);
-    return l;
-  });
+  const lampLights = pointPool;
   const headlight = new THREE.SpotLight(0xfff2d8, 0, 60, 0.55, 0.5, 1.2);
   headlight.position.set(0, 0.7, -1.5);
   headlight.target.position.set(0, 0, -20);
@@ -1455,7 +1461,7 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (e.code !== "Escape" || e.repeat) return;
     if (menu.isOpen()) menu.back();
-    else if (!talk && !ordering && !recovering && !wheel.isOpen()) openMenu();
+    else if (!talk && !ordering && !recovering && !timetableOpen && !wheel.isOpen()) openMenu();
   });
   // Escape while the pointer is captured releases it rather than sending a key: open the menu then too
   let pointerWasLocked = false;
@@ -1940,8 +1946,10 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (!recovering) return;
     const n = ["Digit1", "Digit2", "Digit3"].indexOf(e.code);
-    if (n >= 0) chooseRecovery(n + 1);
-    if (e.code === "Escape") chooseRecovery(3);
+    if (n >= 0 || e.code === "Escape") {
+      chooseRecovery(n >= 0 ? n + 1 : 3);
+      e.stopImmediatePropagation(); // the choice, not a weapon slot or the menu as well
+    }
   });
 
   // Ordering at the bar: C near the barman; 1 to 9 and 0 to buy; C or Escape to stop.
@@ -1975,7 +1983,12 @@ async function start(): Promise<void> {
       }
       return;
     }
-    if (e.code === "KeyC" && !e.repeat && !talk && atBar()) {
+    // at the bar, C orders; unless one of the regulars is right beside you, when it's them you talk to
+    const regularBeside = () => {
+      const me = controls.player();
+      return !!indoors?.people.some((o) => o.speaker === "regular" && Math.hypot(o.figure.group.position.x - me.x, o.figure.group.position.z - me.z) < 2);
+    };
+    if (e.code === "KeyC" && !e.repeat && !talk && atBar() && !regularBeside()) {
       ordering = true;
       showMenu();
       return;
@@ -2102,7 +2115,7 @@ async function start(): Promise<void> {
   buildGraphics();
   buildGodMode();
   applyGraphics();
-  renderer.setAnimationLoop((now) => {
+  const frame = (now: number) => {
     const real = Math.min((now - last) / 1000, 0.1);
     // paused in the menu; time slows while you choose a weapon
     const dt = menu.isOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1);
@@ -2201,8 +2214,9 @@ async function start(): Promise<void> {
       habit.active = [];
       habit.sanity = 40;
       leaveEverything();
-      controls.respawn(DEFAULT_START.x, DEFAULT_START.z);
-      overlay.say("You lost your grip. You come round by the castle, shaking.");
+      const woke = nearbyStreet();
+      controls.respawn(woke.x, woke.z);
+      overlay.say(`You lost your grip. You come round in ${woke.name}, shaking.`);
     }
     if (high.filter !== lastFilter) {
       canvas.style.filter = high.filter;
@@ -2355,6 +2369,7 @@ async function start(): Promise<void> {
         .concat(atBar() && !ordering ? "C: order at the bar" : "")
         .concat(nearOwnPlane() ? "E: fly your aircraft" : "")
         .concat(nearestBike() ? "E: ride the bicycle" : "")
+        .concat(controls.mode() === "walk" && !indoors && trafficPoses.some((p) => Math.hypot(p.x - controls.player().x, p.z - controls.player().z) < STEAL_REACH) ? "E: take the car (a crime if seen)" : "")
         .concat(controls.mode() === "walk" && Math.hypot(controls.player().x - RESERVOIR_GATE.x, controls.player().z - RESERVOIR_GATE.z) < 3.5 ? gateHint(reservoirGate) : "")
         .concat((() => {
           const k = boardableTrain();
@@ -2470,18 +2485,29 @@ async function start(): Promise<void> {
 
     headMaterial.emissive.setHex(light.lampsOn ? 0xffc070 : 0x000000);
     headMaterial.emissiveIntensity = light.lampsOn ? 2 : 0;
-    if (light.lampsOn) {
-      const c = camera.position;
-      const near = lamps
-        .map((l, i) => ({ i, d: (l.x - c.x) ** 2 + (l.z - c.z) ** 2 }))
-        .sort((a, b) => a.d - b.d)
-        .slice(0, lampLights.length);
-      near.forEach(({ i }, k) => {
-        const l = lamps[i];
-        lampLights[k].position.set(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL) + 5.8, l.z);
-        lampLights[k].intensity = 30;
-      });
-    } else for (const l of lampLights) l.intensity = 0;
+    {
+      // the pool's free slots go to the nearest street lamps after dark (slot 0 is the room's, slot 3 a blast's)
+      const free = lampLights.filter((_l, k) => !(k === 0 && indoors) && !(k === 3 && blasts.length > 0));
+      if (light.lampsOn) {
+        const c = camera.position;
+        const near: { i: number; d: number }[] = [];
+        for (let i = 0; i < lamps.length; i++) {
+          const dx = lamps[i].x - c.x, dz = lamps[i].z - c.z;
+          if (Math.abs(dx) > 200 || Math.abs(dz) > 200) continue; // only those round about
+          near.push({ i, d: dx * dx + dz * dz });
+        }
+        near.sort((a, b) => a.d - b.d);
+        free.forEach((pl, k) => {
+          const n = near[k];
+          if (!n) return void (pl.intensity = 0);
+          const l = lamps[n.i];
+          pl.position.set(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL) + 5.8, l.z);
+          pl.color.setHex(0xffc98a);
+          pl.distance = 28;
+          pl.intensity = 30;
+        });
+      } else for (const l of free) l.intensity = 0;
+    }
     headlight.intensity = light.lampsOn && controls.car() ? 40 : 0;
     if (!windowMaterials || windowMaterials.length === 0) {
       windowMaterials = [];
@@ -2912,6 +2938,24 @@ async function start(): Promise<void> {
       overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles, controls.mph(), peopleNear);
       frames = 0;
       windowStart = now;
+    }
+  };
+  // One subsystem going wrong must not freeze the screen: log it (once per kind of error), and still draw
+  const frameErrors = new Set<string>();
+  renderer.setAnimationLoop((now) => {
+    try {
+      frame(now);
+    } catch (e) {
+      const what = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+      if (!frameErrors.has(what)) {
+        frameErrors.add(what);
+        console.error("frame:", e);
+      }
+      try {
+        renderer.render(scene, camera);
+      } catch {
+        /* nothing more to be done this frame */
+      }
     }
   });
 }

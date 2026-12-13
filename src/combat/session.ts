@@ -13,6 +13,7 @@ const POLICE_BY_LEVEL = [0, 1, 2, 4, 5, 7]; // fewer police than there were: a w
 export const MAX_POLICE = 7;
 const ADS_SPREAD = 0.35; // a gun's spread, aimed down the sights
 const POLICE_SIGHT = 60; // metres
+const POLICE_REHOME = 350; // metres: an officer further off than this is no use to the chase
 const WITNESS = 30; // metres within which a pedestrian sees a quiet crime
 const HEARD = 60; // metres within which a gunshot is heard
 const FIST_ALARM = 12;
@@ -317,6 +318,21 @@ export function createCombat(opts: {
         });
       }
 
+      // officers left far behind (you drove off, they turned out miles away) stand down, and fresh ones
+      // turn out near you instead
+      if (wanted.level > 0) {
+        let retired = false;
+        for (let i = actors.length - 1; i >= 0; i--) {
+          const a = actors[i];
+          if (!a.police) continue;
+          const at = pedestrianPose(a, graph);
+          if (Math.hypot(at.x - player.x, at.z - player.z) > POLICE_REHOME) {
+            actors.splice(i, 1);
+            retired = true;
+          }
+        }
+        if (retired) actors.forEach((a, i) => a.police && crowd.dress(i, true));
+      }
       // the police turn out in proportion to the wanted level
       const police = actors.filter((a) => a.police);
       const wantedPolice = POLICE_BY_LEVEL[wanted.level];
