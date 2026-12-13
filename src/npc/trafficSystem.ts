@@ -7,6 +7,10 @@ import { type Vehicle, buildDriveGraph, densityAt, spawnVehicle, stepTraffic, ve
 
 /** Cars about at once, at the busiest. */
 export const MAX_TRAFFIC = 36;
+/** Metres: a car in the traffic, seen as a circle (you and your car are pushed clear of it). */
+export const TRAFFIC_RADIUS = 1.3;
+/** Metres from a car in the traffic within which you can take it. */
+export const STEAL_REACH = 3.2;
 /** Metres: cars further than this from you are taken off. */
 export const TRAFFIC_NEAR = 650;
 

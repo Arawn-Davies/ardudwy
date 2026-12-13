@@ -61,7 +61,6 @@ App::App(const AppConfig& cfg) {
 
   renderer_ = std::make_unique<Renderer>();
   sea_.upload(seaMesh(45000, seaLevel_));
-  figure_.upload(figureMesh(0x7c6a9a, 0x1f2430));
   text_ = std::make_unique<Text>(cfg.fontFile);
 
   // what's always there (the coarse ground everywhere, the backdrop, water) and the chunks round the
@@ -196,9 +195,21 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   }
   for (const Instanced& t : town_)
     if (t.count) renderer_->draw(t);
-  glm::mat4 me = glm::translate(glm::mat4(1), glm::vec3(view_.x, view_.y, view_.z));
-  me = glm::rotate(me, view_.yaw, glm::vec3(0, 1, 0));
-  renderer_->draw(figure_, me);
+  // you and your car, as the web game builds them
+  {
+    std::vector<Script::MoverShape> added;
+    std::vector<Script::MoverDraw> draws;
+    script_->moversFrame(added, draws);
+    for (const auto& a : added) moverShapes_[a.id].upload(fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow));
+    for (auto& [id, inst] : movers_) inst.count = 0;
+    for (const auto& d : draws) {
+      auto shape = moverShapes_.find(d.id);
+      if (shape == moverShapes_.end() || !shape->second.ready()) continue;
+      Instanced& inst = movers_[d.id];
+      inst.update(shape->second, d.matrices, std::vector<float>(d.matrices.size() / 16 * 3, 1.0f));
+      renderer_->draw(inst);
+    }
+  }
   hud(width, height);
   if (menu_.open) drawMenu(width, height);
 }
@@ -215,6 +226,9 @@ void App::hud(int width, int height) {
     text_->write(line, x, y, 22 * s, glm::vec3(1), 1);
     y += 28 * s;
   }
+  // driving: the speed, bottom right; and what you can do here, bottom centre
+  if (view_.driving) text_->write(std::to_string(int(std::round(view_.mph))) + " mph", x, height - 30 * s, 28 * s, glm::vec3(1), 1);
+  if (!view_.hint.empty()) text_->write(view_.hint, width / 2.0f, height - 30 * s, 20 * s, glm::vec3(1), 0.5f);
   text_->end();
 }
 

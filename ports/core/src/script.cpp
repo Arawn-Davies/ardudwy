@@ -182,6 +182,9 @@ View Script::step(const PadInput& pad, float dt) {
   JS_SetPropertyStr(ctx, in, "lookY", JS_NewFloat64(ctx, pad.lookY));
   JS_SetPropertyStr(ctx, in, "run", JS_NewBool(ctx, pad.run));
   JS_SetPropertyStr(ctx, in, "jump", JS_NewBool(ctx, pad.jump));
+  JS_SetPropertyStr(ctx, in, "throttle", JS_NewFloat64(ctx, pad.throttle));
+  JS_SetPropertyStr(ctx, in, "brake", JS_NewFloat64(ctx, pad.brake));
+  JS_SetPropertyStr(ctx, in, "use", JS_NewBool(ctx, pad.use));
   JSValue args[2] = {in, JS_NewFloat64(ctx, dt)};
   JSValue r = JS_Call(ctx, impl_->stepFn, impl_->player, 2, args);
   JS_FreeValue(ctx, args[0]);
@@ -207,6 +210,9 @@ View Script::step(const PadInput& pad, float dt) {
   v.place = s ? s : "";
   JS_FreeCString(ctx, s);
   JS_FreeValue(ctx, place);
+  v.driving = str(ctx, r, "mode") == "drive";
+  v.mph = float(num(ctx, r, "mph"));
+  v.hint = str(ctx, r, "hint");
   JS_FreeValue(ctx, r);
   return v;
 }
@@ -243,6 +249,26 @@ std::unordered_map<std::string, uint32_t> Script::coverColours() {
   return out;
 }
 
+
+void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws) {
+  JSContext* ctx = impl_->ctx;
+  JSValue r = callMethod(ctx, impl_->game, "moversFrame", 0, nullptr);
+  JSValue a = JS_GetPropertyStr(ctx, r, "added");
+  for (int k = 0, n = int(num(ctx, a, "length")); k < n; k++) {
+    JSValue m = JS_GetPropertyUint32(ctx, a, uint32_t(k));
+    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow"))}});
+    JS_FreeValue(ctx, m);
+  }
+  JS_FreeValue(ctx, a);
+  JSValue d = JS_GetPropertyStr(ctx, r, "draws");
+  for (int k = 0, n = int(num(ctx, d, "length")); k < n; k++) {
+    JSValue m = JS_GetPropertyUint32(ctx, d, uint32_t(k));
+    draws.push_back({int(num(ctx, m, "id")), typedArray<float>(ctx, m, "matrices")});
+    JS_FreeValue(ctx, m);
+  }
+  JS_FreeValue(ctx, d);
+  JS_FreeValue(ctx, r);
+}
 
 int Script::setSolids(const std::vector<uint8_t>& bytes, float tileSize) {
   JSContext* ctx = impl_->ctx;

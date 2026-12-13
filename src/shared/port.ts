@@ -19,7 +19,13 @@ import type { Road } from "../world/roads";
 import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, buildWalkGraph, pedestrianPoseInto, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
 import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
-import { createTraffic } from "../npc/trafficSystem";
+import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
+import { buildHumanFigure, strideAfter } from "../npc/human";
+import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, newCar, stepCar } from "../player/car";
+import { coast, driveStep } from "../player/drive";
+import { buildCarMesh, setCarPaint, setCarShape } from "../player/carMesh";
+import { CAR_KINDS, type CarKind } from "../player/carKinds";
+import { type RoadIndex, buildRoadIndex, onRoad } from "../world/roadIndex";
 
 export { look };
 
@@ -27,7 +33,19 @@ export { look };
 export type FloorAt = (x: number, z: number) => number;
 
 /** What the controller says this frame: the left stick to move, the right to look. */
-export type PadInput = { moveX: number; moveY: number; lookX: number; lookY: number; run: boolean; jump: boolean };
+export type PadInput = {
+  moveX: number;
+  moveY: number;
+  lookX: number;
+  lookY: number;
+  run: boolean;
+  jump: boolean;
+  /** The triggers, 0 to 1: ZR to go, ZL to brake or reverse. */
+  throttle?: number;
+  brake?: number;
+  /** Y pressed this frame: get in or out of a car (or take one from the traffic). */
+  use?: boolean;
+};
 
 export type View = {
   /** Where your feet are. */
@@ -42,11 +60,54 @@ export type View = {
   target: { x: number; y: number; z: number };
   /** The name of where you are, in the chosen language. */
   place: string;
+  /** On foot or at the wheel, and how fast (mph) when driving. */
+  mode: "walk" | "drive";
+  mph: number;
+  /** A line for the screen: what you can do here (get in, take a car), or what just happened. */
+  hint: string;
 };
 
 const LOOK_SPEED = 2.4; // radians a second at full stick
 const CAMERA_DISTANCE = 4.5;
 const HEAD = 1.5;
+const CAMERA_CLEARANCE = 0.4; // metres the chase camera stays above the ground
+const REACH = 5; // metres within which you can get into your car
+const MPH = 2.23694; // metres per second to miles per hour
+
+/** The traffic and the roads, once the town's made (for taking cars, and the car's grip on the road). */
+let town: { traffic: ReturnType<typeof createTraffic>; roadIndex: RoadIndex } | undefined;
+
+/** Things that move, drawn by the port: built from the web game's own models (your figure, your car). */
+const movers = new THREE.Group();
+const moverIds = new Map<THREE.Mesh, number>();
+let moverNext = 0;
+/**
+ * The movers this frame: shapes not seen before (sent once), then which shapes to draw where (each
+ * mesh's world matrix), grouped by shape.
+ */
+export function moversFrame() {
+  movers.updateMatrixWorld(true);
+  const added: (Shape & { id: number })[] = [];
+  const by = new Map<number, number[]>();
+  const walk = (o: THREE.Object3D) => {
+    if (!o.visible) return;
+    const m = o as THREE.Mesh;
+    if (m.isMesh && m.geometry?.getAttribute("position")) {
+      let id = moverIds.get(m);
+      if (id === undefined) {
+        id = moverNext++;
+        moverIds.set(m, id);
+        added.push({ ...meshShape(m), id });
+      }
+      const list = by.get(id) ?? [];
+      list.push(...m.matrixWorld.elements);
+      by.set(id, list);
+    }
+    for (const c of o.children) walk(c);
+  };
+  walk(movers);
+  return { added, draws: [...by].map(([id, list]) => ({ id, matrices: new Float32Array(list) })) };
+}
 
 /** Everything solid (the bake's solids.bin), once it's read: the walls you and everyone walk round. */
 let obstacles: ObstacleIndex | undefined;
@@ -74,35 +135,179 @@ export function setSolids(buffer: ArrayBuffer, tileSize: number): number {
 export const settings: Settings = { ...DEFAULT_SETTINGS };
 const deadzone = (v: number) => (Math.abs(v) < settings.deadzone ? 0 : (v - Math.sign(v) * settings.deadzone) / (1 - settings.deadzone));
 
+/**
+ * You: on foot (the web game's walker and follow camera) or at the wheel (its car, handling and chase
+ * camera), drawn as its own figure and car through the movers. Y gets you into your car, or hauls the
+ * driver out of a car in the traffic near you and takes theirs.
+ */
 export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson: unknown, language: Lang = "en") {
   useLang(language);
   const places: Places = parsePlaces(placesJson);
   const walker: Walker = { pos: { x, y: floorAt(x, z), z } as Walker["pos"], vy: 0, grounded: true };
   let yaw = 0;
   let pitch = -0.15;
+  let lookRound = 0; // how far round from the car's heading you're looking, when driving
+  let mode: "walk" | "drive" = "walk";
+  let hint = "";
+  let hintFor = 0;
+  const say = (text: string) => {
+    hint = text;
+    hintFor = 4;
+  };
+  // the figure: the web game's own, walking
+  const figure = buildHumanFigure(4242);
+  movers.add(figure.group);
+  let stride = 0;
+  let lastX = x, lastZ = z;
+  // your car: parked beside you at the start, as the web game's own car
+  const carMesh = buildCarMesh();
+  movers.add(carMesh);
+  const driver = buildHumanFigure(4242);
+  driver.sit();
+  driver.group.visible = false;
+  carMesh.add(driver.group);
+  const kind: CarKind = "hatchback";
+  setCarShape(carMesh, CAR_KINDS[kind].scale);
+  const seat = () => driver.group.position.set(0.3, 0.38 + (CAR_KINDS[kind].scale[1] - 1) * 0.9, 0.25);
+  seat();
+  const ground = (px: number, pz: number) => Math.max(floorAt(px, pz), look.SEA_LEVEL);
+  const solidAt = (px: number, pz: number, radius: number) => {
+    let clear = clearOf(px, pz, radius);
+    // the traffic is solid too: you and your car are pushed clear of it
+    for (const p of town?.traffic.poses() ?? []) {
+      const dx = clear.x - p.x, dz = clear.z - p.z;
+      const d = Math.hypot(dx, dz);
+      const need = radius + TRAFFIC_RADIUS;
+      if (d < need && d > 1e-6) clear = { x: p.x + (dx / d) * need, z: p.z + (dz / d) * need };
+    }
+    return clear;
+  };
+  const surfaceAt = (px: number, pz: number) => (town && onRoad(px, pz, town.roadIndex) ? ROAD_SURFACE : GROUND_SURFACE);
+  let car: Car = (() => {
+    const at = clearOf(x + 4, z, CAR_RADIUS);
+    const c = newCar(at.x, at.z, 0);
+    stepCar(c, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
+    return c;
+  })();
+  let paint = 0x2a6fb0;
+  setCarPaint(carMesh, paint);
+
+  const use = () => {
+    if (mode === "drive") {
+      // out, on the kerb side
+      const out = clearOf(car.x + Math.cos(car.heading) * -1.6, car.z - Math.sin(car.heading) * -1.6, WALKER_RADIUS);
+      walker.pos.x = out.x;
+      walker.pos.z = out.z;
+      walker.pos.y = floorAt(out.x, out.z);
+      walker.vy = 0;
+      mode = "walk";
+      yaw = car.heading;
+      return;
+    }
+    const me = walker.pos;
+    const own = Math.hypot(car.x - me.x, car.z - me.z);
+    // a car in the traffic, nearer than your own: haul the driver out and take it
+    const poses = town?.traffic.poses() ?? [];
+    let best = -1;
+    let bestD = STEAL_REACH;
+    poses.forEach((p, k) => {
+      const d = Math.hypot(p.x - me.x, p.z - me.z);
+      if (d < bestD && d < own) {
+        bestD = d;
+        best = k;
+      }
+    });
+    if (best >= 0 && town) {
+      const p = poses[best];
+      const v = town.traffic.vehicles[best];
+      paint = v.colour;
+      setCarPaint(carMesh, paint);
+      town.traffic.remove(best);
+      car = newCar(p.x, p.z, p.heading);
+      stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
+      mode = "drive";
+      lookRound = 0;
+      say(t("You haul the driver out and take the car."));
+      return;
+    }
+    if (own < REACH) {
+      mode = "drive";
+      lookRound = 0;
+    }
+  };
+
   return {
-    /** Advance `dt` seconds with this frame's controller input, and say where everything is. */
     step(pad: PadInput, dt: number): View {
+      if (pad.use) use();
       const speed = LOOK_SPEED * settings.sensitivity;
-      yaw -= deadzone(pad.lookX) * speed * dt;
-      pitch = Math.max(-1.2, Math.min(0.6, pitch - deadzone(pad.lookY) * (settings.invertY ? -1 : 1) * speed * dt));
-      stepWalker(walker, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), run: pad.run, jump: pad.jump }, yaw, dt, floorAt);
-      const clear = clearOf(walker.pos.x, walker.pos.z, WALKER_RADIUS);
-      walker.pos.x = clear.x;
-      walker.pos.z = clear.z;
-      const cam = followCamera(walker.pos, yaw, pitch, CAMERA_DISTANCE);
-      // never under the ground
-      cam.y = Math.max(cam.y, floorAt(cam.x, cam.z) + 0.4);
-      const p = walker.pos;
+      const lx = deadzone(pad.lookX), ly = deadzone(pad.lookY) * (settings.invertY ? -1 : 1);
+      let cam: { x: number; y: number; z: number };
+      let target: { x: number; y: number; z: number };
+      const me = walker.pos;
+      if (mode === "drive") {
+        driveStep(
+          car,
+          { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), steer: deadzone(pad.moveX), handbrake: pad.run },
+          dt,
+          ground,
+          solidAt,
+          CAR_RADIUS,
+          surfaceAt,
+        );
+        // look about with the right stick; it swings back behind when let go
+        lookRound = lx ? lookRound - lx * speed * dt : lookRound * Math.max(0, 1 - dt * 2);
+        pitch = Math.min(0.2, Math.max(-0.7, pitch - ly * speed * dt));
+        yaw = car.heading + lookRound;
+        const c = followCamera({ x: car.x, y: car.y, z: car.z } as Walker["pos"], yaw, pitch, CHASE_DISTANCE);
+        c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE);
+        cam = c;
+        target = { x: car.x, y: car.y + 1.2, z: car.z };
+        me.x = car.x;
+        me.z = car.z;
+        me.y = car.y;
+        if (hintFor <= 0) hint = "";
+      } else {
+        coast(car, dt, ground, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
+        yaw -= lx * speed * dt;
+        pitch = Math.max(-1.2, Math.min(0.6, pitch - ly * speed * dt));
+        stepWalker(walker, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), run: pad.run, jump: pad.jump }, yaw, dt, floorAt);
+        const clear = solidAt(me.x, me.z, WALKER_RADIUS);
+        me.x = clear.x;
+        me.z = clear.z;
+        const c = followCamera(me, yaw, pitch, CAMERA_DISTANCE);
+        c.y = Math.max(c.y, floorAt(c.x, c.z) + 0.4); // never under the ground
+        cam = c;
+        target = { x: me.x, y: me.y + HEAD, z: me.z };
+        // what you could do here
+        const near = Math.hypot(car.x - me.x, car.z - me.z) < REACH;
+        const steal = (town?.traffic.poses() ?? []).some((p) => Math.hypot(p.x - me.x, p.z - me.z) < STEAL_REACH);
+        if (hintFor <= 0) hint = steal ? t("Y: take the car (a crime if seen)") : near ? t("Y: get in") : "";
+      }
+      hintFor -= dt;
+      // the figure walks with you, and the car sits on its springs, as the web game draws them
+      const moved = Math.hypot(me.x - lastX, me.z - lastZ);
+      lastX = me.x;
+      lastZ = me.z;
+      if (moved < 3) stride = strideAfter(stride, moved);
+      figure.group.visible = mode === "walk";
+      figure.group.position.set(me.x, me.y, me.z);
+      figure.group.rotation.y = yaw;
+      figure.animate(moved > 1e-4 ? stride : 0);
+      carMesh.position.set(car.x, car.y, car.z);
+      carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean));
+      driver.group.visible = mode === "drive";
       return {
-        x: p.x,
-        y: p.y,
-        z: p.z,
+        x: me.x,
+        y: me.y,
+        z: me.z,
         yaw,
         pitch,
         camera: { x: cam.x, y: cam.y, z: cam.z },
-        target: { x: p.x, y: p.y + HEAD, z: p.z },
-        place: t(districtAt(places, p.x, p.z, p.y)),
+        target,
+        place: t(districtAt(places, me.x, me.z, me.y)),
+        mode,
+        mph: mode === "drive" ? Math.abs(car.speed) * MPH : 0,
+        hint,
       };
     },
   };
@@ -211,18 +416,19 @@ const PEOPLE_REFRESH = 0.5;
 
 /** A shape to draw many of: its arrays, colour (sRGB hex) and whether it glows after dark. */
 type Shape = { name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number };
-const shapeOf = (m: THREE.InstancedMesh, glow = 0): Shape => {
-  const g = m.geometry;
-  const mat = m.material as THREE.MeshStandardMaterial;
+const shapeOf = (m: THREE.InstancedMesh, glow = 0): Shape => meshShape(m, glow);
+function meshShape(m: THREE.Mesh, glow = 0): Shape {
+  const g = m.geometry.index ? m.geometry : m.geometry;
+  const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
   return {
     name: m.name,
     position: g.getAttribute("position").array as Float32Array,
     normal: g.getAttribute("normal").array as Float32Array,
     index: g.getIndex() ? new Uint32Array(g.getIndex()!.array) : undefined,
-    hex: mat.color ? mat.color.getHex() : 0xffffff,
-    glow,
+    hex: mat?.color ? mat.color.getHex() : 0xffffff,
+    glow: glow || (mat?.emissive && mat.emissive.getHex() !== 0 ? 1 : 0),
   };
-};
+}
 /** An instanced mesh's matrices and colours this frame, for the port to draw. */
 const instancesOf = (m: THREE.InstancedMesh) => ({
   matrices: (m.instanceMatrix.array as Float32Array).subarray(0, m.count * 16),
@@ -238,6 +444,7 @@ const instancesOf = (m: THREE.InstancedMesh) => ({
 export function createTown(roads: Road[], floorAt: FloorAt) {
   const people = createPeople(roads, floorAt);
   const traffic = createTraffic(roads, (x, z) => floorAt(x, z));
+  town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
   let clockSeconds = 0;
   const timing = { people: 0, traffic: 0, frames: 0 };
   return {

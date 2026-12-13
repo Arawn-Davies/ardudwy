@@ -156,6 +156,7 @@ int main(int argc, char** argv) {
       at = comma + 1;
     }
     int shotFrames = 0;
+    bool gas = false;  // (scripted: the accelerator held from "gas" on)
     for (int frame = 0; running; frame++) {
       SDL_Event e;
       PadInput pressed;
@@ -166,6 +167,7 @@ int main(int argc, char** argv) {
           // pressed this frame: + opens and shuts the menu, the D-pad, A and B work it
           switch (e.cbutton.button) {
             case SDL_CONTROLLER_BUTTON_START: pressed.plus = true; break;
+            case SDL_CONTROLLER_BUTTON_Y: pressed.use = true; break;
             case SDL_CONTROLLER_BUTTON_A: pressed.a = true; break;
             case SDL_CONTROLLER_BUTTON_B: pressed.b = true; break;
             case SDL_CONTROLLER_BUTTON_DPAD_UP: pressed.up = true; break;
@@ -178,6 +180,7 @@ int main(int argc, char** argv) {
         if (e.type == SDL_KEYDOWN && !e.key.repeat) {
           switch (e.key.keysym.sym) {
             case SDLK_ESCAPE: pressed.plus = true; break;
+            case SDLK_e: pressed.use = true; break;
             case SDLK_RETURN: pressed.a = true; break;
             case SDLK_BACKSPACE: pressed.b = true; break;
             case SDLK_UP: pressed.up = true; break;
@@ -203,11 +206,15 @@ int main(int argc, char** argv) {
         in.down |= p == "down";
         in.left |= p == "left";
         in.right |= p == "right";
+        in.use |= p == "y";
+        gas |= p == "gas";
       }
       in.moveX = axis(pad, SDL_CONTROLLER_AXIS_LEFTX);
       in.moveY = axis(pad, SDL_CONTROLLER_AXIS_LEFTY);
       in.lookX = axis(pad, SDL_CONTROLLER_AXIS_RIGHTX);
       in.lookY = axis(pad, SDL_CONTROLLER_AXIS_RIGHTY);
+      in.throttle = axis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
+      in.brake = axis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
       in.run = pad && (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_B) || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_LEFTSTICK));
       in.jump = pad && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_A);
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
@@ -217,6 +224,9 @@ int main(int argc, char** argv) {
       in.lookY += float(keys[SDL_SCANCODE_DOWN]) - float(keys[SDL_SCANCODE_UP]);
       in.run = in.run || keys[SDL_SCANCODE_LSHIFT];
       in.jump = in.jump || keys[SDL_SCANCODE_SPACE];
+      in.throttle += float(keys[SDL_SCANCODE_W]);
+      in.brake += float(keys[SDL_SCANCODE_S]);
+      if (gas) in.throttle = 1;
 
       int w = width, h = height;
       SDL_GL_GetDrawableSize(win, &w, &h);

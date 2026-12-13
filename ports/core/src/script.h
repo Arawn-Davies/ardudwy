@@ -13,6 +13,8 @@
 struct PadInput {
   float moveX = 0, moveY = 0, lookX = 0, lookY = 0;
   bool run = false, jump = false;
+  float throttle = 0, brake = 0;  // the triggers, 0 to 1
+  bool use = false;               // Y, pressed this frame: in or out of a car
   // pressed this frame (not held): the menu's buttons
   bool plus = false, a = false, b = false, up = false, down = false, left = false, right = false;
 };
@@ -46,6 +48,9 @@ struct View {
   float x = 0, y = 0, z = 0, yaw = 0, pitch = 0;
   float camX = 0, camY = 0, camZ = 0, lookX = 0, lookY = 0, lookZ = 0;
   std::string place;
+  bool driving = false;
+  float mph = 0;
+  std::string hint;
 };
 
 class Script {
@@ -79,6 +84,17 @@ class Script {
     std::vector<float> matrices, colours;
   };
   std::vector<Instances> stepTown(float x, float z, float dt, float minutes, float camX, float camZ, bool lampsOn);
+
+  /** Things that move (your figure, your car): new shapes (sent once, by id), then each shape's matrices this frame. */
+  struct MoverShape {
+    int id;
+    Shape shape;
+  };
+  struct MoverDraw {
+    int id;
+    std::vector<float> matrices;
+  };
+  void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws);
 
   /** The pause menu, with `about` on its About page. */
   void createMenu(const std::string& about);

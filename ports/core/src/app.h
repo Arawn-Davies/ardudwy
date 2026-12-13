@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -57,7 +58,9 @@ class App {
   std::unique_ptr<Renderer> renderer_;
   std::unique_ptr<Text> text_;
   std::vector<Unit> units_;
-  Mesh sea_, figure_;
+  Mesh sea_;
+  std::unordered_map<int, Mesh> moverShapes_;     // your figure's and your car's pieces, by id
+  std::unordered_map<int, Instanced> movers_;     // and where each is this frame
   std::vector<Mesh> townShapes_;  // the people's body parts and the cars' pieces
   std::vector<Instanced> town_;   // and everyone and everything near, a shape at a time
   float seaLevel_ = 0;
