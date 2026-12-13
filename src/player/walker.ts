@@ -16,6 +16,22 @@ const HEAD_HEIGHT = 1.3; // where the follow camera looks from, a little above t
  * Advance a walker one frame. `pos` is where their feet are. Heading 0 faces
  * north (-Z); positive yaw turns left. `floorAt` is the solid ground.
  */
+/** Metres the camera trails you on foot, and indoors; how high indoors it may rise (under the ceiling). */
+export const FOLLOW_DISTANCE = 4.5;
+export const INDOOR_DISTANCE = 1.6;
+export const INDOOR_HEIGHT = 2.2;
+/** Metres to your right the camera sits, so the crosshair isn't hidden behind you. */
+export const SHOULDER = 0.9;
+/** Metres the follow camera stays above the floor. */
+export const CAMERA_CLEARANCE = 0.4;
+/** Metres within which you can get into your car. */
+export const REACH = 5;
+/** Where a camera at yaw, pitch (as the game's camera.rotation, order YXZ) looks: a unit vector. */
+export function lookDirection(yaw: number, pitch: number): { x: number; y: number; z: number } {
+  const cp = Math.cos(pitch);
+  return { x: -Math.sin(yaw) * cp, y: Math.sin(pitch), z: -Math.cos(yaw) * cp };
+}
+
 /** Metres: how wide a body on foot is, for keeping clear of walls. */
 export const WALKER_RADIUS = 0.22;
 

@@ -4,7 +4,7 @@
  * follow camera, the place names, the language, the look), so the two versions can't drift apart.
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
-import { WALKER_RADIUS, followCamera, stepWalker, type Walker } from "../player/walker";
+import { CAMERA_CLEARANCE, FOLLOW_DISTANCE, REACH, SHOULDER, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "../world/obstacles";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { lang, t, useLang, type Lang } from "../ui/lang";
@@ -105,10 +105,6 @@ export type View = {
 };
 
 const LOOK_SPEED = 2.4; // radians a second at full stick
-const CAMERA_DISTANCE = 4.5;
-const HEAD = 1.5;
-const CAMERA_CLEARANCE = 0.4; // metres the chase camera stays above the ground
-const REACH = 5; // metres within which you can get into your car
 const MPH = 2.23694; // metres per second to miles per hour
 
 /** You, as the combat sees you: the controls it asks (where you are, on foot or driving, which way you
@@ -556,7 +552,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         const c = followCamera({ x: car.x, y: car.y, z: car.z } as Walker["pos"], yaw, pitch, CHASE_DISTANCE);
         c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE);
         cam = c;
-        target = { x: car.x, y: car.y + 1.2, z: car.z };
+        const dir = lookDirection(yaw, pitch); // the camera looks where it's turned, as the web game's
+        target = { x: c.x + dir.x, y: c.y + dir.y, z: c.z + dir.z };
         me.x = car.x;
         me.z = car.z;
         me.y = car.y;
@@ -573,10 +570,12 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         me.x = clear.x;
         me.z = clear.z;
         prof.walk += Date.now() - w0;
-        const c = followCamera(me, yaw, pitch, CAMERA_DISTANCE);
-        c.y = Math.max(c.y, floorAt(c.x, c.z) + 0.4); // never under the ground
+        // over your right shoulder, looking where you aim, as the web game's follow camera
+        const c = followCamera(me, yaw, pitch, FOLLOW_DISTANCE, SHOULDER);
+        c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE); // never under the ground
         cam = c;
-        target = { x: me.x, y: me.y + HEAD, z: me.z };
+        const dir = lookDirection(yaw, pitch);
+        target = { x: c.x + dir.x, y: c.y + dir.y, z: c.z + dir.z };
         // what you could do here
         const near = Math.hypot(car.x - me.x, car.z - me.z) < REACH;
         const steal = (town?.traffic.poses() ?? []).some((p) => Math.hypot(p.x - me.x, p.z - me.z) < STEAL_REACH);
