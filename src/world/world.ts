@@ -45,6 +45,8 @@ export type LoadResult = {
   water: Water[];
   /** The roads and paths that were read, in world coordinates. */
   roads: Road[];
+  /** How brightly the castle's floodlights shine, 0 (off) to 1: set it each frame (on with the street lights). */
+  floodlit: { value: number };
 };
 
 /** Window glass: see-through up to GLASS_CLEAR metres away, where the rooms behind are furnished, opaque by GLASS_OPAQUE. */
@@ -80,6 +82,23 @@ const BUILDING_RANGE = 3500;
 const TREE_RANGE = 1500;
 const BUSH_RANGE = 700;
 const BARRIER_RANGE = 600;
+
+/** A soft round glow, white in the middle fading to nothing, for lamps seen from afar. */
+let glowTex: THREE.Texture | undefined;
+function glowTexture(): THREE.Texture {
+  if (glowTex) return glowTex;
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x - size / 2 + 0.5, y - size / 2 + 0.5) / (size / 2);
+      const v = Math.max(0, 1 - d) ** 2;
+      data.set([255, 255, 255, Math.round(v * 255)], (y * size + x) * 4);
+    }
+  glowTex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  glowTex.needsUpdate = true;
+  return glowTex;
+}
 
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -449,6 +468,44 @@ export async function loadWorld(
   const structureMaterial = new THREE.MeshStandardMaterial({ color: STRUCTURE_COLOUR, roughness: 1 });
   if (photos()) addPhoto(structureMaterial, loadPhotoSet("tiles130"), { metres: 3.5, wash: 0.9, relief: 1 }); // the castle's masonry
   else addDetail(structureMaterial, makeDetail("stone"), 4, 0.6);
+  // Floodlit at night, as Harlech castle is: warm lamps at the foot of the walls wash the stone brightest at the
+  // base, fading with height, on the wall faces rather than the tops
+  const floodlit = { value: 0 };
+  const floodGlows: THREE.SpriteMaterial[] = [];
+  const floodCentre = { value: new THREE.Vector2() };
+  {
+    const before = structureMaterial.onBeforeCompile;
+    structureMaterial.onBeforeCompile = (shader, renderer) => {
+      before?.call(structureMaterial, shader, renderer);
+      shader.uniforms.floodlit = floodlit;
+      shader.uniforms.floodCentre = floodCentre;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float aboveGround;\nvarying float vAbove;\nvarying vec3 vFloodNormal;\nvarying vec3 vFloodPos;")
+        .replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\nvAbove = aboveGround;\nvFloodNormal = normalize(mat3(modelMatrix) * objectNormal);\nvFloodPos = (modelMatrix * vec4(transformed, 1.0)).xyz;",
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform float floodlit;\nuniform vec2 floodCentre;\nvarying float vAbove;\nvarying vec3 vFloodNormal;\nvarying vec3 vFloodPos;")
+        .replace(
+          "#include <emissivemap_fragment>",
+          `#include <emissivemap_fragment>
+          {
+            vec3 n = normalize(vFloodNormal);
+            float face = 1.0 - smoothstep(0.35, 0.9, abs(n.y));                          // walls, not tops
+            vec2 out2 = vFloodPos.xz - floodCentre;
+            float outward = smoothstep(-0.2, 0.6, dot(n.xz, out2 / max(length(out2), 1.0))); // the outer faces; the courtyard stays dark
+            float rise = 0.12 + 0.88 * exp(-max(vAbove, 0.0) / 9.0);                      // brightest at the foot, greying up the towers
+            // the masonry: blocks of stone a little lighter or darker, so it reads as stone from afar
+            vec3 cell = floor(vFloodPos * vec3(1.6, 2.4, 1.6));
+            float stone = 0.78 + 0.32 * fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+            totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.7, 0.4) * (0.95 * floodlit * face * outward * rise * stone);
+          }`,
+        );
+    };
+    const key = structureMaterial.customProgramCacheKey.bind(structureMaterial);
+    structureMaterial.customProgramCacheKey = () => `${key()}|floodlit`;
+  }
   for (const s of manifest.structures) {
     try {
       const heights = decodeGrid(await fetchBuf(baseUrl + s.file), s.cols, s.rows, height);
@@ -495,6 +552,39 @@ export async function loadWorld(
       }
       mesh.name = `structure:${s.name}`;
       shade(mesh);
+      // how high each point of the walls stands above the ground there, for the floodlights' fall-off
+      {
+        const pos = mesh.geometry.getAttribute("position");
+        const above = new Float32Array(pos.count);
+        for (let k = 0; k < pos.count; k++) above[k] = pos.getY(k) - groundHeight(s.x + pos.getX(k), s.z + pos.getZ(k));
+        mesh.geometry.setAttribute("aboveGround", new THREE.BufferAttribute(above, 1));
+      }
+      // the floodlights themselves: warm glows on the ground just outside the walls, every 30 degrees round
+      {
+        let cx = 0, cz = 0, n = 0;
+        for (let j = 0; j < s.rows; j++) for (let i = 0; i < s.cols; i++) if (!Number.isNaN(heights[j * s.cols + i])) { cx += i; cz += j; n++; }
+        cx /= n || 1;
+        cz /= n || 1;
+        floodCentre.value.set(s.x + cx * s.cell, s.z + cz * s.cell);
+        const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < s.cols && j < s.rows && !Number.isNaN(heights[Math.floor(j) * s.cols + Math.floor(i)]);
+        const lamps = new THREE.Group();
+        lamps.name = `floodlights:${s.name}`;
+        const glow = new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffb860, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false });
+        for (let a = 0; a < 360; a += 18) {
+          const dx = Math.cos((a * Math.PI) / 180), dz = Math.sin((a * Math.PI) / 180);
+          // from outside the castle inwards to the outer wall (the middle is an open courtyard)
+          let r = Math.hypot(s.cols, s.rows);
+          while (r > 0 && !inside(cx + dx * r, cz + dz * r)) r -= 0.5;
+          if (r <= 0) continue;
+          const x = s.x + (cx + dx * (r + 1)) * s.cell, z = s.z + (cz + dz * (r + 1)) * s.cell;
+          const sprite = new THREE.Sprite(glow);
+          sprite.position.set(x, groundHeight(x, z) + 1, z);
+          sprite.scale.set(10, 3.5, 1);
+          lamps.add(sprite);
+        }
+        group.add(lamps);
+        floodGlows.push(glow);
+      }
       mesh.position.set(s.x, 0, s.z);
       group.add(mesh);
     } catch (e) {
@@ -502,5 +592,7 @@ export async function loadWorld(
     }
   }
 
-  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList };
+  // the lamps' glows follow the floodlights
+  const flood = { get value() { return floodlit.value; }, set value(v: number) { floodlit.value = v; for (const g of floodGlows) g.opacity = Math.min(1, v * 1.2); } };
+  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood };
 }

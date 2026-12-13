@@ -1922,6 +1922,8 @@ async function start(): Promise<void> {
     // the sky's reflection map does much of the lighting now; the hemisphere light just fills in
     if (gfx.skyLight) relight(now);
     else scene.environment = null;
+    // the castle's floodlights come on with the street lights, fading in with the dark
+    world.floodlit.value = light.lampsOn ? Math.min(1, 0.4 + light.night) : 0;
     bloom.enabled = gfx.bloom && light.night > 0.55; // by day the bright sky would bloom the whole screen; glows are for the dark
     scene.environmentIntensity = (0.01 + 0.05 * (1 - light.night)) * (1 - light.cover * 0.35); // the sky is very bright in HDR: a little goes a long way
     skyLight.intensity = light.ambient * 0.5;
