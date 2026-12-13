@@ -2811,6 +2811,7 @@ async function start(): Promise<void> {
   buildGodMode();
   applyGraphics();
   const SPIN = new THREE.Matrix4();
+  const MAP_LOOK = new THREE.Vector3();
   const T_M4 = new THREE.Matrix4(), T_Q = new THREE.Quaternion(), T_ONE = new THREE.Vector3(1, 1, 1), T_UP = new THREE.Vector3(0, 1, 0), T_POS = new THREE.Vector3(), T_COLOUR = new THREE.Color();
   const trafficMeshes = () => [trafficBody, trafficCabin, trafficWheels, trafficLamps];
   let hintsAt = 0;
@@ -3071,9 +3072,14 @@ async function start(): Promise<void> {
       for (const f of flights) if (f.mesh.visible) marks.push({ x: f.plane.x, z: f.plane.z, colour: "#ffffff", size: 3.5, shape: "plane" });
       const car = controls.car();
       if (car && controls.mode() !== "drive") marks.push({ x: car.x, z: car.z, colour: "#d02a30", size: 3, shape: "square" });
-      const me = controls.player();
-      minimap.draw(me, controls.heading(), marks);
-      minimap.drawBig(me, controls.heading(), marks);
+      // the maps turn with the camera, whatever you're in (on foot, driving, cycling, flying, on a train):
+      // the camera's own look, not the on-foot look (which stands still while the aircraft's camera flies)
+      camera.getWorldDirection(MAP_LOOK);
+      const mapHeading = Math.hypot(MAP_LOOK.x, MAP_LOOK.z) > 0.05 ? Math.atan2(-MAP_LOOK.x, -MAP_LOOK.z) : controls.heading();
+      // and centre on you: in the air that's the aircraft, not the chase camera behind it
+      const me = controls.mode() === "pilot" ? { x: ownPlane.x, y: ownPlane.y, z: ownPlane.z } : controls.player();
+      minimap.draw(me, mapHeading, marks);
+      minimap.drawBig(me, mapHeading, marks);
     }
     const have = carried();
     const nearDealer = controls.mode() === "walk" ? nearestDealer(controls.player().x, controls.player().z) : undefined;

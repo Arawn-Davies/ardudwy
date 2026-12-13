@@ -10,7 +10,7 @@ buttons when one is in use.
 | | Keyboard and mouse | Controller |
 |---|---|---|
 | Move | W A S D | left stick |
-| Look | mouse (click the view first) | right stick |
+| Look | mouse (click the view first), or the arrow keys | right stick |
 | Run | Shift | L3 |
 | Jump | Space | A |
 | Use what's in front of you: a door, your car, a bicycle, an aircraft, a train, a car in the traffic | E | Y |

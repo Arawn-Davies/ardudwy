@@ -124,6 +124,8 @@ export const CY: Record<string, string> = {
   "move / drive": "symud / gyrru",
   Mouse: "Llygoden",
   look: "edrych",
+  "← → ↑ ↓": "← → ↑ ↓",
+  "look (on foot)": "edrych (ar droed)",
   Click: "Clicio",
   "punch or shoot": "dyrnu neu saethu",
   "run / fly fast": "rhedeg / hedfan yn gyflym",
