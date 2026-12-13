@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Sky } from "three/addons/objects/Sky.js";
 import { clockText, lightingAt, newWeather, placeStreetLights, stepClock, stepWeather, sunAt } from "./world/sky";
 import { parseStartView } from "./camera/startView";
@@ -40,6 +41,7 @@ import { createWheel } from "./ui/wheel";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
+import { type Vehicle, buildDriveGraph, densityAt, spawnVehicle, stepTraffic, vehiclePose } from "./npc/traffic";
 import { WEAPONS } from "./combat/weapons";
 import { buildWeaponMesh } from "./combat/weaponMesh";
 import { scatter } from "./items/pickups";
@@ -154,6 +156,8 @@ async function start(): Promise<void> {
   carMesh.add(driver.group);
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
+  let trafficPoses: { x: number; z: number; heading: number }[] = [];
+  const TRAFFIC_RADIUS = 1.3; // metres: a small car, seen as a circle
   type PubVisit = { name: string; dropAt?: number; since: number; dropped: boolean; crowd: ReturnType<typeof buildHumanFigure>[]; bar?: Spots["bar"] };
   let indoors: { building: Building; room: THREE.Object3D; plan: Plan; pub?: PubVisit } | undefined;
   let roadIndex: RoadIndex | undefined;
@@ -168,7 +172,15 @@ async function start(): Promise<void> {
     (x, z) => floorAt(x, z),
     (x, z, radius) => {
       if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
-      const clear = obstacles ? resolve(x, z, radius, obstacles) : { x, z };
+      let clear = obstacles ? resolve(x, z, radius, obstacles) : { x, z };
+      // the traffic is solid: you and your car are pushed clear of it
+      for (const p of trafficPoses) {
+        const dx = clear.x - p.x;
+        const dz = clear.z - p.z;
+        const d = Math.hypot(dx, dz);
+        const need = radius + TRAFFIC_RADIUS;
+        if (d < need && d > 1e-6) clear = { x: p.x + (dx / d) * need, z: p.z + (dz / d) * need };
+      }
       if (!crowd || radius >= ON_FOOT) return clear;
       return avoidPedestrians(clear.x, clear.z, radius, crowd.pedestrians, crowd.graph);
     },
@@ -419,6 +431,7 @@ async function start(): Promise<void> {
       { colour: "#ff3b3b", shape: "weapon" as const, text: "Weapon" },
       { colour: "#ffffff", shape: "plane" as const, text: "Aircraft" },
       { colour: "#d02a30", shape: "square" as const, text: "Your car" },
+      { colour: "#c9ccd0", shape: "dot" as const, text: "Traffic" },
       { line: "#d9d6cf", width: 5, text: "Road" },
       { line: "#b9ad8a", width: 2, text: "Footpath or track" },
       { area: "#8a857c", text: "Building" },
@@ -459,6 +472,48 @@ async function start(): Promise<void> {
       scene.add(mesh);
     }
   }
+
+  // Traffic: cars on the roads, more by day and at rush hour, few at night, coming and going out of sight.
+  const driveGraph = buildDriveGraph(world.roads);
+  const driveNodes = Array.from({ length: driveGraph.count }, (_, n) => n).filter((n) => driveGraph.neighbours(n).length > 0);
+  const traffic: Vehicle[] = [];
+  const MAX_TRAFFIC = 36;
+  const TRAFFIC_NEAR = 650; // metres: cars further than this from you are taken off
+  const trafficBody = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.45, 0.62, 3.3).translate(0, 0.5, 0),
+    new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.4 }),
+    MAX_TRAFFIC,
+  );
+  const trafficCabin = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.3, 0.5, 1.75).translate(0, 1.06, 0.15),
+    new THREE.MeshStandardMaterial({ color: 0x1c2630, roughness: 0.1, metalness: 0.5 }),
+    MAX_TRAFFIC,
+  );
+  const trafficWheels = new THREE.InstancedMesh(
+    (() => {
+      const w = new THREE.CylinderGeometry(0.3, 0.3, 1.5, 12).rotateZ(Math.PI / 2);
+      return mergeGeometries([w.clone().translate(0, 0.3, -1.05), w.clone().translate(0, 0.3, 1.05)])!;
+    })(),
+    new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 }),
+    MAX_TRAFFIC,
+  );
+  const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0x000000 });
+  const trafficLamps = new THREE.InstancedMesh(
+    (() => {
+      const l = new THREE.BoxGeometry(0.3, 0.14, 0.05);
+      return mergeGeometries([l.clone().translate(-0.5, 0.62, -1.66), l.clone().translate(0.5, 0.62, -1.66)])!;
+    })(),
+    headlightMat,
+    MAX_TRAFFIC,
+  );
+  for (const m of [trafficBody, trafficCabin, trafficWheels, trafficLamps]) {
+    m.count = 0;
+    m.castShadow = true;
+    m.frustumCulled = false;
+    m.name = "traffic";
+    scene.add(m);
+  }
+  let trafficSpawnAt = 0;
 
   // Where you are, by name, from OpenStreetMap's places and named areas.
   let places: Places = { places: [], areas: [] };
@@ -794,6 +849,7 @@ async function start(): Promise<void> {
       dealers: () => [...dealers],
       pickups: () => pickups,
       clock: () => clock,
+      traffic: () => traffic,
       indoors: () => indoors,
       weaponPickups: () => weaponPickups,
       weather: () => weather,
@@ -957,6 +1013,7 @@ async function start(): Promise<void> {
         const at = pedestrianPose(a, walkGraph);
         marks.push({ x: at.x, z: at.z, colour: "#1c3fb0", size: 3.5, shape: "pig" });
       }
+      for (const p of trafficPoses) marks.push({ x: p.x, z: p.z, colour: "#c9ccd0", size: 2 });
       for (const f of flights) if (f.mesh.visible) marks.push({ x: f.plane.x, z: f.plane.z, colour: "#ffffff", size: 3.5, shape: "plane" });
       const car = controls.car();
       if (car && controls.mode() !== "drive") marks.push({ x: car.x, z: car.z, colour: "#d02a30", size: 3, shape: "square" });
@@ -1064,6 +1121,56 @@ async function start(): Promise<void> {
       }
       rainLines.position.set(c.x, c.y, c.z);
       rainGeo.attributes.position.needsUpdate = true;
+    }
+
+    // traffic: keep the numbers to the time of day, then drive
+    {
+      const me = controls.player();
+      const want = Math.round(MAX_TRAFFIC * densityAt(clock.minutes));
+      for (let i = traffic.length - 1; i >= 0; i--) {
+        const p = vehiclePose(traffic[i], driveGraph);
+        const d = Math.hypot(p.x - me.x, p.z - me.z);
+        const seen = camera.position.distanceTo(new THREE.Vector3(p.x, camera.position.y, p.z)) < 200;
+        if (d > TRAFFIC_NEAR || (traffic.length > want + 2 && d > 250 && !seen)) traffic.splice(i, 1);
+      }
+      if (now / 1000 > trafficSpawnAt && traffic.length < want && driveNodes.length) {
+        trafficSpawnAt = now / 1000 + 0.4;
+        const n = driveNodes[Math.floor(Math.random() * driveNodes.length)];
+        const d = Math.hypot(driveGraph.x(n) - me.x, driveGraph.z(n) - me.z);
+        if (d > 180 && d < 550) {
+          const next = driveGraph.neighbours(n);
+          traffic.push(spawnVehicle(driveGraph, n, next[Math.floor(Math.random() * next.length)], Math.random));
+        }
+      }
+      const inTheWay: { x: number; z: number }[] = [];
+      for (const a of pedestrians) {
+        if (a.down) continue;
+        const at = pedestrianPose(a, walkGraph);
+        if (Math.hypot(at.x - me.x, at.z - me.z) < TRAFFIC_NEAR) inTheWay.push(at);
+      }
+      if (controls.mode() === "walk") inTheWay.push(me);
+      const car = controls.car();
+      if (car) inTheWay.push({ x: car.x, z: car.z });
+      stepTraffic(traffic, driveGraph, dt, Math.random, inTheWay);
+      trafficPoses = traffic.map((v) => vehiclePose(v, driveGraph));
+      const m4 = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const one = new THREE.Vector3(1, 1, 1);
+      const up = new THREE.Vector3(0, 1, 0);
+      const colour = new THREE.Color();
+      trafficPoses.forEach((p, i) => {
+        q.setFromAxisAngle(up, p.heading);
+        m4.compose(new THREE.Vector3(p.x, Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL), p.z), q, one);
+        for (const m of [trafficBody, trafficCabin, trafficWheels, trafficLamps]) m.setMatrixAt(i, m4);
+        trafficBody.setColorAt(i, colour.setHex(traffic[i].colour));
+      });
+      for (const m of [trafficBody, trafficCabin, trafficWheels, trafficLamps]) {
+        m.count = traffic.length;
+        m.instanceMatrix.needsUpdate = true;
+      }
+      if (trafficBody.instanceColor) trafficBody.instanceColor.needsUpdate = true;
+      headlightMat.emissive.setHex(light.lampsOn ? 0xfff0c0 : 0x000000);
+      headlightMat.emissiveIntensity = light.lampsOn ? 3 : 0;
     }
 
     // planes

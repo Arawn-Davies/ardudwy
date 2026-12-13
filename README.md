@@ -78,6 +78,13 @@ differently and people notice: slurring after a few pints, telling everyone
 you love them on MDMA, insisting the castle is breathing on LSD, and the
 police will ask what you've taken.
 
+Traffic drives the roads on the left, at about the limit for each road,
+keeping its distance, stopping for people and for you, and turning at
+random at junctions. It follows the time of day: busiest in the morning
+and evening rush, steady through the day, thin in the small hours. Cars
+come and go out of your sight, are solid, and have their lights on after
+dark; they show as grey dots on the map.
+
 About half the houses have something outside the front door: mostly what
 you'd expect (a wheelie bin, recycling boxes, plant pots, a bike, a bench,
 wellies, gas bottles), sometimes odd (a traffic cone, a shopping trolley,
