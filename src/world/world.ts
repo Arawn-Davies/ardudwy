@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
 import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, addGates, buildPostAndRail, openAtRoads, parseBarriers, withBarbedWire } from "./barriers";
 import { type Building, buildBuildingGeometries, parseBuildings } from "./buildings";
@@ -100,6 +101,7 @@ const PASSAGE = 1.3; // metres either side of a mapped path that stay open throu
 // How far away each kind of detail is still drawn, in metres.
 const ROAD_RANGE = 1200; // roads are draped on fine terrain; beyond this the terrain is too coarse for them
 const BUILDING_RANGE = 3500;
+const TRIM_RANGE = 450; // metres: window frames and doors drawn within this of you (chunk centre)
 const TREE_RANGE = 1500;
 const BUSH_RANGE = 700;
 const BARRIER_RANGE = 600;
@@ -146,6 +148,7 @@ export async function loadWorld(
   const group = new THREE.Group();
   const failed: LoadResult["failed"] = [];
   const chunks: Chunk[] = [];
+  const trims: { mesh: THREE.Mesh; x: number; z: number }[] = [];
   const solid: number[][] = [];
   let buildingList: Building[] = [];
   let paths: number[][] = []; // every road and path, as flattened x, z points
@@ -336,6 +339,15 @@ export async function loadWorld(
       .finally(() => fetching.delete(key));
   };
   const update = (x: number, z: number) => {
+    // window frames and doors: only near enough to see
+    for (let i = trims.length - 1; i >= 0; i--) {
+      const t = trims[i];
+      if (!t.mesh.parent?.parent) {
+        trims.splice(i, 1); // freed with its chunk (a rebuilt chunk adds itself again)
+        continue;
+      }
+      t.mesh.visible = Math.hypot(t.x - x, t.z - z) < TRIM_RANGE;
+    }
     if (!manifest.coarse) return;
     const want: { t: Tile; d: number }[] = [];
     for (const t of manifest.tiles) {
@@ -653,7 +665,7 @@ export async function loadWorld(
           gl_FragColor.a = mix(${GLASS_NEAR_OPACITY.toFixed(2)}, 1.0, smoothstep(${GLASS_CLEAR.toFixed(1)}, ${GLASS_OPAQUE.toFixed(1)}, glassDistance));`,
         );
       };
-      const frameMaterial = new THREE.MeshStandardMaterial({ color: 0xeeece6, roughness: 0.7 });
+      const FRAME_COLOUR = new THREE.Color(0xeeece6);
       const doorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
       const byChunk = groupByChunk(all, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
       for (const [key, list] of byChunk) {
@@ -667,13 +679,20 @@ export async function loadWorld(
         const facade = buildFacadeGeometries(list, groundHeight);
         const glassMesh = new THREE.Mesh(facade.glass, glassMaterial);
         glassMesh.name = `buildings:glass:${key}`;
-        const frameMesh = new THREE.Mesh(facade.frames, frameMaterial);
-        frameMesh.name = `buildings:frames:${key}`;
-        const doorMesh = new THREE.Mesh(facade.doors, doorMaterial);
-        doorMesh.name = `buildings:doors:${key}`;
+        // window frames and doors in one mesh (the frames painted by vertex colour): one draw, not two;
+        // and only drawn near enough to see (past that they're a pixel or less)
+        const frames = facade.frames;
+        const n = frames.attributes.position.count;
+        const rgb = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) rgb.set([FRAME_COLOUR.r, FRAME_COLOUR.g, FRAME_COLOUR.b], i * 3);
+        frames.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
+        const trimMesh = new THREE.Mesh(mergeGeometries([frames, facade.doors]) ?? facade.doors, doorMaterial);
+        trimMesh.name = `buildings:trim:${key}`;
+        frames.dispose();
+        trims.push({ mesh: trimMesh, ...chunkCentre(key) }); // (its chunk is added to the scene as soon as it's built)
         const piece = new THREE.Group();
         piece.name = `buildings:${key}`;
-        piece.add(wallMesh, roofMesh, frameMesh, glassMesh, doorMesh);
+        piece.add(wallMesh, roofMesh, trimMesh, glassMesh);
         return shade(piece);
         };
         chunks.push({ build, parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE });

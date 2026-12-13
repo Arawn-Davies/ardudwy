@@ -13,7 +13,8 @@ import { type CashDrop, dropCash, pickUpCash, scatterCash } from "./items/cash";
 import { PRICES, chooseDealers, deal, dealerCorners, dealerOffer } from "./items/dealers";
 import { createMinimap, type MapMarker } from "./ui/minimap";
 import { AIRFIELD, type Plane, newFlight, stepPlane } from "./air/planes";
-import { buildPlaneMesh } from "./air/planeMesh";
+import { PLANE_THROWN_OFF, buildPlaneMesh } from "./air/planeMesh";
+import { setWrecked } from "./world/wreck";
 import { type Aircraft, newAircraft, stepAircraft } from "./air/flight";
 import { placeBikes } from "./items/bikes";
 import { buildBikeMesh } from "./items/bikeMesh";
@@ -226,8 +227,12 @@ async function start(): Promise<void> {
     sun.position.set(x + SUN_DIR.x * 500, y + SUN_DIR.y * 500, z + SUN_DIR.z * 500); // SUN_DIR follows the clock
   };
 
+  // The sea: a square that follows the camera, small enough that its corners stay inside the far plane
+  // (one 200 km two-triangle sheet ran past it, and on Direct3D the clipped edge drew a line across the
+  // screen at the horizon, over everything), and cut into a grid so no triangle is enormous.
+  const SEA_HALF = 50000; // corners at ~71 km, inside the 80 km far plane
   const sea = new THREE.Mesh(
-    new THREE.PlaneGeometry(200000, 200000),
+    new THREE.PlaneGeometry(SEA_HALF * 2, SEA_HALF * 2, 32, 32),
     new THREE.MeshStandardMaterial({ color: 0x4d6f86, roughness: 0.6 }),
   );
   sea.name = "sea";
@@ -1192,6 +1197,9 @@ async function start(): Promise<void> {
       }
       return best ?? nearestNode(driveGraph, x, z);
     };
+    // every stop's pole and flag merged into one mesh each (one draw each, not two per stop)
+    const poleGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.7, 6), flagGeo = new THREE.BoxGeometry(0.06, 0.45, 0.6);
+    const poles: THREE.BufferGeometry[] = [], flags: THREE.BufferGeometry[] = [];
     for (const w of wanted) {
       const n = plainNear(w.x, w.z);
       if (n === undefined) continue;
@@ -1205,11 +1213,8 @@ async function start(): Promise<void> {
       const out = (nb !== undefined ? driveGraph.edge(n, nb).width : 5) / 2 + 1.5;
       const x = rx - (ez / el) * out, z = rz + (ex / el) * out;
       const y = Math.max(world.groundHeight(x, z), SEA_LEVEL);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.7, 6), new THREE.MeshStandardMaterial({ color: 0x555a60, roughness: 0.6 }));
-      pole.position.set(x, y + 1.35, z);
-      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.45, 0.6), new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.5 }));
-      flag.position.set(x, y + 2.5, z + 0.3);
-      scene.add(pole, flag);
+      poles.push(poleGeo.clone().translate(x, y + 1.35, z));
+      flags.push(flagGeo.clone().translate(x, y + 2.5, z + 0.3));
       const waiting: ReturnType<typeof buildHumanFigure>[] = [];
       for (let k = 0; k < 1 + (Math.abs(Math.round(x + z)) % 2); k++) {
         const f = buildHumanFigure(Math.round(x * 3 + z) + k);
@@ -1219,6 +1224,13 @@ async function start(): Promise<void> {
         waiting.push(f);
       }
       busStops.push({ x, z, name: w.name, station: w.station, waiting, spokeHour: -1 });
+    }
+    if (poles.length) {
+      const pole = new THREE.Mesh(mergeGeometries(poles)!, new THREE.MeshStandardMaterial({ color: 0x555a60, roughness: 0.6 }));
+      const flag = new THREE.Mesh(mergeGeometries(flags)!, new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.5 }));
+      pole.name = "bus stop poles";
+      flag.name = "bus stop flags";
+      scene.add(pole, flag);
     }
   };
   const nearestStop = (x: number, z: number, within: number) => busStops.find((b) => Math.hypot(b.x - x, b.z - z) < within);
@@ -1317,18 +1329,26 @@ async function start(): Promise<void> {
       sleepers.receiveShadow = true;
       scene.add(sleepers);
       // platforms and stations: a raised slab, a shelter and the name on a sign
+      // (every platform slab merged into one mesh: one draw, not one per slab)
       const slab = new THREE.MeshStandardMaterial({ color: 0x9a968c, roughness: 0.9 });
+      const slabs: THREE.BufferGeometry[] = [];
       for (const pl of r.platforms) {
         for (let i = 0; i + 3 < pl.length; i += 2) {
           const ax = pl[i], az = pl[i + 1], bx = pl[i + 2], bz = pl[i + 3];
           const len = Math.hypot(bx - ax, bz - az);
           if (len < 0.5) continue;
-          const m = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.9, len + 1.2), slab);
-          m.position.set((ax + bx) / 2, ground((ax + bx) / 2, (az + bz) / 2) + 0.45, (az + bz) / 2);
-          m.rotation.y = Math.atan2(-(bx - ax), -(bz - az));
-          m.receiveShadow = true;
-          scene.add(m);
+          slabs.push(
+            new THREE.BoxGeometry(2.4, 0.9, len + 1.2)
+              .rotateY(Math.atan2(-(bx - ax), -(bz - az)))
+              .translate((ax + bx) / 2, ground((ax + bx) / 2, (az + bz) / 2) + 0.45, (az + bz) / 2),
+          );
         }
+      }
+      if (slabs.length) {
+        const m = new THREE.Mesh(mergeGeometries(slabs)!, slab);
+        m.name = "platforms";
+        m.receiveShadow = true;
+        scene.add(m);
       }
       for (const st of r.stations) {
         const p = trackAt(r, st.along);
@@ -1502,6 +1522,64 @@ async function start(): Promise<void> {
     scene.add(mesh);
     return { mesh, life: 0 };
   });
+  // Wrecks: burnt black and broken up where they came down, smoking for a while, cleared after two minutes
+  const SMOKE_GREY = new THREE.Color(0x555555);
+  const fireSmoke = Array.from({ length: 36 }, () => {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 6), new THREE.MeshBasicMaterial({ color: 0x2a2a2a, transparent: true, opacity: 0, depthWrite: false }));
+    mesh.visible = false;
+    scene.add(mesh);
+    return { mesh, life: 0 };
+  });
+  const fires: { x: number; y: number; z: number; until: number }[] = [];
+  const debris: { mesh: THREE.Group; until: number }[] = [];
+  /** A plane mesh, wrecked, flat on the ground at (x, z). */
+  const groundWreck = (mesh: THREE.Object3D, x: number, z: number, heading: number, seed: number) => {
+    setWrecked(mesh, true, { seed, crumple: 0.35, throwOff: PLANE_THROWN_OFF });
+    mesh.position.set(x, airGround(x, z) - 0.3, z); // settled into the ground, not resting on its wheels
+    mesh.rotation.set(-0.12, heading, 0.35);
+  };
+  /** Leave a burning wreck of a light aircraft where one came down. */
+  const leaveWreck = (x: number, z: number, heading: number, at: number) => {
+    const mesh = buildPlaneMesh();
+    groundWreck(mesh, x, z, heading, Math.round(x * 7 + z));
+    scene.add(mesh);
+    debris.push({ mesh, until: at + 120 });
+    fires.push({ x, y: airGround(x, z), z, until: at + 45 });
+  };
+  const stepWrecks = (dt: number, at: number) => {
+    for (let i = debris.length - 1; i >= 0; i--) {
+      if (at < debris[i].until) continue;
+      scene.remove(debris[i].mesh);
+      debris[i].mesh.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+      debris.splice(i, 1);
+    }
+    for (let i = fires.length - 1; i >= 0; i--) {
+      const f = fires[i];
+      if (at >= f.until) {
+        fires.splice(i, 1);
+        continue;
+      }
+      if (Math.random() < dt * 9) {
+        const puff = fireSmoke.find((p) => p.life <= 0);
+        if (puff) {
+          puff.mesh.position.set(f.x + (Math.random() - 0.5) * 3, f.y + 0.8, f.z + (Math.random() - 0.5) * 3);
+          puff.life = 4;
+          (puff.mesh.material as THREE.MeshBasicMaterial).color.setHex(Math.random() < 0.3 ? 0xff7a20 : 0x2a2a2a);
+        }
+      }
+    }
+    for (const p of fireSmoke) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      p.mesh.visible = p.life > 0;
+      p.mesh.position.y += dt * 2.4;
+      p.mesh.scale.setScalar(0.6 + (4 - p.life) * 1.1);
+      const m = p.mesh.material as THREE.MeshBasicMaterial;
+      m.opacity = Math.max(0, p.life / 4) * 0.6;
+      m.color.lerp(SMOKE_GREY, Math.min(1, dt * 2)); // flame at the base, smoke above
+    }
+  };
+  let carShell = false; // the car's mesh is showing a burnt-out shell
   // the car you're in: its kind and year (a new car brought with V gets its own year)
   let carSeen: unknown;
   let carYear = 2009;
@@ -2631,6 +2709,12 @@ async function start(): Promise<void> {
   buildGraphics();
   buildGodMode();
   applyGraphics();
+  const SPIN = new THREE.Matrix4();
+  const T_M4 = new THREE.Matrix4(), T_Q = new THREE.Quaternion(), T_ONE = new THREE.Vector3(1, 1, 1), T_UP = new THREE.Vector3(0, 1, 0), T_POS = new THREE.Vector3(), T_COLOUR = new THREE.Color();
+  const trafficMeshes = () => [trafficBody, trafficCabin, trafficWheels, trafficLamps];
+  let hintsAt = 0;
+  let boardsAt = 0;
+  const NO_BOARDS: typeof boards = [];
   const frame = (now: number) => {
     const real = Math.min((now - last) / 1000, 0.1);
     // paused in the menu; time slows while you choose a weapon
@@ -2664,6 +2748,10 @@ async function start(): Promise<void> {
         car.crash = 0;
       }
       // smoke when it's badly knocked about; on fire when wrecked, then it goes up
+      if (car && carShell && car.damage < 100) {
+        setWrecked(carMesh, false); // a fresh car: the shell's gone
+        carShell = false;
+      }
       if (car) {
         if (car !== wreckOf) {
           wreckOf = car;
@@ -2677,6 +2765,9 @@ async function start(): Promise<void> {
           explode(car.x, car.y, car.z, now / 1000);
           if (controls.mode() === "drive") combat.hurt(100, now / 1000, "Burned in a wrecked car");
           burningSince = -1; // done: a burnt-out shell
+          setWrecked(carMesh, true, { seed: Math.round(car.x + car.z), crumple: 0.14 });
+          carShell = true;
+          fires.push({ x: car.x, y: car.y, z: car.z, until: now / 1000 + 30 });
         }
         if (car.damage > 50 && Math.random() < dt * (car.damage >= 100 ? 30 : 8)) {
           const puff = smoke.find((p) => p.life <= 0);
@@ -2696,7 +2787,7 @@ async function start(): Promise<void> {
         p.mesh.position.y += dt * 1.6;
         p.mesh.scale.setScalar(0.5 + (2.5 - p.life) * 0.7);
         (p.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, p.life / 2.5) * 0.5;
-        if (burningSince === undefined || burningSince < 0) (p.mesh.material as THREE.MeshBasicMaterial).color.lerp(new THREE.Color(0x555555), dt);
+        if (burningSince === undefined || burningSince < 0) (p.mesh.material as THREE.MeshBasicMaterial).color.lerp(SMOKE_GREY, dt);
       }
     }
     const focus = controls.player();
@@ -2797,11 +2888,16 @@ async function start(): Promise<void> {
       heldId = cur.id;
       player.hold(buildWeaponMesh(cur.id), cur.slot !== "melee");
     }
-    weaponPickups.forEach((p, i) => {
-      if (p.taken) return crate.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0));
+    const spin = SPIN;
+    for (let i = 0; i < weaponPickups.length; i++) {
+      const p = weaponPickups[i];
+      if (p.taken) {
+        crate.setMatrixAt(i, spin.makeScale(0, 0, 0));
+        continue;
+      }
       const y = Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL) + 0.5 + Math.sin(now / 300 + i) * 0.1;
-      crate.setMatrixAt(i, new THREE.Matrix4().makeRotationY(now / 500 + i).setPosition(p.x, y, p.z));
-    });
+      crate.setMatrixAt(i, spin.makeRotationY(now / 500 + i).setPosition(p.x, y, p.z));
+    }
     crate.instanceMatrix.needsUpdate = true;
     if (controls.mode() === "walk") {
       const me = controls.player();
@@ -2818,7 +2914,6 @@ async function start(): Promise<void> {
         overlay.say(`Picked up: ${substance(id).name}`);
       }
     }
-    const spin = new THREE.Matrix4();
     pickups.forEach((p, i) => {
       if (p.taken) {
         packets.setMatrixAt(i, spin.makeScale(0, 0, 0));
@@ -2881,6 +2976,9 @@ async function start(): Promise<void> {
     }
     const have = carried();
     const nearDealer = controls.mode() === "walk" ? nearestDealer(controls.player().x, controls.player().z) : undefined;
+    // the hints along the bottom: worked out ten times a second, not every frame
+    if (now >= hintsAt) {
+    hintsAt = now + 100;
     const dealerLine =
       nearDealer === undefined
         ? ""
@@ -2904,6 +3002,7 @@ async function start(): Promise<void> {
         .filter(Boolean)
         .join("   "),
     );
+    }
 
     // the clock, the weather and the light
     stepClock(clock, dt * (god.on ? god.timeScale : 1));
@@ -2964,6 +3063,8 @@ async function start(): Promise<void> {
     sun.intensity = sunNow.y > -0.05 ? light.sun : (moonUp ? 0.12 + 0.6 * lunar.illumination : 0.1) * (1 - light.cover * 0.7);
     // stars and moon, round the camera
     stars.position.copy(camera.position);
+    sea.position.x = camera.position.x; // plain colour, so following the camera can't be seen
+    sea.position.z = camera.position.z;
     starMat.opacity = Math.max(0, light.night - 0.2) * 1.25 * (1 - light.cover * 1.3);
     stars.visible = starMat.opacity > 0.01 && !indoors;
     moon.position.set(camera.position.x + moonNow.x * MOON_DISTANCE, camera.position.y + moonNow.y * MOON_DISTANCE, camera.position.z + moonNow.z * MOON_DISTANCE);
@@ -3076,7 +3177,7 @@ async function start(): Promise<void> {
       for (let i = traffic.length - 1; i >= 0; i--) {
         const p = vehiclePose(traffic[i], driveGraph);
         const d = Math.hypot(p.x - me.x, p.z - me.z);
-        const seen = camera.position.distanceTo(new THREE.Vector3(p.x, camera.position.y, p.z)) < 200;
+        const seen = Math.hypot(camera.position.x - p.x, camera.position.z - p.z) < 200;
         if (d > TRAFFIC_NEAR || (traffic.length > want + 2 && d > 250 && !seen)) traffic.splice(i, 1);
       }
       if (now / 1000 > trafficSpawnAt && traffic.length < want && driveNodes.length) {
@@ -3111,18 +3212,14 @@ async function start(): Promise<void> {
       if (car) inTheWay.push({ x: car.x, z: car.z });
       stepTraffic(traffic, driveGraph, dt, Math.random, inTheWay);
       trafficPoses = traffic.map((v) => vehiclePose(v, driveGraph));
-      const m4 = new THREE.Matrix4();
-      const q = new THREE.Quaternion();
-      const one = new THREE.Vector3(1, 1, 1);
-      const up = new THREE.Vector3(0, 1, 0);
-      const colour = new THREE.Color();
+      const meshes = trafficMeshes();
       trafficPoses.forEach((p, i) => {
-        q.setFromAxisAngle(up, p.heading);
-        m4.compose(new THREE.Vector3(p.x, Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL), p.z), q, one);
-        for (const m of [trafficBody, trafficCabin, trafficWheels, trafficLamps]) m.setMatrixAt(i, m4);
-        trafficBody.setColorAt(i, colour.setHex(traffic[i].colour));
+        T_Q.setFromAxisAngle(T_UP, p.heading);
+        T_M4.compose(T_POS.set(p.x, Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL), p.z), T_Q, T_ONE);
+        for (const m of meshes) m.setMatrixAt(i, T_M4);
+        trafficBody.setColorAt(i, T_COLOUR.setHex(traffic[i].colour));
       });
-      for (const m of [trafficBody, trafficCabin, trafficWheels, trafficLamps]) {
+      for (const m of meshes) {
         m.count = traffic.length;
         m.instanceMatrix.needsUpdate = true;
       }
@@ -3243,8 +3340,10 @@ async function start(): Promise<void> {
           c.mesh.rotation.y = h;
         }
       }
-      // the departure boards, redrawn when what they say changes
-      for (const b of boards) {
+      // the departure boards, redrawn when what they say changes (checked once a second)
+      const boardsDue = now >= boardsAt;
+      if (boardsDue) boardsAt = now + 1000;
+      for (const b of boardsDue ? boards : NO_BOARDS) {
         const rows = boardFor(b.name, clock.minutes, day, rail, 3);
         const text = rows.map((r) => `${hhmm(r.due)} ${r.to} ${r.status}`).join("|");
         if (text === b.shown) continue;
@@ -3416,8 +3515,17 @@ async function start(): Promise<void> {
       }
       for (const f of fleet) {
         const a = f.craft;
+        if (a.wrecked) {
+          // down: burnt and broken where it hit, on the ground (not hanging where it stopped, in one piece)
+          if (!f.mesh.userData.downed) {
+            f.mesh.userData.downed = true;
+            groundWreck(f.mesh, a.x, a.z, a.heading, Math.round(a.x * 3 + a.z));
+            fires.push({ x: a.x, y: airGround(a.x, a.z), z: a.z, until: secs + 45 });
+          }
+          continue;
+        }
         f.mesh.position.set(a.x, a.y, a.z);
-        f.mesh.rotation.set(a.wrecked ? -0.5 : a.pitch, a.heading, a.wrecked ? 0.6 : -a.roll);
+        f.mesh.rotation.set(a.pitch, a.heading, -a.roll);
       }
     }
 
@@ -3433,6 +3541,7 @@ async function start(): Promise<void> {
       f.mesh.rotation.set(f.plane.phase === "dive" ? -0.5 : 0, f.plane.heading, 0);
       if (ev === "crash") {
         explode(f.plane.x, f.plane.y, f.plane.z, secs);
+        leaveWreck(f.plane.x, f.plane.z, f.plane.heading, secs);
         if (Math.hypot(f.plane.x - me3.x, f.plane.z - me3.z) < 15) {
           combat.hurt(100, secs, "A plane came down on you");
           overlay.say("A plane came down on top of you.");
@@ -3448,6 +3557,7 @@ async function start(): Promise<void> {
         f.mesh.visible = false;
       }
     }
+    stepWrecks(dt, secs);
     for (let i = blasts.length - 1; i >= 0; i--) {
       const b = blasts[i];
       const age = secs - b.born;
@@ -3477,7 +3587,7 @@ async function start(): Promise<void> {
 
     combat.update(dt, now / 1000);
     stepPedestrians(pedestrians, walkGraph, dt, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (x, z) => (obstacles ? resolve(x, z, 0.3, obstacles) : { x, z }));
-    pedGrid = poseGrid(pedestrians, walkGraph); // where everyone is, once a frame
+    pedGrid = poseGrid(pedestrians, walkGraph, pedGrid); // where everyone is, once a frame (its arrays reused)
     const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(figure.position.x - lastFigure.x, figure.position.z - lastFigure.z);
     lastFigure.copy(figure.position);
     if (moved < 3) stride = strideAfter(stride, moved);
