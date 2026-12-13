@@ -91,6 +91,15 @@ You can see into buildings through their windows: the walls have openings
 where the windows are, the glass is clear up close and darkens with
 distance, and the dozen buildings nearest you have their rooms furnished.
 
+Escape (or a controller's Menu button) pauses the game and opens the menu:
+settings (controller on or off, look sensitivity, invert look, stick
+deadzone, all kept between visits), every control for keyboard and
+controller, and About. Controllers work wired or over Bluetooth: anything
+the browser sees in the standard layout (Xbox, PlayStation, Switch Pro),
+paired with the computer first. Left stick moves and steers, right stick
+looks, RT shoots and accelerates, LT brakes; the buttons stand in for the
+keys, and the help in the corner switches to the controller's buttons.
+
 Traffic drives the roads on the left, at about the limit for each road,
 keeping its distance, stopping for people and for you, and turning at
 random at junctions. It follows the time of day: busiest in the morning

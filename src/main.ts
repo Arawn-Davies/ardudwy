@@ -38,6 +38,8 @@ import { type Plan, floorLevel, floorUnder } from "./world/storeys";
 import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, planVisit, stepDrunk } from "./items/pubs";
 import { cheer, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
+import { BUTTONS, FIRE, buttonEdges, parseSettings, readPad } from "./input/gamepad";
+import { createMenu } from "./ui/menu";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
@@ -881,6 +883,116 @@ async function start(): Promise<void> {
   setInterval(save, 2000);
   window.addEventListener("pagehide", save);
 
+  // Settings, the pause menu, and controllers (wired or Bluetooth, through the Gamepad API).
+  const SETTINGS_KEY = "ardudwy-settings";
+  let settings = (() => {
+    try {
+      return parseSettings(localStorage.getItem(SETTINGS_KEY));
+    } catch {
+      return parseSettings(null);
+    }
+  })();
+  controls.setLook(settings.sensitivity, settings.invertY);
+  const connectedPad = () => (navigator.getGamepads?.() ?? []).find((g) => g && g.connected) ?? undefined;
+  const menu = createMenu({
+    settings: { ...settings },
+    controllerName: () => connectedPad()?.id,
+    about:
+      "Ardudwy: an open world set in and around Harlech, Gwynedd.\n" +
+      "The ground is real (Welsh Government 1 m LiDAR, OS Terrain 50); roads, buildings, the railway and place names come from OpenStreetMap; everything else is made up.\n\n" +
+      manifest.attribution.join("\n"),
+    onChange: (next) => {
+      settings = next;
+      controls.setLook(settings.sensitivity, settings.invertY);
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      } catch {
+        /* settings just won't be kept */
+      }
+    },
+  });
+  menu.onClose(() => {
+    if (!connectedPad()) void canvas.requestPointerLock?.();
+  });
+  const openMenu = () => {
+    if (menu.isOpen()) return;
+    if (document.pointerLockElement) document.exitPointerLock();
+    menu.open();
+  };
+  window.addEventListener("keydown", (e) => {
+    if (e.code !== "Escape" || e.repeat) return;
+    if (menu.isOpen()) menu.close();
+    else if (!talk && !ordering && !wheel.isOpen()) openMenu();
+  });
+  // Escape while the pointer is captured releases it rather than sending a key: open the menu then too
+  let pointerWasLocked = false;
+  document.addEventListener("pointerlockchange", () => {
+    const locked = document.pointerLockElement === canvas;
+    if (pointerWasLocked && !locked && !menu.isOpen() && !talk && !ordering) openMenu();
+    pointerWasLocked = locked;
+  });
+  window.addEventListener("gamepadconnected", (e) => overlay.say(`Controller connected: ${(e as GamepadEvent).gamepad.id}`));
+  window.addEventListener("gamepaddisconnected", () => overlay.say("Controller disconnected."));
+  let padHeld = new Set<number>();
+  const key = (code: string, down: boolean) => window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code }));
+  const KEYBOARD_HELP =
+    "Click to look around · W A S D move · Shift fast · Esc menu\n" +
+    "Flying: Space/C up/down · Walking: Space jumps · F switches between flying and walking\n" +
+    "V brings the car · E gets in and out · Driving: W/S go and brake, A/D steer, Space handbrake\n" +
+    "On foot: click to punch or shoot · 1–5 weapon slots · hold Q weapon wheel · T choose what to take · G take it\n" +
+    "M large map · N corner map · E next to a dealer to buy · C talk to someone (on foot)";
+  const PAD_HELP =
+    "Controller: left stick move · right stick look · RT shoot/accelerate · LT brake · A jump/handbrake\n" +
+    "Y use (doors, car, dealer, train) · B talk · X take · RB choose what to take · LB (hold) weapon wheel\n" +
+    "D-pad: up large map, down corner map, left/right weapon slot · View walk/fly · L3 run · R3 car · Menu pause";
+  /** Read the controller once a frame: menu navigation when paused, otherwise the game. */
+  const pollPad = (now: number, dt: number) => {
+    const gp = settings.controller ? connectedPad() : undefined;
+    overlay.setHelp(gp ? PAD_HELP : KEYBOARD_HELP);
+    if (!gp) {
+      for (const b of padHeld) if (BUTTONS[b]?.key) key(BUTTONS[b].key!, false);
+      padHeld = new Set();
+      controls.setPad({ x: 0, y: 0, throttle: 0, brake: 0 });
+      return;
+    }
+    const st = readPad(gp, settings);
+    const { down, up } = buttonEdges(padHeld, st.pressed);
+    padHeld = st.pressed;
+    if (menu.isOpen()) {
+      for (const b of down) {
+        if (b === 12) menu.move(-1);
+        if (b === 13) menu.move(1);
+        if (b === 14) menu.adjust(-1);
+        if (b === 15) menu.adjust(1);
+        if (b === 0) menu.choose();
+        if (b === 1 || b === 9) menu.close();
+      }
+      return;
+    }
+    for (const b of down) {
+      if (BUTTONS[b]?.key) key(BUTTONS[b].key!, true);
+      if (b === 14 || b === 15) {
+        // the previous or next weapon slot you have something in
+        const slots = combat.slots();
+        const at = slots.findIndex((x) => x.slot === combat.current().slot);
+        for (let k = 1; k <= slots.length; k++) {
+          const i = (at + (b === 15 ? k : -k) + slots.length * 2) % slots.length;
+          if (slots[i].weapons.length) {
+            combat.select(i + 1);
+            break;
+          }
+        }
+      }
+    }
+    for (const b of up) if (BUTTONS[b]?.key) key(BUTTONS[b].key!, false);
+    const driving = controls.mode() === "drive";
+    controls.setPad({ x: st.move.x, y: st.move.y, throttle: driving ? st.throttle : 0, brake: driving ? st.brake : 0 });
+    if (!driving && controls.mode() === "walk" && st.throttle > 0.5) combat.attack(now / 1000);
+    if (wheel.isOpen()) wheel.move(st.look.x * 14, st.look.y * 14);
+    else controls.lookBy(st.look.x * 900 * dt, st.look.y * 600 * dt);
+  };
+  void FIRE;
+
   // The weapon wheel: hold Q, point, scroll to change the weapon in a slot, let go to take it up.
   const wheel = createWheel();
   window.addEventListener("keydown", (e) => {
@@ -1084,8 +1196,11 @@ async function start(): Promise<void> {
   let frames = 0;
   let windowStart = last;
   renderer.setAnimationLoop((now) => {
-    const dt = Math.min((now - last) / 1000, 0.1) * (wheel.isOpen() ? 0.25 : 1); // time slows while you choose a weapon
+    const real = Math.min((now - last) / 1000, 0.1);
+    // paused in the menu; time slows while you choose a weapon
+    const dt = menu.isOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1);
     last = now;
+    pollPad(now, real);
     controls.update(dt);
     driver.group.visible = controls.mode() === "drive";
     const focus = controls.player();

@@ -29,6 +29,8 @@ export function createOverlay(attribution: string[]): {
   setItems(text: string): void;
   /** The conversation in progress, or undefined to hide it. */
   setDialogue(text: string | undefined): void;
+  /** Replace the controls shown in the corner (keyboard or controller). */
+  setHelp(text: string): void;
 } {
   const stats = box("top:8px;left:8px;");
   const errors = box("top:8px;right:8px;max-width:50vw;white-space:pre-wrap;color:#ffb4a8;");
@@ -66,6 +68,9 @@ export function createOverlay(attribution: string[]): {
       combat.textContent = `Iechyd ${bar(health)}   Sanity ${bar(sanity)}   Heddlu ${stars}   £${Number.isInteger(cash) ? cash : cash.toFixed(2)}   ${weapon}`;
       combat.style.color = wanted > 0 ? "#ffd0c8" : "#fff";
       crosshair.style.display = aiming ? "block" : "none";
+    },
+    setHelp(text) {
+      if (help.textContent !== text) help.textContent = text;
     },
     setDialogue(text) {
       talk.style.display = text ? "block" : "none";

@@ -1,0 +1,88 @@
+/**
+ * Controllers, wired or Bluetooth: anything the browser's Gamepad API sees
+ * (an Xbox, PlayStation or Switch Pro pad paired with the computer) in the
+ * standard layout. The sticks move and look, the triggers are throttle and
+ * brake, and each button stands in for a key, so everything the keyboard
+ * does a controller does too.
+ */
+
+export type Settings = {
+  /** Use a controller when one is connected. */
+  controller: boolean;
+  /** Look speed, mouse and stick alike: 0.25 to 3. */
+  sensitivity: number;
+  /** Push up to look down. */
+  invertY: boolean;
+  /** How far a stick must move before it counts, 0 to 0.5. */
+  deadzone: number;
+};
+
+export const DEFAULT_SETTINGS: Settings = { controller: true, sensitivity: 1, invertY: false, deadzone: 0.15 };
+
+export function parseSettings(text: string | null): Settings {
+  try {
+    const o = JSON.parse(text ?? "") as Partial<Settings>;
+    return {
+      controller: typeof o.controller === "boolean" ? o.controller : DEFAULT_SETTINGS.controller,
+      sensitivity: typeof o.sensitivity === "number" && o.sensitivity >= 0.25 && o.sensitivity <= 3 ? o.sensitivity : DEFAULT_SETTINGS.sensitivity,
+      invertY: typeof o.invertY === "boolean" ? o.invertY : DEFAULT_SETTINGS.invertY,
+      deadzone: typeof o.deadzone === "number" && o.deadzone >= 0 && o.deadzone <= 0.5 ? o.deadzone : DEFAULT_SETTINGS.deadzone,
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+/** What each button of the standard layout does: a key it stands in for, or an action of its own. */
+export const BUTTONS: Record<number, { does: string; key?: string; label: string }> = {
+  0: { does: "jump / handbrake / fly up", key: "Space", label: "A" },
+  1: { does: "talk / fly down", key: "KeyC", label: "B" },
+  2: { does: "take what you're holding", key: "KeyG", label: "X" },
+  3: { does: "use: doors, car, dealer, train", key: "KeyE", label: "Y" },
+  4: { does: "weapon wheel (hold)", key: "KeyQ", label: "LB" },
+  5: { does: "choose what to take", key: "KeyT", label: "RB" },
+  8: { does: "walk or fly", key: "KeyF", label: "View" },
+  9: { does: "menu", key: "Escape", label: "Menu" },
+  10: { does: "run", key: "ShiftLeft", label: "L3" },
+  11: { does: "bring the car", key: "KeyV", label: "R3" },
+  12: { does: "large map", key: "KeyM", label: "D-pad up" },
+  13: { does: "corner map", key: "KeyN", label: "D-pad down" },
+  14: { does: "previous weapon slot", label: "D-pad left" },
+  15: { does: "next weapon slot", label: "D-pad right" },
+};
+/** The right trigger fires on foot (and accelerates when driving). */
+export const FIRE = 7;
+export const BRAKE = 6;
+
+const dead = (v: number, dz: number) => {
+  const a = Math.abs(v);
+  if (a <= dz) return 0;
+  return (Math.sign(v) * (a - dz)) / (1 - dz);
+};
+
+export type PadState = {
+  move: { x: number; y: number };
+  look: { x: number; y: number };
+  throttle: number;
+  brake: number;
+  pressed: Set<number>;
+};
+
+/** Read a pad in the standard layout: sticks with the deadzone taken off, triggers, and the buttons held. */
+export function readPad(gp: { axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[] }, s: Settings): PadState {
+  const a = (i: number) => dead(gp.axes[i] ?? 0, s.deadzone);
+  const pressed = new Set<number>();
+  gp.buttons.forEach((b, i) => b.pressed && pressed.add(i));
+  return {
+    move: { x: a(0), y: -a(1) + 0 },
+    look: { x: a(2), y: (s.invertY ? -1 : 1) * a(3) },
+    throttle: gp.buttons[FIRE]?.value ?? 0,
+    brake: gp.buttons[BRAKE]?.value ?? 0,
+    pressed,
+  };
+}
+
+/** Buttons that went down and came up between two reads. */
+export function buttonEdges(before: Set<number>, now: Set<number>): { down: number[]; up: number[] } {
+  return { down: [...now].filter((b) => !before.has(b)), up: [...before].filter((b) => !now.has(b)) };
+}

@@ -74,6 +74,12 @@ export function attachControls(
   setIndoors(points: number[] | undefined): void;
   /** While true the mouse does not turn the view (something else, such as the weapon wheel, has it). */
   holdLook(held: boolean): void;
+  /** Analogue input from a controller: stick movement (-1 to 1) and triggers (0 to 1), added to the keys. */
+  setPad(p: { x: number; y: number; throttle: number; brake: number }): void;
+  /** Turn the view by (dx, dy), in the same units as mouse movement. */
+  lookBy(dx: number, dy: number): void;
+  /** Look speed and whether up is down, for mouse and controller alike. */
+  setLook(sensitivity: number, invertY: boolean): void;
   restore(state: ControlState): void;
 } {
   let yaw = start.yaw;
@@ -85,6 +91,9 @@ export function attachControls(
   let pace = 1;
   let indoors: number[] | undefined;
   let lookHeld = false;
+  let pad = { x: 0, y: 0, throttle: 0, brake: 0 };
+  let sensitivity = 1;
+  let invert = 1;
   let car: Car | undefined;
   let look = 0; // how far the chase camera is swung round from the car's heading
   camera.rotation.order = "YXZ";
@@ -113,14 +122,18 @@ export function attachControls(
     }
   };
 
+  const turn = (dx: number, dy: number, flip = invert) => {
+    const k = LOOK_SENSITIVITY * sensitivity;
+    if (mode === "drive") look -= dx * k;
+    else yaw -= dx * k;
+    pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch - dy * k * flip));
+  };
   dom.addEventListener("click", () => {
     if (document.pointerLockElement !== dom) void dom.requestPointerLock();
   });
   document.addEventListener("mousemove", (e) => {
     if (document.pointerLockElement !== dom || lookHeld) return;
-    if (mode === "drive") look -= e.movementX * LOOK_SENSITIVITY;
-    else yaw -= e.movementX * LOOK_SENSITIVITY;
-    pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch - e.movementY * LOOK_SENSITIVITY));
+    turn(e.movementX, e.movementY);
   });
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyF" && !e.repeat) {
@@ -152,7 +165,11 @@ export function attachControls(
   window.addEventListener("keyup", (e) => held.delete(e.code));
   window.addEventListener("blur", () => held.clear());
 
-  const axis = (plus: string, minus: string) => (held.has(plus) ? 1 : 0) - (held.has(minus) ? 1 : 0);
+  const keyAxis = (plus: string, minus: string) => (held.has(plus) ? 1 : 0) - (held.has(minus) ? 1 : 0);
+  const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
+  // keys and the controller's left stick together
+  const axis = (plus: string, minus: string) =>
+    clamp1(keyAxis(plus, minus) + (plus === "KeyW" ? pad.y : plus === "KeyD" ? pad.x : 0));
   const shift = () => held.has("ShiftLeft") || held.has("ShiftRight");
 
   return {
@@ -169,6 +186,16 @@ export function attachControls(
     },
     setUse: (fn: () => boolean) => {
       use = fn;
+    },
+    setPad: (p) => {
+      pad = p;
+    },
+    lookBy: (dx, dy) => {
+      if (!lookHeld) turn(dx, dy, 1); // a controller's reading has already had invert applied
+    },
+    setLook: (s, inv) => {
+      sensitivity = s;
+      invert = inv ? -1 : 1;
     },
     holdLook: (h: boolean) => {
       lookHeld = h;
@@ -215,7 +242,7 @@ export function attachControls(
         if (mode === "drive") {
           driveStep(
             car,
-            { throttle: axis("KeyW", "KeyS"), steer: axis("KeyD", "KeyA"), handbrake: held.has("Space") },
+            { throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake), steer: axis("KeyD", "KeyA"), handbrake: held.has("Space") },
             dt,
             floorAt,
             solidAt,
