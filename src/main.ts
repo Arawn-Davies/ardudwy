@@ -1357,6 +1357,46 @@ async function start(): Promise<void> {
   posts.castShadow = true;
   posts.name = "lamps";
   scene.add(posts, heads);
+  // Every lamp's pool of light on the ground beneath it, and a glow round its head, after dark: drawn all
+  // at once and cheaply (only the nearest few lamps have a real light; each real light costs every pixel)
+  const pools = (() => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const g = c.getContext("2d")!;
+    const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, "rgba(255,255,255,1)");
+    grad.addColorStop(0.35, "rgba(255,255,255,0.55)");
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c);
+    const make = (geo: THREE.BufferGeometry, opacity: number) => {
+      const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0xffc070, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, fog: true, polygonOffset: true, polygonOffsetFactor: -4 });
+      const mesh = new THREE.InstancedMesh(geo, mat, lamps.length);
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      scene.add(mesh);
+      return { mesh, mat };
+    };
+    const ground = make(new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2), 0.45); // the pool on the road
+    const q = new THREE.Quaternion();
+    const one = new THREE.Vector3(1, 1, 1);
+    const at = new Float32Array(lamps.length * 3);
+    lamps.forEach((l, i) => {
+      const y = Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL);
+      ground.mesh.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(l.x, y + 0.2, l.z), q, one));
+      at.set([l.x, y + 5.85, l.z], i * 3);
+    });
+    // round each head, a glow that always faces you (points, drawn all at once)
+    const glowGeo = new THREE.BufferGeometry();
+    glowGeo.setAttribute("position", new THREE.BufferAttribute(at, 3));
+    const glowMat = new THREE.PointsMaterial({ map: tex, color: 0xffc070, size: 2.4, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const glowPoints = new THREE.Points(glowGeo, glowMat);
+    glowPoints.frustumCulled = false;
+    glowPoints.visible = false;
+    scene.add(glowPoints);
+    return { ground, glow: { mesh: glowPoints, mat: glowMat } };
+  })();
   const lampLights = pointPool;
   const headlight = new THREE.SpotLight(0xfff2d8, 0, 60, 0.55, 0.5, 1.2);
   headlight.position.set(0, 0.7, -1.5);
@@ -2159,7 +2199,17 @@ async function start(): Promise<void> {
       const room = buildInterior(sample, world.groundHeight, { lights: false });
       room.add(buildHumanFigure(1).group);
       scene.add(room);
+      // and the lamps' pools and glows, which only show after dark (compiled now, not at dusk)
+      pools.ground.mesh.visible = pools.glow.mesh.visible = true;
       renderer.compile(scene, camera);
+      // and the night's glow (bloom), drawn once now so its shaders are ready before dark
+      if (gfx.bloom && !gfx.direct) {
+        const was = bloom.enabled;
+        bloom.enabled = true;
+        composer.render();
+        bloom.enabled = was;
+      }
+      pools.ground.mesh.visible = pools.glow.mesh.visible = false;
       scene.remove(room);
       disposeTree(room);
     }
@@ -2508,7 +2558,7 @@ async function start(): Promise<void> {
       drawMoon(lunar.phase);
     }
     sun.color.setHex(sunNow.y > -0.05 ? 0xfff0d8 : 0x9fb4d8);
-    sun.castShadow = gfx.shadows !== "off" && sun.intensity > 0.2;
+    sun.castShadow = gfx.shadows !== "off"; // never switched with the time of day: that would rebuild every shader at dusk and dawn
     // the sky's reflection map does much of the lighting now; the hemisphere light just fills in
     if (gfx.skyLight) relight(now);
     else scene.environment = null;
@@ -2541,6 +2591,10 @@ async function start(): Promise<void> {
       : controls.mode() === "drive" && myCar ? `\n${carYear} hatchback · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
     clockEl.textContent = `${district}${carLine}\n${dateText(clock.day)}\n${clockText(clock.minutes)} · ${{ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next]}${light.night > 0.5 ? `\n${lunar.name}` : ""}`;
 
+    pools.ground.mesh.visible = pools.glow.mesh.visible = light.lampsOn && !indoors;
+    if (light.lampsOn) {
+      pools.ground.mat.opacity = 0.25 + 0.3 * light.night;
+    }
     headMaterial.emissive.setHex(light.lampsOn ? 0xffc070 : 0x000000);
     headMaterial.emissiveIntensity = light.lampsOn ? 2 : 0;
     {
