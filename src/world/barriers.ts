@@ -52,6 +52,26 @@ export function buildBarrierGeometry(
   for (const b of barriers) {
     if (b.kind !== kind || !spec) continue;
     const half = spec.thickness / 2;
+    // close both ends of the run: a face across the thickness, facing away along the line
+    const cap = (x: number, z: number, dx: number, dz: number) => {
+      const nx = -dz, nz = dx;
+      const g = groundHeight(x, z);
+      quad(
+        [x - nx * half, g - SUNK, z - nz * half],
+        [x + nx * half, g - SUNK, z + nz * half],
+        [x + nx * half, g + spec.height, z + nz * half],
+        [x - nx * half, g + spec.height, z - nz * half],
+        [dx, 0, dz],
+      );
+    };
+    {
+      const p = b.points;
+      const last = p.length - 2;
+      const l0 = Math.hypot(p[2] - p[0], p[3] - p[1]);
+      const l1 = Math.hypot(p[last] - p[last - 2], p[last + 1] - p[last - 1]);
+      if (l0 > 0) cap(p[0], p[1], -(p[2] - p[0]) / l0, -(p[3] - p[1]) / l0);
+      if (l1 > 0) cap(p[last], p[last + 1], (p[last] - p[last - 2]) / l1, (p[last + 1] - p[last - 1]) / l1);
+    }
     for (let i = 0; i + 3 < b.points.length; i += 2) {
       const x0 = b.points[i], z0 = b.points[i + 1], x1 = b.points[i + 2], z1 = b.points[i + 3];
       const len = Math.hypot(x1 - x0, z1 - z0);

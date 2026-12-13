@@ -79,3 +79,15 @@ test("a barbed-wire fence is posts every 2.5 m with three strands of wire betwee
   for (let i = 0; i < w.count; i++) if (Math.abs(w.getX(i) - 10) < 1e-6) ys.push(w.getY(i));
   expect(Math.max(...ys)).toBeCloseTo(1 + 1.2, 1);
 });
+
+test("each run is closed at both ends, so its end is solid from any side", () => {
+  const g = buildBarrierGeometry([wall([0, 0, 10, 0, 10, 10])], "wall", () => 0);
+  const n = g.getAttribute("normal");
+  const p = g.getAttribute("position");
+  const caps: number[][] = [];
+  for (let i = 0; i < n.count; i++) if (Math.abs(n.getY(i)) < 1e-6) caps.push([n.getX(i), n.getZ(i), p.getX(i), p.getZ(i)]);
+  // an end cap at the start (x = 0) facing back along the wall (-x)...
+  expect(caps.some(([nx, nz, x]) => nx < -0.99 && Math.abs(nz) < 1e-6 && Math.abs(x) < 1e-6)).toBe(true);
+  // ...and one at the far end (z = 10) facing on along it (+z)
+  expect(caps.some(([nx, nz, , z]) => nz > 0.99 && Math.abs(nx) < 1e-6 && Math.abs(z - 10) < 1e-6)).toBe(true);
+});

@@ -168,6 +168,18 @@ export function attachControls(
         return `${Math.round(Math.hypot(clear.x - x, clear.z - z))} m away`;
       }
     }
+    // nothing clear close by: the nearest clear ground, searching outwards in rings
+    for (let r = 4; r <= 40; r += 2) {
+      for (let k = 0; k < 16; k++) {
+        const a = heading + (k * Math.PI) / 8;
+        const sx = x - Math.sin(a) * r, sz = z - Math.cos(a) * r;
+        const clear = solidAt(sx, sz, CAR_RADIUS);
+        if (Math.hypot(clear.x - sx, clear.z - sz) < 0.5) {
+          placeCar(clear.x, clear.z, heading);
+          return `${Math.round(Math.hypot(clear.x - x, clear.z - z))} m away`;
+        }
+      }
+    }
     placeCar(spots[0].x, spots[0].z, heading);
     return "as near as it could get";
   };
