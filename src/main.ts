@@ -288,14 +288,11 @@ async function start(): Promise<void> {
   // someone inside a building you can talk to (C)
   type Occupant = { figure: ReturnType<typeof buildHumanFigure>; speaker: "resident" | "worker" | "regular"; seed: number };
   let indoors: { building: Building; room: THREE.Object3D; plan: Plan; pub?: PubVisit; people: Occupant[] } | undefined;
-  /** Free what a room (or glimpse) held on the graphics card: its shapes and its materials. */
-  const disposeTree = (o: THREE.Object3D) =>
-    o.traverse((n) => {
-      const m = n as THREE.Mesh;
-      m.geometry?.dispose();
-      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
-      for (const mat of mats) mat.dispose();
-    });
+  /**
+   * Free what a room (or glimpse) held on the graphics card: its shapes. Not its materials: freeing those
+   * lets their compiled shaders go too, and the next room would stall compiling them all over again.
+   */
+  const disposeTree = (o: THREE.Object3D) => o.traverse((n) => (n as THREE.Mesh).geometry?.dispose());
   let leaveIndoors: () => void = () => {};
   let roadIndex: RoadIndex | undefined;
   let crowd: { pedestrians: Pedestrian[]; graph: WalkGraph } | undefined;
@@ -2054,6 +2051,18 @@ async function start(): Promise<void> {
   };
   solidThings();
   solidRebuild = solidThings;
+  // compile an interior's shaders now, on a sample room, so the first door you go through doesn't stall
+  {
+    const sample = world.buildings.find((b) => b.door && occupantKind(b.kind) === "resident");
+    if (sample) {
+      const room = buildInterior(sample, world.groundHeight, { lights: false });
+      room.add(buildHumanFigure(1).group);
+      scene.add(room);
+      renderer.compile(scene, camera);
+      scene.remove(room);
+      disposeTree(room);
+    }
+  }
   buildGraphics();
   buildGodMode();
   applyGraphics();
