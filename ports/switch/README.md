@@ -48,3 +48,25 @@ Joy-Cons attached, or a Pro Controller.
   - the HUD (place, date, time, weather; English or Welsh)
   - the splash screen
 - **Background building:** squares are built in the background, so walking doesn't stutter.
+
+## Debugging on the Switch
+
+**The log.** Everything the game prints goes to `sdmc:/switch/ardudwy/ardudwy.log`. Its first line gives the memory the game got and how it was launched. Applet mode (from the album) gives far too little memory, so launch it as a title: from a forwarder, or by holding R over a game.
+
+**A live debugger.** Atmosphère has a GDB stub built in, and `debug.sh` runs devkitPro's GDB against it in Docker, so nothing is installed on your computer.
+
+1. On the SD card, in `atmosphere/config/system_settings.ini` (create it if it isn't there), add:
+   ```ini
+   [atmosphere]
+   enable_htc = u8!0x0
+   enable_standalone_gdbstub = u8!0x1
+   ```
+   Reboot. The stub listens on port 22225 whenever the Switch is on Wi-Fi.
+2. Build with `ports/switch/build.sh` and put that build's `.nro` on the card. The script keeps the matching symbols in `ports/switch/out/ardudwy.elf`. They must come from the same build.
+3. Run `ports/switch/debug.sh <switch-ip>` (the IP is in System Settings → Internet), then start the game on the Switch.
+4. GDB attaches as the game starts, loads its symbols at the address it was loaded at, and lets it run. A crash, or a C++ error being thrown, stops it:
+   - `bt` shows the call stack
+   - `frame N` and `info locals` show the variables
+   - `continue` carries on
+
+If the attach or the symbols step can't make sense of what the stub replied, it prints that reply and says what to type. To do it by hand: `attach <id>`, then `ardudwy-symbols`. Turn the stub off again with `enable_standalone_gdbstub = u8!0x0`.
