@@ -25,17 +25,19 @@ export type Graphics = {
   rooms: number;
   /** Tree crowns: standard or high detail. Needs a reload. */
   trees: "standard" | "high";
+  /** Compatibility: draw the scene straight to the screen, skipping the effects pass (no glow, single-sample edges). */
+  direct: boolean;
 };
 
 export const PRESET_NAMES = ["ultra low", "low", "medium", "high", "ultra"] as const;
 export type PresetName = (typeof PRESET_NAMES)[number];
 
 export const PRESETS: Record<PresetName, Graphics> = {
-  "ultra low": { resolution: 0.5, distance: 0.5, shadows: "off", surfaces: "plain", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard" },
-  low: { resolution: 0.75, distance: 0.75, shadows: "off", surfaces: "detail", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard" },
-  medium: { resolution: 1, distance: 1, shadows: "low", surfaces: "detail", antialias: 2, bloom: true, skyLight: true, rooms: 6, trees: "standard" },
-  high: { resolution: 1, distance: 1, shadows: "medium", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 12, trees: "standard" },
-  ultra: { resolution: 1.25, distance: 1.5, shadows: "ultra", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 20, trees: "high" },
+  "ultra low": { resolution: 0.5, distance: 0.5, shadows: "off", surfaces: "plain", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard", direct: false },
+  low: { resolution: 0.75, distance: 0.75, shadows: "off", surfaces: "detail", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard", direct: false },
+  medium: { resolution: 1, distance: 1, shadows: "low", surfaces: "detail", antialias: 2, bloom: true, skyLight: true, rooms: 6, trees: "standard", direct: false },
+  high: { resolution: 1, distance: 1, shadows: "medium", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 12, trees: "standard", direct: false },
+  ultra: { resolution: 1.25, distance: 1.5, shadows: "ultra", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 20, trees: "high", direct: false },
 };
 
 /** Shadow map size in pixels for each shadow setting. */
@@ -75,6 +77,7 @@ export function parseGraphics(text: string | null): Graphics {
     skyLight: typeof o.skyLight === "boolean" ? o.skyLight : d.skyLight,
     rooms: Math.round(clamp(o.rooms, 0, 20, d.rooms)),
     trees: pick(o.trees, ["standard", "high"] as const, d.trees),
+    direct: typeof o.direct === "boolean" ? o.direct : false,
   };
 }
 

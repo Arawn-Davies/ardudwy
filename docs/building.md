@@ -70,6 +70,34 @@ and click the page to start. `npm run dev -- --host` also serves it to other
 machines on your network (a phone, another PC); it prints the network address
 too.
 
+### Playing from another device (a PC, an Xbox)
+
+Browsers only let a page use a controller over a secure connection, so
+other devices need HTTPS. Make a certificate once for this machine's network
+address (replace the IP with yours) and serve the build with it:
+
+```sh
+mkdir -p .superpowers/certs && chmod 700 .superpowers/certs
+openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj "/CN=Ardudwy (local)" \
+  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:10.10.0.103" \
+  -keyout .superpowers/certs/key.pem -out .superpowers/certs/cert.pem
+chmod 600 .superpowers/certs/key.pem
+
+npm run build
+node scripts/serve.mjs --port 5173                                  # http, for this machine
+node scripts/serve.mjs --port 5443 --https .superpowers/certs       # https, for other devices
+```
+
+Open `https://<this machine's IP>:5443/` on the other device. The first time,
+the browser warns that the certificate is self-made: choose Advanced, then
+Continue. (`.superpowers/` is git-ignored, so the key never reaches the
+repository.) On Edge for Xbox the controller drives the game directly.
+
+If a device shows the HUD and map but no world, open the menu (Escape or
+Menu), Options, Video Settings and turn on "Rendering: direct
+(compatibility)", which skips the effects pass some graphics hardware can't
+run. The game also switches to it by itself if the effects pass errors.
+
 ### Tests and a production build
 
 ```sh

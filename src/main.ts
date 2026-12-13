@@ -98,6 +98,21 @@ async function start(): Promise<void> {
   // anti-aliasing is done after the scene (the effect composer's samples, set by the graphics settings), not on the canvas too
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true });
   let gfx = graphicsWanted();
+  let renderChecks = 0;
+  // a shader this device can't compile (a custom surface): fall back to plain surfaces after a reload, once
+  renderer.debug.onShaderError = (gl, _program, vs, fs) => {
+    console.error("shader failed:", gl.getShaderInfoLog(vs) || gl.getShaderInfoLog(fs));
+    if (gfx.surfaces !== "plain" && !sessionStorage.getItem("ardudwy-shader-fallback")) {
+      sessionStorage.setItem("ardudwy-shader-fallback", "1");
+      gfx = { ...gfx, surfaces: "plain" };
+      try {
+        localStorage.setItem(GRAPHICS_KEY, JSON.stringify(gfx));
+      } catch {
+        /* not kept */
+      }
+      location.reload();
+    }
+  };
   const scene = new THREE.Scene();
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.9;
@@ -283,7 +298,14 @@ async function start(): Promise<void> {
   }
 
   // After the scene is drawn: a soft glow round anything bright (lamps, lit windows, the moon, glints), then tone mapping
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+  // what this device can draw into: high-precision colour only where supported (not on Edge for Xbox, nor some
+  // Windows drivers), and no more anti-aliasing samples than it allows
+  const floatTargets = renderer.extensions.has("EXT_color_buffer_float") || renderer.extensions.has("EXT_color_buffer_half_float");
+  const maxSamples = renderer.capabilities.maxSamples ?? 0;
+  const composer = new EffectComposer(
+    renderer,
+    new THREE.WebGLRenderTarget(1, 1, { type: floatTargets ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: Math.min(4, maxSamples) }),
+  );
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.45, 0.92);
   composer.addPass(bloom);
@@ -1107,6 +1129,9 @@ async function start(): Promise<void> {
   })();
   controls.setLook(settings.sensitivity, settings.invertY);
   const connectedPad = () => (navigator.getGamepads?.() ?? []).find((g) => g && g.connected) ?? undefined;
+  // Edge on Xbox: hand the controller to the game rather than steering a mouse pointer with it
+  const nav = navigator as Navigator & { gamepadInputEmulation?: string };
+  if ("gamepadInputEmulation" in nav) nav.gamepadInputEmulation = "gamepad";
   const menu = createMenu({
     settings: { ...settings },
     controllerName: () => connectedPad()?.id,
@@ -1263,8 +1288,8 @@ async function start(): Promise<void> {
       /* not kept */
     }
     resize();
-    composer.renderTarget1.samples = gfx.antialias;
-    composer.renderTarget2.samples = gfx.antialias;
+    composer.renderTarget1.samples = Math.min(gfx.antialias, maxSamples);
+    composer.renderTarget2.samples = Math.min(gfx.antialias, maxSamples);
     const size = SHADOW_SIZE[gfx.shadows];
     if (size && sun.shadow.mapSize.x !== size) {
       sun.shadow.mapSize.set(size, size);
@@ -1295,6 +1320,7 @@ async function start(): Promise<void> {
     ui.cycle("Rooms seen through windows", [0, 6, 12, 20], (v) => (v ? `nearest ${v} buildings` : "off"), () => gfx.rooms, set("rooms"));
     ui.cycle<Surfaces>("Surfaces (after a reload)", ["plain", "detail", "photos"], (v) => ({ plain: "plain colour", detail: "made-up detail", photos: "photographed" })[v], () => gfx.surfaces, set("surfaces"));
     ui.cycle<"standard" | "high">("Tree detail (after a reload)", ["standard", "high"], (v) => v, () => gfx.trees, set("trees"));
+    ui.toggle("Rendering: direct (compatibility)", () => gfx.direct, set("direct"));
   }, { under: "options", label: "Video Settings…" });
   const buildGodMode = () => menu.addSection("God Mode", (ui) => {
     ui.toggle("God mode", () => god.on, set("on"));
@@ -2142,7 +2168,20 @@ async function start(): Promise<void> {
       dt,
     );
     renderer.info.reset();
-    composer.render();
+    if (gfx.direct) renderer.render(scene, camera);
+    else {
+      composer.render();
+      // a graphics error in the first frames (the effects pass not supported here): draw directly from now on
+      if (renderChecks < 5) {
+        renderChecks++;
+        const err = renderer.getContext().getError();
+        if (err !== 0) {
+          gfx = { ...gfx, direct: true };
+          applyGraphics();
+          overlay.say("This device can't run the effects pass; drawing the scene directly (Video Settings, Rendering).");
+        }
+      }
+    }
 
     frames++;
     if (now - windowStart >= 500) {

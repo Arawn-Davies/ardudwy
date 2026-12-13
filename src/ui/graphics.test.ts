@@ -40,3 +40,9 @@ test("the graphics can be read anywhere in the page (and default to high where t
   expect(GRAPHICS_KEY).toBe("ardudwy-graphics");
   expect(graphicsWanted()).toEqual(PRESETS.high);
 });
+
+test("a compatibility switch draws the scene directly, skipping the effects pass; off in every preset, kept when set", () => {
+  for (const name of PRESET_NAMES) expect(PRESETS[name].direct).toBe(false);
+  expect(parseGraphics(JSON.stringify({ ...PRESETS.high, direct: true })).direct).toBe(true);
+  expect(parseGraphics(JSON.stringify({ ...PRESETS.high, direct: "yes" })).direct).toBe(false);
+});
