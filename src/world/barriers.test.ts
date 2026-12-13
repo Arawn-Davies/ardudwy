@@ -91,3 +91,16 @@ test("each run is closed at both ends, so its end is solid from any side", () =>
   // ...and one at the far end (z = 10) facing on along it (+z)
   expect(caps.some(([nx, nz, , z]) => nz > 0.99 && Math.abs(nx) < 1e-6 && Math.abs(z - 10) < 1e-6)).toBe(true);
 });
+
+import { buildPostAndRail } from "./barriers";
+
+test("an ordinary fence is posts and two rails you can see through, a little over a metre high", () => {
+  const g = buildPostAndRail([{ id: "f", kind: "fence", points: [0, 0, 10, 0] }], () => 0);
+  g.computeBoundingBox();
+  const box = g.boundingBox!;
+  expect(box.max.y).toBeGreaterThan(1.0);
+  expect(box.max.y).toBeLessThan(1.25);
+  expect(box.max.z - box.min.z).toBeLessThan(0.2); // thin
+  // 5 posts and 2 rails per gap (4 gaps): boxes of 24 vertices each
+  expect(g.getAttribute("position").count).toBe((5 + 4 * 2) * 24);
+});

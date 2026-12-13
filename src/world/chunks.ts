@@ -84,3 +84,37 @@ export function updateVisibility(chunks: Chunk[], viewerX: number, viewerZ: numb
     if (c.standIn) c.standIn.visible = !(c.object && c.object.visible);
   }
 }
+
+/**
+ * A line cut where it crosses from one `size`-metre tile into the next: pieces wholly inside a tile,
+ * each with that tile's key, joining end to end. (A road kilometres long is then drawn tile by tile
+ * as you come to it, not all or nothing with the tile it happens to start in.)
+ */
+export function splitAtTiles(points: number[], size: number): { key: string; points: number[] }[] {
+  const out: { key: string; points: number[] }[] = [];
+  const tile = (x: number, z: number) => tileKey(Math.floor(x / size), Math.floor(z / size));
+  let current: number[] = [points[0], points[1]];
+  let key = tile(points[0], points[1]);
+  for (let i = 0; i + 3 < points.length; i += 2) {
+    const ax = points[i], az = points[i + 1], bx = points[i + 2], bz = points[i + 3];
+    // where this stretch crosses grid lines, in order along it
+    const cuts: number[] = [];
+    for (const [a, b] of [[ax, bx], [az, bz]] as const) {
+      if (a === b) continue;
+      const lo = Math.min(a, b), hi = Math.max(a, b);
+      for (let g = Math.ceil(lo / size) * size; g < hi; g += size) if (g > lo) cuts.push((g - a) / (b - a));
+    }
+    cuts.sort((p, q) => p - q);
+    for (const t of cuts) {
+      const x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+      current.push(x, z);
+      if (current.length >= 4) out.push({ key, points: current });
+      // the next tile: decided a hair past the cut
+      key = tile(ax + (bx - ax) * Math.min(1, t + 1e-6), az + (bz - az) * Math.min(1, t + 1e-6));
+      current = [x, z];
+    }
+    current.push(bx, bz);
+  }
+  if (current.length >= 4) out.push({ key, points: current });
+  return out;
+}

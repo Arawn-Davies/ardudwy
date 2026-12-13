@@ -172,3 +172,54 @@ export function buildBarbedWire(
   w.computeBoundingSphere();
   return { posts: merged, wire: w };
 }
+
+const FENCE_POST = 1.1; // metres
+const RAILS = [0.45, 0.95];
+
+/** Ordinary fences: wooden posts every 2.5 m and two rails between them, as one geometry. */
+export function buildPostAndRail(barriers: Barrier[], groundHeight: (x: number, z: number) => number): THREE.BufferGeometry {
+  const P: number[] = [];
+  const N: number[] = [];
+  const idx: number[] = [];
+  const add = (g: THREE.BufferGeometry) => {
+    const base = P.length / 3;
+    P.push(...(g.getAttribute("position").array as Float32Array));
+    N.push(...(g.getAttribute("normal").array as Float32Array));
+    for (const v of g.getIndex()!.array) idx.push(base + v);
+    g.dispose();
+  };
+  for (const b of barriers) {
+    if (b.kind !== "fence") continue;
+    let prev: { x: number; z: number; y: number } | undefined;
+    for (let i = 0; i + 3 < b.points.length; i += 2) {
+      const x0 = b.points[i], z0 = b.points[i + 1], x1 = b.points[i + 2], z1 = b.points[i + 3];
+      const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / POST_GAP));
+      for (let k = i === 0 ? 0 : 1; k <= n; k++) {
+        const x = x0 + ((x1 - x0) * k) / n, z = z0 + ((z1 - z0) * k) / n;
+        const y = groundHeight(x, z);
+        const post = new THREE.BoxGeometry(0.09, FENCE_POST + 0.2, 0.09);
+        post.translate(x, y + (FENCE_POST - 0.2) / 2, z);
+        add(post);
+        if (prev) {
+          const len = Math.hypot(x - prev.x, z - prev.z);
+          const yaw = Math.atan2(-(z - prev.z), x - prev.x);
+          const pitch = Math.atan2(y - prev.y, len);
+          for (const h of RAILS) {
+            const rail = new THREE.BoxGeometry(len, 0.09, 0.04);
+            rail.rotateZ(pitch);
+            rail.rotateY(yaw);
+            rail.translate((x + prev.x) / 2, (y + prev.y) / 2 + h, (z + prev.z) / 2);
+            add(rail);
+          }
+        }
+        prev = { x, z, y };
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(P), 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(N), 3));
+  g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+  g.computeBoundingSphere();
+  return g;
+}

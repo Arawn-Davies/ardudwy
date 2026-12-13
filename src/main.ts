@@ -76,6 +76,7 @@ const WORLD_URL = "world/";
 const MAX_RENDER_WIDTH = 1920;
 const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
+const DRIVE_KINDS = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service"]);
 const PEDESTRIANS = 1400; // people walking the streets and paths, of all the towns
 const PEDESTRIAN_RANGE = 500; // metres within which they are drawn
 const SEA_LEVEL = 0.4;
@@ -2045,6 +2046,7 @@ async function start(): Promise<void> {
       clock: () => clock,
       lamps: () => lamps,
       roads: () => world.roads,
+      barriers: () => world.barriers,
       peds: () => pedestrians,
       groundHeight: (x: number, z: number) => Math.max(world.floorHeight(x, z), SEA_LEVEL),
       trains: () => trains,
@@ -2088,10 +2090,14 @@ async function start(): Promise<void> {
   // Everything solid besides buildings: walls, fences and hedges (not where the map has one across a road),
   // tree trunks, lampposts, the things outside front doors, and station shelters
   const solidThings = () => {
-    const roads = buildRoadIndex(world.roads, manifest.tileSize);
+    const drivable = buildRoadIndex(world.roads.filter((r) => DRIVE_KINDS.has(r.kind)), manifest.tileSize);
     const extra: number[][] = [];
     const HALF: Record<string, number> = { wall: 0.3, fence: 0.12, hedge: 0.5, barbed: 0.12 };
-    for (const b of world.barriers) extra.push(...lineSolids(b.points, HALF[b.kind] ?? 0.2, (x, z) => onRoad(x, z, roads)));
+    // a wall or fence is left open only where it crosses a road you can drive (mapped across the
+    // carriageway): its middle on the road, its ends not both on it. One running alongside a road or a
+    // path stays solid.
+    for (const b of world.barriers)
+      extra.push(...lineSolids(b.points, HALF[b.kind] ?? 0.2, (mx, mz, ax, az, bx, bz) => onRoad(mx, mz, drivable) && !(onRoad(ax, az, drivable) && onRoad(bx, bz, drivable))));
     for (let i = 0; i < world.trees.length; i += 3) extra.push(postSolid(world.trees[i], world.trees[i + 1], 0.22));
     for (const l of lamps) extra.push(postSolid(l.x, l.z, 0.12));
     for (const c of clutterSolids) extra.push(c);

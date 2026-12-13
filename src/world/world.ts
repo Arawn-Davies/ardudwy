@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
-import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, parseBarriers, withBarbedWire } from "./barriers";
+import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, buildPostAndRail, parseBarriers, withBarbedWire } from "./barriers";
 import { type Building, buildBuildingGeometries, parseBuildings } from "./buildings";
-import { type Chunk, free, groupByChunk } from "./chunks";
+import { type Chunk, free, groupByChunk, splitAtTiles } from "./chunks";
 import { type BridgeLine, type Bridges, bridgeGeometry, buildBridges, deckAt } from "./bridges";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
@@ -121,7 +121,7 @@ function shade<T extends THREE.Object3D>(root: T): T {
   root.traverse((o) => {
     if (!(o as THREE.Mesh).isMesh) return;
     const name = o.name || root.name;
-    o.castShadow = /^(buildings|structure|vegetation:trees|barriers:(wall|hedge|barbed))/.test(name);
+    o.castShadow = /^(buildings|structure|vegetation:trees|barriers:(wall|hedge|barbed|fence))/.test(name);
     o.receiveShadow = !name.startsWith("backdrop");
   });
   return root;
@@ -441,6 +441,18 @@ export async function loadWorld(
     return Math.max(far, tileSurface(cx, cz) ?? far);
   };
 
+  /** Line features (roads, walls, fences) cut at tile edges and grouped by tile: each tile draws what's on it. */
+  const byTile = <T extends { id: string; points: number[] }>(items: T[]): Map<string, T[]> => {
+    const out = new Map<string, T[]>();
+    for (const it of items)
+      splitAtTiles(it.points, tileSize).forEach((piece, k) => {
+        const part = { ...it, id: `${it.id}#${k}`, points: piece.points };
+        const list = out.get(piece.key);
+        if (list) list.push(part);
+        else out.set(piece.key, [part]);
+      });
+    return out;
+  };
   const chunkCentre = (key: string) => {
     const [cx, cz] = key.split("_").map(Number);
     return { x: (cx + 0.5) * tileSize, z: (cz + 0.5) * tileSize };
@@ -467,8 +479,7 @@ export async function loadWorld(
         });
         if (photos() && surface === "paved") addPhoto(material, loadPhotoSet("asphalt031"), { metres: 3, from: "above", wash: 0.6, relief: 0.5 });
         else addDetail(material, makeDetail(surface === "paved" ? "tarmac" : "ground"), surface === "paved" ? 2.5 : 4, surface === "paved" ? 0.55 : 0.45, "above");
-        const byChunk = groupByChunk(some, (r) => ({ x: r.points[0], z: r.points[1] }), tileSize);
-        for (const [key, list] of byChunk) {
+        for (const [key, list] of byTile(some)) {
           const build = () => {
             const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT), material);
             mesh.name = `roads:${surface}:${key}`;
@@ -551,9 +562,10 @@ export async function loadWorld(
       const barrierGroup = new THREE.Group();
       barrierGroup.name = "barriers";
       for (const [kind, spec] of Object.entries(BARRIER_KINDS)) {
+        if (kind === "fence") continue; // fences are posts and rails, below
         const material = new THREE.MeshStandardMaterial({ color: spec.colour, roughness: 1 });
         const some = all.filter((b) => b.kind === kind);
-        for (const [key, list] of groupByChunk(some, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize)) {
+        for (const [key, list] of byTile(some)) {
           const build = () => {
             const mesh = new THREE.Mesh(buildBarrierGeometry(list, kind, groundHeight), material);
             mesh.name = `barriers:${kind}:${key}`;
@@ -566,13 +578,23 @@ export async function loadWorld(
       const postMaterial = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95 });
       const wireMaterial = new THREE.LineBasicMaterial({ color: 0x7d8286 });
       const barbed = all.filter((b) => b.kind === "barbed");
-      for (const [key, list] of groupByChunk(barbed, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize)) {
+      for (const [key, list] of byTile(barbed)) {
         const build = () => {
           const { posts, wire } = buildBarbedWire(list, groundHeight);
           const fence = new THREE.Group();
           fence.name = `barriers:barbed:${key}`;
           fence.add(new THREE.Mesh(posts, postMaterial), new THREE.LineSegments(wire, wireMaterial));
           return shade(fence);
+        };
+        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key) });
+      }
+      // ordinary fences: wooden posts and two rails (see-through, as fences are)
+      const fenceMaterial = new THREE.MeshStandardMaterial({ color: 0x7a6248, roughness: 0.9 });
+      for (const [key, list] of byTile(all.filter((b) => b.kind === "fence"))) {
+        const build = () => {
+          const mesh = new THREE.Mesh(buildPostAndRail(list, groundHeight), fenceMaterial);
+          mesh.name = `barriers:fence:${key}`;
+          return shade(mesh);
         };
         chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key) });
       }

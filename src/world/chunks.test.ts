@@ -80,3 +80,30 @@ test("a stand-in (coarse ground) is shown wherever its chunk isn't drawn", () =>
   streamChunks([chunk], 0, 0, 1, 1);
   expect(coarse.visible).toBe(false);
 });
+
+import { splitAtTiles } from "./chunks";
+
+test("a long line is cut where it crosses from one tile to the next, each piece wholly in its tile", () => {
+  // from tile 0_0 across into 1_0 and 2_0, and a bend down into 2_1
+  const pieces = splitAtTiles([10, 10, 600, 10, 600, 300], 256);
+  expect(pieces.map((p) => p.key)).toEqual(["0_0", "1_0", "2_0", "2_1"]);
+  for (const p of pieces) {
+    const [tx, tz] = p.key.split("_").map(Number);
+    for (let i = 0; i < p.points.length; i += 2) {
+      expect(p.points[i]).toBeGreaterThanOrEqual(tx * 256 - 1e-6);
+      expect(p.points[i]).toBeLessThanOrEqual((tx + 1) * 256 + 1e-6);
+      expect(p.points[i + 1]).toBeGreaterThanOrEqual(tz * 256 - 1e-6);
+      expect(p.points[i + 1]).toBeLessThanOrEqual((tz + 1) * 256 + 1e-6);
+    }
+  }
+  // the pieces join up end to end: nothing is lost
+  for (let k = 1; k < pieces.length; k++) {
+    const a = pieces[k - 1].points, b = pieces[k].points;
+    expect(b[0]).toBeCloseTo(a[a.length - 2], 6);
+    expect(b[1]).toBeCloseTo(a[a.length - 1], 6);
+  }
+});
+
+test("a line within one tile stays whole", () => {
+  expect(splitAtTiles([10, 10, 50, 60, 100, 20], 256)).toEqual([{ key: "0_0", points: [10, 10, 50, 60, 100, 20] }]);
+});
