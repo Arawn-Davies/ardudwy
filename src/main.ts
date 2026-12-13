@@ -605,6 +605,7 @@ async function start(): Promise<void> {
       }
     }
     if (nearOwnPlane()) {
+      ownPlane = planeInReach()!.craft;
       controls.setPiloting();
       overlay.say("W/S throttle · ↑/↓ pitch · A/D roll · Z/X rudder · E to climb out once stopped");
       return true;
@@ -735,26 +736,53 @@ async function start(): Promise<void> {
   notes.count = 0;
   scene.add(notes);
 
-  // Light aircraft out of Llanbedr: three about at a time, staggered.
+  // Light aircraft out of Llanbedr: six about at a time, a take-off every half minute or so.
+  const FLIGHTS = 6;
   const flights: { plane: Plane; mesh: THREE.Group; waitUntil: number }[] = [];
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < FLIGHTS; k++) {
     const mesh = buildPlaneMesh();
     mesh.visible = false;
     scene.add(mesh);
-    flights.push({ plane: newFlight(k, Math.random), mesh, waitUntil: performance.now() / 1000 + k * 90 });
+    flights.push({ plane: newFlight(k, Math.random), mesh, waitUntil: performance.now() / 1000 + k * 25 });
   }
   // Your own aircraft, parked on the apron at Llanbedr: E to climb in, fly it, land it, E to climb out
   const APRON = { x: AIRFIELD.x + Math.cos(AIRFIELD.heading) * 45, z: AIRFIELD.z - Math.sin(AIRFIELD.heading) * 45 }; // east of the runway's start
   const airGround = (x: number, z: number) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
-  const ownPlaneMesh = buildPlaneMesh();
-  scene.add(ownPlaneMesh);
-  let ownPlane: Aircraft = newAircraft(APRON.x, 0, APRON.z, airGround, AIRFIELD.heading);
-  let ownPlaneWreckedAt = 0;
-  const besideOwnPlane = () => ({ x: ownPlane.x + Math.cos(ownPlane.heading) * 4, z: ownPlane.z - Math.sin(ownPlane.heading) * 4 });
-  const nearOwnPlane = () => {
-    const me = controls.player();
-    return controls.mode() === "walk" && !ownPlane.wrecked && ownPlane.grounded && Math.abs(me.y - ownPlane.y) < 3 && Math.hypot(me.x - ownPlane.x, me.z - ownPlane.z) < 7;
+  // The airfield's aircraft: there's always one on the apron to take. Take it and a fresh one is wheeled
+  // out a little later; the ones you leave stay where you left them (a few at most).
+  type Parked = { craft: Aircraft; mesh: THREE.Group; wreckedAt?: number };
+  const fleet: Parked[] = [];
+  const FLEET_MAX = 6;
+  const APRON_RESTOCK = 45; // seconds the apron stands empty before another is wheeled out
+  let apronEmptySince: number | undefined;
+  const wheelOut = () => {
+    const mesh = buildPlaneMesh();
+    scene.add(mesh);
+    const entry: Parked = { craft: newAircraft(APRON.x, 0, APRON.z, airGround, AIRFIELD.heading), mesh };
+    fleet.push(entry);
+    return entry;
   };
+  let ownPlane: Aircraft = wheelOut().craft; // the one you're in, or last climbed into
+  const entryOf = (a: Aircraft) => fleet.find((f) => f.craft === a);
+  const besideOwnPlane = () => ({ x: ownPlane.x + Math.cos(ownPlane.heading) * 4, z: ownPlane.z - Math.sin(ownPlane.heading) * 4 });
+  /** A grounded, sound aircraft within reach on foot, if any. */
+  const planeInReach = () => {
+    if (controls.mode() !== "walk") return undefined;
+    const me = controls.player();
+    let best: Parked | undefined;
+    let bestD = 7;
+    for (const f of fleet) {
+      const a = f.craft;
+      if (a.wrecked || !a.grounded || Math.abs(me.y - a.y) > 3) continue;
+      const d = Math.hypot(me.x - a.x, me.z - a.z);
+      if (d < bestD) {
+        bestD = d;
+        best = f;
+      }
+    }
+    return best;
+  };
+  const nearOwnPlane = () => planeInReach() !== undefined;
   // Bicycles about the towns: E to ride one (it goes where you leave it); your car waits where it was
   const bikes = placeBikes(publicRoads, 90, 11).map((b) => {
     const mesh = buildBikeMesh([0x2a6fb0, 0xb02a2a, 0x2a8a3a, 0x222222, 0xd8b020][Math.floor(Math.abs(b.x * 7 + b.z)) % 5]);
@@ -857,7 +885,8 @@ async function start(): Promise<void> {
       { colour: "#1c3fb0", shape: "pig" as const, text: "Police officer" },
       { colour: "#e0a020", shape: "pint" as const, text: "Pub or bar" },
       { colour: "#ff3b3b", shape: "weapon" as const, text: "Weapon" },
-      { colour: "#ffffff", shape: "plane" as const, text: "Aircraft" },
+      { colour: "#ffffff", shape: "plane" as const, text: "Aircraft (flying)" },
+      { colour: "#9fe3ff", shape: "plane" as const, text: "Aircraft you can take (E)" },
       { colour: "#5ab0ff", shape: "bike" as const, text: "Bicycle" },
       { colour: "#ffd23f", shape: "square" as const, text: "Bus stop (J: timetable)" },
       { colour: "#c8102e", shape: "square" as const, text: "Rail replacement coach" },
@@ -1971,8 +2000,12 @@ async function start(): Promise<void> {
     }
     if (cycling) getOffBike();
     if (controls.mode() === "pilot") {
-      // out of the aircraft: if it was in the air, it's recovered to the apron
-      if (!ownPlane.grounded) ownPlane = newAircraft(APRON.x, 0, APRON.z, airGround, AIRFIELD.heading);
+      // out of the aircraft: if it was in the air, it's lost (the apron is restocked as usual)
+      if (!ownPlane.grounded) {
+        const e = entryOf(ownPlane);
+        if (e) e.wreckedAt = -Infinity; // cleared away straight off
+        ownPlane.wrecked = true;
+      }
       controls.setPiloting(besideOwnPlane());
     }
   };
@@ -2141,6 +2174,7 @@ async function start(): Promise<void> {
       traffic: () => traffic,
       trafficPoses: () => trafficPoses,
       bikes: () => bikes,
+      fleet: () => fleet,
       trainsAll: () => trains,
       coaches: () => coaches,
       busStops: () => busStops,
@@ -2435,6 +2469,7 @@ async function start(): Promise<void> {
       for (const d of cashDrops) if (!d.taken) marks.push({ x: d.x, z: d.z, colour: "#7ee07a", size: 2.5, shape: "square" });
       for (const b of bikes) if (b.mesh.visible) marks.push({ x: b.x, z: b.z, colour: "#5ab0ff", size: 2.5, shape: "bike" });
       for (const b of busStops) marks.push({ x: b.x, z: b.z, colour: "#ffd23f", size: 3, shape: "square" });
+      for (const f of fleet) if (!f.craft.wrecked && f.craft.grounded) marks.push({ x: f.craft.x, z: f.craft.z, colour: "#9fe3ff", size: 4.5, shape: "plane" });
       for (const c of coaches) if (!c.done) marks.push({ x: c.mesh.position.x, z: c.mesh.position.z, colour: "#c8102e", size: 4, shape: "square" });
       for (const i of dealers) {
         const p = pedestrians[i];
@@ -2935,7 +2970,8 @@ async function start(): Promise<void> {
         if (ev === "takeoff") overlay.say("Airborne.");
         if (ev === "landed") overlay.say("Down safely.");
         if (ev === "crash") {
-          ownPlaneWreckedAt = secs;
+          const e = entryOf(ownPlane);
+          if (e) e.wreckedAt = secs;
           explode(ownPlane.x, ownPlane.y, ownPlane.z, secs);
           controls.setPiloting(besideOwnPlane());
           combat.hurt(100, secs, "Crashed the plane");
@@ -2950,10 +2986,40 @@ async function start(): Promise<void> {
           camera.up.set(0, 1, 0);
         }
       }
-      // a wreck stays a minute; then there's a fresh one on the apron
-      if (ownPlane.wrecked && secs - ownPlaneWreckedAt > 60) ownPlane = newAircraft(APRON.x, 0, APRON.z, airGround, AIRFIELD.heading);
-      ownPlaneMesh.position.set(ownPlane.x, ownPlane.y, ownPlane.z);
-      ownPlaneMesh.rotation.set(ownPlane.wrecked ? -0.5 : ownPlane.pitch, ownPlane.heading, ownPlane.wrecked ? 0.6 : -ownPlane.roll);
+      // wrecks are cleared away after a minute
+      for (let i = fleet.length - 1; i >= 0; i--) {
+        const f = fleet[i];
+        if (f.craft.wrecked && f.wreckedAt === undefined) f.wreckedAt = secs;
+        if (f.craft.wrecked && secs - (f.wreckedAt ?? secs) > 60) {
+          scene.remove(f.mesh);
+          fleet.splice(i, 1);
+        }
+      }
+      // the apron is never empty for long: once it's had no aircraft ready for a while, another is wheeled out
+      const flying = controls.mode() === "pilot" ? ownPlane : undefined;
+      const ready = fleet.some((f) => f.craft !== flying && !f.craft.wrecked && f.craft.grounded && Math.hypot(f.craft.x - APRON.x, f.craft.z - APRON.z) < 40);
+      if (ready) apronEmptySince = undefined;
+      else {
+        apronEmptySince ??= secs;
+        if (secs - apronEmptySince > APRON_RESTOCK) {
+          apronEmptySince = undefined;
+          // at most a few about: the oldest left far away goes first
+          if (fleet.length >= FLEET_MAX) {
+            const me = controls.player();
+            const k = fleet.findIndex((f) => f.craft !== flying && Math.hypot(f.craft.x - me.x, f.craft.z - me.z) > 300);
+            if (k >= 0) {
+              scene.remove(fleet[k].mesh);
+              fleet.splice(k, 1);
+            }
+          }
+          wheelOut();
+        }
+      }
+      for (const f of fleet) {
+        const a = f.craft;
+        f.mesh.position.set(a.x, a.y, a.z);
+        f.mesh.rotation.set(a.wrecked ? -0.5 : a.pitch, a.heading, a.wrecked ? 0.6 : -a.roll);
+      }
     }
 
     // planes
@@ -2979,7 +3045,7 @@ async function start(): Promise<void> {
       }
       if (f.plane.phase === "landed" || f.plane.phase === "wreck") {
         f.plane = newFlight(0, Math.random);
-        f.waitUntil = secs + (ev === "crash" ? 60 : 20);
+        f.waitUntil = secs + (ev === "crash" ? 45 : 8);
         f.mesh.visible = false;
       }
     }
