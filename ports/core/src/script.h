@@ -17,6 +17,8 @@ struct PadInput {
   bool run = false, jump = false;
   float throttle = 0, brake = 0;  // the triggers, 0 to 1
   bool use = false;               // Y, pressed this frame: in or out of a car
+  bool fly = false;               // −, pressed this frame: fly the camera freely, or walk from where it is
+  bool sink = false;              // B held: flying, sink
   // pressed this frame (not held): the menu's buttons
   bool plus = false, a = false, b = false, up = false, down = false, left = false, right = false, rb = false, x = false;
 };

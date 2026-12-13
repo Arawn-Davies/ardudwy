@@ -4,7 +4,7 @@
  * follow camera, the place names, the language, the look), so the two versions can't drift apart.
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
-import { CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
+import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "../world/obstacles";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { lang, t, useLang, type Lang } from "../ui/lang";
@@ -27,6 +27,7 @@ import type { Actor } from "../npc/behaviour";
 import { STARTING_CASH } from "../items/cash";
 import { hospitalsOf, nearbyStreet, nearestOf } from "../game/wakeUp";
 import { createLoot } from "../game/loot";
+import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach } from "../air/airport";
 import { type Aircraft, stepAircraft } from "../air/flight";
 import { AIRCRAFT } from "../air/types";
@@ -84,6 +85,10 @@ export type PadInput = {
   /** RB: choose what to take; X: take it (or reload, with a gun in hand). Pressed this frame. */
   rb?: boolean;
   x?: boolean;
+  /** −, pressed this frame: fly the camera freely, or (flying) walk again from right where it is. */
+  fly?: boolean;
+  /** B held (A held is `jump`): flying, sink (A rises), as the web pad's. */
+  sink?: boolean;
   /** The D-pad, pressed this frame: left and right go to the previous and next weapon slot. */
   left?: boolean;
   right?: boolean;
@@ -102,8 +107,8 @@ export type View = {
   target: { x: number; y: number; z: number };
   /** The name of where you are, in the chosen language. */
   place: string;
-  /** On foot, at the wheel or flying, and how fast (mph) when driving. */
-  mode: "walk" | "drive" | "pilot";
+  /** On foot, at the wheel, flying an aircraft or the free camera; how fast (mph) when driving. */
+  mode: "walk" | "drive" | "pilot" | "fly";
   mph: number;
   /** What you've taken does to the view: a roll (radians), the field of view's scale, and a colour filter. */
   roll: number;
@@ -315,7 +320,9 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   let yaw = 0;
   let pitch = -0.15;
   let lookRound = 0; // how far round from the car's heading you're looking, when driving
-  let mode: "walk" | "drive" | "pilot" = "walk";
+  let mode: "walk" | "drive" | "pilot" | "fly" = "walk";
+  const flyAt = new THREE.Vector3(); // the free camera, flying
+  const flyVelocity = new THREE.Vector3(); // it eases up to speed and drifts to a stop
   let ownPlane: Aircraft | undefined; // the one you're in, or last climbed into
   let parachute = false;
   const canopy = buildCanopy();
@@ -333,6 +340,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   let stride = 0;
   let heldId = "";
   let planeRoll = 0; // the chase camera banks with the aircraft
+  let lastCam = { x, y: walker.pos.y + 3, z }; // where the camera was last frame (flying starts there)
   let lastX = x, lastZ = z;
   // your car: parked beside you at the start, as the web game's own car
   const carMesh = buildCarMesh();
@@ -455,6 +463,12 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     indoors = undefined;
   };
   const use = () => {
+    // under a parachute: cut it away, as in GTA (and fall)
+    if (parachute) {
+      parachute = false;
+      say(t("You cut away the parachute."));
+      return;
+    }
     // in the air: climbing out once it's stopped on the ground; bailing out under a parachute aloft
     if (mode === "pilot" && ownPlane) {
       if (ownPlane.grounded && ownPlane.speed < 3) {
@@ -709,6 +723,21 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         const at = pedestrianPose(street.people[talking.who], street.graph);
         if (mode !== "walk" || street.people[talking.who].down || Math.hypot(at.x - walker.pos.x, at.z - walker.pos.z) > 4) endTalking();
       }
+      // −: fly the camera freely; again, walk from exactly where the camera is (mid-air too: you fall)
+      if (pad.fly && (mode === "walk" || mode === "fly")) {
+        if (mode === "fly") {
+          mode = "walk";
+          walker.pos.x = flyAt.x;
+          walker.pos.z = flyAt.z;
+          walker.pos.y = Math.max(floorHere(flyAt.x, flyAt.z), flyAt.y);
+          walker.vy = 0;
+          walker.grounded = false;
+        } else {
+          mode = "fly";
+          flyAt.set(lastCam.x, lastCam.y, lastCam.z);
+          flyVelocity.set(0, 0, 0);
+        }
+      }
       if (pad.use) use();
       if (riding && trainService) {
         const p = trainService.pose(riding.train, 1); // you ride in the back car
@@ -745,7 +774,18 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       let cam: { x: number; y: number; z: number };
       let target: { x: number; y: number; z: number };
       const me = walker.pos;
-      if (mode === "pilot" && ownPlane && !ownPlane.wrecked) {
+      if (mode === "fly") {
+        // the free camera, as the web game's: the left stick moves, A rises and B sinks, L3 is fast
+        yaw -= lx * speed * dt;
+        pitch = Math.max(-1.5, Math.min(1.5, pitch - ly * speed * dt));
+        stepFly(flyAt, yaw, pitch, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), up: (pad.jump ? 1 : 0) - (pad.sink ? 1 : 0), boost: pad.run }, dt, flyVelocity);
+        keepAboveGround(flyAt, floorAt(flyAt.x, flyAt.z), EYE_CLEARANCE);
+        cam = { x: flyAt.x, y: flyAt.y, z: flyAt.z };
+        const dir = lookDirection(yaw, pitch);
+        target = { x: flyAt.x + dir.x, y: flyAt.y + dir.y, z: flyAt.z + dir.z };
+        planeRoll = 0;
+        if (hintFor <= 0) hint = "";
+      } else if (mode === "pilot" && ownPlane && !ownPlane.wrecked) {
         const plane: Aircraft = ownPlane;
         // the web pad's flying: the triggers the throttle, the left stick pitch (back lifts the nose) and roll
         let ev = stepAircraft(plane, { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: -deadzone(pad.moveY), roll: deadzone(pad.moveX), yaw: 0 }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
@@ -818,6 +858,9 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         yaw -= lx * speed * dt;
         pitch = Math.max(-1.2, Math.min(0.6, pitch - ly * speed * dt));
         stepWalker(walker, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), run: pad.run, jump: pad.jump, pace: high.pace * (god.on ? god.walkPace : 1) }, yaw, dt, floorHere);
+        // coming down too hard on your feet hurts, and from high enough it kills
+        const hit = fallDamage(walker.landed ?? 0);
+        if (hit > 0) combat?.hurt(hit, clockNow, "Fell");
         // under a parachute: a gentle fall, until you're down
         if (parachute) {
           if (walker.grounded) parachute = false;
@@ -868,6 +911,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       carMesh.position.set(car.x, car.y, car.z);
       carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean));
       driver.group.visible = mode === "drive";
+      lastCam = cam;
       camera.position.set(cam.x, cam.y, cam.z);
       camera.lookAt(target.x, target.y, target.z);
       camera.updateMatrixWorld();
@@ -995,6 +1039,7 @@ const SWITCH_CONTROLS: [string, string][] = [
   ["Y", "get in or out of your car; take one from the traffic"],
   ["ZR / ZL", "accelerate / brake and reverse"],
   ["Left stick (driving)", "steer; A: handbrake"],
+  ["−", "fly freely; again, walk from right there"],
   ["+", "this menu"],
   ["D-pad, A, B", "move about the menu, choose, back"],
 ];

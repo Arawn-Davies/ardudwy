@@ -190,6 +190,7 @@ int main(int argc, char** argv) {
           switch (labelled(e.cbutton.button)) {
             case SDL_CONTROLLER_BUTTON_START: pressed.plus = true; break;
             case SDL_CONTROLLER_BUTTON_Y: pressed.use = true; break;
+            case SDL_CONTROLLER_BUTTON_BACK: pressed.fly = true; break;
             case SDL_CONTROLLER_BUTTON_X: pressed.x = true; break;
             case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: pressed.rb = true; break;
             case SDL_CONTROLLER_BUTTON_A: pressed.a = true; break;
@@ -205,6 +206,7 @@ int main(int argc, char** argv) {
           switch (e.key.keysym.sym) {
             case SDLK_ESCAPE: pressed.plus = true; break;
             case SDLK_e: pressed.use = true; break;
+            case SDLK_f: pressed.fly = true; break;
             case SDLK_g: pressed.x = true; break;
             case SDLK_t: pressed.rb = true; break;
             case SDLK_RETURN: pressed.a = true; break;
@@ -235,6 +237,7 @@ int main(int argc, char** argv) {
         in.use |= p == "y";
         in.x |= p == "x";
         in.rb |= p == "rb";
+        in.fly |= p == "fly";
         gas |= p == "gas";
       }
       in.moveX = axis(pad, SDL_CONTROLLER_AXIS_LEFTX);
@@ -245,6 +248,7 @@ int main(int argc, char** argv) {
       in.brake = axis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
       in.run = held(pad, SDL_CONTROLLER_BUTTON_LEFTSTICK);  // L3, as the web game's pad (B talks)
       in.jump = held(pad, SDL_CONTROLLER_BUTTON_A);
+      in.sink = held(pad, SDL_CONTROLLER_BUTTON_B);
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       in.moveY += float(keys[SDL_SCANCODE_S]) - float(keys[SDL_SCANCODE_W]);
       in.moveX += float(keys[SDL_SCANCODE_D]) - float(keys[SDL_SCANCODE_A]);
@@ -252,6 +256,7 @@ int main(int argc, char** argv) {
       in.lookY += float(keys[SDL_SCANCODE_DOWN]) - float(keys[SDL_SCANCODE_UP]);
       in.run = in.run || keys[SDL_SCANCODE_LSHIFT];
       in.jump = in.jump || keys[SDL_SCANCODE_SPACE];
+      in.sink = in.sink || keys[SDL_SCANCODE_C];
       in.throttle += float(keys[SDL_SCANCODE_W]);
       in.brake += float(keys[SDL_SCANCODE_S]);
       if (gas) in.throttle = 1;

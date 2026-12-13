@@ -1,6 +1,14 @@
 import * as THREE from "three";
 
-export type Walker = { pos: THREE.Vector3; vy: number; grounded: boolean };
+/** `landed`: how fast (m/s, downwards) it came down onto the ground this step, if it did. */
+export type Walker = { pos: THREE.Vector3; vy: number; grounded: boolean; landed?: number };
+
+/** m/s: a landing slower than this does no harm (about a 6 m drop). */
+export const SAFE_LANDING = 11;
+/** m/s: a landing this fast or faster is the end of you (about a 30 m drop). */
+export const FATAL_LANDING = 24;
+/** The harm (0 to 100) of landing at `speed` m/s. */
+export const fallDamage = (speed: number): number => (speed <= SAFE_LANDING ? 0 : Math.min(100, ((speed - SAFE_LANDING) / (FATAL_LANDING - SAFE_LANDING)) * 100));
 export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number };
 
 const WALK_SPEED = 2.5; // metres per second
@@ -45,6 +53,7 @@ export function stepWalker(
   dt: number,
   floorAt: (x: number, z: number) => number,
 ): void {
+  w.landed = 0;
   let f = input.forward;
   let r = input.right;
   const len = Math.hypot(f, r);
@@ -89,6 +98,7 @@ export function stepWalker(
   w.vy -= GRAVITY * dt;
   w.pos.y += w.vy * dt;
   if (w.pos.y <= floor) {
+    w.landed = -w.vy; // how hard you came down
     w.pos.y = floor;
     w.vy = 0;
     w.grounded = true;

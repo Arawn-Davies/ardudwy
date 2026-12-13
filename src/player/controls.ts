@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { keepAboveGround, stepFly } from "../camera/flyCamera";
+import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
 import { keepInside } from "../world/interiors";
 import { coast, driveStep } from "./drive";
@@ -19,7 +19,6 @@ const LOOK_SENSITIVITY = 0.002; // radians per pixel
 const MAX_PITCH = Math.PI / 2 - 0.01;
 const KEY_TURN = 2.2; // radians a second: turning with the arrow keys on foot
 const KEY_TILT = 1.3; // and looking up and down
-const EYE_CLEARANCE = 1.7; // metres the flying camera stays above the floor
 const MPH = 2.23694; // metres per second to miles per hour
 
 /**
@@ -84,6 +83,10 @@ export function attachControls(
   bailOut(x: number, y: number, z: number): void;
   /** Whether you're coming down under a parachute. */
   parachuting(): boolean;
+  /** Cut the parachute away (you fall). */
+  ditchParachute(): void;
+  /** How hard (m/s) you last came down onto the ground on foot, once (then 0). */
+  landing(): number;
   /** Take the controls of an aircraft (no argument), or climb out at (x, z). */
   setPiloting(outAt?: { x: number; z: number }): void;
   /** The flight controls from the keys and the controller: throttle change, pitch, roll and rudder, each -1 to 1. */
@@ -194,8 +197,8 @@ export function attachControls(
     return "right beside you";
   };
   const startWalking = (x: number, y: number, z: number) => {
-    const floor = floorAt(x, z);
-    walker.pos.set(x, Math.max(floor, Math.min(y, floor + 3)), z);
+    // exactly where you're put, even in mid-air (out of flying: where the camera was; you fall from there)
+    walker.pos.set(x, Math.max(floorAt(x, z), y), z);
     walker.vy = 0;
     walker.grounded = false;
     mode = "walk";
@@ -357,6 +360,14 @@ export function attachControls(
       figure.visible = true;
     },
     parachuting: () => parachute,
+    ditchParachute: () => {
+      parachute = false;
+    },
+    landing: () => {
+      const v = walker.landed ?? 0;
+      walker.landed = 0;
+      return v;
+    },
     setPiloting: (outAt?: { x: number; z: number }) => {
       if (outAt) {
         startWalking(outAt.x, floorAt(outAt.x, outAt.z), outAt.z);

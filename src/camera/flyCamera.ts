@@ -2,6 +2,9 @@ import * as THREE from "three";
 
 export type FlyInput = { forward: number; right: number; up: number; boost: boolean };
 
+/** Metres the flying camera stays above the floor. */
+export const EYE_CLEARANCE = 1.7;
+
 const SPEED = 22; // metres per second
 const BOOST = 5; // with Shift
 const EASE = 0.4; // seconds: how quickly the camera gathers speed or drifts to a stop

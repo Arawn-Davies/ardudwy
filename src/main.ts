@@ -82,6 +82,7 @@ import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { inPoly, publicLand } from "./world/publicLand";
 import { worldSolids } from "./world/worldSolids";
+import { fallDamage } from "./player/walker";
 import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "./world/rooms";
 import { PACKET_COLOURS, createLoot } from "./game/loot";
 import { buildGodMode as buildGodModePage } from "./game/godMenu";
@@ -522,6 +523,12 @@ async function start(): Promise<void> {
   });
   // Doors: E within reach of one goes in, and E at it from inside comes out.
   controls.setUse(() => {
+    // under a parachute: cut it away, as in GTA (and fall)
+    if (controls.parachuting()) {
+      controls.ditchParachute();
+      overlay.say("You cut away the parachute.");
+      return true;
+    }
     if (controls.mode() === "pilot") {
       // climbing out: once it's stopped on the ground; in the air, bailing out under a parachute
       if (ownPlane.grounded && ownPlane.speed < 3) {
@@ -3025,6 +3032,9 @@ async function start(): Promise<void> {
         }
       }
       canopy.visible = controls.parachuting();
+      // coming down too hard on your feet hurts, and from high enough it kills
+      const hit = fallDamage(controls.landing());
+      if (hit > 0) combat.hurt(hit, secs, "Fell");
       // wrecks cleared after a minute, enough standing ready, each on its wheels or its belly
       airport.stepFleet(secs, controls.player(), controls.mode() === "pilot" ? ownPlane : undefined);
     }

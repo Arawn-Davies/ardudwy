@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { expect, test } from "vitest";
-import { followCamera, stepWalker } from "./walker";
+import { describe, expect, it, test } from "vitest";
+import { FATAL_LANDING, SAFE_LANDING, type Walker, fallDamage, followCamera, stepWalker } from "./walker";
 
 const idle = { forward: 0, right: 0, run: false, jump: false };
 const flat = () => 10;
@@ -131,4 +131,26 @@ test("you can still go down a steep slope", () => {
   const w = { pos: new THREE.Vector3(0, 30, 0), vy: 0, grounded: true };
   for (let i = 0; i < 120; i++) stepWalker(w, { ...idle, forward: 1 }, 0, 1 / 60, down);
   expect(w.pos.z).toBeLessThan(-3);
+});
+
+describe("coming down hard", () => {
+  it("does no harm from a small drop, and kills from a high one", () => {
+    expect(fallDamage(5)).toBe(0); // a parachute's fall
+    expect(fallDamage(SAFE_LANDING)).toBe(0);
+    expect(fallDamage((SAFE_LANDING + FATAL_LANDING) / 2)).toBeCloseTo(50);
+    expect(fallDamage(FATAL_LANDING)).toBe(100);
+    expect(fallDamage(60)).toBe(100);
+  });
+  it("records how fast the walker hit the ground, once", () => {
+    const w: Walker = { pos: new THREE.Vector3(0, 30, 0), vy: 0, grounded: false };
+    let landed = 0;
+    for (let k = 0; k < 400 && !w.grounded; k++) {
+      stepWalker(w, { forward: 0, right: 0, run: false, jump: false }, 0, 1 / 60, () => 0);
+      landed = w.landed ?? 0;
+    }
+    expect(w.grounded).toBe(true);
+    expect(landed).toBeGreaterThan(20); // about sqrt(2 g h) from 30 m
+    stepWalker(w, { forward: 0, right: 0, run: false, jump: false }, 0, 1 / 60, () => 0);
+    expect(w.landed).toBe(0);
+  });
 });

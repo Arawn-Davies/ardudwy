@@ -220,6 +220,8 @@ export const CY: Record<string, string> = {
   "Burned in a wrecked car": "Wedi llosgi mewn car racs",
   "Crashed the plane": "Wedi chwalu'r awyren",
   "Hit by a train": "Wedi'ch taro gan drên",
+  Fell: "Wedi cwympo",
+  "You cut away the parachute.": "Rydych chi'n torri'r parasiwt i ffwrdd.",
   Overdosed: "Gorddos",
   "Your own plane came down on you": "Daeth eich awyren eich hun i lawr arnoch",
 };
