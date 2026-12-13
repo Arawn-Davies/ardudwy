@@ -1,10 +1,9 @@
 import { BUTTONS, type Settings } from "../input/gamepad";
 
 /**
- * The pause menu, laid out like Minecraft's: a short main menu of big centred
- * buttons (Back to Game, Options, Controls, God Mode, About & Credits), each
- * leading to its own page of settings in two columns, every page ending in
- * Done. The game stays visible behind, darkened and blurred. Escape (or B on
+ * The pause menu: a card over the blurred game holding a short main menu
+ * (Back to Game, Options, Controls, God Mode, About & Credits), each leading
+ * to its own page of settings in two columns, every page ending in Done. The game stays visible behind, darkened and blurred. Escape (or B on
  * a controller) goes back a page, and from the main menu back to the game;
  * the D-pad moves between buttons, left and right change a slider, A presses.
  */

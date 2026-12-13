@@ -1,7 +1,7 @@
 # Ardudwy: handoff
 
 Written 2026-12-12 22:22 GMT. State of the project for whoever picks it up
-next, human or agent. `README.md` covers how to build and play; this covers
+next, human or agent. `README.md` and the rest of `docs/` cover how to build and play; this covers
 where things stand, what was decided and why, and what to do next.
 
 ## What this is
