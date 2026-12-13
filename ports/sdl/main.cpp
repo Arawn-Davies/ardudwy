@@ -60,6 +60,19 @@ void savePpm(const std::string& path, int w, int h) {
 int main(int argc, char** argv) {
 #ifdef __SWITCH__
   romfsInit();
+  // everything printed goes to a log on the card (the Switch has no console), so a failure says why
+  std::freopen("sdmc:/switch/ardudwy/ardudwy.log", "w", stdout);
+  std::freopen("sdmc:/switch/ardudwy/ardudwy.log", "a", stderr);
+  setvbuf(stdout, nullptr, _IOLBF, 0);
+  setvbuf(stderr, nullptr, _IONBF, 0);
+  {
+    u64 total = 0, used = 0;
+    svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
+    const AppletType type = appletGetAppletType();
+    std::printf("ardudwy: memory %llu MB (%llu used), %s\n", (unsigned long long)(total >> 20), (unsigned long long)(used >> 20),
+                type == AppletType_Application || type == AppletType_SystemApplication ? "full (title)" : "applet mode: launch from a title, not the album");
+  }
 #endif
   AppConfig cfg;
   cfg.worldDir = WORLD_DIR;
@@ -174,6 +187,7 @@ int main(int argc, char** argv) {
     }
   } catch (const std::exception& ex) {
     std::fprintf(stderr, "error: %s\n", ex.what());
+    std::fflush(stdout);
     SDL_Quit();
     return 1;
   }
