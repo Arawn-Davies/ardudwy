@@ -1,5 +1,7 @@
+import { AIRCRAFT, type AircraftKind } from "./types";
+
 /**
- * Light aircraft from Llanbedr airfield: they take off northwards, fly a
+ * Aircraft from Llanbedr airfield (light aircraft mostly, now and then an airliner): they take off northwards, fly a
  * circuit over Harlech and the bay, and come back to land. One flight in a
  * hundred is different: it dives on wherever you are.
  */
@@ -8,17 +10,13 @@
 export const AIRFIELD = { x: -980, z: 5340, heading: 0.17 };
 export const CRASH_CHANCE = 0.01;
 
-const CRUISE = 48; // m/s, about 95 knots
-const ROLL_ACCEL = 4; // m/s² on the runway
-const LIFT_OFF = 30; // m/s
-const CLIMB = 6; // m/s
+// cruise, climb, turn and height by kind: see types.ts
 const DIVE = 25; // m/s down when coming for you
-const TURN = 0.22; // rad/s
-const CRUISE_HEIGHT = 300; // metres above sea level
-const ARRIVE = 120; // metres from a waypoint counts as reaching it
+const ARRIVE = 120; // metres from a waypoint counts as reaching it (more for a wide-turning jet)
 const HIT = 12; // metres from you counts as hitting you
 
 export type Plane = {
+  kind: AircraftKind;
   x: number;
   y: number;
   z: number;
@@ -32,21 +30,32 @@ export type Plane = {
 };
 
 /** A new flight starting on the runway; `rand` gives numbers in [0, 1). */
-export function newFlight(seed: number, rand: () => number): Plane {
+/** Which kind a flight is: mostly light aircraft, a quarter twin-jets, a sixth wide-bodies. */
+export function flightKind(r: number): AircraftKind {
+  return r < 0.6 ? "light" : r < 0.85 ? "twinjet" : "trijet";
+}
+
+/** A new flight starting on the runway; `rand` gives numbers in [0, 1). */
+export function newFlight(seed: number, rand: () => number, kind: AircraftKind = flightKind(rand())): Plane {
   const crash = rand() < CRASH_CHANCE;
   const r = (lo: number, hi: number) => lo + rand() * (hi - lo);
+  // the jets fly a far wider circuit (they turn much more slowly), with a long final approach
+  const jet = kind !== "light";
+  const wide = jet ? 3 : 1;
+  const final = jet ? 9000 : 2500;
   const route = [
-    { x: r(-600, 400), z: r(-400, 600) }, // over the town
-    { x: r(-4000, -2000), z: r(-3000, 1000) }, // out over the bay
-    { x: r(-2500, -1500), z: r(4000, 6000) }, // back down the coast
-    { x: AIRFIELD.x - Math.sin(AIRFIELD.heading) * -2500, z: AIRFIELD.z + Math.cos(AIRFIELD.heading) * 2500 }, // final approach, from the south
+    { x: r(-600, 400) * wide, z: r(-400, 600) * wide }, // over the town (or the bay, for a jet)
+    { x: r(-4000, -2000) * wide, z: r(-3000, 1000) * wide }, // out over the bay
+    { x: r(-2500, -1500) * wide, z: AIRFIELD.z + final + r(1000, 3000) }, // round to the south
+    { x: AIRFIELD.x - Math.sin(AIRFIELD.heading) * -final, z: AIRFIELD.z + Math.cos(AIRFIELD.heading) * final }, // final approach, from the south
     { x: AIRFIELD.x, z: AIRFIELD.z },
   ];
   void seed;
-  return { x: AIRFIELD.x, y: 0, z: AIRFIELD.z, heading: AIRFIELD.heading, speed: 0, phase: "roll", route, leg: 0, crash };
+  return { kind, x: AIRFIELD.x, y: 0, z: AIRFIELD.z, heading: AIRFIELD.heading, speed: 0, phase: "roll", route, leg: 0, crash };
 }
 
 function steerTowards(p: Plane, x: number, z: number, dt: number) {
+  const TURN = AIRCRAFT[p.kind].turn;
   const want = Math.atan2(-(x - p.x), -(z - p.z));
   let d = want - p.heading;
   while (d > Math.PI) d -= Math.PI * 2;
@@ -71,6 +80,10 @@ export function stepPlane(
 ): "crash" | "landed" | undefined {
   if (p.phase === "landed" || p.phase === "wreck") return undefined;
   const ground = groundHeight(p.x, p.z);
+  const type = AIRCRAFT[p.kind];
+  const CRUISE = type.cruise, LIFT_OFF = type.liftOff, CLIMB = type.climb, CRUISE_HEIGHT = type.cruiseHeight;
+  const ROLL_ACCEL = type.thrust * 0.9;
+  const arrive = Math.max(ARRIVE, (p.speed / type.turn) * 0.5); // within half a turning circle
 
   if (p.phase === "roll") {
     p.speed = Math.min(CRUISE, p.speed + ROLL_ACCEL * dt);
@@ -82,7 +95,7 @@ export function stepPlane(
 
   if (p.phase === "dive") {
     steerTowards(p, player.x, player.z, dt * 3);
-    p.speed = Math.min(70, p.speed + 5 * dt);
+    p.speed = Math.min(Math.max(70, CRUISE), p.speed + 5 * dt);
     const flat = Math.hypot(player.x - p.x, player.z - p.z);
     const drop = Math.max(0, p.y - player.y);
     // come down so as to arrive at your height as it reaches you
@@ -119,7 +132,7 @@ export function stepPlane(
     p.phase = "dive"; // the one in a hundred: it comes for you
     return undefined;
   }
-  if (Math.hypot(target.x - p.x, target.z - p.z) < ARRIVE) {
+  if (Math.hypot(target.x - p.x, target.z - p.z) < (last ? ARRIVE * 2 : arrive)) {
     if (last) {
       p.y = ground;
       p.phase = "landed";

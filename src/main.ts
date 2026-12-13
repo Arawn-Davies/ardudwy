@@ -14,6 +14,7 @@ import { PRICES, chooseDealers, deal, dealerCorners, dealerOffer } from "./items
 import { createMinimap, type MapMarker } from "./ui/minimap";
 import { AIRFIELD, type Plane, newFlight, stepPlane } from "./air/planes";
 import { PLANE_THROWN_OFF, buildPlaneMesh } from "./air/planeMesh";
+import { AIRCRAFT, type AircraftKind } from "./air/types";
 import { setWrecked } from "./world/wreck";
 import { type Aircraft, newAircraft, stepAircraft } from "./air/flight";
 import { placeBikes } from "./items/bikes";
@@ -41,7 +42,8 @@ import {
   poseGrid,
 } from "./npc/pedestrians";
 import { GROUND_SURFACE, ROAD_SURFACE } from "./player/car";
-import { buildCarMesh } from "./player/carMesh";
+import { buildCarMesh, setCarPaint, setCarShape } from "./player/carMesh";
+import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
 import { attachControls } from "./player/controls";
 import { streamChunks } from "./world/chunks";
 import { boardFor, hhmm, servicesFor, timeAt } from "./world/timetable";
@@ -620,6 +622,7 @@ async function start(): Promise<void> {
       });
       if (best >= 0) {
         const pose = trafficPoses[best];
+        nextCar = { kind: traffic[best].kind ?? "hatchback", colour: traffic[best].colour };
         // your own car, if it's a write-off, is still that (taking someone else's doesn't mend it)
         if ((controls.car()?.damage ?? 0) >= 100) ownCarWrecked = true;
         traffic.splice(best, 1);
@@ -772,14 +775,26 @@ async function start(): Promise<void> {
   notes.count = 0;
   scene.add(notes);
 
-  // Light aircraft out of Llanbedr: six about at a time, a take-off every half minute or so.
+  // Aircraft out of Llanbedr (light aircraft mostly, now and then an airliner): six about at a time,
+  // a take-off every half minute or so.
   const FLIGHTS = 6;
   const flights: { plane: Plane; mesh: THREE.Group; waitUntil: number }[] = [];
-  for (let k = 0; k < FLIGHTS; k++) {
-    const mesh = buildPlaneMesh();
+  /** The flight's mesh, rebuilt when the next flight is a different kind. */
+  const flightMesh = (f: { plane: Plane; mesh?: THREE.Group }) => {
+    if (f.mesh?.userData.kind === f.plane.kind) return f.mesh;
+    if (f.mesh) {
+      scene.remove(f.mesh);
+      f.mesh.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    }
+    const mesh = buildPlaneMesh(f.plane.kind);
+    mesh.userData.kind = f.plane.kind;
     mesh.visible = false;
     scene.add(mesh);
-    flights.push({ plane: newFlight(k, Math.random), mesh, waitUntil: performance.now() / 1000 + k * 25 });
+    return mesh;
+  };
+  for (let k = 0; k < FLIGHTS; k++) {
+    const plane = newFlight(k, Math.random);
+    flights.push({ plane, mesh: flightMesh({ plane }), waitUntil: performance.now() / 1000 + k * 25 });
   }
   // Your own aircraft, parked on the apron at Llanbedr: E to climb in, fly it, land it, E to climb out
   // Llanbedr airfield as mapped: the planes roll from the end of its longest runway, park on its main
@@ -812,28 +827,39 @@ async function start(): Promise<void> {
   const APRON = mainApron ? centroidOf(mainApron) : { x: AIRFIELD.x + Math.cos(AIRFIELD.heading) * 45, z: AIRFIELD.z - Math.sin(AIRFIELD.heading) * 45 };
   const airGround = (x: number, z: number) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
   // where aircraft are parked: a row on the main apron, and one outside each hangar's doors
-  const parkingSlots: { x: number; z: number; heading: number }[] = [];
+  const parkingSlots: { x: number; z: number; heading: number; kind: AircraftKind }[] = [];
   {
     const faceRunway = (x: number, z: number) => Math.atan2(-(AIRFIELD.x - x), -(AIRFIELD.z - z));
     if (mainApron) {
+      // the biggest first, wherever its wings clear the apron's edges and the others already placed:
+      // a wide-body, a twin-jet, then light aircraft
       const c = centroidOf(mainApron);
-      const spots: { x: number; z: number; d: number }[] = [];
-      for (let dx = -80; dx <= 80; dx += 22)
-        for (let dz = -60; dz <= 60; dz += 22) {
-          const x = c.x + dx, z = c.z + dz;
-          // well inside the apron, wings clear of its edges
-          if ([[0, 0], [9, 0], [-9, 0], [0, 9], [0, -9]].every(([ox, oz]) => inPoly(mainApron, x + ox, z + oz))) spots.push({ x, z, d: Math.hypot(dx, dz) });
-        }
-      for (const sp of spots.sort((a, b) => a.d - b.d).slice(0, 4)) parkingSlots.push({ x: sp.x, z: sp.z, heading: faceRunway(sp.x, sp.z) });
+      const want: AircraftKind[] = ["trijet", "twinjet", "light", "light", "light"];
+      const placed: { x: number; z: number; r: number }[] = [];
+      for (const kind of want) {
+        const r = AIRCRAFT[kind].span / 2 + 2;
+        let best: { x: number; z: number; d: number } | undefined;
+        for (let dx = -80; dx <= 80; dx += 4)
+          for (let dz = -60; dz <= 60; dz += 4) {
+            const x = c.x + dx, z = c.z + dz;
+            const fits = [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r], [r * 0.7, r * 0.7], [-r * 0.7, r * 0.7], [r * 0.7, -r * 0.7], [-r * 0.7, -r * 0.7]].every(([ox, oz]) => inPoly(mainApron, x + ox, z + oz));
+            if (!fits || placed.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r)) continue;
+            const d = Math.hypot(dx, dz) + (kind === "light" ? 0 : -Math.abs(dx)); // big ones to the ends, small in the middle
+            if (!best || d < best.d) best = { x, z, d };
+          }
+        if (!best) continue;
+        placed.push({ x: best.x, z: best.z, r });
+        parkingSlots.push({ x: best.x, z: best.z, heading: faceRunway(best.x, best.z), kind });
+      }
     }
     for (const h of field?.hangars ?? []) {
       const hc = centroidOf(h);
       const dx = APRON.x - hc.x, dz = APRON.z - hc.z, l = Math.hypot(dx, dz) || 1;
       const out = Math.sqrt(polyArea(h)) / 2 + 14; // just outside its doors, towards the apron
       const x = hc.x + (dx / l) * out, z = hc.z + (dz / l) * out;
-      parkingSlots.push({ x, z, heading: Math.atan2(dx / l, dz / l) + Math.PI }); // nose out of the hangar
+      parkingSlots.push({ x, z, heading: Math.atan2(dx / l, dz / l) + Math.PI, kind: "light" }); // nose out of the hangar
     }
-    if (!parkingSlots.length) parkingSlots.push({ x: APRON.x, z: APRON.z, heading: AIRFIELD.heading });
+    if (!parkingSlots.length) parkingSlots.push({ x: APRON.x, z: APRON.z, heading: AIRFIELD.heading, kind: "light" });
   }
   // The airfield's aircraft: one at every spot to begin with; as they're taken, more are wheeled out to
   // the spots left empty; the ones you leave stay where you left them (a dozen at most).
@@ -843,10 +869,11 @@ async function start(): Promise<void> {
   const KEEP_READY = 4; // aircraft standing ready at the field, at least
   const RESTOCK_EVERY = 20; // seconds between wheeling out another, while there are too few
   let lastRestock = -Infinity;
-  const wheelOut = (spot = parkingSlots[0]) => {
-    const mesh = buildPlaneMesh();
+  const wheelOut = (spot: { x: number; z: number; heading: number; kind?: AircraftKind } = parkingSlots[0]) => {
+    const kind = spot.kind ?? "light";
+    const mesh = buildPlaneMesh(kind);
     scene.add(mesh);
-    const entry: Parked = { craft: newAircraft(spot.x, 0, spot.z, airGround, spot.heading), mesh };
+    const entry: Parked = { craft: newAircraft(spot.x, 0, spot.z, airGround, spot.heading, kind), mesh };
     fleet.push(entry);
     return entry;
   };
@@ -977,18 +1004,26 @@ async function start(): Promise<void> {
     figure.add(g);
     return g;
   })();
-  const besideOwnPlane = () => ({ x: ownPlane.x + Math.cos(ownPlane.heading) * 4, z: ownPlane.z - Math.sin(ownPlane.heading) * 4 });
+  const besideOwnPlane = () => {
+    const out = ownPlane.kind === "light" ? 4 : AIRCRAFT[ownPlane.kind].length * 0.08 + 4; // clear of the fuselage (ahead of the wing)
+    const fwd = ownPlane.kind === "light" ? 0 : AIRCRAFT[ownPlane.kind].length * 0.3;
+    return {
+      x: ownPlane.x + Math.cos(ownPlane.heading) * out - Math.sin(ownPlane.heading) * fwd,
+      z: ownPlane.z - Math.sin(ownPlane.heading) * out - Math.cos(ownPlane.heading) * fwd,
+    };
+  };
   /** A grounded, sound aircraft within reach on foot, if any. */
   const planeInReach = () => {
     if (controls.mode() !== "walk") return undefined;
     const me = controls.player();
     let best: Parked | undefined;
-    let bestD = 7;
+    let bestD = Infinity;
     for (const f of fleet) {
       const a = f.craft;
-      if (a.wrecked || !a.grounded || Math.abs(me.y - a.y) > 3) continue;
+      const type = AIRCRAFT[a.kind];
+      if (a.wrecked || !a.grounded || Math.abs(me.y - (a.y - type.gear)) > 3) continue;
       const d = Math.hypot(me.x - a.x, me.z - a.z);
-      if (d < bestD) {
+      if (d < Math.max(7, type.length * 0.45) && d < bestD) {
         bestD = d;
         best = f;
       }
@@ -1533,15 +1568,16 @@ async function start(): Promise<void> {
   const fires: { x: number; y: number; z: number; until: number }[] = [];
   const debris: { mesh: THREE.Group; until: number }[] = [];
   /** A plane mesh, wrecked, flat on the ground at (x, z). */
-  const groundWreck = (mesh: THREE.Object3D, x: number, z: number, heading: number, seed: number) => {
-    setWrecked(mesh, true, { seed, crumple: 0.35, throwOff: PLANE_THROWN_OFF });
-    mesh.position.set(x, airGround(x, z) - 0.3, z); // settled into the ground, not resting on its wheels
+  const WRECK_LIFT: Record<AircraftKind, number> = { light: -0.3, twinjet: 1.2, trijet: 2 }; // its middle, lying on its belly
+  const groundWreck = (mesh: THREE.Object3D, x: number, z: number, heading: number, seed: number, kind: AircraftKind = "light") => {
+    setWrecked(mesh, true, { seed, crumple: kind === "light" ? 0.35 : 1.2, throwOff: PLANE_THROWN_OFF });
+    mesh.position.set(x, airGround(x, z) + WRECK_LIFT[kind], z); // settled into the ground, not resting on its wheels
     mesh.rotation.set(-0.12, heading, 0.35);
   };
   /** Leave a burning wreck of a light aircraft where one came down. */
-  const leaveWreck = (x: number, z: number, heading: number, at: number) => {
-    const mesh = buildPlaneMesh();
-    groundWreck(mesh, x, z, heading, Math.round(x * 7 + z));
+  const leaveWreck = (x: number, z: number, heading: number, at: number, kind: AircraftKind = "light") => {
+    const mesh = buildPlaneMesh(kind);
+    groundWreck(mesh, x, z, heading, Math.round(x * 7 + z), kind);
     scene.add(mesh);
     debris.push({ mesh, until: at + 120 });
     fires.push({ x, y: airGround(x, z), z, until: at + 45 });
@@ -1583,6 +1619,8 @@ async function start(): Promise<void> {
   // the car you're in: its kind and year (a new car brought with V gets its own year)
   let carSeen: unknown;
   let carYear = 2009;
+  let carKind: CarKind = "hatchback";
+  let nextCar: { kind: CarKind; colour: number } | undefined; // the car you've just taken, to look and go like it
   let districtAt0 = 0;
   const clock = { minutes: 9 * 60, day: today() }; // a new game starts at nine this morning, today's real date
 
@@ -1916,7 +1954,7 @@ async function start(): Promise<void> {
         return [`You arrive at ${hit.name}.`];
       }
       case "spawn":
-        return a0 === "car" || a0 === "plane" || a0 === "bike" ? [spawn(a0)] : ["! spawn car|plane|bike"];
+        return a0 === "car" || a0 === "plane" || a0 === "jet" || a0 === "widebody" || a0 === "bike" ? [spawn(a0)] : ["! spawn car|plane|jet|widebody|bike"];
       case "give": {
         if (a0 === "all") {
           for (const w of WEAPONS) combat.give(w.id);
@@ -2165,7 +2203,8 @@ async function start(): Promise<void> {
     ui.toggle("Rendering: direct (compatibility)", () => gfx.direct, set("direct"));
   }, { under: "options", label: "Video Settings…" });
   /** A vehicle beside you, there and then (God Mode, and the console's spawn). */
-  const spawn = (kind: "car" | "plane" | "bike"): string => {
+  const PLANE_SPAWNS: Record<string, AircraftKind> = { plane: "light", jet: "twinjet", widebody: "trijet" };
+  const spawn = (kind: "car" | "plane" | "jet" | "widebody" | "bike"): string => {
     const me = controls.player();
     const h = controls.heading();
     const ahead = (d: number) => ({ x: me.x - Math.sin(h) * d, z: me.z - Math.cos(h) * d, heading: h });
@@ -2175,10 +2214,14 @@ async function start(): Promise<void> {
       controls.parkCarAt(at.x, at.z, at.heading);
       return "A car, as ordered. E to get in.";
     }
-    if (kind === "plane") {
-      const at = ahead(15);
-      wheelOut({ x: at.x, z: at.z, heading: at.heading });
-      return "An aircraft, 15 m ahead. Walk up and press E. (Somewhere open to take off.)";
+    const planeKind = PLANE_SPAWNS[kind];
+    if (planeKind) {
+      const type = AIRCRAFT[planeKind];
+      const d = Math.round(10 + Math.max(type.length, type.span) / 2);
+      const at = ahead(d);
+      wheelOut({ x: at.x, z: at.z, heading: at.heading, kind: planeKind });
+      const runway = planeKind === "light" ? "somewhere open" : `about ${Math.round((type.liftOff ** 2 / (2 * type.thrust * 0.85)) / 100) * 100} m of runway`;
+      return `A ${type.name}, ${d} m ahead. Walk up and press E. (It needs ${runway} to take off.)`;
     }
     const at = ahead(2);
     const mesh = buildBikeMesh(0x2a6fb0);
@@ -2215,7 +2258,9 @@ async function start(): Promise<void> {
       overlay.say("Five of everything.");
     });
     ui.action("Spawn a car beside you", () => (menu.close(), overlay.say(spawn("car"))));
-    ui.action("Spawn an aircraft in front of you", () => (menu.close(), overlay.say(spawn("plane"))));
+    ui.action("Spawn a light aircraft in front of you", () => (menu.close(), overlay.say(spawn("plane"))));
+    ui.action("Spawn a twin-jet airliner in front of you", () => (menu.close(), overlay.say(spawn("jet"))));
+    ui.action("Spawn a tri-jet wide-body in front of you", () => (menu.close(), overlay.say(spawn("widebody"))));
     ui.action("Spawn a bicycle beside you", () => (menu.close(), overlay.say(spawn("bike"))));
     ui.action("Start a natural disaster", () => {
       const kinds = ["surge", "earthquake", "gale"] as const;
@@ -2811,7 +2856,7 @@ async function start(): Promise<void> {
     {
       const car = controls.car();
       if (car) {
-        car.tune = (cycling ? BIKE_POWER : 1) * (god.on ? god.carPower : 1); // a bicycle has pedal power
+        car.tune = (cycling ? BIKE_POWER : CAR_KINDS[carKind].power) * (god.on ? god.carPower : 1); // a bicycle has pedal power
         if (god.on && god.noCarDamage) car.damage = 0;
       }
     }
@@ -3102,10 +3147,16 @@ async function start(): Promise<void> {
     if (myCar && myCar !== carSeen) {
       carSeen = myCar;
       carYear = 1996 + Math.floor(Math.random() * 29);
+      // the kind of car (and its paint): the one you took, or one of the two kinds at random
+      carKind = nextCar?.kind ?? carKindFor(Math.random());
+      setCarShape(carMesh, CAR_KINDS[carKind].scale);
+      setCarPaint(carMesh, nextCar?.colour ?? 0xb4202a);
+      driver.group.position.y = 0.38 + (CAR_KINDS[carKind].scale[1] - 1) * 0.9; // sitting on the seat, however high
+      nextCar = undefined;
     }
     const carLine = controls.mode() === "pilot"
-      ? `\nYour aircraft · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - airGround(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`
-      : controls.mode() === "drive" && myCar ? `\n${carYear} hatchback · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
+      ? `\nYour ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - airGround(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`
+      : controls.mode() === "drive" && myCar ? `\n${carYear} ${cycling ? "bicycle" : CAR_KINDS[carKind].name} · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
     clockEl.textContent = `${district}${carLine}\n${dateText(clock.day)}\n${clockText(clock.minutes)} · ${{ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next]}${light.night > 0.5 ? `\n${lunar.name}` : ""}`;
 
     pools.ground.mesh.visible = pools.glow.mesh.visible = light.lampsOn && !indoors;
@@ -3196,7 +3247,9 @@ async function start(): Promise<void> {
           const d = Math.hypot(driveGraph.x(n) - me.x, driveGraph.z(n) - me.z);
           if (d > 180 && d < 550) {
             const next = driveGraph.neighbours(n);
-            traffic.push(spawnVehicle(driveGraph, n, next[Math.floor(Math.random() * next.length)], Math.random));
+            const v = spawnVehicle(driveGraph, n, next[Math.floor(Math.random() * next.length)], Math.random);
+            v.kind = carKindFor(Math.random());
+            traffic.push(v);
             break;
           }
         }
@@ -3215,7 +3268,8 @@ async function start(): Promise<void> {
       const meshes = trafficMeshes();
       trafficPoses.forEach((p, i) => {
         T_Q.setFromAxisAngle(T_UP, p.heading);
-        T_M4.compose(T_POS.set(p.x, Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL), p.z), T_Q, T_ONE);
+        const sc = CAR_KINDS[traffic[i].kind ?? "hatchback"].scale;
+        T_M4.compose(T_POS.set(p.x, Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL), p.z), T_Q, T_ONE.set(sc[0], sc[1], sc[2]));
         for (const m of meshes) m.setMatrixAt(i, T_M4);
         trafficBody.setColorAt(i, T_COLOUR.setHex(traffic[i].colour));
       });
@@ -3459,7 +3513,8 @@ async function start(): Promise<void> {
           // the chase camera, behind and a little above
           const h = ownPlane.heading, pt = ownPlane.pitch;
           const fx = -Math.sin(h) * Math.cos(pt), fy = Math.sin(pt), fz = -Math.cos(h) * Math.cos(pt);
-          camera.position.set(ownPlane.x - fx * 16, ownPlane.y + 4.5 - fy * 16, ownPlane.z - fz * 16);
+          const back = Math.max(16, AIRCRAFT[ownPlane.kind].length * 1.4), up = Math.max(4.5, AIRCRAFT[ownPlane.kind].length * 0.25);
+          camera.position.set(ownPlane.x - fx * back, ownPlane.y + up - fy * back, ownPlane.z - fz * back);
           camera.position.y = Math.max(camera.position.y, airGround(camera.position.x, camera.position.z) + 1.5);
           camera.up.set(Math.sin(ownPlane.roll) * 0.25 * Math.cos(h), 1, -Math.sin(ownPlane.roll) * 0.25 * Math.sin(h)).normalize();
           camera.lookAt(ownPlane.x + fx * 30, ownPlane.y + fy * 30 + 1, ownPlane.z + fz * 30);
@@ -3519,7 +3574,7 @@ async function start(): Promise<void> {
           // down: burnt and broken where it hit, on the ground (not hanging where it stopped, in one piece)
           if (!f.mesh.userData.downed) {
             f.mesh.userData.downed = true;
-            groundWreck(f.mesh, a.x, a.z, a.heading, Math.round(a.x * 3 + a.z));
+            groundWreck(f.mesh, a.x, a.z, a.heading, Math.round(a.x * 3 + a.z), a.kind);
             fires.push({ x: a.x, y: airGround(a.x, a.z), z: a.z, until: secs + 45 });
           }
           continue;
@@ -3537,11 +3592,11 @@ async function start(): Promise<void> {
       if (secs < f.waitUntil) continue;
       const ev = stepPlane(f.plane, dt, { x: me3.x, y: meY, z: me3.z }, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL));
       f.mesh.visible = f.plane.phase !== "wreck" && f.plane.phase !== "landed";
-      f.mesh.position.set(f.plane.x, f.plane.y + 1.2, f.plane.z);
+      f.mesh.position.set(f.plane.x, f.plane.y + AIRCRAFT[f.plane.kind].gear, f.plane.z);
       f.mesh.rotation.set(f.plane.phase === "dive" ? -0.5 : 0, f.plane.heading, 0);
       if (ev === "crash") {
         explode(f.plane.x, f.plane.y, f.plane.z, secs);
-        leaveWreck(f.plane.x, f.plane.z, f.plane.heading, secs);
+        leaveWreck(f.plane.x, f.plane.z, f.plane.heading, secs, f.plane.kind);
         if (Math.hypot(f.plane.x - me3.x, f.plane.z - me3.z) < 15) {
           combat.hurt(100, secs, "A plane came down on you");
           overlay.say("A plane came down on top of you.");
@@ -3553,6 +3608,7 @@ async function start(): Promise<void> {
       }
       if (f.plane.phase === "landed" || f.plane.phase === "wreck") {
         f.plane = newFlight(0, Math.random);
+        f.mesh = flightMesh(f);
         f.waitUntil = secs + (ev === "crash" ? 45 : 8);
         f.mesh.visible = false;
       }

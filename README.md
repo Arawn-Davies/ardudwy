@@ -181,6 +181,13 @@ that stretch is left open so the road stays drivable.
   Z/X rudder; the triggers and left stick on a controller. Take off past about
   55 knots; land gently, wings level. E climbs out once it's stopped; in the
   air, E bails out under a parachute and the aircraft flies on until it crashes.
+- **Aircraft:** light aircraft (about 140 kn flat out), twin-jet airliners and
+  tri-jet wide-bodies (both about 440 kn; they need about 1 and 1.4 km of
+  runway to lift off). On the ground, S with the throttle closed brakes.
+  Llanbedr's apron has one of each airliner as well as the light aircraft; a
+  crash leaves a burnt-out wreck.
+- **Cars:** hatchbacks (small, about 84 mph flat out) and SUVs (bigger, about
+  98 mph); a car you take is the kind it was.
 - **The console:** ` (or /) opens it; `help` lists the commands and cheats
   (`tp`, `spawn`, `give`, `money`, `wanted`, `time`, `weather`, `disaster`, …).
 - **Aiming down the sights:** hold right mouse (or LT) with a gun.

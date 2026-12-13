@@ -100,6 +100,8 @@ export type Vehicle = {
   along: number;
   speed: number;
   colour: number;
+  /** A hatchback or an SUV (set by the game; a hatchback if not). */
+  kind?: import("../player/carKinds").CarKind;
   /** Seconds left standing still (parked or broken down); 0 when driving. */
   parked: number;
 };
