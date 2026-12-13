@@ -47,6 +47,8 @@ struct Instanced {
   int count = 0;
   glm::vec3 lo{0}, hi{0};
   void upload(const Mesh& shape, const std::vector<float>& matrices, const std::vector<float>& colours);
+  /** New matrices and colours for things that move (people): the same buffer, refilled. */
+  void update(const Mesh& shape, const std::vector<float>& matrices, const std::vector<float>& colours);
   void free();
 };
 

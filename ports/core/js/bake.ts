@@ -17,6 +17,7 @@ import { polyfill } from "../../../src/shared/portWorld";
 import { parseManifest } from "../../../src/world/manifest";
 import { tileOrigin } from "../../../src/world/tileGrid";
 import { TRIM_RANGE, loadWorld } from "../../../src/world/world";
+import { publicLand } from "../../../src/world/publicLand";
 import type { Chunk } from "../../../src/world/chunks";
 import { free } from "../../../src/world/chunks";
 
@@ -248,6 +249,9 @@ manifest.tiles.forEach((t, k) => {
     }
 });
 writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
+
+// the roads walkers and traffic keep to (not the reservoir's land, nor the airfield's airside)
+writeFileSync(out + "roads-public.json", JSON.stringify(publicLand(world).publicRoads));
 
 // the rest the game reads (place names, the railway, the airfield), as they are
 for (const f of ["places.json", "railway.json", "airfield.json"]) {

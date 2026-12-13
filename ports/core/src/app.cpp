@@ -17,6 +17,7 @@ constexpr float FREE_FACTOR = 1.3f;
 constexpr float FREE_MARGIN = 150;
 constexpr int UPLOADS_PER_FRAME = 2;  // units uploaded a frame (the rest wait their turn)
 constexpr float BIG = 20000;          // metres across: the backdrop, pushed back in depth
+constexpr bool PEOPLE = false;        // the walkers: not drawn yet (being finished)
 
 std::string readText(const std::string& path) {
   std::ifstream f(path, std::ios::binary);
@@ -42,6 +43,15 @@ App::App(const AppConfig& cfg) {
       "Contains OS data © Crown copyright and database right; LiDAR from Natural Resources Wales (Open Government Licence); "
       "map data © OpenStreetMap contributors (ODbL).");
   menu_ = script_->menuView();
+  // the people: the web game's walkers, near you
+  if (PEOPLE) {
+    script_->createPeople(readText(cfg.worldDir + "roads-public.json"));
+    for (const Arrays& a : script_->peopleShapes()) {
+      personParts_.emplace_back();
+      personParts_.back().upload(fromArrays(a, 0xffffff));
+    }
+  }
+  people_.resize(personParts_.size());
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
   renderer_ = std::make_unique<Renderer>();
@@ -129,6 +139,8 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     view_ = script_->step(pad, std::min(dt, 0.1f));
     if (view_.place != was) std::printf("%s\n", view_.place.c_str());
     sky_ = script_->tickSky(std::min(dt, 0.1f));
+    const auto parts = PEOPLE ? script_->stepPeople(view_.x, view_.z, std::min(dt, 0.1f)) : std::vector<Script::Instances>{};
+    for (size_t k = 0; k < parts.size() && k < people_.size(); k++) people_[k].update(personParts_[k], parts[k].matrices, parts[k].colours);
   }
   stream(view_.x, view_.z);
 
@@ -170,6 +182,8 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       else renderer_->draw(dr.mesh, pm.matrix, big);
     }
   }
+  for (const Instanced& p : people_)
+    if (p.count) renderer_->draw(p);
   glm::mat4 me = glm::translate(glm::mat4(1), glm::vec3(view_.x, view_.y, view_.z));
   me = glm::rotate(me, view_.yaw, glm::vec3(0, 1, 0));
   renderer_->draw(figure_, me);

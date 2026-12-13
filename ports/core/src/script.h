@@ -64,6 +64,14 @@ class Script {
   Sky tickSky(float dt);
   void setTime(float minutes);
 
+  /** The people (roads-public.json's text): their body parts' shapes, then each frame each part's instances. */
+  void createPeople(const std::string& roadsJson);
+  std::vector<Arrays> peopleShapes();
+  struct Instances {
+    std::vector<float> matrices, colours;
+  };
+  std::vector<Instances> stepPeople(float x, float z, float dt);
+
   /** The pause menu, with `about` on its About page. */
   void createMenu(const std::string& about);
   /** "toggle", "back", "choose", "up", "down", "left" or "right". */

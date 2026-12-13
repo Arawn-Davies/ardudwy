@@ -233,6 +233,18 @@ void Instanced::upload(const Mesh& s, const std::vector<float>& matrices, const 
   glBindVertexArray(0);
 }
 
+void Instanced::update(const Mesh& s, const std::vector<float>& matrices, const std::vector<float>& colours) {
+  if (!vao) return upload(s, matrices, colours);
+  count = int(std::min(colours.size() / 3, matrices.size() / 16));
+  std::vector<float> data(size_t(count) * 19);
+  for (int k = 0; k < count; k++) {
+    std::copy(&matrices[k * 16], &matrices[k * 16] + 16, &data[size_t(k) * 19]);
+    std::copy(&colours[k * 3], &colours[k * 3] + 3, &data[size_t(k) * 19 + 16]);
+  }
+  glBindBuffer(GL_ARRAY_BUFFER, instances);
+  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STREAM_DRAW);
+}
+
 void Instanced::free() {
   if (instances) glDeleteBuffers(1, &instances);
   if (vao) glDeleteVertexArrays(1, &vao);

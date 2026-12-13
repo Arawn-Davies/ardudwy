@@ -33,6 +33,8 @@ import { CRIME } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
 import { buildHumanFigure, createCrowd, strideAfter } from "./npc/human";
 import {
+  PEDESTRIANS,
+  PEDESTRIAN_RANGE,
   type Pedestrian,
   type WalkGraph,
   avoidPedestrians,
@@ -70,7 +72,7 @@ import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calend
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
 import { lineSolids, postSolid } from "./world/solids";
-import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate, roadsOutside, zoneTest } from "./world/reservoir";
+import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./world/reservoir";
 import { LINE_SPEED, type Railway, type Train, newTrain, parseRailway, stepTrain, trackAt, trimRailway } from "./world/railway";
 import { type Vehicle, buildDriveGraph, densityAt, laneOffset, spawnVehicle, stepTraffic, vehiclePose } from "./npc/traffic";
 import { WEAPONS } from "./combat/weapons";
@@ -78,6 +80,7 @@ import { buildWeaponMesh } from "./combat/weaponMesh";
 import { scatter } from "./items/pickups";
 import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
+import { inPoly, publicLand } from "./world/publicLand";
 import { loadWorld } from "./world/world";
 
 const WORLD_URL = "world/";
@@ -85,8 +88,6 @@ const MAX_RENDER_WIDTH = 1920;
 const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
 const DRIVE_KINDS = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service"]);
-const PEDESTRIANS = 1400; // people walking the streets and paths, of all the towns
-const PEDESTRIAN_RANGE = 500; // metres within which they are drawn
 const STARTING_CASH = 100; // pounds in your pocket at the start of a new game // placeholder sea until the real one (spec step 5)
 // Start south-west of the castle, level with its towers, looking north-east at it.
 const DEFAULT_START = { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 };
@@ -276,15 +277,6 @@ async function start(): Promise<void> {
   let solidRebuild: (() => void) | undefined;
   let lastDry = { x: 0, z: 0 };
   let waterBodies: { level: number; points: number[] }[] = [];
-  const inPoly = (pts: number[], x: number, z: number) => {
-    let c = false;
-    const n = pts.length / 2;
-    for (let i = 0, j = n - 1; i < n; j = i++) {
-      const xi = pts[i * 2], zi = pts[i * 2 + 1], xj = pts[j * 2], zj = pts[j * 2 + 1];
-      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
-    }
-    return c;
-  };
   /** Water a car can't drive into: a lake or the reservoir, or the sea where the ground is below it. */
   const wet = (x: number, z: number) => {
     if (onDeck(x, z)) return false; // a bridge carries you over
@@ -441,25 +433,10 @@ async function start(): Promise<void> {
   }
   obstacles = buildObstacleIndex(world.solid, manifest.tileSize);
 
-  // The private reservoir: no one else goes on its land; you hold the key to its gate
-  const RESERVOIR_WATER = 331141224; // OpenStreetMap way of the reservoir
-  const reservoirWater = world.water.find((w) => w.id === RESERVOIR_WATER);
-  const publicWays = world.roads.filter((r) => ["primary", "secondary", "tertiary", "unclassified", "residential", "service"].includes(r.kind));
-  inReservoir = reservoirWater ? zoneTest(reservoirWater.points, publicWays, 6) : () => false;
-  // Llanbedr airfield's airside (runways, taxiways, aprons, and a margin) is no place for walkers or traffic
-  const airLines = world.airfield ? [...world.airfield.runways, ...world.airfield.taxiways] : [];
-  const nearLine = (p: number[], x: number, z: number, reach: number) => {
-    for (let i = 0; i + 3 < p.length; i += 2) {
-      const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1];
-      const l2 = dx * dx + dz * dz || 1;
-      const t = Math.max(0, Math.min(1, ((x - p[i]) * dx + (z - p[i + 1]) * dz) / l2));
-      if (Math.hypot(p[i] + dx * t - x, p[i + 1] + dz * t - z) < reach) return true;
-    }
-    return false;
-  };
-  const inAirside = (x: number, z: number) =>
-    !!world.airfield && (world.airfield.aprons.some((a) => inPoly(a, x, z)) || airLines.some((l) => nearLine(l.points, x, z, l.width / 2 + 10)));
-  const publicRoads = roadsOutside(world.roads, (x, z) => inReservoir(x, z) || inAirside(x, z));
+  // The private reservoir (you hold the key to its gate) and the airfield's airside: no place for walkers or traffic
+  const land = publicLand(world);
+  inReservoir = land.inReservoir;
+  const publicRoads = land.publicRoads;
   // the gate (a five-bar farm gate on two posts) and a post-and-wire fence round the private land
   const gateLeaf = new THREE.Group();
   {

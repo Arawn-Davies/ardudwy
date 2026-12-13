@@ -154,9 +154,10 @@ export function createCrowd(capacity: number) {
     return mesh;
   });
   const colour = new THREE.Color();
-  const dress = (i: number, police: boolean, dealer = false) => {
+  /** Dress figure `i`: as police, a dealer, or in clothes chosen by `seed` (by default its number). */
+  const dress = (i: number, police: boolean, dealer = false, seed = i) => {
     PARTS.forEach((part, k) => {
-      meshes[k].setColorAt(i, colour.setHex(colourFor(part.look, i, police, dealer)));
+      meshes[k].setColorAt(i, colour.setHex(colourFor(part.look, seed, police, dealer)));
       if (meshes[k].instanceColor) meshes[k].instanceColor.needsUpdate = true;
     });
   };

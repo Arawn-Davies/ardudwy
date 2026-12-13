@@ -58,6 +58,8 @@ class App {
   std::unique_ptr<Text> text_;
   std::vector<Unit> units_;
   Mesh sea_, figure_;
+  std::vector<Mesh> personParts_;    // the people's body parts
+  std::vector<Instanced> people_;    // and everyone near, a part at a time
   float seaLevel_ = 0;
   View view_;
   Sky sky_;

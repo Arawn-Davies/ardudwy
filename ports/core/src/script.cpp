@@ -16,6 +16,7 @@ struct Script::Impl {
   JSValue world = JS_UNDEFINED;
   JSValue sky = JS_UNDEFINED;
   JSValue menu = JS_UNDEFINED;
+  JSValue people = JS_UNDEFINED;
 };
 
 namespace {
@@ -130,6 +131,7 @@ Script::~Script() {
   JS_FreeValue(ctx, impl_->world);
   JS_FreeValue(ctx, impl_->sky);
   JS_FreeValue(ctx, impl_->menu);
+  JS_FreeValue(ctx, impl_->people);
   JS_FreeValue(ctx, impl_->game);
   JS_FreeContext(ctx);
   JS_FreeRuntime(impl_->rt);
@@ -223,6 +225,44 @@ std::unordered_map<std::string, uint32_t> Script::coverColours() {
   return out;
 }
 
+
+void Script::createPeople(const std::string& roadsJson) {
+  JSContext* ctx = impl_->ctx;
+  JSValue roads = JS_ParseJSON(ctx, roadsJson.c_str(), roadsJson.size(), "roads-public.json");
+  check(ctx, roads, "roads-public.json");
+  JSValue args[2] = {roads, JS_NewCFunction(ctx, floorAtJs, "floorAt", 2)};
+  JS_FreeValue(ctx, impl_->people);
+  impl_->people = callMethod(ctx, impl_->game, "createPeople", 2, args);
+}
+
+std::vector<Arrays> Script::peopleShapes() {
+  JSContext* ctx = impl_->ctx;
+  JSValue r = callMethod(ctx, impl_->people, "shapes", 0, nullptr);
+  std::vector<Arrays> out;
+  const int n = int(num(ctx, r, "length"));
+  for (int k = 0; k < n; k++) {
+    JSValue m = JS_GetPropertyUint32(ctx, r, uint32_t(k));
+    out.push_back(readArrays(ctx, m));
+    JS_FreeValue(ctx, m);
+  }
+  JS_FreeValue(ctx, r);
+  return out;
+}
+
+std::vector<Script::Instances> Script::stepPeople(float x, float z, float dt) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[3] = {JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z), JS_NewFloat64(ctx, dt)};
+  JSValue r = callMethod(ctx, impl_->people, "step", 3, args);
+  std::vector<Instances> out;
+  const int n = int(num(ctx, r, "length"));
+  for (int k = 0; k < n; k++) {
+    JSValue m = JS_GetPropertyUint32(ctx, r, uint32_t(k));
+    out.push_back({typedArray<float>(ctx, m, "matrices"), typedArray<float>(ctx, m, "colours")});
+    JS_FreeValue(ctx, m);
+  }
+  JS_FreeValue(ctx, r);
+  return out;
+}
 
 void Script::createMenu(const std::string& about) {
   JSValue args[1] = {JS_NewString(impl_->ctx, about.c_str())};

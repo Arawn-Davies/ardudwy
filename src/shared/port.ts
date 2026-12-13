@@ -13,6 +13,11 @@ import { clockText, lightingAt, newWeather, stepClock, stepWeather, sunAt, type 
 import { dateText, moonPhase, today } from "../world/calendar";
 import { DEFAULT_SETTINGS, type Settings } from "../input/gamepad";
 import { addOptions, createMenuModel } from "../ui/menuModel";
+import * as THREE from "three";
+import type { Road } from "../world/roads";
+import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, buildWalkGraph, pedestrianPoseInto, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
+import { createCrowd } from "../npc/human";
+import { chooseDealers, dealerCorners } from "../items/dealers";
 
 export { look };
 
@@ -168,6 +173,76 @@ export function createMenu(about: string) {
           at: i.slider ? (i.slider.get() - i.slider.min) / (i.slider.max - i.slider.min) : -1,
         })),
       });
+    },
+  };
+}
+
+/** Figures drawn at once on the Switch: the people nearest you (the web game draws everyone within range). */
+const PEOPLE_SLOTS = 160;
+/** How often (seconds) who's near is worked out again. */
+const PEOPLE_REFRESH = 0.5;
+
+/**
+ * The people walking the streets: the web game's own walk graph, spawning, walking and figures
+ * (src/npc/pedestrians.ts, human.ts, items/dealers.ts), on the public roads the bake wrote. Only the
+ * people near you are walked and drawn, in a fixed number of slots, each dressed as themselves.
+ * `shapes()` once (a body part each), then `step()` each frame: each part's matrices and colours.
+ */
+export function createPeople(roads: Road[], floorAt: FloorAt) {
+  const graph = buildWalkGraph(roads);
+  const peds = spawnPedestrians(graph, PEDESTRIANS, 2026);
+  const dealers = chooseDealers(peds.length, 31);
+  const corners = dealerCorners(graph, dealers.size, 77);
+  [...dealers].forEach((i, k) => {
+    const c = corners[k];
+    if (c && peds[i]) peds[i].free = { x: c.x, z: c.z, heading: c.heading };
+  });
+  const crowd = createCrowd(PEOPLE_SLOTS);
+  crowd.group.updateMatrixWorld(true);
+  const parts = crowd.group.children as THREE.InstancedMesh[];
+  const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
+  const pose = { x: 0, z: 0, heading: 0, fallen: 0 } as PedestrianPose;
+  let near: Pedestrian[] = [];
+  let nearIdx: number[] = [];
+  let since = Infinity;
+  return {
+    /** Each body part's shape. */
+    shapes: () =>
+      parts.map((m) => {
+        const g = m.geometry;
+        return {
+          name: m.name,
+          position: g.getAttribute("position").array as Float32Array,
+          normal: g.getAttribute("normal").array as Float32Array,
+          index: g.getIndex() ? new Uint32Array(g.getIndex()!.array) : undefined,
+        };
+      }),
+    step(x: number, z: number, dt: number) {
+      since += dt;
+      if (since >= PEOPLE_REFRESH) {
+        // who's near now, nearest first; each keeps their own clothes whichever slot they're in
+        since = 0;
+        const by: { i: number; d: number }[] = [];
+        for (let i = 0; i < peds.length; i++) {
+          pedestrianPoseInto(peds[i], graph, pose);
+          const d = Math.hypot(pose.x - x, pose.z - z);
+          if (d <= PEDESTRIAN_RANGE + 50) by.push({ i, d });
+        }
+        by.sort((a, b) => a.d - b.d);
+        const next = by.slice(0, PEOPLE_SLOTS).map((b) => b.i);
+        next.forEach((i, slot) => {
+          if (nearIdx[slot] !== i) crowd.dress(slot, false, dealers.has(i), i);
+        });
+        nearIdx = next;
+        near = next.map((i) => peds[i]);
+      }
+      stepPedestrians(near, graph, dt, ground, (px, pz) => ({ x: px, z: pz }));
+      crowd.update(near, graph, ground, x, z, PEDESTRIAN_RANGE, dt);
+      const count = Math.min(near.length, PEOPLE_SLOTS);
+      return parts.map((m) => ({
+        matrices: (m.instanceMatrix.array as Float32Array).subarray(0, count * 16),
+        colours: m.instanceColor ? (m.instanceColor.array as Float32Array).subarray(0, count * 3) : new Float32Array(count * 3).fill(1),
+      }));
     },
   };
 }
