@@ -1,0 +1,20 @@
+// The corner map, as the web game's (src/ui/minimap.ts): north up, 400 m across, centred on you, round,
+// with you as an arrow. The map itself is the web game's own drawing, baked on the computer (map.bin).
+#pragma once
+
+#include <string>
+
+class MapView {
+ public:
+  /** `dir` holds map.json and map.bin. If they can't be read, nothing is drawn. */
+  explicit MapView(const std::string& dir);
+  ~MapView();
+  /** Draw it `size` px across with its top right at (right, top), round (x, z), you facing `heading`. */
+  void draw(int width, int height, float right, float top, float size, float x, float z, float heading);
+  bool ready() const { return texture_ != 0; }
+
+ private:
+  unsigned texture_ = 0, program_ = 0, vao_ = 0, vbo_ = 0;
+  int w_ = 0, h_ = 0;
+  float scale_ = 1, x0_ = 0, z0_ = 0;
+};

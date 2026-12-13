@@ -62,6 +62,7 @@ App::App(const AppConfig& cfg) {
   renderer_ = std::make_unique<Renderer>();
   sea_.upload(seaMesh(45000, seaLevel_));
   text_ = std::make_unique<Text>(cfg.fontFile);
+  map_ = std::make_unique<MapView>(cfg.worldDir);
 
   // what's always there (the coarse ground everywhere, the backdrop, water) and the chunks round the
   // start, read before play so you never stand in an empty world
@@ -215,11 +216,13 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
 }
 
 void App::hud(int width, int height) {
-  // where you are, the date, the time and the weather: top right, as the web game's clock panel
+  // the corner map, top right; under it where you are, the date, the time and the weather, as the web game's
   const float s = height / 720.0f;
+  const float mapSize = 150 * s;
+  map_->draw(width, height, 8 * s, 56 * s, mapSize, view_.x, view_.z, view_.yaw);
   text_->begin(width, height);
-  const float x = width - 24 * s;
-  float y = 40 * s;
+  const float x = width - 14 * s;
+  float y = (map_->ready() ? 56 * s + mapSize + 24 * s : 40 * s);
   const std::string lines[] = {view_.place, sky_.date, sky_.time + " · " + sky_.weather, sky_.moon};
   for (const auto& line : lines) {
     if (line.empty()) continue;

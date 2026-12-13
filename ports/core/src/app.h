@@ -12,6 +12,7 @@
 #include <glm/glm.hpp>
 
 #include "geometry.h"
+#include "map.h"
 #include "pack.h"
 #include "render.h"
 #include "script.h"
@@ -57,6 +58,7 @@ class App {
   std::unique_ptr<Script> script_;
   std::unique_ptr<Renderer> renderer_;
   std::unique_ptr<Text> text_;
+  std::unique_ptr<MapView> map_;
   std::vector<Unit> units_;
   Mesh sea_;
   std::unordered_map<int, Mesh> moverShapes_;     // your figure's and your car's pieces, by id

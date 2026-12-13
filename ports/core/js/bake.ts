@@ -19,6 +19,8 @@ import { tileOrigin } from "../../../src/world/tileGrid";
 import { TRIM_RANGE, loadWorld } from "../../../src/world/world";
 import { publicLand } from "../../../src/world/publicLand";
 import { worldSolids } from "../../../src/world/worldSolids";
+import { parseRailway } from "../../../src/world/railway";
+import { rasterMap } from "./mapRaster";
 import type { Chunk } from "../../../src/world/chunks";
 import { free } from "../../../src/world/chunks";
 
@@ -271,6 +273,29 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
   }
   writeFileSync(out + "solids.bin", new Uint8Array(buf));
   console.log(`solids: ${solids.length} footprints, ${(buf.byteLength / 1048576).toFixed(1)} MB`);
+}
+
+// the map, as the web game's corner map draws it (land, water, roads, buildings, the railway): RGB,
+// deflated, with where it lies in map.json
+{
+  const txs = manifest.tiles.map((t) => t.tx), tzs = manifest.tiles.map((t) => t.tz);
+  const railBytes = read("world/railway.json");
+  const rail = railBytes ? parseRailway(JSON.parse(new TextDecoder().decode(railBytes))) : undefined;
+  const map = rasterMap({
+    extent: {
+      x0: Math.min(...txs) * manifest.tileSize,
+      z0: Math.min(...tzs) * manifest.tileSize,
+      x1: (Math.max(...txs) + 1) * manifest.tileSize,
+      z1: (Math.max(...tzs) + 1) * manifest.tileSize,
+    },
+    roads: world.roads,
+    buildings: world.buildings,
+    water: world.water,
+    lines: rail ? [{ points: rail.points, colour: "#2a2a2a", width: 3 }] : [],
+  });
+  writeFileSync(out + "map.bin", deflateSync(map.image, { level: 6 }));
+  writeFileSync(out + "map.json", JSON.stringify({ file: "map.bin", width: map.width, height: map.height, scale: map.scale, x0: map.x0, z0: map.z0 }));
+  console.log(`map: ${map.width} x ${map.height} at ${map.scale.toFixed(3)} px/m`);
 }
 
 // the roads walkers and traffic keep to (not the reservoir's land, nor the airfield's airside)
