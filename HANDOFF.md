@@ -236,3 +236,13 @@ refreshes `pipeline/data/osm-places.json` (OSM place nodes within 3 km of the
 detailed tiles); `docker compose run --rm pipeline python -m ardudwy_pipeline places`
 writes `public/world/places.json` from it and the named areas in the main
 snapshot. Neither needs a full world rebuild.
+
+## Servers: playing and developing apart
+
+- **Port 5173 (for playing, on the network):** `npx vite preview --host 0.0.0.0 --port 5173`
+  serves the built `dist/`. It never reloads a player's tab. `npx vite build`
+  publishes a new build; the build writes `dist/version.json`, and a running
+  game checks it every minute and shows a quiet "refresh when it suits you"
+  note. The game saves, so a refresh carries on where you were.
+- **Port 5174 (for development and headless tests, this machine only):** `npx vite --port 5174`,
+  with hot reloading. Point test scripts here, never at 5173.

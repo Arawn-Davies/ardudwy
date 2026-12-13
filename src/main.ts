@@ -239,6 +239,31 @@ async function start(): Promise<void> {
   );
   const overlay = createOverlay(manifest.attribution);
   controls.setTell((text) => overlay.say(text));
+  // A newer build ready? Say so quietly; never reload the page from under you.
+  {
+    const note = document.createElement("div");
+    note.style.cssText =
+      "position:fixed;left:8px;bottom:8px;padding:6px 10px;background:rgba(20,24,20,.8);color:#e8c66a;" +
+      "font:12px ui-monospace,Menlo,monospace;border-radius:4px;display:none;pointer-events:none;z-index:30;";
+    note.textContent = "A newer version is ready: refresh (F5) when it suits you. Your game is saved.";
+    document.body.appendChild(note);
+    const builtAt = async () => {
+      try {
+        const r = await fetch(`version.json?${Date.now()}`, { cache: "no-store" });
+        return r.ok ? ((await r.json()) as { built?: string }).built : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    void builtAt().then((first) => {
+      if (!first) return; // the development server has no version.json
+      setInterval(() => {
+        void builtAt().then((now) => {
+          if (now && now !== first) note.style.display = "block";
+        });
+      }, 60_000);
+    });
+  }
 
   // After the scene is drawn: a soft glow round anything bright (lamps, lit windows, the moon, glints), then tone mapping
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
