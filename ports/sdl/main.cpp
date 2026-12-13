@@ -133,6 +133,7 @@ int main(int argc, char** argv) {
       if (SDL_IsGameController(k)) pad = SDL_GameControllerOpen(k);
     Uint64 last = SDL_GetPerformanceCounter();
     bool running = true;
+    int shotFrames = 0;
     for (int frame = 0; running; frame++) {
       SDL_Event e;
       while (SDL_PollEvent(&e)) {
@@ -163,7 +164,8 @@ int main(int argc, char** argv) {
       int w = width, h = height;
       SDL_GL_GetDrawableSize(win, &w, &h);
       app.frame(in, dt, w, h);
-      if (!shot.empty() && frame + 1 >= frames) {
+      if (!shot.empty() && app.worldReady()) shotFrames++;  // (counted once the world is up)
+      if (!shot.empty() && shotFrames >= frames) {
         savePpm(shot, w, h);
         std::printf("saved %s (%dx%d) at %.0f, %.0f: %s\n", shot.c_str(), w, h, app.view().x, app.view().z, app.view().place.c_str());
         running = false;

@@ -26,27 +26,7 @@ test("the look comes from the shared module", () => {
   expect(look.COVER_COLOURS.grass).toBe(0x5d7b42);
 });
 
-import { createSky, createWorld, plantShape } from "./port";
-
-const box = { id: 1, base: 0, top: 8, kind: "house", points: [0, 0, 10, 0, 10, 6, 0, 6] };
-const plants = (xs: number[]) => new Float32Array(xs).buffer;
-
-test("buildings come out of the web game's own builders: walls, a pitched roof, windows", () => {
-  const w = createWorld({ buildings: [box] }, plants([5, 5, 10]), plants([]), () => 0);
-  const b = w.buildingsIn(-1, -1, 20, 20);
-  expect(b.walls.position.length).toBeGreaterThan(0);
-  expect(Math.max(...b.roofs.position.filter((_, i) => i % 3 === 1))).toBeCloseTo(8, 0); // the ridge at the top
-  expect(b.glass.position.length).toBeGreaterThan(0);
-  expect(w.buildingsIn(100, 100, 200, 200).walls.position.length).toBe(0); // only those in the square
-});
-
-test("plants come with a matrix and a colour each, on the ground", () => {
-  const w = createWorld({ buildings: [] }, plants([5, 5, 10, 50, 50, 8]), plants([]), () => 3);
-  const p = w.plantsIn("tree", 0, 0, 20, 20);
-  expect(p.count).toBe(1);
-  expect(p.matrices[13]).toBe(3); // standing on the ground (y translation)
-  expect(plantShape("tree", false).position.length).toBeGreaterThan(0);
-});
+import { createSky } from "./port";
 
 test("the sky: the web game's clock, weather and light", () => {
   const sky = createSky(12 * 60, 20000);

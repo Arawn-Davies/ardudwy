@@ -56,7 +56,7 @@ class Renderer {
   void begin(const Frame& f, int width, int height);
   /** Draw `m` moved by `model`. `offset` pushes it back in depth (for the backdrop under the tiles). */
   void draw(const Mesh& m, const glm::mat4& model = glm::mat4(1), bool offset = false);
-  void draw(const Instanced& m);
+  void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1));
   /** Whether a box is in front of the camera and within `range` of it (a cheap cull). */
   bool visible(const glm::vec3& lo, const glm::vec3& hi, float range) const;
 

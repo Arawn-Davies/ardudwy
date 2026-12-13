@@ -21,15 +21,21 @@ struct Arrays {
   std::vector<uint32_t> index;
 };
 
-/** A square's buildings, built by the web game's own builders. */
-struct BuildingParts {
-  Arrays walls, roofs, glass, frames, doors;
+/** One mesh of the web game's world, mirrored (src/shared/portWorld.ts). */
+struct MirrorMesh {
+  int id = 0;
+  std::string name;
+  Arrays arrays;
+  float matrix[16];
+  uint32_t hex = 0xffffff;
+  float glow = 0;
+  std::vector<float> instances, tints;  // an instanced mesh: a matrix and a colour each
 };
 
-/** Plants in a square: a 4x4 matrix (column-major) and a colour each. */
-struct Plants {
-  int count = 0;
-  std::vector<float> matrices, colours;
+/** What changed in the mirrored world since the last sync. */
+struct MirrorChanges {
+  std::vector<MirrorMesh> add;
+  std::vector<int> remove, show, hide;
 };
 
 /** The clock, the weather and the light, from the web game's own sky. */
@@ -57,11 +63,15 @@ class Script {
   void createPlayer(float x, float z, const std::string& placesJson, const std::string& lang);
   View step(const PadInput& pad, float dt);
 
-  /** The world's buildings and plants (buildings.json's text, trees.bin and bushes.bin). */
-  void createWorld(const std::string& buildingsJson, const std::vector<uint8_t>& trees, const std::vector<uint8_t>& bushes);
-  BuildingParts buildingsIn(float x0, float z0, float x1, float z1);
-  Arrays plantShape(const std::string& kind, bool high);
-  Plants plantsIn(const std::string& kind, float x0, float z0, float x1, float z1);
+  /** Start loading the web game's world from `root` (the folder holding world/), streamed round (x, z). */
+  void startMirror(const std::string& root, float x, float z);
+  /** Run the JS jobs waiting (promises: the loader's file reads). */
+  void pumpJobs();
+  bool mirrorReady();
+  std::string mirrorError();
+  MirrorChanges sync(float x, float z);
+  /** The web game's ground on an n x n grid from (x0, z0), `step` apart, row by row along x. */
+  std::vector<float> floorGrid(float x0, float z0, int n, float step);
   void createSky();
   Sky tickSky(float dt);
   void setTime(float minutes);
@@ -72,6 +82,7 @@ class Script {
   std::unordered_map<std::string, uint32_t> coverColours();
 
   std::function<float(float, float)> floorAt;
+  std::string root;  // where the mirror reads the world's files from
 
  private:
   struct Impl;  // the QuickJS runtime and values, kept out of this header

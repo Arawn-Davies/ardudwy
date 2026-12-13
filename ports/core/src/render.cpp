@@ -79,7 +79,7 @@ out vec3 vWorld;
 out float vGlow;
 void main() {
 #ifdef INSTANCED
-  mat4 m = mat4(aM0, aM1, aM2, aM3);
+  mat4 m = uModel * mat4(aM0, aM1, aM2, aM3);
   vColour = aColour * aTint;
 #else
   mat4 m = uModel;
@@ -240,9 +240,10 @@ void Instanced::free() {
   count = 0;
 }
 
-void Renderer::draw(const Instanced& m) {
+void Renderer::draw(const Instanced& m, const glm::mat4& model) {
   if (!m.count) return;
   use(instanced_);
+  glUniformMatrix4fv(instanced_.model, 1, GL_FALSE, glm::value_ptr(model));
   glBindVertexArray(m.vao);
   glDrawElementsInstanced(GL_TRIANGLES, m.shape.count, GL_UNSIGNED_INT, nullptr, m.count);
   glBindVertexArray(0);

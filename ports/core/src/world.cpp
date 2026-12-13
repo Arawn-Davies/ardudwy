@@ -32,12 +32,6 @@ std::vector<float> decodeHeights(const uint8_t* p, size_t count, float scale, fl
 
 int64_t key(int tx, int tz) { return (int64_t(tx) << 32) ^ uint32_t(tz); }
 
-std::vector<float> flatPoints(const json& pts) {
-  std::vector<float> out;
-  out.reserve(pts.size());
-  for (const auto& v : pts) out.push_back(v.get<float>());
-  return out;
-}
 
 }  // namespace
 
@@ -48,14 +42,9 @@ World::World(const std::string& root) : root_(root) {
   const float offset = m["height"]["offset"].get<float>();
 
   for (const auto& t : m["tiles"]) {
-    Tile tile{t["tx"].get<int>(), t["tz"].get<int>(), t.value("cover", "")};
+    Tile tile{t["tx"].get<int>(), t["tz"].get<int>()};
     byKey_[key(tile.tx, tile.tz)] = int(tiles.size());
     tiles.push_back(tile);
-  }
-  if (m.contains("cover")) {
-    coverSamples = m["cover"]["samples"].get<int>();
-    coverStep = m["cover"]["step"].get<int>();
-    for (const auto& c : m["cover"]["classes"]) coverClasses.push_back(c.get<std::string>());
   }
 
   // the coarse heights of every tile, in one file, in the manifest's tile order
@@ -76,14 +65,7 @@ World::World(const std::string& root) : root_(root) {
     backdropHalf_ = (backdropSamples - 1) / 2.0f * backdropSpacing;
   }
 
-  // (each file held in a variable: a loop over a member of a temporary would outlive it)
-  const json roadsJson = readJson(root + m["roads"]["file"].get<std::string>());
-  for (const auto& r : roadsJson["roads"]) roads.push_back({r["kind"].get<std::string>(), r.value("width", 4.0f), flatPoints(r["points"])});
-  const json buildingsJson = readJson(root + m["buildings"]["file"].get<std::string>());
-  for (const auto& b : buildingsJson["buildings"]) buildings.push_back({b["base"].get<float>(), b["top"].get<float>(), flatPoints(b["points"])});
-  const json waterJson = readJson(root + m["water"]["file"].get<std::string>());
-  for (const auto& w : waterJson["water"]) water.push_back({w["level"].get<float>(), flatPoints(w["points"])});
-  std::printf("world: %zu tiles, %zu roads, %zu buildings, %zu water\n", tiles.size(), roads.size(), buildings.size(), water.size());
+  std::printf("ground: %zu tiles\n", tiles.size());
 }
 
 int World::tileAt(int tx, int tz) const {
@@ -113,15 +95,3 @@ float World::groundHeight(float x, float z) const {
 
 float World::floorHeight(float x, float z) const { return std::max(groundHeight(x, z), seaLevel); }
 
-const std::vector<uint8_t>& World::cover(int index) {
-  auto it = cover_.find(index);
-  if (it != cover_.end()) return it->second;
-  std::vector<uint8_t> c;
-  try {
-    if (!tiles[index].coverFile.empty()) c = readFile(root_ + tiles[index].coverFile);
-    if (c.size() != size_t(coverSamples) * coverSamples) c.clear();
-  } catch (const std::exception&) {
-    c.clear();
-  }
-  return cover_[index] = std::move(c);
-}

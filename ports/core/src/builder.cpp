@@ -1,35 +1,44 @@
 #include "builder.h"
 
 #include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <limits>
 
-Builder::Builder(const World& world, std::string logicSource, std::string buildingsJson, std::vector<uint8_t> trees,
-                 std::vector<uint8_t> bushes, float squareSize)
-    : world_(world),
-      logic_(std::move(logicSource)),
-      buildings_(std::move(buildingsJson)),
-      trees_(std::move(trees)),
-      bushes_(std::move(bushes)),
-      size_(squareSize),
-      thread_(&Builder::run, this) {}
+namespace {
+
+constexpr int FLOOR_N = 257;       // the ground round you: 256 m square...
+constexpr float FLOOR_STEP = 1.0f;  // ...every metre, as the web game's detailed tiles
+constexpr float FLOOR_REFRESH = 48;  // metres moved before it's fetched again
+constexpr auto SYNC_EVERY = std::chrono::milliseconds(100);
+
+}  // namespace
+
+float FloorPatch::at(float x, float z) const {
+  if (n < 2) return std::numeric_limits<float>::quiet_NaN();
+  const float fx = (x - x0) / step, fz = (z - z0) / step;
+  if (fx < 0 || fz < 0 || fx >= n - 1 || fz >= n - 1) return std::numeric_limits<float>::quiet_NaN();
+  const int i = int(fx), j = int(fz);
+  const float u = fx - i, v = fz - j;
+  auto g = [&](int a, int b) { return h[size_t(b) * n + a]; };
+  return (g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - v) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * v;
+}
+
+Builder::Builder(std::string logicSource, std::string root, float x, float z)
+    : logic_(std::move(logicSource)), root_(std::move(root)), x_(x), z_(z), thread_(&Builder::run, this) {}
 
 Builder::~Builder() {
-  {
-    std::lock_guard<std::mutex> g(lock_);
-    stop_ = true;
-  }
+  stop_ = true;
   wake_.notify_all();
   thread_.join();
 }
 
-void Builder::request(int cx, int cz) {
-  {
-    std::lock_guard<std::mutex> g(lock_);
-    todo_.emplace_back(cx, cz);
-  }
-  wake_.notify_one();
+void Builder::viewer(float x, float z) {
+  x_ = x;
+  z_ = z;
 }
 
-bool Builder::take(BuiltSquare& out) {
+bool Builder::take(WorldUpdate& out) {
   std::lock_guard<std::mutex> g(lock_);
   if (done_.empty()) return false;
   out = std::move(done_.front());
@@ -43,50 +52,45 @@ std::string Builder::error() const {
 }
 
 void Builder::run() {
-  std::unique_ptr<Script> script;
   try {
-    // a runtime of its own (QuickJS runtimes are one thread each), running the same bundle
-    script = std::make_unique<Script>(logic_, [this](float x, float z) { return world_.floorHeight(x, z); });
-    script->createWorld(buildings_, trees_, bushes_);
-    buildings_.clear();
-    trees_.clear();
-    bushes_.clear();
+    // a runtime of its own (QuickJS runtimes are one thread each) running the same bundle
+    Script script(logic_, [](float, float) { return 0.0f; });
+    const auto t0 = std::chrono::steady_clock::now();
+    script.startMirror(root_, x_, z_);
+    for (;;) {
+      script.pumpJobs();
+      const std::string e = script.mirrorError();
+      if (!e.empty()) throw std::runtime_error(e);
+      if (script.mirrorReady()) break;
+      if (stop_) return;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    std::printf("world: loaded in %.1f s (the web game's loader)\n",
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    float floorX = std::numeric_limits<float>::infinity(), floorZ = floorX;
+    while (!stop_) {
+      const auto started = std::chrono::steady_clock::now();
+      const float x = x_, z = z_;
+      WorldUpdate u;
+      u.changes = script.sync(x, z);
+      script.pumpJobs();  // the tiles it asked for
+      if (std::hypot(x - floorX, z - floorZ) > FLOOR_REFRESH) {
+        floorX = x;
+        floorZ = z;
+        const float half = (FLOOR_N - 1) * FLOOR_STEP / 2;
+        u.floor = {x - half, z - half, FLOOR_STEP, FLOOR_N, script.floorGrid(x - half, z - half, FLOOR_N, FLOOR_STEP)};
+      }
+      const bool something = !u.changes.add.empty() || !u.changes.remove.empty() || !u.changes.show.empty() || !u.changes.hide.empty() || u.floor.n;
+      if (something) {
+        std::lock_guard<std::mutex> g(lock_);
+        done_.push_back(std::move(u));
+      }
+      ready_ = true;
+      std::unique_lock<std::mutex> g(lock_);
+      wake_.wait_until(g, started + SYNC_EVERY, [this] { return stop_.load(); });
+    }
   } catch (const std::exception& e) {
     std::lock_guard<std::mutex> g(lock_);
     error_ = e.what();
-    return;
-  }
-  for (;;) {
-    std::pair<int, int> next;
-    {
-      std::unique_lock<std::mutex> g(lock_);
-      wake_.wait(g, [this] { return stop_ || !todo_.empty(); });
-      if (stop_) return;
-      next = todo_.front();
-      todo_.pop_front();
-    }
-    const auto started = std::chrono::steady_clock::now();
-    BuiltSquare b;
-    b.cx = next.first;
-    b.cz = next.second;
-    const float x0 = b.cx * size_, z0 = b.cz * size_, x1 = x0 + size_, z1 = z0 + size_;
-    try {
-      b.roads = roadsIn(world_, x0, z0, x1, z1);
-      const BuildingParts p = script->buildingsIn(x0, z0, x1, z1);
-      b.walls = fromArrays(p.walls, look().wall);
-      b.roofs = fromArrays(p.roofs, look().roof);
-      b.glass = fromArrays(p.glass, 0x2b3946, 1);
-      b.frames = fromArrays(p.frames, 0xeeece6);
-      b.doors = fromArrays(p.doors, 0x6a3a28);
-      b.trees = script->plantsIn("tree", x0, z0, x1, z1);
-      b.bushes = script->plantsIn("bush", x0, z0, x1, z1);
-    } catch (const std::exception& e) {
-      std::lock_guard<std::mutex> g(lock_);
-      error_ = e.what();
-      return;
-    }
-    b.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
-    std::lock_guard<std::mutex> g(lock_);
-    done_.push_back(std::move(b));
   }
 }

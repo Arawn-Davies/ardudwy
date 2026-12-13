@@ -1,52 +1,52 @@
-// Building the world's squares (roads, buildings, plants) on a thread of its own, with its own QuickJS
-// runtime running the same shared code, so walking about never waits on it. The game thread asks for
-// squares and uploads what comes back (GL calls stay on the game thread).
+// The world thread: the web game's world (src/shared/portWorld.ts) loaded and streamed in a QuickJS
+// runtime of its own, so the game thread never waits on it. The game thread says where you are and
+// takes what changed (meshes to upload, free, show or hide) and the ground round you, and does only
+// the GL work.
 #pragma once
 
+#include <atomic>
 #include <condition_variable>
-#include <cstdint>
 #include <deque>
-#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
-#include <utility>
 #include <vector>
 
-#include "geometry.h"
 #include "script.h"
-#include "world.h"
 
-struct BuiltSquare {
-  int cx = 0, cz = 0;
-  Geometry roads, walls, roofs, glass, frames, doors;
-  Plants trees, bushes;
-  double ms = 0;  // how long it took
+/** The web game's ground round you: n x n heights from (x0, z0), `step` metres apart. */
+struct FloorPatch {
+  float x0 = 0, z0 = 0, step = 1;
+  int n = 0;
+  std::vector<float> h;
+  /** The height at (x, z), or NaN outside the patch. */
+  float at(float x, float z) const;
+};
+
+struct WorldUpdate {
+  MirrorChanges changes;
+  FloorPatch floor;  // n == 0: unchanged
 };
 
 class Builder {
  public:
-  /** `world` must outlive the builder (it's only read). The rest is handed to the shared code. */
-  Builder(const World& world, std::string logicSource, std::string buildingsJson, std::vector<uint8_t> trees,
-          std::vector<uint8_t> bushes, float squareSize);
+  Builder(std::string logicSource, std::string root, float x, float z);
   ~Builder();
-  void request(int cx, int cz);
-  /** A finished square, if there is one. */
-  bool take(BuiltSquare& out);
-  /** Set if the shared code failed on the builder's thread. */
+  /** Where you are now (the world streams round it). */
+  void viewer(float x, float z);
+  /** The next batch of changes, if there is one. */
+  bool take(WorldUpdate& out);
+  bool ready() const { return ready_; }
   std::string error() const;
 
  private:
   void run();
-  const World& world_;
-  std::string logic_, buildings_;
-  std::vector<uint8_t> trees_, bushes_;
-  float size_;
+  std::string logic_, root_;
+  std::atomic<float> x_, z_;
+  std::atomic<bool> ready_{false}, stop_{false};
   mutable std::mutex lock_;
   std::condition_variable wake_;
-  std::deque<std::pair<int, int>> todo_;
-  std::deque<BuiltSquare> done_;
+  std::deque<WorldUpdate> done_;
   std::string error_;
-  bool stop_ = false;
   std::thread thread_;
 };
