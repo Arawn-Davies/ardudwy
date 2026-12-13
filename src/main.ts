@@ -774,6 +774,41 @@ async function start(): Promise<void> {
     return entry;
   };
   let ownPlane: Aircraft = wheelOut().craft; // the one you're in, or last climbed into
+  // The airfield itself: a runway north from where the planes start their roll, and an apron where they're
+  // parked (the map data has neither), laid over the ground
+  {
+    const fx = -Math.sin(AIRFIELD.heading), fz = -Math.cos(AIRFIELD.heading); // along the runway
+    const rx = Math.cos(AIRFIELD.heading), rz = -Math.sin(AIRFIELD.heading); // across it
+    const strip = (from: number, to: number, across0: number, across1: number, lift: number, colour: number, dash?: [number, number]) => {
+      const pos: number[] = [];
+      const idx: number[] = [];
+      const STEP = 10;
+      let n = 0;
+      for (let a = from; a < to; a += STEP) {
+        const b = Math.min(to, a + STEP);
+        if (dash && (((a - from) / (dash[0] + dash[1])) % 1) * (dash[0] + dash[1]) >= dash[0]) continue; // the gaps in a dashed line
+        for (const t of [a, b])
+          for (const c of [across0, across1]) {
+            const x = AIRFIELD.x + fx * t + rx * c, z = AIRFIELD.z + fz * t + rz * c;
+            pos.push(x, Math.max(world.groundHeight(x, z), SEA_LEVEL) + lift, z);
+          }
+        idx.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
+        n += 4;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: colour, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 - lift * 10 }));
+      m.receiveShadow = true;
+      scene.add(m);
+    };
+    for (let c = -15; c < 15; c += 10) strip(-20, 1200, c, c + 10, 0.12, 0x34373a); // the runway, in strips that follow the ground
+    strip(-20, 1200, -14, -13.4, 0.14, 0xe8e8e8); // its edges
+    strip(-20, 1200, 13.4, 14, 0.14, 0xe8e8e8);
+    strip(0, 1180, -0.4, 0.4, 0.15, 0xffffff, [24, 16]); // the centre line, dashed
+    for (let c = 25; c < 70; c += 5) strip(-30, 40, c, c + 5, 0.12, 0x5d5f61); // the apron, beside the start of the runway
+  }
   const entryOf = (a: Aircraft) => fleet.find((f) => f.craft === a);
   const besideOwnPlane = () => ({ x: ownPlane.x + Math.cos(ownPlane.heading) * 4, z: ownPlane.z - Math.sin(ownPlane.heading) * 4 });
   /** A grounded, sound aircraft within reach on foot, if any. */
@@ -2509,6 +2544,7 @@ async function start(): Promise<void> {
       for (const d of cashDrops) if (!d.taken) marks.push({ x: d.x, z: d.z, colour: "#7ee07a", size: 2.5, shape: "square" });
       for (const b of bikes) if (b.mesh.visible) marks.push({ x: b.x, z: b.z, colour: "#5ab0ff", size: 2.5, shape: "bike" });
       for (const b of busStops) marks.push({ x: b.x, z: b.z, colour: "#ffd23f", size: 3, shape: "square" });
+      marks.push({ x: APRON.x, z: APRON.z - 30, colour: "#9fe3ff", size: 0.1, label: "Llanbedr Airfield" });
       for (const f of fleet) if (!f.craft.wrecked && f.craft.grounded) marks.push({ x: f.craft.x, z: f.craft.z, colour: "#9fe3ff", size: 4.5, shape: "plane" });
       for (const c of coaches) if (!c.done) marks.push({ x: c.mesh.position.x, z: c.mesh.position.z, colour: "#c8102e", size: 4, shape: "square" });
       for (const i of dealers) {
