@@ -13,6 +13,20 @@
 struct PadInput {
   float moveX = 0, moveY = 0, lookX = 0, lookY = 0;
   bool run = false, jump = false;
+  // pressed this frame (not held): the menu's buttons
+  bool plus = false, a = false, b = false, up = false, down = false, left = false, right = false;
+};
+
+/** The pause menu's page showing, from the shared menu (src/ui/menuModel.ts). */
+struct MenuView {
+  struct Item {
+    std::string kind, text;
+    bool wide = false, done = false, focused = false;
+    float at = -1;  // a slider's place, 0 to 1 (-1: not a slider)
+  };
+  bool open = false, quit = false, h1 = false, grid = false;
+  std::string title;
+  std::vector<Item> items;
 };
 
 /** A geometry's arrays from the JS side: positions, normals, colours (if any), indices (if any). */
@@ -49,6 +63,12 @@ class Script {
   void createSky();
   Sky tickSky(float dt);
   void setTime(float minutes);
+
+  /** The pause menu, with `about` on its About page. */
+  void createMenu(const std::string& about);
+  /** "toggle", "back", "choose", "up", "down", "left" or "right". */
+  void menuCommand(const std::string& name);
+  MenuView menuView();
 
   /** A number from the shared look (src/shared/look.ts), e.g. "SEA_LEVEL", "WALL_COLOUR". */
   double look(const std::string& name);

@@ -12,6 +12,7 @@
 namespace {
 
 constexpr int ATLAS = 1024;
+constexpr int SOLID = 4;  // texels of the solid block, bottom right
 
 // the characters baked: printable ASCII, Latin-1, Latin Extended-A
 const int RANGES[][2] = {{32, 95}, {160, 96}, {0x100, 128}, {0x2010, 0x30}};  // ... and dashes, quotes, the ellipsis
@@ -20,10 +21,10 @@ const char* VS = R"(#version 300 es
 precision highp float;
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUv;
-layout(location = 2) in vec3 aColour;
+layout(location = 2) in vec4 aColour;
 uniform vec2 uScreen;
 out vec2 vUv;
-out vec3 vColour;
+out vec4 vColour;
 void main() {
   vUv = aUv;
   vColour = aColour;
@@ -34,10 +35,10 @@ void main() {
 const char* FS = R"(#version 300 es
 precision highp float;
 in vec2 vUv;
-in vec3 vColour;
+in vec4 vColour;
 uniform sampler2D uAtlas;
 out vec4 outColour;
-void main() { outColour = vec4(vColour, texture(uAtlas, vUv).r); }
+void main() { outColour = vec4(vColour.rgb, vColour.a * texture(uAtlas, vUv).r); }
 )";
 
 unsigned compile(unsigned kind, const char* src) {
@@ -79,6 +80,9 @@ Text::Text(const std::string& ttf) {
     }
   }
   stbtt_PackEnd(&pack);
+  // a solid block in the corner, for panels (rect())
+  for (int j = ATLAS - SOLID; j < ATLAS; j++)
+    for (int i = ATLAS - SOLID; i < ATLAS; i++) atlas[size_t(j) * ATLAS + i] = 255;
 
   glGenTextures(1, &texture_);
   glBindTexture(GL_TEXTURE_2D, texture_);
@@ -95,11 +99,11 @@ Text::Text(const std::string& ttf) {
   glGenBuffers(1, &vbo_);
   glBindBuffer(GL_ARRAY_BUFFER, vbo_);
   glEnableVertexAttribArray(0);
-  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 7 * sizeof(float), nullptr);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8 * sizeof(float), nullptr);
   glEnableVertexAttribArray(1);
-  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 7 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 8 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
   glEnableVertexAttribArray(2);
-  glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 7 * sizeof(float), reinterpret_cast<void*>(4 * sizeof(float)));
+  glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(float), reinterpret_cast<void*>(4 * sizeof(float)));
   glBindVertexArray(0);
 }
 
@@ -122,7 +126,21 @@ void Text::begin(int width, int height) {
   verts_.clear();
 }
 
-void Text::write(const std::string& utf8, float x, float y, float size, glm::vec3 colour, float align) {
+float Text::width(const std::string& utf8, float size) const {
+  if (!texture_) return 0;
+  float total = 0;
+  for (size_t i = 0; i < utf8.size();) total += glyph(nextCode(utf8, i))->advance * size / bakedSize_;
+  return total;
+}
+
+void Text::rect(float x, float y, float w, float h, glm::vec3 colour, float alpha) {
+  if (!texture_) return;
+  const float s = (ATLAS - SOLID / 2.0f) / ATLAS;  // the middle of the solid block
+  const float quad[6][2] = {{x, y}, {x + w, y}, {x, y + h}, {x + w, y}, {x + w, y + h}, {x, y + h}};
+  for (const auto& v : quad) verts_.insert(verts_.end(), {v[0], v[1], s, s, colour.r, colour.g, colour.b, alpha});
+}
+
+void Text::write(const std::string& utf8, float x, float y, float size, glm::vec3 colour, float align, float alpha) {
   if (!texture_) return;
   const float k = size / bakedSize_;
   float total = 0;
@@ -138,7 +156,7 @@ void Text::write(const std::string& utf8, float x, float y, float size, glm::vec
       const float x0 = pen + g->x0 * k, x1 = pen + g->x1 * k, y0 = y + off + g->y0 * k, y1 = y + off + g->y1 * k;
       const float quad[6][4] = {{x0, y0, g->s0, g->t0}, {x1, y0, g->s1, g->t0}, {x0, y1, g->s0, g->t1},
                                 {x1, y0, g->s1, g->t0}, {x1, y1, g->s1, g->t1}, {x0, y1, g->s0, g->t1}};
-      for (const auto& v : quad) verts_.insert(verts_.end(), {v[0], v[1], v[2], v[3], c.r, c.g, c.b});
+      for (const auto& v : quad) verts_.insert(verts_.end(), {v[0], v[1], v[2], v[3], c.r, c.g, c.b, alpha});
       pen += g->advance * k;
     }
   }
@@ -158,7 +176,7 @@ void Text::end() {
   glBindVertexArray(vao_);
   glBindBuffer(GL_ARRAY_BUFFER, vbo_);
   glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(verts_.size() * sizeof(float)), verts_.data(), GL_STREAM_DRAW);
-  glDrawArrays(GL_TRIANGLES, 0, GLsizei(verts_.size() / 7));
+  glDrawArrays(GL_TRIANGLES, 0, GLsizei(verts_.size() / 8));
   glBindVertexArray(0);
   glDisable(GL_BLEND);
   glEnable(GL_DEPTH_TEST);

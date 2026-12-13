@@ -11,6 +11,8 @@ import { wastedWord } from "../ui/wasted";
 import * as look from "./look";
 import { clockText, lightingAt, newWeather, stepClock, stepWeather, sunAt, type Clock } from "../world/sky";
 import { dateText, moonPhase, today } from "../world/calendar";
+import { DEFAULT_SETTINGS, type Settings } from "../input/gamepad";
+import { addOptions, createMenuModel } from "../ui/menuModel";
 
 export { look };
 
@@ -39,6 +41,10 @@ const LOOK_SPEED = 2.4; // radians a second at full stick
 const CAMERA_DISTANCE = 4.5;
 const HEAD = 1.5;
 
+/** How looking about feels: the pause menu's Options, the same settings as the web game's. */
+export const settings: Settings = { ...DEFAULT_SETTINGS };
+const deadzone = (v: number) => (Math.abs(v) < settings.deadzone ? 0 : (v - Math.sign(v) * settings.deadzone) / (1 - settings.deadzone));
+
 export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson: unknown, language: Lang = "en") {
   useLang(language);
   const places: Places = parsePlaces(placesJson);
@@ -48,9 +54,10 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   return {
     /** Advance `dt` seconds with this frame's controller input, and say where everything is. */
     step(pad: PadInput, dt: number): View {
-      yaw -= pad.lookX * LOOK_SPEED * dt;
-      pitch = Math.max(-1.2, Math.min(0.6, pitch - pad.lookY * LOOK_SPEED * dt));
-      stepWalker(walker, { forward: -pad.moveY, right: pad.moveX, run: pad.run, jump: pad.jump }, yaw, dt, floorAt);
+      const speed = LOOK_SPEED * settings.sensitivity;
+      yaw -= deadzone(pad.lookX) * speed * dt;
+      pitch = Math.max(-1.2, Math.min(0.6, pitch - deadzone(pad.lookY) * (settings.invertY ? -1 : 1) * speed * dt));
+      stepWalker(walker, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), run: pad.run, jump: pad.jump }, yaw, dt, floorAt);
       const cam = followCamera(walker.pos, yaw, pitch, CAMERA_DISTANCE);
       // never under the ground
       cam.y = Math.max(cam.y, floorAt(cam.x, cam.z) + 0.4);
@@ -100,5 +107,67 @@ export function createSky(minutes = 10 * 60, day = today()) {
       };
     },
     setTime: (m: number) => (clock.minutes = m),
+  };
+}
+
+/** The Switch's buttons, for the Controls page. */
+const SWITCH_CONTROLS: [string, string][] = [
+  ["Left stick", "move"],
+  ["Right stick", "look"],
+  ["B (hold) or L-stick click", "run"],
+  ["A", "jump"],
+  ["+", "this menu"],
+  ["D-pad, A, B", "move about the menu, choose, back"],
+];
+
+/**
+ * The pause menu: the web game's own pages and moving about them (src/ui/menuModel.ts), the Options it
+ * shares with the web game, and the port's Controls, About and Quit. The port draws `view()` and sends
+ * the buttons pressed to `command()`.
+ */
+export function createMenu(about: string) {
+  const model = createMenuModel();
+  let quit = false;
+  addOptions(model, settings, () => {}, () => {});
+  const controls = model.makePage("controls", "Controls");
+  const cui = model.uiFor(controls);
+  for (const [k, v] of SWITCH_CONTROLS) cui.note(() => `${t(k)}: ${t(v)}`);
+  const aboutPage = model.makePage("about", "About & Credits");
+  model.uiFor(aboutPage).note(about);
+  model.linkLast("Controls…", "controls");
+  model.linkLast("About & Credits…", "about");
+  model.linkAction("Quit Game", () => (quit = true));
+  return {
+    /** "toggle" (+), "back" (B), "choose" (A), "up", "down", "left", "right". */
+    command(name: string) {
+      if (name === "toggle") return model.isOpen() ? model.close() : model.open();
+      if (!model.isOpen()) return;
+      if (name === "back") model.back();
+      else if (name === "choose") model.choose();
+      else if (name === "up") model.move(-1);
+      else if (name === "down") model.move(1);
+      else if (name === "left") model.adjust(-1);
+      else if (name === "right") model.adjust(1);
+    },
+    /** What to draw, as JSON: the page showing (or none), its buttons, which is highlighted, and whether to quit. */
+    view(): string {
+      const page = model.current();
+      const focused = model.focused();
+      return JSON.stringify({
+        open: !!page,
+        quit,
+        title: page ? t(page.title) : "",
+        h1: !!page?.h1,
+        grid: !!page?.grid,
+        items: (page?.items ?? []).map((i) => ({
+          kind: i.kind,
+          text: i.text(),
+          wide: !!i.wide,
+          done: !!i.done,
+          focused: i === focused,
+          at: i.slider ? (i.slider.get() - i.slider.min) / (i.slider.max - i.slider.min) : -1,
+        })),
+      });
+    },
   };
 }

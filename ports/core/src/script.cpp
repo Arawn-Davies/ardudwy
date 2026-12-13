@@ -1,5 +1,7 @@
 #include "script.h"
 
+#include "json.hpp"
+
 #include <cstdio>
 #include <stdexcept>
 
@@ -13,6 +15,7 @@ struct Script::Impl {
   JSValue stepFn = JS_UNDEFINED;
   JSValue world = JS_UNDEFINED;
   JSValue sky = JS_UNDEFINED;
+  JSValue menu = JS_UNDEFINED;
 };
 
 namespace {
@@ -126,6 +129,7 @@ Script::~Script() {
   JS_FreeValue(ctx, impl_->player);
   JS_FreeValue(ctx, impl_->world);
   JS_FreeValue(ctx, impl_->sky);
+  JS_FreeValue(ctx, impl_->menu);
   JS_FreeValue(ctx, impl_->game);
   JS_FreeContext(ctx);
   JS_FreeRuntime(impl_->rt);
@@ -219,6 +223,42 @@ std::unordered_map<std::string, uint32_t> Script::coverColours() {
   return out;
 }
 
+
+void Script::createMenu(const std::string& about) {
+  JSValue args[1] = {JS_NewString(impl_->ctx, about.c_str())};
+  JS_FreeValue(impl_->ctx, impl_->menu);
+  impl_->menu = callMethod(impl_->ctx, impl_->game, "createMenu", 1, args);
+}
+
+void Script::menuCommand(const std::string& name) {
+  JSValue args[1] = {JS_NewString(impl_->ctx, name.c_str())};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->menu, "command", 1, args));
+}
+
+MenuView Script::menuView() {
+  JSValue r = callMethod(impl_->ctx, impl_->menu, "view", 0, nullptr);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const nlohmann::json j = nlohmann::json::parse(s ? s : "{}");
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  MenuView v;
+  v.open = j.value("open", false);
+  v.quit = j.value("quit", false);
+  v.h1 = j.value("h1", false);
+  v.grid = j.value("grid", false);
+  v.title = j.value("title", "");
+  for (const auto& i : j.value("items", nlohmann::json::array())) {
+    MenuView::Item it;
+    it.kind = i.value("kind", "");
+    it.text = i.value("text", "");
+    it.wide = i.value("wide", false);
+    it.done = i.value("done", false);
+    it.focused = i.value("focused", false);
+    it.at = i.value("at", -1.0f);
+    v.items.push_back(std::move(it));
+  }
+  return v;
+}
 
 void Script::createSky() {
   JS_FreeValue(impl_->ctx, impl_->sky);

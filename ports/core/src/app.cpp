@@ -37,6 +37,11 @@ App::App(const AppConfig& cfg) {
   setLook(look);
   script_->createPlayer(cfg.startX, cfg.startZ, readText(cfg.worldDir + "places.json"), cfg.lang);
   script_->createSky();
+  script_->createMenu(
+      "Ardudwy: the Ardudwy coast of Gwynedd, from Harlech to Barmouth, built from open data.\n"
+      "Contains OS data © Crown copyright and database right; LiDAR from Natural Resources Wales (Open Government Licence); "
+      "map data © OpenStreetMap contributors (ODbL).");
+  menu_ = script_->menuView();
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
   renderer_ = std::make_unique<Renderer>();
@@ -113,10 +118,18 @@ void App::stream(float x, float z) {
 }
 
 void App::frame(const PadInput& pad, float dt, int width, int height) {
-  const std::string was = view_.place;
-  view_ = script_->step(pad, std::min(dt, 0.1f));
-  if (view_.place != was) std::printf("%s\n", view_.place.c_str());
-  sky_ = script_->tickSky(std::min(dt, 0.1f));
+  // the menu: + opens and shuts it; while it's open the game stands still
+  const char* cmd = pad.plus ? "toggle" : !menu_.open ? nullptr : pad.b ? "back" : pad.a ? "choose" : pad.up ? "up" : pad.down ? "down" : pad.left ? "left" : pad.right ? "right" : nullptr;
+  if (cmd) {
+    script_->menuCommand(cmd);
+    menu_ = script_->menuView();
+  }
+  if (!menu_.open) {
+    const std::string was = view_.place;
+    view_ = script_->step(pad, std::min(dt, 0.1f));
+    if (view_.place != was) std::printf("%s\n", view_.place.c_str());
+    sky_ = script_->tickSky(std::min(dt, 0.1f));
+  }
   stream(view_.x, view_.z);
 
   Frame f;
@@ -161,6 +174,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   me = glm::rotate(me, view_.yaw, glm::vec3(0, 1, 0));
   renderer_->draw(figure_, me);
   hud(width, height);
+  if (menu_.open) drawMenu(width, height);
 }
 
 void App::hud(int width, int height) {
@@ -174,6 +188,78 @@ void App::hud(int width, int height) {
     if (line.empty()) continue;
     text_->write(line, x, y, 22 * s, glm::vec3(1), 1);
     y += 28 * s;
+  }
+  text_->end();
+}
+
+void App::drawMenu(int width, int height) {
+  // as the web game's menu (src/ui/menu.ts): the game darkened behind a card; a title with a red
+  // rule under it; buttons in one or two columns, the highlighted one lit with a red edge; Done last
+  const float s = height / 720.0f;
+  const glm::vec3 white(0.93f, 0.95f, 0.96f), red(0.784f, 0.063f, 0.18f), muted(0.62f, 0.69f, 0.74f);
+  text_->begin(width, height);
+  text_->rect(0, 0, float(width), float(height), glm::vec3(0.02f, 0.03f, 0.04f), 0.7f);
+  const float cw = std::min(720 * s, width * 0.94f), x0 = (width - cw) / 2, pad = 26 * s;
+  const float bh = 44 * s, gap = 6 * s;
+  // lay the items out first, to size the card
+  struct Box { float x, y, w, h; const MenuView::Item* item; };
+  std::vector<Box> boxes;
+  const float inner = cw - pad * 2, colW = menu_.grid ? (inner - 12 * s) / 2 : std::min(inner, 360 * s);
+  const float colX = menu_.grid ? x0 + pad : x0 + (cw - colW) / 2;
+  float y = 0;
+  int col = 0;
+  const MenuView::Item* done = nullptr;
+  for (const auto& it : menu_.items) {
+    if (it.done) {
+      done = &it;
+      continue;
+    }
+    const bool full = !menu_.grid || it.wide || it.kind == "note";
+    if (full && col == 1) {
+      y += bh + gap;
+      col = 0;
+    }
+    const float h = it.kind == "note" ? 26 * s : bh;
+    if (full) {
+      boxes.push_back({menu_.grid ? colX : colX, y, menu_.grid ? inner : colW, h, &it});
+      y += h + gap;
+    } else {
+      boxes.push_back({colX + col * (colW + 12 * s), y, colW, h, &it});
+      if (col == 1) y += h + gap;
+      col ^= 1;
+    }
+  }
+  if (col == 1) y += bh + gap;
+  const float titleH = (menu_.h1 ? 30 : 21) * s + 26 * s;
+  const float cardH = pad + titleH + y + (done ? bh + 14 * s : 0) + pad * 0.8f;
+  const float y0 = std::max(10 * s, (height - cardH) / 2);
+  text_->rect(x0, y0, cw, cardH, glm::vec3(0.055f, 0.07f, 0.086f), 0.9f);
+  const float ts = (menu_.h1 ? 30 : 21) * s;
+  text_->write(menu_.title, x0 + pad, y0 + pad + ts * 0.8f, ts, white);
+  text_->rect(x0 + pad, y0 + pad + ts + 8 * s, 56 * s, 3 * s, red);
+  const float top = y0 + pad + titleH;
+  auto button = [&](const Box& b) {
+    const auto& it = *b.item;
+    const float by = top + b.y;
+    if (it.kind == "note") {
+      text_->write(it.text, b.x + 2 * s, by + 18 * s, 13 * s, muted);
+      return;
+    }
+    text_->rect(b.x, by, b.w, b.h, glm::vec3(1), it.focused ? 0.11f : 0.045f);
+    if (it.focused) text_->rect(b.x, by + 8 * s, 3 * s, b.h - 16 * s, red);
+    const float shift = it.focused ? 3 * s : 0;
+    text_->write(it.text, b.x + 16 * s + shift, by + b.h / 2 + 5 * s - (it.at >= 0 ? 4 * s : 0), 15 * s, white);
+    if (it.at >= 0) {
+      const float tx = b.x + 14 * s, tw = b.w - 28 * s;
+      text_->rect(tx, by + b.h - 9 * s, tw * it.at, 3 * s, red);
+      text_->rect(tx + tw * it.at - 5 * s, by + b.h - 13 * s, 11 * s, 11 * s, glm::vec3(1));
+    }
+  };
+  for (const Box& b : boxes) button(b);
+  if (done) {
+    const float by = top + y + 8 * s;
+    text_->rect(x0 + pad, by, inner, bh, red, done->focused ? 0.38f : 0.22f);
+    text_->write(done->text, x0 + cw / 2, by + bh / 2 + 5 * s, 15 * s, white, 0.5f);
   }
   text_->end();
 }

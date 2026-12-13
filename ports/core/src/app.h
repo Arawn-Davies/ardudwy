@@ -33,6 +33,8 @@ class App {
   const Sky& sky() const { return sky_; }
   /** The ground round the start is read before play, so the world is always ready. */
   bool worldReady() const { return true; }
+  /** Quit Game was chosen in the menu. */
+  bool quit() const { return menu_.quit; }
 
  private:
   struct Drawn {
@@ -48,6 +50,7 @@ class App {
   void stream(float x, float z);
   float floorAt(float x, float z) const;
   void hud(int width, int height);
+  void drawMenu(int width, int height);
 
   std::unique_ptr<Pack> pack_;
   std::unique_ptr<Script> script_;
@@ -58,4 +61,5 @@ class App {
   float seaLevel_ = 0;
   View view_;
   Sky sky_;
+  MenuView menu_;
 };

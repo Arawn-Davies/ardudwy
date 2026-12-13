@@ -3,6 +3,7 @@
 // and how the app is packaged (ports/switch/, ports/desktop/, later ports/xbox/).
 //
 //   ardudwy [--world DIR/] [--logic FILE] [--lang en|cy] [--at X Z] [--time HH:MM] [--shot OUT.ppm [--frames N]] [--size WxH]
+//           [--press plus,down,a,...]   (buttons pressed one by one, for checking the menu in a shot)
 #include <SDL.h>
 
 #include <cmath>
@@ -42,7 +43,7 @@ std::string readText(const std::string& path) {
 float axis(SDL_GameController* pad, SDL_GameControllerAxis a) {
   if (!pad) return 0;
   const float v = SDL_GameControllerGetAxis(pad, a) / 32767.0f;
-  return std::fabs(v) < 0.15f ? 0 : v;  // the dead zone
+  return v;  // (the dead zone is the shared settings', applied by the logic bundle)
 }
 
 /** The frame as a binary PPM (for checking a build without a screen). */
@@ -77,7 +78,7 @@ int main(int argc, char** argv) {
   AppConfig cfg;
   cfg.worldDir = WORLD_DIR;
   cfg.fontFile = FONT_FILE;
-  std::string logic = LOGIC_FILE, shot, splashShot;
+  std::string logic = LOGIC_FILE, shot, splashShot, presses;
   int frames = 120, width = 1280, height = 720;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
@@ -89,6 +90,7 @@ int main(int argc, char** argv) {
       cfg.startZ = std::stof(argv[++k]);
     } else if (a == "--shot" && k + 1 < argc) shot = argv[++k];
     else if (a == "--frames" && k + 1 < argc) frames = std::stoi(argv[++k]);
+    else if (a == "--press" && k + 1 < argc) presses = argv[++k];
     else if (a == "--splash-shot" && k + 1 < argc) splashShot = argv[++k];
     else if (a == "--time" && k + 1 < argc) {
       int h = 0, m = 0;
@@ -146,20 +148,62 @@ int main(int argc, char** argv) {
       if (SDL_IsGameController(k)) pad = SDL_GameControllerOpen(k);
     Uint64 last = SDL_GetPerformanceCounter();
     bool running = true;
+    std::vector<std::string> pressList;
+    for (size_t at = 0; !presses.empty() && at <= presses.size();) {
+      const size_t comma = presses.find(',', at);
+      pressList.push_back(presses.substr(at, comma == std::string::npos ? std::string::npos : comma - at));
+      if (comma == std::string::npos) break;
+      at = comma + 1;
+    }
     int shotFrames = 0;
     for (int frame = 0; running; frame++) {
       SDL_Event e;
+      PadInput pressed;
       while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT) running = false;
         if (e.type == SDL_CONTROLLERDEVICEADDED && !pad) pad = SDL_GameControllerOpen(e.cdevice.which);
-        if (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == SDL_CONTROLLER_BUTTON_START) running = false;  // + quits
-        if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) running = false;
+        if (e.type == SDL_CONTROLLERBUTTONDOWN) {
+          // pressed this frame: + opens and shuts the menu, the D-pad, A and B work it
+          switch (e.cbutton.button) {
+            case SDL_CONTROLLER_BUTTON_START: pressed.plus = true; break;
+            case SDL_CONTROLLER_BUTTON_A: pressed.a = true; break;
+            case SDL_CONTROLLER_BUTTON_B: pressed.b = true; break;
+            case SDL_CONTROLLER_BUTTON_DPAD_UP: pressed.up = true; break;
+            case SDL_CONTROLLER_BUTTON_DPAD_DOWN: pressed.down = true; break;
+            case SDL_CONTROLLER_BUTTON_DPAD_LEFT: pressed.left = true; break;
+            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: pressed.right = true; break;
+            default: break;
+          }
+        }
+        if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+          switch (e.key.keysym.sym) {
+            case SDLK_ESCAPE: pressed.plus = true; break;
+            case SDLK_RETURN: pressed.a = true; break;
+            case SDLK_BACKSPACE: pressed.b = true; break;
+            case SDLK_UP: pressed.up = true; break;
+            case SDLK_DOWN: pressed.down = true; break;
+            case SDLK_LEFT: pressed.left = true; break;
+            case SDLK_RIGHT: pressed.right = true; break;
+            default: break;
+          }
+        }
       }
       const Uint64 now = SDL_GetPerformanceCounter();
       const float dt = shot.empty() ? float(now - last) / float(SDL_GetPerformanceFrequency()) : 1 / 60.0f;
       last = now;
 
-      PadInput in;
+      PadInput in = pressed;
+      // scripted presses: one every 4 frames from frame 10
+      if (!presses.empty() && frame >= 10 && frame % 4 == 0 && (frame - 10) / 4 < int(pressList.size())) {
+        const std::string& p = pressList[size_t((frame - 10) / 4)];
+        in.plus |= p == "plus";
+        in.a |= p == "a";
+        in.b |= p == "b";
+        in.up |= p == "up";
+        in.down |= p == "down";
+        in.left |= p == "left";
+        in.right |= p == "right";
+      }
       in.moveX = axis(pad, SDL_CONTROLLER_AXIS_LEFTX);
       in.moveY = axis(pad, SDL_CONTROLLER_AXIS_LEFTY);
       in.lookX = axis(pad, SDL_CONTROLLER_AXIS_RIGHTX);
@@ -177,6 +221,7 @@ int main(int argc, char** argv) {
       int w = width, h = height;
       SDL_GL_GetDrawableSize(win, &w, &h);
       app.frame(in, dt, w, h);
+      if (app.quit()) running = false;
       if (!shot.empty() && app.worldReady()) shotFrames++;  // (counted once the world is up)
       if (!shot.empty() && shotFrames >= frames) {
         savePpm(shot, w, h);
