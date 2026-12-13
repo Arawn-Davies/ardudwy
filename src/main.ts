@@ -38,6 +38,8 @@ import { GROUND_SURFACE, ROAD_SURFACE } from "./player/car";
 import { buildCarMesh } from "./player/carMesh";
 import { attachControls } from "./player/controls";
 import { streamChunks } from "./world/chunks";
+import { boardFor, hhmm, servicesFor, timeAt } from "./world/timetable";
+import { nearestNode, routeBetween } from "./npc/busroute";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
 import { type Spots, buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
@@ -57,8 +59,8 @@ import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
 import { lineSolids, postSolid } from "./world/solids";
 import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate, roadsOutside, zoneTest } from "./world/reservoir";
-import { type Railway, type Train, newTrain, parseRailway, stepTrain, trackAt } from "./world/railway";
-import { type Vehicle, buildDriveGraph, densityAt, spawnVehicle, stepTraffic, vehiclePose } from "./npc/traffic";
+import { LINE_SPEED, type Railway, type Train, newTrain, parseRailway, stepTrain, trackAt } from "./world/railway";
+import { type Vehicle, buildDriveGraph, densityAt, laneOffset, spawnVehicle, stepTraffic, vehiclePose } from "./npc/traffic";
 import { WEAPONS } from "./combat/weapons";
 import { buildWeaponMesh } from "./combat/weaponMesh";
 import { scatter } from "./items/pickups";
@@ -801,6 +803,8 @@ async function start(): Promise<void> {
       { colour: "#ff3b3b", shape: "weapon" as const, text: "Weapon" },
       { colour: "#ffffff", shape: "plane" as const, text: "Aircraft" },
       { colour: "#5ab0ff", shape: "bike" as const, text: "Bicycle" },
+      { colour: "#ffd23f", shape: "square" as const, text: "Bus stop (J: timetable)" },
+      { colour: "#c8102e", shape: "square" as const, text: "Rail replacement coach" },
       { colour: "#d02a30", shape: "square" as const, text: "Your car" },
       { colour: "#c9ccd0", shape: "dot" as const, text: "Traffic" },
       { colour: "#f2c21a", shape: "diamond" as const, text: "Train" },
@@ -853,7 +857,72 @@ async function start(): Promise<void> {
 
   // The railway: the Cambrian Line from OpenStreetMap, its stations, and two trains running it.
   let rail: Railway | undefined;
-  const trains: { t: Train; cars: THREE.Group[] }[] = [];
+  // trains and rail replacement coaches, sent out by the timetable (a slot is reused once its run is done)
+  const trains: { t: Train; cars: THREE.Group[]; done?: boolean; service?: string }[] = [];
+  const coaches: { mesh: THREE.Group; path: { x: number; z: number }[]; leg: number; at: number; wait: number; stops: number[]; service: string; done?: boolean }[] = [];
+  const sent = new Set<string>(); // services already under way today
+  const boards: { name: string; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; shown: string }[] = [];
+  const COACH_SPEED = 12; // m/s
+  // Bus stops: at every station (where the replacement coach calls) and on the main road through each town
+  // and village, a pole and a sign, with someone waiting who may have a word
+  type BusStop = { x: number; z: number; name: string; station?: string; waiting: ReturnType<typeof buildHumanFigure>[]; spokeHour: number };
+  const busStops: BusStop[] = [];
+  const ENCOUNTERS: { say: string; cash?: number; sanity?: number }[] = [
+    { say: "Bus is forty minutes late. Again. I could've walked to Porthmadog by now." },
+    { say: "Want half my pasty? I can't finish it.", sanity: 4 },
+    { say: "Got fifty pee for the bus? I'm short.", cash: -1 },
+    { say: "Rail replacement bus, is it? I'll believe it when I see it." },
+    { say: "Found this on the seat. Not mine. Have it.", cash: 5 },
+    { say: "My nain waited here in 1974. Same bus, I reckon." },
+    { say: "You look like you need a lift. My cousin's got a van. Don't ask what's in the back." },
+    { say: "Sheep got on the bus last week. Driver let it ride to Talsarnau." },
+  ];
+  let stopsBuilt = false;
+  const buildStops = () => {
+    if (stopsBuilt || !rail || !places.places.length) return;
+    stopsBuilt = true;
+    const wanted: { x: number; z: number; name: string; station?: string }[] = [
+      ...rail.stations.map((st) => ({ x: st.x, z: st.z, name: st.name, station: st.name })),
+      ...places.places.filter((p) => p.kind === "town" || p.kind === "village").map((p) => ({ x: p.x, z: p.z, name: p.name })),
+    ];
+    for (const w of wanted) {
+      const n = nearestNode(driveGraph, w.x, w.z);
+      if (n === undefined) continue;
+      const rx = driveGraph.x(n), rz = driveGraph.z(n);
+      if (Math.hypot(rx - w.x, rz - w.z) > 400) continue; // no road anywhere near
+      if (busStops.some((b) => Math.hypot(b.x - rx, b.z - rz) < 150)) continue;
+      const x = rx + 5, z = rz; // by the kerb
+      const y = Math.max(world.groundHeight(x, z), SEA_LEVEL);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.7, 6), new THREE.MeshStandardMaterial({ color: 0x555a60, roughness: 0.6 }));
+      pole.position.set(x, y + 1.35, z);
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.45, 0.6), new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.5 }));
+      flag.position.set(x, y + 2.5, z + 0.3);
+      scene.add(pole, flag);
+      const waiting: ReturnType<typeof buildHumanFigure>[] = [];
+      for (let k = 0; k < 1 + (Math.abs(Math.round(x + z)) % 2); k++) {
+        const f = buildHumanFigure(Math.round(x * 3 + z) + k);
+        f.group.position.set(x + 0.8 + k * 0.7, y, z - 0.6);
+        f.group.rotation.y = Math.PI / 2;
+        scene.add(f.group);
+        waiting.push(f);
+      }
+      busStops.push({ x, z, name: w.name, station: w.station, waiting, spokeHour: -1 });
+    }
+  };
+  const nearestStop = (x: number, z: number, within: number) => busStops.find((b) => Math.hypot(b.x - x, b.z - z) < within);
+  const buildCoach = () => {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.5, 3.0, 11.5), new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.5 }));
+    body.position.y = 1.9;
+    const band = new THREE.Mesh(new THREE.BoxGeometry(2.52, 0.5, 11.52), new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.5 }));
+    band.position.y = 1.2;
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(2.54, 0.9, 10.5), new THREE.MeshStandardMaterial({ color: 0x223040, roughness: 0.1, metalness: 0.3 }));
+    glass.position.y = 2.6;
+    g.add(body, band, glass);
+    g.traverse((o) => (o.castShadow = true));
+    scene.add(g);
+    return g;
+  };
   let riding: { train: number; from: string } | undefined;
   const CAR_LENGTH = 23; // metres: a two-car diesel unit
   const buildTrainCar = (front: boolean) => {
@@ -976,8 +1045,18 @@ async function start(): Promise<void> {
         sign.position.set(sx + rx * side * 1.5, ground(sx, sz) + 3.4, sz + rz * side * 1.5);
         scene.add(sign);
       }
-      // two trains, one each way
-      for (const [along, dir] of [[0, 1], [r.length, -1]] as const) trains.push({ t: newTrain(along, dir), cars: [buildTrainCar(true), buildTrainCar(false)] });
+      // departure boards under each station's sign, kept up to date from the timetable
+      for (const st of r.stations) {
+        const c = document.createElement("canvas");
+        c.width = 512;
+        c.height = 256;
+        const tex = new THREE.CanvasTexture(c);
+        const board = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex }));
+        board.scale.set(4, 2, 1);
+        board.position.set(st.x, ground(st.x, st.z) + 2.0, st.z);
+        scene.add(board);
+        boards.push({ name: st.name, canvas: c, tex, shown: "" });
+      }
       solidRebuild?.();
       minimap.addLine(r.points, "#2a2a2a", 3);
       minimap.addLine(r.points, "#e8e8e8", 1.5, [6, 6]);
@@ -1577,6 +1656,7 @@ async function start(): Promise<void> {
   document.body.appendChild(scope);
   // Talking: C next to someone on foot; 1 to 4 to reply; C or Escape to stop.
   let talk: { who: number; tree: Tree; node: string; indoor?: Occupant } | undefined;
+  let timetableOpen = false;
   const showTalk = () => {
     if (!talk) return overlay.setDialogue(undefined);
     const n = talk.tree[talk.node];
@@ -1773,6 +1853,26 @@ async function start(): Promise<void> {
       return;
     }
     if (e.code === "KeyC" && !e.repeat && controls.mode() === "walk") startTalk();
+    // J: the timetable for the nearest station (or bus stop); J or Escape again to put it away
+    if (e.code === "KeyJ" && !e.repeat && rail) {
+      if (timetableOpen) {
+        timetableOpen = false;
+        overlay.setDialogue(undefined);
+      } else {
+        const me = controls.player();
+        const st = [...rail.stations].sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];
+        const stop = nearestStop(me.x, me.z, 60);
+        const rows = boardFor(stop?.station ?? st.name, clock.minutes, clock.day ?? 0, rail, 6);
+        const lines = rows.map((r) => `${hhmm(r.due)}  to ${r.to.padEnd(18)} ${r.status}`);
+        const head = stop && !stop.station ? `${stop.name} bus stop. Local bus every hour at :15 and :45.\nTrains from ${st.name}:` : `${st.name} station: departures`;
+        overlay.setDialogue(`${head}\n\n${lines.join("\n") || "No more trains today."}\n\n(J to close)`);
+        timetableOpen = true;
+      }
+    }
+    if (e.code === "Escape" && timetableOpen) {
+      timetableOpen = false;
+      overlay.setDialogue(undefined);
+    }
     const slotKey = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"].indexOf(e.code);
     if (slotKey >= 0) combat.select(slotKey + 1);
   });
@@ -1799,6 +1899,9 @@ async function start(): Promise<void> {
       traffic: () => traffic,
       trafficPoses: () => trafficPoses,
       bikes: () => bikes,
+      trainsAll: () => trains,
+      coaches: () => coaches,
+      busStops: () => busStops,
       indoors: () => indoors,
       weaponPickups: () => weaponPickups,
       weather: () => weather,
@@ -2054,6 +2157,8 @@ async function start(): Promise<void> {
       for (const p of weaponPickups) if (!p.taken) marks.push({ x: p.x, z: p.z, colour: "#ff3b3b", size: 3, shape: "weapon" });
       for (const d of cashDrops) if (!d.taken) marks.push({ x: d.x, z: d.z, colour: "#7ee07a", size: 2.5, shape: "square" });
       for (const b of bikes) if (b.mesh.visible) marks.push({ x: b.x, z: b.z, colour: "#5ab0ff", size: 2.5, shape: "bike" });
+      for (const b of busStops) marks.push({ x: b.x, z: b.z, colour: "#ffd23f", size: 3, shape: "square" });
+      for (const c of coaches) if (!c.done) marks.push({ x: c.mesh.position.x, z: c.mesh.position.z, colour: "#c8102e", size: 4, shape: "square" });
       for (const i of dealers) {
         const p = pedestrians[i];
         if (!p || p.down) continue;
@@ -2279,11 +2384,140 @@ async function start(): Promise<void> {
       }
     }
 
+    // bus stops, and whoever's waiting at the one you've come to
+    buildStops();
+    if (controls.mode() === "walk") {
+      const me = controls.player();
+      const stop = nearestStop(me.x, me.z, 6);
+      const hour = Math.floor(((clock.day ?? 0) * 1440 + clock.minutes) / 60);
+      if (stop && stop.spokeHour !== hour) {
+        stop.spokeHour = hour;
+        const e = ENCOUNTERS[(hour * 7 + Math.round(stop.x)) % ENCOUNTERS.length];
+        if (e.cash && wallet.cash + e.cash >= 0) wallet.cash += e.cash;
+        if (e.sanity) habit.sanity = Math.min(100, habit.sanity + e.sanity);
+        overlay.say(`At the bus stop: "${e.say}"${e.cash ? (e.cash > 0 ? ` (+£${e.cash})` : ` (-£${-e.cash})`) : ""}  ·  J for the timetable`);
+      }
+    }
+
+    // the timetable: send out what's due; coaches for the cancelled ones
+    if (rail) {
+      const day = clock.day ?? 0;
+      const services = servicesFor(day, rail);
+      for (const svc of services) {
+        const leaves = svc.depart + svc.delay;
+        const runFor = (timeAt(svc, rail, svc.dir === 1 ? rail.stations[rail.stations.length - 1].name : rail.stations[0].name) ?? svc.depart) - svc.depart;
+        if (sent.has(svc.id) || clock.minutes < leaves || clock.minutes > leaves + runFor) continue;
+        sent.add(svc.id);
+        const minutesIn = clock.minutes - leaves; // already on its way when the game began
+        if (!svc.replaced) {
+          const startAlong = svc.dir === 1 ? 0 : rail.length;
+          const along = Math.min(rail.length, Math.max(0, startAlong + svc.dir * minutesIn * 2 * LINE_SPEED * 0.8));
+          const slot = trains.find((x) => x.done);
+          if (slot) {
+            Object.assign(slot.t, newTrain(along, svc.dir));
+            slot.done = false;
+            slot.service = svc.id;
+            slot.cars.forEach((c) => (c.visible = true));
+          } else trains.push({ t: newTrain(along, svc.dir), cars: [buildTrainCar(true), buildTrainCar(false)], service: svc.id });
+        } else if (minutesIn < 30) {
+          // a rail replacement coach, by road from station to station
+          const order = svc.dir === 1 ? rail.stations : [...rail.stations].reverse();
+          const path: { x: number; z: number }[] = [];
+          const stops: number[] = [];
+          for (let i = 0; i + 1 < order.length; i++) {
+            const leg = routeBetween(driveGraph, order[i], order[i + 1]);
+            if (!leg) continue;
+            if (path.length) leg.shift();
+            path.push(...leg);
+            stops.push(path.length - 1);
+          }
+          if (path.length > 1) {
+            const slot = coaches.find((c) => c.done);
+            const coach = slot ?? { mesh: buildCoach(), path, leg: 0, at: 0, wait: 0, stops, service: svc.id };
+            Object.assign(coach, { path, leg: 0, at: 0, wait: 20, stops, service: svc.id, done: false });
+            coach.mesh.visible = true;
+            if (!slot) coaches.push(coach);
+          }
+        }
+      }
+      // the coaches drive on, waiting a while at each station
+      for (const c of coaches) {
+        if (c.done) continue;
+        if (c.wait > 0) {
+          c.wait -= dt;
+        } else {
+          let move = COACH_SPEED * dt;
+          while (move > 0 && c.leg + 1 < c.path.length) {
+            const a = c.path[c.leg], b = c.path[c.leg + 1];
+            const len = Math.hypot(b.x - a.x, b.z - a.z);
+            if (c.at + move < len) {
+              c.at += move;
+              move = 0;
+            } else {
+              move -= len - c.at;
+              c.leg++;
+              c.at = 0;
+              if (c.stops.includes(c.leg)) {
+                c.wait = 20;
+                break;
+              }
+            }
+          }
+          if (c.leg + 1 >= c.path.length) {
+            c.done = true;
+            c.mesh.visible = false;
+          }
+        }
+        if (!c.done) {
+          const a = c.path[c.leg], b = c.path[Math.min(c.leg + 1, c.path.length - 1)];
+          const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+          const x = a.x + ((b.x - a.x) * c.at) / len, z = a.z + ((b.z - a.z) * c.at) / len;
+          const side = laneOffset(6.5);
+          const h = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+          c.mesh.position.set(x + Math.cos(h) * side, Math.max(world.groundHeight(x, z), SEA_LEVEL), z - Math.sin(h) * side);
+          c.mesh.rotation.y = h;
+        }
+      }
+      // the departure boards, redrawn when what they say changes
+      for (const b of boards) {
+        const rows = boardFor(b.name, clock.minutes, day, rail, 3);
+        const text = rows.map((r) => `${hhmm(r.due)} ${r.to} ${r.status}`).join("|");
+        if (text === b.shown) continue;
+        b.shown = text;
+        const g = b.canvas.getContext("2d")!;
+        g.fillStyle = "#0b1a2e";
+        g.fillRect(0, 0, 512, 256);
+        g.fillStyle = "#ffb000";
+        g.font = "bold 30px ui-monospace, Menlo, monospace";
+        g.fillText(b.name.slice(0, 24), 16, 40);
+        g.font = "24px ui-monospace, Menlo, monospace";
+        rows.forEach((r, i) => {
+          g.fillStyle = "#ffb000";
+          g.fillText(`${hhmm(r.due)} ${r.to.slice(0, 16)}`, 16, 96 + i * 56);
+          g.fillStyle = r.status === "On time" ? "#7ee07a" : "#ff6b4a";
+          g.fillText(r.status, 16, 122 + i * 56);
+        });
+        if (!rows.length) {
+          g.fillStyle = "#ffb000";
+          g.fillText("No more trains today", 16, 110);
+        }
+        b.tex.needsUpdate = true;
+      }
+    }
+
     // trains
     if (rail) {
       const me = controls.player();
-      trains.forEach(({ t, cars }, k) => {
+      trains.forEach((tr, k) => {
+        const { t, cars } = tr;
+        if (tr.done) return;
         const ev = stepTrain(t, rail!, dt);
+        // at the end of the line, its run is over: the slot waits for the next service
+        if (!t.at && t.waiting > 0 && (t.along <= 0.5 || t.along >= rail!.length - 0.5) && riding?.train !== k && t.waited > 0) {
+          tr.done = true;
+          cars.forEach((c) => (c.visible = false));
+          return;
+        }
         cars.forEach((g, c) => {
           const p = trainPose(k, c);
           g.position.set(p.x, Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL) + 0.3, p.z);
