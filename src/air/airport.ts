@@ -1,0 +1,224 @@
+import * as THREE from "three";
+import { setWrecked } from "../world/wreck";
+import { inPoly } from "../world/publicLand";
+import type { Airfield } from "../world/world";
+import { type Aircraft, newAircraft } from "./flight";
+import { PLANE_THROWN_OFF, buildPlaneMesh } from "./planeMesh";
+import { AIRFIELD, type Plane, newFlight, stepPlane } from "./planes";
+import { AIRCRAFT, type AircraftKind } from "./types";
+
+/** Aircraft out of Llanbedr at a time (light aircraft mostly, now and then an airliner). */
+export const FLIGHTS = 6;
+/** The airfield's aircraft: a dozen at most, at least four standing ready, another wheeled out every 20 s while short. */
+export const FLEET_MAX = 12;
+export const KEEP_READY = 4;
+export const RESTOCK_EVERY = 20;
+
+export type Parked = { craft: Aircraft; mesh: THREE.Group; wreckedAt?: number };
+/** A wreck's middle, lying on its belly. */
+const WRECK_LIFT: Record<AircraftKind, number> = { light: -0.3, twinjet: 1.2, trijet: 2 };
+
+const lineLength = (p: number[]) => {
+  let l = 0;
+  for (let i = 0; i + 3 < p.length; i += 2) l += Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
+  return l;
+};
+const polyArea = (p: number[]) => {
+  let a = 0;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) a += (p[j] + p[i]) * (p[j + 1] - p[i + 1]);
+  return Math.abs(a / 2);
+};
+const centroidOf = (p: number[]) => {
+  let x = 0, z = 0;
+  for (let i = 0; i < p.length; i += 2) {
+    x += p[i] / (p.length / 2);
+    z += p[i + 1] / (p.length / 2);
+  }
+  return { x, z };
+};
+
+/**
+ * Llanbedr airfield as mapped, and its aircraft: the flights in and out (rolling from the end of its
+ * longest runway), the fleet parked on its main apron and outside its hangars (wheeled out again as
+ * they're taken), and the wrecks of those that come down. The web game and the native ports both run it;
+ * each draws explosions and fire its own way (`onCrash`).
+ */
+export function createAirport(field: Airfield | undefined, airGround: (x: number, z: number) => number, add: (o: THREE.Object3D) => void, remove: (o: THREE.Object3D) => void, nowSeconds: number) {
+  if (field?.runways.length) {
+    const main = field.runways.reduce((a, b) => (lineLength(a.points) >= lineLength(b.points) ? a : b)).points;
+    const end = main.length - 2;
+    Object.assign(AIRFIELD, { x: main[0], z: main[1], heading: Math.atan2(-(main[end] - main[0]), -(main[end + 1] - main[1])) });
+  }
+  // the flights: a take-off every half minute or so
+  const flights: { plane: Plane; mesh: THREE.Group; waitUntil: number }[] = [];
+  /** The flight's mesh, rebuilt when the next flight is a different kind. */
+  const flightMesh = (f: { plane: Plane; mesh?: THREE.Group }) => {
+    if (f.mesh?.userData.kind === f.plane.kind) return f.mesh;
+    if (f.mesh) {
+      remove(f.mesh);
+      f.mesh.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    }
+    const mesh = buildPlaneMesh(f.plane.kind);
+    mesh.userData.kind = f.plane.kind;
+    mesh.visible = false;
+    add(mesh);
+    return mesh;
+  };
+  for (let k = 0; k < FLIGHTS; k++) {
+    const plane = newFlight(k, Math.random);
+    flights.push({ plane, mesh: flightMesh({ plane }), waitUntil: nowSeconds + k * 25 });
+  }
+  const mainApron = field?.aprons.length ? field.aprons.reduce((a, b) => (polyArea(a) >= polyArea(b) ? a : b)) : undefined;
+  const apron = mainApron ? centroidOf(mainApron) : { x: AIRFIELD.x + Math.cos(AIRFIELD.heading) * 45, z: AIRFIELD.z - Math.sin(AIRFIELD.heading) * 45 };
+  // where aircraft are parked: a row on the main apron, and one outside each hangar's doors
+  const parkingSlots: { x: number; z: number; heading: number; kind: AircraftKind }[] = [];
+  {
+    const faceRunway = (x: number, z: number) => Math.atan2(-(AIRFIELD.x - x), -(AIRFIELD.z - z));
+    if (mainApron) {
+      // the biggest first, wherever its wings clear the apron's edges and the others already placed:
+      // a wide-body, a twin-jet, then light aircraft
+      const c = centroidOf(mainApron);
+      const want: AircraftKind[] = ["trijet", "twinjet", "light", "light", "light"];
+      const placed: { x: number; z: number; r: number }[] = [];
+      for (const kind of want) {
+        const r = AIRCRAFT[kind].span / 2 + 2;
+        let best: { x: number; z: number; d: number } | undefined;
+        for (let dx = -80; dx <= 80; dx += 4)
+          for (let dz = -60; dz <= 60; dz += 4) {
+            const x = c.x + dx, z = c.z + dz;
+            const fits = [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r], [r * 0.7, r * 0.7], [-r * 0.7, r * 0.7], [r * 0.7, -r * 0.7], [-r * 0.7, -r * 0.7]].every(([ox, oz]) => inPoly(mainApron, x + ox, z + oz));
+            if (!fits || placed.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r)) continue;
+            const d = Math.hypot(dx, dz) + (kind === "light" ? 0 : -Math.abs(dx)); // big ones to the ends, small in the middle
+            if (!best || d < best.d) best = { x, z, d };
+          }
+        if (!best) continue;
+        placed.push({ x: best.x, z: best.z, r });
+        parkingSlots.push({ x: best.x, z: best.z, heading: faceRunway(best.x, best.z), kind });
+      }
+    }
+    for (const h of field?.hangars ?? []) {
+      const hc = centroidOf(h);
+      const dx = apron.x - hc.x, dz = apron.z - hc.z, l = Math.hypot(dx, dz) || 1;
+      const out = Math.sqrt(polyArea(h)) / 2 + 14; // just outside its doors, towards the apron
+      const x = hc.x + (dx / l) * out, z = hc.z + (dz / l) * out;
+      parkingSlots.push({ x, z, heading: Math.atan2(dx / l, dz / l) + Math.PI, kind: "light" }); // nose out of the hangar
+    }
+    if (!parkingSlots.length) parkingSlots.push({ x: apron.x, z: apron.z, heading: AIRFIELD.heading, kind: "light" });
+  }
+  // one at every spot to begin with
+  const fleet: Parked[] = [];
+  let lastRestock = -Infinity;
+  const wheelOut = (spot: { x: number; z: number; heading: number; kind?: AircraftKind } = parkingSlots[0]) => {
+    const kind = spot.kind ?? "light";
+    const mesh = buildPlaneMesh(kind);
+    add(mesh);
+    const entry: Parked = { craft: newAircraft(spot.x, 0, spot.z, airGround, spot.heading, kind), mesh };
+    fleet.push(entry);
+    return entry;
+  };
+  for (const spot of parkingSlots) wheelOut(spot);
+  // wrecks: burnt black and broken up where they came down, cleared after two minutes; and their fires
+  const debris: { mesh: THREE.Group; until: number }[] = [];
+  const fires: { x: number; y: number; z: number; until: number }[] = [];
+  /** A plane mesh, wrecked, flat on the ground at (x, z). */
+  const groundWreck = (mesh: THREE.Object3D, x: number, z: number, heading: number, seed: number, kind: AircraftKind = "light") => {
+    setWrecked(mesh, true, { seed, crumple: kind === "light" ? 0.35 : 1.2, throwOff: PLANE_THROWN_OFF });
+    mesh.position.set(x, airGround(x, z) + WRECK_LIFT[kind], z); // settled into the ground, not resting on its wheels
+    mesh.rotation.set(-0.12, heading, 0.35);
+  };
+  /** Leave a burning wreck where one came down. */
+  const leaveWreck = (x: number, z: number, heading: number, at: number, kind: AircraftKind = "light") => {
+    const mesh = buildPlaneMesh(kind);
+    groundWreck(mesh, x, z, heading, Math.round(x * 7 + z), kind);
+    add(mesh);
+    debris.push({ mesh, until: at + 120 });
+    fires.push({ x, y: airGround(x, z), z, until: at + 45 });
+  };
+
+  return {
+    flights,
+    fleet,
+    parkingSlots,
+    apron,
+    debris,
+    fires,
+    wheelOut,
+    groundWreck,
+    leaveWreck,
+    /**
+     * The fleet: clear wrecks a minute old, keep enough standing ready (a dozen at most, the oldest left far
+     * from `me` going first), and put each on its wheels or, wrecked, on its belly. `flying` is the one
+     * you're in.
+     */
+    stepFleet(secs: number, me: { x: number; z: number }, flying: Aircraft | undefined) {
+      for (let i = fleet.length - 1; i >= 0; i--) {
+        const f = fleet[i];
+        if (f.craft.wrecked && f.wreckedAt === undefined) f.wreckedAt = secs;
+        if (f.craft.wrecked && secs - (f.wreckedAt ?? secs) > 60) {
+          remove(f.mesh);
+          fleet.splice(i, 1);
+        }
+      }
+      const atSpot = (f: Parked) => parkingSlots.some((sp) => Math.hypot(f.craft.x - sp.x, f.craft.z - sp.z) < 15);
+      const ready = fleet.filter((f) => f.craft !== flying && !f.craft.wrecked && f.craft.grounded && atSpot(f)).length;
+      if (ready < KEEP_READY && secs - lastRestock > RESTOCK_EVERY) {
+        const free = parkingSlots.find((sp) => !fleet.some((f) => Math.hypot(f.craft.x - sp.x, f.craft.z - sp.z) < 12));
+        if (free) {
+          lastRestock = secs;
+          if (fleet.length >= FLEET_MAX) {
+            const k = fleet.findIndex((f) => f.craft !== flying && Math.hypot(f.craft.x - me.x, f.craft.z - me.z) > 300);
+            if (k >= 0) {
+              remove(fleet[k].mesh);
+              fleet.splice(k, 1);
+            }
+          }
+          wheelOut(free);
+        }
+      }
+      for (const f of fleet) {
+        const a = f.craft;
+        if (a.wrecked) {
+          // down: burnt and broken where it hit, on the ground (not hanging where it stopped, in one piece)
+          if (!f.mesh.userData.downed) {
+            f.mesh.userData.downed = true;
+            groundWreck(f.mesh, a.x, a.z, a.heading, Math.round(a.x * 3 + a.z), a.kind);
+            fires.push({ x: a.x, y: airGround(a.x, a.z), z: a.z, until: secs + 45 });
+          }
+          continue;
+        }
+        f.mesh.position.set(a.x, a.y, a.z);
+        f.mesh.rotation.set(a.pitch, a.heading, -a.roll);
+      }
+    },
+    /** The flights: on with their runs, a wreck where one comes down (`onCrash` for the rest), the next sent out. */
+    stepFlights(dt: number, secs: number, me: { x: number; y: number; z: number }, onCrash: (x: number, y: number, z: number) => void) {
+      for (const f of flights) {
+        if (secs < f.waitUntil) continue;
+        const ev = stepPlane(f.plane, dt, me, airGround);
+        f.mesh.visible = f.plane.phase !== "wreck" && f.plane.phase !== "landed";
+        f.mesh.position.set(f.plane.x, f.plane.y + AIRCRAFT[f.plane.kind].gear, f.plane.z);
+        f.mesh.rotation.set(f.plane.phase === "dive" ? -0.5 : 0, f.plane.heading, 0);
+        if (ev === "crash") {
+          onCrash(f.plane.x, f.plane.y, f.plane.z);
+          leaveWreck(f.plane.x, f.plane.z, f.plane.heading, secs, f.plane.kind);
+        }
+        if (f.plane.phase === "landed" || f.plane.phase === "wreck") {
+          f.plane = newFlight(0, Math.random);
+          f.mesh = flightMesh(f);
+          f.waitUntil = secs + (ev === "crash" ? 45 : 8);
+          f.mesh.visible = false;
+        }
+      }
+    },
+    /** Clear wrecks two minutes old, and fires that have burnt out. */
+    stepWrecks(secs: number) {
+      for (let i = debris.length - 1; i >= 0; i--) {
+        if (secs < debris[i].until) continue;
+        remove(debris[i].mesh);
+        debris[i].mesh.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+        debris.splice(i, 1);
+      }
+      for (let i = fires.length - 1; i >= 0; i--) if (secs >= fires[i].until) fires.splice(i, 1);
+    },
+  };
+}

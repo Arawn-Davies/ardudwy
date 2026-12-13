@@ -13,11 +13,10 @@ import { scatterIndoors } from "./items/pickups";
 import { STARTING_CASH, dropCash } from "./items/cash";
 import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/dealers";
 import { createMinimap, type MapMarker } from "./ui/minimap";
-import { AIRFIELD, type Plane, newFlight, stepPlane } from "./air/planes";
-import { PLANE_THROWN_OFF, buildPlaneMesh } from "./air/planeMesh";
+import { createAirport, type Parked } from "./air/airport";
 import { AIRCRAFT, type AircraftKind } from "./air/types";
 import { setWrecked } from "./world/wreck";
-import { type Aircraft, newAircraft, stepAircraft } from "./air/flight";
+import { type Aircraft, stepAircraft } from "./air/flight";
 import { BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "./items/bikes";
 import { BIKE_SEAT, buildBikeMesh } from "./items/bikeMesh";
 import { alarm, damage } from "./npc/behaviour";
@@ -668,109 +667,14 @@ async function start(): Promise<void> {
   let chosen = 0;
 
 
-  // Aircraft out of Llanbedr (light aircraft mostly, now and then an airliner): six about at a time,
-  // a take-off every half minute or so.
-  const FLIGHTS = 6;
-  const flights: { plane: Plane; mesh: THREE.Group; waitUntil: number }[] = [];
-  /** The flight's mesh, rebuilt when the next flight is a different kind. */
-  const flightMesh = (f: { plane: Plane; mesh?: THREE.Group }) => {
-    if (f.mesh?.userData.kind === f.plane.kind) return f.mesh;
-    if (f.mesh) {
-      scene.remove(f.mesh);
-      f.mesh.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-    }
-    const mesh = buildPlaneMesh(f.plane.kind);
-    mesh.userData.kind = f.plane.kind;
-    mesh.visible = false;
-    scene.add(mesh);
-    return mesh;
-  };
-  for (let k = 0; k < FLIGHTS; k++) {
-    const plane = newFlight(k, Math.random);
-    flights.push({ plane, mesh: flightMesh({ plane }), waitUntil: performance.now() / 1000 + k * 25 });
-  }
-  // Your own aircraft, parked on the apron at Llanbedr: E to climb in, fly it, land it, E to climb out
-  // Llanbedr airfield as mapped: the planes roll from the end of its longest runway, park on its main
-  // apron and outside its hangars
-  const field = world.airfield;
-  const lineLength = (p: number[]) => {
-    let l = 0;
-    for (let i = 0; i + 3 < p.length; i += 2) l += Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
-    return l;
-  };
-  const polyArea = (p: number[]) => {
-    let a = 0;
-    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) a += (p[j] + p[i]) * (p[j + 1] - p[i + 1]);
-    return Math.abs(a / 2);
-  };
-  const centroidOf = (p: number[]) => {
-    let x = 0, z = 0;
-    for (let i = 0; i < p.length; i += 2) {
-      x += p[i] / (p.length / 2);
-      z += p[i + 1] / (p.length / 2);
-    }
-    return { x, z };
-  };
-  if (field?.runways.length) {
-    const main = field.runways.reduce((a, b) => (lineLength(a.points) >= lineLength(b.points) ? a : b)).points;
-    const end = main.length - 2;
-    Object.assign(AIRFIELD, { x: main[0], z: main[1], heading: Math.atan2(-(main[end] - main[0]), -(main[end + 1] - main[1])) });
-  }
-  const mainApron = field?.aprons.length ? field.aprons.reduce((a, b) => (polyArea(a) >= polyArea(b) ? a : b)) : undefined;
-  const APRON = mainApron ? centroidOf(mainApron) : { x: AIRFIELD.x + Math.cos(AIRFIELD.heading) * 45, z: AIRFIELD.z - Math.sin(AIRFIELD.heading) * 45 };
   const airGround = (x: number, z: number) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
-  // where aircraft are parked: a row on the main apron, and one outside each hangar's doors
-  const parkingSlots: { x: number; z: number; heading: number; kind: AircraftKind }[] = [];
-  {
-    const faceRunway = (x: number, z: number) => Math.atan2(-(AIRFIELD.x - x), -(AIRFIELD.z - z));
-    if (mainApron) {
-      // the biggest first, wherever its wings clear the apron's edges and the others already placed:
-      // a wide-body, a twin-jet, then light aircraft
-      const c = centroidOf(mainApron);
-      const want: AircraftKind[] = ["trijet", "twinjet", "light", "light", "light"];
-      const placed: { x: number; z: number; r: number }[] = [];
-      for (const kind of want) {
-        const r = AIRCRAFT[kind].span / 2 + 2;
-        let best: { x: number; z: number; d: number } | undefined;
-        for (let dx = -80; dx <= 80; dx += 4)
-          for (let dz = -60; dz <= 60; dz += 4) {
-            const x = c.x + dx, z = c.z + dz;
-            const fits = [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r], [r * 0.7, r * 0.7], [-r * 0.7, r * 0.7], [r * 0.7, -r * 0.7], [-r * 0.7, -r * 0.7]].every(([ox, oz]) => inPoly(mainApron, x + ox, z + oz));
-            if (!fits || placed.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r)) continue;
-            const d = Math.hypot(dx, dz) + (kind === "light" ? 0 : -Math.abs(dx)); // big ones to the ends, small in the middle
-            if (!best || d < best.d) best = { x, z, d };
-          }
-        if (!best) continue;
-        placed.push({ x: best.x, z: best.z, r });
-        parkingSlots.push({ x: best.x, z: best.z, heading: faceRunway(best.x, best.z), kind });
-      }
-    }
-    for (const h of field?.hangars ?? []) {
-      const hc = centroidOf(h);
-      const dx = APRON.x - hc.x, dz = APRON.z - hc.z, l = Math.hypot(dx, dz) || 1;
-      const out = Math.sqrt(polyArea(h)) / 2 + 14; // just outside its doors, towards the apron
-      const x = hc.x + (dx / l) * out, z = hc.z + (dz / l) * out;
-      parkingSlots.push({ x, z, heading: Math.atan2(dx / l, dz / l) + Math.PI, kind: "light" }); // nose out of the hangar
-    }
-    if (!parkingSlots.length) parkingSlots.push({ x: APRON.x, z: APRON.z, heading: AIRFIELD.heading, kind: "light" });
-  }
-  // The airfield's aircraft: one at every spot to begin with; as they're taken, more are wheeled out to
-  // the spots left empty; the ones you leave stay where you left them (a dozen at most).
-  type Parked = { craft: Aircraft; mesh: THREE.Group; wreckedAt?: number };
-  const fleet: Parked[] = [];
-  const FLEET_MAX = 12;
-  const KEEP_READY = 4; // aircraft standing ready at the field, at least
-  const RESTOCK_EVERY = 20; // seconds between wheeling out another, while there are too few
-  let lastRestock = -Infinity;
-  const wheelOut = (spot: { x: number; z: number; heading: number; kind?: AircraftKind } = parkingSlots[0]) => {
-    const kind = spot.kind ?? "light";
-    const mesh = buildPlaneMesh(kind);
-    scene.add(mesh);
-    const entry: Parked = { craft: newAircraft(spot.x, 0, spot.z, airGround, spot.heading, kind), mesh };
-    fleet.push(entry);
-    return entry;
-  };
-  for (const spot of parkingSlots) wheelOut(spot);
+  // Llanbedr and its aircraft (air/airport.ts, shared): flights in and out, the parked fleet, wrecks
+  const field = world.airfield;
+  const airport = createAirport(field, airGround, (o) => scene.add(o), (o) => scene.remove(o), performance.now() / 1000);
+  const flights = airport.flights;
+  const fleet = airport.fleet;
+  const wheelOut = airport.wheelOut;
+  // Your own aircraft, parked on the apron at Llanbedr: E to climb in, fly it, land it, E to climb out
   let ownPlane: Aircraft = fleet[0].craft; // the one you're in, or last climbed into
   // The airfield drawn over the ground: runways (with their centre lines), taxiways, aprons
   if (field) {
@@ -845,7 +749,7 @@ async function start(): Promise<void> {
   }
   // A few people working there, and the airfield's fire engine and ambulance, by the hangars
   {
-    const by = parkingSlots.slice(-2);
+    const by = airport.parkingSlots.slice(-2);
     const truck = (colour: number, stripe: number, len: number, x: number, z: number, heading: number) => {
       const g = new THREE.Group();
       const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.8, len), new THREE.MeshStandardMaterial({ color: colour, roughness: 0.5 }));
@@ -862,7 +766,7 @@ async function start(): Promise<void> {
     };
     if (by[0]) truck(0xc8102e, 0xf2d21a, 7.5, by[0].x + 18, by[0].z + 6, by[0].heading); // the fire engine
     if (by[1]) truck(0xf4f4f0, 0x2a8a3a, 5.6, by[1].x - 16, by[1].z + 6, by[1].heading); // the ambulance
-    parkingSlots.slice(0, 4).forEach((sp, i) => {
+    airport.parkingSlots.slice(0, 4).forEach((sp, i) => {
       const f = buildHumanFigure(7700 + i);
       f.group.position.set(sp.x + 6, airGround(sp.x + 6, sp.z + 3), sp.z + 3);
       f.group.rotation.y = sp.heading + 1.2;
@@ -1387,30 +1291,10 @@ async function start(): Promise<void> {
     scene.add(mesh);
     return { mesh, life: 0 };
   });
-  const fires: { x: number; y: number; z: number; until: number }[] = [];
-  const debris: { mesh: THREE.Group; until: number }[] = [];
-  /** A plane mesh, wrecked, flat on the ground at (x, z). */
-  const WRECK_LIFT: Record<AircraftKind, number> = { light: -0.3, twinjet: 1.2, trijet: 2 }; // its middle, lying on its belly
-  const groundWreck = (mesh: THREE.Object3D, x: number, z: number, heading: number, seed: number, kind: AircraftKind = "light") => {
-    setWrecked(mesh, true, { seed, crumple: kind === "light" ? 0.35 : 1.2, throwOff: PLANE_THROWN_OFF });
-    mesh.position.set(x, airGround(x, z) + WRECK_LIFT[kind], z); // settled into the ground, not resting on its wheels
-    mesh.rotation.set(-0.12, heading, 0.35);
-  };
-  /** Leave a burning wreck of a light aircraft where one came down. */
-  const leaveWreck = (x: number, z: number, heading: number, at: number, kind: AircraftKind = "light") => {
-    const mesh = buildPlaneMesh(kind);
-    groundWreck(mesh, x, z, heading, Math.round(x * 7 + z), kind);
-    scene.add(mesh);
-    debris.push({ mesh, until: at + 120 });
-    fires.push({ x, y: airGround(x, z), z, until: at + 45 });
-  };
+  // the wrecks and their fires (air/airport.ts); the smoke over them is drawn here
+  const fires = airport.fires;
   const stepWrecks = (dt: number, at: number) => {
-    for (let i = debris.length - 1; i >= 0; i--) {
-      if (at < debris[i].until) continue;
-      scene.remove(debris[i].mesh);
-      debris[i].mesh.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-      debris.splice(i, 1);
-    }
+    airport.stepWrecks(at);
     for (let i = fires.length - 1; i >= 0; i--) {
       const f = fires[i];
       if (at >= f.until) {
@@ -1764,7 +1648,7 @@ async function start(): Promise<void> {
         const spots = [
           ...places.places,
           ...(rail?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
-          { name: "Llanbedr Airfield", x: APRON.x, z: APRON.z },
+          { name: "Llanbedr Airfield", x: airport.apron.x, z: airport.apron.z },
         ];
         const hit =
           spots.find((p) => p.name.toLowerCase() === want) ??
@@ -2694,7 +2578,7 @@ async function start(): Promise<void> {
       for (const d of cashDrops) if (!d.taken) marks.push({ x: d.x, z: d.z, colour: "#7ee07a", size: 2.5, shape: "square" });
       for (const b of bikes) if (b.mesh.visible) marks.push({ x: b.x, z: b.z, colour: "#5ab0ff", size: 2.5, shape: "bike" });
       for (const b of busStops) marks.push({ x: b.x, z: b.z, colour: "#ffd23f", size: 3, shape: "square" });
-      marks.push({ x: APRON.x, z: APRON.z - 60, colour: "#9fe3ff", size: 0.1, label: "Llanbedr Airfield" });
+      marks.push({ x: airport.apron.x, z: airport.apron.z - 60, colour: "#9fe3ff", size: 0.1, label: "Llanbedr Airfield" });
       for (const f of fleet) if (!f.craft.wrecked && f.craft.grounded) marks.push({ x: f.craft.x, z: f.craft.z, colour: "#9fe3ff", size: 4.5, shape: "plane" });
       for (const c of coaches) if (!c.done) marks.push({ x: c.mesh.position.x, z: c.mesh.position.z, colour: "#c8102e", size: 4, shape: "square" });
       for (const i of dealers) {
@@ -3182,81 +3066,25 @@ async function start(): Promise<void> {
         }
       }
       canopy.visible = controls.parachuting();
-      // wrecks are cleared away after a minute
-      for (let i = fleet.length - 1; i >= 0; i--) {
-        const f = fleet[i];
-        if (f.craft.wrecked && f.wreckedAt === undefined) f.wreckedAt = secs;
-        if (f.craft.wrecked && secs - (f.wreckedAt ?? secs) > 60) {
-          scene.remove(f.mesh);
-          fleet.splice(i, 1);
-        }
-      }
-      // never short of aircraft: while there are fewer than a few standing ready, another is wheeled out to
-      // an empty spot every little while
-      const flying = controls.mode() === "pilot" ? ownPlane : undefined;
-      const atSpot = (f: Parked) => parkingSlots.some((sp) => Math.hypot(f.craft.x - sp.x, f.craft.z - sp.z) < 15);
-      const ready = fleet.filter((f) => f.craft !== flying && !f.craft.wrecked && f.craft.grounded && atSpot(f)).length;
-      if (ready < KEEP_READY && secs - lastRestock > RESTOCK_EVERY) {
-        const free = parkingSlots.find((sp) => !fleet.some((f) => Math.hypot(f.craft.x - sp.x, f.craft.z - sp.z) < 12));
-        if (free) {
-          lastRestock = secs;
-          // a dozen at most: the oldest left far away goes first
-          if (fleet.length >= FLEET_MAX) {
-            const me = controls.player();
-            const k = fleet.findIndex((f) => f.craft !== flying && Math.hypot(f.craft.x - me.x, f.craft.z - me.z) > 300);
-            if (k >= 0) {
-              scene.remove(fleet[k].mesh);
-              fleet.splice(k, 1);
-            }
-          }
-          wheelOut(free);
-        }
-      }
-      for (const f of fleet) {
-        const a = f.craft;
-        if (a.wrecked) {
-          // down: burnt and broken where it hit, on the ground (not hanging where it stopped, in one piece)
-          if (!f.mesh.userData.downed) {
-            f.mesh.userData.downed = true;
-            groundWreck(f.mesh, a.x, a.z, a.heading, Math.round(a.x * 3 + a.z), a.kind);
-            fires.push({ x: a.x, y: airGround(a.x, a.z), z: a.z, until: secs + 45 });
-          }
-          continue;
-        }
-        f.mesh.position.set(a.x, a.y, a.z);
-        f.mesh.rotation.set(a.pitch, a.heading, -a.roll);
-      }
+      // wrecks cleared after a minute, enough standing ready, each on its wheels or its belly
+      airport.stepFleet(secs, controls.player(), controls.mode() === "pilot" ? ownPlane : undefined);
     }
 
     // planes
     const secs = now / 1000;
     const me3 = controls.player();
     const meY = controls.mode() === "fly" ? camera.position.y : me3.y;
-    for (const f of flights) {
-      if (secs < f.waitUntil) continue;
-      const ev = stepPlane(f.plane, dt, { x: me3.x, y: meY, z: me3.z }, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL));
-      f.mesh.visible = f.plane.phase !== "wreck" && f.plane.phase !== "landed";
-      f.mesh.position.set(f.plane.x, f.plane.y + AIRCRAFT[f.plane.kind].gear, f.plane.z);
-      f.mesh.rotation.set(f.plane.phase === "dive" ? -0.5 : 0, f.plane.heading, 0);
-      if (ev === "crash") {
-        explode(f.plane.x, f.plane.y, f.plane.z, secs);
-        leaveWreck(f.plane.x, f.plane.z, f.plane.heading, secs, f.plane.kind);
-        if (Math.hypot(f.plane.x - me3.x, f.plane.z - me3.z) < 15) {
-          combat.hurt(100, secs, "A plane came down on you");
-          overlay.say("A plane came down on top of you.");
-        }
-        for (const a of pedestrians) {
-          const at = pedestrianPose(a, walkGraph);
-          if (Math.hypot(at.x - f.plane.x, at.z - f.plane.z) < 12) damage(a, 200, { x: f.plane.x, z: f.plane.z }, walkGraph);
-        }
+    airport.stepFlights(dt, secs, { x: me3.x, y: meY, z: me3.z }, (x, y, z) => {
+      explode(x, y, z, secs);
+      if (Math.hypot(x - me3.x, z - me3.z) < 15) {
+        combat.hurt(100, secs, "A plane came down on you");
+        overlay.say("A plane came down on top of you.");
       }
-      if (f.plane.phase === "landed" || f.plane.phase === "wreck") {
-        f.plane = newFlight(0, Math.random);
-        f.mesh = flightMesh(f);
-        f.waitUntil = secs + (ev === "crash" ? 45 : 8);
-        f.mesh.visible = false;
+      for (const a of pedestrians) {
+        const at = pedestrianPose(a, walkGraph);
+        if (Math.hypot(at.x - x, at.z - z) < 12) damage(a, 200, { x, z }, walkGraph);
       }
-    }
+    });
     stepWrecks(dt, secs);
     for (let i = blasts.length - 1; i >= 0; i--) {
       const b = blasts[i];
