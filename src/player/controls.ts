@@ -17,6 +17,8 @@ export type ControlState = {
 
 const LOOK_SENSITIVITY = 0.002; // radians per pixel
 const MAX_PITCH = Math.PI / 2 - 0.01;
+const KEY_TURN = 2.2; // radians a second: turning with the arrow keys on foot
+const KEY_TILT = 1.3; // and looking up and down
 const EYE_CLEARANCE = 1.7; // metres the flying camera stays above the floor
 const FOLLOW_DISTANCE = 4.5; // metres the camera trails the walker
 const INDOOR_DISTANCE = 1.6; // metres the camera trails you indoors
@@ -417,6 +419,13 @@ export function attachControls(
         );
         keepAboveGround(p, floorAt(p.x, p.z), EYE_CLEARANCE);
       } else {
+        // on foot, the arrow keys turn and tilt the view too (for when the mouse can't: a mouse shared
+        // from another computer stops at the screen's edge)
+        const turnX = axis("ArrowRight", "ArrowLeft"), tiltY = axis("ArrowUp", "ArrowDown");
+        if (turnX || tiltY) {
+          yaw -= turnX * KEY_TURN * dt;
+          pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch + tiltY * KEY_TILT * dt));
+        }
         stepWalker(
           walker,
           { forward: axis("KeyW", "KeyS"), right: axis("KeyD", "KeyA"), run: shift(), jump: held.has("Space"), pace },

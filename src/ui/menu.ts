@@ -12,6 +12,7 @@ import { lang, setLang, t as tr } from "./lang";
 const KEYBOARD: [string, string][] = [
   ["W A S D", "move / drive"],
   ["Mouse", "look"],
+  ["← → ↑ ↓", "look (on foot)"],
   ["Click", "punch or shoot"],
   ["Shift", "run / fly fast"],
   ["Space", "jump / handbrake / fly up"],
