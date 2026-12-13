@@ -71,7 +71,7 @@ import { GOD_DEFAULTS, type GodState, type GodWeather, LIMITS, parseGod } from "
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
-import { lineSolids, postSolid } from "./world/solids";
+import { postSolid } from "./world/solids";
 import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./world/reservoir";
 import { LINE_SPEED, type Railway, type Train, newTrain, parseRailway, stepTrain, trackAt, trimRailway } from "./world/railway";
 import { laneOffset } from "./npc/traffic";
@@ -82,13 +82,13 @@ import { scatter } from "./items/pickups";
 import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { inPoly, publicLand } from "./world/publicLand";
+import { worldSolids } from "./world/worldSolids";
 import { loadWorld } from "./world/world";
 
 const WORLD_URL = "world/";
 const MAX_RENDER_WIDTH = 1920;
 const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
-const DRIVE_KINDS = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service"]);
 const STARTING_CASH = 100; // pounds in your pocket at the start of a new game // placeholder sea until the real one (spec step 5)
 // Start south-west of the castle, level with its towers, looking north-east at it.
 const DEFAULT_START = { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 };
@@ -2703,19 +2703,7 @@ async function start(): Promise<void> {
   // Everything solid besides buildings: walls, fences and hedges (not where the map has one across a road),
   // tree trunks, lampposts, the things outside front doors, and station shelters
   const solidThings = () => {
-    const drivable = buildRoadIndex(world.roads.filter((r) => DRIVE_KINDS.has(r.kind)), manifest.tileSize);
-    const extra: number[][] = [];
-    const HALF: Record<string, number> = { wall: 0.3, fence: 0.12, hedge: 0.5, barbed: 0.12 };
-    // a wall or fence is left open only where it crosses a road you can drive (mapped across the
-    // carriageway): its middle on the road, its ends not both on it. One running alongside a road or a
-    // path stays solid.
-    for (const b of world.barriers)
-      extra.push(...lineSolids(b.points, HALF[b.kind] ?? 0.2, (mx, mz, ax, az, bx, bz) => onRoad(mx, mz, drivable) && !(onRoad(ax, az, drivable) && onRoad(bx, bz, drivable))));
-    for (let i = 0; i < world.trees.length; i += 3) extra.push(postSolid(world.trees[i], world.trees[i + 1], 0.22));
-    for (const l of lamps) extra.push(postSolid(l.x, l.z, 0.12));
-    for (const c of clutterSolids) extra.push(c);
-    for (const sh of shelterSolids) extra.push(sh);
-    obstacles = buildObstacleIndex([...world.solid, ...extra], manifest.tileSize);
+    obstacles = buildObstacleIndex([...worldSolids(world, manifest.tileSize), ...clutterSolids, ...shelterSolids], manifest.tileSize);
   };
   solidThings();
   solidRebuild = solidThings;

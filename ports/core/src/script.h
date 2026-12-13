@@ -64,6 +64,9 @@ class Script {
   Sky tickSky(float dt);
   void setTime(float minutes);
 
+  /** Everything solid (solids.bin's bytes), for walking round; returns how many footprints. */
+  int setSolids(const std::vector<uint8_t>& bytes, float tileSize);
+
   /** The people and the traffic (roads-public.json's text): their shapes once, then each frame each shape's instances. */
   void createTown(const std::string& roadsJson);
   struct Shape {

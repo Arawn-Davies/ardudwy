@@ -4,7 +4,8 @@
  * follow camera, the place names, the language, the look), so the two versions can't drift apart.
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
-import { followCamera, stepWalker, type Walker } from "../player/walker";
+import { WALKER_RADIUS, followCamera, stepWalker, type Walker } from "../player/walker";
+import { type ObstacleIndex, buildObstacleIndex, resolve } from "../world/obstacles";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { t, useLang, type Lang } from "../ui/lang";
 import { wastedWord } from "../ui/wasted";
@@ -47,6 +48,28 @@ const LOOK_SPEED = 2.4; // radians a second at full stick
 const CAMERA_DISTANCE = 4.5;
 const HEAD = 1.5;
 
+/** Everything solid (the bake's solids.bin), once it's read: the walls you and everyone walk round. */
+let obstacles: ObstacleIndex | undefined;
+const clearOf = (x: number, z: number, radius: number) => (obstacles ? resolve(x, z, radius, obstacles) : { x, z });
+
+/** Read the bake's solids.bin: a u32 count, then each footprint as a u32 length and that many f32s. */
+export function setSolids(buffer: ArrayBuffer, tileSize: number): number {
+  const view = new DataView(buffer);
+  const n = view.getUint32(0, true);
+  const footprints: number[][] = [];
+  let at = 4;
+  for (let k = 0; k < n; k++) {
+    const len = view.getUint32(at, true);
+    at += 4;
+    const f = new Array<number>(len);
+    for (let i = 0; i < len; i++) f[i] = view.getFloat32(at + i * 4, true);
+    at += len * 4;
+    footprints.push(f);
+  }
+  obstacles = buildObstacleIndex(footprints, tileSize);
+  return n;
+}
+
 /** How looking about feels: the pause menu's Options, the same settings as the web game's. */
 export const settings: Settings = { ...DEFAULT_SETTINGS };
 const deadzone = (v: number) => (Math.abs(v) < settings.deadzone ? 0 : (v - Math.sign(v) * settings.deadzone) / (1 - settings.deadzone));
@@ -64,6 +87,9 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       yaw -= deadzone(pad.lookX) * speed * dt;
       pitch = Math.max(-1.2, Math.min(0.6, pitch - deadzone(pad.lookY) * (settings.invertY ? -1 : 1) * speed * dt));
       stepWalker(walker, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), run: pad.run, jump: pad.jump }, yaw, dt, floorAt);
+      const clear = clearOf(walker.pos.x, walker.pos.z, WALKER_RADIUS);
+      walker.pos.x = clear.x;
+      walker.pos.z = clear.z;
       const cam = followCamera(walker.pos, yaw, pitch, CAMERA_DISTANCE);
       // never under the ground
       cam.y = Math.max(cam.y, floorAt(cam.x, cam.z) + 0.4);
@@ -293,7 +319,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
         nearIdx = next;
         near = next.map((i) => peds[i]);
       }
-      stepPedestrians(near, graph, dt, ground, (px, pz) => ({ x: px, z: pz }));
+      stepPedestrians(near, graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
       crowd.update(near, graph, ground, x, z, PEDESTRIAN_RANGE, dt);
     },
   };

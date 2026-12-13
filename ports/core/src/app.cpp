@@ -43,6 +43,13 @@ App::App(const AppConfig& cfg) {
       "map data © OpenStreetMap contributors (ODbL).");
   menu_ = script_->menuView();
   // the people: the web game's walkers, near you
+  // everything solid, so you (and everyone) walk round walls and buildings, not through them
+  {
+    const auto t1 = std::chrono::steady_clock::now();
+    const std::string bytes = readText(cfg.worldDir + "solids.bin");
+    const int n = script_->setSolids(std::vector<uint8_t>(bytes.begin(), bytes.end()), 256);
+    std::printf("solids: %d in %.1f s\n", n, std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count());
+  }
   // the people and the traffic: the web game's own, near you
   script_->createTown(readText(cfg.worldDir + "roads-public.json"));
   for (const Script::Shape& sh : script_->townShapes()) {

@@ -244,6 +244,16 @@ std::unordered_map<std::string, uint32_t> Script::coverColours() {
 }
 
 
+int Script::setSolids(const std::vector<uint8_t>& bytes, float tileSize) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[2] = {JS_NewArrayBufferCopy(ctx, bytes.data(), bytes.size()), JS_NewFloat64(ctx, tileSize)};
+  JSValue r = callMethod(ctx, impl_->game, "setSolids", 2, args);
+  int32_t n = 0;
+  JS_ToInt32(ctx, &n, r);
+  JS_FreeValue(ctx, r);
+  return n;
+}
+
 void Script::createTown(const std::string& roadsJson) {
   JSContext* ctx = impl_->ctx;
   JSValue roads = JS_ParseJSON(ctx, roadsJson.c_str(), roadsJson.size(), "roads-public.json");

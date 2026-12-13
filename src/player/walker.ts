@@ -16,6 +16,9 @@ const HEAD_HEIGHT = 1.3; // where the follow camera looks from, a little above t
  * Advance a walker one frame. `pos` is where their feet are. Heading 0 faces
  * north (-Z); positive yaw turns left. `floorAt` is the solid ground.
  */
+/** Metres: how wide a body on foot is, for keeping clear of walls. */
+export const WALKER_RADIUS = 0.22;
+
 export function stepWalker(
   w: Walker,
   input: WalkInput,

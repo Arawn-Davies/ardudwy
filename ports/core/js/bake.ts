@@ -18,6 +18,7 @@ import { parseManifest } from "../../../src/world/manifest";
 import { tileOrigin } from "../../../src/world/tileGrid";
 import { TRIM_RANGE, loadWorld } from "../../../src/world/world";
 import { publicLand } from "../../../src/world/publicLand";
+import { worldSolids } from "../../../src/world/worldSolids";
 import type { Chunk } from "../../../src/world/chunks";
 import { free } from "../../../src/world/chunks";
 
@@ -249,6 +250,28 @@ manifest.tiles.forEach((t, k) => {
     }
 });
 writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
+
+// everything solid (buildings, walls, fences, hedges, trunks, lampposts): a u32 count, then each
+// footprint as a u32 number of values and that many f32 x, z pairs
+{
+  const solids = worldSolids(world, manifest.tileSize);
+  const values = solids.reduce((s, f) => s + f.length, 0);
+  const buf = new ArrayBuffer(4 + solids.length * 4 + values * 4);
+  const view = new DataView(buf);
+  let at = 0;
+  view.setUint32(at, solids.length, true);
+  at += 4;
+  for (const f of solids) {
+    view.setUint32(at, f.length, true);
+    at += 4;
+    for (const v of f) {
+      view.setFloat32(at, v, true);
+      at += 4;
+    }
+  }
+  writeFileSync(out + "solids.bin", new Uint8Array(buf));
+  console.log(`solids: ${solids.length} footprints, ${(buf.byteLength / 1048576).toFixed(1)} MB`);
+}
 
 // the roads walkers and traffic keep to (not the reservoir's land, nor the airfield's airside)
 writeFileSync(out + "roads-public.json", JSON.stringify(publicLand(world).publicRoads));

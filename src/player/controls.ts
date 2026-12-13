@@ -3,7 +3,7 @@ import { keepAboveGround, stepFly } from "../camera/flyCamera";
 import { type Car, type Surface, newCar, stepCar } from "./car";
 import { keepInside } from "../world/interiors";
 import { coast, driveStep } from "./drive";
-import { type Walker, followCamera, stepWalker } from "./walker";
+import { type Walker, followCamera, stepWalker, WALKER_RADIUS } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive" | "pilot";
 export type ControlState = {
@@ -27,7 +27,6 @@ const SHOULDER = 0.9; // metres to their right, so the crosshair is not hidden b
 const CAMERA_CLEARANCE = 0.4; // metres the follow camera stays above the floor
 const CHASE_DISTANCE = 6.5; // metres the camera trails the car
 const REACH = 5; // metres within which the walker can get into the car
-const WALKER_RADIUS = 0.22; // metres
 const CAR_RADIUS = 0.9;
 const CHUTE_FALL = 5; // m/s down under a parachute
 const MPH = 2.23694; // metres per second to miles per hour
