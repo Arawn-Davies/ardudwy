@@ -1,5 +1,6 @@
 #include "render.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
@@ -41,6 +42,8 @@ void Mesh::upload(const Geometry& g) {
     glEnableVertexAttribArray(a);
     glVertexAttribPointer(a, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(a * 12)));
   }
+  glEnableVertexAttribArray(3);
+  glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(36)));
   glBindVertexArray(0);
   count = int(g.i.size());
 }
@@ -55,40 +58,59 @@ void Mesh::free() {
 
 namespace {
 
-const char* VS = R"(#version 300 es
-precision highp float;
+// one vertex shader for single meshes and for instanced plants (INSTANCED: a matrix and colour each)
+const char* VS = R"(
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 aColour;
+layout(location = 3) in float aGlow;
+#ifdef INSTANCED
+layout(location = 4) in vec4 aM0;
+layout(location = 5) in vec4 aM1;
+layout(location = 6) in vec4 aM2;
+layout(location = 7) in vec4 aM3;
+layout(location = 8) in vec3 aTint;
+#endif
 uniform mat4 uViewProj;
 uniform mat4 uModel;
 out vec3 vNormal;
 out vec3 vColour;
 out vec3 vWorld;
+out float vGlow;
 void main() {
-  vec4 w = uModel * vec4(aPos, 1.0);
-  vWorld = w.xyz;
-  vNormal = mat3(uModel) * aNormal;
+#ifdef INSTANCED
+  mat4 m = mat4(aM0, aM1, aM2, aM3);
+  vColour = aColour * aTint;
+#else
+  mat4 m = uModel;
   vColour = aColour;
+#endif
+  vec4 w = m * vec4(aPos, 1.0);
+  vWorld = w.xyz;
+  vNormal = mat3(m) * aNormal;
+  vGlow = aGlow;
   gl_Position = uViewProj * w;
 }
 )";
 
-const char* FS = R"(#version 300 es
-precision highp float;
+const char* FS = R"(
 in vec3 vNormal;
 in vec3 vColour;
 in vec3 vWorld;
+in float vGlow;
 uniform vec3 uSun;
 uniform vec3 uSky;
 uniform vec3 uEye;
 uniform vec2 uFog;
+uniform vec3 uLight;  // the sun's strength, the ambient, and the night (0 day to 1 night)
 out vec4 outColour;
 void main() {
   vec3 n = normalize(vNormal);
-  float sun = max(dot(n, uSun), 0.0);
-  float skyLight = 0.5 + 0.5 * n.y;
-  vec3 lit = vColour * (vec3(1.0, 0.96, 0.88) * sun * 1.1 + uSky * skyLight * 0.55 + vec3(0.06));
+  float sun = max(dot(n, uSun), 0.0) * uLight.x * 0.45;
+  float skyLight = (0.5 + 0.5 * n.y) * uLight.y;
+  vec3 lit = vColour * (vec3(1.0, 0.96, 0.88) * sun + uSky * skyLight * 0.9 + vec3(0.03));
+  // lit windows after dark
+  lit += vGlow * uLight.z * vec3(1.0, 0.72, 0.38) * 0.9;
   float d = length(vWorld - uEye);
   float fog = clamp((d - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
   vec3 c = mix(lit, uSky, fog * fog);
@@ -96,9 +118,10 @@ void main() {
 }
 )";
 
-unsigned compile(unsigned kind, const char* src) {
+unsigned compile(unsigned kind, const char* src, bool instanced = false) {
   unsigned s = glCreateShader(kind);
-  glShaderSource(s, 1, &src, nullptr);
+  const char* parts[2] = {instanced ? "#version 300 es\nprecision highp float;\n#define INSTANCED 1\n" : "#version 300 es\nprecision highp float;\n", src};
+  glShaderSource(s, 2, parts, nullptr);
   glCompileShader(s);
   int ok = 0;
   glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
@@ -113,19 +136,36 @@ unsigned compile(unsigned kind, const char* src) {
 }  // namespace
 
 Renderer::Renderer() {
-  program_ = glCreateProgram();
-  glAttachShader(program_, compile(GL_VERTEX_SHADER, VS));
-  glAttachShader(program_, compile(GL_FRAGMENT_SHADER, FS));
-  glLinkProgram(program_);
-  int ok = 0;
-  glGetProgramiv(program_, GL_LINK_STATUS, &ok);
-  if (!ok) throw std::runtime_error("shader program didn't link");
-  uViewProj_ = glGetUniformLocation(program_, "uViewProj");
-  uModel_ = glGetUniformLocation(program_, "uModel");
-  uSun_ = glGetUniformLocation(program_, "uSun");
-  uSky_ = glGetUniformLocation(program_, "uSky");
-  uEye_ = glGetUniformLocation(program_, "uEye");
-  uFog_ = glGetUniformLocation(program_, "uFog");
+  auto make = [](bool instanced) {
+    Program p;
+    p.id = glCreateProgram();
+    glAttachShader(p.id, compile(GL_VERTEX_SHADER, VS, instanced));
+    glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, FS));
+    glLinkProgram(p.id);
+    int ok = 0;
+    glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
+    if (!ok) throw std::runtime_error("shader program didn't link");
+    p.viewProj = glGetUniformLocation(p.id, "uViewProj");
+    p.model = glGetUniformLocation(p.id, "uModel");
+    p.sun = glGetUniformLocation(p.id, "uSun");
+    p.sky = glGetUniformLocation(p.id, "uSky");
+    p.eye = glGetUniformLocation(p.id, "uEye");
+    p.fog = glGetUniformLocation(p.id, "uFog");
+    p.light = glGetUniformLocation(p.id, "uLight");
+    return p;
+  };
+  plain_ = make(false);
+  instanced_ = make(true);
+}
+
+void Renderer::use(const Program& p) {
+  glUseProgram(p.id);
+  glUniformMatrix4fv(p.viewProj, 1, GL_FALSE, glm::value_ptr(frame_.viewProj));
+  glUniform3fv(p.sun, 1, glm::value_ptr(frame_.sunDir));
+  glUniform3fv(p.sky, 1, glm::value_ptr(frame_.sky));
+  glUniform3fv(p.eye, 1, glm::value_ptr(frame_.eye));
+  glUniform2f(p.fog, frame_.fogNear, frame_.fogFar);
+  glUniform3f(p.light, frame_.sun, frame_.ambient, frame_.night);
 }
 
 void Renderer::begin(const Frame& f, int width, int height) {
@@ -139,12 +179,7 @@ void Renderer::begin(const Frame& f, int width, int height) {
   glEnable(GL_CULL_FACE);
   glCullFace(GL_BACK);
   glFrontFace(GL_CCW);
-  glUseProgram(program_);
-  glUniformMatrix4fv(uViewProj_, 1, GL_FALSE, glm::value_ptr(f.viewProj));
-  glUniform3fv(uSun_, 1, glm::value_ptr(f.sunDir));
-  glUniform3fv(uSky_, 1, glm::value_ptr(f.sky));
-  glUniform3fv(uEye_, 1, glm::value_ptr(f.eye));
-  glUniform2f(uFog_, f.fogNear, f.fogFar);
+  use(plain_);
 }
 
 void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset) {
@@ -153,10 +188,65 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset) {
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(4, 4);
   }
-  glUniformMatrix4fv(uModel_, 1, GL_FALSE, glm::value_ptr(model));
+  glUniformMatrix4fv(plain_.model, 1, GL_FALSE, glm::value_ptr(model));
   glBindVertexArray(m.vao);
   glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_INT, nullptr);
   if (offset) glDisable(GL_POLYGON_OFFSET_FILL);
+}
+
+void Instanced::upload(const Mesh& s, const std::vector<float>& matrices, const std::vector<float>& colours) {
+  free();
+  count = int(colours.size() / 3);
+  if (!count || !s.ready()) return;
+  shape = s;
+  lo = glm::vec3(1e9f);
+  hi = glm::vec3(-1e9f);
+  for (int k = 0; k < count; k++) {
+    const glm::vec3 at(matrices[k * 16 + 12], matrices[k * 16 + 13], matrices[k * 16 + 14]);
+    lo = glm::min(lo, at - glm::vec3(10, 0, 10));
+    hi = glm::max(hi, at + glm::vec3(10, 30, 10));
+  }
+  // per instance: 16 floats of matrix then 3 of colour
+  std::vector<float> data(size_t(count) * 19);
+  for (int k = 0; k < count; k++) {
+    std::copy(&matrices[k * 16], &matrices[k * 16] + 16, &data[size_t(k) * 19]);
+    std::copy(&colours[k * 3], &colours[k * 3] + 3, &data[size_t(k) * 19 + 16]);
+  }
+  glGenVertexArrays(1, &vao);
+  glBindVertexArray(vao);
+  glBindBuffer(GL_ARRAY_BUFFER, shape.vbo);
+  for (int a = 0; a < 3; a++) {
+    glEnableVertexAttribArray(a);
+    glVertexAttribPointer(a, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(a * 12)));
+  }
+  glEnableVertexAttribArray(3);
+  glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(36)));
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, shape.ibo);
+  glGenBuffers(1, &instances);
+  glBindBuffer(GL_ARRAY_BUFFER, instances);
+  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STATIC_DRAW);
+  for (int c = 0; c < 5; c++) {
+    glEnableVertexAttribArray(4 + c);
+    glVertexAttribPointer(4 + c, c < 4 ? 4 : 3, GL_FLOAT, GL_FALSE, 19 * sizeof(float), reinterpret_cast<void*>(uintptr_t(c * 16)));
+    glVertexAttribDivisor(4 + c, 1);
+  }
+  glBindVertexArray(0);
+}
+
+void Instanced::free() {
+  if (instances) glDeleteBuffers(1, &instances);
+  if (vao) glDeleteVertexArrays(1, &vao);
+  instances = vao = 0;
+  count = 0;
+}
+
+void Renderer::draw(const Instanced& m) {
+  if (!m.count) return;
+  use(instanced_);
+  glBindVertexArray(m.vao);
+  glDrawElementsInstanced(GL_TRIANGLES, m.shape.count, GL_UNSIGNED_INT, nullptr, m.count);
+  glBindVertexArray(0);
+  use(plain_);
 }
 
 bool Renderer::visible(const glm::vec3& lo, const glm::vec3& hi, float range) const {

@@ -46,18 +46,27 @@ ports/desktop/build.sh shot 109 140 ports/desktop/out/h.png    # render a frame 
 ports/switch/build.sh                                         # ports/switch/out/ardudwy.nro
 ```
 
-## What's there so far (milestone 1)
+## What's there so far
 
-- **World:** the whole map's terrain from the coarse heights, coloured by land cover; the backdrop
-  hills, the sea, lakes, roads and paths, and buildings (walls and flat roofs).
-- **Streaming:** what's within 2.6 km is streamed in as you go.
-- **Play:** walking (the web game's walker), the follow camera, and the place name in English or
-  Welsh (printed to the console for now).
+- **Milestone 1:** the whole map's terrain from the coarse heights, coloured by land cover; the
+  backdrop hills, the sea, lakes and roads, streamed within 2.6 km; walking (the web game's walker),
+  the follow camera, the place name.
+- **Milestone 2:**
+  - **Buildings** come from the web game's own builders: walls with window openings, pitched slate
+    roofs, glass, frames and doors.
+  - **Trees and bushes** come from the web game's own plant shapes and placement, drawn instanced.
+  - **The clock, the weather and the light** are the web game's own, so the sun moves, the haze
+    follows the weather, and windows light up after dark.
+  - **On-screen text:** place, date, time, weather and moon, in English or Welsh (DejaVu Sans Bold,
+    with Latin Extended-A for ŵ and ŷ).
+  - **The splash screen** with the logo, while the world loads.
+- **Background building:** each square's buildings and plants are built on a thread of their own
+  (`core/src/builder.*`), with a second QuickJS runtime running the same bundle. A square takes 40 to
+  200 ms of JavaScript, so walking never waits on it.
 
 **Next, in order:**
-- On-screen text: the HUD and the place name.
-- Pitched roofs, trees, the castle.
+- The castle.
 - People and traffic (their rules are already TypeScript).
 - Cars.
 - Aircraft.
-- The menu.
+- The menu and settings.

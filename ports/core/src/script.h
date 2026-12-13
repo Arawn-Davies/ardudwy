@@ -7,11 +7,36 @@
 #include <functional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 
 struct PadInput {
   float moveX = 0, moveY = 0, lookX = 0, lookY = 0;
   bool run = false, jump = false;
+};
+
+/** A geometry's arrays from the JS side: positions, normals, colours (if any), indices (if any). */
+struct Arrays {
+  std::vector<float> position, normal, colour;
+  std::vector<uint32_t> index;
+};
+
+/** A square's buildings, built by the web game's own builders. */
+struct BuildingParts {
+  Arrays walls, roofs, glass, frames, doors;
+};
+
+/** Plants in a square: a 4x4 matrix (column-major) and a colour each. */
+struct Plants {
+  int count = 0;
+  std::vector<float> matrices, colours;
+};
+
+/** The clock, the weather and the light, from the web game's own sky. */
+struct Sky {
+  float minutes = 0, sunX = 0, sunY = 1, sunZ = 0, sunStrength = 1, ambient = 0.6f, fog = 0, rain = 0, night = 0;
+  bool lampsOn = false;
+  std::string time, date, weather, moon;
 };
 
 struct View {
@@ -31,6 +56,15 @@ class Script {
   /** Put the player at (x, z), with the place names (places.json's text) and a language ("en" or "cy"). */
   void createPlayer(float x, float z, const std::string& placesJson, const std::string& lang);
   View step(const PadInput& pad, float dt);
+
+  /** The world's buildings and plants (buildings.json's text, trees.bin and bushes.bin). */
+  void createWorld(const std::string& buildingsJson, const std::vector<uint8_t>& trees, const std::vector<uint8_t>& bushes);
+  BuildingParts buildingsIn(float x0, float z0, float x1, float z1);
+  Arrays plantShape(const std::string& kind, bool high);
+  Plants plantsIn(const std::string& kind, float x0, float z0, float x1, float z1);
+  void createSky();
+  Sky tickSky(float dt);
+  void setTime(float minutes);
 
   /** A number from the shared look (src/shared/look.ts), e.g. "SEA_LEVEL", "WALL_COLOUR". */
   double look(const std::string& name);

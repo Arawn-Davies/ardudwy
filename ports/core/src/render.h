@@ -10,6 +10,7 @@ struct Vertex {
   float x, y, z;
   float nx, ny, nz;
   float r, g, b;
+  float glow = 0;  // 1 for what lights up at night (window glass)
 };
 
 /** Triangles on the CPU, before upload. */
@@ -36,6 +37,17 @@ struct Frame {
   glm::vec3 sunDir;  // towards the sun
   glm::vec3 sky;     // fog and sky colour
   float fogNear, fogFar;
+  float sun = 1, ambient = 0.6f, night = 0;  // from the shared sky (lightingAt)
+};
+
+/** Many copies of one shape (plants): a matrix and a colour each. */
+struct Instanced {
+  Mesh shape;  // shared, not owned
+  unsigned vao = 0, instances = 0;
+  int count = 0;
+  glm::vec3 lo{0}, hi{0};
+  void upload(const Mesh& shape, const std::vector<float>& matrices, const std::vector<float>& colours);
+  void free();
 };
 
 class Renderer {
@@ -44,12 +56,17 @@ class Renderer {
   void begin(const Frame& f, int width, int height);
   /** Draw `m` moved by `model`. `offset` pushes it back in depth (for the backdrop under the tiles). */
   void draw(const Mesh& m, const glm::mat4& model = glm::mat4(1), bool offset = false);
+  void draw(const Instanced& m);
   /** Whether a box is in front of the camera and within `range` of it (a cheap cull). */
   bool visible(const glm::vec3& lo, const glm::vec3& hi, float range) const;
 
  private:
-  unsigned program_ = 0;
-  int uViewProj_ = -1, uModel_ = -1, uSun_ = -1, uSky_ = -1, uEye_ = -1, uFog_ = -1;
+  struct Program {
+    unsigned id = 0;
+    int viewProj = -1, model = -1, sun = -1, sky = -1, eye = -1, fog = -1, light = -1;
+  };
+  Program plain_, instanced_;
+  void use(const Program& p);
   Frame frame_{};
 };
 

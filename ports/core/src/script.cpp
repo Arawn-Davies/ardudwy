@@ -10,6 +10,8 @@ struct Script::Impl {
   JSValue game = JS_UNDEFINED;
   JSValue player = JS_UNDEFINED;
   JSValue stepFn = JS_UNDEFINED;
+  JSValue world = JS_UNDEFINED;
+  JSValue sky = JS_UNDEFINED;
 };
 
 namespace {
@@ -54,6 +56,54 @@ JSValue floorAtJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   return JS_NewFloat64(ctx, self->floorAt(float(x), float(z)));
 }
 
+template <typename T>
+std::vector<T> typedArray(JSContext* ctx, JSValueConst obj, const char* name) {
+  std::vector<T> out;
+  JSValue v = JS_GetPropertyStr(ctx, obj, name);
+  if (JS_IsObject(v)) {
+    size_t offset = 0, length = 0, per = 0;
+    JSValue buf = JS_GetTypedArrayBuffer(ctx, v, &offset, &length, &per);
+    if (!JS_IsException(buf)) {
+      size_t size = 0;
+      uint8_t* data = JS_GetArrayBuffer(ctx, &size, buf);
+      if (data && per == sizeof(T)) out.assign(reinterpret_cast<T*>(data + offset), reinterpret_cast<T*>(data + offset + length));
+      JS_FreeValue(ctx, buf);
+    } else {
+      JS_FreeValue(ctx, JS_GetException(ctx));
+    }
+  }
+  JS_FreeValue(ctx, v);
+  return out;
+}
+
+Arrays readArrays(JSContext* ctx, JSValueConst obj) {
+  Arrays a;
+  a.position = typedArray<float>(ctx, obj, "position");
+  a.normal = typedArray<float>(ctx, obj, "normal");
+  a.colour = typedArray<float>(ctx, obj, "colour");
+  a.index = typedArray<uint32_t>(ctx, obj, "index");
+  return a;
+}
+
+std::string str(JSContext* ctx, JSValueConst obj, const char* name) {
+  JSValue v = JS_GetPropertyStr(ctx, obj, name);
+  const char* s = JS_ToCString(ctx, v);
+  std::string out = s ? s : "";
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, v);
+  return out;
+}
+
+/** obj.name(args...), checked; the caller frees the result. */
+JSValue callMethod(JSContext* ctx, JSValueConst obj, const char* name, int argc, JSValue* argv) {
+  JSValue fn = JS_GetPropertyStr(ctx, obj, name);
+  JSValue r = JS_Call(ctx, fn, obj, argc, argv);
+  JS_FreeValue(ctx, fn);
+  for (int k = 0; k < argc; k++) JS_FreeValue(ctx, argv[k]);
+  check(ctx, r, name);
+  return r;
+}
+
 }  // namespace
 
 Script::Script(const std::string& source, std::function<float(float, float)> floor) : floorAt(std::move(floor)), impl_(new Impl) {
@@ -73,6 +123,8 @@ Script::~Script() {
   JSContext* ctx = impl_->ctx;
   JS_FreeValue(ctx, impl_->stepFn);
   JS_FreeValue(ctx, impl_->player);
+  JS_FreeValue(ctx, impl_->world);
+  JS_FreeValue(ctx, impl_->sky);
   JS_FreeValue(ctx, impl_->game);
   JS_FreeContext(ctx);
   JS_FreeRuntime(impl_->rt);
@@ -164,4 +216,88 @@ std::unordered_map<std::string, uint32_t> Script::coverColours() {
   JS_FreeValue(ctx, cover);
   JS_FreeValue(ctx, look);
   return out;
+}
+
+void Script::createWorld(const std::string& buildingsJson, const std::vector<uint8_t>& trees, const std::vector<uint8_t>& bushes) {
+  JSContext* ctx = impl_->ctx;
+  JSValue b = JS_ParseJSON(ctx, buildingsJson.c_str(), buildingsJson.size(), "buildings.json");
+  check(ctx, b, "buildings.json");
+  JSValue args[4] = {b, JS_NewArrayBufferCopy(ctx, trees.data(), trees.size()), JS_NewArrayBufferCopy(ctx, bushes.data(), bushes.size()),
+                     JS_NewCFunction(ctx, floorAtJs, "floorAt", 2)};
+  JS_FreeValue(ctx, impl_->world);
+  impl_->world = callMethod(ctx, impl_->game, "createWorld", 4, args);
+}
+
+void Script::createSky() {
+  JS_FreeValue(impl_->ctx, impl_->sky);
+  impl_->sky = callMethod(impl_->ctx, impl_->game, "createSky", 0, nullptr);
+}
+
+BuildingParts Script::buildingsIn(float x0, float z0, float x1, float z1) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[4] = {JS_NewFloat64(ctx, x0), JS_NewFloat64(ctx, z0), JS_NewFloat64(ctx, x1), JS_NewFloat64(ctx, z1)};
+  JSValue r = callMethod(ctx, impl_->world, "buildingsIn", 4, args);
+  BuildingParts p;
+  const char* names[5] = {"walls", "roofs", "glass", "frames", "doors"};
+  Arrays* parts[5] = {&p.walls, &p.roofs, &p.glass, &p.frames, &p.doors};
+  for (int k = 0; k < 5; k++) {
+    JSValue part = JS_GetPropertyStr(ctx, r, names[k]);
+    *parts[k] = readArrays(ctx, part);
+    JS_FreeValue(ctx, part);
+  }
+  JS_FreeValue(ctx, r);
+  return p;
+}
+
+Arrays Script::plantShape(const std::string& kind, bool high) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[2] = {JS_NewString(ctx, kind.c_str()), JS_NewBool(ctx, high)};
+  JSValue r = callMethod(ctx, impl_->game, "plantShape", 2, args);
+  Arrays a = readArrays(ctx, r);
+  JS_FreeValue(ctx, r);
+  return a;
+}
+
+Plants Script::plantsIn(const std::string& kind, float x0, float z0, float x1, float z1) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[5] = {JS_NewString(ctx, kind.c_str()), JS_NewFloat64(ctx, x0), JS_NewFloat64(ctx, z0), JS_NewFloat64(ctx, x1), JS_NewFloat64(ctx, z1)};
+  JSValue r = callMethod(ctx, impl_->world, "plantsIn", 5, args);
+  Plants p;
+  p.count = int(num(ctx, r, "count"));
+  p.matrices = typedArray<float>(ctx, r, "matrices");
+  p.colours = typedArray<float>(ctx, r, "colours");
+  JS_FreeValue(ctx, r);
+  return p;
+}
+
+Sky Script::tickSky(float dt) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[1] = {JS_NewFloat64(ctx, dt)};
+  JSValue r = callMethod(ctx, impl_->sky, "tick", 1, args);
+  Sky s;
+  s.minutes = float(num(ctx, r, "minutes"));
+  s.sunStrength = float(num(ctx, r, "sunStrength"));
+  s.ambient = float(num(ctx, r, "ambient"));
+  s.fog = float(num(ctx, r, "fog"));
+  s.rain = float(num(ctx, r, "rain"));
+  s.night = float(num(ctx, r, "night"));
+  JSValue lamps = JS_GetPropertyStr(ctx, r, "lampsOn");
+  s.lampsOn = JS_ToBool(ctx, lamps);
+  JS_FreeValue(ctx, lamps);
+  JSValue sun = JS_GetPropertyStr(ctx, r, "sun");
+  s.sunX = float(num(ctx, sun, "x"));
+  s.sunY = float(num(ctx, sun, "y"));
+  s.sunZ = float(num(ctx, sun, "z"));
+  JS_FreeValue(ctx, sun);
+  s.time = str(ctx, r, "time");
+  s.date = str(ctx, r, "date");
+  s.weather = str(ctx, r, "weather");
+  s.moon = str(ctx, r, "moon");
+  JS_FreeValue(ctx, r);
+  return s;
+}
+
+void Script::setTime(float minutes) {
+  JSValue args[1] = {JS_NewFloat64(impl_->ctx, minutes)};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->sky, "setTime", 1, args));
 }

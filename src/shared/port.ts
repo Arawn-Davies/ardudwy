@@ -9,6 +9,12 @@ import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { t, useLang, type Lang } from "../ui/lang";
 import { wastedWord } from "../ui/wasted";
 import * as look from "./look";
+import type * as THREE from "three";
+import { buildBuildingGeometries, parseBuildings, type Building } from "../world/buildings";
+import { buildFacadeGeometries, facadeLayout } from "../world/facades";
+import { decodePlants, plantGeometry, plantTransforms, type PlantKind } from "../world/vegetation";
+import { clockText, lightingAt, newWeather, stepClock, stepWeather, sunAt, type Clock } from "../world/sky";
+import { dateText, moonPhase, today } from "../world/calendar";
 
 export { look };
 
@@ -69,3 +75,74 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
 
 /** A word for going down, in the chosen language. */
 export const goneDown = (r: number, language: Lang) => wastedWord(r, language);
+
+/** A geometry's arrays, for the C++ side to upload as they are. */
+export type Arrays = { position: Float32Array; normal: Float32Array; colour?: Float32Array; index?: Uint32Array };
+const arrays = (g: THREE.BufferGeometry): Arrays => ({
+  position: g.getAttribute("position").array as Float32Array,
+  normal: g.getAttribute("normal").array as Float32Array,
+  colour: g.getAttribute("color")?.array as Float32Array | undefined,
+  index: g.getIndex()?.array as Uint32Array | undefined,
+});
+
+const BUILDING_FOOTING = 2.5; // as the web game (src/world/world.ts): walls go this far into the ground
+
+/**
+ * The world's buildings and plants, built the web game's way: `buildingsJson` is buildings.json, the
+ * plants are trees.bin and bushes.bin.
+ */
+export function createWorld(buildingsJson: unknown, trees: ArrayBuffer, bushes: ArrayBuffer, floorAt: FloorAt) {
+  const buildings: Building[] = parseBuildings(buildingsJson);
+  const plants: Record<PlantKind, Float32Array> = { tree: decodePlants(trees), bush: decodePlants(bushes) };
+  const inside = (x: number, z: number, x0: number, z0: number, x1: number, z1: number) => x >= x0 && x < x1 && z >= z0 && z < z1;
+  return {
+    /** Walls (with their window openings), roofs (pitched where the web game pitches them), glass, frames and doors. */
+    buildingsIn(x0: number, z0: number, x1: number, z1: number) {
+      const list = buildings.filter((b) => inside(b.points[0], b.points[1], x0, z0, x1, z1));
+      const { walls, roofs } = buildBuildingGeometries(list, BUILDING_FOOTING, (b) => facadeLayout(b, floorAt).windows);
+      const f = buildFacadeGeometries(list, floorAt);
+      return { walls: arrays(walls), roofs: arrays(roofs), glass: arrays(f.glass), frames: arrays(f.frames), doors: arrays(f.doors) };
+    },
+    /** The plants standing in a square: a matrix and a colour each. */
+    plantsIn(kind: PlantKind, x0: number, z0: number, x1: number, z1: number) {
+      const all = plants[kind];
+      const picked: number[] = [];
+      for (let i = 0; i < all.length; i += 3) if (inside(all[i], all[i + 1], x0, z0, x1, z1)) picked.push(all[i], all[i + 1], all[i + 2]);
+      return { count: picked.length / 3, ...plantTransforms(new Float32Array(picked), floorAt, kind) };
+    },
+  };
+}
+
+/** One plant's shape, one unit tall. */
+export const plantShape = (kind: PlantKind, high: boolean) => arrays(plantGeometry(kind, high));
+
+/** The clock, the weather and the light: the web game's own. */
+export function createSky(minutes = 10 * 60, day = today()) {
+  const clock: Clock = { minutes, day };
+  const weather = newWeather();
+  return {
+    /** Advance `dt` seconds, and say how the world is lit and what the clock says. */
+    tick(dt: number, rand = Math.random()) {
+      stepClock(clock, dt);
+      stepWeather(weather, dt, () => rand);
+      const light = lightingAt(clock.minutes, weather);
+      const sun = sunAt(clock.minutes);
+      const kind = weather.blend >= 1 ? weather.kind : weather.next;
+      return {
+        minutes: clock.minutes,
+        time: clockText(clock.minutes),
+        date: t(dateText(clock.day ?? day)),
+        weather: t({ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[kind]),
+        moon: light.night > 0.5 ? t(moonPhase(clock.day ?? day, clock.minutes).name) : "",
+        sun: { x: sun.x, y: sun.y, z: sun.z },
+        sunStrength: light.sun,
+        ambient: light.ambient,
+        fog: light.fog,
+        rain: light.rain,
+        night: light.night,
+        lampsOn: light.lampsOn,
+      };
+    },
+    setTime: (m: number) => (clock.minutes = m),
+  };
+}

@@ -20,6 +20,7 @@ void push(Geometry& g, glm::vec3 p, glm::vec3 n, glm::vec3 c) { g.v.push_back({p
 }  // namespace
 
 void setLook(const Look& l) { LOOK = l; }
+const Look& look() { return LOOK; }
 
 Geometry terrainTile(World& w, int index, int stride) {
   Geometry g;
@@ -153,41 +154,20 @@ std::vector<uint32_t> triangulate(const std::vector<float>& xz) {
   return out;
 }
 
-Geometry buildingsIn(const World& w, float x0, float z0, float x1, float z1) {
+Geometry fromArrays(const Arrays& a, uint32_t hex, float glow) {
   Geometry g;
-  for (size_t bi = 0; bi < w.buildings.size(); bi++) {
-    const Building& b = w.buildings[bi];
-    const auto& p = b.points;
-    const int n = int(p.size() / 2);
-    if (n < 3 || p[0] < x0 || p[0] >= x1 || p[1] < z0 || p[1] >= z1) continue;
-    // each its own shade of stone
-    const float shade = 0.85f + 0.3f * float((bi * 2654435761u) % 1000) / 1000.0f;
-    const glm::vec3 wall = rgb(LOOK.wall) * shade, roof = rgb(LOOK.roof);
-    const float bottom = b.base - 2.5f;  // into the ground on a slope
-    // which way round the outline goes, so the walls face out
-    double area = 0;
-    for (int a = 0, c = n - 1; a < n; c = a++) area += double(p[c * 2]) * p[a * 2 + 1] - double(p[a * 2]) * p[c * 2 + 1];
-    const float dir = area > 0 ? 1.0f : -1.0f;
-    for (int a = 0; a < n; a++) {
-      const int c = (a + 1) % n;
-      const float ax = p[a * 2], az = p[a * 2 + 1], cx = p[c * 2], cz = p[c * 2 + 1];
-      const float len = std::hypot(cx - ax, cz - az);
-      if (len < 0.01f) continue;
-      const glm::vec3 normal(-(cz - az) / len * dir, 0, (cx - ax) / len * dir);
-      const uint32_t base = uint32_t(g.v.size());
-      push(g, {ax, bottom, az}, normal, wall);
-      push(g, {cx, bottom, cz}, normal, wall);
-      push(g, {ax, b.top, az}, normal, wall);
-      push(g, {cx, b.top, cz}, normal, wall);
-      if (dir > 0) g.i.insert(g.i.end(), {base, base + 2, base + 1, base + 1, base + 2, base + 3});
-      else g.i.insert(g.i.end(), {base, base + 1, base + 2, base + 1, base + 3, base + 2});
-    }
-    // a flat roof (the web game pitches them; that comes later here)
-    const uint32_t top = uint32_t(g.v.size());
-    for (int a = 0; a < n; a++) push(g, {p[a * 2], b.top, p[a * 2 + 1]}, {0, 1, 0}, roof);
-    const auto tri = triangulate(p);
-    for (size_t k = 0; k + 2 < tri.size(); k += 3) g.i.insert(g.i.end(), {top + tri[k], top + tri[k + 2], top + tri[k + 1]});
+  const size_t n = a.position.size() / 3;
+  if (!n || a.normal.size() != a.position.size()) return g;
+  const glm::vec3 base = rgb(hex);
+  const bool own = a.colour.size() == a.position.size();
+  g.v.reserve(n);
+  for (size_t k = 0; k < n; k++) {
+    const glm::vec3 c = own ? glm::vec3(a.colour[k * 3], a.colour[k * 3 + 1], a.colour[k * 3 + 2]) : base;
+    g.v.push_back({a.position[k * 3], a.position[k * 3 + 1], a.position[k * 3 + 2], a.normal[k * 3], a.normal[k * 3 + 1], a.normal[k * 3 + 2], c.r, c.g, c.b, glow});
   }
+  if (!a.index.empty()) g.i = a.index;
+  else
+    for (uint32_t k = 0; k < n; k++) g.i.push_back(k);
   return g;
 }
 

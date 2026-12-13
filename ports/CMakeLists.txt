@@ -17,10 +17,11 @@ set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(glm quickjs)
 
 add_library(core STATIC
-  core/src/app.cpp core/src/geometry.cpp core/src/render.cpp core/src/script.cpp core/src/splash.cpp core/src/world.cpp
+  core/src/app.cpp core/src/builder.cpp core/src/geometry.cpp core/src/render.cpp core/src/script.cpp core/src/splash.cpp core/src/text.cpp core/src/world.cpp
   core/third_party/glad/src/gles2.c)
 target_include_directories(core PUBLIC core/src core/third_party core/third_party/glad/include)
-target_link_libraries(core PUBLIC glm::glm qjs)
+find_package(Threads REQUIRED)
+target_link_libraries(core PUBLIC glm::glm qjs Threads::Threads)
 
 find_package(SDL2 REQUIRED)
 add_executable(ardudwy sdl/main.cpp)

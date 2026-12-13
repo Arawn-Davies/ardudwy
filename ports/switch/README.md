@@ -40,6 +40,11 @@ Joy-Cons attached, or a Pro Controller.
 
 ## Status
 
-**Milestone 1:** walking the real terrain of the whole map, with roads, buildings, water and the
-sea. Built and rendered on Linux; the `.nro` builds but has not yet been run on a console. The first
-run on hardware will be the real test of the GL context and the controls.
+- **Milestone 1** works on a console: walking the real terrain of the whole map, with roads, water and
+  the sea.
+- **Milestone 2:**
+  - the web game's own buildings (pitched roofs, windows, doors), trees and bushes
+  - the clock, the weather and the light, with lit windows at night
+  - the HUD (place, date, time, weather; English or Welsh)
+  - the splash screen
+- **Background building:** squares are built in the background, so walking doesn't stutter.

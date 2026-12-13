@@ -2,7 +2,7 @@
 // (and keyboard), the clock, and the App from ports/core. Platforms differ only in where the data is
 // and how the app is packaged (ports/switch/, ports/desktop/, later ports/xbox/).
 //
-//   ardudwy [--world DIR/] [--logic FILE] [--lang en|cy] [--at X Z] [--shot OUT.ppm [--frames N]] [--size WxH]
+//   ardudwy [--world DIR/] [--logic FILE] [--lang en|cy] [--at X Z] [--time HH:MM] [--shot OUT.ppm [--frames N]] [--size WxH]
 #include <SDL.h>
 
 #include <cmath>
@@ -22,10 +22,12 @@
 static const char* WORLD_DIR = "sdmc:/switch/ardudwy/world/";
 static const char* LOGIC_FILE = "romfs:/logic.js";
 static const char* LOGO_FILE = "romfs:/logo.png";
+static const char* FONT_FILE = "romfs:/DejaVuSans-Bold.ttf";
 #else
 static const char* WORLD_DIR = "public/world/";
 static const char* LOGIC_FILE = "ports/build/logic.js";
 static const char* LOGO_FILE = "public/logo.png";
+static const char* FONT_FILE = "ports/core/assets/DejaVuSans-Bold.ttf";
 #endif
 
 namespace {
@@ -61,6 +63,7 @@ int main(int argc, char** argv) {
 #endif
   AppConfig cfg;
   cfg.worldDir = WORLD_DIR;
+  cfg.fontFile = FONT_FILE;
   std::string logic = LOGIC_FILE, shot, splashShot;
   int frames = 120, width = 1280, height = 720;
   for (int k = 1; k < argc; k++) {
@@ -74,6 +77,11 @@ int main(int argc, char** argv) {
     } else if (a == "--shot" && k + 1 < argc) shot = argv[++k];
     else if (a == "--frames" && k + 1 < argc) frames = std::stoi(argv[++k]);
     else if (a == "--splash-shot" && k + 1 < argc) splashShot = argv[++k];
+    else if (a == "--time" && k + 1 < argc) {
+      int h = 0, m = 0;
+      std::sscanf(argv[++k], "%d:%d", &h, &m);
+      cfg.startMinutes = float(h * 60 + m);
+    }
     else if (a == "--size" && k + 1 < argc) std::sscanf(argv[++k], "%dx%d", &width, &height);
   }
   cfg.logicSource = readText(logic);
