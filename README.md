@@ -162,6 +162,11 @@ unlocks it, opens it, shuts it and locks it, in turn, and you can only cross
 onto or off the land through the open gate. Walk off leaving it open or
 unlocked and you'll be reminded.
 
+Walls, fences and hedges are solid, as are tree trunks, lampposts, the
+things outside front doors and station shelters: you and your car stop
+against them and slide along them. Where the map has a wall across a road,
+that stretch is left open so the road stays drivable.
+
 Escape (or a controller's Menu button) pauses the game and opens a menu laid
 out like Minecraft's: Back to Game, Options (controller settings, and Video
 Settings for graphics), God Mode, Controls, and About & Credits, each page in

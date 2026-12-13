@@ -50,6 +50,7 @@ import { GOD_DEFAULTS, type GodState, type GodWeather, LIMITS, parseGod } from "
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
+import { lineSolids, postSolid } from "./world/solids";
 import { canCross, gateHint, newGate, operateGate, roadsOutside, zoneTest } from "./world/reservoir";
 import { type Railway, type Train, newTrain, parseRailway, stepTrain, trackAt } from "./world/railway";
 import { type Vehicle, buildDriveGraph, densityAt, spawnVehicle, stepTraffic, vehiclePose } from "./npc/traffic";
@@ -190,12 +191,15 @@ async function start(): Promise<void> {
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
+  const clutterSolids: number[][] = [];
+  const shelterSolids: number[][] = [];
   let inReservoir: (x: number, z: number) => boolean = () => false;
   const reservoirGate = newGate();
   const RESERVOIR_GATE_AT = { x: 372.8, z: 181.5 };
   let lastWalkerAt: { x: number; z: number } | undefined;
   let lastCarAt: { x: number; z: number } | undefined;
   let gateLeftWarned = false;
+  let solidRebuild: (() => void) | undefined;
   let lastDry = { x: 0, z: 0 };
   let waterBodies: { level: number; points: number[] }[] = [];
   const inPoly = (pts: number[], x: number, z: number) => {
@@ -678,6 +682,7 @@ async function start(): Promise<void> {
       if (!mine.length) continue;
       const mesh = new THREE.InstancedMesh(buildClutterGeometry(kind.id), clutterMat, mine.length);
       mine.forEach((p, i) => {
+        clutterSolids.push(postSolid(p.x, p.z, 0.35));
         q.setFromAxisAngle(up, p.yaw);
         m4.compose(new THREE.Vector3(p.x, Math.max(world.groundHeight(p.x, p.z), SEA_LEVEL), p.z), q, one);
         mesh.setMatrixAt(i, m4);
@@ -793,6 +798,7 @@ async function start(): Promise<void> {
         shelter.rotation.y = p.heading;
         shelter.castShadow = true;
         scene.add(shelter);
+        shelterSolids.push(postSolid(sx, sz, 1.5));
         const c = document.createElement("canvas");
         c.width = 512;
         c.height = 128;
@@ -812,6 +818,7 @@ async function start(): Promise<void> {
       }
       // two trains, one each way
       for (const [along, dir] of [[0, 1], [r.length, -1]] as const) trains.push({ t: newTrain(along, dir), cars: [buildTrainCar(true), buildTrainCar(false)] });
+      solidRebuild?.();
       minimap.addLine(r.points, "#2a2a2a", 3);
       minimap.addLine(r.points, "#e8e8e8", 1.5, [6, 6]);
     })
@@ -1559,6 +1566,8 @@ async function start(): Promise<void> {
       dealers: () => [...dealers],
       pickups: () => pickups,
       clock: () => clock,
+      lamps: () => lamps,
+      roads: () => world.roads,
       peds: () => pedestrians,
       groundHeight: (x: number, z: number) => Math.max(world.floorHeight(x, z), SEA_LEVEL),
       trains: () => trains,
@@ -1591,6 +1600,21 @@ async function start(): Promise<void> {
   let last = performance.now();
   let frames = 0;
   let windowStart = last;
+  // Everything solid besides buildings: walls, fences and hedges (not where the map has one across a road),
+  // tree trunks, lampposts, the things outside front doors, and station shelters
+  const solidThings = () => {
+    const roads = buildRoadIndex(world.roads, manifest.tileSize);
+    const extra: number[][] = [];
+    const HALF: Record<string, number> = { wall: 0.3, fence: 0.12, hedge: 0.5 };
+    for (const b of world.barriers) extra.push(...lineSolids(b.points, HALF[b.kind] ?? 0.2, (x, z) => onRoad(x, z, roads)));
+    for (let i = 0; i < world.trees.length; i += 3) extra.push(postSolid(world.trees[i], world.trees[i + 1], 0.22));
+    for (const l of lamps) extra.push(postSolid(l.x, l.z, 0.12));
+    for (const c of clutterSolids) extra.push(c);
+    for (const sh of shelterSolids) extra.push(sh);
+    obstacles = buildObstacleIndex([...world.solid, ...extra], manifest.tileSize);
+  };
+  solidThings();
+  solidRebuild = solidThings;
   buildGraphics();
   buildGodMode();
   applyGraphics();

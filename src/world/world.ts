@@ -36,6 +36,10 @@ export type LoadResult = {
   solid: number[][];
   /** Every building that was read, with its kind and door. */
   buildings: Building[];
+  /** Walls, fences and hedges, as lines. */
+  barriers: { kind: string; points: number[] }[];
+  /** Trees as x, z, height triples. */
+  trees: Float32Array<ArrayBufferLike>;
   /** Lakes and the reservoir, which cars cannot drive into. */
   water: Water[];
   /** The roads and paths that were read, in world coordinates. */
@@ -255,6 +259,8 @@ export async function loadWorld(
   }
 
   let waterList: Water[] = [];
+  let barrierList: { kind: string; points: number[] }[] = [];
+  let treeList: Float32Array<ArrayBufferLike> = new Float32Array(0);
   if (manifest.water) {
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.water.file));
@@ -289,6 +295,7 @@ export async function loadWorld(
           throw new Error(`expected ${entry.count} plants, got ${plants.length / 3}`);
         }
         if (entry.count === 0) continue;
+        if (kind === "tree") treeList = plants;
         const records = Array.from({ length: entry.count }, (_, i) => i);
         const byChunk = groupByChunk(records, (i) => ({ x: plants[i * 3], z: plants[i * 3 + 1] }), tileSize);
         for (const [key, list] of byChunk) {
@@ -309,6 +316,7 @@ export async function loadWorld(
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.barriers.file));
       const all = parseBarriers(JSON.parse(text));
+      barrierList = all;
       const barrierGroup = new THREE.Group();
       barrierGroup.name = "barriers";
       for (const [kind, spec] of Object.entries(BARRIER_KINDS)) {
@@ -439,5 +447,5 @@ export async function loadWorld(
     }
   }
 
-  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList };
+  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList };
 }
