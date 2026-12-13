@@ -86,7 +86,7 @@ export function attachControls(
   /** Asked first when V is pressed; returning true means something else took it (a write-off, say). */
   setSummonGuard(fn: () => boolean): void;
   /** Where a called-for car may park near (x, z): spots on the nearest road, best first. */
-  setParking(fn: (x: number, z: number) => { x: number; z: number; heading: number }[]): void;
+  setParking(fn: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[]): void;
   /** Bring the car to you, as V does. */
   bringCar(): void;
   /** Leave a fresh car at (x, z), getting you out of any you're in. */
@@ -141,9 +141,9 @@ export function attachControls(
     }
     const at = mode === "walk" ? walker.pos : camera.position;
     const where = summonCar(at.x, at.z, yaw);
-    tell(fresh ? `Out you get; your car is parked beside you (${where} when you called it).` : `Your car has been parked ${where} from where you stood.`);
+    tell(fresh ? "Out you get." : `Your car's ${where}.`);
   };
-  let parking: (x: number, z: number) => { x: number; z: number; heading: number }[] = () => [];
+  let parking: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[] = () => [];
   const summonCar = (x: number, z: number, heading: number): string => {
     // on a road: beside you on it, then further along it, facing along it
     for (const spot of parking(x, z)) {
@@ -180,8 +180,14 @@ export function attachControls(
         }
       }
     }
+    // as GTA does: the nearest road, wherever it is
+    const far = parking(x, z, 2000)[0];
+    if (far) {
+      placeCar(far.x, far.z, far.heading);
+      return `on the road, ${Math.round(Math.hypot(far.x - x, far.z - z))} m away`;
+    }
     placeCar(spots[0].x, spots[0].z, heading);
-    return "as near as it could get";
+    return "right beside you";
   };
   const startWalking = (x: number, y: number, z: number) => {
     const floor = floorAt(x, z);
@@ -268,7 +274,7 @@ export function attachControls(
     setTell: (fn: (text: string) => void) => {
       tell = fn;
     },
-    setParking: (fn: (x: number, z: number) => { x: number; z: number; heading: number }[]) => {
+    setParking: (fn: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[]) => {
       parking = fn;
     },
     setSummonGuard: (fn: () => boolean) => {

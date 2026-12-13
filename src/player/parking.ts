@@ -11,7 +11,7 @@ const REACH = 25; // metres from you a road may be
 const STEPS = [0, 6, -6, 12, -12, 18, -18, 24, -24];
 const CLEAR_OF_YOU = 3; // metres: the car never lands on you
 
-export function roadSpots(roads: Road[], x: number, z: number): Spot[] {
+export function roadSpots(roads: Road[], x: number, z: number, reach = REACH): Spot[] {
   let best: { ax: number; az: number; ux: number; uz: number; len: number; t: number; d: number } | undefined;
   for (const r of roads) {
     if (!DRIVABLE.has(r.kind)) continue;
@@ -24,7 +24,7 @@ export function roadSpots(roads: Road[], x: number, z: number): Spot[] {
       const ux = dx / len, uz = dz / len;
       const t = Math.min(len, Math.max(0, (x - ax) * ux + (z - az) * uz));
       const d = Math.hypot(ax + ux * t - x, az + uz * t - z);
-      if (d <= REACH && (!best || d < best.d)) best = { ax, az, ux, uz, len, t, d };
+      if (d <= reach && (!best || d < best.d)) best = { ax, az, ux, uz, len, t, d };
     }
   }
   if (!best) return [];

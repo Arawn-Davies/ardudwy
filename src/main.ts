@@ -1486,7 +1486,7 @@ async function start(): Promise<void> {
   let recovering = false;
   const showRecovery = () => overlay.setDialogue(recovering ? recoveryLines(wallet.cash).join("\n") : undefined);
   // a car you call for parks on the nearest road you can drive (never on the private reservoir land)
-  controls.setParking((x, z) => roadSpots(publicRoads, x, z));
+  controls.setParking((x, z, reach) => roadSpots(publicRoads, x, z, reach));
   controls.setSummonGuard(() => {
     const car = controls.car();
     if (!car || car.damage < 100) return false;
