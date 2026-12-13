@@ -3724,7 +3724,17 @@ async function start(): Promise<void> {
   };
   // One subsystem going wrong must not freeze the screen: log it (once per kind of error), and still draw
   const frameErrors = new Set<string>();
+  // the splash (index.html) fades out once the world is up and the first frame is drawn
+  const splash = document.getElementById("splash");
+  let splashGone = false;
   renderer.setAnimationLoop((now) => {
+    if (!splashGone && splash) {
+      splashGone = true;
+      requestAnimationFrame(() => {
+        splash.style.opacity = "0";
+        setTimeout(() => splash.remove(), 900);
+      });
+    }
     try {
       frame(now);
     } catch (e) {

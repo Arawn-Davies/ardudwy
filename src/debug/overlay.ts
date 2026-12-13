@@ -12,6 +12,7 @@ function box(style: string): HTMLDivElement {
 
 /** Full-page message for failures that stop the game from starting. */
 export function showFatal(message: string): void {
+  document.getElementById("splash")?.remove(); // the message, not the splash
   const el = box(
     "inset:0;display:flex;align-items:center;justify-content:center;" +
       "font-size:16px;white-space:pre-wrap;text-align:center;background:#1d2a33;",

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Ardudwy: a castle of four drum towers on its rock above the bay at sunset. Original artwork. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2a4a"/>
+      <stop offset="0.55" stop-color="#c8573a"/>
+      <stop offset="0.8" stop-color="#f2b25c"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2d5878"/>
+      <stop offset="1" stop-color="#132a3d"/>
+    </linearGradient>
+    <clipPath id="round"><rect width="512" height="512" rx="96"/></clipPath>
+  </defs>
+  <g clip-path="url(#round)">
+    <rect width="512" height="512" fill="url(#sky)"/>
+    <circle cx="150" cy="250" r="54" fill="#ffd58a" opacity="0.85"/>
+    <!-- far hills over the water -->
+    <path d="M0 290 L60 270 L120 282 L190 258 L260 276 L330 262 L400 280 L470 266 L512 274 L512 312 L0 312 Z" fill="#3b4f6b" opacity="0.8"/>
+    <rect y="300" width="512" height="212" fill="url(#sea)"/>
+    <path d="M0 330 h512 M40 350 h180 M300 352 h170 M80 374 h120 M280 380 h150" stroke="#e8a35a" stroke-width="4" stroke-linecap="round" opacity="0.35"/>
+    <!-- the rock, craggy, falling to the shore -->
+    <path d="M40 512 L66 452 L84 430 L96 402 L122 384 L138 362 L176 352 L214 356 L246 346 L292 350 L330 344 L368 358 L392 380 L404 404 L428 430 L446 470 L470 512 Z" fill="#161c24"/>
+    <path d="M96 402 L122 384 L150 392 L130 420 Z M330 344 L368 358 L350 380 L320 366 Z M404 404 L428 430 L406 446 Z" fill="#232b36"/>
+    <!-- the castle: a low curtain wall between four tall drum towers, and the twin-towered gatehouse -->
+    <g fill="#0e1218">
+      <rect x="140" y="286" width="232" height="66"/>
+      <rect x="132" y="276" width="8" height="12"/><rect x="152" y="276" width="8" height="12"/><rect x="172" y="276" width="8" height="12"/><rect x="192" y="276" width="8" height="12"/>
+      <rect x="312" y="276" width="8" height="12"/><rect x="332" y="276" width="8" height="12"/><rect x="352" y="276" width="8" height="12"/><rect x="372" y="276" width="8" height="12"/>
+      <!-- the corner towers, round, taller -->
+      <rect x="106" y="214" width="44" height="140" rx="14"/><rect x="362" y="214" width="44" height="140" rx="14"/>
+      <rect x="104" y="202" width="10" height="16"/><rect x="123" y="202" width="10" height="16"/><rect x="142" y="202" width="10" height="16"/>
+      <rect x="360" y="202" width="10" height="16"/><rect x="379" y="202" width="10" height="16"/><rect x="398" y="202" width="10" height="16"/>
+      <!-- the gatehouse: two towers and the block between -->
+      <rect x="206" y="226" width="100" height="126"/>
+      <rect x="196" y="196" width="40" height="156" rx="12"/><rect x="276" y="196" width="40" height="156" rx="12"/>
+      <rect x="194" y="184" width="10" height="16"/><rect x="211" y="184" width="10" height="16"/><rect x="228" y="184" width="10" height="16"/>
+      <rect x="274" y="184" width="10" height="16"/><rect x="291" y="184" width="10" height="16"/><rect x="308" y="184" width="10" height="16"/>
+      <rect x="240" y="218" width="10" height="12"/><rect x="262" y="218" width="10" height="12"/>
+    </g>
+    <!-- the gate, and a lit window or two -->
+    <path d="M244 352 L244 316 A12 12 0 0 1 268 316 L268 352 Z" fill="#f2b25c"/>
+    <rect x="212" y="246" width="8" height="16" rx="4" fill="#f2b25c" opacity="0.85"/>
+    <rect x="292" y="246" width="8" height="16" rx="4" fill="#f2b25c" opacity="0.85"/>
+    <rect x="124" y="250" width="8" height="14" rx="4" fill="#f2b25c" opacity="0.7"/>
+    <!-- the name -->
+    <rect y="410" width="512" height="102" fill="#0b0f14" opacity="0.55"/>
+    <text x="256" y="482" text-anchor="middle" font-family="Impact, 'Arial Black', 'Helvetica Neue', sans-serif" font-size="78" font-weight="900" letter-spacing="6" fill="#ffffff" stroke="#c8102e" stroke-width="3" paint-order="stroke">ARDUDWY</text>
+  </g>
+</svg>

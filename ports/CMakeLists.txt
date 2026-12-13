@@ -17,7 +17,7 @@ set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(glm quickjs)
 
 add_library(core STATIC
-  core/src/app.cpp core/src/geometry.cpp core/src/render.cpp core/src/script.cpp core/src/world.cpp
+  core/src/app.cpp core/src/geometry.cpp core/src/render.cpp core/src/script.cpp core/src/splash.cpp core/src/world.cpp
   core/third_party/glad/src/gles2.c)
 target_include_directories(core PUBLIC core/src core/third_party core/third_party/glad/include)
 target_link_libraries(core PUBLIC glm::glm qjs)
@@ -33,8 +33,8 @@ else()
 endif()
 
 if(NINTENDO_SWITCH)
-  # the logic bundle goes inside the .nro (romfs:/logic.js); the world data is on the SD card
+  # the logic bundle and the logo go inside the .nro (romfs:/); the world data is on the SD card
   target_link_libraries(ardudwy PRIVATE EGL glapi drm_nouveau)
   nx_generate_nacp(ardudwy.nacp NAME "Ardudwy" AUTHOR "Arawn-Davies" VERSION "0.1.0")
-  nx_create_nro(ardudwy NACP ardudwy.nacp ROMFS ${ROMFS_DIR})
+  nx_create_nro(ardudwy NACP ardudwy.nacp ICON ${CMAKE_CURRENT_SOURCE_DIR}/switch/icon.jpg ROMFS ${ROMFS_DIR})
 endif()

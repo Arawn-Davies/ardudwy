@@ -15,14 +15,17 @@
 
 #include "app.h"
 #include "gl.h"
+#include "splash.h"
 
 #ifdef __SWITCH__
 #include <switch.h>
 static const char* WORLD_DIR = "sdmc:/switch/ardudwy/world/";
 static const char* LOGIC_FILE = "romfs:/logic.js";
+static const char* LOGO_FILE = "romfs:/logo.png";
 #else
 static const char* WORLD_DIR = "public/world/";
 static const char* LOGIC_FILE = "ports/build/logic.js";
+static const char* LOGO_FILE = "public/logo.png";
 #endif
 
 namespace {
@@ -58,7 +61,7 @@ int main(int argc, char** argv) {
 #endif
   AppConfig cfg;
   cfg.worldDir = WORLD_DIR;
-  std::string logic = LOGIC_FILE, shot;
+  std::string logic = LOGIC_FILE, shot, splashShot;
   int frames = 120, width = 1280, height = 720;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
@@ -70,6 +73,7 @@ int main(int argc, char** argv) {
       cfg.startZ = std::stof(argv[++k]);
     } else if (a == "--shot" && k + 1 < argc) shot = argv[++k];
     else if (a == "--frames" && k + 1 < argc) frames = std::stoi(argv[++k]);
+    else if (a == "--splash-shot" && k + 1 < argc) splashShot = argv[++k];
     else if (a == "--size" && k + 1 < argc) std::sscanf(argv[++k], "%dx%d", &width, &height);
   }
   cfg.logicSource = readText(logic);
@@ -101,6 +105,20 @@ int main(int argc, char** argv) {
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 
   try {
+    // the logo while the world loads (a few seconds from an SD card)
+    {
+      Splash splash(LOGO_FILE);
+      int w = width, h = height;
+      SDL_GL_GetDrawableSize(win, &w, &h);
+      for (int k = 0; k < 2; k++) {  // both buffers, so it shows whichever is up
+        splash.draw(w, h);
+        if (!splashShot.empty() && k == 0) {
+          savePpm(splashShot, w, h);
+          std::printf("saved %s\n", splashShot.c_str());
+        }
+        SDL_GL_SwapWindow(win);
+      }
+    }
     App app(cfg);
     SDL_GameController* pad = nullptr;
     for (int k = 0; k < SDL_NumJoysticks() && !pad; k++)
