@@ -11,6 +11,11 @@ class MapView {
   ~MapView();
   /** Draw it `size` px across with its top right at (right, top), round (x, z), you facing `heading`. */
   void draw(int width, int height, float right, float top, float size, float x, float z, float heading);
+  /**
+   * The map in a rectangle (px, from the top left), `range` metres across its width, centred on (cx, cz);
+   * round or square; you (at mx, mz, facing `heading`) as an arrow wherever you are on it.
+   */
+  void drawRect(int width, int height, float x0, float y0, float w, float h, bool round, float cx, float cz, float range, float mx, float mz, float heading);
   bool ready() const { return texture_ != 0; }
 
  private:

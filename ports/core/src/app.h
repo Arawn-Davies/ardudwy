@@ -57,6 +57,8 @@ class App {
   float floorAt(float x, float z) const;
   void hud(int width, int height);
   void drawMenu(int width, int height);
+  void drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels);
+  void drawBigMap(int width, int height);
 
   std::unique_ptr<Pack> pack_;
   std::unique_ptr<Script> script_;
@@ -74,6 +76,12 @@ class App {
   View view_;
   Sky sky_;
   MenuView menu_;
+  std::vector<Script::Mark> marks_;  // the maps' markers, refreshed a few times a second
+  float marksAge_ = 1;
+  int screenH_ = 720;
+  // the large map (D-pad up): open, how far across, where it looks (following you until panned)
+  bool bigOpen_ = false, bigPanned_ = false;
+  float bigRange_ = 1800, bigX_ = 0, bigZ_ = 0;
   double townMs_ = 0;  // what the people and traffic cost (logged every 600 frames)
   int townFrames_ = 0;
 };

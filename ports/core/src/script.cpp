@@ -415,6 +415,23 @@ std::string Script::loadingLine(float seconds, int start, const std::string& lan
   return out;
 }
 
+std::vector<Script::Mark> Script::mapMarks() {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "mapMarks", 0, nullptr);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const nlohmann::json j = nlohmann::json::parse(s ? s : "[]");
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  std::vector<Mark> out;
+  out.reserve(j.size());
+  for (const auto& m : j) out.push_back({m[0].get<float>(), m[1].get<float>(), m[3].get<float>(), m[2].get<uint32_t>(), m[4].get<std::string>(), m[5].get<std::string>()});
+  return out;
+}
+
+void Script::teleport(float x, float z) {
+  JSValue args[2] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z)};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "teleport", 2, args));
+}
+
 HudView Script::hud() {
   JSValue r = callMethod(impl_->ctx, impl_->game, "hud", 0, nullptr);
   const char* s = JS_ToCString(impl_->ctx, r);

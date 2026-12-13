@@ -36,6 +36,9 @@ uniform vec2 uCentre;   // where you are, in the map image's pixels
 uniform vec2 uSize;     // the image's size, pixels
 uniform float uSpan;    // the image's pixels across the corner map
 uniform float uHeading; // which way you face
+uniform vec2 uYou;      // where you are on it, from the middle, in its units (-1 to 1 across)
+uniform float uRound;   // 1: clipped to a circle; 0: the whole rectangle
+uniform float uAspect;  // its height over its width
 out vec4 outColour;
 float side(vec2 p, vec2 a, vec2 b) { return (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y); }
 bool within(vec2 p, vec2 a, vec2 b, vec2 c) {
@@ -44,19 +47,20 @@ bool within(vec2 p, vec2 a, vec2 b, vec2 c) {
 }
 void main() {
   float r = length(vLocal);
-  if (r > 1.0) discard;
-  vec2 px = uCentre + vLocal * uSpan * 0.5;
+  if (uRound > 0.5 && r > 1.0) discard;
+  vec2 px = uCentre + vec2(vLocal.x, vLocal.y * uAspect) * uSpan * 0.5;
   vec3 c = (px.x < 0.0 || px.y < 0.0 || px.x > uSize.x || px.y > uSize.y) ? vec3(0.184, 0.29, 0.165) : texture(uMap, px / uSize).rgb;
   // you: an arrow pointing the way you face (north up), white with a dark edge
   float s = sin(uHeading), co = cos(uHeading);
-  vec2 q = vec2(co * vLocal.x - s * vLocal.y, s * vLocal.x + co * vLocal.y) * 8.0;
+  vec2 l = vec2(vLocal.x - uYou.x, (vLocal.y - uYou.y) * uAspect);
+  vec2 q = vec2(co * l.x - s * l.y, s * l.x + co * l.y) * 8.0 * (uRound > 0.5 ? 1.0 : 1.8);
   vec2 a = vec2(0.0, -1.0), b = vec2(0.7, 0.8), d = vec2(-0.7, 0.8);
   bool inside = within(q, a, b, d);
   bool edge = !inside && within(q * 0.8, a, b, d);
   if (inside) c = vec3(1.0);
   else if (edge) c = vec3(0.1);
   // the rim
-  if (r > 0.97) c = mix(c, vec3(1.0), 0.6);
+  if (uRound > 0.5 && r > 0.97) c = mix(c, vec3(1.0), 0.6);
   outColour = vec4(c, 1.0);
 }
 )";
@@ -125,16 +129,23 @@ MapView::~MapView() {
 }
 
 void MapView::draw(int width, int height, float right, float top, float size, float x, float z, float heading) {
+  drawRect(width, height, width - right - size, top, size, size, true, x, z, RANGE, x, z, heading);
+}
+
+void MapView::drawRect(int width, int height, float x0, float y0, float w, float h, bool round, float cx, float cz, float range, float mx, float mz, float heading) {
   if (!texture_) return;
   glDisable(GL_DEPTH_TEST);
   glDisable(GL_CULL_FACE);
   glUseProgram(program_);
-  glUniform4f(glGetUniformLocation(program_, "uRect"), width - right - size, top, size, size);
+  glUniform4f(glGetUniformLocation(program_, "uRect"), x0, y0, w, h);
   glUniform2f(glGetUniformLocation(program_, "uScreen"), float(width), float(height));
-  glUniform2f(glGetUniformLocation(program_, "uCentre"), (x - x0_) * scale_, (z - z0_) * scale_);
+  glUniform2f(glGetUniformLocation(program_, "uCentre"), (cx - x0_) * scale_, (cz - z0_) * scale_);
   glUniform2f(glGetUniformLocation(program_, "uSize"), float(w_), float(h_));
-  glUniform1f(glGetUniformLocation(program_, "uSpan"), RANGE * scale_);
+  glUniform1f(glGetUniformLocation(program_, "uSpan"), range * scale_);
   glUniform1f(glGetUniformLocation(program_, "uHeading"), heading);
+  glUniform2f(glGetUniformLocation(program_, "uYou"), (mx - cx) / (range / 2), (mz - cz) / (range / 2 * h / w));
+  glUniform1f(glGetUniformLocation(program_, "uRound"), round ? 1.0f : 0.0f);
+  glUniform1f(glGetUniformLocation(program_, "uAspect"), h / w);
   glUniform1i(glGetUniformLocation(program_, "uMap"), 0);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, texture_);

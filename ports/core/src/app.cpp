@@ -161,11 +161,48 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     script_->menuCommand(cmd);
     menu_ = script_->menuView();
   }
+  // the large map (D-pad up, as the web pad's): the left stick moves it, the D-pad's left and right zoom,
+  // A brings it back to you, X takes you to its middle, B or D-pad up closes it; the game goes on
+  PadInput in = pad;
+  if (!menu_.open) {
+    if (!bigOpen_ && pad.up && view_.talkPick < 0) {
+      bigOpen_ = true;
+      bigPanned_ = false;
+      in.up = false;
+    } else if (bigOpen_) {
+      if (pad.b || pad.up) bigOpen_ = false;
+      if (pad.left) bigRange_ = std::min(12000.0f, bigRange_ * 1.25f);
+      if (pad.right) bigRange_ = std::max(200.0f, bigRange_ * 0.8f);
+      if (pad.a) bigPanned_ = false;
+      const float dz = 0.15f;
+      if (std::fabs(pad.moveX) > dz || std::fabs(pad.moveY) > dz) {
+        if (!bigPanned_) {
+          bigX_ = view_.x;
+          bigZ_ = view_.z;
+          bigPanned_ = true;
+        }
+        bigX_ += pad.moveX * dt * bigRange_ * 0.6f;
+        bigZ_ += pad.moveY * dt * bigRange_ * 0.6f;
+      }
+      if (pad.x) {
+        script_->teleport(bigPanned_ ? bigX_ : view_.x, bigPanned_ ? bigZ_ : view_.z);
+        bigOpen_ = false;
+      }
+      in = PadInput{};  // the map has the controller
+      in.lookX = pad.lookX;
+      in.lookY = pad.lookY;
+    }
+  }
   if (!menu_.open) {
     const std::string was = view_.place;
-    view_ = script_->step(pad, std::min(dt, 0.1f));
+    view_ = script_->step(in, std::min(dt, 0.1f));
     if (view_.place != was) std::printf("%s\n", view_.place.c_str());
     sky_ = script_->tickSky(std::min(dt, 0.1f));
+    marksAge_ += dt;
+    if (marksAge_ > 0.25f) {
+      marks_ = script_->mapMarks();
+      marksAge_ = 0;
+    }
     const auto tp = std::chrono::steady_clock::now();
     const auto shapes = script_->stepTown(view_.x, view_.z, std::min(dt, 0.1f), sky_.minutes, view_.camX, view_.camZ, sky_.lampsOn);
     for (size_t k = 0; k < shapes.size() && k < town_.size(); k++) town_[k].update(townShapes_[k], shapes[k].matrices, shapes[k].colours);
@@ -240,16 +277,19 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   }
   if (filtered) post_.end(view_.colour, view_.offset, view_.blur);
   hud(width, height);
+  if (bigOpen_) drawBigMap(width, height);
   if (menu_.open) drawMenu(width, height);
 }
 
 void App::hud(int width, int height) {
+  screenH_ = height;
   const HudView h = script_->hud();
   // the corner map, top right; under it where you are, the date, the time and the weather, as the web game's
   const float s = height / 720.0f;
   const float mapSize = 150 * s;
   map_->draw(width, height, 8 * s, 56 * s, mapSize, view_.x, view_.z, view_.yaw);
   text_->begin(width, height);
+  if (map_->ready()) drawMarks(view_.x, view_.z, 400, width - 8 * s - mapSize, 56 * s, mapSize, mapSize, true, false);
   // the bar across the top, as the web game's: Health and Sanity as bars, Police as rings, cash, and what's in your hand
   {
     const float fs = 15 * s, bh = 26 * s, bw = 70 * s, gap = 16 * s;
@@ -400,5 +440,49 @@ void App::drawMenu(int width, int height) {
     text_->rect(x0 + pad, by, inner, bh, red, done->focused ? 0.38f : 0.22f);
     text_->write(done->text, x0 + cw / 2, by + bh / 2 + 5 * s, 15 * s, white, 0.5f);
   }
+  text_->end();
+}
+
+void App::drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels) {
+  // the web game's markers: each a little shape in its colour (the pint, plane, pig and the rest as squares
+  // and diamonds here), named on the large map
+  // sized as the web game's (its markers are drawn in CSS pixels on a 220 px corner map): by the screen's height
+  const float s = std::max(0.5f, float(screenH_) / 720.0f) * (round ? 0.75f : 1.0f);
+  const float scale = w / range;
+  for (const auto& m : marks_) {
+    const float px = x0 + w / 2 + (m.x - cx) * scale, py = y0 + h / 2 + (m.z - cz) * scale;
+    if (round) {
+      if (std::hypot(px - (x0 + w / 2), py - (y0 + h / 2)) > w / 2 - 2) continue;
+    } else if (px < x0 || py < y0 || px > x0 + w || py > y0 + h) continue;
+    const glm::vec3 c = rgb(m.colour);
+    const float r = std::max(1.2f, m.size * s * 0.8f);
+    if (m.size > 0.5f) {
+      text_->rect(px - r - 1, py - r - 1, 2 * r + 2, 2 * r + 2, glm::vec3(0), 0.6f);
+      if (m.shape == "diamond" || m.shape == "plane") {
+        for (int k = 0; k < int(r); k++) text_->rect(px - k, py - r + k, 2 * k + 1, 1, c);
+        for (int k = 0; k < int(r); k++) text_->rect(px - k, py + r - k, 2 * k + 1, 1, c);
+      } else
+        text_->rect(px - r, py - r, 2 * r, 2 * r, c);
+    }
+    if (labels && !m.label.empty()) text_->write(m.label, px + r + 3, py + 4, 12 * s, glm::vec3(1), 0);
+  }
+}
+
+void App::drawBigMap(int width, int height) {
+  // the large map, as the web game's: most of the screen, north up, with every marker and the places named
+  const float s = height / 720.0f, pad = 30 * s;
+  const float x0 = pad, y0 = pad + 24 * s, w = width - 2 * pad, h = height - 2 * pad - 24 * s;
+  const float cx = bigPanned_ ? bigX_ : view_.x, cz = bigPanned_ ? bigZ_ : view_.z;
+  text_->begin(width, height);
+  text_->rect(0, 0, float(width), float(height), glm::vec3(0), 0.6f);
+  text_->end();
+  map_->drawRect(width, height, x0, y0, w, h, false, cx, cz, bigRange_, view_.x, view_.z, view_.yaw);
+  text_->begin(width, height);
+  drawMarks(cx, cz, bigRange_, x0, y0, w, h, false, bigRange_ < 6000);
+  if (bigPanned_) {
+    text_->rect(x0 + w / 2 - 8 * s, y0 + h / 2 - 1, 16 * s, 2, glm::vec3(1));
+    text_->rect(x0 + w / 2 - 1, y0 + h / 2 - 8 * s, 2, 16 * s, glm::vec3(1));
+  }
+  text_->write("Map · left stick: move · D-pad ←/→: zoom · A: back to you · X: go there · B: close", x0, pad + 12 * s, 15 * s, glm::vec3(1));
   text_->end();
 }

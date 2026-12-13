@@ -130,6 +130,15 @@ class Script {
   void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws);
 
   HudView hud();
+  /** The maps' markers (the web game's, ui/mapMarkers.ts). */
+  struct Mark {
+    float x, z, size;
+    uint32_t colour;
+    std::string shape, label;
+  };
+  std::vector<Mark> mapMarks();
+  /** You, at (x, z) (the large map's "go there"). */
+  void teleport(float x, float z);
   /** The splash's line `seconds` into the load (src/ui/loading.ts), from `start`, in `lang`. */
   std::string loadingLine(float seconds, int start, const std::string& lang);
 

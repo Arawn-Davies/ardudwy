@@ -26,7 +26,8 @@ import { MAX_LEVEL as MAX_WANTED } from "../combat/wanted";
 import type { Actor } from "../npc/behaviour";
 import { STARTING_CASH } from "../items/cash";
 import { hospitalsOf, nearbyStreet, nearestOf } from "../game/wakeUp";
-import { createLoot } from "../game/loot";
+import { PACKET_COLOURS, createLoot } from "../game/loot";
+import { mapMarkers } from "../ui/mapMarkers";
 import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach } from "../air/airport";
 import { type Aircraft, stepAircraft } from "../air/flight";
@@ -140,6 +141,8 @@ let you:
       slot: number; // -1, 0 or 1: the previous or next weapon slot wanted
       /** Put a weapon in your hand (its id; raised to aim if a gun). */
       hold: (id: string, aim: boolean) => void;
+      /** Your car, when you're not in it (for the maps). */
+      car: () => { x: number; z: number } | undefined;
       /** The aircraft you're flying, if you are. */
       flying: () => Aircraft | undefined;
       /** God Mode: a car or bicycle beside you (aircraft not yet), and mending your car. */
@@ -228,6 +231,9 @@ export function hud() {
     cause: downed?.cause ?? "",
   });
 }
+
+/** The people, once the town's made (for the maps). */
+let townPeople: ReturnType<typeof createPeople> | undefined;
 
 /** The traffic and the roads, once the town's made (for taking cars, and the car's grip on the road). */
 let town: { traffic: ReturnType<typeof createTraffic>; roadIndex: RoadIndex } | undefined;
@@ -384,6 +390,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       figure.hold(buildWeaponMesh(id), aim);
     },
     flying: () => (mode === "pilot" ? ownPlane : undefined),
+    car: () => (mode === "drive" || cycling ? undefined : car),
     spawn: (what) => {
       const me = walker.pos;
       const ax = me.x - Math.sin(yaw) * 2, az = me.z - Math.cos(yaw) * 2; // ahead of you
@@ -1168,6 +1175,7 @@ const instancesOf = (m: THREE.InstancedMesh) => ({
  */
 export function createTown(roads: Road[], floorAt: FloorAt) {
   const people = createPeople(roads, floorAt);
+  townPeople = people;
   const traffic = createTraffic(roads, (x, z) => floorAt(x, z));
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
   bikes = placeBikes(roads, 90, 11).map((b) => {
@@ -1441,4 +1449,34 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
       crowd.update(near, graph, ground, x, z, PEDESTRIAN_RANGE, dt);
     },
   };
+}
+
+/**
+ * The maps' markers (ui/mapMarkers.ts, the web game's), as JSON: [x, z, colour (sRGB hex), size, shape,
+ * label?] each, for the corner map and the large map.
+ */
+export function mapMarks(): string {
+  const people = townPeople;
+  const marks = mapMarkers({
+    pubs: [...pubNames].map(([id, name]) => ({ name, door: buildings.find((b) => b.id === id)?.door })),
+    packets: (loot?.pickups ?? []).filter((p) => !p.indoors).map((p) => ({ x: p.x, z: p.z, taken: p.taken, colour: `#${PACKET_COLOURS[p.id].toString(16).padStart(6, "0")}` })),
+    weapons: loot?.weaponPickups,
+    cash: loot?.cashDrops,
+    bikes: bikes.map((b) => ({ x: b.x, z: b.z, shown: b.mesh.visible })),
+    airfield: airport ? { x: airport.apron.x, z: airport.apron.z - 60 } : undefined,
+    parkedAircraft: airport?.fleet.filter((f) => !f.craft.wrecked && f.craft.grounded).map((f) => f.craft),
+    dealers: people ? [...people.dealers].map((i) => people.peds[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, people.graph)) : [],
+    police: people ? people.peds.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, people.graph)) : [],
+    stations: trainService?.stations,
+    trains: trainService ? trainService.trains.map((tr, k) => (tr.done ? undefined : trainService!.pose(k, 0))).filter((p): p is { x: number; z: number; heading: number } => !!p) : [],
+    traffic: town?.traffic.poses(),
+    flights: airport?.flights.filter((f) => f.mesh.visible).map((f) => f.plane),
+    car: you?.car(),
+  });
+  return JSON.stringify(marks.map((m) => [Math.round(m.x), Math.round(m.z), parseInt(m.colour.slice(1), 16), m.size, m.shape ?? "dot", m.label ?? ""]));
+}
+
+/** The large map's "go there" (X): you, at (x, z). */
+export function teleport(x: number, z: number) {
+  you?.controls.respawn(x, z);
 }

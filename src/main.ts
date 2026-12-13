@@ -83,6 +83,7 @@ import { loadManifest } from "./world/manifest";
 import { inPoly, publicLand } from "./world/publicLand";
 import { worldSolids } from "./world/worldSolids";
 import { createSplashProgress } from "./ui/splash";
+import { mapMarkers } from "./ui/mapMarkers";
 import { fallDamage } from "./player/walker";
 import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "./world/rooms";
 import { PACKET_COLOURS, createLoot } from "./game/loot";
@@ -2544,42 +2545,26 @@ async function start(): Promise<void> {
     }
 
     if (minimap.visible() || minimap.bigOpen()) {
-      const marks: MapMarker[] = [];
-      for (const pub of PUBS) {
-        const b = world.buildings.find((x) => x.id === pub.building);
-        if (b?.door) marks.push({ x: b.door[0], z: b.door[1], colour: "#e0a020", size: 4, shape: "pint", label: pub.name });
-      }
-      for (const p of pickups) if (!p.taken) marks.push({ x: p.x, z: p.z, colour: PACKET_CSS[p.id], size: 2.5 });
-      for (const p of weaponPickups) if (!p.taken) marks.push({ x: p.x, z: p.z, colour: "#ff3b3b", size: 3, shape: "weapon" });
-      for (const d of cashDrops) if (!d.taken) marks.push({ x: d.x, z: d.z, colour: "#7ee07a", size: 2.5, shape: "square" });
-      for (const b of bikes) if (b.mesh.visible) marks.push({ x: b.x, z: b.z, colour: "#5ab0ff", size: 2.5, shape: "bike" });
-      for (const b of busStops) marks.push({ x: b.x, z: b.z, colour: "#ffd23f", size: 3, shape: "square" });
-      marks.push({ x: airport.apron.x, z: airport.apron.z - 60, colour: "#9fe3ff", size: 0.1, label: "Llanbedr Airfield" });
-      for (const f of fleet) if (!f.craft.wrecked && f.craft.grounded) marks.push({ x: f.craft.x, z: f.craft.z, colour: "#9fe3ff", size: 4.5, shape: "plane" });
-      for (const c of coaches) if (!c.done) marks.push({ x: c.mesh.position.x, z: c.mesh.position.z, colour: "#c8102e", size: 4, shape: "square" });
-      for (const i of dealers) {
-        const p = pedestrians[i];
-        if (!p || p.down) continue;
-        const at = pedestrianPose(p, walkGraph);
-        marks.push({ x: at.x, z: at.z, colour: "#c8ff3c", size: 4, shape: "diamond" });
-      }
-      for (const a of pedestrians) {
-        if (!a.police || a.down) continue;
-        const at = pedestrianPose(a, walkGraph);
-        marks.push({ x: at.x, z: at.z, colour: "#1c3fb0", size: 3.5, shape: "pig" });
-      }
-      if (rail) {
-        for (const st of rail.stations) marks.push({ x: st.x, z: st.z, colour: "#ffffff", size: 3, shape: "square", label: st.name });
-        trains.forEach((tr, k) => {
-          if (tr.done) return; // its run is over
-          const p = trainPose(k, 0);
-          marks.push({ x: p.x, z: p.z, colour: "#f2c21a", size: 4, shape: "diamond" });
-        });
-      }
-      for (const p of trafficPoses) marks.push({ x: p.x, z: p.z, colour: "#c9ccd0", size: 2 });
-      for (const f of flights) if (f.mesh.visible) marks.push({ x: f.plane.x, z: f.plane.z, colour: "#ffffff", size: 3.5, shape: "plane" });
+      // the maps' markers (ui/mapMarkers.ts, shared with the native ports)
       const car = controls.car();
-      if (car && controls.mode() !== "drive") marks.push({ x: car.x, z: car.z, colour: "#d02a30", size: 3, shape: "square" });
+      const marks: MapMarker[] = mapMarkers({
+        pubs: PUBS.map((pub) => ({ name: pub.name, door: world.buildings.find((x) => x.id === pub.building)?.door })),
+        packets: pickups.map((p) => ({ x: p.x, z: p.z, taken: p.taken, colour: PACKET_CSS[p.id] })),
+        weapons: weaponPickups,
+        cash: cashDrops,
+        bikes: bikes.map((b) => ({ x: b.x, z: b.z, shown: b.mesh.visible })),
+        busStops,
+        airfield: { x: airport.apron.x, z: airport.apron.z - 60 },
+        parkedAircraft: fleet.filter((f) => !f.craft.wrecked && f.craft.grounded).map((f) => f.craft),
+        coaches: coaches.filter((c) => !c.done).map((c) => ({ x: c.mesh.position.x, z: c.mesh.position.z })),
+        dealers: [...dealers].map((i) => pedestrians[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, walkGraph)),
+        police: pedestrians.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, walkGraph)),
+        stations: rail?.stations,
+        trains: rail ? trains.map((tr, k) => (tr.done ? undefined : trainPose(k, 0))).filter((p): p is { x: number; z: number; heading: number } => !!p) : [],
+        traffic: trafficPoses,
+        flights: flights.filter((f) => f.mesh.visible).map((f) => f.plane),
+        car: car && controls.mode() !== "drive" ? car : undefined,
+      });
       // the maps turn with the camera, whatever you're in (on foot, driving, cycling, flying, on a train):
       // the camera's own look, not the on-foot look (which stands still while the aircraft's camera flies)
       camera.getWorldDirection(MAP_LOOK);
