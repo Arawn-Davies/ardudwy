@@ -12,7 +12,7 @@ import { wastedWord } from "../ui/wasted";
 import * as look from "./look";
 import { clockText, lightingAt, newWeather, stepClock, stepWeather, sunAt, type Clock } from "../world/sky";
 import { dateText, moonPhase, today } from "../world/calendar";
-import { DEFAULT_SETTINGS, SETTINGS_KEY, parseSettings, type Settings } from "../input/gamepad";
+import { DEFAULT_SETTINGS, SETTINGS_KEY, padX, parseSettings, type Settings } from "../input/gamepad";
 import { addOptions, createMenuModel } from "../ui/menuModel";
 import * as THREE from "three";
 import type { Road } from "../world/roads";
@@ -414,6 +414,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   let stride = 0;
   let heldId = "";
   let timetable: string | undefined; // the timetable, while it's up
+  let rbChoseAt = -Infinity; // when RB last chose something to take
   let aimZoom = 1; // the field of view's scale, aiming
   let scope = 0;
   let planeRoll = 0; // the chase camera banks with the aircraft
@@ -914,16 +915,19 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         aimZoom = 1 - ads * (1 - (gun?.slot === "rifle" ? 0.3 : 0.6));
         scope = gun?.slot === "rifle" ? ads : ads * 0.35;
       }
-      // what you carry: RB chooses, X takes it (X with a gun in hand reloads), as the web game's pad
+      // what you carry: RB chooses, X takes it (a gun in hand: X reloads, unless RB has just chosen), as the web game's pad
       const carried = SUBSTANCES.filter((sub) => habit.stash[sub.id] > 0);
       if (pad.rb && carried.length) {
         chosenSubstance += 1;
+        rbChoseAt = clockNow;
         const sub = carried[chosenSubstance % carried.length];
         say(`${t(sub.name)} (${habit.stash[sub.id]}). X to take it.`);
       }
       if (pad.x && mode === "walk") {
-        if (combat?.current().magazine) combat.reload();
-        else if (carried.length) {
+        // X: take what RB has just chosen; else reload a gun in hand; else take what you're holding
+        const does = padX(clockNow - rbChoseAt, !!combat?.current().magazine, carried.length > 0);
+        if (does === "reload") combat?.reload();
+        else if (does === "take") {
           const sub = carried[chosenSubstance % carried.length];
           if (take(habit, sub.id)) {
             say(t(`You take the ${sub.name.toLowerCase()}.`));

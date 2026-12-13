@@ -149,7 +149,7 @@ export const CY: Record<string, string> = {
   "shoot / accelerate": "saethu / cyflymu",
   "brake / reverse": "brecio / bacio",
   "talk / fly down": "siarad / hedfan i lawr",
-  "reload (gun in hand) / take what you're holding": "ail-lwytho (gwn yn eich llaw) / cymryd yr hyn sydd gennych",
+  "take what RB chose / reload (gun in hand)": "cymryd yr hyn a ddewisodd RB / ail-lwytho (gwn yn eich llaw)",
   "weapon wheel (hold)": "olwyn arfau (dal)",
   "choose what to take": "dewis beth i'w gymryd",
   menu: "dewislen",

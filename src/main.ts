@@ -61,7 +61,7 @@ import { type Plan, floorLevel, floorUnder } from "./world/storeys";
 import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "./items/pubs";
 import { cheer, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
-import { BUTTONS, FIRE, buttonEdges, parseSettings, SETTINGS_KEY, readPad } from "./input/gamepad";
+import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, readPad } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
 import { GRAPHICS_KEY, type Graphics, PRESETS, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
 import { BEACH_CAR_PARK, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
@@ -1709,9 +1709,15 @@ async function start(): Promise<void> {
     }
     for (const b of down) {
       if (minimap.bigOpen() && (b === 0 || b === 2)) continue;
-      if (b === 2 && combat.current().magazine && controls.mode() === "walk") {
-        combat.reload(); // X with a gun in hand reloads it
-        continue;
+      if (b === 5) rbChoseAt = performance.now() / 1000;
+      if (b === 2 && controls.mode() === "walk") {
+        // X: take what RB has just chosen; else reload a gun in hand; else take what you're holding
+        const carrying = SUBSTANCES.some((sub) => habit.stash[sub.id] > 0);
+        const does = padX(performance.now() / 1000 - rbChoseAt, !!combat.current().magazine, carrying);
+        if (does === "reload") {
+          combat.reload();
+          continue;
+        }
       }
       if (BUTTONS[b]?.key) key(BUTTONS[b].key!, true);
       if ((b === 14 || b === 15) && minimap.bigOpen()) {
@@ -1916,6 +1922,7 @@ async function start(): Promise<void> {
   // most), the shots go truer, and the look slows for fine aim
   let mouseAiming = false;
   let padAiming = false;
+  let rbChoseAt = -Infinity; // when RB last chose something to take (X then takes it, gun or no gun)
   let adsAmount = 0; // 0 hip, 1 fully aimed
   const scope = document.createElement("div");
   scope.style.cssText =
