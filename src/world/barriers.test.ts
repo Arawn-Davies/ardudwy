@@ -134,3 +134,12 @@ test("a wall running at a shallow angle across the carriageway is still cut wher
   const out = openAtRoads([{ id: "w", kind: "wall", points: [-3, -40, 3, 40] }], [lane]); // crosses x = 0 at about 4 degrees
   for (const b of out) for (let i = 0; i < b.points.length; i += 2) expect(Math.abs(b.points[i])).toBeGreaterThan(1.9);
 });
+
+test("no fence across a runway, and none on an apron", () => {
+  const runway = { kind: "runway", width: 30, points: [0, -500, 0, 500] };
+  const across = openAtRoads([{ id: "f", kind: "fence", points: [-100, 0, 100, 0] }], [runway]);
+  for (const b of across) for (let i = 0; i < b.points.length; i += 2) expect(Math.abs(b.points[i])).toBeGreaterThan(15);
+  const apron = [200, -50, 300, -50, 300, 50, 200, 50];
+  const out = openAtRoads([{ id: "g", kind: "fence", points: [150, 0, 350, 0] }], [], [apron]);
+  for (const b of out) for (let i = 0; i < b.points.length; i += 2) expect(b.points[i] <= 200 || b.points[i] >= 300).toBe(true); // up to its edge, never on it
+});

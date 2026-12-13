@@ -435,7 +435,20 @@ async function start(): Promise<void> {
   const reservoirWater = world.water.find((w) => w.id === RESERVOIR_WATER);
   const publicWays = world.roads.filter((r) => ["primary", "secondary", "tertiary", "unclassified", "residential", "service"].includes(r.kind));
   inReservoir = reservoirWater ? zoneTest(reservoirWater.points, publicWays, 6) : () => false;
-  const publicRoads = roadsOutside(world.roads, inReservoir);
+  // Llanbedr airfield's airside (runways, taxiways, aprons, and a margin) is no place for walkers or traffic
+  const airLines = world.airfield ? [...world.airfield.runways, ...world.airfield.taxiways] : [];
+  const nearLine = (p: number[], x: number, z: number, reach: number) => {
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1];
+      const l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - p[i]) * dx + (z - p[i + 1]) * dz) / l2));
+      if (Math.hypot(p[i] + dx * t - x, p[i + 1] + dz * t - z) < reach) return true;
+    }
+    return false;
+  };
+  const inAirside = (x: number, z: number) =>
+    !!world.airfield && (world.airfield.aprons.some((a) => inPoly(a, x, z)) || airLines.some((l) => nearLine(l.points, x, z, l.width / 2 + 10)));
+  const publicRoads = roadsOutside(world.roads, (x, z) => inReservoir(x, z) || inAirside(x, z));
   // the gate (a five-bar farm gate on two posts) and a post-and-wire fence round the private land
   const gateLeaf = new THREE.Group();
   {
@@ -757,57 +770,173 @@ async function start(): Promise<void> {
     flights.push({ plane: newFlight(k, Math.random), mesh, waitUntil: performance.now() / 1000 + k * 25 });
   }
   // Your own aircraft, parked on the apron at Llanbedr: E to climb in, fly it, land it, E to climb out
-  const APRON = { x: AIRFIELD.x + Math.cos(AIRFIELD.heading) * 45, z: AIRFIELD.z - Math.sin(AIRFIELD.heading) * 45 }; // east of the runway's start
+  // Llanbedr airfield as mapped: the planes roll from the end of its longest runway, park on its main
+  // apron and outside its hangars
+  const field = world.airfield;
+  const lineLength = (p: number[]) => {
+    let l = 0;
+    for (let i = 0; i + 3 < p.length; i += 2) l += Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
+    return l;
+  };
+  const polyArea = (p: number[]) => {
+    let a = 0;
+    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) a += (p[j] + p[i]) * (p[j + 1] - p[i + 1]);
+    return Math.abs(a / 2);
+  };
+  const centroidOf = (p: number[]) => {
+    let x = 0, z = 0;
+    for (let i = 0; i < p.length; i += 2) {
+      x += p[i] / (p.length / 2);
+      z += p[i + 1] / (p.length / 2);
+    }
+    return { x, z };
+  };
+  if (field?.runways.length) {
+    const main = field.runways.reduce((a, b) => (lineLength(a.points) >= lineLength(b.points) ? a : b)).points;
+    const end = main.length - 2;
+    Object.assign(AIRFIELD, { x: main[0], z: main[1], heading: Math.atan2(-(main[end] - main[0]), -(main[end + 1] - main[1])) });
+  }
+  const mainApron = field?.aprons.length ? field.aprons.reduce((a, b) => (polyArea(a) >= polyArea(b) ? a : b)) : undefined;
+  const APRON = mainApron ? centroidOf(mainApron) : { x: AIRFIELD.x + Math.cos(AIRFIELD.heading) * 45, z: AIRFIELD.z - Math.sin(AIRFIELD.heading) * 45 };
   const airGround = (x: number, z: number) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
-  // The airfield's aircraft: there's always one on the apron to take. Take it and a fresh one is wheeled
-  // out a little later; the ones you leave stay where you left them (a few at most).
+  // where aircraft are parked: a row on the main apron, and one outside each hangar's doors
+  const parkingSlots: { x: number; z: number; heading: number }[] = [];
+  {
+    const faceRunway = (x: number, z: number) => Math.atan2(-(AIRFIELD.x - x), -(AIRFIELD.z - z));
+    if (mainApron) {
+      const c = centroidOf(mainApron);
+      const spots: { x: number; z: number; d: number }[] = [];
+      for (let dx = -80; dx <= 80; dx += 22)
+        for (let dz = -60; dz <= 60; dz += 22) {
+          const x = c.x + dx, z = c.z + dz;
+          // well inside the apron, wings clear of its edges
+          if ([[0, 0], [9, 0], [-9, 0], [0, 9], [0, -9]].every(([ox, oz]) => inPoly(mainApron, x + ox, z + oz))) spots.push({ x, z, d: Math.hypot(dx, dz) });
+        }
+      for (const sp of spots.sort((a, b) => a.d - b.d).slice(0, 4)) parkingSlots.push({ x: sp.x, z: sp.z, heading: faceRunway(sp.x, sp.z) });
+    }
+    for (const h of field?.hangars ?? []) {
+      const hc = centroidOf(h);
+      const dx = APRON.x - hc.x, dz = APRON.z - hc.z, l = Math.hypot(dx, dz) || 1;
+      const out = Math.sqrt(polyArea(h)) / 2 + 14; // just outside its doors, towards the apron
+      const x = hc.x + (dx / l) * out, z = hc.z + (dz / l) * out;
+      parkingSlots.push({ x, z, heading: Math.atan2(dx / l, dz / l) + Math.PI }); // nose out of the hangar
+    }
+    if (!parkingSlots.length) parkingSlots.push({ x: APRON.x, z: APRON.z, heading: AIRFIELD.heading });
+  }
+  // The airfield's aircraft: one at every spot to begin with; as they're taken, more are wheeled out to
+  // the spots left empty; the ones you leave stay where you left them (a dozen at most).
   type Parked = { craft: Aircraft; mesh: THREE.Group; wreckedAt?: number };
   const fleet: Parked[] = [];
-  const FLEET_MAX = 6;
-  const APRON_RESTOCK = 45; // seconds the apron stands empty before another is wheeled out
-  let apronEmptySince: number | undefined;
-  const wheelOut = () => {
+  const FLEET_MAX = 12;
+  const KEEP_READY = 4; // aircraft standing ready at the field, at least
+  const RESTOCK_EVERY = 20; // seconds between wheeling out another, while there are too few
+  let lastRestock = -Infinity;
+  const wheelOut = (spot = parkingSlots[0]) => {
     const mesh = buildPlaneMesh();
     scene.add(mesh);
-    const entry: Parked = { craft: newAircraft(APRON.x, 0, APRON.z, airGround, AIRFIELD.heading), mesh };
+    const entry: Parked = { craft: newAircraft(spot.x, 0, spot.z, airGround, spot.heading), mesh };
     fleet.push(entry);
     return entry;
   };
-  let ownPlane: Aircraft = wheelOut().craft; // the one you're in, or last climbed into
-  // The airfield itself: a runway north from where the planes start their roll, and an apron where they're
-  // parked (the map data has neither), laid over the ground
-  {
-    const fx = -Math.sin(AIRFIELD.heading), fz = -Math.cos(AIRFIELD.heading); // along the runway
-    const rx = Math.cos(AIRFIELD.heading), rz = -Math.sin(AIRFIELD.heading); // across it
-    const strip = (from: number, to: number, across0: number, across1: number, lift: number, colour: number, dash?: [number, number]) => {
+  for (const spot of parkingSlots) wheelOut(spot);
+  let ownPlane: Aircraft = fleet[0].craft; // the one you're in, or last climbed into
+  // The airfield drawn over the ground: runways (with their centre lines), taxiways, aprons
+  if (field) {
+    const tarmac = new THREE.MeshStandardMaterial({ color: 0x34373a, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 });
+    const apronMat = new THREE.MeshStandardMaterial({ color: 0x5d5f61, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 });
+    const paint = new THREE.MeshStandardMaterial({ color: 0xf0f0f0, roughness: 0.8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5 });
+    const lift = (x: number, z: number, up: number) => airGround(x, z) + up;
+    /** A ribbon along a line, `width` wide, laid over the ground in pieces no longer or wider than 10 m. */
+    const ribbon = (pts: number[], width: number, up: number, mat: THREE.Material, dash?: [number, number]) => {
       const pos: number[] = [];
       const idx: number[] = [];
-      const STEP = 10;
       let n = 0;
-      for (let a = from; a < to; a += STEP) {
-        const b = Math.min(to, a + STEP);
-        if (dash && (((a - from) / (dash[0] + dash[1])) % 1) * (dash[0] + dash[1]) >= dash[0]) continue; // the gaps in a dashed line
-        for (const t of [a, b])
-          for (const c of [across0, across1]) {
-            const x = AIRFIELD.x + fx * t + rx * c, z = AIRFIELD.z + fz * t + rz * c;
-            pos.push(x, Math.max(world.groundHeight(x, z), SEA_LEVEL) + lift, z);
+      let along = 0;
+      const across = Math.max(1, Math.ceil(width / 10));
+      for (let i = 0; i + 3 < pts.length; i += 2) {
+        const ax = pts[i], az = pts[i + 1], bx = pts[i + 2], bz = pts[i + 3];
+        const len = Math.hypot(bx - ax, bz - az);
+        if (len < 0.01) continue;
+        const ux = (bx - ax) / len, uz = (bz - az) / len, rx = -uz, rz = ux;
+        for (let t = 0; t < len; t += 10) {
+          const t1 = Math.min(len, t + 10);
+          const d = along + t;
+          if (dash && d % (dash[0] + dash[1]) >= dash[0]) continue;
+          for (let k = 0; k < across; k++) {
+            const c0 = -width / 2 + (width * k) / across, c1 = -width / 2 + (width * (k + 1)) / across;
+            for (const tt of [t, t1])
+              for (const cc of [c0, c1]) {
+                const x = ax + ux * tt + rx * cc, z = az + uz * tt + rz * cc;
+                pos.push(x, lift(x, z, up), z);
+              }
+            idx.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
+            n += 4;
           }
-        idx.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
-        n += 4;
+        }
+        along += len;
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
       g.setIndex(idx);
       g.computeVertexNormals();
-      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: colour, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 - lift * 10 }));
+      const m = new THREE.Mesh(g, mat);
       m.receiveShadow = true;
       scene.add(m);
     };
-    for (let c = -15; c < 15; c += 10) strip(-20, 1200, c, c + 10, 0.12, 0x34373a); // the runway, in strips that follow the ground
-    strip(-20, 1200, -14, -13.4, 0.14, 0xe8e8e8); // its edges
-    strip(-20, 1200, 13.4, 14, 0.14, 0xe8e8e8);
-    strip(0, 1180, -0.4, 0.4, 0.15, 0xffffff, [24, 16]); // the centre line, dashed
-    for (let c = 25; c < 70; c += 5) strip(-30, 40, c, c + 5, 0.12, 0x5d5f61); // the apron, beside the start of the runway
+    /** An area (an apron) filled with 5 m squares laid over the ground. */
+    const area = (poly: number[], up: number, mat: THREE.Material) => {
+      const xs = poly.filter((_, i) => i % 2 === 0), zs = poly.filter((_, i) => i % 2 === 1);
+      const pos: number[] = [];
+      const idx: number[] = [];
+      let n = 0;
+      for (let x = Math.min(...xs); x < Math.max(...xs); x += 5)
+        for (let z = Math.min(...zs); z < Math.max(...zs); z += 5) {
+          if (!inPoly(poly, x + 2.5, z + 2.5)) continue;
+          for (const [px, pz] of [[x, z], [x + 5, z], [x, z + 5], [x + 5, z + 5]]) pos.push(px, lift(px, pz, up), pz);
+          idx.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
+          n += 4;
+        }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, mat);
+      m.receiveShadow = true;
+      scene.add(m);
+    };
+    for (const r of field.runways) {
+      ribbon(r.points, r.width, 0.12, tarmac);
+      ribbon(r.points, 0.9, 0.16, paint, [24, 16]); // the centre line
+    }
+    for (const t of field.taxiways) ribbon(t.points, t.width, 0.1, tarmac);
+    for (const a of field.aprons) area(a, 0.11, apronMat);
+  }
+  // A few people working there, and the airfield's fire engine and ambulance, by the hangars
+  {
+    const by = parkingSlots.slice(-2);
+    const truck = (colour: number, stripe: number, len: number, x: number, z: number, heading: number) => {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.8, len), new THREE.MeshStandardMaterial({ color: colour, roughness: 0.5 }));
+      body.position.y = 1.6;
+      const band = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.4, len + 0.02), new THREE.MeshStandardMaterial({ color: stripe, roughness: 0.5 }));
+      band.position.y = 1.2;
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.2, 0.3), new THREE.MeshStandardMaterial({ color: 0x2060ff, emissive: 0x1040ff, emissiveIntensity: 0.8 }));
+      lamp.position.set(0, 3.1, -len / 2 + 0.6);
+      g.add(body, band, lamp);
+      g.traverse((o) => (o.castShadow = true));
+      g.position.set(x, airGround(x, z), z);
+      g.rotation.y = heading;
+      scene.add(g);
+    };
+    if (by[0]) truck(0xc8102e, 0xf2d21a, 7.5, by[0].x + 18, by[0].z + 6, by[0].heading); // the fire engine
+    if (by[1]) truck(0xf4f4f0, 0x2a8a3a, 5.6, by[1].x - 16, by[1].z + 6, by[1].heading); // the ambulance
+    parkingSlots.slice(0, 4).forEach((sp, i) => {
+      const f = buildHumanFigure(7700 + i);
+      f.group.position.set(sp.x + 6, airGround(sp.x + 6, sp.z + 3), sp.z + 3);
+      f.group.rotation.y = sp.heading + 1.2;
+      f.group.traverse((o) => (o.castShadow = true));
+      scene.add(f.group);
+    });
   }
   const entryOf = (a: Aircraft) => fleet.find((f) => f.craft === a);
   const besideOwnPlane = () => ({ x: ownPlane.x + Math.cos(ownPlane.heading) * 4, z: ownPlane.z - Math.sin(ownPlane.heading) * 4 });
@@ -1835,6 +1964,35 @@ async function start(): Promise<void> {
       for (const sub of SUBSTANCES) habit.stash[sub.id] += 5;
       overlay.say("Five of everything.");
     });
+    // Spawning: a vehicle beside you, there and then
+    const ahead = (d: number) => {
+      const me = controls.player();
+      const h = controls.heading();
+      return { x: me.x - Math.sin(h) * d, z: me.z - Math.cos(h) * d, heading: h };
+    };
+    ui.action("Spawn a car beside you", () => {
+      if (cycling) getOffBike();
+      const at = ahead(5);
+      controls.parkCarAt(at.x, at.z, at.heading);
+      menu.close();
+      overlay.say("A car, as ordered. E to get in.");
+    });
+    ui.action("Spawn an aircraft in front of you", () => {
+      const at = ahead(15);
+      wheelOut({ x: at.x, z: at.z, heading: at.heading });
+      menu.close();
+      overlay.say("An aircraft, 15 m ahead. Walk up and press E. (Somewhere open to take off.)");
+    });
+    ui.action("Spawn a bicycle beside you", () => {
+      const at = ahead(2);
+      const mesh = buildBikeMesh(0x2a6fb0);
+      mesh.position.set(at.x, airGround(at.x, at.z), at.z);
+      mesh.rotation.set(0, at.heading, 0.25);
+      scene.add(mesh);
+      bikes.push({ x: at.x, z: at.z, heading: at.heading, mesh });
+      menu.close();
+      overlay.say("A bicycle. E to ride it.");
+    });
     ui.action("Start a natural disaster", () => {
       const kinds = ["surge", "earthquake", "gale"] as const;
       startDisaster({ kind: kinds[Math.floor(Math.random() * 3)], start: gameMinute(), length: 0 });
@@ -2250,6 +2408,7 @@ async function start(): Promise<void> {
       trafficPoses: () => trafficPoses,
       bikes: () => bikes,
       fleet: () => fleet,
+      airfield: () => world.airfield,
       trainsAll: () => trains,
       coaches: () => coaches,
       busStops: () => busStops,
@@ -2544,7 +2703,7 @@ async function start(): Promise<void> {
       for (const d of cashDrops) if (!d.taken) marks.push({ x: d.x, z: d.z, colour: "#7ee07a", size: 2.5, shape: "square" });
       for (const b of bikes) if (b.mesh.visible) marks.push({ x: b.x, z: b.z, colour: "#5ab0ff", size: 2.5, shape: "bike" });
       for (const b of busStops) marks.push({ x: b.x, z: b.z, colour: "#ffd23f", size: 3, shape: "square" });
-      marks.push({ x: APRON.x, z: APRON.z - 30, colour: "#9fe3ff", size: 0.1, label: "Llanbedr Airfield" });
+      marks.push({ x: APRON.x, z: APRON.z - 60, colour: "#9fe3ff", size: 0.1, label: "Llanbedr Airfield" });
       for (const f of fleet) if (!f.craft.wrecked && f.craft.grounded) marks.push({ x: f.craft.x, z: f.craft.z, colour: "#9fe3ff", size: 4.5, shape: "plane" });
       for (const c of coaches) if (!c.done) marks.push({ x: c.mesh.position.x, z: c.mesh.position.z, colour: "#c8102e", size: 4, shape: "square" });
       for (const i of dealers) {
@@ -3071,15 +3230,16 @@ async function start(): Promise<void> {
           fleet.splice(i, 1);
         }
       }
-      // the apron is never empty for long: once it's had no aircraft ready for a while, another is wheeled out
+      // never short of aircraft: while there are fewer than a few standing ready, another is wheeled out to
+      // an empty spot every little while
       const flying = controls.mode() === "pilot" ? ownPlane : undefined;
-      const ready = fleet.some((f) => f.craft !== flying && !f.craft.wrecked && f.craft.grounded && Math.hypot(f.craft.x - APRON.x, f.craft.z - APRON.z) < 40);
-      if (ready) apronEmptySince = undefined;
-      else {
-        apronEmptySince ??= secs;
-        if (secs - apronEmptySince > APRON_RESTOCK) {
-          apronEmptySince = undefined;
-          // at most a few about: the oldest left far away goes first
+      const atSpot = (f: Parked) => parkingSlots.some((sp) => Math.hypot(f.craft.x - sp.x, f.craft.z - sp.z) < 15);
+      const ready = fleet.filter((f) => f.craft !== flying && !f.craft.wrecked && f.craft.grounded && atSpot(f)).length;
+      if (ready < KEEP_READY && secs - lastRestock > RESTOCK_EVERY) {
+        const free = parkingSlots.find((sp) => !fleet.some((f) => Math.hypot(f.craft.x - sp.x, f.craft.z - sp.z) < 12));
+        if (free) {
+          lastRestock = secs;
+          // a dozen at most: the oldest left far away goes first
           if (fleet.length >= FLEET_MAX) {
             const me = controls.player();
             const k = fleet.findIndex((f) => f.craft !== flying && Math.hypot(f.craft.x - me.x, f.craft.z - me.z) > 300);
@@ -3088,7 +3248,7 @@ async function start(): Promise<void> {
               fleet.splice(k, 1);
             }
           }
-          wheelOut();
+          wheelOut(free);
         }
       }
       for (const f of fleet) {

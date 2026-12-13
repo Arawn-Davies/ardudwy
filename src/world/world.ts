@@ -21,6 +21,13 @@ import { graphicsWanted } from "../ui/graphics";
 const photos = () => typeof document !== "undefined" && detailWanted() && graphicsWanted().surfaces === "photos";
 import { tileKey, tileOf, tileOrigin } from "./tileGrid";
 
+export type Airfield = {
+  runways: { points: number[]; width: number }[];
+  taxiways: { points: number[]; width: number }[];
+  aprons: number[][];
+  hangars: number[][];
+};
+
 export type LoadResult = {
   group: THREE.Group;
   failed: { key: string; reason: string }[];
@@ -46,6 +53,8 @@ export type LoadResult = {
   water: Water[];
   /** The roads and paths that were read, in world coordinates. */
   roads: Road[];
+  /** Llanbedr airfield's runways, taxiways, aprons and hangars, if built. */
+  airfield?: Airfield;
   /**
    * Fetch the detailed heights of the tiles near (x, z), a few at a time, and drop those far away (worlds
    * with a coarse height file only; otherwise every tile is detailed from the start). Call it each frame.
@@ -551,12 +560,21 @@ export async function loadWorld(
     }
   }
 
+  // Llanbedr airfield (runways, taxiways, aprons, hangars), if it's been built
+  let airfield: Airfield | undefined;
+  try {
+    airfield = JSON.parse(new TextDecoder().decode(await fetchBuf(baseUrl + "airfield.json"))) as Airfield;
+    if (!airfield?.runways) airfield = undefined;
+  } catch {
+    airfield = undefined;
+  }
   if (manifest.barriers) {
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.barriers.file));
       // the reservoir's boundary wall has a gateway where the access track meets it (the gate hangs there)
       // never across a road: a gap wherever one crosses a road you can drive
-      const all = openAtRoads(withBarbedWire(parseBarriers(JSON.parse(text))), roadList).flatMap((b) =>
+      const airLines = airfield ? [...airfield.runways.map((r) => ({ kind: "runway", ...r })), ...airfield.taxiways.map((t) => ({ kind: "taxiway", ...t }))] : [];
+      const all = openAtRoads(withBarbedWire(parseBarriers(JSON.parse(text))), [...roadList, ...airLines], airfield?.aprons ?? []).flatMap((b) =>
         cutGateway(b.points, RESERVOIR_GATE, GATEWAY_HALF).map((points) => ({ ...b, points })),
       );
       barrierList = all;
@@ -794,5 +812,5 @@ export async function loadWorld(
 
   // the lamps' glows follow the floodlights
   const flood = { get value() { return floodlit.value; }, set value(v: number) { floodlit.value = v; for (const g of floodGlows) g.opacity = Math.min(1, v * 1.2); } };
-  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, railHeight, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
+  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
 }

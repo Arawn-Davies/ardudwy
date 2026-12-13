@@ -65,6 +65,7 @@ test("loadWorld requests files relative to the base url", async () => {
     return grid(5);
   });
   expect(seen.sort()).toEqual([
+    "world/airfield.json", // optional: the airfield, where it's been built
     "world/backdrop/height.bin",
     "world/tiles/-1_0/height.bin",
     "world/tiles/0_0/height.bin",

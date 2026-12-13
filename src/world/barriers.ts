@@ -224,7 +224,7 @@ export function buildPostAndRail(barriers: Barrier[], groundHeight: (x: number, 
   return g;
 }
 
-const OPEN_FOR = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service", "track"]);
+const OPEN_FOR = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service", "track", "runway", "taxiway"]);
 const GAP_MARGIN = 0.6; // metres either side of the road the gap runs to
 const CROSSING = Math.cos((25 * Math.PI) / 180); // more than 25 degrees off the road's line counts as crossing it
 
@@ -232,7 +232,20 @@ const CROSSING = Math.cos((25 * Math.PI) / 180); // more than 25 degrees off the
  * Walls, fences and hedges with a gap wherever they cross a road you can drive (a gateway, where the map
  * draws the line straight across): never blocking a road. One running alongside a road is left whole.
  */
-export function openAtRoads(barriers: Barrier[], roads: { kind: string; width: number; points: number[] }[]): Barrier[] {
+export function openAtRoads(
+  barriers: Barrier[],
+  roads: { kind: string; width: number; points: number[] }[],
+  /** Areas no wall or fence may stand in at all (an airfield's aprons), as flat x, z outlines. */
+  clearAreas: number[][] = [],
+): Barrier[] {
+  const inArea = (x: number, z: number) =>
+    clearAreas.some((p) => {
+      let inside = false;
+      for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+        if (p[i + 1] > z !== p[j + 1] > z && x < ((p[j] - p[i]) * (z - p[i + 1])) / (p[j + 1] - p[i + 1]) + p[i]) inside = !inside;
+      }
+      return inside;
+    });
   const CELL = 32;
   type Seg = { ax: number; az: number; ux: number; uz: number; len: number; half: number };
   const cells = new Map<string, Seg[]>();
@@ -278,7 +291,7 @@ export function openAtRoads(barriers: Barrier[], roads: { kind: string; width: n
       const steps = Math.max(1, Math.ceil(len / 0.5));
       for (let k = i === 0 ? 0 : 1; k <= steps; k++) {
         const x = ax + (bx - ax) * (k / steps), z = az + (bz - az) * (k / steps);
-        if (crossing(x, z, dx, dz)) {
+        if (crossing(x, z, dx, dz) || inArea(x, z)) {
           anyCut = true;
           // the road: close the run at the last open point
           if (run.length && last && (run[run.length - 2] !== last[0] || run[run.length - 1] !== last[1])) run.push(last[0], last[1]);

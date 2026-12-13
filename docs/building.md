@@ -59,6 +59,7 @@ docker compose run --rm pipeline python -m ardudwy_pipeline build
 # 4. Place names and the railway, from their committed snapshots.
 docker compose run --rm pipeline python -m ardudwy_pipeline places
 docker compose run --rm pipeline python -m ardudwy_pipeline railway
+docker compose run --rm pipeline python -m ardudwy_pipeline airfield   # Llanbedr's runways, aprons, hangars
 
 # 5. The game
 npm ci
