@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from .config import WorldConfig
-from .grid import bng_to_world
+from .grid import bng_to_world, on_tiles
 from .roads import EDGE_MARGIN, ROAD_WIDTHS, tile_extent
 from .geometry import inside as _inside
 from .terrain import sample_grid
@@ -121,7 +121,7 @@ def build_vegetation(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> 
         rule = TREE if kind == "trees" else BUSH
         for e, n, h in _plant(way["id"], pts, rule, dsm, dtm, roads):
             x, z = bng_to_world(e, n, cfg)
-            if lo_x <= x <= hi_x and lo_z <= z <= hi_z:
+            if lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg):
                 out[kind].append((round(x, 2), round(z, 2), round(h, 2)))
     return out
 

@@ -32,13 +32,15 @@ export type Chunk = {
   range: number;
   standIn?: THREE.Object3D;
   object?: THREE.Object3D;
+  /** Whether it can be built yet (its ground's detailed heights have arrived); always, if absent. */
+  ready?: () => boolean;
 };
 
 /** Past range by this factor, plus this many metres, a hidden chunk is freed (so a quick turn back is free). */
 const FREE_FACTOR = 1.3;
 const FREE_MARGIN = 150;
 
-function free(c: Chunk): void {
+export function free(c: Chunk): void {
   const o = c.object;
   if (!o) return;
   c.parent.remove(o);
@@ -57,7 +59,7 @@ export function streamChunks(chunks: Chunk[], viewerX: number, viewerZ: number, 
     const reach = c.range * distance;
     if (d <= reach) {
       if (c.object) c.object.visible = true;
-      else wanted.push({ c, d });
+      else if (!c.ready || c.ready()) wanted.push({ c, d });
     } else if (c.object) {
       if (d > reach * FREE_FACTOR + FREE_MARGIN) free(c);
       else c.object.visible = false;

@@ -1,15 +1,22 @@
-from pathlib import Path
+from dataclasses import replace
 
-from ardudwy_pipeline.config import load_config
+from ardudwy_pipeline.config import WorldConfig
 from ardudwy_pipeline.grid import (
     bng_to_world,
+    on_tiles,
     slice_tiles,
+    split_on_tiles,
     tile_of,
     tile_origin_bng,
     world_to_bng,
 )
 
-CFG = load_config(Path("world.toml"))
+# Harlech on its own, as the world was first built
+CFG = WorldConfig(
+    origin_e=258100, origin_n=331250, tile_size=256,
+    bounds_e=(256800, 259200), bounds_n=(330200, 332400),
+    backdrop_spacing=100, backdrop_samples=801,
+)
 
 
 def test_origin_maps_to_zero():
@@ -50,3 +57,30 @@ def test_grid_ref_10km():
     assert grid_ref_10km(258100, 331250) == "sh53"
     assert grid_ref_10km(538000, 181000) == "tq38"
     assert grid_ref_10km(0, 0) == "sv00"
+
+
+def test_areas_take_the_tiles_of_each_rectangle_and_none_between():
+    two = replace(CFG, areas=((258100, 331250 - 256, 258100 + 256, 331250), (258100 + 1024, 331250 - 256, 258100 + 1280, 331250)))
+    assert slice_tiles(two) == [(0, 0), (4, 0)]
+
+
+def test_without_areas_the_bounds_are_the_one_area():
+    assert slice_tiles(replace(CFG, areas=())) == slice_tiles(CFG)
+
+
+def test_on_tiles_keeps_a_margin_from_the_edge_of_the_tiles():
+    one = replace(CFG, areas=((258100, 331250 - 256, 258100 + 256, 331250),))
+    assert on_tiles(128, 128, one)
+    assert not on_tiles(300, 128, one)
+    assert not on_tiles(1, 128, one)  # within the edge margin
+    assert on_tiles(1, 128, one, margin=0)
+
+
+def test_a_line_running_off_the_tiles_and_back_is_split_into_the_parts_on_them():
+    two = replace(CFG, areas=((258100, 331250 - 256, 258100 + 256, 331250), (258100 + 1024, 331250 - 256, 258100 + 1280, 331250)))
+    runs = split_on_tiles([(10.0, 128.0), (1270.0, 128.0)], two)
+    assert len(runs) == 2
+    assert runs[0][0] == (10.0, 128.0)
+    assert 240 < runs[0][-1][0] <= 252
+    assert 1028 <= runs[1][0][0] < 1040
+    assert runs[1][-1] == (1270.0, 128.0)

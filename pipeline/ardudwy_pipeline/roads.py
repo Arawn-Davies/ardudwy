@@ -1,7 +1,7 @@
 """Roads and paths from the OpenStreetMap snapshot, in world coordinates."""
 
 from .config import WorldConfig
-from .grid import bng_to_world, slice_tiles
+from .grid import bng_to_world, slice_tiles, split_on_tiles
 
 # Carriageway width in metres by OSM highway value. Anything else is not drawn.
 ROAD_WIDTHS = {
@@ -102,7 +102,8 @@ def build_roads(snapshot: dict, cfg: WorldConfig) -> list[dict]:
         if kind not in ROAD_WIDTHS:
             continue
         world = [bng_to_world(e, n, cfg) for e, n in way["points"]]
-        for run_index, run in enumerate(_clip_polyline(world, box)):
+        runs = [part for run in _clip_polyline(world, box) for part in split_on_tiles(run, cfg)]
+        for run_index, run in enumerate(runs):
             road = {"id": f"{way['id']}:{run_index}", "kind": kind, "width": ROAD_WIDTHS[kind]}
             if "name" in tags:
                 road["name"] = tags["name"]

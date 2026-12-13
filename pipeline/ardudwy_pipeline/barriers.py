@@ -5,7 +5,7 @@ than a wall in the wrong place.
 """
 
 from .config import WorldConfig
-from .grid import bng_to_world
+from .grid import bng_to_world, split_on_tiles
 from .roads import EDGE_MARGIN, _clip_polyline, tile_extent
 
 KINDS = {
@@ -26,7 +26,8 @@ def build_barriers(snapshot: dict, cfg: WorldConfig) -> list[dict]:
         if kind is None or len(way["points"]) < 2:
             continue
         world = [bng_to_world(e, n, cfg) for e, n in way["points"]]
-        for run_index, run in enumerate(_clip_polyline(world, box)):
+        runs = [part for run in _clip_polyline(world, box) for part in split_on_tiles(run, cfg)]
+        for run_index, run in enumerate(runs):
             out.append(
                 {
                     "id": f"{way['id']}:{run_index}",

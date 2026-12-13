@@ -363,7 +363,7 @@ async function start(): Promise<void> {
   window.addEventListener("resize", resize);
   resize();
 
-  const world = await loadWorld(manifest, WORLD_URL, fetchBuf);
+  const world = await loadWorld(manifest, WORLD_URL, fetchBuf, { x: START.x, z: START.z });
   scene.add(world.group);
   // everything in range of the start, built before the first frame (shadows are set as each piece is built)
   streamChunks(world.chunks, START.x, START.z, gfx.distance, Infinity);
@@ -1705,6 +1705,7 @@ async function start(): Promise<void> {
     const focus = controls.player();
     followSun(focus.x, focus.y, focus.z);
     // build what's come into range (a couple of pieces a frame, nearest first) and free what's far behind
+    world.update(camera.position.x, camera.position.z); // detailed ground fetched near you, dropped far away
     streamChunks(world.chunks, camera.position.x, camera.position.z, gfx.distance, CHUNKS_PER_FRAME);
     // what you have taken, and what you pick up
     stepHabit(habit, dt);

@@ -20,14 +20,71 @@ def tile_of(x: float, z: float, tile_size: int) -> tuple[int, int]:
     return (math.floor(x / tile_size), math.floor(z / tile_size))
 
 
+def _areas(cfg: WorldConfig) -> tuple[tuple[int, int, int, int], ...]:
+    return cfg.areas or ((cfg.bounds_e[0], cfg.bounds_n[0], cfg.bounds_e[1], cfg.bounds_n[1]),)
+
+
 def slice_tiles(cfg: WorldConfig) -> list[tuple[int, int]]:
-    """Every tile touching the configured bounds, sorted by tz then tx."""
-    x_min, z_min = bng_to_world(cfg.bounds_e[0], cfg.bounds_n[1], cfg)
-    x_max, z_max = bng_to_world(cfg.bounds_e[1], cfg.bounds_n[0], cfg)
+    """Every tile touching any of the configured areas (or the bounds), sorted by tz then tx."""
     s = cfg.tile_size
-    tx0, tz0 = math.floor(x_min / s), math.floor(z_min / s)
-    tx1, tz1 = math.ceil(x_max / s) - 1, math.ceil(z_max / s) - 1
-    return [(tx, tz) for tz in range(tz0, tz1 + 1) for tx in range(tx0, tx1 + 1)]
+    tiles: set[tuple[int, int]] = set()
+    for e0, n0, e1, n1 in _areas(cfg):
+        x_min, z_min = bng_to_world(e0, n1, cfg)
+        x_max, z_max = bng_to_world(e1, n0, cfg)
+        tx0, tz0 = math.floor(x_min / s), math.floor(z_min / s)
+        tx1, tz1 = math.ceil(x_max / s) - 1, math.ceil(z_max / s) - 1
+        tiles.update((tx, tz) for tz in range(tz0, tz1 + 1) for tx in range(tx0, tx1 + 1))
+    return sorted(tiles, key=lambda t: (t[1], t[0]))
+
+
+_tile_sets: dict[int, frozenset] = {}
+
+
+def on_tiles(x: float, z: float, cfg: WorldConfig, margin: float = 4.0) -> bool:
+    """Whether (x, z) lies on the detailed tiles, at least `margin` metres from their outer edge."""
+    tiles = _tile_sets.get(id(cfg))
+    if tiles is None:
+        tiles = _tile_sets[id(cfg)] = frozenset(slice_tiles(cfg))
+    s = cfg.tile_size
+    m = max(0.0, margin - 1e-6)  # exactly `margin` from the edge still counts
+    return all(
+        tile_of(x + dx * m, z + dz * m, s) in tiles
+        for dx, dz in ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1))
+    )
+
+
+def split_on_tiles(points: list[tuple[float, float]], cfg: WorldConfig, step: float = 4.0, margin: float = 4.0) -> list[list[tuple[float, float]]]:
+    """The parts of a line lying on the detailed tiles, as runs of two or more points."""
+    runs: list[list[tuple[float, float]]] = []
+    current: list[tuple[float, float]] = []
+    dense: list[tuple[tuple[float, float], bool]] = []  # (point, original corner?)
+    for i, (p, q) in enumerate(zip(points, points[1:])):
+        n = max(1, math.ceil(math.hypot(q[0] - p[0], q[1] - p[1]) / step))
+        if i == 0:
+            dense.append((p, True))
+        for k in range(1, n + 1):
+            t = k / n
+            dense.append(((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t), k == n))
+    prev: tuple[float, float] | None = None
+    for pt, corner in dense:
+        if on_tiles(pt[0], pt[1], cfg, margin):
+            # a run starts at the first point back on the tiles, and keeps the line's own corners
+            if not current or corner:
+                current.append(pt)
+        elif current:
+            # it ends at the last point that was on the tiles
+            if prev is not None and prev != current[-1]:
+                current.append(prev)
+            if len(current) > 1:
+                runs.append(current)
+            current = []
+        prev = pt
+    if current:
+        if prev is not None and prev != current[-1]:
+            current.append(prev)
+        if len(current) > 1:
+            runs.append(current)
+    return runs
 
 
 def tile_origin_bng(tx: int, tz: int, cfg: WorldConfig) -> tuple[int, int]:

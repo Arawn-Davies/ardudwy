@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
 import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, parseBarriers, withBarbedWire } from "./barriers";
 import { type Building, buildBuildingGeometries, parseBuildings } from "./buildings";
-import { type Chunk, groupByChunk } from "./chunks";
+import { type Chunk, free, groupByChunk } from "./chunks";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
@@ -45,6 +45,11 @@ export type LoadResult = {
   water: Water[];
   /** The roads and paths that were read, in world coordinates. */
   roads: Road[];
+  /**
+   * Fetch the detailed heights of the tiles near (x, z), a few at a time, and drop those far away (worlds
+   * with a coarse height file only; otherwise every tile is detailed from the start). Call it each frame.
+   */
+  update: (x: number, z: number) => void;
   /** How brightly the castle's floodlights shine, 0 (off) to 1: set it each frame (on with the street lights). */
   floodlit: { value: number };
 };
@@ -117,6 +122,8 @@ export async function loadWorld(
   manifest: WorldManifest,
   baseUrl: string,
   fetchBuf: (url: string) => Promise<ArrayBuffer>,
+  /** Where play starts: the detailed ground round it is fetched before the world is handed back. */
+  near?: { x: number; z: number },
 ): Promise<LoadResult> {
   const group = new THREE.Group();
   const failed: LoadResult["failed"] = [];
@@ -143,7 +150,9 @@ export async function loadWorld(
   const COVER_VARIATION = 0.07;
   const backdropMaterial = new THREE.MeshStandardMaterial({ color: 0x7d9478, roughness: 1 });
 
-  const tileJobs = manifest.tiles.map(async (t) => {
+  type Tile = WorldManifest["tiles"][number];
+  // A tile's detailed heights and land-cover colours, fetched
+  const fetchTile = async (t: Tile) => {
     const heights = decodeHeights(await fetchBuf(baseUrl + t.file), samples, height);
     let colour: ((i: number, j: number, out: number[]) => void) | undefined;
     if (t.cover && manifest.cover) {
@@ -155,35 +164,48 @@ export async function loadWorld(
         failed.push({ key: `cover:${tileKey(t.tx, t.tz)}`, reason: reasonOf(e) });
       }
     }
+    return { heights, colour };
+  };
+  const valid = TILE_LEVELS.filter((l) => (samples - 1) % l.stride === 0);
+  const coarsest = valid[valid.length - 1];
+  const centreOf = (t: Tile) => {
     const o = tileOrigin(t.tx, t.tz, tileSize);
-    const levelMesh = (stride: number) => {
-      const m = new THREE.Mesh(
-        buildTerrainGeometry(heights, samples, spacing, stride, { skirt: spacing * stride * SKIRT_PER_STRIDE, colour }),
-        colour ? coveredMaterial : tileMaterial,
-      );
-      m.position.set(-tileSize / 2, 0, -tileSize / 2);
-      return m;
-    };
-    const valid = TILE_LEVELS.filter((l) => (samples - 1) % l.stride === 0);
-    const coarsest = valid[valid.length - 1];
-    // the coarsest level stays for the whole game (it is small), shown wherever the finer ones aren't
+    return { x: o.x + tileSize / 2, z: o.z + tileSize / 2 };
+  };
+  const levelMesh = (heights: Float32Array, n: number, step: number, stride: number, colour?: (i: number, j: number, out: number[]) => void) => {
+    const m = new THREE.Mesh(
+      buildTerrainGeometry(heights, n, step, stride, { skirt: step * stride * SKIRT_PER_STRIDE, colour }),
+      colour ? coveredMaterial : tileMaterial,
+    );
+    m.position.set(-tileSize / 2, 0, -tileSize / 2);
+    return m;
+  };
+  // the coarsest ground stays for the whole game (it is small), shown wherever the finer levels aren't
+  const coarseMesh = (t: Tile, mesh: THREE.Mesh) => {
     const coarse = new THREE.Group();
-    coarse.add(levelMesh(coarsest.stride));
+    coarse.add(mesh);
     coarse.name = `tile:${tileKey(t.tx, t.tz)}:coarse`;
-    coarse.position.set(o.x + tileSize / 2, 0, o.z + tileSize / 2);
-    shade(coarse);
-    // the finer levels are built when you come near and freed when you leave
-    const fine = valid.slice(0, -1);
-    const build = () => {
-      const lod = new THREE.LOD();
-      for (const level of fine) lod.addLevel(levelMesh(level.stride), level.distance);
-      // Anchored at the tile's centre, because that is where the level's distance is measured from.
-      lod.name = `tile:${tileKey(t.tx, t.tz)}`;
-      lod.position.copy(coarse.position);
-      return shade(lod);
-    };
-    return { key: tileKey(t.tx, t.tz), coarse, build, centre: { x: o.x + tileSize / 2, z: o.z + tileSize / 2 }, heights };
-  });
+    const c = centreOf(t);
+    coarse.position.set(c.x, 0, c.z);
+    return shade(coarse);
+  };
+  // the finer levels are built when you come near and freed when you leave
+  const fineBuild = (t: Tile, heights: Float32Array, colour?: (i: number, j: number, out: number[]) => void) => () => {
+    const lod = new THREE.LOD();
+    for (const level of valid.slice(0, -1)) lod.addLevel(levelMesh(heights, samples, spacing, level.stride, colour), level.distance);
+    // Anchored at the tile's centre, because that is where the level's distance is measured from.
+    lod.name = `tile:${tileKey(t.tx, t.tz)}`;
+    const c = centreOf(t);
+    lod.position.set(c.x, 0, c.z);
+    return shade(lod);
+  };
+  const tileJobs = manifest.coarse
+    ? []
+    : manifest.tiles.map(async (t) => {
+        const { heights, colour } = await fetchTile(t);
+        const coarse = coarseMesh(t, levelMesh(heights, samples, spacing, coarsest.stride, colour));
+        return { key: tileKey(t.tx, t.tz), coarse, build: fineBuild(t, heights, colour), centre: centreOf(t), heights };
+      });
 
   const b = manifest.backdrop;
   const backdropJob = (async () => {
@@ -217,6 +239,30 @@ export async function loadWorld(
     Promise.allSettled([backdropJob]),
   ]);
 
+  // A world with a coarse height file: every tile's heights on a 4 m grid from the start, the detailed
+  // ones fetched as you come near (update)
+  const coarseHeights = new Map<string, Float32Array>();
+  const coarseStandIns = new Map<string, THREE.Object3D>();
+  if (manifest.coarse) {
+    const c = manifest.coarse;
+    try {
+      const all = await fetchBuf(baseUrl + c.file);
+      const per = c.samples * c.samples * 2;
+      if (all.byteLength !== per * manifest.tiles.length) throw new Error(`expected ${per * manifest.tiles.length} bytes, got ${all.byteLength}`);
+      const step = tileSize / (c.samples - 1);
+      manifest.tiles.forEach((t, k) => {
+        const h = decodeHeights(all.slice(k * per, (k + 1) * per), c.samples, height);
+        const key = tileKey(t.tx, t.tz);
+        coarseHeights.set(key, h);
+        // the distant ground: every other coarse sample (as coarse as the old coarsest level)
+        const standIn = coarseMesh(t, levelMesh(h, c.samples, step, Math.max(1, coarsest.stride / c.stride)));
+        group.add(standIn);
+        coarseStandIns.set(key, standIn);
+      });
+    } catch (e) {
+      failed.push({ key: "coarse", reason: reasonOf(e) });
+    }
+  }
   tiles.forEach((r, i) => {
     const t = manifest.tiles[i];
     if (r.status === "fulfilled") {
@@ -235,11 +281,74 @@ export async function loadWorld(
 
   const tileSurface = (x: number, z: number): number | undefined => {
     const { tx, tz } = tileOf(x, z, tileSize);
-    const heights = tileHeights.get(tileKey(tx, tz));
-    if (!heights) return undefined;
+    const key = tileKey(tx, tz);
     const o = tileOrigin(tx, tz, tileSize);
-    return sampleSurface(heights, samples, spacing, TILE_STRIDE, x - o.x, z - o.z);
+    const heights = tileHeights.get(key);
+    if (heights) return sampleSurface(heights, samples, spacing, TILE_STRIDE, x - o.x, z - o.z);
+    const rough = coarseHeights.get(key);
+    if (rough && manifest.coarse) {
+      const n = manifest.coarse.samples;
+      return sampleSurface(rough, n, tileSize / (n - 1), 1, x - o.x, z - o.z);
+    }
+    return undefined;
   };
+  // Detailed tiles fetched near the viewer and dropped far away (coarse worlds only)
+  const FINE_LOAD = 1600; // metres
+  const FINE_DROP = 2300;
+  const MAX_FETCHING = 4;
+  const fineChunks = new Map<string, Chunk>();
+  const fetching = new Set<string>();
+  const startFine = (t: Tile): Promise<void> => {
+    const key = tileKey(t.tx, t.tz);
+    fetching.add(key);
+    return fetchTile(t)
+      .then(({ heights, colour }) => {
+        tileHeights.set(key, heights);
+        const chunk: Chunk = { build: fineBuild(t, heights, colour), parent: group, ...centreOf(t), range: fineRange, standIn: coarseStandIns.get(key) };
+        chunks.push(chunk);
+        fineChunks.set(key, chunk);
+      })
+      .catch((e) => {
+        failed.push({ key, reason: reasonOf(e) });
+      })
+      .finally(() => fetching.delete(key));
+  };
+  const update = (x: number, z: number) => {
+    if (!manifest.coarse) return;
+    const want: { t: Tile; d: number }[] = [];
+    for (const t of manifest.tiles) {
+      const key = tileKey(t.tx, t.tz);
+      const c = centreOf(t);
+      const d = Math.hypot(c.x - x, c.z - z);
+      if (d <= FINE_LOAD && !tileHeights.has(key) && !fetching.has(key) && coarseHeights.has(key)) want.push({ t, d });
+      else if (d > FINE_DROP && tileHeights.has(key)) {
+        // far behind: drop the detailed heights and ground; the coarse stays
+        const chunk = fineChunks.get(key);
+        if (chunk) {
+          free(chunk);
+          chunks.splice(chunks.indexOf(chunk), 1);
+          fineChunks.delete(key);
+          if (chunk.standIn) chunk.standIn.visible = true;
+        }
+        tileHeights.delete(key);
+      }
+    }
+    want.sort((a, b) => a.d - b.d);
+    for (const { t } of want) {
+      if (fetching.size >= MAX_FETCHING) break;
+      void startFine(t);
+    }
+  };
+  // the ground right round the start is detailed before play begins
+  if (manifest.coarse && near) {
+    const close = manifest.tiles.filter((t) => {
+      const c = centreOf(t);
+      return Math.hypot(c.x - near.x, c.z - near.z) <= tileSize * 1.5 && coarseHeights.has(tileKey(t.tx, t.tz));
+    });
+    await Promise.all(close.map(startFine));
+  }
+  /** Things drawn on the ground wait for its detailed heights, where those come later. */
+  const groundReady = (key: string) => () => !manifest.coarse || tileHeights.has(key);
   const backdropSurface = (x: number, z: number): number => {
     if (!far || Math.abs(x) > far.half || Math.abs(z) > far.half) return 0;
     return sampleSurface(far.heights, b.samples, b.spacing, BACKDROP_STRIDE, x + far.half, z + far.half);
@@ -297,7 +406,7 @@ export async function loadWorld(
             mesh.name = `roads:${surface}:${key}`;
             return shade(mesh);
           };
-          chunks.push({ build, parent: roadGroup, ...chunkCentre(key), range: ROAD_RANGE });
+          chunks.push({ build, parent: roadGroup, ...chunkCentre(key), range: ROAD_RANGE, ready: groundReady(key) });
         }
       }
       group.add(roadGroup);
@@ -355,7 +464,7 @@ export async function loadWorld(
             mesh.name = `vegetation:${name}:${key}`;
             return shade(mesh);
           };
-          chunks.push({ build, parent: vegetationGroup, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE });
+          chunks.push({ build, parent: vegetationGroup, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE, ready: groundReady(key) });
         }
       } catch (e) {
         failed.push({ key: `vegetation:${name}`, reason: reasonOf(e) });
@@ -382,7 +491,7 @@ export async function loadWorld(
             mesh.name = `barriers:${kind}:${key}`;
             return shade(mesh);
           };
-          chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE });
+          chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key) });
         }
       }
       // barbed-wire fences: wooden posts and three strands of wire
@@ -397,7 +506,7 @@ export async function loadWorld(
           fence.add(new THREE.Mesh(posts, postMaterial), new THREE.LineSegments(wire, wireMaterial));
           return shade(fence);
         };
-        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE });
+        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key) });
       }
       group.add(barrierGroup);
     } catch (e) {
@@ -594,5 +703,5 @@ export async function loadWorld(
 
   // the lamps' glows follow the floodlights
   const flood = { get value() { return floodlit.value; }, set value(v: number) { floodlit.value = v; for (const g of floodGlows) g.opacity = Math.min(1, v * 1.2); } };
-  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood };
+  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update };
 }

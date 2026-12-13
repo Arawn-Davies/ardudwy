@@ -461,3 +461,46 @@ test("nothing beyond the coarse ground is built until it's wanted", async () => 
   expect(world.chunks.length).toBeGreaterThan(0);
   expect(world.chunks.every((c) => c.object === undefined)).toBe(true);
 });
+
+// A long world: three 4 m tiles, the last 4 km away, with every tile's heights also in one coarse file
+// (2 x 2 samples a tile). Detailed heights are 100 m; coarse ones 60 m, so you can tell which is used.
+const streamed: WorldManifest = {
+  ...manifest,
+  tiles: [
+    { tx: 0, tz: 0, file: "tiles/0_0/height.bin" },
+    { tx: 1, tz: 0, file: "tiles/1_0/height.bin" },
+    { tx: 1000, tz: 0, file: "tiles/1000_0/height.bin" },
+  ],
+  coarse: { file: "coarse.bin", samples: 2, stride: 4 },
+};
+const level = (m: number) => Math.round((m + 100) / 0.02);
+const streamFetch = (asked: string[]) => async (url: string) => {
+  asked.push(url);
+  if (url.endsWith("coarse.bin")) return new Uint16Array(3 * 4).fill(level(60)).buffer;
+  if (url.includes("backdrop")) return grid(5);
+  return new Uint16Array(25).fill(level(100)).buffer;
+};
+
+test("a world with a coarse height file fetches only the detailed tiles round the start", async () => {
+  const asked: string[] = [];
+  const world = await loadWorld(streamed, "world/", streamFetch(asked), { x: 0, z: 0 });
+  expect(world.failed).toEqual([]);
+  expect(asked).toContain("world/tiles/0_0/height.bin");
+  expect(asked).not.toContain("world/tiles/1000_0/height.bin");
+  // near: the detailed heights; far: the coarse ones, until you go there
+  expect(world.groundHeight(1, 1)).toBeCloseTo(100, 1);
+  expect(world.groundHeight(4001, 1)).toBeCloseTo(60, 1);
+  // every tile has its distant ground from the start
+  expect(world.group.getObjectByName("tile:1000_0:coarse")).toBeDefined();
+});
+
+test("going somewhere fetches its detailed tiles, and leaving drops them back to the coarse heights", async () => {
+  const asked: string[] = [];
+  const world = await loadWorld(streamed, "world/", streamFetch(asked), { x: 0, z: 0 });
+  world.update(4002, 2);
+  await new Promise((r) => setTimeout(r, 0));
+  expect(asked).toContain("world/tiles/1000_0/height.bin");
+  expect(world.groundHeight(4001, 1)).toBeCloseTo(100, 1);
+  // the near tiles, now 4 km behind, are dropped
+  expect(world.groundHeight(1, 1)).toBeCloseTo(60, 1);
+});

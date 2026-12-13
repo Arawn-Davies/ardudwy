@@ -3,13 +3,18 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ardudwy_pipeline.config import load_config
+from ardudwy_pipeline.config import WorldConfig
 from fixtures import write_geotiff
 
 
 @pytest.fixture(scope="session")
 def cfg():
-    return load_config(Path("world.toml"))
+    # Harlech on its own, as the world was first built (fixed, so the tests don't follow world.toml)
+    return WorldConfig(
+        origin_e=258100, origin_n=331250, tile_size=256,
+        bounds_e=(256800, 259200), bounds_n=(330200, 332400),
+        backdrop_spacing=100, backdrop_samples=801,
+    )
 
 
 @pytest.fixture
