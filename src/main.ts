@@ -19,7 +19,7 @@ import { AIRCRAFT, type AircraftKind } from "./air/types";
 import { setWrecked } from "./world/wreck";
 import { type Aircraft, newAircraft, stepAircraft } from "./air/flight";
 import { BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "./items/bikes";
-import { buildBikeMesh } from "./items/bikeMesh";
+import { BIKE_SEAT, buildBikeMesh } from "./items/bikeMesh";
 import { alarm, damage } from "./npc/behaviour";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, type SubstanceId, effects, findSubstance, newHabit, step as stepHabit, substance, take } from "./items/substances";
@@ -1019,7 +1019,6 @@ async function start(): Promise<void> {
     return { ...b, mesh };
   });
   const riderBike = buildBikeMesh(0x2a6fb0);
-  const BIKE_SEAT = { y: 0.29, z: 0.27 }; // the seated figure's place on the bike: its hips on the saddle (bikeMesh.ts)
   riderBike.visible = false;
   carMesh.add(riderBike);
   let cycling: { carAt: { x: number; z: number; heading: number; damage: number } } | undefined;
