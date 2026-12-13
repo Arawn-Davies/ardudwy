@@ -47,6 +47,8 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
   };
   return {
     trains,
+    /** The stations along the line. */
+    stations: rail.stations,
     /** Where car `car` (0 the front) of train `k` is. */
     pose,
     /**

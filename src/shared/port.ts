@@ -27,8 +27,11 @@ import type { Actor } from "../npc/behaviour";
 import { STARTING_CASH } from "../items/cash";
 import { hospitalsOf, nearbyStreet, nearestOf } from "../game/wakeUp";
 import { createLoot } from "../game/loot";
+import { GOD_DEFAULTS, type GodState } from "../game/god";
+import { buildGodMode } from "../game/godMenu";
 import { dropCash } from "../items/cash";
-import { newHabit, step as stepHabit } from "../items/substances";
+import { type Effects, SUBSTANCES, effects, newHabit, step as stepHabit, take } from "../items/substances";
+import { type ColourFilter, cssFilter } from "./cssFilter";
 import { buildWeaponMesh } from "../combat/weaponMesh";
 import { parseRailway } from "../world/railway";
 import { buildHumanFigure, strideAfter } from "../npc/human";
@@ -58,6 +61,9 @@ export type PadInput = {
   brake?: number;
   /** Y pressed this frame: get in or out of a car (or take one from the traffic). */
   use?: boolean;
+  /** RB: choose what to take; X: take it (or reload, with a gun in hand). Pressed this frame. */
+  rb?: boolean;
+  x?: boolean;
   /** The D-pad, pressed this frame: left and right go to the previous and next weapon slot. */
   left?: boolean;
   right?: boolean;
@@ -79,6 +85,10 @@ export type View = {
   /** On foot or at the wheel, and how fast (mph) when driving. */
   mode: "walk" | "drive";
   mph: number;
+  /** What you've taken does to the view: a roll (radians), the field of view's scale, and a colour filter. */
+  roll: number;
+  fovScale: number;
+  filter: ColourFilter;
   /** Under the place name while driving: the year, the car (or bicycle) and its damage, as the web game shows. */
   vehicle: string;
   /** A line for the screen: what you can do here (get in, take a car), or what just happened. */
@@ -104,6 +114,9 @@ let you:
       slot: number; // -1, 0 or 1: the previous or next weapon slot wanted
       /** Put a weapon in your hand (its id; raised to aim if a gun). */
       hold: (id: string, aim: boolean) => void;
+      /** God Mode: a car or bicycle beside you (aircraft not yet), and mending your car. */
+      spawn: (kind: "car" | "plane" | "jet" | "widebody" | "bike") => string;
+      repairCar: () => void;
     }
   | undefined;
 /** The bicycles parked about the place (the web game's 90, in its colours), once the town's made. */
@@ -114,6 +127,16 @@ let combat: ReturnType<typeof createCombat> | undefined;
 const wallet = { cash: STARTING_CASH };
 /** What you've taken and carry, and your sanity: the web game's own (items/substances.ts). */
 const habit = newHabit();
+/** God Mode: the web game's switches (game/god.ts), set from the pause menu. */
+let god: GodState = { ...GOD_DEFAULTS };
+const setGod = <K extends keyof GodState>(k: K) => (v: GodState[K]) => {
+  god = { ...god, [k]: v };
+};
+
+/** What you've taken is doing to you (pace, sway, the view's colours; the combat's modifiers). */
+let high: Effects = effects(habit);
+let chosenSubstance = 0; // which of what you carry RB has chosen
+
 /** What lies about to be picked up, once the town's made. */
 let loot: ReturnType<typeof createLoot> | undefined;
 /** Gone down: the word and what did it, until you come round. */
@@ -281,6 +304,30 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       heldId = id;
       figure.hold(buildWeaponMesh(id), aim);
     },
+    spawn: (what) => {
+      const me = walker.pos;
+      const ax = me.x - Math.sin(yaw) * 2, az = me.z - Math.cos(yaw) * 2; // ahead of you
+      if (what === "bike") {
+        const mesh = buildBikeMesh(0x2a6fb0);
+        mesh.position.set(ax, ground(ax, az), az);
+        mesh.rotation.set(0, yaw, 0.25);
+        movers.add(mesh);
+        bikes.push({ x: ax, z: az, heading: yaw, mesh });
+        return "A bicycle. E to ride it.";
+      }
+      if (what === "car") {
+        if (cycling) getOffBike();
+        const at = clearOf(me.x + Math.cos(yaw) * 3, me.z - Math.sin(yaw) * 3, CAR_RADIUS);
+        car = newCar(at.x, at.z, yaw);
+        stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
+        return "Your car, beside you. E to get in.";
+      }
+      return "Aircraft aren't on the Switch yet.";
+    },
+    repairCar: () => {
+      car.damage = 0;
+      say(t("Good as new."));
+    },
   };
   const solidAt = (px: number, pz: number, radius: number) => {
     let clear = clearOf(px, pz, radius);
@@ -420,9 +467,29 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       const t0 = Date.now();
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
       if (pad.use) use();
+      // the car's pull (a bicycle's pedals), and God Mode's
+      car.tune = (cycling ? BIKE_POWER : CAR_KINDS[kind].power) * (god.on ? god.carPower : 1);
+      if (god.on && god.noCarDamage) car.damage = 0;
       // on foot, ZR fights (as the web game's RT); the D-pad goes through the weapon slots
       you!.attack = mode === "walk" && (pad.throttle ?? 0) > 0.5;
       you!.slot = pad.left ? -1 : pad.right ? 1 : 0;
+      // what you carry: RB chooses, X takes it (X with a gun in hand reloads), as the web game's pad
+      const carried = SUBSTANCES.filter((sub) => habit.stash[sub.id] > 0);
+      if (pad.rb && carried.length) {
+        chosenSubstance += 1;
+        const sub = carried[chosenSubstance % carried.length];
+        say(`${t(sub.name)} (${habit.stash[sub.id]}). X to take it.`);
+      }
+      if (pad.x && mode === "walk") {
+        if (combat?.current().magazine) combat.reload();
+        else if (carried.length) {
+          const sub = carried[chosenSubstance % carried.length];
+          if (take(habit, sub.id)) {
+            say(t(`You take the ${sub.name.toLowerCase()}.`));
+            combat?.reportUse();
+          }
+        }
+      }
       const speed = LOOK_SPEED * settings.sensitivity;
       const lx = deadzone(pad.lookX), ly = deadzone(pad.lookY) * (settings.invertY ? -1 : 1);
       let cam: { x: number; y: number; z: number };
@@ -457,7 +524,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         const w0 = Date.now();
         yaw -= lx * speed * dt;
         pitch = Math.max(-1.2, Math.min(0.6, pitch - ly * speed * dt));
-        stepWalker(walker, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), run: pad.run, jump: pad.jump }, yaw, dt, floorAt);
+        stepWalker(walker, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), run: pad.run, jump: pad.jump, pace: high.pace * (god.on ? god.walkPace : 1) }, yaw, dt, floorAt);
         const clear = solidAt(me.x, me.z, WALKER_RADIUS);
         me.x = clear.x;
         me.z = clear.z;
@@ -508,6 +575,10 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         place,
         mode,
         mph: mode === "drive" ? Math.abs(car.speed) * MPH : 0,
+        // what you've taken: the view sways, and its colours change (the web game's canvas filter)
+        roll: Math.sin(clockNow * 1.1) * 0.035 * Math.min(1, high.wobble),
+        fovScale: 1 + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble)) / 60,
+        filter: cssFilter(high.filter),
         vehicle: mode === "drive" ? `${carYear} ${t(cycling ? "bicycle" : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}` : "",
         hint,
       };
@@ -559,7 +630,12 @@ export function createSky(minutes = 10 * 60, day = today()) {
   return {
     /** Advance `dt` seconds, and say how the world is lit and what the clock says. */
     tick(dt: number, rand = Math.random()) {
-      stepClock(clock, dt);
+      stepClock(clock, dt * (god.on ? god.timeScale : 1));
+      if (god.on && god.weather !== "any") {
+        weather.kind = weather.next = god.weather;
+        weather.blend = 1;
+        weather.left = 9999;
+      }
       stepWeather(weather, dt, () => rand);
       const light = lightingAt(clock.minutes, weather);
       const sun = sunAt(clock.minutes);
@@ -605,6 +681,42 @@ export function createMenu(about: string) {
   const model = createMenuModel();
   let quit = false;
   addOptions(model, settings, () => {}, () => {});
+  model.addSection("God Mode", (ui) =>
+    buildGodMode(ui, {
+      god: () => god,
+      set: setGod,
+      clock: {
+        get minutes() {
+          return skyClock?.minutes ?? 0;
+        },
+        set minutes(m: number) {
+          if (skyClock) skyClock.minutes = m;
+        },
+      },
+      combat: {
+        view: () => combat?.view() ?? { health: 100 },
+        setHealth: (h: number) => combat?.setHealth(h),
+        give: (id: string) => combat?.give(id) ?? false,
+      },
+      habit,
+      wallet,
+      say: (text) => you?.say(t(text)),
+      close: () => model.close(),
+      spawn: (kind) => you?.spawn(kind) ?? "",
+      repairCar: () => you?.repairCar(),
+      teleport: {
+        targets: () => [
+          { name: "Castell Harlech", x: 0, z: 30 },
+          ...(you?.places.places ?? []).filter((p) => p.kind === "town" || p.kind === "village" || p.kind === "hamlet").map((p) => ({ name: p.name, x: p.x, z: p.z })),
+          ...(trainService?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
+        ],
+        go: (target) => {
+          you?.controls.respawn(target.x, target.z);
+          you?.say(t(`You arrive at ${target.name}.`));
+        },
+      },
+    }),
+  );
   const controls = model.makePage("controls", "Controls");
   const cui = model.uiFor(controls);
   for (const [k, v] of SWITCH_CONTROLS) cui.note(() => `${t(k)}: ${t(v)}`);
@@ -759,7 +871,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
         me: { x, z },
         camera: { x: camX, z: camZ },
         minutes,
-        scale: 1,
+        scale: god.on ? god.traffic : 1,
         inTheWay: [...people.positions(), { x, z }],
         dt,
         now: clockSeconds,
@@ -779,7 +891,33 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
         trainService.step(dt, lampsOn);
       }
       loot?.draw(clockSeconds * 1000);
+      // what you've taken: its effects, the harm an overdose does, and losing your grip
       stepHabit(habit, dt);
+      high = effects(habit);
+      if (combat && you) {
+        combat.setModifiers(high);
+        combat.setRapidFire(god.on && god.rapidFire);
+        combat.setInfiniteAmmo(god.on && god.infiniteAmmo);
+        if (god.on) {
+          if (god.infiniteHealth) combat.setHealth(100);
+          if (god.infiniteSanity) habit.sanity = 100;
+          if (god.wantedLock >= 0) combat.setWanted(god.wantedLock);
+        }
+        if (habit.harm > 0) {
+          combat.hurt(habit.harm, clockSeconds, "Overdosed");
+          habit.harm = 0;
+        }
+        if (habit.sanity <= 0) habit.breakdown = true;
+        if (habit.breakdown) {
+          // sanity gone: you black out and come round, shaken, somewhere familiar
+          habit.breakdown = false;
+          habit.active = [];
+          habit.sanity = 40;
+          const woke = nearbyStreet(people.graph, you.controls.player(), (px, pz) => t(districtAt(you!.places, px, pz, ground(px, pz))));
+          you.controls.respawn(woke.x, woke.z);
+          you.say(t(`You lost your grip. You come round in ${woke.name}, shaking.`));
+        }
+      }
       return [...people.parts, ...traffic.meshes].map(instancesOf);
     },
   };

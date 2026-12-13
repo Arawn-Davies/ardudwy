@@ -3,6 +3,8 @@
 // back where everything is.
 #pragma once
 
+#include <cmath>
+
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -16,7 +18,7 @@ struct PadInput {
   float throttle = 0, brake = 0;  // the triggers, 0 to 1
   bool use = false;               // Y, pressed this frame: in or out of a car
   // pressed this frame (not held): the menu's buttons
-  bool plus = false, a = false, b = false, up = false, down = false, left = false, right = false;
+  bool plus = false, a = false, b = false, up = false, down = false, left = false, right = false, rb = false, x = false;
 };
 
 /** The HUD: health, sanity, police, cash, what's in your hand; and the screen when you go down. */
@@ -58,6 +60,15 @@ struct View {
   bool driving = false;
   float mph = 0;
   std::string hint, vehicle;
+  // what you've taken does to the view: a roll, the field of view's scale, a colour matrix and a blur
+  float roll = 0, fovScale = 1, blur = 0;
+  float colour[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, offset[3] = {0, 0, 0};
+  bool filtered() const {
+    static const float id[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    for (int k = 0; k < 9; k++)
+      if (std::abs(colour[k] - id[k]) > 1e-4f) return true;
+    return blur > 0 || offset[0] != 0 || offset[1] != 0 || offset[2] != 0;
+  }
 };
 
 class Script {

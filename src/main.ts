@@ -67,7 +67,7 @@ import { BUTTONS, FIRE, buttonEdges, parseSettings, readPad } from "./input/game
 import { createMenu } from "./ui/menu";
 import { GRAPHICS_KEY, type Graphics, PRESETS, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
 import { BEACH_CAR_PARK, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
-import { GOD_DEFAULTS, type GodState, type GodWeather, LIMITS, parseGod } from "./game/god";
+import { GOD_DEFAULTS, type GodState, parseGod } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
@@ -84,6 +84,7 @@ import { loadManifest } from "./world/manifest";
 import { inPoly, publicLand } from "./world/publicLand";
 import { worldSolids } from "./world/worldSolids";
 import { PACKET_COLOURS, createLoot } from "./game/loot";
+import { buildGodMode as buildGodModePage } from "./game/godMenu";
 import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf } from "./game/wakeUp";
 import { loadWorld } from "./world/world";
 
@@ -2057,8 +2058,6 @@ async function start(): Promise<void> {
       return b?.door ? { name: pub.name, x: b.door[0] + 2, z: b.door[1] + 2 } : undefined;
     }).filter((t): t is { name: string; x: number; z: number } => !!t),
   ];
-  let teleportPick = 0;
-  let substancePick: SubstanceId = "cannabis";
   // built just before the game loop starts, once everything it reads (the clock, drink, health...) exists
   // Graphics: presets and every setting, applied at once where it can be (surfaces and trees after a reload)
   const applyGraphics = () => {
@@ -2131,76 +2130,41 @@ async function start(): Promise<void> {
     bikes.push({ x: at.x, z: at.z, heading: at.heading, mesh });
     return "A bicycle. E to ride it.";
   };
-  const buildGodMode = () => menu.addSection("God Mode", (ui) => {
-    ui.toggle("God mode", () => god.on, set("on"));
-    ui.note("Nothing below applies until God mode is on. Kept between visits.");
-    ui.toggle("Infinite health", () => god.infiniteHealth, set("infiniteHealth"));
-    ui.toggle("Infinite sanity", () => god.infiniteSanity, set("infiniteSanity"));
-    ui.toggle("Infinite ammo", () => god.infiniteAmmo, set("infiniteAmmo"));
-    ui.toggle("Rapid fire", () => god.rapidFire, set("rapidFire"));
-    ui.toggle("Cars take no damage", () => god.noCarDamage, set("noCarDamage"));
-    ui.cycle("Wanted level", [-1, 0, 1, 2, 3, 4, 5], (v) => (v < 0 ? "as the game decides" : `held at ${v} ★`), () => god.wantedLock, set("wantedLock"));
-    ui.slider("Time speed (x)", LIMITS.timeScale[0], LIMITS.timeScale[1], 0.5, () => god.timeScale, set("timeScale"));
-    ui.slider("Walking speed (x)", LIMITS.walkPace[0], LIMITS.walkPace[1], 0.25, () => god.walkPace, set("walkPace"));
-    ui.slider("Car power (x)", LIMITS.carPower[0], LIMITS.carPower[1], 0.25, () => god.carPower, set("carPower"));
-    ui.slider("Traffic (x)", LIMITS.traffic[0], LIMITS.traffic[1], 0.1, () => god.traffic, set("traffic"));
-    ui.cycle<GodWeather>("Weather", ["any", "clear", "cloudy", "rain", "fog"], (v) => (v === "any" ? "changes as it will" : `held: ${v}`), () => god.weather, set("weather"));
-    ui.slider("Time of day (hours)", 0, 23.99, 0.25, () => clock.minutes / 60, (h) => (clock.minutes = h * 60));
-    ui.slider("Health", 1, 100, 1, () => combat.view().health, (h) => combat.setHealth(h));
-    ui.slider("Sanity", 0, 100, 1, () => habit.sanity, (v) => (habit.sanity = v));
-    ui.slider("Drink (units)", 0, 30, 0.5, () => drunk.units, (v) => (drunk.units = v));
-    ui.action("Give every weapon (and its ammo)", () => {
-      for (const w of WEAPONS) combat.give(w.id);
-      overlay.say("Every weapon, and ammo for the guns.");
-    });
-    ui.action("Five of every substance", () => {
-      for (const sub of SUBSTANCES) habit.stash[sub.id] += 5;
-      overlay.say("Five of everything.");
-    });
-    // or just the one: choose it, then give it
-    ui.cycle("Substance", SUBSTANCES.map((sub) => sub.id), (id) => substance(id).name, () => substancePick, (id) => (substancePick = id));
-    ui.action("Give five of it", () => {
-      habit.stash[substancePick] += 5;
-      overlay.say(`5 × ${substance(substancePick).name}. T to choose it, G to take it.`);
-    });
-    ui.action("Spawn a car beside you", () => (menu.close(), overlay.say(spawn("car"))));
-    ui.action("Spawn a light aircraft in front of you", () => (menu.close(), overlay.say(spawn("plane"))));
-    ui.action("Spawn a twin-jet airliner in front of you", () => (menu.close(), overlay.say(spawn("jet"))));
-    ui.action("Spawn a tri-jet wide-body in front of you", () => (menu.close(), overlay.say(spawn("widebody"))));
-    ui.action("Spawn a bicycle beside you", () => (menu.close(), overlay.say(spawn("bike"))));
-    ui.action("Start a natural disaster", () => {
-      const kinds = ["surge", "earthquake", "gale"] as const;
-      startDisaster({ kind: kinds[Math.floor(Math.random() * 3)], start: gameMinute(), length: 0 });
-      menu.close();
-    });
-    ui.action("£1,000", () => {
-      wallet.cash += 1000;
-      overlay.say("£1,000 richer.");
-    });
-    ui.action("Sober up", () => {
-      habit.active = [];
-      drunk.units = 0;
-      overlay.say("Clear-headed again.");
-    });
-    ui.action("Repair the car", () => {
-      const car = controls.car();
-      if (car) {
-        car.damage = 0;
-        burningSince = undefined;
-        overlay.say("Good as new.");
-      }
-    });
-    ui.cycle("Teleport to", Array.from({ length: 80 }, (_, i) => i), (i) => teleportTargets()[i % Math.max(1, teleportTargets().length)]?.name ?? "-", () => teleportPick, (i) => (teleportPick = i));
-    ui.action("Go there", () => {
-      const list = teleportTargets();
-      const t = list[teleportPick % Math.max(1, list.length)];
-      if (!t) return;
-      leaveEverything();
-      controls.respawn(t.x, t.z);
-      overlay.say(`You arrive at ${t.name}.`);
-      menu.close();
-    });
-  });
+  const buildGodMode = () =>
+    menu.addSection("God Mode", (ui) =>
+      buildGodModePage(ui, {
+        god: () => god,
+        set,
+        clock,
+        combat,
+        habit,
+        wallet,
+        drunk,
+        say: (text) => overlay.say(text),
+        close: () => menu.close(),
+        spawn,
+        disaster: () => {
+          const kinds = ["surge", "earthquake", "gale"] as const;
+          startDisaster({ kind: kinds[Math.floor(Math.random() * 3)], start: gameMinute(), length: 0 });
+        },
+        repairCar: () => {
+          const car = controls.car();
+          if (car) {
+            car.damage = 0;
+            burningSince = undefined;
+            overlay.say("Good as new.");
+          }
+        },
+        teleport: {
+          targets: teleportTargets,
+          go: (t) => {
+            leaveEverything();
+            controls.respawn(t.x, t.z);
+            overlay.say(`You arrive at ${t.name}.`);
+          },
+        },
+      }),
+    );
 
   // The weapon wheel: hold Q, point, scroll to change the weapon in a slot, let go to take it up.
   const wheel = createWheel();

@@ -185,6 +185,8 @@ View Script::step(const PadInput& pad, float dt) {
   JS_SetPropertyStr(ctx, in, "throttle", JS_NewFloat64(ctx, pad.throttle));
   JS_SetPropertyStr(ctx, in, "brake", JS_NewFloat64(ctx, pad.brake));
   JS_SetPropertyStr(ctx, in, "use", JS_NewBool(ctx, pad.use));
+  JS_SetPropertyStr(ctx, in, "rb", JS_NewBool(ctx, pad.rb));
+  JS_SetPropertyStr(ctx, in, "x", JS_NewBool(ctx, pad.x));
   JS_SetPropertyStr(ctx, in, "left", JS_NewBool(ctx, pad.left));
   JS_SetPropertyStr(ctx, in, "right", JS_NewBool(ctx, pad.right));
   JSValue args[2] = {in, JS_NewFloat64(ctx, dt)};
@@ -216,6 +218,26 @@ View Script::step(const PadInput& pad, float dt) {
   v.mph = float(num(ctx, r, "mph"));
   v.hint = str(ctx, r, "hint");
   v.vehicle = str(ctx, r, "vehicle");
+  v.roll = float(num(ctx, r, "roll"));
+  v.fovScale = float(num(ctx, r, "fovScale"));
+  {
+    JSValue f = JS_GetPropertyStr(ctx, r, "filter");
+    auto read = [&](const char* name, float* out, int n) {
+      JSValue a = JS_GetPropertyStr(ctx, f, name);
+      for (int k = 0; k < n; k++) {
+        JSValue e = JS_GetPropertyUint32(ctx, a, uint32_t(k));
+        double d = 0;
+        JS_ToFloat64(ctx, &d, e);
+        out[k] = float(d);
+        JS_FreeValue(ctx, e);
+      }
+      JS_FreeValue(ctx, a);
+    };
+    read("matrix", v.colour, 9);
+    read("offset", v.offset, 3);
+    v.blur = float(num(ctx, f, "blur"));
+    JS_FreeValue(ctx, f);
+  }
   JS_FreeValue(ctx, r);
   return v;
 }

@@ -190,6 +190,8 @@ int main(int argc, char** argv) {
           switch (labelled(e.cbutton.button)) {
             case SDL_CONTROLLER_BUTTON_START: pressed.plus = true; break;
             case SDL_CONTROLLER_BUTTON_Y: pressed.use = true; break;
+            case SDL_CONTROLLER_BUTTON_X: pressed.x = true; break;
+            case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: pressed.rb = true; break;
             case SDL_CONTROLLER_BUTTON_A: pressed.a = true; break;
             case SDL_CONTROLLER_BUTTON_B: pressed.b = true; break;
             case SDL_CONTROLLER_BUTTON_DPAD_UP: pressed.up = true; break;
@@ -203,6 +205,8 @@ int main(int argc, char** argv) {
           switch (e.key.keysym.sym) {
             case SDLK_ESCAPE: pressed.plus = true; break;
             case SDLK_e: pressed.use = true; break;
+            case SDLK_g: pressed.x = true; break;
+            case SDLK_t: pressed.rb = true; break;
             case SDLK_RETURN: pressed.a = true; break;
             case SDLK_BACKSPACE: pressed.b = true; break;
             case SDLK_UP: pressed.up = true; break;
@@ -229,6 +233,8 @@ int main(int argc, char** argv) {
         in.left |= p == "left";
         in.right |= p == "right";
         in.use |= p == "y";
+        in.x |= p == "x";
+        in.rb |= p == "rb";
         gas |= p == "gas";
       }
       in.moveX = axis(pad, SDL_CONTROLLER_AXIS_LEFTX);

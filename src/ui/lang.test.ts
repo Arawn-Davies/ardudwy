@@ -3,6 +3,8 @@ import { BUTTONS } from "../input/gamepad";
 import { CY, t, useLang } from "./lang";
 import MAIN from "../main.ts?raw";
 import MENU from "./menu.ts?raw";
+import MENU_MODEL from "./menuModel.ts?raw";
+import GOD_MENU from "../game/godMenu.ts?raw";
 
 afterEach(() => useLang("en"));
 
@@ -30,7 +32,7 @@ test("text with no Welsh yet is shown in English rather than lost", () => {
 });
 
 // every label the menu shows, written as a literal in the code, has its Welsh
-const SOURCES: Record<string, string> = { "src/main.ts": MAIN, "src/ui/menu.ts": MENU };
+const SOURCES: Record<string, string> = { "src/main.ts": MAIN, "src/ui/menu.ts": MENU, "src/ui/menuModel.ts": MENU_MODEL, "src/game/godMenu.ts": GOD_MENU };
 const literals = (file: string, re: RegExp) => [...SOURCES[file].matchAll(re)].map((m) => m[1]);
 const LABEL = /\bui\.(?:toggle|slider|cycle|action|note)(?:<[^>]*>)?\("([^"]+)"/g;
 
@@ -38,6 +40,11 @@ test("every menu label, page title, map key entry and controller button has Wels
   const wanted = [
     ...literals("src/main.ts", LABEL),
     ...literals("src/ui/menu.ts", LABEL),
+    ...literals("src/ui/menuModel.ts", LABEL),
+    ...literals("src/game/godMenu.ts", LABEL),
+    ...literals("src/ui/menuModel.ts", /makePage\("\w+", "([^"]+)"/g),
+    ...literals("src/ui/menuModel.ts", /addButton\(main, \(\) => "([^"]+)"/g),
+    ...literals("src/ui/menuModel.ts", /\["([^"]+)", "(?:options|controls|about)"\]/g),
     ...literals("src/main.ts", /addSection\("([^"]+)"/g),
     ...literals("src/main.ts", /label: "([^"]+)" \}\)/g),
     ...literals("src/ui/menu.ts", /makePage\("\w+", "([^"]+)"/g),

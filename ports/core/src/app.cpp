@@ -161,8 +161,11 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
 
   Frame f;
   const glm::vec3 eye(view_.camX, view_.camY, view_.camZ);
-  const glm::mat4 proj = glm::perspective(glm::radians(60.0f), float(width) / float(std::max(height, 1)), 0.5f, 30000.0f);
-  f.viewProj = proj * glm::lookAt(eye, glm::vec3(view_.lookX, view_.lookY, view_.lookZ), glm::vec3(0, 1, 0));
+  // what you've taken: the view sways (a roll, a breathing field of view), as the web game's camera
+  const glm::mat4 proj = glm::perspective(glm::radians(60.0f * view_.fovScale), float(width) / float(std::max(height, 1)), 0.5f, 30000.0f);
+  const glm::vec3 look(view_.lookX, view_.lookY, view_.lookZ);
+  const glm::vec3 up = glm::vec3(glm::rotate(glm::mat4(1), view_.roll, glm::normalize(look - eye)) * glm::vec4(0, 1, 0, 0));
+  f.viewProj = proj * glm::lookAt(eye, look, up);
   f.eye = eye;
   // the light, from the web game's sky: the sun where the clock puts it, the weather's haze
   f.sunDir = glm::normalize(glm::vec3(sky_.sunX, std::max(sky_.sunY, 0.05f), sky_.sunZ));
@@ -173,6 +176,8 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   f.sky = glm::mix(day, rgb(0x0b1424), sky_.night);
   f.fogFar = std::clamp(1.73f / std::max(sky_.fog, 1e-6f), 1500.0f, 14000.0f);
   f.fogNear = f.fogFar * 0.12f;
+  const bool filtered = view_.filtered();
+  if (filtered) post_.begin(width, height);  // the scene into a texture, to colour it on the way to the screen
   renderer_->begin(f, width, height);
 
   renderer_->draw(sea_, glm::translate(glm::mat4(1), glm::vec3(eye.x, 0, eye.z)));
@@ -214,6 +219,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       renderer_->draw(inst);
     }
   }
+  if (filtered) post_.end(view_.colour, view_.offset, view_.blur);
   hud(width, height);
   if (menu_.open) drawMenu(width, height);
 }
@@ -322,8 +328,14 @@ void App::drawMenu(int width, int height) {
   }
   if (col == 1) y += bh + gap;
   const float titleH = (menu_.h1 ? 30 : 21) * s + 26 * s;
-  const float cardH = pad + titleH + y + (done ? bh + 14 * s : 0) + pad * 0.8f;
+  // taller than the screen: the card fills it and the items scroll, keeping the highlighted one in view
+  const float fullH = pad + titleH + y + (done ? bh + 14 * s : 0) + pad * 0.8f;
+  const float cardH = std::min(fullH, height - 20 * s);
   const float y0 = std::max(10 * s, (height - cardH) / 2);
+  const float view = cardH - (fullH - y);  // the room the items have
+  float scroll = 0;
+  for (const Box& b : boxes)
+    if (b.item->focused) scroll = std::max(0.0f, std::min(b.y + b.h + gap - view, y - view));
   text_->rect(x0, y0, cw, cardH, glm::vec3(0.055f, 0.07f, 0.086f), 0.9f);
   const float ts = (menu_.h1 ? 30 : 21) * s;
   text_->write(menu_.title, x0 + pad, y0 + pad + ts * 0.8f, ts, white);
@@ -331,7 +343,8 @@ void App::drawMenu(int width, int height) {
   const float top = y0 + pad + titleH;
   auto button = [&](const Box& b) {
     const auto& it = *b.item;
-    const float by = top + b.y;
+    const float by = top + b.y - scroll;
+    if (b.y - scroll < -1 || b.y + b.h - scroll > view + 1) return;  // scrolled out of the card
     if (it.kind == "note") {
       text_->write(it.text, b.x + 2 * s, by + 18 * s, 13 * s, muted);
       return;
@@ -348,7 +361,7 @@ void App::drawMenu(int width, int height) {
   };
   for (const Box& b : boxes) button(b);
   if (done) {
-    const float by = top + y + 8 * s;
+    const float by = top + std::min(y, view) + 8 * s;
     text_->rect(x0 + pad, by, inner, bh, red, done->focused ? 0.38f : 0.22f);
     text_->write(done->text, x0 + cw / 2, by + bh / 2 + 5 * s, 15 * s, white, 0.5f);
   }

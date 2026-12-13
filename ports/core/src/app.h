@@ -14,6 +14,7 @@
 #include "geometry.h"
 #include "map.h"
 #include "pack.h"
+#include "postfx.h"
 #include "render.h"
 #include "script.h"
 #include "text.h"
@@ -59,6 +60,7 @@ class App {
   std::unique_ptr<Renderer> renderer_;
   std::unique_ptr<Text> text_;
   std::unique_ptr<MapView> map_;
+  PostFX post_;
   std::vector<Unit> units_;
   Mesh sea_;
   std::unordered_map<int, Mesh> moverShapes_;     // your figure's and your car's pieces, by id
