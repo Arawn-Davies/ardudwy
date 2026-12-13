@@ -1,3 +1,4 @@
+import { type Ragdoll, newRagdoll, stepRagdoll } from "./ragdoll";
 import type { Road } from "../world/roads";
 
 /** Kinds of way people walk along. Main roads are left out. */
@@ -94,7 +95,7 @@ export type Pedestrian = {
   /** Their own run of random choices. */
   seed: number;
   /** Set while they are on the ground after being hit: where they lie and for how long so far. */
-  down?: { x: number; z: number; heading: number; elapsed: number; lasts?: number };
+  down?: { x: number; z: number; heading: number; elapsed: number; lasts?: number; rag?: Ragdoll };
   /** Set while they have left their way (running off, or coming at you): where they are. */
   free?: { x: number; z: number; heading: number };
   /** Where they are drawn: follows their place on the way without ever jumping. */
@@ -149,9 +150,29 @@ export function spawnPedestrians(graph: WalkGraph, count: number, seed: number):
 const length = (g: WalkGraph, a: number, b: number) => Math.hypot(g.x(b) - g.x(a), g.z(b) - g.z(a));
 
 /** Walk everyone on for `dt` seconds; at a junction each picks a way on, turning back only at a dead end. */
-export function stepPedestrians(peds: Pedestrian[], graph: WalkGraph, dt: number): void {
+export function stepPedestrians(
+  peds: Pedestrian[],
+  graph: WalkGraph,
+  dt: number,
+  ground: (x: number, z: number) => number = () => 0,
+  clear: (x: number, z: number) => { x: number; z: number } = (x, z) => ({ x, z }),
+): void {
   for (const p of peds) {
     if (p.down) {
+      const rag = p.down.rag;
+      if (rag && !rag.settled) {
+        // thrown: flying, tumbling and sliding, stopped by walls
+        stepRagdoll(rag, dt, ground);
+        const free = clear(rag.x, rag.z);
+        if (free.x !== rag.x || free.z !== rag.z) {
+          rag.x = free.x;
+          rag.z = free.z;
+          rag.vx *= -0.2;
+          rag.vz *= -0.2;
+        }
+        p.down.x = rag.x;
+        p.down.z = rag.z;
+      }
       p.down.elapsed += dt;
       p.shown = { x: p.down.x, z: p.down.z };
       if (p.down.elapsed >= (p.down.lasts ?? DOWN_TIME)) delete p.down; // up again; they walk back to their way
@@ -202,8 +223,9 @@ export function stepPedestrians(peds: Pedestrian[], graph: WalkGraph, dt: number
 export function pedestrianPose(
   p: Pedestrian,
   graph: WalkGraph,
-): { x: number; z: number; heading: number; fallen: number } {
+): { x: number; z: number; heading: number; fallen: number; rag?: Ragdoll } {
   if (p.down) {
+    if (p.down.rag) return { x: p.down.rag.x, z: p.down.rag.z, heading: p.down.rag.heading, fallen: 1, rag: p.down.rag };
     return { x: p.down.x, z: p.down.z, heading: p.down.heading, fallen: Math.min(1, p.down.elapsed / FALL_TIME) };
   }
   if (p.free) return { x: p.free.x, z: p.free.z, heading: p.free.heading, fallen: 0 };
@@ -286,11 +308,14 @@ export function knockDown(
     if (!touching) continue;
     const thrown = Math.min(6, 0.5 + Math.abs(car.speed) * 0.12);
     const land = clear(at.x + fx * way * thrown, at.z + fz * way * thrown);
+    // thrown the way the car was going, off their feet, by how fast it was going
+    const v = Math.abs(car.speed);
     p.down = {
       x: land.x,
       z: land.z,
       heading: Math.atan2(-fx * way, -fz * way),
       elapsed: 0,
+      rag: newRagdoll(at.x, 0, at.z, { x: fx * way * v * 0.85, y: 1.2 + v * 0.18, z: fz * way * v * 0.85 }, hit + Math.round(at.x * 13 + at.z * 7)),
     };
     hit++;
     onHit(p);

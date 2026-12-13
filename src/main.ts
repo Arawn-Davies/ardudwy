@@ -1241,6 +1241,7 @@ async function start(): Promise<void> {
       dealers: () => [...dealers],
       pickups: () => pickups,
       clock: () => clock,
+      peds: () => pedestrians,
       groundHeight: (x: number, z: number) => Math.max(world.floorHeight(x, z), SEA_LEVEL),
       trains: () => trains,
       rail: () => rail,
@@ -1745,7 +1746,7 @@ async function start(): Promise<void> {
     }
 
     combat.update(dt, now / 1000);
-    stepPedestrians(pedestrians, walkGraph, dt);
+    stepPedestrians(pedestrians, walkGraph, dt, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (x, z) => (obstacles ? resolve(x, z, 0.3, obstacles) : { x, z }));
     const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(figure.position.x - lastFigure.x, figure.position.z - lastFigure.z);
     lastFigure.copy(figure.position);
     if (moved < 3) stride = strideAfter(stride, moved);

@@ -133,11 +133,9 @@ test("a moving car knocks down the pedestrian it runs into", () => {
   const hit = knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 10 });
   expect(hit).toBe(1);
   expect(p.down).toBeDefined();
-  stepPedestrians([p], g, 0.1);
-  const pose = pedestrianPose(p, g);
-  expect(pose.fallen).toBeGreaterThan(0); // on their way down
-  expect(pose.fallen).toBeLessThan(1);
-  expect(pose.z).toBeLessThan(-10); // thrown on in the car's direction of travel
+  expect(pedestrianPose(p, g).fallen).toBe(1); // off their feet at once
+  for (let i = 0; i < 30; i++) stepPedestrians([p], g, 0.1);
+  expect(pedestrianPose(p, g).z).toBeLessThan(-10); // thrown on in the car's direction of travel
 });
 
 test("the car's whole length counts, not just its middle", () => {
@@ -159,12 +157,14 @@ test("a car that is standing still, or passing wide, knocks no one down", () => 
 test("reversing into someone knocks them the way the car is travelling", () => {
   const { g, p } = lone();
   knockDown([p], g, { x: 0, z: -11.5, heading: 0, speed: -6 }); // facing north, moving south
+  for (let i = 0; i < 30; i++) stepPedestrians([p], g, 0.1);
   expect(pedestrianPose(p, g).z).toBeGreaterThan(-10);
 });
 
 test("someone knocked down lies where they fell, then gets up and walks on", () => {
   const { g, p } = lone();
   knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 10 });
+  for (let i = 0; i < 40; i++) stepPedestrians([p], g, 0.1); // thrown and come to rest
   const fell = pedestrianPose(p, g);
   stepPedestrians([p], g, 1);
   const lying = pedestrianPose(p, g);
@@ -190,6 +190,10 @@ test("a faster car throws them further", () => {
   const fast = lone();
   knockDown([slow.p], slow.g, { x: 0, z: -8.2, heading: 0, speed: 4 });
   knockDown([fast.p], fast.g, { x: 0, z: -8.2, heading: 0, speed: 30 });
+  for (let i = 0; i < 50; i++) {
+    stepPedestrians([slow.p], slow.g, 0.1);
+    stepPedestrians([fast.p], fast.g, 0.1);
+  }
   expect(pedestrianPose(fast.p, fast.g).z).toBeLessThan(pedestrianPose(slow.p, slow.g).z);
 });
 
@@ -218,8 +222,9 @@ test("getting up, they walk back to their way rather than appearing on it", () =
   const { g, p } = lone();
   stepPedestrians([p], g, 0.1);
   expect(knockDown([p], g, { x: 0, z: -8.3, heading: 0, speed: 30 })).toBe(1);
+  for (let k = 0; k < 79; k++) stepPedestrians([p], g, 0.1); // thrown, landed, lying still
   const fell = pedestrianPose(p, g);
-  for (let k = 0; k < 81; k++) stepPedestrians([p], g, 0.1); // up again after 8 s
+  for (let k = 0; k < 2; k++) stepPedestrians([p], g, 0.1); // up again after 8 s
   const first = pedestrianPose(p, g);
   expect(Math.hypot(first.x - fell.x, first.z - fell.z)).toBeLessThan(0.5);
 });

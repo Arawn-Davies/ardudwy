@@ -115,6 +115,10 @@ a reflection map rebuilt as the sun moves, and after dark lamps, lit
 windows, headlights and the moon glow. The menu's graphics setting turns all
 this off on slower machines.
 
+Knocked down, people go as ragdolls: thrown the way the blow came (a car,
+a punch, a bullet), tumbling with arms and legs flailing, bouncing and
+sliding to a stop sprawled on the ground, stopped by walls.
+
 Escape (or a controller's Menu button) pauses the game and opens the menu:
 settings (controller on or off, look sensitivity, invert look, stick
 deadzone, all kept between visits), every control for keyboard and
