@@ -54,3 +54,17 @@ def test_named_areas_and_places_come_out_in_world_metres():
     cae = out["areas"][0]
     assert cae["kind"] == "residential"
     assert cae["points"][:4] == [0.0, 50.0, 100.0, 50.0]  # world x, z: z runs south
+
+
+def test_a_hospital_comes_out_as_a_named_area():
+    places = normalise_places(RAW, fake_to_bng, "2026-12-13")
+    osm = {"ways": [{"id": 12, "tags": {"amenity": "hospital", "name": "Ysbyty Alltwen"}, "points": ring(255600, 340300, 255700, 340400)}]}
+    out = build_places(places, osm, CFG)
+    assert [(a["name"], a["kind"]) for a in out["areas"]] == [("Ysbyty Alltwen", "hospital")]
+
+
+def test_the_unnamed_health_centre_on_ffordd_morfa_is_named():
+    places = normalise_places(RAW, fake_to_bng, "2026-12-13")
+    osm = {"ways": [{"id": 1559238425, "tags": {"building": "civic"}, "points": ring(258080, 331710, 258110, 331740)}]}
+    out = build_places(places, osm, CFG)
+    assert [(a["name"], a["kind"]) for a in out["areas"]] == [("Ardudwy Health Centre", "health_centre")]

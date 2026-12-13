@@ -98,6 +98,7 @@ def test_overpass_query_asks_for_highways_and_castles_in_the_box():
     assert 'way["golf"](52.10000,-4.20000,52.30000,-4.00000)' in q
     assert 'way["barrier"](52.10000,-4.20000,52.30000,-4.00000)' in q
     assert 'way["aeroway"](52.10000,-4.20000,52.30000,-4.00000)' in q  # Llanbedr airfield
+    assert 'way["amenity"="hospital"](52.10000,-4.20000,52.30000,-4.00000)' in q  # Ysbyty Alltwen
     assert q.endswith("out geom;")
 
 

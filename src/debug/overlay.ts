@@ -58,7 +58,7 @@ export function createOverlay(attribution: string[]): {
     setCombat({ health, wanted, weapon, aiming, sanity = 100, cash = 0 }) {
       const bar = (v: number) => "█".repeat(Math.ceil(v / 10)).padEnd(10, "░");
       const stars = "●".repeat(wanted) + "○".repeat(5 - wanted);
-      combat.textContent = `Iechyd ${bar(health)}   Sanity ${bar(sanity)}   Heddlu ${stars}   £${Number.isInteger(cash) ? cash : cash.toFixed(2)}   ${weapon}`;
+      combat.textContent = `Health ${bar(health)}   Sanity ${bar(sanity)}   Police ${stars}   £${Number.isInteger(cash) ? cash : cash.toFixed(2)}   ${weapon}`;
       combat.style.color = wanted > 0 ? "#ffd0c8" : "#fff";
       crosshair.style.display = aiming ? "block" : "none";
     },

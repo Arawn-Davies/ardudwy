@@ -38,7 +38,7 @@ export function createConsole(run: (line: string) => string[]) {
     while (log.children.length > 200) log.firstChild?.remove();
     log.scrollTop = log.scrollHeight;
   };
-  print("Ardudwy console. help for the commands; ` or Escape to close.", "#7fd4ff");
+  print("Console. help for the commands; ` or Escape to close.", "#7fd4ff");
 
   let open = false;
   const api = {

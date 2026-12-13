@@ -12,8 +12,13 @@ from typing import Callable
 PLACE_KINDS = ("town", "village", "hamlet", "locality", "suburb", "neighbourhood", "quarter")
 AREA_KINDS = {
     ("landuse", "residential"), ("leisure", "recreation_ground"), ("leisure", "park"), ("historic", "castle"),
-    ("leisure", "golf_course"), ("natural", "beach"), ("leisure", "nature_reserve"),
+    ("leisure", "golf_course"), ("natural", "beach"), ("leisure", "nature_reserve"), ("amenity", "hospital"),
 }  # fmt: skip
+
+
+# Buildings mapped in OpenStreetMap without their name or use (as of 2026-12), named here by their way id:
+# the health centre on Ffordd Morfa, Harlech (NHS: Ardudwy Health Centre, LL46 2US)
+NAMED_BUILDINGS = {1559238425: ("Ardudwy Health Centre", "health_centre")}
 
 
 def places_query(south: float, west: float, north: float, east: float) -> str:
@@ -60,6 +65,9 @@ def build_places(places_snap: dict, osm_snap: dict, cfg) -> dict:
     for w in osm_snap["ways"]:
         tags = w["tags"]
         kind = _area_kind(tags)
+        if w["id"] in NAMED_BUILDINGS:
+            tags = {**tags, "name": NAMED_BUILDINGS[w["id"]][0]}
+            kind = NAMED_BUILDINGS[w["id"]][1]
         pts = w["points"]
         if not kind or not tags.get("name") or len(pts) < 4 or pts[0] != pts[-1]:
             continue

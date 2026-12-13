@@ -6,7 +6,7 @@ Everything the game does, by subject. The keys and buttons are in [controls.md](
 
 The world runs along the A496 and the Cambrian Coast line: from Llanbedr and its airfield, through
 Llandanwg, Llanfair and Harlech, past Ynys and Talsarnau, over Pont Briwet to Penrhyndeudraeth and
-Minffordd, and along the Cob to Porthmadog. The terrain is the real ground from 1 m LiDAR. Roads,
+Minffordd, and along the Cob to Porthmadog and up to Tremadog. The terrain is the real ground from 1 m LiDAR. Roads,
 the railway, buildings, walls, fences, hedges, woods and water come from OpenStreetMap. The hills
 beyond come from OS Terrain 50.
 
@@ -139,7 +139,7 @@ Weapons come in five slots: melee, pistols, shotguns, submachine guns and rifles
 
 ### The police
 
-Witnessed crimes raise your wanted level, up to five stars (Heddlu). The police turn out in
+Witnessed crimes raise your wanted level, up to five stars (Police, on the HUD). The police turn out in
 proportion: at one star they come to grab you, from two they shoot. Stay out of sight for 20
 seconds to drop a level.
 
@@ -151,8 +151,10 @@ out drops some cash.
 
 ### Health
 
-Your health (Iechyd) recovers when you're left alone. At none, you're told what did it ("WASTED:
-Shot by the police") and come round on a street nearby with the slate wiped clean.
+Your health recovers when you're left alone. At none, the game slows and drains to grey and a
+word for the state you're in slams onto the screen (PLASTERED, WANKERED, SHITFACED, LEGLESS...),
+with what did it beneath. You come round at the nearest hospital or health centre: Ysbyty Alltwen in
+Tremadog, or the health centre on Ffordd Morfa in Harlech. The slate is wiped clean.
 
 ## Money
 

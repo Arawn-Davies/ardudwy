@@ -24,6 +24,7 @@ import { type Tree, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { createConsole } from "./ui/console";
+import { createWastedScreen, wastedWord } from "./ui/wasted";
 import { COMMANDS, parseCommand } from "./game/commands";
 import { MAX_POLICE, createCombat } from "./combat/session";
 import { CRIME } from "./combat/wanted";
@@ -546,6 +547,38 @@ async function start(): Promise<void> {
     const z = walkGraph.z(n);
     return { x, z, name: districtAt(places, x, z, Math.max(world.groundHeight(x, z), SEA_LEVEL)) };
   };
+  // Going down, you come round at the nearest hospital or health centre (Ysbyty Alltwen in Tremadog, the
+  // health centre on Ffordd Morfa in Harlech): on the path nearest the middle of its grounds
+  let hospitalList: { name: string; x: number; z: number }[] | undefined; // worked out when first wanted (places load later)
+  const hospitals = () => (hospitalList ??= places.areas
+    .filter((a) => a.kind === "hospital" || a.kind === "health_centre")
+    .map((a) => {
+      let x = 0, z = 0;
+      const n = a.points.length / 2;
+      for (let i = 0; i < n; i++) {
+        x += a.points[i * 2];
+        z += a.points[i * 2 + 1];
+      }
+      x /= n;
+      z /= n;
+      // the nearest point people walk to, so you're not put inside a ward
+      let best = -1, bestD = 300;
+      for (let k = 0; k < walkGraph.count; k++) {
+        const d = Math.hypot(walkGraph.x(k) - x, walkGraph.z(k) - z);
+        if (d < bestD) {
+          bestD = d;
+          best = k;
+        }
+      }
+      return best >= 0 ? { name: a.name, x: walkGraph.x(best), z: walkGraph.z(best) } : { name: a.name, x, z };
+    }));
+  const hospitalWake = () => {
+    const list = hospitals();
+    if (!list.length) return undefined;
+    const me = controls.player();
+    return list.reduce((a, b) => (Math.hypot(a.x - me.x, a.z - me.z) <= Math.hypot(b.x - me.x, b.z - me.z) ? a : b));
+  };
+  const wastedScreen = createWastedScreen();
   const combat = createCombat({
     scene,
     camera,
@@ -555,8 +588,12 @@ async function start(): Promise<void> {
     groundHeight: (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL),
     obstacles: () => obstacles,
     controls: { ...controls, respawn: (x: number, z: number) => (leaveEverything(), controls.respawn(x, z)) },
-    respawnAt: () => nearbyStreet(),
+    respawnAt: () => hospitalWake() ?? nearbyStreet(),
     message: (text) => overlay.say(text),
+    wasted: (cause, comeRound) => {
+      leaveEverything();
+      wastedScreen.show(wastedWord(Math.random()), cause, comeRound);
+    },
     onKnockOut: (x, z) => dropCash(cashDrops, x, z, dropSeed++),
   });
   // Doors: E within reach of one goes in, and E at it from inside comes out.
@@ -1852,7 +1889,7 @@ async function start(): Promise<void> {
     settings: { ...settings },
     controllerName: () => connectedPad()?.id,
     about:
-      "Ardudwy: an open world set in and around Harlech, Gwynedd.\n" +
+      "An open world set in and around Harlech, Gwynedd.\n" +
       "The ground is real (Welsh Government 1 m LiDAR, OS Terrain 50); roads, buildings, the railway and place names come from OpenStreetMap; everything else is made up.\n\n" +
       manifest.attribution.join("\n"),
     onChange: (next) => {
@@ -2763,7 +2800,7 @@ async function start(): Promise<void> {
   const frame = (now: number) => {
     const real = Math.min((now - last) / 1000, 0.1);
     // paused in the menu; time slows while you choose a weapon
-    const dt = menu.isOpen() || minimap.bigOpen() || consoleUi.isOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1); // the big map pauses, as GTA's does
+    const dt = menu.isOpen() || minimap.bigOpen() || consoleUi.isOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1) * wastedScreen.timeScale(); // the big map pauses, as GTA's does
     // the big map open: WASD or the arrows move it
     if (minimap.bigOpen()) {
       const ax = (mapKeys.has("KeyD") || mapKeys.has("ArrowRight") ? 1 : 0) - (mapKeys.has("KeyA") || mapKeys.has("ArrowLeft") ? 1 : 0);

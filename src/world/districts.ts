@@ -1,7 +1,7 @@
 /**
  * Where you are, by name: a named area you're inside (an estate, the castle,
  * the beach...), else the nearest town, village or hamlet within reach of
- * it, else the open country of Ardudwy. Harlech splits into its upper town
+ * it, else "near" the nearest town or village. Harlech splits into its upper town
  * on the hill and its lower town on the flat. Names come from OpenStreetMap.
  */
 
@@ -60,7 +60,20 @@ export function districtAt(data: Places, x: number, z: number, y: number): strin
   const near = settlement(data, x, z);
   const area = data.areas.find((a) => inside(a.points, x, z));
   if (area) return TOWN_AREAS.has(area.kind) && near ? `${area.name}, ${near.name}` : area.name;
-  if (!near) return "Ardudwy";
+  if (!near) {
+    // out in the country: near the nearest town, village or hamlet (or, with none at all, the open country)
+    let closest: Place | undefined;
+    let d = Infinity;
+    for (const p of data.places) {
+      if (p.kind !== "town" && p.kind !== "village" && p.kind !== "hamlet") continue;
+      const e = Math.hypot(p.x - x, p.z - z);
+      if (e < d) {
+        d = e;
+        closest = p;
+      }
+    }
+    return closest ? `Near ${closest.name}` : "Open country";
+  }
   if (near.kind === "town") return `${near.name} · ${y >= UPPER_TOWN ? "Upper Town" : "Lower Town"}`;
   return near.name;
 }

@@ -1,7 +1,7 @@
 {
  "crs": "EPSG:27700",
  "licence": "ODbL-1.0",
- "osm_base": "2026-12-13T03:02:05Z",
+ "osm_base": "2026-12-13T13:45:35Z",
  "places": [
   {
    "id": 25581138,
@@ -37,6 +37,15 @@
    "point": [
     254286.03,
     337332.97
+   ]
+  },
+  {
+   "id": 29209139,
+   "name": "Pentrefelin",
+   "place": "hamlet",
+   "point": [
+    252381.33,
+    339710.08
    ]
   },
   {
@@ -208,6 +217,15 @@
    "point": [
     259045.83,
     321698.88
+   ]
+  },
+  {
+   "id": 51239217,
+   "name": "Golan",
+   "place": "hamlet",
+   "point": [
+    252226.19,
+    342645.86
    ]
   },
   {
@@ -508,6 +526,15 @@
    ]
   },
   {
+   "id": 3762985023,
+   "name": "Old Levels",
+   "place": "locality",
+   "point": [
+    265387.17,
+    343729.01
+   ]
+  },
+  {
    "id": 3797365817,
    "name": "Ynys y Gwely",
    "place": "locality",
@@ -523,6 +550,15 @@
    "point": [
     260287.06,
     341143.15
+   ]
+  },
+  {
+   "id": 3801010018,
+   "name": "Pont Garreg-Hylldrem",
+   "place": "locality",
+   "point": [
+    261603.33,
+    343102.2
    ]
   },
   {
@@ -559,6 +595,24 @@
    "point": [
     257529.68,
     332163.2
+   ]
+  },
+  {
+   "id": 3804377683,
+   "name": "Pont Maesgwm",
+   "place": "locality",
+   "point": [
+    263560.05,
+    343974.73
+   ]
+  },
+  {
+   "id": 8270699909,
+   "name": "Ynyscynhaearn",
+   "place": "locality",
+   "point": [
+    252531.65,
+    338772.38
    ]
   },
   {
