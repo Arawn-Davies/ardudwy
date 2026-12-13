@@ -1,5 +1,9 @@
 #include "builder.h"
 
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
+
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -53,6 +57,13 @@ std::string Builder::error() const {
 }
 
 void Builder::run() {
+#ifdef __SWITCH__
+  // Horizon never moves a thread between cores, and doesn't share a core between threads of the same
+  // priority: left on the game's core this thread would starve drawing until the world had loaded.
+  // It gets a core of its own (2; the game is on 0, the system uses 3) and a lower priority anyway.
+  svcSetThreadCoreMask(threadGetCurHandle(), 2, 1u << 2);
+  svcSetThreadPriority(threadGetCurHandle(), 0x2D);
+#endif
   try {
     // a runtime of its own (QuickJS runtimes are one thread each) running the same bundle
     Script script(logic_, [](float, float) { return 0.0f; });

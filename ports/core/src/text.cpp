@@ -14,7 +14,7 @@ namespace {
 constexpr int ATLAS = 1024;
 
 // the characters baked: printable ASCII, Latin-1, Latin Extended-A
-const int RANGES[][2] = {{32, 95}, {160, 96}, {0x100, 128}};
+const int RANGES[][2] = {{32, 95}, {160, 96}, {0x100, 128}, {0x2010, 0x30}};  // ... and dashes, quotes, the ellipsis
 
 const char* VS = R"(#version 300 es
 precision highp float;
