@@ -21,6 +21,8 @@ export type SaveState = {
   cash?: number;
   /** Weapons you own, by id. */
   owned?: string[];
+  /** The date, as days since 1 January 1970. */
+  day?: number;
   /** Game time, minutes past midnight. */
   minutes?: number;
   /** The weather. */
@@ -64,6 +66,7 @@ export function parseSave(text: string | null): SaveState | undefined {
   };
   if (o.car !== undefined) s.car = o.car as SaveState["car"];
   if (Array.isArray(o.owned) && o.owned.every((v) => typeof v === "string")) s.owned = o.owned as string[];
+  if (Number.isInteger(o.day)) s.day = o.day as number;
   if (finite(o.minutes)) s.minutes = ((o.minutes % 1440) + 1440) % 1440;
   if (o.weather === "clear" || o.weather === "cloudy" || o.weather === "rain" || o.weather === "fog") s.weather = o.weather;
   if (finite(o.cash)) s.cash = Math.max(0, Math.round(o.cash));

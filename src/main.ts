@@ -37,6 +37,8 @@ import { type Plan, floorUnder } from "./world/storeys";
 import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, planVisit, stepDrunk } from "./items/pubs";
 import { cheer, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
+import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
+import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { WEAPONS } from "./combat/weapons";
 import { buildWeaponMesh } from "./combat/weaponMesh";
 import { scatter } from "./items/pickups";
@@ -428,12 +430,81 @@ async function start(): Promise<void> {
   });
 
   // Time of day and weather: two real seconds to a game minute.
-  const clock = { minutes: 9 * 60 };
+  // Where you are, by name, from OpenStreetMap's places and named areas.
+  let places: Places = { places: [], areas: [] };
+  fetch(`${WORLD_URL}places.json`)
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`places.json: ${r.status}`))))
+    .then((j) => (places = parsePlaces(j)))
+    .catch((e) => console.warn(e));
+  let district = "";
+  let districtAt0 = 0;
+  const clock = { minutes: 9 * 60, day: today() }; // a new game starts at nine this morning, today's real date
+
+  // The stars: points far off round the camera, coming out as it gets dark and the sky is clear.
+  const STAR_COUNT = 2500;
+  const STAR_DISTANCE = 30000;
+  const starPos = new Float32Array(STAR_COUNT * 3);
+  const starCol = new Float32Array(STAR_COUNT * 3);
+  scatterStars(STAR_COUNT, 1405).forEach((st, i) => {
+    starPos.set([st.x * STAR_DISTANCE, st.y * STAR_DISTANCE, st.z * STAR_DISTANCE], i * 3);
+    const warm = (i % 7) / 7; // a touch of colour: bluish to warm white
+    starCol.set([st.brightness * (0.85 + 0.15 * warm), st.brightness * 0.9, st.brightness * (1 - 0.15 * warm)], i * 3);
+  });
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+  starGeo.setAttribute("color", new THREE.BufferAttribute(starCol, 3));
+  const starMat = new THREE.PointsMaterial({ size: 2.2, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0, fog: false, depthWrite: false });
+  const stars = new THREE.Points(starGeo, starMat);
+  stars.frustumCulled = false;
+  stars.renderOrder = -1;
+  scene.add(stars);
+
+  // The moon: a disc lit to its phase, drawn afresh as the phase moves on.
+  const MOON_DISTANCE = 28000;
+  const moonCanvas = document.createElement("canvas");
+  moonCanvas.width = moonCanvas.height = 256;
+  const moonTex = new THREE.CanvasTexture(moonCanvas);
+  moonTex.colorSpace = THREE.SRGBColorSpace;
+  const moonMat = new THREE.SpriteMaterial({ map: moonTex, transparent: true, fog: false, depthWrite: false });
+  const moon = new THREE.Sprite(moonMat);
+  moon.scale.setScalar(MOON_DISTANCE * 0.055); // about three degrees across, larger than life so its phase reads on screen
+  moon.renderOrder = -1;
+  scene.add(moon);
+  let drawnPhase = -1;
+  const drawMoon = (phase: number) => {
+    const g = moonCanvas.getContext("2d")!;
+    const r = 120;
+    g.clearRect(0, 0, 256, 256);
+    g.save();
+    g.translate(128, 128);
+    g.fillStyle = "rgba(60,66,80,0.35)"; // the dark side, faint with earthshine
+    g.beginPath();
+    g.arc(0, 0, r, 0, Math.PI * 2);
+    g.fill();
+    // the lit part: a half disc on the sunward side (the right while waxing, seen from Wales) plus or minus the terminator's ellipse
+    const waxing = phase < 0.5;
+    const k = Math.cos(phase * Math.PI * 2); // 1 new, -1 full
+    g.fillStyle = "#f4f1e6";
+    g.beginPath();
+    g.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, !waxing);
+    g.ellipse(0, 0, Math.abs(k) * r, r, 0, Math.PI / 2, -Math.PI / 2, k > 0 ? waxing : !waxing);
+    g.fill();
+    // a few darker seas
+    g.globalCompositeOperation = "source-atop";
+    g.fillStyle = "rgba(150,150,140,0.35)";
+    for (const [x, y, s] of [[-30, -35, 28], [20, -20, 22], [10, 30, 30], [-45, 25, 18], [40, 45, 14]]) {
+      g.beginPath();
+      g.arc(x, y, s, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.restore();
+    moonTex.needsUpdate = true;
+  };
   const weather = newWeather();
   const clockEl = document.createElement("div");
   clockEl.style.cssText =
     "position:fixed;top:312px;right:8px;width:220px;text-align:center;font:bold 16px ui-monospace,Menlo,monospace;" +
-    "color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;";
+    "color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre-line;line-height:1.35;";
   document.body.appendChild(clockEl);
   const daySky = new THREE.Color(SKY);
   const nightSky = new THREE.Color(0x1a2840);
@@ -508,11 +579,12 @@ async function start(): Promise<void> {
     if (saved.sanity !== undefined) habit.sanity = saved.sanity;
     if (saved.cash !== undefined) wallet.cash = saved.cash;
     if (saved.minutes !== undefined) clock.minutes = saved.minutes;
+    if (saved.day !== undefined) clock.day = saved.day;
     if (saved.weather) weather.kind = weather.next = saved.weather;
   }
   const save = () => {
     try {
-      localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...controls.snapshot(), ...combat.snapshot(), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash, minutes: clock.minutes, weather: weather.blend >= 1 ? weather.kind : weather.next }));
+      localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...controls.snapshot(), ...combat.snapshot(), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash, minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next }));
     } catch {
       // storage full or blocked: the game goes on unsaved
     }
@@ -882,11 +954,26 @@ async function start(): Promise<void> {
     stepWeather(weather, dt, Math.random);
     const light = lightingAt(clock.minutes, weather);
     const sunNow = sunAt(clock.minutes);
+    const moonNow = moonAt(clock.day, clock.minutes);
+    const lunar = moonPhase(clock.day, clock.minutes);
+    const moonUp = moonNow.y > -0.02;
     if (sunNow.y > -0.05) SUN_DIR.set(sunNow.x, Math.max(sunNow.y, 0.02), sunNow.z);
-    else SUN_DIR.set(-sunNow.x, -sunNow.y, -sunNow.z); // the moon, opposite
+    else if (moonUp) SUN_DIR.set(moonNow.x, Math.max(moonNow.y, 0.05), moonNow.z); // moonlight, from the moon
+    else SUN_DIR.set(0.2, 1, 0.3).normalize(); // no moon: a faint glow from the whole sky
     skyUniforms.sunPosition.value.set(sunNow.x, sunNow.y, sunNow.z);
     skyUniforms.turbidity.value = 4 + 8 * light.rain + (1 - light.sun / 2.6) * 4;
-    sun.intensity = sunNow.y > -0.05 ? light.sun : 0.5;
+    sun.intensity = sunNow.y > -0.05 ? light.sun : (moonUp ? 0.12 + 0.6 * lunar.illumination : 0.1) * (1 - light.cover * 0.7);
+    // stars and moon, round the camera
+    stars.position.copy(camera.position);
+    starMat.opacity = Math.max(0, light.night - 0.2) * 1.25 * (1 - light.cover * 1.3);
+    stars.visible = starMat.opacity > 0.01 && !indoors;
+    moon.position.set(camera.position.x + moonNow.x * MOON_DISTANCE, camera.position.y + moonNow.y * MOON_DISTANCE, camera.position.z + moonNow.z * MOON_DISTANCE);
+    moon.visible = moonUp && !indoors;
+    moonMat.opacity = Math.max(0.15, 1 - light.cover * 1.1) * (0.35 + 0.65 * light.night);
+    if (Math.abs(lunar.phase - drawnPhase) > 0.004) {
+      drawnPhase = lunar.phase;
+      drawMoon(lunar.phase);
+    }
     sun.color.setHex(sunNow.y > -0.05 ? 0xfff0d8 : 0x9fb4d8);
     sun.castShadow = sun.intensity > 0.2;
     skyLight.intensity = light.ambient;
@@ -894,7 +981,12 @@ async function start(): Promise<void> {
     (scene.fog as THREE.FogExp2).color.copy(fogColour);
     (scene.fog as THREE.FogExp2).density = light.fog * (1 + light.night * 0.5);
     renderer.toneMappingExposure = 0.9 + 0.2 * light.night; // let the eye adjust a little at night
-    clockEl.textContent = `${clockText(clock.minutes)} · ${{ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next]}`;
+    if (now - districtAt0 > 500) {
+      const me = controls.player();
+      district = districtAt(places, me.x, me.z, Math.max(world.groundHeight(me.x, me.z), SEA_LEVEL));
+      districtAt0 = now;
+    }
+    clockEl.textContent = `${district}\n${dateText(clock.day)}\n${clockText(clock.minutes)} · ${{ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next]}${light.night > 0.5 ? `\n${lunar.name}` : ""}`;
 
     headMaterial.emissive.setHex(light.lampsOn ? 0xffc070 : 0x000000);
     headMaterial.emissiveIntensity = light.lampsOn ? 2 : 0;

@@ -60,3 +60,8 @@ test("the weapons you own are saved, ignoring anything that isn't a list of name
   expect(parseSave(serialiseSave({ ...state, owned: ["fists", "pistol", "leek"] }))!.owned).toEqual(["fists", "pistol", "leek"]);
   expect(parseSave(JSON.stringify({ ...state, owned: [1, 2] }))!.owned).toBeUndefined();
 });
+
+test("the date is saved as a whole day number", () => {
+  expect(parseSave(serialiseSave({ ...state, day: 20434 }))!.day).toBe(20434);
+  expect(parseSave(JSON.stringify({ ...state, day: 1.5 }))!.day).toBeUndefined();
+});

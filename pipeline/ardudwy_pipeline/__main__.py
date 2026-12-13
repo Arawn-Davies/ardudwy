@@ -1,4 +1,4 @@
-"""Command line: python -m ardudwy_pipeline fetch | build | coverage | refresh-osm"""
+"""Command line: python -m ardudwy_pipeline fetch | build | coverage | refresh-osm | refresh-places | places"""
 
 import sys
 from pathlib import Path
@@ -75,7 +75,50 @@ def cmd_refresh_osm() -> None:
     print(f"{len(snap['ways'])} ways written to {source.url}; checksum recorded")
 
 
-COMMANDS = {"refresh-osm": cmd_refresh_osm, "fetch": cmd_fetch, "build": cmd_build, "coverage": cmd_coverage}
+PLACES_SNAPSHOT = Path("pipeline/data/osm-places.json")
+PLACES_FILE = OUT / "places.json"
+PLACES_MARGIN = 3000  # metres round the detailed tiles to look for villages and hamlets
+
+
+def cmd_refresh_places() -> None:
+    """Rewrite the place-name snapshot from live OpenStreetMap."""
+    import datetime
+    import json
+    import urllib.parse
+    import urllib.request
+
+    from . import osm
+    from .places import normalise_places, places_query
+
+    cfg = load_config(CONFIG)
+    data = urllib.parse.urlencode({"data": places_query(*osm.bbox_lonlat(osm.coverage_for(cfg, PLACES_MARGIN)))}).encode()
+    req = urllib.request.Request(osm.OVERPASS_URL, data=data, headers={"User-Agent": osm.USER_AGENT})
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        raw = json.load(resp)
+    nodes = [el for el in raw.get("elements", []) if el.get("type") == "node"]
+    lonlats = [(el["lon"], el["lat"]) for el in nodes]
+    table = dict(zip(lonlats, osm.lonlat_to_bng(lonlats)))
+    snap = normalise_places(raw, lambda lon, lat: table[(lon, lat)], datetime.date.today().isoformat())
+    PLACES_SNAPSHOT.write_text(json.dumps(snap, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"{len(snap['places'])} places written to {PLACES_SNAPSHOT}")
+
+
+def cmd_places() -> None:
+    """Write public/world/places.json from the place-name and main snapshots."""
+    import json
+
+    from .osm import load_snapshot
+    from .places import build_places
+
+    cfg = load_config(CONFIG)
+    osm_path = next(Path(s.url) for s in load_sources(SOURCES) if s.kind == "osm")
+    places = json.loads(PLACES_SNAPSHOT.read_text(encoding="utf-8"))
+    out = build_places(places, load_snapshot(osm_path), cfg)
+    PLACES_FILE.write_text(json.dumps(out, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"{len(out['places'])} places and {len(out['areas'])} areas written to {PLACES_FILE}")
+
+
+COMMANDS = {"refresh-places": cmd_refresh_places, "places": cmd_places, "refresh-osm": cmd_refresh_osm, "fetch": cmd_fetch, "build": cmd_build, "coverage": cmd_coverage}
 
 
 def main(argv: list[str]) -> int:

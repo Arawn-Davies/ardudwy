@@ -9,10 +9,13 @@ import type { Road } from "./roads";
 export const SECONDS_PER_MINUTE = 2;
 const DAY = 24 * 60;
 
-export type Clock = { minutes: number };
+/** Minutes past midnight, and (if kept) the day number, which turns over at midnight. */
+export type Clock = { minutes: number; day?: number };
 
 export function stepClock(c: Clock, dt: number): void {
-  c.minutes = (((c.minutes + dt / SECONDS_PER_MINUTE) % DAY) + DAY) % DAY;
+  const t = c.minutes + dt / SECONDS_PER_MINUTE;
+  if (c.day !== undefined) c.day += Math.floor(t / DAY);
+  c.minutes = ((t % DAY) + DAY) % DAY;
 }
 
 export function clockText(minutes: number): string {
@@ -94,6 +97,8 @@ export type Lighting = {
   night: number;
   /** Whether street lamps, lit windows and headlights are on. */
   lampsOn: boolean;
+  /** How much cloud or mist hides the sky, 0 clear to about 0.75. */
+  cover: number;
 };
 
 /** How the world is lit at `minutes` past midnight in weather `w`. */
@@ -110,6 +115,7 @@ export function lightingAt(minutes: number, w: Weather): Lighting {
     rain: mix("rain"),
     night,
     lampsOn: night > 0.3 || dim > 0.6,
+    cover: dim,
   };
 }
 

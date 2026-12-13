@@ -228,3 +228,11 @@ Earlier plan for expanding the area, still the right order:
   from another machine on the network; Vite allows only one per project.
 - **Rebuilding the world** takes about 30 seconds and swaps `public/world/`
   in only when complete.
+
+## Place names (districts)
+
+`docker compose run --rm -e PROJ_NETWORK=ON pipeline python -m ardudwy_pipeline refresh-places`
+refreshes `pipeline/data/osm-places.json` (OSM place nodes within 3 km of the
+detailed tiles); `docker compose run --rm pipeline python -m ardudwy_pipeline places`
+writes `public/world/places.json` from it and the named areas in the main
+snapshot. Neither needs a full world rebuild.

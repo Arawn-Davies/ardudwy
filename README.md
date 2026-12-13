@@ -78,6 +78,15 @@ differently and people notice: slurring after a few pints, telling everyone
 you love them on MDMA, insisting the castle is breathing on LSD, and the
 police will ask what you've taken.
 
+Under the mini-map are where you are, the date, the time and the weather.
+Where you are comes from OpenStreetMap: a named area you're in (Castell
+Harlech, Traeth Harlech, an estate, the golf course, Morfa Harlech), else
+the nearest town, village or hamlet, else open country; Harlech itself
+splits into its Upper and Lower Town. A new game starts on today's date and
+the date turns over at midnight. At night the stars come out where the sky
+is clear, and the moon rises with its real phase for the date, about fifty
+minutes later each night; how much light it gives depends on how full it is.
+
 Time passes at a minute every two seconds, so a day lasts 48 minutes; the
 clock and the weather are shown under the mini-map. The sun rises about six
 and sets about six. The weather turns between clear, cloudy, rain and fog.
