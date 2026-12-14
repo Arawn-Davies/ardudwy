@@ -83,10 +83,14 @@ export function parseGraphics(text: string | null): Graphics {
 
 /**
  * The preset to start on when nothing is saved: consoles (Edge on Xbox has a small share of graphics
- * memory) and devices reporting 2 GB or less start on ultra low, 4 GB on low, the rest on high.
+ * memory) and phones start on ultra low, and tablets on low (Safari doesn't say how much memory there
+ * is, so it's judged by the device); otherwise devices reporting 2 GB or less start on ultra low, 4 GB
+ * on low, the rest on high. An iPad says it's a Mac, so `touchPoints` tells them apart.
  */
-export function startingPreset(userAgent: string, deviceMemory: number | undefined): PresetName {
+export function startingPreset(userAgent: string, deviceMemory: number | undefined, touchPoints = 0): PresetName {
   if (/xbox|playstation|nintendo/i.test(userAgent)) return "ultra low";
+  if (/iphone|ipod|android.*mobile/i.test(userAgent)) return "ultra low";
+  if (/ipad|android/i.test(userAgent) || (/macintosh/i.test(userAgent) && touchPoints > 1)) return "low";
   if (deviceMemory !== undefined && deviceMemory <= 2) return "ultra low";
   if (deviceMemory !== undefined && deviceMemory <= 4) return "low";
   return "high";
@@ -116,7 +120,7 @@ export function graphicsWanted(): Graphics {
     const saved = globalThis.localStorage?.getItem(GRAPHICS_KEY) ?? null;
     if (saved === null && globalThis.navigator) {
       const nav = globalThis.navigator as Navigator & { deviceMemory?: number };
-      return { ...PRESETS[startingPreset(nav.userAgent ?? "", nav.deviceMemory)] };
+      return { ...PRESETS[startingPreset(nav.userAgent ?? "", nav.deviceMemory, nav.maxTouchPoints ?? 0)] };
     }
     return parseGraphics(saved);
   } catch {

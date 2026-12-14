@@ -35,12 +35,14 @@ export function createOverlay(attribution: string[]): {
   setHelp(text: string): void;
 } {
   const stats = box("top:8px;left:8px;");
+  stats.id = "hud-stats";
   const errors = box("top:8px;right:8px;max-width:50vw;white-space:pre-wrap;color:#ffb4a8;");
   errors.style.display = "none";
   // controls and credits live in the pause menu (Escape), not on screen
   void attribution;
 
   const combat = box("top:8px;left:50%;transform:translateX(-50%);font-size:14px;text-align:center;");
+  combat.id = "hud-combat";
   const crosshair = box(
     "top:50%;left:50%;transform:translate(-50%,-50%);padding:0;background:none;font-size:22px;line-height:1;",
   );

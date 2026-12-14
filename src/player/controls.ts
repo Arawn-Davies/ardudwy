@@ -198,6 +198,7 @@ export function attachControls(
     placeCar(spots[0].x, spots[0].z, heading);
     return "right beside you";
   };
+  let startView = true; // still on the view the game starts on (no save, not yet walked)
   const startWalking = (x: number, y: number, z: number) => {
     // exactly where you're put, even in mid-air (out of flying: where the camera was; you fall from there)
     walker.pos.set(x, Math.max(floorAt(x, z), y), z);
@@ -231,8 +232,11 @@ export function attachControls(
       return;
     }
     if (e.code === "KeyF" && !e.repeat) {
-      if (mode === "fly") startWalking(camera.position.x, camera.position.y, camera.position.z);
+      // out of flying: where the camera is, even in mid-air; but out of the view the game starts on (high over
+      // the castle), down on the ground below it, not dropped from a height to your death
+      if (mode === "fly") startWalking(camera.position.x, startView ? floorAt(camera.position.x, camera.position.z) : camera.position.y, camera.position.z);
       else mode = "fly";
+      startView = false;
     }
     if (e.code === "KeyV" && !e.repeat && !summonGuard()) bringCar();
     if (e.code === "KeyE" && !e.repeat && use()) {
@@ -328,6 +332,7 @@ export function attachControls(
       ...(car ? { car: { x: car.x, z: car.z, heading: car.heading, speed: car.speed, damage: car.damage } } : {}),
     }),
     restore: (state: ControlState) => {
+      startView = false;
       yaw = state.yaw;
       pitch = state.pitch;
       camera.position.set(state.camera.x, state.camera.y, state.camera.z);

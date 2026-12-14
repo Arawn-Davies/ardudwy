@@ -219,6 +219,7 @@ export function createMinimap(base: {
   el.style.cssText =
     "position:fixed;top:84px;right:8px;width:220px;height:220px;border-radius:50%;" +
     "border:2px solid rgba(255,255,255,.6);box-shadow:0 0 8px rgba(0,0,0,.5);pointer-events:none;";
+  el.id = "minimap";
   document.body.appendChild(el);
   const c = el.getContext("2d")!;
   let shown = true;

@@ -102,7 +102,8 @@ on the airside except the staff, a fire engine and an ambulance.
   dropping, until it comes down, and goes up in a fireball. E again cuts the parachute away, and you
   fall.
 - **Falling.** Coming down harder than about 11 m/s (a 6 m drop) hurts, and from about 30 m it
-  kills. Leaving the free camera puts you exactly where it was, even in mid-air.
+  kills. Leaving the free camera puts you exactly where it was, even in mid-air; the first time, out
+  of the view the game starts on, you're put on the ground below it.
 
 ### The map
 

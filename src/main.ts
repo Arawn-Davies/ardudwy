@@ -63,6 +63,7 @@ import type { Building } from "./world/buildings";
 import { type Plan, floorLevel, floorUnder } from "./world/storeys";
 import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "./items/pubs";
 import { createImpairment } from "./items/impairment";
+import { createTouchPad, wantsTouch } from "./input/touch";
 import { cheer, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, readPad } from "./input/gamepad";
@@ -1264,6 +1265,7 @@ async function start(): Promise<void> {
   clockEl.style.cssText =
     "position:fixed;top:312px;right:8px;width:220px;text-align:center;font:bold 16px ui-monospace,Menlo,monospace;" +
     "color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre-line;line-height:1.35;";
+  clockEl.id = "hud-clock";
   document.body.appendChild(clockEl);
   const daySky = new THREE.Color(SKY);
   const nightSky = new THREE.Color(0x1a2840);
@@ -1421,7 +1423,9 @@ async function start(): Promise<void> {
     }
   })();
   controls.setLook(settings.sensitivity, settings.invertY);
-  const connectedPad = () => (navigator.getGamepads?.() ?? []).find((g) => g && g.connected) ?? undefined;
+  // a phone or tablet: the controller drawn on the screen (input/touch.ts), read as a controller
+  const touch = wantsTouch() ? createTouchPad() : undefined;
+  const connectedPad = () => (navigator.getGamepads?.() ?? []).find((g) => g && g.connected) ?? touch?.pad() ?? undefined;
   // Edge on Xbox: hand the controller to the game rather than steering a mouse pointer with it
   const nav = navigator as Navigator & { gamepadInputEmulation?: string };
   if ("gamepadInputEmulation" in nav) nav.gamepadInputEmulation = "gamepad";
@@ -1640,6 +1644,12 @@ async function start(): Promise<void> {
     if (!driving && controls.mode() === "walk" && st.throttle > 0.5) combat.attack(now / 1000);
     if (wheel.isOpen()) wheel.move(st.look.x * 14, st.look.y * 14);
     else controls.lookBy(st.look.x * 900 * dt, st.look.y * 600 * dt);
+    // dragging on the right of a touch screen looks about (or points the weapon wheel)
+    if (touch) {
+      const [dx, dy] = touch.takeLook();
+      if (wheel.isOpen()) wheel.move(dx, dy);
+      else controls.lookBy(dx * 1.4 * settings.sensitivity, dy * 1.4 * settings.sensitivity * (settings.invertY ? -1 : 1));
+    }
   };
   void FIRE;
 

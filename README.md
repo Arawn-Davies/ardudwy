@@ -32,7 +32,8 @@ late-running Cambrian Coast line, or just wander about.
 - **Cheats.** A God Mode menu and a command console (`` ` ``) to spawn vehicles, teleport, and change
   the time, the weather and the rules.
 - **In English or Welsh.** Switch the interface to Cymraeg under Options.
-- **Keyboard and mouse, or a controller.** It also runs in Edge on an Xbox.
+- **Keyboard and mouse, a controller, or a touch screen.** It also runs in Edge on an Xbox, and in
+  Safari or Chrome on a phone or tablet, with controls on the screen.
 - **On a Switch, too.** A homebrew port runs the same game code natively (see
   [ports/switch/README.md](ports/switch/README.md)).
 

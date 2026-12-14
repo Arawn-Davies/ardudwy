@@ -107,6 +107,25 @@ Add a grid reference to the address, for example
 `?e=258480&n=331046&h=140&heading=90&pitch=-30` (easting, northing, height in metres, and compass
 heading and pitch in degrees). The game starts there in the free camera.
 
+## On a phone or tablet
+
+On a touch screen (Safari on an iPhone or iPad, Chrome on Android) the controller is drawn on the
+screen, and it does everything a controller does:
+
+| | |
+|---|---|
+| Move | the stick bottom left (put your thumb anywhere there); pushed right out, you run |
+| Look | drag anywhere on the right of the screen |
+| A, B, X, Y | jump, talk, take, use: as a controller's |
+| Fire / Aim | shoot (on foot) or accelerate; aim down the sights (on foot) or brake |
+| RB / Wheel | choose what to take / the weapon wheel (drag to point) |
+| ◀ ▶ | the previous or next weapon |
+| ☰ Map Fly Car | the menu, the large map, walk or fly, bring your car |
+
+Turn the phone on its side. Phones start on the ultra low graphics preset and tablets on low; the
+corner map and the clock move to the top left, out of the buttons' way. To try the touch controls
+on a computer, add `?touch=1` to the address.
+
 ## On the Switch
 
 The Switch port's buttons are in [ports/switch/README.md](../ports/switch/README.md), and in its pause

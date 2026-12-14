@@ -65,3 +65,15 @@ test("after the graphics run out of memory, the next start is one preset lighter
   const custom = { ...PRESETS.high, rooms: 3 };
   expect(presetOf(lighterThan(custom))).toBe("medium");
 });
+
+test("phones start on ultra low and tablets on low, whatever they say about memory", () => {
+  const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+  const pixel = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
+  const tab = "Mozilla/5.0 (Linux; Android 15; SM-X910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+  const ipad = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+  expect(startingPreset(iphone, undefined)).toBe("ultra low");
+  expect(startingPreset(pixel, 8)).toBe("ultra low");
+  expect(startingPreset(tab, 8)).toBe("low");
+  expect(startingPreset(ipad, undefined, 5)).toBe("low");
+  expect(startingPreset(ipad, undefined, 0)).toBe("high"); // a real Mac
+});
