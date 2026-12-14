@@ -32,11 +32,29 @@ static const char* LOGO_FILE = "romfs:/logo.png";
 static const char* FONT_FILE = "romfs:/DejaVuSans-Bold.ttf";
 static const char* SOUND_DIR = "romfs:/sounds/";
 #else
-static const char* WORLD_DIR = "ports/build/world/";  // ports/bake.sh
-static const char* LOGIC_FILE = "ports/build/logic.js";
-static const char* LOGO_FILE = "public/logo.png";
-static const char* FONT_FILE = "ports/core/assets/DejaVuSans-Bold.ttf";
-static const char* SOUND_DIR = "ports/build/sounds/";  // ports/core/js/sounds.ts
+#include <filesystem>
+// A desktop's data: beside the app (its folder; on macOS, the bundle's Resources), or,
+// run from the repo, where the build leaves it. The first that's there.
+static std::vector<std::string> dataPlaces(const std::string& name, const char* inRepo) {
+  std::vector<std::string> out;
+  if (char* base = SDL_GetBasePath()) {
+    const std::string b = base;
+    SDL_free(base);
+    out.push_back(b + name);  // beside the program: SDL's base path is the bundle's Resources on macOS
+  }
+  out.push_back(inRepo);
+  return out;
+}
+static std::string dataPath(const std::string& name, const char* inRepo) {
+  for (const auto& p : dataPlaces(name, inRepo))
+    if (std::filesystem::exists(p)) return p;
+  return inRepo;
+}
+static const std::string WORLD_DIR = dataPath("world/", "ports/build/world/");  // ports/bake.sh
+static const std::string LOGIC_FILE = dataPath("logic.js", "ports/build/logic.js");
+static const std::string LOGO_FILE = dataPath("logo.png", "public/logo.png");
+static const std::string FONT_FILE = dataPath("DejaVuSans-Bold.ttf", "ports/core/assets/DejaVuSans-Bold.ttf");
+static const std::string SOUND_DIR = dataPath("sounds/", "ports/build/sounds/");  // ports/core/js/sounds.ts
 #endif
 
 namespace {
@@ -156,6 +174,18 @@ int main(int argc, char** argv) {
     return 1;
   }
 
+#ifndef __SWITCH__
+  // no world, no game: say where it looked (in a box when opened from Finder or Explorer: no options given)
+  if (!std::filesystem::exists(cfg.worldDir + "pack.json")) {
+    std::string looked;
+    for (const auto& p : dataPlaces("world/", "ports/build/world/")) looked += "\n  " + p;
+    if (cfg.worldDir != WORLD_DIR) looked += "\n  " + cfg.worldDir;
+    const std::string said = "Ardudwy can't find its world (looked in:" + looked + "\n). Download the full zip from the share.";
+    std::fprintf(stderr, "%s\n", said.c_str());
+    if (argc == 1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", said.c_str(), nullptr);
+    return 1;
+  }
+#endif
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
     std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
     return 1;
