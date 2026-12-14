@@ -8,7 +8,7 @@ import numpy as np
 from .config import WorldConfig
 from .geometry import area as _area
 from .grid import bng_to_world, on_tiles
-from .roads import EDGE_MARGIN, ROAD_WIDTHS, tile_extent
+from .roads import EDGE_MARGIN, road_kind, tile_extent
 from .roofs import find_unmapped_buildings
 from .geometry import inside as _inside
 from .terrain import sample_grid
@@ -111,7 +111,7 @@ def build_buildings(
         [
             (*bng_to_world(*a, cfg), *bng_to_world(*b, cfg))
             for w in ways
-            if w["tags"].get("highway") in ROAD_WIDTHS
+            if road_kind(w["tags"].get("highway")) is not None
             for a, b in zip(w["points"], w["points"][1:])
         ],
         dtype=np.float64,

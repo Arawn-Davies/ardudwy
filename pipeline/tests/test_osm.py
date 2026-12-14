@@ -149,3 +149,20 @@ def test_update_source_sha_fails_for_an_unknown_source(tmp_path):
     p.write_text('[[source]]\nname = "a"\nsha256 = "' + "1" * 64 + '"\n')
     with pytest.raises(ValueError, match="osm-harlech"):
         update_source_sha(p, "osm-harlech", "3" * 64)
+
+
+def test_normalise_turns_a_multipolygons_outer_rings_into_ways():
+    # a wood mapped as a relation: its outer boundary in two member ways that meet end to end
+    raw = {"elements": [{
+        "type": "relation", "id": 77, "tags": {"type": "multipolygon", "natural": "wood", "name": "Coed"},
+        "members": [
+            {"type": "way", "role": "outer", "geometry": [{"lat": 0, "lon": 0}, {"lat": 0, "lon": 1}, {"lat": 1, "lon": 1}]},
+            {"type": "way", "role": "outer", "geometry": [{"lat": 0, "lon": 0}, {"lat": 1, "lon": 0}, {"lat": 1, "lon": 1}]},
+            {"type": "way", "role": "inner", "geometry": [{"lat": 0.4, "lon": 0.4}, {"lat": 0.6, "lon": 0.4}, {"lat": 0.4, "lon": 0.4}]},
+        ],
+    }]}  # fmt: skip
+    ways = normalise(raw, lambda lon, lat: (lon, lat), "2026-12-14")["ways"]
+    assert len(ways) == 1
+    w = ways[0]
+    assert w["tags"] == {"natural": "wood", "name": "Coed"}
+    assert w["points"][0] == w["points"][-1] and len(w["points"]) == 5  # one closed ring of the four corners

@@ -13,7 +13,7 @@ import numpy as np
 
 from .config import WorldConfig
 from .grid import bng_to_world, on_tiles
-from .roads import EDGE_MARGIN, ROAD_WIDTHS, tile_extent
+from .roads import EDGE_MARGIN, road_kind, tile_extent
 from .geometry import inside as _inside
 from .terrain import sample_grid
 
@@ -77,7 +77,8 @@ def _road_segments(snapshot: dict) -> np.ndarray:
     """(n, 5) array of e0, n0, e1, n1, half width for every road and path segment."""
     rows = []
     for way in snapshot["ways"]:
-        width = ROAD_WIDTHS.get(way["tags"].get("highway"))
+        drawn = road_kind(way["tags"].get("highway"))
+        width = drawn[1] if drawn else None
         if width is None:
             continue
         pts = way["points"]

@@ -5,6 +5,7 @@ from .grid import bng_to_world, slice_tiles, split_on_tiles
 
 # Carriageway width in metres by OSM highway value. Anything else is not drawn.
 ROAD_WIDTHS = {
+    "trunk": 7.0,  # the A487 through Porthmadog, Tremadog, Minffordd and Penrhyndeudraeth
     "primary": 6.5,
     "secondary": 6.0,
     "tertiary": 5.5,
@@ -20,7 +21,21 @@ ROAD_WIDTHS = {
     "steps": 1.5,
     "path": 1.0,
 }
+LINK_WIDTH = 0.7  # a slip road (trunk_link, primary_link...) is its road's kind, this much as wide
 EDGE_MARGIN = 4.0  # metres kept clear inside the tile extent, so road edges stay on tiles
+
+
+def road_kind(highway: str | None) -> tuple[str, float] | None:
+    """The kind a road is drawn as and its width, or None if it isn't drawn: a slip road (`*_link`) is
+    its parent road's kind (the game knows those), a little narrower."""
+    if highway is None:
+        return None
+    if highway.endswith("_link") and highway[: -len("_link")] in ROAD_WIDTHS:
+        base = highway[: -len("_link")]
+        return base, round(ROAD_WIDTHS[base] * LINK_WIDTH, 2)
+    if highway in ROAD_WIDTHS:
+        return highway, ROAD_WIDTHS[highway]
+    return None
 
 
 def tile_extent(cfg: WorldConfig) -> tuple[float, float, float, float]:
@@ -98,13 +113,14 @@ def build_roads(snapshot: dict, cfg: WorldConfig) -> list[dict]:
     roads = []
     for way in sorted(snapshot["ways"], key=lambda w: w["id"]):
         tags = way["tags"]
-        kind = tags.get("highway")
-        if kind not in ROAD_WIDTHS:
+        drawn = road_kind(tags.get("highway"))
+        if drawn is None:
             continue
+        kind, width = drawn
         world = [bng_to_world(e, n, cfg) for e, n in way["points"]]
         runs = [part for run in _clip_polyline(world, box) for part in split_on_tiles(run, cfg)]
         for run_index, run in enumerate(runs):
-            road = {"id": f"{way['id']}:{run_index}", "kind": kind, "width": ROAD_WIDTHS[kind]}
+            road = {"id": f"{way['id']}:{run_index}", "kind": kind, "width": width}
             if "name" in tags:
                 road["name"] = tags["name"]
             if "name:cy" in tags:

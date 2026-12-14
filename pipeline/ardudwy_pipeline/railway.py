@@ -69,7 +69,14 @@ def chain(pieces: list[list[list[float]]]) -> list[list[float]]:
     grew = True
     while grew and left:
         grew = False
+        on_line = {tuple(q) for q in line}
         for i, p in enumerate(left):
+            # a piece both of whose ends are already on the line is the other track of a loop (Porthmadog's
+            # passing loop): joining it would turn the line back on itself and end it there
+            if tuple(p[0]) in on_line and tuple(p[-1]) in on_line:
+                left.pop(i)
+                grew = True
+                break
             if p[0] == line[-1]:
                 line += p[1:]
             elif p[-1] == line[-1]:

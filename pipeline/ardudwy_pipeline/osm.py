@@ -24,7 +24,12 @@ def overpass_query(south: float, west: float, north: float, east: float) -> str:
     bbox = f"{south:.5f},{west:.5f},{north:.5f},{east:.5f}"
     return (
         "[out:json][timeout:90];"
-        f'(way["highway"]({bbox});way["historic"="castle"]({bbox});way["building"]({bbox});way["natural"]({bbox});way["landuse"]({bbox});way["leisure"]({bbox});way["golf"]({bbox});way["barrier"]({bbox});way["aeroway"]({bbox});way["amenity"="hospital"]({bbox}););'
+        f'(way["highway"]({bbox});way["historic"="castle"]({bbox});way["building"]({bbox});way["natural"]({bbox});way["landuse"]({bbox});way["leisure"]({bbox});way["golf"]({bbox});way["barrier"]({bbox});way["aeroway"]({bbox});way["amenity"="hospital"]({bbox});'
+        # areas mapped as multipolygon relations (woods, lakes, the golf club, big buildings): their member
+        # ways carry no tags of their own, so only the relation brings them
+        f'relation["type"="multipolygon"]["natural"]({bbox});relation["type"="multipolygon"]["landuse"]({bbox});'
+        f'relation["type"="multipolygon"]["leisure"]({bbox});relation["type"="multipolygon"]["building"]({bbox});'
+        f'relation["type"="multipolygon"]["water"]({bbox}););'
         "out geom;"
     )
 
@@ -42,6 +47,9 @@ def normalise(
     """Reduce an Overpass `out geom` response to sorted ways in BNG metres."""
     ways = []
     for el in raw.get("elements", []):
+        if el.get("type") == "relation":
+            ways.extend(_relation_ways(el, to_bng))
+            continue
         if el.get("type") != "way" or not el.get("geometry"):
             continue
         tags = el.get("tags", {})
@@ -63,6 +71,57 @@ def normalise(
         "crs": "EPSG:27700",
         "ways": ways,
     }
+
+
+# A multipolygon relation's outer rings become ways of their own, under ids no way has (OSM way ids are far
+# below this): RELATION_ID_BASE + relation id * 100 + ring number.
+RELATION_ID_BASE = 10**12
+
+
+def _rings(parts: list[list[tuple[float, float]]]) -> list[list[tuple[float, float]]]:
+    """Join a relation's member ways end to end into closed rings (in any order, either way round)."""
+    left = [list(p) for p in parts if len(p) >= 2]
+    rings = []
+    while left:
+        ring = left.pop(0)
+        grew = True
+        while ring[0] != ring[-1] and grew:
+            grew = False
+            for i, p in enumerate(left):
+                if p[0] == ring[-1]:
+                    ring += p[1:]
+                elif p[-1] == ring[-1]:
+                    ring += p[::-1][1:]
+                else:
+                    continue
+                left.pop(i)
+                grew = True
+                break
+        if ring[0] == ring[-1] and len(ring) >= 4:
+            rings.append(ring)
+    return rings
+
+
+def _relation_ways(el: dict, to_bng: Callable[[float, float], tuple[float, float]]) -> list[dict]:
+    """A multipolygon relation's outer rings, each as a way with the relation's tags. (Its inner rings, the
+    holes, are left out: a wood with a clearing is drawn without one.)"""
+    tags = el.get("tags", {})
+    if tags.get("type") != "multipolygon":
+        return []
+    outer = [
+        [(p["lon"], p["lat"]) for p in m["geometry"]]
+        for m in el.get("members", [])
+        if m.get("type") == "way" and m.get("role", "outer") in ("outer", "") and m.get("geometry")
+    ]
+    kept = {k: tags[k] for k in sorted(tags) if k in ALLOWED_TAGS}
+    return [
+        {
+            "id": RELATION_ID_BASE + el["id"] * 100 + k,
+            "tags": kept,
+            "points": [[round(v, 2) for v in to_bng(lon, lat)] for lon, lat in ring],
+        }
+        for k, ring in enumerate(_rings(outer))
+    ]
 
 
 def load_snapshot(path: Path) -> dict:
