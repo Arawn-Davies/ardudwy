@@ -56,7 +56,7 @@ import { createExplosions } from "./world/explosions";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
-import { type ObstacleIndex, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, resolve, topNear, topsByFootprint, topUnder, underFeet } from "./world/obstacles";
+import { type ObstacleIndex, type Passage, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, passageClear, resolve, topNear, topsByFootprint, topUnder, underFeet } from "./world/obstacles";
 import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import { type Building, isShopName } from "./world/buildings";
@@ -298,7 +298,9 @@ async function start(): Promise<void> {
   let obstacles: ObstacleIndex | undefined;
   let airTops: TopIndex | undefined;
   let topOf = new Map<number[], number>(); // each building's and the castle's top, by footprint
-  let standTops: TopIndex | undefined; // every top you can stand on (the castle's open cells too)
+  let standTops: TopIndex | undefined; // every top you can stand on (the castle's passages too)
+  let passageIndex: ObstacleIndex | undefined; // the castle's passages (open below for a path)
+  let passages = new Map<number[], Passage>();
   let hopIndex: ObstacleIndex | undefined; // everything but the fences: what's in your way in a jump
   let buildingIndex: ObstacleIndex | undefined; // the buildings alone (the walking camera keeps out of them)
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
@@ -346,6 +348,8 @@ async function start(): Promise<void> {
       if (probe === "hop" && hopIndex && !indoors) return resolve(x, z, radius, hopIndex, below); // (in a jump: over the fences)
       if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
       let clear = obstacles ? resolve(x, z, radius, obstacles, below) : { x, z };
+      // on foot: a passage's masonry is in your way where it's level with you (up on the walls beside it)
+      if (feet !== undefined && radius < ON_FOOT && passageIndex) clear = resolve(clear.x, clear.z, radius, passageIndex, passageClear(passages, feet));
       // only asking (a parking spot, a place to put you): walls and the traffic, nothing moved on, no boundary
       if (probe) {
         for (const p of trafficPoses) {
@@ -514,6 +518,8 @@ async function start(): Promise<void> {
   topOf = topsByFootprint(world.solid, world.solidTops); // (stood on, once you're up there)
   // every top you can stand on: the castle's cells left open below for its paths too (the wall-walk)
   standTops = buildTopIndex([...world.solid, ...world.openSolid], [...world.solidTops, ...world.openTops], manifest.tileSize);
+  passageIndex = world.openSolid.length ? buildObstacleIndex(world.openSolid, manifest.tileSize) : undefined;
+  passages = new Map(world.openSolid.map((f, k) => [f, { top: world.openTops[k], lintel: world.openLintels[k] }]));
   buildingIndex = obstacles;
 
   // The private reservoir (you hold the key to its gate) and the airfield's airside: no place for walkers or traffic
@@ -3097,7 +3103,7 @@ async function start(): Promise<void> {
       const ms = (now - windowStart) / frames;
       const { e, n } = worldToBng(camera.position.x, camera.position.z, manifest.origin);
       overlay.setCombat({ ...combat.view(), sanity: habit.sanity, cash: wallet.cash });
-      overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles, controls.mph(), peopleNear);
+      overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles, controls.mph(), peopleNear, controls.mode() === "drive" ? controls.car() : controls.player());
       frames = 0;
       windowStart = now;
     }

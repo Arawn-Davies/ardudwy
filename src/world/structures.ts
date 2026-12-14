@@ -29,6 +29,8 @@ export function buildStructureGeometry(
   rows: number,
   cell: number,
   baseAt: (i: number, j: number) => number,
+  /** A passage's lintel: where a cell is open below (a path through the wall), how high its masonry starts. */
+  lintelAt: (i: number, j: number) => number | undefined = () => undefined,
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
@@ -50,19 +52,24 @@ export function buildStructureGeometry(
       const z1 = z0 + cell;
       quad([x0, h, z0], [x0, h, z1], [x1, h, z1], [x1, h, z0], [0, 1, 0]);
 
-      const base = baseAt(i, j);
-      const foot = (ni: number, nj: number) => {
+      // (a passage: open below its lintel, its underside seen from the path)
+      const lintel = lintelAt(i, j);
+      const bottom = lintel ?? baseAt(i, j);
+      if (lintel !== undefined) quad([x0, lintel, z0], [x1, lintel, z0], [x1, lintel, z1], [x0, lintel, z1], [0, -1, 0]);
+      // a side, from lo to hi where it shows: what a neighbour doesn't cover (none; a lower one; a passage's
+      // opening below its lintel)
+      const side = (ni: number, nj: number, face: (lo: number, hi: number) => void) => {
         const nh = at(ni, nj);
-        return Number.isNaN(nh) ? base : nh;
+        if (Number.isNaN(nh)) return face(bottom, h);
+        const under = lintelAt(ni, nj);
+        if (under !== undefined && under > bottom) face(bottom, Math.min(h, under));
+        const lo = Math.max(bottom, nh);
+        if (lo < h) face(lo, h);
       };
-      let lo = foot(i - 1, j);
-      if (lo < h) quad([x0, lo, z0], [x0, lo, z1], [x0, h, z1], [x0, h, z0], [-1, 0, 0]);
-      lo = foot(i + 1, j);
-      if (lo < h) quad([x1, lo, z1], [x1, lo, z0], [x1, h, z0], [x1, h, z1], [1, 0, 0]);
-      lo = foot(i, j - 1);
-      if (lo < h) quad([x1, lo, z0], [x0, lo, z0], [x0, h, z0], [x1, h, z0], [0, 0, -1]);
-      lo = foot(i, j + 1);
-      if (lo < h) quad([x0, lo, z1], [x1, lo, z1], [x1, h, z1], [x0, h, z1], [0, 0, 1]);
+      side(i - 1, j, (lo, hi) => quad([x0, lo, z0], [x0, lo, z1], [x0, hi, z1], [x0, hi, z0], [-1, 0, 0]));
+      side(i + 1, j, (lo, hi) => quad([x1, lo, z1], [x1, lo, z0], [x1, hi, z0], [x1, hi, z1], [1, 0, 0]));
+      side(i, j - 1, (lo, hi) => quad([x1, lo, z0], [x0, lo, z0], [x0, hi, z0], [x1, hi, z0], [0, 0, -1]));
+      side(i, j + 1, (lo, hi) => quad([x0, lo, z1], [x1, lo, z1], [x1, hi, z1], [x0, hi, z1], [0, 0, 1]));
     }
   }
 

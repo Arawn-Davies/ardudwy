@@ -872,9 +872,14 @@ void App::drawPerf(int width, int height) {
   text_->begin(width, height);
   const size_t nl = perfText_.find('\n');
   const std::string a = perfText_.substr(0, nl), b = nl == std::string::npos ? "" : perfText_.substr(nl + 1);
-  const float w = std::max(text_->width(a, fs), text_->width(b, fs)) + 16 * s;
-  text_->rect(8 * s, 8 * s, w, 2 * line + 10 * s, glm::vec3(0.07f, 0.08f, 0.09f), 0.75f);
+  // and where you are, in the world's metres (x east, y up, z south), every frame
+  char at[96];
+  std::snprintf(at, sizeof at, "x %.1f  y %.1f  z %.1f", view_.x, view_.y, view_.z);
+  const std::string c = at;
+  const float w = std::max({text_->width(a, fs), text_->width(b, fs), text_->width(c, fs)}) + 16 * s;
+  text_->rect(8 * s, 8 * s, w, 3 * line + 10 * s, glm::vec3(0.07f, 0.08f, 0.09f), 0.75f);
   text_->write(a, 16 * s, 8 * s + 5 * s + fs, fs, glm::vec3(1));
   text_->write(b, 16 * s, 8 * s + 5 * s + fs + line, fs, glm::vec3(0.85f));
+  text_->write(c, 16 * s, 8 * s + 5 * s + fs + 2 * line, fs, glm::vec3(1));
   text_->end();
 }

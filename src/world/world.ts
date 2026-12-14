@@ -54,6 +54,8 @@ export type LoadResult = {
    * their tops: walked through on the ground, stood on up top. */
   openSolid: number[][];
   openTops: number[];
+  /** Where each of `openSolid`'s masonry starts, over the path (its lintel). */
+  openLintels: number[];
   /** The land cover at (x, z) by the coarse grid (8 m): "field", "grass", "woodland"..., or undefined off the map. */
   coverAt: (x: number, z: number) => string | undefined;
   /** Every building that was read, with its kind and door. */
@@ -112,6 +114,8 @@ const WATER_LIFT = 0.05;
 const STRUCTURE_FOOTING = 0.5; // metres the castle walls continue below ground
 const BUILDING_FOOTING = 2.5; // deeper for buildings, which are also seen on coarser distant terrain
 const PASSAGE = 1.3; // metres either side of a mapped path that stay open through a structure
+const PASSAGE_HEADROOM = 3; // metres over the ground a passage's lintel starts
+const LINTEL_DEPTH = 0.5; // metres of masonry a lintel needs over it (a lower wall over a path is just wall)
 
 // How far away each kind of detail is still drawn, in metres.
 const ROAD_RANGE = 1200; // roads are draped on fine terrain; beyond this the terrain is too coarse for them
@@ -187,6 +191,7 @@ export async function loadWorld(
   const solidTops: number[] = [];
   const openSolid: number[][] = [];
   const openTops: number[] = [];
+  const openLintels: number[] = [];
   let buildingList: Building[] = [];
   let paths: number[][] = []; // every road and path, as flattened x, z points
   let roadList: Road[] = [];
@@ -832,10 +837,6 @@ export async function loadWorld(
       fillDropouts(heights, s.cols, s.rows); // (the survey's one-cell gaps: a wall you'd drop through)
       const baseAt = (i: number, j: number) =>
         groundHeight(s.x + (i + 0.5) * s.cell, s.z + (j + 0.5) * s.cell) - STRUCTURE_FOOTING;
-      const mesh = new THREE.Mesh(
-        buildStructureGeometry(heights, s.cols, s.rows, s.cell, baseAt),
-        structureMaterial,
-      );
       // Where a mapped path runs through the structure (a gateway), it can be walked through.
       const reach = PASSAGE + s.cell;
       const through = paths.filter((p) => {
@@ -862,21 +863,32 @@ export async function loadWorld(
           }
           return false;
         });
+      // A path through the structure (a gateway) passes under a lintel PASSAGE_HEADROOM over the ground:
+      // walked under, stood on up top, and in your way up on the walls. A cell too low for that is wall.
+      const lintels = new Map<number, number>();
       for (let j = 0; j < s.rows; j++) {
         for (let i = 0; i < s.cols; i++) {
-          if (Number.isNaN(heights[j * s.cols + i])) continue;
+          const top = heights[j * s.cols + i];
+          if (Number.isNaN(top)) continue;
           const x0 = s.x + i * s.cell;
           const z0 = s.z + j * s.cell;
-          if (onPath(x0 + s.cell / 2, z0 + s.cell / 2)) {
-            // (open below, for the path; its top still stood on, up on the walls)
-            openSolid.push([x0, z0, x0 + s.cell, z0, x0 + s.cell, z0 + s.cell, x0, z0 + s.cell]);
-            openTops.push(heights[j * s.cols + i]);
+          const cellFoot = [x0, z0, x0 + s.cell, z0, x0 + s.cell, z0 + s.cell, x0, z0 + s.cell];
+          const lintel = groundHeight(x0 + s.cell / 2, z0 + s.cell / 2) + PASSAGE_HEADROOM;
+          if (onPath(x0 + s.cell / 2, z0 + s.cell / 2) && lintel <= top - LINTEL_DEPTH) {
+            lintels.set(j * s.cols + i, lintel);
+            openSolid.push(cellFoot);
+            openTops.push(top);
+            openLintels.push(lintel);
             continue;
           }
-          solid.push([x0, z0, x0 + s.cell, z0, x0 + s.cell, z0 + s.cell, x0, z0 + s.cell]);
-          solidTops.push(heights[j * s.cols + i]);
+          solid.push(cellFoot);
+          solidTops.push(top);
         }
       }
+      const mesh = new THREE.Mesh(
+        buildStructureGeometry(heights, s.cols, s.rows, s.cell, baseAt, (i, j) => lintels.get(j * s.cols + i)),
+        structureMaterial,
+      );
       mesh.name = `structure:${s.name}`;
       shade(mesh);
       // how high each point of the walls stands above the ground there, for the floodlights' fall-off
@@ -934,7 +946,7 @@ export async function loadWorld(
     const i = Math.round((x - tx * tileSize) / step), j = Math.round((z - tz * tileSize) / step);
     return manifest.cover.classes[c[j * coverSamples + i]];
   };
-  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, solidTops, openSolid, openTops, coverAt, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
+  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, solidTops, openSolid, openTops, openLintels, coverAt, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
     setPlatforms: (lines: number[][], widths: number[] = []) => {
       // (each with a slope up at either end: a 0.9 m step was a wall, or a lucky jump)
       const ends = lines.flatMap((pl, k) => platformEnds(pl, widths[k] ?? PLATFORM_WIDTH));

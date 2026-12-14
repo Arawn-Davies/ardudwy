@@ -5,7 +5,7 @@
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
 import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, HOP_CLEAR, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
-import { type ObstacleIndex, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, resolve, topNear, topsByFootprint, topUnder, underFeet } from "../world/obstacles";
+import { type ObstacleIndex, type Passage, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, passageClear, resolve, topNear, topsByFootprint, topUnder, underFeet } from "../world/obstacles";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { wastedWord } from "../ui/wasted";
@@ -537,8 +537,11 @@ let hopObstacles: ObstacleIndex | undefined;
 let airTops: TopIndex | undefined;
 /** Each building's and the castle's footprint's top: stood on, once you're up there (out of the free camera). */
 let topOf = new Map<number[], number>();
-/** Every top you can stand on: the buildings', the castle's, and its cells left open below (the wall-walk). */
+/** Every top you can stand on: the buildings', the castle's, and its passages' (the wall-walk). */
 let standTops: TopIndex | undefined;
+/** The castle's passages (cells open below for a path), found by place, and each one's top and lintel. */
+let passageIndex: ObstacleIndex | undefined;
+let passages = new Map<number[], Passage>();
 /** Whether an aircraft at (x, y, z) has flown into something: below a building's or the castle's top, or (an
  * older bake, without tops) low down by anything solid, as before. */
 const flownInto = (x: number, y: number, z: number, ground: number) =>
@@ -573,19 +576,25 @@ export function setSolids(buffer: ArrayBuffer, tileSize: number): number {
     topOf = topsByFootprint(footprints.slice(0, built), tops);
     // and the castle's cells left open below, after those (a newer bake): stood on, not in your way
     const open: number[][] = [], openTops: number[] = [];
+    passages = new Map();
     let o = at + 8 + built * 4;
     if (o + 4 <= buffer.byteLength) {
       const m = view.getUint32(o, true);
       o += 4;
-      for (let k = 0; k < m && o + 36 <= buffer.byteLength; k++, o += 36) {
-        open.push(Array.from({ length: 8 }, (_, i) => view.getFloat32(o + i * 4, true)));
+      for (let k = 0; k < m && o + 40 <= buffer.byteLength; k++, o += 40) {
+        const f = Array.from({ length: 8 }, (_, i) => view.getFloat32(o + i * 4, true));
+        open.push(f);
         openTops.push(view.getFloat32(o + 32, true));
+        passages.set(f, { top: view.getFloat32(o + 32, true), lintel: view.getFloat32(o + 36, true) });
       }
     }
+    passageIndex = open.length ? buildObstacleIndex(open, tileSize) : undefined;
     standTops = buildTopIndex([...footprints.slice(0, built), ...open], [...tops, ...openTops], tileSize);
   } else {
     airTops = undefined;
     standTops = undefined;
+    passageIndex = undefined;
+    passages = new Map();
     topOf = new Map();
   }
   return n;
@@ -777,6 +786,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     // (on foot, up on a wall or a roof: what's under your feet isn't in your way)
     const below = radius < 0.5 && !probe ? underFeet(topOf, walker.pos.y) : undefined;
     let clear = probe === "hop" && hopObstacles ? resolve(px, pz, radius, hopObstacles, below) : obstacles ? resolve(px, pz, radius, obstacles, below) : { x: px, z: pz };
+    // on foot: a passage's masonry is in your way where it's level with you (up on the walls beside it)
+    if (radius < 0.5 && !probe && passageIndex) clear = resolve(clear.x, clear.z, radius, passageIndex, passageClear(passages, walker.pos.y));
     // the traffic is solid too: you and your car are pushed clear of it
     for (const p of town?.traffic.poses() ?? []) {
       const dx = clear.x - p.x, dz = clear.z - p.z;

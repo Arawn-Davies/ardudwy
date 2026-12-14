@@ -365,11 +365,11 @@ int main(int argc, char** argv) {
 #endif
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-  // on a desktop, a window you can resize, maximise or make full screen, at the screen's own sharpness; a
-  // shot keeps the size it asked for
+  // on a desktop, a window you can resize, maximise or make full screen, at the screen's own sharpness,
+  // opening maximised; a shot keeps the size it asked for
   Uint32 windowFlags = SDL_WINDOW_OPENGL;
 #ifndef __SWITCH__
-  if (shot.empty() && bench.empty()) windowFlags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+  if (shot.empty() && bench.empty()) windowFlags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_MAXIMIZED;
   if (retina) windowFlags |= SDL_WINDOW_ALLOW_HIGHDPI;
 #endif
   SDL_Window* win = SDL_CreateWindow("Ardudwy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, windowFlags);

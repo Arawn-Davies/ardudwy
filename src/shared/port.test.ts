@@ -38,9 +38,9 @@ test("the sky: the web game's clock, weather and light", () => {
 });
 
 /** A solids.bin as the bake writes it: footprints, how many are buildings, how many fences after them. */
-function solidsBin(footprints: number[][], built: number, fenced: number, top = 30, open: number[][] = []): ArrayBuffer {
+function solidsBin(footprints: number[][], built: number, fenced: number, top = 30, open: number[][] = [], lintel = 13): ArrayBuffer {
   const values = footprints.reduce((s, f) => s + f.length, 0);
-  const buf = new ArrayBuffer(4 + footprints.length * 4 + values * 4 + 8 + built * 4 + (open.length ? 4 + open.length * 9 * 4 : 0));
+  const buf = new ArrayBuffer(4 + footprints.length * 4 + values * 4 + 8 + built * 4 + (open.length ? 4 + open.length * 10 * 4 : 0));
   const v = new DataView(buf);
   let at = 0;
   v.setUint32(at, footprints.length, true);
@@ -53,12 +53,12 @@ function solidsBin(footprints: number[][], built: number, fenced: number, top = 
   v.setUint32(at, built, true);
   v.setUint32(at + 4, fenced, true);
   for (let k = 0; k < built; k++) v.setFloat32(at + 8 + k * 4, top, true);
-  // the castle's cells left open (a mapped path through them: a gateway, the wall-walk): eight values and a top
+  // the castle's passages (a mapped path through them): eight values, a top and a lintel
   if (open.length) {
     at += 8 + built * 4;
     v.setUint32(at, open.length, true);
     at += 4;
-    for (const f of open) for (const x of [...f, top]) (v.setFloat32(at, x, true), (at += 4));
+    for (const f of open) for (const x of [...f, top, lintel]) (v.setFloat32(at, x, true), (at += 4));
   }
   return buf;
 }
@@ -119,4 +119,37 @@ test("a stretch of wall-walk a path is mapped along (left open below) holds you 
   for (let k = 0; k < 900 && v.z > -35; k++) v = p.step({ ...still, moveY: -1 }, 1 / 60);
   expect(v.z, "along the open stretch").toBeLessThan(-30);
   expect(v.y, "still on its top").toBeCloseTo(11.5, 1);
+});
+
+test("up on the walls, a higher stretch left open below stops you as a solid one would, not swallows you", async () => {
+  const { setSolids } = await import("./port");
+  // the wall-walk (solid, top 11.5) with a higher stretch north of it (open below for a path, top 12.5)
+  const bin = solidsBin([square(-2, -25, 2, -10), square(100, 100, 101, 100.2)], 1, 1, 11.5, [square(-2, -40, 2, -25)]);
+  // (the open stretch's top: a metre above the wall-walk's)
+  const v8 = new DataView(bin);
+  v8.setFloat32(bin.byteLength - 8, 12.5, true);
+  v8.setFloat32(bin.byteLength - 4, 11, true); // (its lintel: under the wall-walk's feet plus your height)
+  setSolids(bin, 64);
+  const p = createPlayer(0, 0, flat, places);
+  let v = p.step(still, 1 / 60);
+  v = p.step({ ...still, fly: true } as never, 1 / 60);
+  for (let k = 0; k < 600 && v.camera.z > -15; k++) v = p.step({ ...still, moveY: -1 } as never, 1 / 60);
+  v = p.step({ ...still, fly: true } as never, 1 / 60);
+  for (let k = 0; k < 120; k++) v = p.step(still, 1 / 60);
+  expect(v.y, "on the wall-walk").toBeCloseTo(11.5, 1);
+  for (let k = 0; k < 600; k++) v = p.step({ ...still, moveY: -1 }, 1 / 60); // north, into the higher stretch
+  expect(v.y, "not dropped into it").toBeGreaterThan(11.4);
+  expect(v.z, "stopped at it").toBeGreaterThan(-25.5);
+});
+
+test("on the ground, you walk under a passage's lintel (the gateway), through the wall", async () => {
+  const { setSolids } = await import("./port");
+  // a wall across your way (x -10 to 10, z -12 to -8, top 20) with a passage through it (x -1 to 1, lintel 13)
+  const wall = [square(-10, -12, -1, -8), square(1, -12, 10, -8), square(100, 100, 101, 100.2)];
+  setSolids(solidsBin(wall, 2, 1, 20, [square(-1, -12, 1, -8)], 13), 64);
+  const p = createPlayer(0, 0, flat, places);
+  let v = p.step(still, 1 / 60);
+  for (let k = 0; k < 480; k++) v = p.step({ ...still, moveY: -1 }, 1 / 60);
+  expect(v.z, "through the gateway").toBeLessThan(-14);
+  expect(v.y, "on the ground").toBeCloseTo(10, 1);
 });

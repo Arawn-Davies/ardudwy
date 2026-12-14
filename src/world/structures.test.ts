@@ -97,3 +97,17 @@ describe("fillDropouts: one-cell gaps in the castle's heights (the survey's drop
     expect(Number.isNaN(h[1]) && Number.isNaN(h[2]) && Number.isNaN(h[4])).toBe(true);
   });
 });
+
+test("a passage cell (a path through the wall) is open below its lintel: masonry above, an underside, the sides showing", () => {
+  // three cells in a row, all 10 high; the middle open below 3 m (a path through)
+  const g = buildStructureGeometry(new Float32Array([10, 10, 10]), 3, 1, 1, () => 0, (i) => (i === 1 ? 3 : undefined));
+  // 3 tops; the outer west and east walls; the two inner walls under the lintel (0 to 3); the passage's
+  // underside; north and south walls of all three (the middle one from 3 up)
+  expect(g.getAttribute("position").count).toBe(14 * 6);
+  const pos = g.getAttribute("position"), nor = g.getAttribute("normal");
+  let underside = 0;
+  for (let k = 0; k < pos.count; k++) if (nor.getY(k) === -1 && pos.getY(k) === 3) underside++;
+  expect(underside).toBe(6);
+  // nothing of the middle cell below its lintel
+  for (let k = 0; k < pos.count; k++) if (pos.getX(k) > 1 && pos.getX(k) < 2) expect(pos.getY(k)).toBeGreaterThanOrEqual(3);
+});

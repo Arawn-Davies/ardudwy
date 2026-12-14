@@ -166,6 +166,21 @@ export const topsByFootprint = (footprints: number[][], tops: number[]) => new M
 /** For `resolve`: the footprints whose tops are under feet at `feet` (you're up on them). */
 export const underFeet = (topOf: Map<number[], number>, feet: number) => (f: number[]) => (topOf.get(f) ?? Infinity) <= feet + STEP_UP;
 
+/** How tall you are: under a lintel higher than this over your feet, you walk on. */
+export const HEADROOM = 1.8;
+
+/** A passage (a cell open below for a path): its top, and its lintel, where its masonry starts. */
+export type Passage = { top: number; lintel: number };
+
+/**
+ * For `resolve`, over the passages: those not in your way with your feet at `feet`, under their lintel or up
+ * on their top. In between (up on the walls beside one, its masonry before you) it stops you as a wall would.
+ */
+export const passageClear = (passages: Map<number[], Passage>, feet: number) => (f: number[]) => {
+  const p = passages.get(f);
+  return !p || feet + HEADROOM <= p.lintel || p.top <= feet + STEP_UP;
+};
+
 export function topNear(x: number, z: number, radius: number, index: TopIndex): number {
   let best = -Infinity;
   const seen = new Set<number[]>();
