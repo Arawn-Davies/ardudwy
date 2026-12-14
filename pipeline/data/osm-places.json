@@ -1,7 +1,7 @@
 {
  "crs": "EPSG:27700",
  "licence": "ODbL-1.0",
- "osm_base": "2026-12-13T14:11:06Z",
+ "osm_base": "2026-12-14T01:12:07Z",
  "places": [
   {
    "id": 25581138,
@@ -220,12 +220,30 @@
    ]
   },
   {
+   "id": 29748406,
+   "name": "Llanaber",
+   "place": "village",
+   "point": [
+    260137.14,
+    317762.31
+   ]
+  },
+  {
    "id": 51239217,
    "name": "Golan",
    "place": "hamlet",
    "point": [
     252226.19,
     342645.86
+   ]
+  },
+  {
+   "id": 344923479,
+   "name": "Pen-y-Dinas Hillfort",
+   "place": "locality",
+   "point": [
+    260663.08,
+    320908.35
    ]
   },
   {
@@ -301,6 +319,15 @@
    ]
   },
   {
+   "id": 2921133140,
+   "name": "Bwlch y Llan",
+   "place": "locality",
+   "point": [
+    261962.87,
+    317567.79
+   ]
+  },
+  {
    "id": 2923729251,
    "name": "Pont Cerrig",
    "place": "locality",
@@ -370,6 +397,15 @@
    "point": [
     265788.33,
     332920.42
+   ]
+  },
+  {
+   "id": 2928125789,
+   "name": "Bwlch Cwmmaria",
+   "place": "locality",
+   "point": [
+    262282.31,
+    318639.23
    ]
   },
   {
@@ -625,6 +661,24 @@
    ]
   },
   {
+   "id": 5231651997,
+   "name": "Caerdeon",
+   "place": "village",
+   "point": [
+    264840.54,
+    318142.88
+   ]
+  },
+  {
+   "id": 6332625551,
+   "name": "Gwenfain",
+   "place": "hamlet",
+   "point": [
+    259571.25,
+    321240.63
+   ]
+  },
+  {
    "id": 8270699909,
    "name": "Ynyscynhaearn",
    "place": "locality",
@@ -742,6 +796,6 @@
    ]
   }
  ],
- "retrieved": "2026-12-13",
+ "retrieved": "2026-12-14",
  "source": "OpenStreetMap, via the Overpass API"
 }

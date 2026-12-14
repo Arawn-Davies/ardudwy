@@ -6,12 +6,14 @@ PROJ's OSTN15 grid. `refresh` rewrites it from live OpenStreetMap.
 """
 
 import json
+import os
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Callable
 
-OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+# the public Overpass server; OVERPASS_URL in the environment picks another (a mirror, when it is busy)
+OVERPASS_URL = os.environ.get("OVERPASS_URL", "https://overpass-api.de/api/interpreter")
 USER_AGENT = "ardudwy-pipeline"
 ALLOWED_TAGS = (
     "access", "aeroway", "amenity", "barrier", "bridge", "building", "foot", "footway", "golf", "highway", "historic",
@@ -218,6 +220,8 @@ def refresh(
     """Write the snapshot at `path` from an Overpass response covering `coverage`."""
     lonlats = sorted(
         {(p["lon"], p["lat"]) for el in raw["elements"] for p in el.get("geometry", [])}
+        # (and every point of every relation's member ways: the multipolygons)
+        | {(p["lon"], p["lat"]) for el in raw["elements"] for m in el.get("members", []) for p in m.get("geometry") or []}
     )
     table = dict(zip(lonlats, convert(lonlats)))
     snap = normalise(raw, lambda lon, lat: table[(lon, lat)], retrieved)
