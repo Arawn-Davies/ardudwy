@@ -152,8 +152,8 @@ export function createTouchPad() {
   button("B", B.B, `${big}right:24px;bottom:96px;`);
   button("X", B.X, `${big}right:168px;bottom:96px;`);
   button("Y", B.Y, `${big}right:96px;bottom:168px;`);
-  button("Fire", B.RT, "width:74px;height:74px;right:24px;bottom:200px;background:rgba(160,30,30,.45);");
-  button("Aim", B.LT, `${small}right:110px;bottom:252px;`);
+  const fireBtn = button("Fire", B.RT, "width:74px;height:74px;right:24px;bottom:200px;background:rgba(160,30,30,.45);");
+  const aimBtn = button("Aim", B.LT, `${small}right:110px;bottom:252px;`);
   button("RB", B.RB, `${small}right:24px;bottom:290px;`);
   button("Wheel", B.LB, `${small}right:190px;bottom:200px;`);
   button("◀", B.LEFT, `${small}right:190px;bottom:24px;`);
@@ -170,7 +170,20 @@ export function createTouchPad() {
   const carBtn = button("Car", B.R3, `${top}left:50%;margin-left:62px;`, topRow);
 
   let mapUp = false;
+  let shownFor = "";
   return {
+    /**
+     * What the triggers do now, on their labels: fire and aim on foot, the accelerator and the brake in a
+     * car or on a bike, the throttle up and down in an aircraft (nothing said so: in a car you couldn't
+     * find how to go).
+     */
+    setMode(mode: "walk" | "fly" | "drive" | "pilot") {
+      if (mode === shownFor) return;
+      shownFor = mode;
+      const [fire, aim] = mode === "drive" ? ["Gas", "Brake"] : mode === "pilot" ? ["Thr +", "Thr −"] : ["Fire", "Aim"];
+      fireBtn.textContent = fire;
+      aimBtn.textContent = aim;
+    },
     /** The screen controller, as navigator.getGamepads() would give one. */
     pad: () => ({ id: "touch", connected: true, axes, buttons, mapping: "standard" as const }),
     /** Pixels dragged to look since last asked (x right, y down). */

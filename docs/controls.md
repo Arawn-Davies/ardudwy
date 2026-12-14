@@ -118,7 +118,7 @@ screen, and it does everything a controller does:
 | Move | the stick bottom left (put your thumb anywhere there); pushed right out, you run |
 | Look | drag anywhere on the right of the screen |
 | A, B, X, Y | jump, talk, take, use: as a controller's |
-| Fire / Aim | shoot (on foot) or accelerate; aim down the sights (on foot) or brake |
+| Fire / Aim (relabelled for what you're in) | on foot, shoot and aim down the sights; in a car or on a bike, **Gas** and **Brake** (held, Brake reverses); in an aircraft, **Thr +** and **Thr −** |
 | RB / Wheel | choose what to take / the weapon wheel (drag to point) |
 | ◀ ▶ | the previous or next weapon |
 | ☰ Map Fly Car | the menu, the large map, walk or fly, bring your car |

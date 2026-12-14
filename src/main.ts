@@ -1724,6 +1724,7 @@ async function start(): Promise<void> {
     // controls doesn't pile up and jerk the view later)
     const [touchX, touchY] = touch?.takeLook() ?? [0, 0];
     touch?.mapMode(minimap.bigOpen());
+    touch?.setMode(controls.mode()); // (the triggers' labels: Gas and Brake in a car, the throttle in a plane)
     overlay.setHelp(gp ? PAD_HELP : KEYBOARD_HELP);
     if (!gp || wastedScreen.active()) {
       for (const b of padHeld) if (BUTTONS[b]?.key) key(BUTTONS[b].key!, false);
