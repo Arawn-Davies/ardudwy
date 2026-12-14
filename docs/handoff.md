@@ -6,8 +6,8 @@ where things stand, what was decided and why, and what to do next.
 
 ## What this is
 
-An open-world sandbox game set on the Ardudwy coast of Gwynedd (Llanbedr, Harlech, over Pont Briwet to
-Porthmadog and Tremadog), in the browser, built from open geodata, with a native homebrew port for the
+An open-world sandbox game set on the Ardudwy coast of Gwynedd (Tal-y-bont, Llanbedr, Harlech, over Pont
+Briwet to Portmeirion, Porthmadog and Tremadog), in the browser, built from open geodata, with a native homebrew port for the
 Switch. It is an original game in the third-person driving-sandbox genre: nothing is taken from any
 existing game, and the title must not be patterned on one.
 
@@ -20,7 +20,7 @@ the plan for the first build step is in `docs/superpowers/plans/`.
 - **GitHub:** `Arawn-Davies/ardudwy`, **public**. `main` is protected by a ruleset: changes go
   through pull requests, and CI (the web game's tests and build, the pipeline's tests, and the
   Switch `.nro`) runs on each.
-- **Everything is merged:** the last was #17, the Switch port.
+- **Everything is merged:** the last was #18, the docs catch-up.
 - **Checks at the head of `main`:** 617 web tests, `npx tsc --noEmit` clean, `npx vite build`
   succeeds; the Switch port builds, and the desktop build renders.
 
@@ -49,14 +49,16 @@ See `README.md` and `docs/gameplay.md` for the whole of it. In short:
 ## How it is put together
 
 ```
-world.toml                 origin (E 258100, N 331250), bounds, tile size, backdrop size
+world.toml                 origin (E 258100, N 331250), bounds, tile size, backdrop size, the detailed areas
 pipeline/sources.toml      every dataset: url, sha256, licence, attribution
 pipeline/data/             the OpenStreetMap snapshot (committed, ODbL)
 pipeline/ardudwy_pipeline/ Python + GDAL, run only inside Docker
   fetch.py   osm.py        verified downloads; snapshot refresh (OSTN15 grid)
   terrain.py backdrop.py   tiles (with water carving) and the backdrop
   roads.py   buildings.py  roofs.py   water.py   vegetation.py   structures.py
-  build.py   __main__.py   writes public/world/; commands fetch, build, coverage, refresh-osm
+  landcover.py barriers.py places.py railway.py airfield.py tilecache.py
+  build.py   __main__.py   writes public/world/; commands fetch, build, places, railway, airfield,
+                           coverage, refresh-osm, refresh-places, refresh-railway
 src/world/                 loading and geometry (world.ts is the loader)
 src/player/                walker, car model, drive step, controls
 src/npc/                   pedestrians
@@ -157,7 +159,8 @@ Left alone deliberately; none blocks play.
 - The OS Terrain 50 link serves the latest release, so `fetch` will fail its
   checksum after the next OS update until the checksum is re-recorded.
 - The castle disappears silently if its outline is remapped as a relation.
-- Streams and drains are not drawn; multi-part buildings are skipped.
+- Streams and drains are not drawn. A building mapped as a multipolygon with a courtyard (an inner
+  ring) is left out; those without are kept.
 
 ## What to do next
 
@@ -188,7 +191,8 @@ Left alone deliberately; none blocks play.
   non-interactive shell. Use the GitHub CLI's credentials for the one
   command:
   `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push ...`
-- **Overpass is flaky.** `refresh-osm` often needs several tries.
+- **Overpass is flaky.** `refresh-osm` often needs several tries. `OVERPASS_URL` points the
+  refreshes at a mirror.
 - **Coordinate conversion needs the OSTN15 grid.** Without it latitude and
   longitude land 1.8 m out at Harlech. `refresh-osm` checks a control point
   and refuses to run without the grid.
@@ -199,8 +203,9 @@ Left alone deliberately; none blocks play.
 - **Do not run `vitest --root /`.** It scans the whole disk.
 - **The dev server** must be started with `--host 0.0.0.0` to be reachable
   from another machine on the network; Vite allows only one per project.
-- **Rebuilding the world** takes about 30 seconds and swaps `public/world/`
-  in only when complete.
+- **Rebuilding the world** takes a few minutes from nothing; tiles whose inputs haven't changed are
+  copied from `data/cache/tiles/`. It swaps `public/world/` in only when complete, and remakes the
+  place names, railway and airfield.
 
 ## Place names (districts)
 

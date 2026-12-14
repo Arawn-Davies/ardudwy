@@ -1,7 +1,7 @@
 origin_e = 258100
 origin_n = 331250
 tile_size = 256
-# the whole stretch, Llanbedr to Porthmadog, Tremadog and Penrhyndeudraeth (British National Grid)
+# the whole stretch, Tal-y-bont to Porthmadog, Tremadog and Penrhyndeudraeth (British National Grid)
 bounds_e = [255200, 262500]
 bounds_n = [320800, 340900]
 backdrop_spacing = 100

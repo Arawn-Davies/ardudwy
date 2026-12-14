@@ -18,7 +18,7 @@ the world.
 
 ```
 sd:/switch/ardudwy/ardudwy.nro    ports/switch/out/ardudwy.nro
-sd:/switch/ardudwy/world/         ports/build/world/, the baked world (about 210 MB)
+sd:/switch/ardudwy/world/         ports/build/world/, the baked world (about 290 MB)
 ```
 
 To carry the world over, pack it as one file and unpack it on the card's side:
@@ -46,10 +46,10 @@ Controller.
 | L-stick click (hold) | run |
 | A | jump |
 | B | talk; in a conversation, D-pad and A choose; at the bar, order |
-| Y | use: a door, your car, a bike, an aircraft, a train; take a car from the traffic |
+| Y | use: a door, your car, a bike, an aircraft, a train, the reservoir gate; buy from a dealer; take a car from the traffic |
 | ZR (on foot) | punch or shoot |
 | ZL (on foot, a gun in hand) | aim down the sights |
-| L (hold) | the weapon wheel: right stick points, D-pad changes the weapon |
+| L (hold) | the weapon wheel (time slows): right stick points, D-pad changes the weapon |
 | D-pad left / right | the previous or next weapon |
 | R | choose what to take |
 | X | take it, on foot, driving or flying (on foot with a gun in hand: reload, unless R has just chosen) |
@@ -72,7 +72,7 @@ are the web game's (see `docs/controls.md`).
 
 **The log.** Everything the game prints goes to `sdmc:/switch/ardudwy/ardudwy.log`. Its first line gives the memory the game got and how it was launched. Applet mode (from the album) gives far too little memory, so launch it as a title: from a forwarder, or by holding R over a game.
 
-**Frame times.** The stats box top left shows frames a second, triangles, draw calls, and the CPU time of each part of the frame: the script's step, the town, the rest of the script, the world's draw calls, the movers and the HUD (the GPU's share is the frame time beyond them). The same line is written to the log every five seconds.
+**Frame times.** The stats box top left shows frames a second, triangles, draw calls, and the CPU time of each part of the frame: the script's step, the town, the rest of the script, the world's draw calls, the movers and the HUD (the GPU's share is the frame time beyond them). The same line is written to the log every five seconds, and the log also breaks the town's step into people, traffic, combat, trains, the airfield, the rest and the instance upload.
 
 **A live debugger.** Atmosphère has a GDB stub built in, and `debug.sh` runs devkitPro's GDB against it in Docker, so nothing is installed on your computer.
 
