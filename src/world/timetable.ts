@@ -1,17 +1,17 @@
 /**
- * The Cambrian Coast timetable: a train from each end of the line every two hours through the day,
- * calling at every station. As on the real line, hardly anything runs on time: each service has a 96%
- * chance of running late, and a 60% chance of being a rail replacement bus instead. The same day always
+ * The Cambrian Coast timetable: a train from each end of the line every hour through the day, calling at
+ * every station. Most run to time: a quarter run a few minutes late, and one in twenty is a rail
+ * replacement coach instead. The same day always
  * has the same timetable and the same misfortunes.
  */
 
 import { DWELL, LINE_SPEED, type Railway } from "./railway";
 
-export const DELAY_CHANCE = 0.96;
-export const REPLACE_CHANCE = 0.6;
+export const DELAY_CHANCE = 0.25;
+export const REPLACE_CHANCE = 0.05;
 const FIRST = 6 * 60; // the first train, minutes past midnight
 const LAST = 22 * 60;
-const EVERY = 120; // minutes between services from each end
+const EVERY = 60; // minutes between services from each end
 const SECONDS_PER_MINUTE = 2; // the game's clock: two real seconds a game minute
 
 export type Service = { id: string; dir: 1 | -1; depart: number; delay: number; replaced: boolean };
@@ -25,9 +25,9 @@ export function servicesFor(day: number, r: Railway): Service[] {
   void r;
   const out: Service[] = [];
   for (const dir of [1, -1] as const) {
-    for (let t = FIRST + (dir === 1 ? 0 : 60); t <= LAST; t += EVERY) {
+    for (let t = FIRST + (dir === 1 ? 0 : 30); t <= LAST; t += EVERY) {
       const rand = seeded(day * 7919 + t * 31 + (dir === 1 ? 1 : 2));
-      const delay = rand() < DELAY_CHANCE ? 2 + Math.floor(rand() * 24) : 0;
+      const delay = rand() < DELAY_CHANCE ? 2 + Math.floor(rand() * 9) : 0;
       const replaced = rand() < REPLACE_CHANCE;
       out.push({ id: `${day}:${dir}:${t}`, dir, depart: t, delay, replaced });
     }

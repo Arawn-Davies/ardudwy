@@ -50,7 +50,7 @@ import { buildCarMesh, setCarPaint, setCarShape } from "./player/carMesh";
 import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
 import { attachControls } from "./player/controls";
 import { streamChunks } from "./world/chunks";
-import { type BusStop, boardLines, boardSpots, createCoaches, nearestStop, placeBusStops, stopEncounter, timetableText } from "./world/busService";
+import { BUS_FARE, type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "./world/busService";
 import { type Disaster, createDisasterRun } from "./world/disasters";
 import { createExplosions } from "./world/explosions";
 import { fogModel } from "./world/fog";
@@ -716,6 +716,18 @@ async function start(): Promise<void> {
       figure.visible = false;
       return true;
     }
+    // a bus or coach standing at a stop: on, to the next stop
+    const kb = onBus === undefined && !riding ? coachService.standingNear(me.x, me.z, 7) : undefined;
+    if (kb !== undefined) {
+      const to = coachService.nextStop(kb) ?? "the end of the route";
+      if (wallet.cash >= BUS_FARE) {
+        wallet.cash = Math.round((wallet.cash - BUS_FARE) * 100) / 100;
+        overlay.say(`You pay the driver (£${BUS_FARE.toFixed(2)}) and sit down. Next stop: ${to}.`);
+      } else overlay.say(`The driver waves you on. Next stop: ${to}.`);
+      onBus = kb;
+      figure.visible = false;
+      return true;
+    }
     const dealerAt = nearestDealer(street, me.x, me.z);
     if (dealerAt !== undefined) {
       buyFromDealer(street, dealerAt);
@@ -1060,9 +1072,13 @@ async function start(): Promise<void> {
     stopsBuilt = true;
     const placed = placeBusStops(rail.stations, places, driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
     busStops = placed.stops;
+    busRoute = stopsInOrder(busStops, rail);
     if (placed.poles && placed.flags) scene.add(placed.poles, placed.flags);
   };
   let riding: { train: number; from: string } | undefined;
+  let onBus: number | undefined; // the coach or bus you're riding (its index)
+  let busRoute: BusStop[] = []; // the stops in the order the coast road passes them
+  let busesSentTo = -1; // minutes into the day the bus timetable has been sent out up to
   fetch(`${WORLD_URL}railway.json`)
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`railway.json: ${r.status}`))))
     .then((j) => {
@@ -2280,6 +2296,9 @@ async function start(): Promise<void> {
       airfield: () => world.airfield,
       trainsAll: () => trains,
       coaches: () => coachService.coaches,
+      coachService: () => coachService,
+      busRoute: () => busRoute,
+      onBus: () => onBus,
       busStops: () => busStops,
       disaster: (kind: "surge" | "earthquake" | "gale") => startDisaster({ kind, start: gameMinute(), length: 0 }),
       indoors: () => indoors,
@@ -2455,7 +2474,7 @@ async function start(): Promise<void> {
       const me = controls.player();
       const moved = Math.hypot(me.x - impairedAt.x, me.z - impairedAt.z) / Math.max(dt, 1e-3);
       impairedAt = { x: me.x, z: me.z };
-      const onFoot = controls.mode() === "walk" && !controls.parachuting() && !riding && controls.grounded(); // (on a train you're carried; no tripping mid-jump)
+      const onFoot = controls.mode() === "walk" && !controls.parachuting() && !riding && onBus === undefined && controls.grounded(); // (on a train you're carried; no tripping mid-jump)
       const imp = impairment.step(dt, habit, drunk.units, onFoot && !indoors, moved > 0.8, moved > 4);
       if (imp.say) overlay.say(imp.say);
       if (imp.hurt) combat.hurt(imp.hurt, combatClock, "Tripped over");
@@ -2623,6 +2642,14 @@ async function start(): Promise<void> {
           if (k === undefined || k < 0) return riding ? "On the train" : "";
           const t = trains[k].t;
           return `E: board the train to ${nextStation({ ...t, along: t.along + t.dir * 2 })?.name ?? "the end of the line"} (£3.50)`;
+        })())
+        .concat((() => {
+          if (onBus !== undefined) return coachService.coaches[onBus]?.bus ? "On the bus" : "On the coach";
+          if (controls.mode() !== "walk" || riding) return "";
+          const me = controls.player();
+          const k = coachService.standingNear(me.x, me.z, 7);
+          if (k === undefined) return "";
+          return `E: get on the ${coachService.coaches[k].bus ? "bus" : "coach"} to ${coachService.nextStop(k) ?? "the end of the route"} (£${BUS_FARE.toFixed(2)})`;
         })())
         .filter(Boolean)
         .map(t)
@@ -2826,8 +2853,28 @@ async function start(): Promise<void> {
       for (const { svc, minutesIn } of trainService!.dispatch(day, clock.minutes)) {
         if (minutesIn < 30) coachService.send(rail.stations, svc.dir, svc.id); // a rail replacement coach, by road
       }
-      // the coaches drive on, waiting a while at each station
-      coachService.step(dt);
+      // the regular bus, both ways along the coast road every hour (only what's just due: a jump in the
+      // clock doesn't send out a day's buses at once)
+      if (busRoute.length > 1) {
+        if (busesSentTo < 0 || clock.minutes < busesSentTo || clock.minutes - busesSentTo > 30) busesSentTo = clock.minutes;
+        for (const b of busesDue(day, busesSentTo, clock.minutes)) coachService.sendVia(b.dir === 1 ? busRoute : [...busRoute].reverse(), b.id, true);
+        busesSentTo = clock.minutes;
+      }
+      // the coaches and buses drive on, waiting a while at each stop; you ride on yours, and get off at the next
+      const arrivedAt = coachService.step(dt);
+      if (onBus !== undefined) {
+        const c = coachService.coaches[onBus];
+        const stopName = arrivedAt.get(onBus);
+        if (stopName !== undefined || !c || c.done) {
+          const h = c ? c.mesh.rotation.y : 0;
+          const side = 2.6; // off by the kerb, beside the door
+          const x = (c?.mesh.position.x ?? controls.player().x) - Math.cos(h) * side, z = (c?.mesh.position.z ?? controls.player().z) + Math.sin(h) * side;
+          onBus = undefined;
+          figure.visible = true;
+          controls.respawn(x, z);
+          overlay.say(`${stopName ?? "The end of the route"}. You get off the ${c?.bus ? "bus" : "coach"}.`);
+        } else controls.respawn(c.mesh.position.x, c.mesh.position.z, true); // carried along in your seat
+      }
       // the departure boards, redrawn when what they say changes (checked once a second)
       const boardsDue = now >= boardsAt;
       if (boardsDue) boardsAt = now + 1000;

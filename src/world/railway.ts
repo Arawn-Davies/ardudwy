@@ -176,7 +176,7 @@ export function platformRise(ends: { x: number; z: number; ux: number; uz: numbe
 }
 
 /** How far along the line the point nearest (x, z) is. */
-function nearestAlong(r: { points: number[]; at: number[] }, x: number, z: number): number {
+export function nearestAlong(r: { points: number[]; at: number[] }, x: number, z: number): number {
   let best = 0;
   let bestD = Infinity;
   for (let i = 0; i + 3 < r.points.length; i += 2) {
