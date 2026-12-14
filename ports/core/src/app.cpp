@@ -454,7 +454,12 @@ void App::hud(int width, int height) {
   {
     const float fs = 15 * s, bh = 26 * s, bw = 70 * s, gap = 16 * s;
     auto label = [&](const std::string& t) { return text_->width(t, fs); };
-    const std::string police = "Police", money = "£" + std::to_string(h.cash);
+    // whole pounds as they are, pence when there are any (as the web game's)
+    char cashText[32];
+    const long pence = std::lround(h.cash * 100.0f);
+    if (pence % 100 == 0) std::snprintf(cashText, sizeof cashText, "%ld", pence / 100);
+    else std::snprintf(cashText, sizeof cashText, "%.2f", pence / 100.0);
+    const std::string police = "Police", money = std::string("£") + cashText;
     const float ringW = h.maxWanted * 12 * s;
     const float total = label("Health") + 6 * s + bw + gap + label("Sanity") + 6 * s + bw + gap + label(police) + 6 * s + ringW + gap + label(money) + gap + label(h.weapon);
     float bx = (width - total) / 2 - 8 * s;

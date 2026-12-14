@@ -17,7 +17,7 @@ import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as pla
 import { AIRCRAFT } from "./air/types";
 import { setWrecked } from "./world/wreck";
 import { type Aircraft, stepAircraft } from "./air/flight";
-import { BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "./items/bikes";
+import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "./items/bikes";
 import { BIKE_SEAT, buildBikeMesh } from "./items/bikeMesh";
 import { alarm, damage } from "./npc/behaviour";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
@@ -77,7 +77,7 @@ import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
 import { postSolid } from "./world/solids";
 import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./world/reservoir";
 import { type Railway, type Train, parseRailway, trackAt, trimRailway } from "./world/railway";
-import { CAR_LENGTH, type RunningTrain, createTrainService } from "./world/trainService";
+import { CAR_LENGTH, type RunningTrain, besideCar, createTrainService } from "./world/trainService";
 import { STEAL_REACH, TRAFFIC_NEAR, TRAFFIC_RADIUS, createTraffic } from "./npc/trafficSystem";
 import { buildWeaponMesh } from "./combat/weaponMesh";
 import { worldToBng } from "./world/coords";
@@ -599,6 +599,7 @@ async function start(): Promise<void> {
         const car = controls.car();
         cycling = { carAt: car ? { x: car.x, z: car.z, heading: car.heading, damage: car.damage } : { x: b.x, z: b.z, heading: b.heading, damage: 0 } };
         b.mesh.visible = false;
+        riderPaint = bikeColourFor(b);
         controls.parkCarAt(b.x, b.z, b.heading);
         const bike = controls.car();
         if (bike) {
@@ -840,9 +841,13 @@ async function start(): Promise<void> {
     scene.add(mesh);
     return { ...b, mesh };
   });
-  const riderBike = buildBikeMesh(0x2a6fb0);
-  riderBike.visible = false;
-  carMesh.add(riderBike);
+  // one ridden bike in each paint a parked bike may have, the one you got on shown (it was always blue)
+  const riderBikes = new Map(BIKE_COLOURS.map((c) => [c, buildBikeMesh(c)]));
+  for (const r of riderBikes.values()) {
+    r.visible = false;
+    carMesh.add(r);
+  }
+  let riderPaint = BIKE_COLOURS[0];
   let cycling: { carAt: { x: number; z: number; heading: number; damage: number } } | undefined;
   const nearestBike = () => {
     if (controls.mode() !== "walk") return undefined;
@@ -859,7 +864,9 @@ async function start(): Promise<void> {
     return best;
   };
   const showBikeBody = (on: boolean) => {
-    for (const c of carMesh.children) c.visible = c === riderBike ? on : !on;
+    const paint = riderBikes.get(riderPaint);
+    const riders = [...riderBikes.values()] as THREE.Object3D[];
+    for (const c of carMesh.children) c.visible = riders.includes(c) ? on && c === paint : !on;
   };
   /** Off the bike: it stays where it is; your car goes back where you left it. */
   const getOffBike = () => {
@@ -1143,7 +1150,7 @@ async function start(): Promise<void> {
     // a train stood at a station, with you within a few metres of either car
     return trains.findIndex(({ t }, k) => t.waiting > 0 && !!t.at && [0, 1].some((c) => {
       const p = trainPose(k, c);
-      return Math.hypot(p.x - me.x, p.z - me.z) < 9;
+      return besideCar(p, me.x, me.z);
     }));
   };
 
@@ -1789,7 +1796,7 @@ async function start(): Promise<void> {
     const plane = spawnPlane(wheelOut, me.x, me.z, h, kind);
     if (plane) return plane;
     const at = ahead(2);
-    const mesh = buildBikeMesh(0x2a6fb0);
+    const mesh = buildBikeMesh(bikeColourFor(at)); // (the paint it'll be ridden in)
     mesh.position.set(at.x, airGround(at.x, at.z), at.z);
     mesh.rotation.set(0, at.heading, 0.25);
     scene.add(mesh);

@@ -28,7 +28,8 @@ struct PadInput {
 /** The HUD: health, sanity, police, cash, what's in your hand; and the screen when you go down. */
 struct HudView {
   float health = 100, sanity = 100;
-  int wanted = 0, maxWanted = 5, cash = 0;
+  int wanted = 0, maxWanted = 5;
+  float cash = 0;  // pounds and pence (as an int, a £4.20 pint left £95 showing for £95.80)
   std::string weapon, word, cause;
 };
 

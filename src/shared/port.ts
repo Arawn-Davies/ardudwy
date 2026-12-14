@@ -20,7 +20,7 @@ import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, bu
 import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
-import { CAR_LENGTH, createTrainService } from "../world/trainService";
+import { CAR_LENGTH, besideCar, createTrainService } from "../world/trainService";
 import { avoidPedestrians } from "../npc/pedestrians";
 import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate, zoneTest } from "../world/reservoir";
 import { type Water, parseWater } from "../world/water";
@@ -69,7 +69,7 @@ import { buildWeaponMesh } from "../combat/weaponMesh";
 import { parseRailway, type Railway } from "../world/railway";
 import { type BusStop, boardLines, boardSpots, createCoaches, nearestStop, placeBusStops, stopEncounter, timetableText } from "../world/busService";
 import { buildHumanFigure, strideAfter } from "../npc/human";
-import { BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
+import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
 import { BIKE_SEAT, buildBikeMesh } from "../items/bikeMesh";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, newCar, stepCar } from "../player/car";
 import { coast, driveStep } from "../player/drive";
@@ -618,7 +618,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       const me = walker.pos;
       const ax = me.x - Math.sin(yaw) * 2, az = me.z - Math.cos(yaw) * 2; // ahead of you
       if (what === "bike") {
-        const mesh = buildBikeMesh(0x2a6fb0);
+        const mesh = buildBikeMesh(bikeColourFor({ x: ax, z: az })); // (the paint it'll be ridden in)
         mesh.position.set(ax, ground(ax, az), az);
         mesh.rotation.set(0, yaw, 0.25);
         movers.add(mesh);
@@ -736,12 +736,17 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   })();
   let paint = 0xb4202a;
   // on a bicycle: the car is parked where it was, the bike ridden with the car's handling at a bike's power
-  const riderBike = buildBikeMesh(0x2a6fb0);
-  riderBike.visible = false;
-  carMesh.add(riderBike);
+  // one ridden bike in each paint a parked bike may have, the one you got on shown (it was always blue)
+  const riderBikes = new Map(BIKE_COLOURS.map((c) => [c, buildBikeMesh(c)]));
+  for (const r of riderBikes.values()) {
+    r.visible = false;
+    carMesh.add(r);
+  }
+  const isRider = (c: THREE.Object3D) => [...riderBikes.values()].includes(c as THREE.Group);
   let cycling: { carAt: { x: number; z: number; heading: number; damage: number }; colour: number } | undefined;
   const showBikeBody = (on: boolean) => {
-    for (const c of carMesh.children) c.visible = c === riderBike ? on : c === driver.group ? c.visible : !on;
+    const paint = riderBikes.get(cycling?.colour ?? BIKE_COLOURS[0]) ?? riderBikes.get(BIKE_COLOURS[0]);
+    for (const c of carMesh.children) c.visible = isRider(c) ? on && c === paint : c === driver.group ? c.visible : !on;
     if (on) driver.group.position.set(0, BIKE_SEAT.y, BIKE_SEAT.z);
     else seat();
   };
@@ -976,7 +981,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     if (trainService && !riding) {
       const k = trainService.trains.findIndex(({ t }, i) => !!t.at && t.waiting > 0 && [0, 1].some((c) => {
         const p = trainService!.pose(i, c);
-        return Math.hypot(p.x - me.x, p.z - me.z) < 9;
+        return besideCar(p, me.x, me.z);
       }));
       if (k >= 0) {
         const tr = trainService.trains[k].t;
@@ -1425,7 +1430,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         const boardable = trainService && !riding
           ? trainService.trains.findIndex(({ t: tr }, i) => !!tr.at && tr.waiting > 0 && [0, 1].some((c) => {
               const p = trainService!.pose(i, c);
-              return Math.hypot(p.x - me.x, p.z - me.z) < 9;
+              return besideCar(p, me.x, me.z);
             }))
           : -1;
         const trainLine = (() => {
@@ -1436,7 +1441,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
           return t(`E: board the train to ${to?.name ?? "the end of the line"} (£3.50)`).replace(/^E:/, "Y:");
         })();
         const barLine = indoors?.pub?.bar && !ordering && Math.hypot(me.x - indoors.pub.bar.x, me.z - indoors.pub.bar.z) < 2.6 ? t("C: order at the bar").replace(/^C:/, "B:") : "";
-        if (hintFor <= 0) hint = riding ? t("On the train") : atGate ? t(gateHint(reservoirGate)).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : door ? t("Y: go in") : near ? t("Y: get in") : "";
+        if (hintFor <= 0) hint = downed ? "" : riding ? t("On the train") : atGate ? t(gateHint(reservoirGate)).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : door ? t("Y: go in") : near ? t("Y: get in") : "";
       }
       hintFor -= dt;
       // the figure walks with you, and the car sits on its springs, as the web game draws them
@@ -1507,7 +1512,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         talk: recovering
           ? (() => {
               const lines = recoveryLines(wallet.cash);
-              return { say: t(lines[0]), choices: lines.slice(1).map((l) => t(l.replace(/^\d\. /, ""))), pick: recovering.pick };
+              return { say: t(lines[0]).replace(/^"|"(?= \()/g, ""), choices: lines.slice(1).map((l) => t(l.replace(/^\d\. /, ""))), pick: recovering.pick };
             })()
           : ordering
           ? {

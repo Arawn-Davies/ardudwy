@@ -35,3 +35,15 @@ test("never right on top of you: standing in the road, the car pulls up a little
   expect(spots.length).toBeGreaterThan(0);
   for (const s of spots) expect(Math.hypot(s.x - 50, s.z)).toBeGreaterThanOrEqual(3);
 });
+
+test("a stub of a road beside you isn't the only place looked: the road it joins has room", async () => {
+  const { roadSpots } = await import("./parking");
+  // a 1.5 m stub right by you, then a long road 10 m off
+  const roads = [
+    { kind: "service", points: [0, 0, 1.5, 0] },
+    { kind: "residential", points: [-50, 10, 50, 10] },
+  ];
+  const spots = roadSpots(roads, 0.5, 0.5);
+  expect(spots.length).toBeGreaterThan(0);
+  expect(spots.some((s) => Math.abs(s.z - 10) < 0.01)).toBe(true);
+});

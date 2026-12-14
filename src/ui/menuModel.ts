@@ -26,6 +26,8 @@ export type MenuItem = {
   done?: boolean;
   press?: () => void;
   slider?: { min: number; max: number; step: number; get: () => number; set: (v: number) => void };
+  /** A choice of values (Weather, Wanted level...): left and right step through them, as on a slider. */
+  step?: (dir: number) => void;
 };
 
 export type MenuPage = {
@@ -89,8 +91,10 @@ export function createMenuModel() {
     toggle: (label, get, set) => void addButton(page, () => `${tr(label)}: ${tr(get() ? "On" : "Off")}`, () => set(!get())),
     slider: (label, min, max, step, get, set, showValue = (v: number) => v.toFixed(2)) =>
       void add(page, { kind: "slider", text: () => `${tr(label)}: ${showValue(get())}`, slider: { min, max, step, get, set } }),
-    cycle: (label, options, showValue, get, set) =>
-      void addButton(page, () => `${tr(label)}: ${tr(showValue(get()))}`, () => set(options[(options.indexOf(get()) + 1) % options.length])),
+    cycle: (label, options, showValue, get, set) => {
+      const item = addButton(page, () => `${tr(label)}: ${tr(showValue(get()))}`, () => set(options[(options.indexOf(get()) + 1) % options.length]));
+      item.step = (dir) => set(options[(options.indexOf(get()) + dir + options.length) % options.length]);
+    },
     action: (label, act) => void addButton(page, () => label, act),
     note: (text) => void add(page, { kind: "note", text: () => tr(typeof text === "string" ? text : text()), wide: true }),
   });
@@ -143,6 +147,9 @@ export function createMenuModel() {
       if (item?.slider) {
         const s = item.slider;
         s.set(Math.max(s.min, Math.min(s.max, s.get() + dir * s.step * 5)));
+        changed();
+      } else if (item?.step) {
+        item.step(dir);
         changed();
       } else this.move(dir);
     },

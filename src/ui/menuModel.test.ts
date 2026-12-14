@@ -72,4 +72,21 @@ describe("the menu model", () => {
     expect(on).toBe(true);
     expect(m.focused()?.text()).toBe("Thing: On");
   });
+
+  it("left and right step a choice's value (Weather, Wanted level), not move to the next item", () => {
+    let w = "any";
+    const m = createMenuModel();
+    addOptions(m, settings(), () => {}, () => {});
+    m.addSection("Test", (ui) => ui.cycle("Weather", ["any", "clear", "rain"], (v) => v, () => w, (v) => (w = v)));
+    m.open();
+    m.move(2);
+    m.choose();
+    expect(m.focused()?.text()).toBe("Weather: any");
+    m.adjust(1);
+    expect(w).toBe("clear");
+    expect(m.focused()?.text()).toBe("Weather: clear");
+    m.adjust(-1);
+    m.adjust(-1);
+    expect(w).toBe("rain");
+  });
 });

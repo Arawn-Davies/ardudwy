@@ -13,7 +13,9 @@ export const BIKE_TOP = 10;
 /** Metres within which you can get on a parked bike. */
 export const BIKE_REACH = 2.5;
 /** A parked bike's paint, by where it stands. */
-export const bikeColourFor = (b: { x: number; z: number }) => [0x2a6fb0, 0xb02a2a, 0x2a8a3a, 0x222222, 0xd8b020][Math.floor(Math.abs(b.x * 7 + b.z)) % 5];
+/** The paints a bike may have. */
+export const BIKE_COLOURS = [0x2a6fb0, 0xb02a2a, 0x2a8a3a, 0x222222, 0xd8b020];
+export const bikeColourFor = (b: { x: number; z: number }) => BIKE_COLOURS[Math.floor(Math.abs(b.x * 7 + b.z)) % 5];
 
 const STREETS = new Set(["residential", "unclassified", "living_street", "service"]);
 const APART = 40; // metres between bicycles at least

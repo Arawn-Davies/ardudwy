@@ -1,0 +1,48 @@
+import { expect, test } from "vitest";
+import { createTrainService } from "./trainService";
+import { alongAfter, servicesFor } from "./timetable";
+
+const rail = {
+  points: [0, 0, 10000, 0],
+  at: [0, 10000],
+  length: 10000,
+  stations: [
+    { name: "South", x: 0, z: 0, along: 0 },
+    { name: "Middle", x: 5000, z: 0, along: 5000 },
+    { name: "North", x: 10000, z: 0, along: 10000 },
+  ],
+  platforms: [],
+  crossings: [],
+};
+
+test("a train the timetable has stood at a station when the game begins is stopped there, boardable", () => {
+  const day = 3;
+  const svc = servicesFor(day, rail).find((s) => !s.replaced && s.dir === 1)!;
+  // the first moment it's at Middle by the timetable
+  let at = -1;
+  for (let m = 0; m < 600 && at < 0; m += 0.05) if (Math.abs(alongAfter(svc, rail, m * 2) - 5000) < 1) at = m;
+  expect(at).toBeGreaterThan(0);
+  const service = createTrainService(rail, () => 0, () => {});
+  service.dispatch(day, svc.depart + svc.delay + at);
+  const t = service.trains.find((x) => Math.abs(x.t.along - 5000) < 1)?.t;
+  expect(t?.at).toBe("Middle");
+  expect(t?.waiting).toBeGreaterThan(0);
+});
+
+test("one placed between stations is already running, not starting from rest", () => {
+  const day = 3;
+  const svc = servicesFor(day, rail).find((s) => !s.replaced && s.dir === 1)!;
+  const service = createTrainService(rail, () => 0, () => {});
+  service.dispatch(day, svc.depart + svc.delay + 1);
+  const t = service.trains[0]?.t;
+  expect(t && !t.at && t.speed > 10).toBe(true);
+});
+
+test("you can board from anywhere beside a carriage, the station's own spot too, not just near its middle", async () => {
+  const { besideCar } = await import("./trainService");
+  const car = { x: 0, z: 0, heading: 0 }; // facing -z, 23 m long
+  expect(besideCar(car, 3, -11)).toBe(true); // by its front end, on the platform side
+  expect(besideCar(car, 1.5, 0)).toBe(true);
+  expect(besideCar(car, 9, 0)).toBe(false); // across the way
+  expect(besideCar(car, 0, -16)).toBe(false); // past its end
+});
