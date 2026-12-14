@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -41,7 +42,8 @@ struct Frame {
   glm::vec3 eye;
   glm::vec3 sunDir;  // towards the sun
   glm::vec3 sky;     // fog and sky colour
-  float fogNear, fogFar;
+  float fogBeta = 0, fogHeight = 1000;  // the fog (world/fog.ts): extinction at sea level, how fast it thins with height
+  float seaLevel = 0;
   float sun = 1, ambient = 0.6f, night = 0;  // from the shared sky (lightingAt)
 };
 
@@ -59,7 +61,8 @@ struct Instanced {
 
 class Renderer {
  public:
-  Renderer();
+  /** `fogGlsl`: the fog's function (world/fog.ts's FOG_GLSL, from the bundle). */
+  explicit Renderer(const std::string& fogGlsl);
   void begin(const Frame& f, int width, int height);
   /** Draw calls and triangles since begin(): the stats box. */
   int draws = 0;

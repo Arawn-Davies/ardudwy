@@ -53,6 +53,8 @@ import { streamChunks } from "./world/chunks";
 import { type BusStop, boardLines, boardSpots, createCoaches, nearestStop, placeBusStops, stopEncounter, timetableText } from "./world/busService";
 import { type Disaster, createDisasterRun } from "./world/disasters";
 import { createExplosions } from "./world/explosions";
+import { fogModel } from "./world/fog";
+import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
 import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
@@ -220,7 +222,8 @@ async function start(): Promise<void> {
     envTarget = next;
     scene.environment = next.texture;
   };
-  scene.fog = new THREE.FogExp2(SKY, 0.000032);
+  installFog(); // haze and fog as the air makes them (world/fog.ts), in place of three.js's
+  scene.fog = new THREE.Fog(SKY, fogModel(0.000032).beta, fogModel(0.000032).height);
   const skyLight = new THREE.HemisphereLight(0xcfe3f5, 0x4a5236, 0.9);
   scene.add(skyLight);
   const sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
@@ -2450,8 +2453,7 @@ async function start(): Promise<void> {
     scene.environmentIntensity = (0.01 + 0.05 * (1 - light.night)) * (1 - light.cover * 0.35); // the sky is very bright in HDR: a little goes a long way
     skyLight.intensity = light.ambient * 0.5;
     fogColour.copy(daySky).lerp(greySky, Math.min(1, light.fog * 900)).lerp(nightSky, light.night);
-    (scene.fog as THREE.FogExp2).color.copy(fogColour);
-    (scene.fog as THREE.FogExp2).density = light.fog * (1 + light.night * 0.5);
+    setFog(scene.fog as THREE.Fog, fogModel(light.fog, light.night), fogColour);
     renderer.toneMappingExposure = (0.9 + 0.2 * light.night) * (now < lightningUntil ? 3.5 : 1); // let the eye adjust a little at night; lightning lights everything
     if (quake > 0) {
       camera.position.x += (Math.random() - 0.5) * quake;

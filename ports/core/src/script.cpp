@@ -341,6 +341,8 @@ double Script::look(const std::string& name) {
   return v;
 }
 
+std::string Script::text(const std::string& name) { return str(impl_->ctx, impl_->game, name.c_str()); }
+
 std::unordered_map<std::string, uint32_t> Script::coverColours() {
   JSContext* ctx = impl_->ctx;
   std::unordered_map<std::string, uint32_t> out;
@@ -642,6 +644,8 @@ Sky Script::tickSky(float dt) {
   s.rain = float(num(ctx, r, "rain"));
   s.night = float(num(ctx, r, "night"));
   s.floodRise = float(num(ctx, r, "floodRise"));
+  s.fogBeta = float(num(ctx, r, "fogBeta"));
+  s.fogHeight = float(num(ctx, r, "fogHeight"));
   s.quake = float(num(ctx, r, "quake"));
   {
     JSValue l = JS_GetPropertyStr(ctx, r, "lightning");

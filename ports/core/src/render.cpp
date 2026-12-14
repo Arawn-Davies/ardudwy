@@ -103,7 +103,7 @@ in float vGlow;
 uniform vec3 uSun;
 uniform vec3 uSky;
 uniform vec3 uEye;
-uniform vec2 uFog;
+uniform vec3 uFog;    // the fog: extinction at sea level, its scale height, the sea level
 uniform vec3 uLight;  // the sun's strength, the ambient, and the night (0 day to 1 night)
 uniform vec2 uMat;    // the material: its opacity, and 1 if unlit (as three.js's MeshBasicMaterial: flames, smoke)
 out vec4 outColour;
@@ -115,9 +115,9 @@ void main() {
   // lit windows after dark
   lit += vGlow * uLight.z * vec3(1.0, 0.72, 0.38) * 0.9;
   if (uMat.y > 0.5) lit = vColour;
-  float d = length(vWorld - uEye);
-  float fog = clamp((d - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
-  vec3 c = mix(lit, uSky, fog * fog);
+  // haze and fog as the air makes them (world/fog.ts): thicker low down, exponential with distance
+  float fog = fogAmount(uFog.x, uFog.y, length(vWorld - uEye), uEye.y - uFog.z, vWorld.y - uFog.z);
+  vec3 c = mix(lit, uSky, fog);
   outColour = vec4(pow(c, vec3(1.0 / 2.2)), uMat.x);
 }
 )";
@@ -139,12 +139,13 @@ unsigned compile(unsigned kind, const char* src, bool instanced = false) {
 
 }  // namespace
 
-Renderer::Renderer() {
-  auto make = [](bool instanced) {
+Renderer::Renderer(const std::string& fogGlsl) {
+  const std::string fs = fogGlsl + FS;
+  auto make = [&fs](bool instanced) {
     Program p;
     p.id = glCreateProgram();
     glAttachShader(p.id, compile(GL_VERTEX_SHADER, VS, instanced));
-    glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, FS));
+    glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, fs.c_str()));
     glLinkProgram(p.id);
     int ok = 0;
     glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
@@ -171,7 +172,7 @@ void Renderer::use(const Program& p) {
   glUniform3fv(p.sun, 1, glm::value_ptr(frame_.sunDir));
   glUniform3fv(p.sky, 1, glm::value_ptr(frame_.sky));
   glUniform3fv(p.eye, 1, glm::value_ptr(frame_.eye));
-  glUniform2f(p.fog, frame_.fogNear, frame_.fogFar);
+  glUniform3f(p.fog, frame_.fogBeta, frame_.fogHeight, frame_.seaLevel);
   glUniform3f(p.light, frame_.sun, frame_.ambient, frame_.night);
 }
 

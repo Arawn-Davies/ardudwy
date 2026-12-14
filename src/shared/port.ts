@@ -36,6 +36,7 @@ import { AIRCRAFT } from "../air/types";
 import { alarm, damage } from "../npc/behaviour";
 import { createDisasterRun } from "../world/disasters";
 import { createExplosions } from "../world/explosions";
+import { fogModel } from "../world/fog";
 import type { Airfield } from "../world/world";
 import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pubs";
 import { CRIME } from "../combat/wanted";
@@ -67,6 +68,8 @@ import { CAR_KINDS, type CarKind, carKindFor } from "../player/carKinds";
 import { type RoadIndex, buildRoadIndex, onRoad } from "../world/roadIndex";
 
 export { look };
+/** The fog's GLSL (world/fog.ts): the native shader uses the very same function. */
+export { FOG_GLSL } from "../world/fog";
 export { loadingLine } from "../ui/loading";
 
 /** The ground under (x, z), from the C++ side (the same heights the web game uses). */
@@ -1267,6 +1270,7 @@ export function createSky(minutes = 10 * 60, day = today()) {
       const now = disasters.step((clock.day ?? 0) * 1440 + clock.minutes, dt, Date.now(), { weather, car: driving, habit });
       floodRise = now.floodRise;
       const light = lightingAt(clock.minutes, weather);
+      const fogNow = fogModel(light.fog, light.night);
       const sun = sunAt(clock.minutes);
       const kind = weather.blend >= 1 ? weather.kind : weather.next;
       return {
@@ -1279,6 +1283,10 @@ export function createSky(minutes = 10 * 60, day = today()) {
         sunStrength: light.sun,
         ambient: light.ambient,
         fog: light.fog,
+        // haze and fog as the air makes them (world/fog.ts, the web game's): the extinction at sea level and
+        // how quickly it thins with height
+        fogBeta: fogNow.beta,
+        fogHeight: fogNow.height,
         rain: light.rain,
         night: light.night,
         lampsOn: light.lampsOn,

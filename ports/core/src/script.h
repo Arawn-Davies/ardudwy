@@ -53,7 +53,8 @@ struct Arrays {
 struct Sky {
   float minutes = 0, sunX = 0, sunY = 1, sunZ = 0, sunStrength = 1, ambient = 0.6f, fog = 0, rain = 0, night = 0;
   bool lampsOn = false;
-  float floodRise = 0, quake = 0;  // a storm surge's rise (m); an earthquake's shake
+  float floodRise = 0, quake = 0;
+  float fogBeta = 0, fogHeight = 1000;  // the fog (world/fog.ts)  // a storm surge's rise (m); an earthquake's shake
   bool lightning = false;          // lightning struck this tick
   std::string time, date, weather, moon;
 };
@@ -188,6 +189,8 @@ class Script {
 
   /** A number from the shared look (src/shared/look.ts), e.g. "SEA_LEVEL", "WALL_COLOUR". */
   double look(const std::string& name);
+  /** A text constant the bundle exports (FOG_GLSL). */
+  std::string text(const std::string& name);
   /** The land-cover colours, by class name. */
   std::unordered_map<std::string, uint32_t> coverColours();
 

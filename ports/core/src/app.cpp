@@ -26,6 +26,13 @@ std::string readText(const std::string& path) {
   return ss.str();
 }
 
+// the fog as the shader has it (world/fog.ts's fogAmount), for leaving out what it hides entirely
+float fogAmount(const Frame& f, float d, float eyeY, float atY) {
+  const float a = std::max(eyeY - f.seaLevel, 0.0f) / f.fogHeight, b = std::max(atY - f.seaLevel, 0.0f) / f.fogHeight;
+  const float mean = std::fabs(b - a) < 1e-3f ? std::exp(-a) : (std::exp(-a) - std::exp(-b)) / (b - a);
+  return 1 - std::exp(-f.fogBeta * d * mean);
+}
+
 }  // namespace
 
 App::App(const AppConfig& cfg) {
@@ -85,7 +92,7 @@ App::App(const AppConfig& cfg) {
   if (script_->loadGame(startX, startZ)) std::printf("save: carrying on at %.0f, %.0f\n", startX, startZ);
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
-  renderer_ = std::make_unique<Renderer>();
+  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"));
   sea_.upload(seaMesh(45000, seaLevel_));
   text_ = std::make_unique<Text>(cfg.fontFile);
   map_ = std::make_unique<MapView>(cfg.worldDir);
@@ -299,8 +306,9 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   f.night = sky_.night;
   const glm::vec3 day = glm::mix(rgb(0xa9c4dc), rgb(0x9aa3ab), std::min(1.0f, sky_.rain + sky_.fog * 1500));
   f.sky = glm::mix(day, rgb(0x0b1424), sky_.night);
-  f.fogFar = std::clamp(1.73f / std::max(sky_.fog, 1e-6f), 1500.0f, 14000.0f);
-  f.fogNear = f.fogFar * 0.12f;
+  f.fogBeta = sky_.fogBeta;
+  f.fogHeight = std::max(sky_.fogHeight, 1.0f);
+  f.seaLevel = seaLevel_;
   const bool filtered = view_.filtered();
   if (filtered) post_.begin(width, height);  // the scene into a texture, to colour it on the way to the screen
   renderer_->begin(f, width, height);
@@ -322,8 +330,14 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       }
       if (pm.near && std::hypot(pm.nearX - view_.x, pm.nearZ - view_.z) >= pm.nearRange) continue;
       const bool big = pm.hi.x - pm.lo.x > BIG;
-      // past the fog's far edge it's all fog: not drawn
-      if (!renderer_->visible(pm.lo, pm.hi, f.fogFar)) continue;
+      // lost in the fog (at its nearest and highest point): not drawn; so in fog whole valleys go, while the
+      // hills standing out of it stay
+      if (!renderer_->visible(pm.lo, pm.hi, 30000)) continue;
+      {
+        const float dx = std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), dz = std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z});
+        const float dy = std::max({pm.lo.y - eye.y, 0.0f, eye.y - pm.hi.y});
+        if (fogAmount(f, std::sqrt(dx * dx + dy * dy + dz * dz), eye.y, pm.hi.y) > 0.997f) continue;
+      }
       if (dr.instanced.count) {
         // trees past 300 m (their chunk's nearest edge): the cheap shape
         const float dx = std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), dz = std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z});
