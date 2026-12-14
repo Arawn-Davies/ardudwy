@@ -152,6 +152,11 @@ async function start(): Promise<void> {
   // and restart on it, rather than sitting on a blank screen until the browser switches 3D off for the page
   canvas.addEventListener("webglcontextlost", (e) => {
     e.preventDefault();
+    // already on the lightest: restarting would only lose it again, every few seconds, for ever
+    if (presetOf(gfx) === "ultra low") {
+      showFatal("The graphics ran out of memory, even on the ultra low preset. Close other tabs and apps, then reload.");
+      return;
+    }
     const lighter = lighterThan(gfx);
     try {
       localStorage.setItem(GRAPHICS_KEY, JSON.stringify(lighter));

@@ -314,6 +314,7 @@ export function createMinimap(base: {
   let touchAt: { x: number; y: number } | undefined;
   let pinch: number | undefined;
   let lastTap = 0;
+  let tapStart: { x: number; y: number; at: number; moved: boolean } | undefined; // a tap: short and still
   bigCanvas.addEventListener("touchstart", (e) => {
     e.preventDefault();
     if (e.touches.length === 2) {
@@ -323,12 +324,7 @@ export function createMinimap(base: {
     }
     const t = e.touches[0];
     touchAt = { x: t.clientX, y: t.clientY };
-    const now = performance.now();
-    if (now - lastTap < 320) {
-      const at = worldAt(t.clientX, t.clientY);
-      onTeleport?.(at.x, at.z);
-    }
-    lastTap = now;
+    tapStart = { x: t.clientX, y: t.clientY, at: performance.now(), moved: false };
   }, { passive: false });
   bigCanvas.addEventListener("touchmove", (e) => {
     e.preventDefault();
@@ -341,15 +337,28 @@ export function createMinimap(base: {
       return;
     }
     const t = e.touches[0];
+    if (tapStart && t && Math.hypot(t.clientX - tapStart.x, t.clientY - tapStart.y) > 10) tapStart.moved = true;
     if (!touchAt || !t || !big) return;
     const perPixel = bigRange / bigCanvas.clientWidth;
     const from = panned ?? lastCentre;
     panned = clampView({ x: from.x - (t.clientX - touchAt.x) * perPixel, z: from.z - (t.clientY - touchAt.y) * perPixel });
     touchAt = { x: t.clientX, y: t.clientY };
   }, { passive: false });
-  bigCanvas.addEventListener("touchend", () => {
-    touchAt = undefined;
+  bigCanvas.addEventListener("touchend", (e) => {
+    // two quick, still taps go there (two quick drags don't)
+    const now = performance.now();
+    if (tapStart && !tapStart.moved && now - tapStart.at < 250 && e.touches.length === 0) {
+      if (now - lastTap < 350) {
+        const at = worldAt(tapStart.x, tapStart.y);
+        onTeleport?.(at.x, at.z);
+        lastTap = 0;
+      } else lastTap = now;
+    }
+    tapStart = undefined;
     pinch = undefined;
+    // a pinch over, one finger still down: it carries on dragging
+    const left = e.touches[0];
+    touchAt = left ? { x: left.clientX, y: left.clientY } : undefined;
   });
   bigEl.append(mapBox, keyEl);
   document.body.appendChild(bigEl);
@@ -430,7 +439,10 @@ export function createMinimap(base: {
       const centre = panned ?? player;
       recentre.style.display = panned ? "block" : "none";
       lastView = { x: centre.x, z: centre.z, range: bigRange };
-      const size = Math.floor(Math.min(window.innerWidth - 340, window.innerHeight - 60, 1100));
+      // the key beside it on a wide screen; on a narrow one (a phone upright) the map has the width to itself
+      const narrow = window.innerWidth < 700;
+      keyEl.style.display = narrow ? "none" : "";
+      const size = Math.floor(Math.max(160, Math.min(narrow ? window.innerWidth - 32 : window.innerWidth - 340, window.innerHeight - 60, 1100)));
       if (bigCanvas.width !== size) {
         bigCanvas.width = size;
         bigCanvas.height = size;

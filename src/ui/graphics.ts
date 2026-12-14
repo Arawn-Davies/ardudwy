@@ -110,7 +110,20 @@ export function lighterThan(g: Graphics): Graphics {
       if (SHADOW_SIZE[g.shadows] >= SHADOW_SIZE[p.shadows] && order[g.surfaces] >= order[p.surfaces]) at = i;
     });
   }
-  return { ...PRESETS[PRESET_NAMES[Math.max(0, at - 1)]] };
+  const p = PRESETS[PRESET_NAMES[Math.max(0, at - 1)]];
+  // and never heavier than these settings in any one of them (a custom set at half resolution stays at
+  // half), keeping direct rendering if it was needed
+  return {
+    ...p,
+    resolution: Math.min(p.resolution, g.resolution),
+    distance: Math.min(p.distance, g.distance),
+    antialias: Math.min(p.antialias, g.antialias) as Graphics["antialias"],
+    rooms: Math.min(p.rooms, g.rooms),
+    bloom: p.bloom && g.bloom,
+    skyLight: p.skyLight && g.skyLight,
+    trees: g.trees === "standard" ? "standard" : p.trees,
+    direct: p.direct || g.direct,
+  };
 }
 
 /** The graphics settings as saved, readable from anywhere (high where there's no storage). */

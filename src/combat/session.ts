@@ -240,7 +240,9 @@ export function createCombat(opts: {
       wanted.level = s.wanted;
       wanted.unseen = 0;
       for (const id of s.owned ?? []) if (WEAPONS.some((w) => w.id === id)) give(arsenal, id);
-      for (const [id, am] of Object.entries(s.ammo ?? {})) if (arsenal.owned.has(id)) arsenal.ammo[id] = { mag: am.mag, spare: am.spare };
+      // (a magazine never more than full)
+      for (const [id, am] of Object.entries(s.ammo ?? {}))
+        if (arsenal.owned.has(id)) arsenal.ammo[id] = { mag: Math.min(am.mag, WEAPONS.find((w) => w.id === id)?.magazine ?? am.mag), spare: am.spare };
       const w = WEAPONS[s.weapon - 1];
       if (w) equip(arsenal, w.id);
     },

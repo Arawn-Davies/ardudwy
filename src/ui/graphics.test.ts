@@ -63,7 +63,9 @@ test("after the graphics run out of memory, the next start is one preset lighter
   expect(lighterThan(PRESETS["ultra low"])).toEqual(PRESETS["ultra low"]);
   // custom settings drop to the preset below the heaviest one they don't exceed... simply: the first preset lighter in shadows or surfaces
   const custom = { ...PRESETS.high, rooms: 3 };
-  expect(presetOf(lighterThan(custom))).toBe("medium");
+  const l = lighterThan(custom);
+  expect(l.shadows).toBe(PRESETS.medium.shadows); // medium's...
+  expect(l.rooms).toBe(Math.min(3, PRESETS.medium.rooms)); // ...but never more than you had
 });
 
 test("phones start on ultra low and tablets on low, whatever they say about memory", () => {
@@ -76,4 +78,14 @@ test("phones start on ultra low and tablets on low, whatever they say about memo
   expect(startingPreset(tab, 8)).toBe("low");
   expect(startingPreset(ipad, undefined, 5)).toBe("low");
   expect(startingPreset(ipad, undefined, 0)).toBe("high"); // a real Mac
+});
+
+test("lighter than custom settings is never heavier in any of them, and keeps direct rendering", () => {
+  const custom = { ...PRESETS.ultra, resolution: 0.5, distance: 0.6, rooms: 0, bloom: false, direct: true };
+  const l = lighterThan(custom);
+  expect(l.resolution).toBeLessThanOrEqual(0.5);
+  expect(l.distance).toBeLessThanOrEqual(0.6);
+  expect(l.rooms).toBe(0);
+  expect(l.bloom).toBe(false);
+  expect(l.direct).toBe(true);
 });

@@ -205,7 +205,16 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
       const t = (r.get() - r.min) / (r.max - r.min);
       fill.style.width = `calc((100% - 28px) * ${t})`; // the track runs 14 px in from each side
       knob.style.left = `calc(14px + (100% - 28px) * ${t})`;
-      input.addEventListener("input", () => model.setSlider(item, Number(input.value)));
+      // dragging: the value and the slider's look change where they are (redrawing the page would take the
+      // slider out from under the pointer, and the drag would stop after one step); let go, and the menu redraws
+      input.addEventListener("input", () => {
+        r.set(Number(input.value));
+        const k = (r.get() - r.min) / (r.max - r.min);
+        fill.style.width = `calc((100% - 28px) * ${k})`;
+        knob.style.left = `calc(14px + (100% - 28px) * ${k})`;
+        text.textContent = item.text();
+      });
+      input.addEventListener("change", () => model.setSlider(item, Number(input.value)));
       wrap.append(fill, knob, text, input);
       return wrap;
     }
