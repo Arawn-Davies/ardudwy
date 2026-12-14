@@ -256,7 +256,7 @@ let waterBoxes: { w: Water; x0: number; z0: number; x1: number; z1: number }[] =
 const wetAt = (floorAt: FloorAt, x: number, z: number) => {
   const floor = floorAt(x, z);
   if (floor < look.SEA_LEVEL + floodRise - 0.25) return true;
-  for (const b of waterBoxes) if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && inPoly(b.w.points, x, z) && !(floor > b.w.level + 0.5)) return true;
+  for (const b of waterBoxes) if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && inPoly(b.w.points, x, z) && !(b.w.holes ?? []).some((h) => inPoly(h, x, z)) && !(floor > b.w.level + 0.5)) return true; // (an island's dry)
   return false;
 };
 

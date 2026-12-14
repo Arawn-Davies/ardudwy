@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .geometry import inside
+from .geometry import inside, inside_area
 from .terrain import sample_grid
 
 TALL = 2.5  # metres above ground
@@ -104,11 +104,13 @@ def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=()
     # each woodland's box, once: a roof's centre is only tested against the woods whose box holds it
     boxed = []
     for a in avoid:
+        # a wood as its outline, or (outline, holes): a roof in a clearing isn't in the wood
+        a, holes = (a[0], a[1]) if len(a) == 2 and isinstance(a[0], list) else (a, [])
         aes = [q[0] for q in a]
         ans = [q[1] for q in a]
         if max(aes) < e_min or min(aes) > e_max or max(ans) < n_min or min(ans) > n_max:
             continue
-        boxed.append((min(aes), max(aes), min(ans), max(ans), a))
+        boxed.append((min(aes), max(aes), min(ans), max(ans), a, holes))
 
     ee, nn = np.meshgrid(e_min + 0.5 + np.arange(cols), n_max - 0.5 - np.arange(rows))
     taken = np.zeros((rows, cols), dtype=bool)
@@ -148,8 +150,8 @@ def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=()
             continue
         ce = sum(q[0] for q in outline[:4]) / 4
         cn = sum(q[1] for q in outline[:4]) / 4
-        if any(e0 <= ce <= e1 and n0 <= cn <= n1 and inside(a, np.array([ce]), np.array([cn]))[0]
-               for e0, e1, n0, n1, a in boxed):
+        if any(e0 <= ce <= e1 and n0 <= cn <= n1 and inside_area(a, holes, np.array([ce]), np.array([cn]))[0]
+               for e0, e1, n0, n1, a, holes in boxed):
             continue
         found.append(outline)
     found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))

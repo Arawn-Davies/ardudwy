@@ -141,7 +141,7 @@ def build_buildings(
             math.floor(cfg.origin_n - lo_z),
         )
         woodland = [
-            [tuple(p) for p in w["points"]]
+            ([tuple(p) for p in w["points"]], [[tuple(p) for p in h] for h in w.get("holes", [])])
             for w in ways
             if (w["tags"].get("natural") in ("wood", "scrub") or w["tags"].get("landuse") == "forest")
             and len(w["points"]) >= 4

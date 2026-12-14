@@ -105,13 +105,20 @@ def _rings(parts: list[list[tuple[float, float]]]) -> list[list[tuple[float, flo
 
 
 def _ring_inside(inner: list, outer: list) -> bool:
-    """Whether a ring lies inside another (its first point does: rings of one multipolygon don't cross)."""
-    x, y = inner[0]
-    c = False
-    for (x1, y1), (x2, y2) in zip(outer, outer[1:]):
-        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
-            c = not c
-    return c
+    """Whether a ring lies inside another: most of its points are (rings of one multipolygon don't cross, but
+    an inner may touch the outer at a node, where one point's test is ambiguous)."""
+    shared = set(outer)
+    pts = [p for p in inner[:-1] if p not in shared] or inner[:1]
+
+    def within(x: float, y: float) -> bool:
+        c = False
+        for (x1, y1), (x2, y2) in zip(outer, outer[1:]):
+            if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+                c = not c
+        return c
+
+    votes = [within(x, y) for x, y in pts[:: max(1, len(pts) // 7)]]
+    return sum(votes) * 2 > len(votes)
 
 
 def _relation_ways(el: dict, to_bng: Callable[[float, float], tuple[float, float]]) -> list[dict]:

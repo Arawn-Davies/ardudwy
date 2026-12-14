@@ -32,6 +32,9 @@ def drown_tidal_flats(heights: np.ndarray) -> np.ndarray:
     return np.where(core | (low & beside), SEA_BED, heights).astype(np.float32)
 
 
+MAX_FORESHORE_STEPS = 10  # backdrop cells (1 km): Morfa Dyffryn's sands are 3 out, Traeth Mawr's middle 31
+
+
 def drown_foreshore(heights: np.ndarray) -> np.ndarray:
     """Low ground (under TIDAL_MAX) joined to the sea through other low ground goes under it too: Terrain 50
     has the sands a little above sea level, and the backdrop stood up out of the sea in pale sheets with a
@@ -39,7 +42,9 @@ def drown_foreshore(heights: np.ndarray) -> np.ndarray:
     the sea, stays land."""
     sea = heights <= SEA_BED
     low = heights < TIDAL_MAX
-    while True:
+    # no further than MAX_FORESHORE_STEPS from the sea: Terrain 50 blurs the Cob down to nothing, and the flood
+    # ran through it and drowned Traeth Mawr up past Pont Croesor (6.8 km of 1811's estuary, in plain view)
+    for _ in range(MAX_FORESHORE_STEPS):
         p = np.pad(sea, 1)
         grow = low & ~sea & (p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:])
         if not grow.any():

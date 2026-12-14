@@ -48,6 +48,9 @@ export function buildWaterGeometry(water: Water[], lift: number): THREE.BufferGe
     const ring = (pts: number[]) => {
       const out: THREE.Vector2[] = [];
       for (let i = 0; i < pts.length; i += 2) out.push(new THREE.Vector2(pts[i], pts[i + 1]));
+      // (a closing point repeating the first is dropped here: triangulateShape drops it in place, and the
+      // indices into `all` would then run one off)
+      if (out.length > 1 && out[0].equals(out[out.length - 1])) out.pop();
       return out;
     };
     const contour = ring(w.points);

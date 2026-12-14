@@ -351,7 +351,10 @@ for (const [k, t] of manifest.tiles.entries()) {
   }
   for (let j = 0; j < per; j++)
     for (let i = 0; i < per; i++) {
-      const h = world.floorHeight(o.x + i * FLOOR_STEP, o.z + j * FLOOR_STEP);
+      // (the last row and column from this tile's own heights: at o + tileSize exactly they'd be the
+      // neighbour's, perhaps still coarse, or the backdrop 5 m below at the edge of the detailed areas)
+      const edge = manifest.tileSize - 1e-3;
+      const h = world.floorHeight(o.x + Math.min(i * FLOOR_STEP, edge), o.z + Math.min(j * FLOOR_STEP, edge));
       floor[k * per * per + j * per + i] = Math.max(0, Math.min(65535, Math.round((h - manifest.height.offset) / manifest.height.scale)));
     }
 }
