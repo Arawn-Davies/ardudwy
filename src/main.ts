@@ -1241,7 +1241,7 @@ async function start(): Promise<void> {
 
   // Where you are, by name, from OpenStreetMap's places and named areas.
   let places: Places = { places: [], areas: [] };
-  fetch(`${WORLD_URL}places.json`)
+  const placesReady = fetch(`${WORLD_URL}places.json`)
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`places.json: ${r.status}`))))
     .then((j) => {
       places = parsePlaces(j);
@@ -1481,10 +1481,19 @@ async function start(): Promise<void> {
     if (saved.minutes !== undefined) clock.minutes = saved.minutes;
     if (saved.day !== undefined) clock.day = saved.day;
     if (saved.weather) weather.kind = weather.next = saved.weather;
+    // saved while you were down (closed or reloaded on the Wasted screen): come round at a health centre, clean,
+    // as the screen would have had you, not where you fell (the health centres come with the place names)
+    if (saved.down)
+      void placesReady.then(() => {
+        const wake = hospitalWake() ?? nearbyStreet();
+        leaveEverything();
+        controls.respawn(wake.x, wake.z);
+        overlay.say(`You come round at ${wake.name}.`);
+      });
   }
   const save = () => {
     try {
-      localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...savedControls(), ...combat.snapshot(), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash, minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next }));
+      localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...savedControls(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash, minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next }));
     } catch {
       // storage full or blocked: the game goes on unsaved
     }
@@ -2334,10 +2343,17 @@ async function start(): Promise<void> {
         if (car !== wreckOf) {
           wreckOf = car;
           burningSince = undefined;
+          // a car that comes already wrecked (a game loaded, the parked car back after a bike) burnt out long
+          // ago: a shell, not a fresh fire (it said "Get out!" with you nowhere near it)
+          if (car.damage >= 100) {
+            burningSince = -1;
+            setWrecked(carMesh, true, { seed: Math.round(car.x + car.z), crumple: 0.14 });
+            carShell = true;
+          }
         }
         if (car.damage >= 100 && burningSince === undefined) {
           burningSince = combatClock; // (game time: no going up behind the pause menu)
-          overlay.say("The engine's caught fire. Get out!");
+          if (controls.mode() === "drive") overlay.say("The engine's caught fire. Get out!");
         }
         if (burningSince !== undefined && burningSince >= 0 && combatClock - burningSince > 6) {
           explode(car.x, car.y, car.z, now / 1000);

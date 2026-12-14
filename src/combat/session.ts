@@ -154,6 +154,8 @@ export function createCombat(opts: {
   };
 
   return {
+    /** Down (the Wasted screen up): a game saved now comes back at a health centre. */
+    isDown: () => dying,
     view(): CombatView {
       return {
         health: Math.round(player.health),

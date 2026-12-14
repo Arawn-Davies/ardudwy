@@ -29,6 +29,8 @@ export type SaveState = {
   minutes?: number;
   /** The weather. */
   weather?: "clear" | "cloudy" | "rain" | "fog";
+  /** Saved while down (the Wasted screen up): you come round at a health centre, not where you fell. */
+  down?: boolean;
 };
 
 export const SAVE_KEY = "ardudwy.save";
@@ -82,6 +84,7 @@ export function parseSave(text: string | null): SaveState | undefined {
   if (Number.isInteger(o.day)) s.day = o.day as number;
   if (finite(o.minutes)) s.minutes = ((o.minutes % 1440) + 1440) % 1440;
   if (o.weather === "clear" || o.weather === "cloudy" || o.weather === "rain" || o.weather === "fog") s.weather = o.weather;
+  if (o.down === true) s.down = true;
   if (finite(o.cash)) s.cash = Math.max(0, Math.round(o.cash * 100) / 100); // to the penny: drinks cost £4.20
   if (finite(o.sanity)) s.sanity = Math.min(100, Math.max(1, o.sanity));
   if (typeof o.stash === "object" && o.stash !== null) {

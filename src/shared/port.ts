@@ -331,7 +331,7 @@ export function saveGame() {
   const weather = skyWeather ? (skyWeather.blend >= 1 ? skyWeather.kind : skyWeather.next) : undefined;
   keep(
     SAVE_KEY,
-    serialiseSave({ version: 1, ...you.snapshot(), ...combat.snapshot(), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash, minutes: skyClock?.minutes, day: skyClock?.day, weather }),
+    serialiseSave({ version: 1, ...you.snapshot(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash, minutes: skyClock?.minutes, day: skyClock?.day, weather }),
   );
 }
 
@@ -347,9 +347,18 @@ export function loadGame(): [number, number] | null {
   if (skyClock && saved.minutes !== undefined) skyClock.minutes = saved.minutes;
   if (skyClock && saved.day !== undefined) skyClock.day = saved.day;
   if (skyWeather && saved.weather) skyWeather.kind = skyWeather.next = saved.weather;
+  // saved while you were down: come round at a health centre, clean, as the web game's
+  if (saved.down && wakePoint) {
+    const w = wakePoint();
+    you.controls.respawn(w.x, w.z);
+    you.say(t(`You come round at ${w.name}.`));
+    return [w.x, w.z];
+  }
   const at = saved.mode === "fly" ? saved.camera : saved.mode === "drive" && saved.car ? saved.car : saved.walker;
   return [at.x, at.z];
 }
+/** Where you come round (the nearest health centre, else a street nearby): set once the town's made. */
+let wakePoint: (() => { x: number; z: number; name: string }) | undefined;
 
 /** What you've taken is doing to you (pace, sway, the view's colours; the combat's modifiers). */
 let high: Effects = effects(habit);
@@ -788,6 +797,13 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       wreckOf = car;
       burningSince = undefined;
       burnt = false;
+      // a car that comes already wrecked (a game loaded, the parked car back after a bike): a shell, as the web's
+      if (car.damage >= 100) {
+        burningSince = 0;
+        burnt = true;
+        setWrecked(carMesh, true, { seed: Math.round(car.x + car.z), crumple: 0.14 });
+        carShell = true;
+      }
     }
     // repaired (God Mode, the console): the fire's out
     if (car.damage < 100) {
@@ -796,7 +812,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     }
     if (car.damage >= 100 && burningSince === undefined) {
       burningSince = clockNow;
-      say(t("The engine's caught fire. Get out!"));
+      if (mode === "drive") say(t("The engine's caught fire. Get out!"));
     }
     if (burningSince !== undefined && !burnt && clockNow - burningSince > 6) {
       explosions.explode(car.x, car.y, car.z, clockNow);
@@ -1875,6 +1891,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
   if (you) {
     const me = you;
     const hospitals = hospitalsOf(me.places, people.graph);
+    wakePoint = () => nearestOf(hospitals, me.controls.player()) ?? nearbyStreet(people.graph, me.controls.player(), (x, z) => t(districtAt(me.places, x, z, ground(x, z))));
     combat = createCombat({
       scene: movers as unknown as THREE.Scene, // the shot tracers go in with the movers
       camera: me.camera,
@@ -1884,7 +1901,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       groundHeight: ground,
       obstacles: () => obstacles,
       controls: me.controls as never,
-      respawnAt: () => nearestOf(hospitals, me.controls.player()) ?? nearbyStreet(people.graph, me.controls.player(), (x, z) => t(districtAt(me.places, x, z, ground(x, z)))),
+      respawnAt: () => wakePoint!(),
       message: (text) => me.say(t(text)),
       wasted: (cause, comeRound) => {
         // down: out of the car, the train, the room, the talk, straight away (as the web game's)

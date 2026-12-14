@@ -175,7 +175,8 @@ with what did it beneath. You come round at the nearest hospital or health centr
 Tremadog, or the health centre on Ffordd Morfa in Harlech. The slate is wiped clean. While the screen
 is up you can't move, use anything or open the pause menu; you're out of any car, train or room
 where you went down, and the garage's offer is withdrawn. Coming round puts you well and not
-wanted, even from a save made on that screen.
+wanted, even from a save made on that screen: close or reload the page on it and you come round at the
+health centre all the same. A wrecked car you left is a burnt-out shell when you come back to it.
 
 ## Money
 

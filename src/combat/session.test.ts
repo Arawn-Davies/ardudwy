@@ -77,3 +77,11 @@ test("God Mode's infinite health: a fall that would kill you, and a train, don't
   combat.hurt(1000, 2, "Fell");
   expect(combat.view().health).toBe(0);
 });
+
+test("down on the Wasted screen, the session says so (a save then comes back at a health centre)", () => {
+  const { combat } = setup();
+  expect(combat.isDown()).toBe(false);
+  combat.hurt(1000, 1, "Shot");
+  combat.update(0.1, 1.1);
+  expect(combat.isDown()).toBe(true);
+});
