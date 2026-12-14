@@ -99,3 +99,14 @@ def test_backdrop_in_a_gap_between_areas_keeps_its_own_height(cfg, tmp_path):
     b = build_backdrop(gapped, t50(tmp_path, 100), dtm(tmp_path))
     assert decode_heights(np.array([b[400, 400]]))[0] == pytest.approx(100.0, abs=0.1)  # untouched
     assert decode_heights(np.array([b[400, 400 - 12]]))[0] == pytest.approx(45.0, abs=0.1)  # X -1200, under a tile: 50 m less 5
+
+
+def test_backdrop_low_ground_joined_to_the_sea_goes_under_it():
+    from ardudwy_pipeline.backdrop import drown_foreshore
+    from ardudwy_pipeline.terrain import SEA_BED
+
+    # sea | a sloping foreshore (0.5..1.2 m) | a 5 m dune | low land behind it (0.8 m)
+    row = np.array([SEA_BED, 0.5, 0.9, 1.2, 5.0, 0.8, 0.8])
+    out = drown_foreshore(np.tile(row, (3, 1)).astype(np.float32))
+    assert (out[1, :4] == SEA_BED).all()  # the foreshore: sea
+    assert out[1, 4] == 5.0 and (out[1, 5:] == 0.8).all()  # the dune, and the land behind it, kept

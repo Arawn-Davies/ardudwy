@@ -32,6 +32,22 @@ def drown_tidal_flats(heights: np.ndarray) -> np.ndarray:
     return np.where(core | (low & beside), SEA_BED, heights).astype(np.float32)
 
 
+def drown_foreshore(heights: np.ndarray) -> np.ndarray:
+    """Low ground (under TIDAL_MAX) joined to the sea through other low ground goes under it too: Terrain 50
+    has the sands a little above sea level, and the backdrop stood up out of the sea in pale sheets with a
+    strip of water between them and the tiles' beach. Low land behind a dune or an embankment, not joined to
+    the sea, stays land."""
+    sea = heights <= SEA_BED
+    low = heights < TIDAL_MAX
+    while True:
+        p = np.pad(sea, 1)
+        grow = low & ~sea & (p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:])
+        if not grow.any():
+            break
+        sea = sea | grow
+    return np.where(sea, SEA_BED, heights).astype(np.float32)
+
+
 def build_backdrop(cfg: WorldConfig, terrain50: Path, dtm: Path) -> np.ndarray:
     """Backdrop heights, kept below the detailed tiles wherever they overlap.
 
@@ -44,6 +60,7 @@ def build_backdrop(cfg: WorldConfig, terrain50: Path, dtm: Path) -> np.ndarray:
     half = centre * s
     raw = sample_grid(terrain50, cfg.origin_e - half, cfg.origin_n + half, s, n, n)
     heights = drown_tidal_flats(np.where(np.isnan(raw), SEA_LEVEL, raw).astype(np.float32))
+    heights = drown_foreshore(heights)
 
     tiles = slice_tiles(cfg)
     size = cfg.tile_size
