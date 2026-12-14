@@ -268,6 +268,8 @@ export const CY: Record<string, string> = {
   "Dewi (even odds: a gift, or a beating)": "Dewi (hanner a hanner: rhodd, neu gweir)",
   "Dewi's in no mood to chat.": "Dydy Dewi ddim yn yr hwyl i sgwrsio.",
   "Dewi doesn't like the look of you. He's coming for you.": "Dydy Dewi ddim yn hoffi golwg arnoch chi. Mae e'n dod amdanoch chi.",
+  "On the bus": "Ar y bws",
+  "On the coach": "Ar y coets",
 };
 
 const DAYS: Record<string, string> = { Sun: "Sul", Mon: "Llun", Tue: "Maw", Wed: "Mer", Thu: "Iau", Fri: "Gwe", Sat: "Sad" };

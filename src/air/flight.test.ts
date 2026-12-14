@@ -138,3 +138,22 @@ test("flying level into a steep hillside is a crash at any frame rate, not a lan
     expect(ev).toBe("crash");
   }
 });
+
+test("on the ground, stopped with the throttle closed, holding it back backs the aircraft up; letting go stops it", () => {
+  for (const kind of ["light", "twinjet", "trijet"] as const) {
+    const a = newAircraft(0, 0, 0, () => 0, 0, kind);
+    for (let i = 0; i < 100; i++) stepAircraft(a, { throttle: -1, pitch: 0, roll: 0, yaw: 0 }, 0.05, () => 0); // 5 s held
+    expect(a.speed).toBeLessThan(0);
+    expect(a.speed).toBeGreaterThanOrEqual(-3);
+    expect(a.z).toBeGreaterThan(3); // backwards: heading 0 faces -z
+    expect(a.grounded).toBe(true);
+    for (let i = 0; i < 60; i++) stepAircraft(a, { throttle: 0, pitch: 0, roll: 0, yaw: 0 }, 0.05, () => 0);
+    expect(a.speed).toBe(0);
+  }
+});
+
+test("backing up and steering turns it the way a car reversing does", () => {
+  const a = newAircraft(0, 0, 0, () => 0, 0, "twinjet");
+  for (let i = 0; i < 200; i++) stepAircraft(a, { throttle: -1, pitch: 0, roll: 0, yaw: 1 }, 0.05, () => 0);
+  expect(a.heading).toBeLessThan(0); // (yaw left forwards turns left, positive; backing, the other way)
+});

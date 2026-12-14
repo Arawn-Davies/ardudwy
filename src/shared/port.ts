@@ -68,7 +68,7 @@ import { type Effects, SUBSTANCES, type SubstanceId, effects, newHabit, step as 
 import { type ColourFilter, cssFilter } from "./cssFilter";
 import { buildWeaponMesh } from "../combat/weaponMesh";
 import { parseRailway, type Railway } from "../world/railway";
-import { type BusStop, boardLines, boardSpots, createCoaches, nearestStop, placeBusStops, stopEncounter, timetableText } from "../world/busService";
+import { BUS_FARE, type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
 import { buildHumanFigure, strideAfter } from "../npc/human";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
 import { BIKE_SEAT, buildBikeMesh } from "../items/bikeMesh";
@@ -269,6 +269,11 @@ export function setAirfield(json: unknown): number {
 
 /** Riding a train: which, and you're carried in its back car till the next stop. */
 let riding: { train: number } | undefined;
+/** The coach or bus you're riding (its index), as the web game's. */
+let onBus: number | undefined;
+/** The bus stops in the order the coast road passes them; minutes into the day the buses are sent out up to. */
+let busRoute: BusStop[] = [];
+let busesSentTo = -1;
 
 /** How much you've had to drink (the web game's, items/pubs.ts), and ordering at a bar. */
 const drunk = newDrunk();
@@ -902,7 +907,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     return "beside you";
   };
   const summon = () => {
-    if (indoors || mode === "pilot" || mode === "fly" || riding) return;
+    if (indoors || mode === "pilot" || mode === "fly" || riding || onBus !== undefined) return;
     // on a bike: off it first (as the web game's), or it's your parked car you'd be put beside
     if (cycling) {
       say(t("Get off the bike first (E).").replace(/\(E\)/, "(Y)"));
@@ -1054,6 +1059,19 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         return;
       }
     }
+    // a bus or coach standing at a stop: on, to the next stop (as the web game's)
+    if (coaches && !riding && onBus === undefined) {
+      const kb = coaches.standingNear(me.x, me.z, 7);
+      if (kb !== undefined) {
+        const to = coaches.nextStop(kb) ?? "the end of the route";
+        if (wallet.cash >= BUS_FARE) {
+          wallet.cash = Math.round((wallet.cash - BUS_FARE) * 100) / 100;
+          say(t(`You pay the driver (£${BUS_FARE.toFixed(2)}) and sit down. Next stop: ${to}.`));
+        } else say(t(`The driver waves you on. Next stop: ${to}.`));
+        onBus = kb;
+        return;
+      }
+    }
     // a dealer within reach: buy from them
     if (street) {
       const dealer = nearestDealer(street, me.x, me.z);
@@ -1146,7 +1164,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       const t0 = Date.now();
       burn(); // (a burning car goes up whatever you're doing: flying the free camera, or a plane, too)
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
-      if (riding) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, use: false }; // on the train: carried
+      if (riding || onBus !== undefined) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, use: false }; // on the train or the bus: carried
       // talking: the D-pad picks a choice, A takes it, B walks off (as the web game's number keys and C);
       // B on foot otherwise starts talking to whoever's nearest
       // at the bar: the drinks (D-pad and A to order one, B or "That's all" to stop), as the web game's list
@@ -1280,6 +1298,14 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         walker.pos.z = p.z;
         walker.pos.y = floorAt(p.x, p.z) + 1.2;
         walker.vy = 0;
+      } else if (onBus !== undefined && coaches) {
+        const c = coaches.coaches[onBus];
+        if (c && !c.done) {
+          walker.pos.x = c.mesh.position.x;
+          walker.pos.z = c.mesh.position.z;
+          walker.pos.y = floorAt(c.mesh.position.x, c.mesh.position.z) + 1.2;
+          walker.vy = 0;
+        }
       }
       // the car's pull (a bicycle's pedals), and God Mode's
       car.tune = (cycling ? BIKE_POWER : CAR_KINDS[kind].power) * (god.on ? god.carPower : 1);
@@ -1507,7 +1533,13 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
           return t(`E: board the train to ${to?.name ?? "the end of the line"} (£3.50)`).replace(/^E:/, "Y:");
         })();
         const barLine = indoors?.pub?.bar && !ordering && Math.hypot(me.x - indoors.pub.bar.x, me.z - indoors.pub.bar.z) < 2.6 ? t("C: order at the bar").replace(/^C:/, "B:") : "";
-        if (hintFor <= 0) hint = downed ? "" : riding ? t("On the train") : atGate ? t(gateHint(reservoirGate)).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : door ? t("Y: go in") : near ? t("Y: get in") : "";
+        const busLine = (() => {
+          if (onBus !== undefined || riding || mode !== "walk" || !coaches) return "";
+          const k = coaches.standingNear(me.x, me.z, 7);
+          if (k === undefined) return "";
+          return t(`E: get on the ${coaches.coaches[k].bus ? "bus" : "coach"} to ${coaches.nextStop(k) ?? "the end of the route"} (£${BUS_FARE.toFixed(2)})`).replace(/^E:/, "Y:");
+        })();
+        if (hintFor <= 0) hint = downed ? "" : riding ? t("On the train") : onBus !== undefined ? t(coaches?.coaches[onBus]?.bus ? "On the bus" : "On the coach") : busLine ? busLine : atGate ? t(gateHint(reservoirGate)).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : door ? t("Y: go in") : near ? t("Y: get in") : "";
       }
       hintFor -= dt;
       // the figure walks with you, and the car sits on its springs, as the web game draws them
@@ -1515,7 +1547,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       lastX = me.x;
       lastZ = me.z;
       if (moved < 3) stride = strideAfter(stride, moved);
-      figure.group.visible = mode === "walk" && !riding;
+      figure.group.visible = mode === "walk" && !riding && onBus === undefined;
       canopy.visible = parachute;
       figure.group.position.set(me.x, me.y, me.z);
       figure.group.rotation.y = yaw;
@@ -1644,6 +1676,7 @@ export function createTrains(railJson: unknown, floorAt: FloorAt) {
   boardAt = boardSpots(rail).map((b) => ({ ...b, y: ground(b.x, b.z) + 1.7 }));
   if (town && you) {
     busStops = placeBusStops(rail.stations, you.places, town.traffic.driveGraph, ground, () => {}).stops;
+    busRoute = stopsInOrder(busStops, rail);
     coaches = createCoaches(town.traffic.driveGraph, ground, (o) => movers.add(o));
   }
   return rail.stations.length;
@@ -2053,7 +2086,25 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       if (trainService && skyClock) {
         // what's due goes out; a coach by road for each one cancelled
         for (const { svc, minutesIn } of trainService.dispatch(skyClock.day ?? 0, skyClock.minutes)) if (minutesIn < 30 && railway) coaches?.send(railway.stations, svc.dir, svc.id);
-        coaches?.step(dt);
+        // the regular bus, both ways every hour (only what's just due, as the web game's)
+        if (coaches && busRoute.length > 1) {
+          if (busesSentTo < 0 || skyClock.minutes < busesSentTo || skyClock.minutes - busesSentTo > 30) busesSentTo = skyClock.minutes;
+          for (const b of busesDue(skyClock.day ?? 0, busesSentTo, skyClock.minutes)) coaches.sendVia(b.dir === 1 ? busRoute : [...busRoute].reverse(), b.id, true);
+          busesSentTo = skyClock.minutes;
+        }
+        const arrivedAt = coaches?.step(dt);
+        // on the bus: off by the kerb at the next stop
+        if (onBus !== undefined && coaches && you) {
+          const c = coaches.coaches[onBus];
+          const stopName = arrivedAt?.get(onBus);
+          if (stopName !== undefined || !c || c.done) {
+            const h = c ? c.mesh.rotation.y : 0;
+            const me = you.controls.player();
+            onBus = undefined;
+            you.controls.respawn((c?.mesh.position.x ?? me.x) - Math.cos(h) * 2.6, (c?.mesh.position.z ?? me.z) + Math.sin(h) * 2.6);
+            you.say(t(`${stopName ?? "The end of the route"}. You get off the ${c?.bus ? "bus" : "coach"}.`));
+          }
+        }
         const events = trainService.step(dt, lampsOn, (k) => riding?.train === k);
         // standing on the line in front of a moving train is the end of you (as the web game's)
         if (you && !riding && you.controls.mode() === "walk") {

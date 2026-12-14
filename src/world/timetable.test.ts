@@ -23,20 +23,31 @@ test("services leave each end of the line through the day, the same every time f
   expect(servicesFor(3, rail)).toEqual(s);
 });
 
-test("nearly every train is late (96%), and well over half are replaced by a bus (60%)", () => {
-  let late = 0, replaced = 0, n = 0;
+test("most trains run to time: a quarter a few minutes late, one in twenty a replacement coach", () => {
+  let late = 0, replaced = 0, n = 0, worst = 0;
   for (let day = 0; day < 200; day++)
     for (const s of servicesFor(day, rail)) {
       n++;
       if (s.delay > 0) late++;
       if (s.replaced) replaced++;
+      worst = Math.max(worst, s.delay);
     }
-  expect(DELAY_CHANCE).toBe(0.96);
-  expect(REPLACE_CHANCE).toBe(0.6);
-  expect(late / n).toBeGreaterThan(0.93);
-  expect(late / n).toBeLessThan(0.99);
-  expect(replaced / n).toBeGreaterThan(0.55);
-  expect(replaced / n).toBeLessThan(0.65);
+  expect(DELAY_CHANCE).toBe(0.25);
+  expect(REPLACE_CHANCE).toBe(0.05);
+  expect(late / n).toBeGreaterThan(0.21);
+  expect(late / n).toBeLessThan(0.29);
+  expect(replaced / n).toBeGreaterThan(0.03);
+  expect(replaced / n).toBeLessThan(0.07);
+  expect(worst).toBeLessThanOrEqual(10);
+});
+
+test("a train from each end every hour, 06:00 to 22:00", () => {
+  const today = servicesFor(3, rail);
+  for (const dir of [1, -1] as const) {
+    const times = today.filter((s) => s.dir === dir).map((s) => s.depart);
+    expect(times.length).toBeGreaterThanOrEqual(16);
+    for (let k = 1; k < times.length; k++) expect(times[k] - times[k - 1]).toBe(60);
+  }
 });
 
 test("a service calls at each station later the further along it is", () => {

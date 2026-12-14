@@ -16,6 +16,8 @@ beyond come from OS Terrain 50.
 - **Streamed as you go.** Detailed ground is fetched near you and dropped far behind. Roads,
   buildings and plants are built in tile-sized pieces as you approach. Terrain gets coarser with
   distance.
+- **Sheep.** Flocks graze the farmland and meadows: each sheep grazes a while, head down, then
+  ambles a few metres and grazes again, keeping to its flock and its field. (Not on the Switch yet.)
 - **Where you are.** It shows under the corner map: a named area you're in (Castell Harlech, Traeth
   Harlech, an estate, the golf course), else the nearest town, village or hamlet. Harlech itself
   splits into its Upper and Lower Town.
@@ -87,8 +89,12 @@ and you walk up the slope at either end to stand on them.
 
 - **Departures.** Departure boards and J show the next departures. After midnight they still show the
   evening's late trains.
-- **Delays.** Nearly every train runs late, and most are replaced by a coach that drives the roads,
-  calling at bus stops.
+- **Trains.** One from each end of the line every hour, 06:00 to 22:00. Most run to time: about a
+  quarter run a few minutes late, and one in twenty is a replacement coach instead, by road.
+- **Buses.** A red bus runs the coast road every hour each way, 07:00 to 21:00, calling at every stop.
+  A stop is a yellow BWS / BUS sign with its name, and BUS STOP painted on the road. At a stop, E (Y on
+  the Switch) gets you on a standing bus or coach (£2.20, or free if you're broke) to the next stop,
+  where you get off by the kerb. J at a stop shows its times.
 - **Riding.** At a station, E (Y on the Switch) boards a standing train from anywhere along either
   carriage (£3.50, or free if you're broke), and you get off at the next stop. Don't stand on the line.
 

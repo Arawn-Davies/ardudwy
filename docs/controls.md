@@ -46,7 +46,7 @@ offers the garage's terms for a wrecked one.
 | Pitch (down lifts the nose) | ↓ / ↑ | left stick |
 | Roll, and steer on the ground | A / D | left stick |
 | Rudder | Z / X | |
-| Brakes (on the ground, throttle closed) | hold S | hold LT |
+| Brakes, then back up slowly once stopped (on the ground, throttle closed) | hold S | hold LT |
 | Climb out (stopped on the ground) / bail out under a parachute (in the air) | E | Y |
 | Cut away the parachute (and fall) | E | Y |
 
@@ -118,7 +118,7 @@ screen, and it does everything a controller does:
 | Move | the stick bottom left (put your thumb anywhere there); pushed right out, you run |
 | Look | drag anywhere on the right of the screen |
 | A, B, X, Y | jump, talk, take, use: as a controller's |
-| Fire / Aim | shoot (on foot) or accelerate; aim down the sights (on foot) or brake |
+| Fire / Aim (relabelled for what you're in) | on foot, shoot and aim down the sights; in a car or on a bike, **Gas** and **Brake** (held, Brake reverses); in an aircraft, **Thr +** and **Thr −** |
 | RB / Wheel | choose what to take / the weapon wheel (drag to point) |
 | ◀ ▶ | the previous or next weapon |
 | ☰ Map Fly Car | the menu, the large map, walk or fly, bring your car |
