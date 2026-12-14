@@ -336,7 +336,8 @@ async function start(): Promise<void> {
       if (was && !canCross(was, clear, inReservoir, reservoirGate, RESERVOIR_GATE)) clear = { ...was };
       // no driving into water: the car stops at the bank of a lake, the reservoir or the sea
       if (radius >= ON_FOOT) {
-        if (wet(clear.x, clear.z)) clear = { ...lastDry };
+        // (stranded in water by a surge: only out, never deeper, as the Switch's; it was frozen till it went down)
+        if (wet(clear.x, clear.z) && (!wet(lastDry.x, lastDry.z) || world.groundHeight(clear.x, clear.z) < world.groundHeight(lastDry.x, lastDry.z) - 0.01)) clear = { ...lastDry };
         else lastDry = { x: clear.x, z: clear.z };
       }
       // the traffic is solid: you and your car are pushed clear of it
@@ -539,6 +540,11 @@ async function start(): Promise<void> {
     message: (text) => overlay.say(text),
     wasted: (cause, comeRound) => {
       leaveEverything();
+      // out of the car where you went down, as the Switch's (the screen's slow motion isn't for driving on)
+      if (controls.mode() === "drive") {
+        const c = controls.car()!;
+        controls.respawn(c.x, c.z);
+      }
       wastedScreen.show(wastedWord(Math.random(), lang()), t(cause), comeRound);
     },
     onKnockOut: (x, z) => dropCash(cashDrops, x, z, dropSeed++),
@@ -1460,7 +1466,8 @@ async function start(): Promise<void> {
     if (!connectedPad()) void canvas.requestPointerLock?.();
   });
   const openMenu = () => {
-    if (menu.isOpen()) return;
+    // (not over the Wasted screen: it ran its course behind the menu, and you came round unseen)
+    if (menu.isOpen() || wastedScreen.active()) return;
     if (document.pointerLockElement) document.exitPointerLock();
     menu.open();
   };
@@ -1474,7 +1481,13 @@ async function start(): Promise<void> {
   window.addEventListener(
     "keydown",
     (e) => {
-      if (!menu.isOpen() || e.code === "Escape") return;
+      // down (the Wasted screen up): nothing until you come round, as the Switch's
+      const down = wastedScreen.active();
+      if (!down && (!menu.isOpen() || e.code === "Escape")) return;
+      if (down) {
+        e.stopImmediatePropagation();
+        return;
+      }
       // in the menu (a focused slider, say), only the keys that move about in it; E, F, G and V stay out
       const MENU_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Tab", "Enter", "Space"];
       if (e.target instanceof HTMLElement && e.target.closest(".amenu") && MENU_KEYS.includes(e.code)) return;
@@ -1596,7 +1609,7 @@ async function start(): Promise<void> {
     // controls doesn't pile up and jerk the view later)
     const [touchX, touchY] = touch?.takeLook() ?? [0, 0];
     overlay.setHelp(gp ? PAD_HELP : KEYBOARD_HELP);
-    if (!gp) {
+    if (!gp || wastedScreen.active()) {
       for (const b of padHeld) if (BUTTONS[b]?.key) key(BUTTONS[b].key!, false);
       padHeld = new Set();
       controls.setPad({ x: 0, y: 0, throttle: 0, brake: 0 });
@@ -1954,6 +1967,10 @@ async function start(): Promise<void> {
   };
   leaveEverything = () => {
     leaveIndoors();
+    if (recovering) {
+      recovering = false; // (the garage's offer goes with you: it was still payable from the Wasted screen)
+      overlay.setDialogue(undefined);
+    }
     if (talk) endTalk();
     if (timetableOpen) {
       timetableOpen = false;
@@ -2254,10 +2271,10 @@ async function start(): Promise<void> {
           burningSince = undefined;
         }
         if (car.damage >= 100 && burningSince === undefined) {
-          burningSince = now / 1000;
+          burningSince = combatClock; // (game time: no going up behind the pause menu)
           overlay.say("The engine's caught fire. Get out!");
         }
-        if (burningSince !== undefined && burningSince > 0 && now / 1000 - burningSince > 6) {
+        if (burningSince !== undefined && burningSince >= 0 && combatClock - burningSince > 6) {
           explode(car.x, car.y, car.z, now / 1000);
           if (controls.mode() === "drive") combat.hurt(100, combatClock, "Burned in a wrecked car");
           burningSince = -1; // done: a burnt-out shell
@@ -2299,7 +2316,7 @@ async function start(): Promise<void> {
       const me = controls.player();
       const moved = Math.hypot(me.x - impairedAt.x, me.z - impairedAt.z) / Math.max(dt, 1e-3);
       impairedAt = { x: me.x, z: me.z };
-      const onFoot = controls.mode() === "walk" && !controls.parachuting() && !riding; // (on a train you're carried)
+      const onFoot = controls.mode() === "walk" && !controls.parachuting() && !riding && controls.grounded(); // (on a train you're carried; no tripping mid-jump)
       const imp = impairment.step(dt, habit, drunk.units, onFoot && !indoors, moved > 0.8, moved > 4);
       if (imp.say) overlay.say(imp.say);
       if (imp.hurt) combat.hurt(imp.hurt, combatClock, "Tripped over");

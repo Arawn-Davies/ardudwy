@@ -584,6 +584,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         // and an aircraft left in the air is lost (cleared away straight off; the apron is restocked as usual)
         leaveIndoors();
         endTalking();
+        recovering = undefined; // (the garage's offer too: it was still payable from the Wasted screen)
         ordering = undefined;
         timetable = undefined;
         riding = undefined;
@@ -848,7 +849,6 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     say(t(fresh ? "Out you get." : `Your car's ${parkNear(walker.pos.x, walker.pos.z, false)}.`));
   };
   const knocks = (driving: boolean) => {
-    burn();
     if (car.impact > 0) {
       if (driving && car.impact > 10) {
         combat?.hurt((car.impact - 10) * 6, clockNow, "A hard landing");
@@ -1067,6 +1067,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     step(pad: PadInput, dt: number): View {
       dt *= slowTime; // the weapon wheel open: time slows, as the web game's
       const t0 = Date.now();
+      burn(); // (a burning car goes up whatever you're doing: flying the free camera, or a plane, too)
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
       if (riding) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, use: false }; // on the train: carried
       // talking: the D-pad picks a choice, A takes it, B walks off (as the web game's number keys and C);

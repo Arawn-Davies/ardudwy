@@ -83,6 +83,8 @@ export function attachControls(
   bailOut(x: number, y: number, z: number): void;
   /** Whether you're coming down under a parachute. */
   parachuting(): boolean;
+  /** On your feet on the ground (not mid-jump or falling). */
+  grounded(): boolean;
   /** Cut the parachute away (you fall). */
   ditchParachute(): void;
   /** How hard (m/s) you last came down onto the ground on foot, once (then 0). */
@@ -378,6 +380,7 @@ export function attachControls(
       figure.visible = true;
     },
     parachuting: () => parachute,
+    grounded: () => walker.grounded,
     ditchParachute: () => {
       parachute = false;
     },

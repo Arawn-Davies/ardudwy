@@ -56,3 +56,13 @@ test("speed makes you shaky, not slow", () => {
   expect(p.tremor).toBeGreaterThan(0.5);
   expect(p.lag).toBe(0);
 });
+
+test("nodding off comes on over a moment, not all at once", () => {
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const imp = createImpairment(seeded(seed));
+    const h = high("heroin");
+    let first = 0;
+    for (let k = 0; k < 60 * 60 * 3 && first === 0; k++) first = imp.step(1 / 60, h, 0, true, false, false).nod;
+    if (first > 0) expect(first).toBeLessThan(0.2); // the first frame of a nod: barely begun
+  }
+});

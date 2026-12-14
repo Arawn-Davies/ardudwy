@@ -76,6 +76,7 @@ export function createImpairment(rand: () => number = Math.random) {
   let swapFor = 0; // seconds left of left and right swapped
   let downFor = 0; // seconds left down after a trip
   let nodFor = 0; // seconds left nodding off
+  let nodLen = 0; // how long this one was to last (the fade in is from its start, not a fixed 3.5 s)
   let clock = 0;
   const phase = [rand() * 100, rand() * 100, rand() * 100];
   const lagged = { x: 0, y: 0, steer: 0 };
@@ -99,7 +100,7 @@ export function createImpairment(rand: () => number = Math.random) {
       nodFor = Math.max(0, nodFor - dt);
       if (swapFor === 0 && rand() < p.swapRate * dt) swapFor = 3 + rand() * 4;
       if (nodFor === 0 && rand() < p.nodRate * dt) {
-        nodFor = 1.5 + rand() * 2;
+        nodFor = nodLen = 1.5 + rand() * 2;
         now.say = "You're nodding off…";
       } else if (wasNodding && nodFor === 0) now.say = "You come to with a start.";
       if (onFoot && moving && downFor === 0 && rand() < p.tripRate * (running ? 2.5 : 1) * dt) {
@@ -110,7 +111,7 @@ export function createImpairment(rand: () => number = Math.random) {
       now.swapped = swapFor > 0;
       now.down = downFor;
       // nodding: it comes over you and lifts, not all at once
-      now.nod = nodFor > 0 ? Math.min(1, nodFor * 2, (3.5 - nodFor) * 2) : 0;
+      now.nod = nodFor > 0 ? Math.min(1, nodFor * 2, (nodLen - nodFor) * 2) : 0;
       return now;
     },
     /** Walking (or the free camera): the stick or keys as you mean them, to what your feet do. */
