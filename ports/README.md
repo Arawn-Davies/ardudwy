@@ -78,6 +78,13 @@ ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and 
 - **The console**: `` ` `` or `/`, or the menu's "Command console…", asks for a line at the bottom of the
   screen (Enter runs it, Esc puts it away).
 - **Graphics drivers**: anything with OpenGL 3.3 or later; one without says so in a box and stops.
+- **The contact sheet**: `ports/desktop/contact.sh OUT_DIR` renders each reference view in the web game
+  (headless Chrome, a dev build) and natively, and writes `OUT_DIR/index.html` with web, native and their
+  difference side by side: how each phase's look is checked against the web's.
+- **What the surfaces are made of** (`src/world/materials.ts`): the web game's photographs and surface detail,
+  baked beside the world (`looks.json`, `textures/`) and drawn natively the same way (`core/src/looks.*`).
+  On by default (`ARDUDWY_LOOKS`); the Switch keeps its plain look until its quality setting can turn them
+  down.
 - **The bench**: `Ardudwy --bench` times the ten reference views in `ports/views.json` (1920×1080, or
   `--size`; `--retina` at the screen's own sharpness) and writes `bench.csv`. On macOS, double-click
   `bench.command` beside the app.
