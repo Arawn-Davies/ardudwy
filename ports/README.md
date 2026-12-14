@@ -60,7 +60,7 @@ One script for every desktop:
 ```sh
 ports/desktop/native.sh               # ports/desktop/out/package/  (Ardudwy.app on macOS, Ardudwy/ elsewhere)
 ports/desktop/native.sh --gles        # the OpenGL ES flavour, for ANGLE
-ports/desktop/package.sh SHARE_DIR    # with the world, zipped as Ardudwy-<platform>.zip into SHARE_DIR
+ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and zips Ardudwy-<platform>.zip into SHARE_DIR
 ```
 
 - **Graphics**: desktop OpenGL, core profile (4.1 on macOS, 3.3 or later elsewhere); the Switch, and the
