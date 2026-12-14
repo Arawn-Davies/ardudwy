@@ -16,8 +16,8 @@ import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
 import { type Water, buildWaterGeometry, parseWater } from "./water";
-import { addDetail, detailWanted, makeDetail } from "./surfaces";
-import { addPhoto, loadPhotoSet } from "./photo";
+import { detailWanted } from "./surfaces";
+import { applyLook } from "./applyLook";
 import { graphicsWanted } from "../ui/graphics";
 
 /** Photographed materials where there's a browser to load them and the graphics are set high; made-up detail otherwise. */
@@ -190,15 +190,9 @@ export async function loadWorld(
 
   const tileMaterial = new THREE.MeshStandardMaterial({ color: COVER_COLOURS.grass /* (the grass everywhere else: 0x6f8f5a was paler) */, roughness: 1 });
   const coveredMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-  // grass and earth grain on the ground, at two scales so it never looks tiled
-  if (photos()) {
-    const grass = loadPhotoSet("grass004");
-    addPhoto(tileMaterial, grass, { metres: 4, from: "above", colour: "brightness", relief: 0.6 });
-    addPhoto(coveredMaterial, grass, { metres: 4, from: "above", colour: "brightness", relief: 0.6 });
-  } else {
-    addDetail(tileMaterial, makeDetail("ground"), 7, 0.5, "above");
-    addDetail(coveredMaterial, makeDetail("ground"), 7, 0.55, "above");
-  }
+  // grass and earth grain on the ground (materials.ts)
+  applyLook(tileMaterial, "ground", photos());
+  applyLook(coveredMaterial, "ground-covered", photos());
   const COVER_VARIATION = 0.07;
   // the backdrop (OS Terrain 50, past the detailed tiles) coloured by its height, as the land is: the tidal
   // sands and shore just above the sea (Traeth Bach, the Glaslyn), then grass, heath on the hills, rock on
@@ -577,8 +571,7 @@ export async function loadWorld(
           polygonOffsetFactor: -2,
           polygonOffsetUnits: -2,
         });
-        if (photos() && surface === "paved") addPhoto(material, loadPhotoSet("asphalt031"), { metres: 3, from: "above", wash: 0.6, relief: 0.5 });
-        else addDetail(material, makeDetail(surface === "paved" ? "tarmac" : "ground"), surface === "paved" ? 2.5 : 4, surface === "paved" ? 0.55 : 0.45, "above");
+        applyLook(material, surface === "paved" ? "road-paved" : "road-unpaved", photos());
         for (const [key, list] of byTile(some)) {
           const build = () => {
             const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT), material);
@@ -728,16 +721,12 @@ export async function loadWorld(
       buildingGroup.name = "buildings";
       const wallMaterial = new THREE.MeshStandardMaterial({ color: WALL_COLOUR, roughness: 1 });
       const roofMaterial = new THREE.MeshStandardMaterial({ color: ROOF_COLOUR, roughness: 0.75 });
-      if (photos()) {
-        addPhoto(wallMaterial, loadPhotoSet("tiles130"), { metres: 2.6, wash: 0.85, relief: 0.9 }); // Harlech's stone walls
-        addPhoto(roofMaterial, loadPhotoSet("roofingtiles003"), { metres: 2.2, wash: 0.35, relief: 1, gain: 3.2 }); // and slate roofs
-      } else {
-        addDetail(wallMaterial, makeDetail("stone"), 3.2, 0.55);
-        addDetail(roofMaterial, makeDetail("slate"), 2.4, 0.6);
-      }
+      applyLook(wallMaterial, "wall", photos()); // Harlech's stone walls
+      applyLook(roofMaterial, "roof", photos()); // and slate roofs
       // window glass you can see through up close, where the rooms behind are furnished, turning to
       // dark reflective glass with distance, so a far building is never seen straight through
       const glassMaterial = new THREE.MeshStandardMaterial({ color: 0x2b3946, roughness: 0.08, metalness: 0.4, transparent: true, depthWrite: false });
+      glassMaterial.name = "glass"; // (its look, for the native bake: materials.ts)
       glassMaterial.customProgramCacheKey = () => "glass-fades-with-distance";
       glassMaterial.onBeforeCompile = (shader) => {
         shader.fragmentShader = shader.fragmentShader.replace(
@@ -792,8 +781,7 @@ export async function loadWorld(
   }
 
   const structureMaterial = new THREE.MeshStandardMaterial({ color: STRUCTURE_COLOUR, roughness: 1 });
-  if (photos()) addPhoto(structureMaterial, loadPhotoSet("tiles130"), { metres: 3.5, wash: 0.9, relief: 1 }); // the castle's masonry
-  else addDetail(structureMaterial, makeDetail("stone"), 4, 0.6);
+  applyLook(structureMaterial, "castle", photos()); // the castle's masonry
   // Floodlit at night, as Harlech castle is: warm lamps at the foot of the walls wash the stone brightest at the
   // base, fading with height, on the wall faces rather than the tops
   const floodlit = { value: 0 };
