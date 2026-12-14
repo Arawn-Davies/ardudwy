@@ -565,6 +565,11 @@ std::vector<Script::Board> Script::boards(float x, float z) {
   return out;
 }
 
+void Script::face(float heading) {
+  JSValue args[1] = {JS_NewFloat64(impl_->ctx, heading)};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "face", 1, args));
+}
+
 void Script::teleport(float x, float z) {
   JSValue args[2] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z)};
   JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "teleport", 2, args));

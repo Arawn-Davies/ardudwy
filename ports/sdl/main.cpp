@@ -135,6 +135,7 @@ int main(int argc, char** argv) {
       cfg.langGiven = true;
     } else if (a == "--save" && k + 1 < argc) cfg.saveDir = argv[++k];
     else if (a == "--command" && k + 1 < argc) cfg.commands.push_back(argv[++k]);
+    else if (a == "--yaw" && k + 1 < argc) cfg.startYaw = std::stof(argv[++k]);
     else if (a == "--at" && k + 2 < argc) {
       cfg.startX = std::stof(argv[++k]);
       cfg.startZ = std::stof(argv[++k]);

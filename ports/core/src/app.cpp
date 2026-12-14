@@ -56,6 +56,7 @@ App::App(const AppConfig& cfg) {
   look.sea = uint32_t(script_->look("SEA_COLOUR"));
   setLook(look);
   script_->createPlayer(cfg.startX, cfg.startZ, readText(cfg.worldDir + "places.json"), lang);
+  if (!std::isnan(cfg.startYaw)) script_->face(cfg.startYaw);
   script_->createSky();
   script_->createMenu(
       "Ardudwy: the Ardudwy coast of Gwynedd, from Harlech to Barmouth, built from open data.\n"

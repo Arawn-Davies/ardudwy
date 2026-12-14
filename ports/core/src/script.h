@@ -178,6 +178,8 @@ class Script {
   std::vector<Board> boards(float x, float z);
   /** You, at (x, z) (the large map's "go there"). */
   void teleport(float x, float z);
+  /** Face `heading` (radians). */
+  void face(float heading);
   /** The splash's line `seconds` into the load (src/ui/loading.ts), from `start`, in `lang`. */
   std::string loadingLine(float seconds, int start, const std::string& lang);
 

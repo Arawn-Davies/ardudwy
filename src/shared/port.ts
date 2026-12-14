@@ -170,6 +170,8 @@ let you:
       restore: (s: SaveState) => void;
       /** Into the free camera, from where the camera is. */
       fly: () => void;
+      /** Turn to face `heading` (radians, 0 north, positive turning left). */
+      face: (heading: number) => void;
     }
   | undefined;
 /** The bicycles parked about the place (the web game's 90, in its colours), once the town's made. */
@@ -563,6 +565,9 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         walker: w,
         car: { x: at.x, z: at.z, heading: at.heading, speed: cycling ? 0 : car.speed, damage: at.damage },
       };
+    },
+    face: (heading: number) => {
+      yaw = heading;
     },
     fly: () => {
       if (mode !== "walk") return; // as − does: from on foot
@@ -1828,6 +1833,11 @@ export function mapMarks(): string {
 }
 
 /** The large map's "go there" (X): you, at (x, z). */
+/** Face `heading` (the desktop build's shots). */
+export function face(heading: number) {
+  you?.face(heading);
+}
+
 export function teleport(x: number, z: number) {
   you?.controls.respawn(x, z);
 }
