@@ -77,7 +77,11 @@ App::App(const AppConfig& cfg) {
   stage(0.7f);
   // Llanbedr airfield, for its aircraft (read before the town, which makes them)
   if (const std::string af = readText(cfg.worldDir + "airfield.json"); !af.empty()) std::printf("airfield: %d runways\n", script_->setAirfield(af));
+  // the lakes and the reservoir (where cars stop; the reservoir's private land), read before the town
+  if (const std::string wj = readText(cfg.worldDir + "water.json"); !wj.empty()) std::printf("water: %d bodies\n", script_->setWater(wj));
   // the people and the traffic: the web game's own, near you
+  // the buildings first: the town puts packets inside them (and names the pubs)
+  if (const std::string bj = readText(cfg.worldDir + "buildings.json"); !bj.empty()) std::printf("buildings: %d\n", script_->setBuildings(bj));
   script_->createTown(readText(cfg.worldDir + "roads-public.json"));
   for (const Script::Shape& sh : script_->townShapes()) {
     townShapes_.emplace_back();
@@ -86,7 +90,6 @@ App::App(const AppConfig& cfg) {
   town_.resize(townShapes_.size());
   stage(0.85f);
   // the buildings: their doors, and the rooms behind them
-  if (const std::string b = readText(cfg.worldDir + "buildings.json"); !b.empty()) std::printf("buildings: %d\n", script_->setBuildings(b));
   // the trains, on the railway the bake cut to the built world
   if (const std::string rail = readText(cfg.worldDir + "railway-built.json"); !rail.empty()) std::printf("railway: %d stations\n", script_->createTrains(rail));
   // carry on where you left off (and read the world round there, not round the start)

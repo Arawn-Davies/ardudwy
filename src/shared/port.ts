@@ -20,7 +20,13 @@ import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, bu
 import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
-import { createTrainService } from "../world/trainService";
+import { CAR_LENGTH, createTrainService } from "../world/trainService";
+import { avoidPedestrians } from "../npc/pedestrians";
+import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate, zoneTest } from "../world/reservoir";
+import { type Water, parseWater } from "../world/water";
+import { RESERVOIR_WATER, inPoly } from "../world/publicLand";
+import { scatterIndoors } from "../items/pickups";
+import { floorLevel } from "../world/storeys";
 import { MAX_POLICE, createCombat } from "../combat/session";
 import { MAX_LEVEL as MAX_WANTED } from "../combat/wanted";
 import type { Actor } from "../npc/behaviour";
@@ -36,7 +42,10 @@ import { AIRCRAFT } from "../air/types";
 import { alarm, damage } from "../npc/behaviour";
 import { createDisasterRun } from "../world/disasters";
 import { createExplosions } from "../world/explosions";
+import { setWrecked } from "../world/wreck";
 import { createImpairment } from "../items/impairment";
+import { BEACH_CAR_PARK, recover, recoveryLines } from "../game/recovery";
+import { roadSpots } from "../player/parking";
 import { fogModel } from "../world/fog";
 import type { Airfield } from "../world/world";
 import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pubs";
@@ -97,6 +106,8 @@ export type PadInput = {
   /** RB: choose what to take; X: take it (or reload, with a gun in hand). Pressed this frame. */
   rb?: boolean;
   x?: boolean;
+  /** R3, pressed this frame: your car brought to the nearest road (a write-off: the garage's offer). */
+  summon?: boolean;
   /** LB held: the weapon wheel is open (the right stick points; let go to take it up). */
   lb?: boolean;
   /** −, pressed this frame: fly the camera freely, or (flying) walk again from right where it is. */
@@ -210,6 +221,25 @@ let airfieldData: Airfield | undefined;
 let airport: ReturnType<typeof createAirport> | undefined;
 /** Planes you've bailed out of, flying on till they come down. */
 const unpiloted = new Set<Aircraft>();
+/** The lakes and the reservoir (water.json), and the reservoir's private land and gate (world/reservoir.ts). */
+let waterBodies: Water[] = [];
+let inReservoir: (x: number, z: number) => boolean = () => false;
+const reservoirGate = newGate();
+let gateLeftWarned = false;
+export function setWater(json: unknown): number {
+  try {
+    waterBodies = parseWater(json);
+  } catch {
+    waterBodies = [];
+  }
+  const lake = waterBodies.find((w) => w.id === RESERVOIR_WATER);
+  const ways = townRoads.length ? townRoads : [];
+  inReservoir = lake ? zoneTest(lake.points, ways.filter((r) => ["primary", "secondary", "tertiary", "unclassified", "residential", "service"].includes(r.kind)), 6) : () => false;
+  return waterBodies.length;
+}
+/** Water a car can't drive into: the sea (or a surge's flood) where the ground's below it, a lake, the reservoir. */
+const wetAt = (floorAt: FloorAt, x: number, z: number) => floorAt(x, z) < look.SEA_LEVEL + floodRise - 0.25 || waterBodies.some((w) => inPoly(w.points, x, z));
+
 export function setAirfield(json: unknown): number {
   const a = json as Airfield;
   airfieldData = a?.runways ? a : undefined;
@@ -221,6 +251,8 @@ let riding: { train: number } | undefined;
 
 /** How much you've had to drink (the web game's, items/pubs.ts), and ordering at a bar. */
 const drunk = newDrunk();
+/** Time's pace: a quarter while the weapon wheel is open (as the web game's), else 1. */
+let slowTime = 1;
 /** What you've taken and drunk does to your hands and feet (items/impairment.ts, the web game's). */
 const impairment = createImpairment();
 let impairedAt = { x: 0, z: 0 };
@@ -327,6 +359,8 @@ export function hud() {
 
 /** The people, once the town's made (for the maps). */
 let townPeople: ReturnType<typeof createPeople> | undefined;
+/** The public roads (the town's), for bringing your car to the nearest one. */
+let townRoads: Road[] = [];
 
 /** The traffic and the roads, once the town's made (for taking cars, and the car's grip on the road). */
 let town: { traffic: ReturnType<typeof createTraffic>; roadIndex: RoadIndex } | undefined;
@@ -629,6 +663,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       lastCam = { ...sv.camera };
     },
   };
+  let lastDry = { x, z };
+  let lastCarAt = { x, z }, lastWalkerAt = { x, z };
   const solidAt = (px: number, pz: number, radius: number) => {
     let clear = clearOf(px, pz, radius);
     // the traffic is solid too: you and your car are pushed clear of it
@@ -638,6 +674,19 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       const need = radius + TRAFFIC_RADIUS;
       if (d < need && d > 1e-6) clear = { x: p.x + (dx / d) * need, z: p.z + (dz / d) * need };
     }
+    // a car (not you on foot, who wades) stops at the water's edge: the sea, or a surge's flood over the low
+    // ground (as the web game's; the lakes aren't in the Switch's bake yet)
+    // the private reservoir's land can only be crossed through its open gate (as the web game's)
+    const was = radius >= 0.5 ? lastCarAt : lastWalkerAt;
+    if (!canCross(was, clear, inReservoir, reservoirGate, RESERVOIR_GATE)) clear = { ...was };
+    if (radius >= 0.5) lastCarAt = clear;
+    else lastWalkerAt = clear;
+    if (radius >= 0.5) {
+      if (wetAt(floorAt, clear.x, clear.z)) return lastDry;
+      lastDry = clear;
+    }
+    // on foot, the people in the street too: you walk round them, not through them (as the web game's)
+    if (radius < 0.5 && townPeople && !indoors) clear = avoidPedestrians(clear.x, clear.z, radius, townPeople.peds, townPeople.graph);
     return clear;
   };
   const surfaceAt = (px: number, pz: number) => (town && onRoad(px, pz, town.roadIndex) ? ROAD_SURFACE : GROUND_SURFACE);
@@ -677,7 +726,96 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   setCarPaint(carMesh, paint);
 
   // indoors the floor is the building's own (its storeys and stairs), and its walls keep you in
-  const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : floorAt(px, pz));
+  // (outdoors never below the sea's surface, as the web game's: you wade, you don't sink under the beach)
+  // coming down hard off a crest, a wall or a cliff hurts whoever's driving, and so does a big crash; a car
+  // you hit in the traffic stops. Read and cleared each step, as the web game's (left set, one hard landing
+  // went on slowing every landing after it)
+  // a wrecked car catches fire, and six seconds later goes up, leaving a burnt-out shell and a fire (as the
+  // web game's): get out
+  let wreckOf: Car | undefined;
+  let burningSince: number | undefined;
+  let carShell = false;
+  const burn = () => {
+    if (carShell && car.damage < 100) {
+      setWrecked(carMesh, false); // a fresh car: the shell's gone
+      carShell = false;
+    }
+    if (car !== wreckOf) {
+      wreckOf = car;
+      burningSince = undefined;
+    }
+    if (car.damage >= 100 && burningSince === undefined) {
+      burningSince = clockNow;
+      say(t("The engine's caught fire. Get out!"));
+    }
+    if (burningSince !== undefined && burningSince > 0 && clockNow - burningSince > 6) {
+      explosions.explode(car.x, car.y, car.z, clockNow);
+      if (mode === "drive") combat?.hurt(100, clockNow, "Burned in a wrecked car");
+      burningSince = -1; // done: a burnt-out shell
+      setWrecked(carMesh, true, { seed: Math.round(car.x + car.z), crumple: 0.14 });
+      carShell = true;
+      airport?.fires.push({ x: car.x, y: car.y, z: car.z, until: clockNow + 30 });
+    }
+  };
+  // R3: your car, brought to the nearest road beside you (out you get, if you're in it), as the web game's
+  // V; written off, the garage's offer instead (repaired and delivered, or collect it from the beach car
+  // park: game/recovery.ts)
+  let recovering: { pick: number } | undefined;
+  const parkNear = (x0: number, z0: number, fresh: boolean): string => {
+    for (const spot of roadSpots(townRoads, x0, z0)) {
+      const clear = solidAt(spot.x, spot.z, CAR_RADIUS);
+      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5) {
+        const damage = fresh ? 0 : car.damage;
+        car = newCar(clear.x, clear.z, spot.heading);
+        car.damage = damage;
+        stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
+        return `${Math.round(Math.hypot(clear.x - x0, clear.z - z0))} m away`;
+      }
+    }
+    const at = clearOf(x0 + Math.cos(yaw) * 3, z0 - Math.sin(yaw) * 3, CAR_RADIUS);
+    const damage = fresh ? 0 : car.damage;
+    car = newCar(at.x, at.z, yaw);
+    car.damage = damage;
+    stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
+    return "beside you";
+  };
+  const summon = () => {
+    if (indoors || mode === "pilot" || mode === "fly" || riding) return;
+    if (cycling) getOffBike();
+    if (car.damage >= 100) {
+      recovering = { pick: 0 };
+      return;
+    }
+    if (mode === "drive") {
+      const out = clearOf(car.x + Math.cos(car.heading) * -1.6, car.z - Math.sin(car.heading) * -1.6, WALKER_RADIUS);
+      walker.pos.x = out.x;
+      walker.pos.z = out.z;
+      walker.pos.y = floorAt(out.x, out.z);
+      mode = "walk";
+      say(t("Out you get."));
+    }
+    say(t(`Your car's ${parkNear(walker.pos.x, walker.pos.z, false)}.`));
+  };
+  const knocks = (driving: boolean) => {
+    burn();
+    if (car.impact > 0) {
+      if (driving && car.impact > 10) {
+        combat?.hurt((car.impact - 10) * 6, clockNow, "A hard landing");
+        if (car.impact > 14) say(t(car.impact > 22 ? "That landing nearly killed you." : "Oof. That was a hard landing."));
+      }
+      car.impact = 0;
+    }
+    if (car.crash > 0) {
+      if (driving && car.crash > 14) combat?.hurt((car.crash - 14) * 5, clockNow, "A car crash");
+      const poses = town?.traffic.poses() ?? [];
+      for (let i = 0; i < poses.length; i++) {
+        const v = town!.traffic.vehicles[i];
+        if (v && Math.hypot(poses[i].x - car.x, poses[i].z - car.z) < 4.5) v.parked = Math.max(v.parked ?? 0, 8);
+      }
+      car.crash = 0;
+    }
+  };
+  const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : Math.max(floorAt(px, pz), look.SEA_LEVEL));
   const leaveIndoors = () => {
     if (!indoors) return;
     movers.remove(indoors.room);
@@ -723,6 +861,12 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         return;
       }
     }
+    // the reservoir's gate: unlock it, open it, shut it, lock it (as the web game's)
+    if (mode === "walk" && !indoors && Math.hypot(walker.pos.x - RESERVOIR_GATE.x, walker.pos.z - RESERVOIR_GATE.z) < 3.5) {
+      say(t(operateGate(reservoirGate)).replace(/\bE\b/, "Y"));
+      gateLeftWarned = false;
+      return;
+    }
     // a door: in, or (inside, at the door) out again
     if (mode === "walk") {
       const me0 = walker.pos;
@@ -734,19 +878,6 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         walker.pos.z = out.z;
         walker.pos.y = floorAt(out.x, out.z);
         walker.vy = 0;
-        return;
-      }
-      const b = doorNear(me0.x, me0.z, buildings);
-      if (b) {
-        const f = furnishRoom(b, (px, pz) => floorAt(px, pz), pubNames.get(b.id), clockNow);
-        movers.add(f.room);
-        indoors = { building: b, room: f.room, plan: f.plan, people: f.people, pub: f.pub };
-        const at = stepInside(b);
-        walker.pos.x = at.x;
-        walker.pos.z = at.z;
-        walker.pos.y = f.plan.floor0;
-        walker.vy = 0;
-        say(t(f.arrival).replace(/\bE\b/, "Y").replace(/press C/, "press B"));
         return;
       }
     }
@@ -848,12 +979,30 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       seat();
       setCarPaint(carMesh, paint);
       town.traffic.remove(best);
+      combat?.report(CRIME.carTheft, p.x, p.z); // a crime, if anyone sees
       car = newCar(p.x, p.z, p.heading);
       stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
       mode = "drive";
       lookRound = 0;
       say(t("You haul the driver out and take the car."));
       return;
+    }
+    // a door: in (last, as the web game's: a train, a dealer, a bike or a car beside a door comes first)
+    if (mode === "walk") {
+      const me0 = walker.pos;
+      const b = doorNear(me0.x, me0.z, buildings);
+      if (b) {
+        const f = furnishRoom(b, (px, pz) => floorAt(px, pz), pubNames.get(b.id), clockNow);
+        movers.add(f.room);
+        indoors = { building: b, room: f.room, plan: f.plan, people: f.people, pub: f.pub };
+        const at = stepInside(b);
+        walker.pos.x = at.x;
+        walker.pos.z = at.z;
+        walker.pos.y = f.plan.floor0;
+        walker.vy = 0;
+        say(t(f.arrival).replace(/\bE\b/, "Y").replace(/press C/, "press B"));
+        return;
+      }
     }
     if (own < REACH) {
       mode = "drive";
@@ -863,6 +1012,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
 
   return {
     step(pad: PadInput, dt: number): View {
+      dt *= slowTime; // the weapon wheel open: time slows, as the web game's
       const t0 = Date.now();
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
       if (riding) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, use: false }; // on the train: carried
@@ -873,6 +1023,27 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         const bar = indoors?.pub?.bar;
         return !!bar && mode === "walk" && Math.hypot(walker.pos.x - bar.x, walker.pos.z - bar.z) < 2.6 && walker.pos.y < indoors!.plan.floor0 + 1;
       };
+      if (pad.summon && !recovering && !talking && !ordering) summon();
+      if (recovering) {
+        const n = 3;
+        if (pad.up) recovering.pick = (recovering.pick + n - 1) % n;
+        if (pad.down) recovering.pick = (recovering.pick + 1) % n;
+        if (pad.a) {
+          const how = recovering.pick === 0 ? "deliver" : recovering.pick === 1 ? "collect" : undefined;
+          recovering = undefined;
+          if (how) {
+            const r = recover(how, wallet);
+            if (!r.ok) say(t(`You're £${r.short.toFixed(2)} short.`));
+            else if (r.where === "here") say(t(`Repaired and delivered: your car's ${parkNear(walker.pos.x, walker.pos.z, true)}.`));
+            else {
+              car = newCar(BEACH_CAR_PARK.x, BEACH_CAR_PARK.z, BEACH_CAR_PARK.heading);
+              stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
+              say(t("Repaired: it's waiting for you at the beach car park."));
+            }
+          }
+        } else if (pad.b) recovering = undefined;
+        pad = { ...pad, b: false, jump: false, up: false, down: false };
+      }
       if (ordering && !atBar()) ordering = undefined;
       if (ordering) {
         const n = DRINKS.length + 1;
@@ -1013,6 +1184,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         if (chosen) combat?.equip(chosen);
       }
       if (wheelOpen) you!.slot = 0;
+      slowTime = wheelOpen ? 0.25 : 1;
       // aiming down the sights: LT on foot with a gun in hand; the view closes in (a rifle's scope most)
       {
         const gun = combat?.current();
@@ -1078,6 +1250,11 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
             }
           }
         }
+        // touching down on water isn't a landing: it's ditching (as the web game's)
+        if (ev === "landed" && wetAt(floorAt, plane.x, plane.z)) {
+          plane.wrecked = true;
+          ev = "crash";
+        }
         if (ev === "takeoff") say(t("Airborne."));
         if (ev === "landed") say(t("Down safely."));
         if (ev === "crash") {
@@ -1112,6 +1289,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
           CAR_RADIUS,
           surfaceAt,
         );
+        knocks(true);
         // look about with the right stick; it swings back behind when let go
         lookRound = lx ? lookRound - lx * speed * dt : lookRound * Math.max(0, 1 - dt * 2);
         pitch = Math.min(0.2, Math.max(-0.7, pitch - ly * speed * dt));
@@ -1129,6 +1307,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         planeRoll = 0;
         const c0 = Date.now();
         coast(car, dt, ground, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
+        knocks(false);
         prof.coast += Date.now() - c0;
         const w0 = Date.now();
         yaw -= lx * speed * dt;
@@ -1172,7 +1351,23 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         const bike = bikes.some((b) => b.mesh.visible && Math.hypot(b.x - me.x, b.z - me.z) < BIKE_REACH);
         const door = !indoors && !!doorNear(me.x, me.z, buildings);
         const plane = !indoors && !!airport && !!planeInReach(airport.fleet, me.x, me.y, me.z);
-        if (hintFor <= 0) hint = riding ? "" : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : door ? t("Y: go in") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : near ? t("Y: get in") : "";
+        // the reservoir's gate; a train stood at a station (its next stop and fare); the bar, indoors (as the web game's)
+        const atGate = !indoors && Math.hypot(me.x - RESERVOIR_GATE.x, me.z - RESERVOIR_GATE.z) < 3.5;
+        const boardable = trainService && !riding
+          ? trainService.trains.findIndex(({ t: tr }, i) => !!tr.at && tr.waiting > 0 && [0, 1].some((c) => {
+              const p = trainService!.pose(i, c);
+              return Math.hypot(p.x - me.x, p.z - me.z) < 9;
+            }))
+          : -1;
+        const trainLine = (() => {
+          if (boardable < 0) return "";
+          const tr = trainService!.trains[boardable].t;
+          const ahead = trainService!.stations.filter((st) => (st.along - (tr.along + tr.dir * 2)) * tr.dir > 1);
+          const to = tr.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
+          return t(`E: board the train to ${to?.name ?? "the end of the line"} (£3.50)`).replace(/^E:/, "Y:");
+        })();
+        const barLine = indoors?.pub?.bar && !ordering && Math.hypot(me.x - indoors.pub.bar.x, me.z - indoors.pub.bar.z) < 2.6 ? t("C: order at the bar").replace(/^C:/, "B:") : "";
+        if (hintFor <= 0) hint = riding ? t("On the train") : atGate ? t(gateHint(reservoirGate)).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : door ? t("Y: go in") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : near ? t("Y: get in") : "";
       }
       hintFor -= dt;
       // the figure walks with you, and the car sits on its springs, as the web game draws them
@@ -1238,7 +1433,12 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
           : undefined,
         drink: drunk.units >= 0.5 ? t(`Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}`) : "",
         filter: cssFilter(impairment.filter() ? (high.filter === "none" ? impairment.filter() : `${high.filter} ${impairment.filter()}`) : high.filter),
-        talk: ordering
+        talk: recovering
+          ? (() => {
+              const lines = recoveryLines(wallet.cash);
+              return { say: t(lines[0]), choices: lines.slice(1).map((l) => t(l.replace(/^\d\. /, ""))), pick: recovering.pick };
+            })()
+          : ordering
           ? {
               say: t(`What can I get you? (you have £${wallet.cash.toFixed(2)})`),
               choices: [...DRINKS.map((d) => `${t(d.name)}  £${d.price.toFixed(2)}`), t("That's all")],
@@ -1313,6 +1513,7 @@ export function createSky(minutes = 10 * 60, day = today()) {
   return {
     /** Advance `dt` seconds, and say how the world is lit and what the clock says. */
     tick(dt: number, rand: () => number = Math.random) {
+      dt *= slowTime;
       stepClock(clock, dt * (god.on ? god.timeScale : 1));
       if (god.on && god.weather !== "any") {
         weather.kind = weather.next = god.weather;
@@ -1424,6 +1625,7 @@ const SWITCH_CONTROLS: [string, string][] = [
   ["ZR / ZL (flying)", "throttle up / down"],
   ["Left stick (flying)", "back lifts the nose; left and right roll"],
   ["Y (flying)", "climb out, or bail out in the air; again, cut the parachute away"],
+  ["R-stick click", "bring your car to the nearest road (written off: the garage)"],
   ["D-pad up", "the large map"],
   ["D-pad down", "the timetable for the nearest station or bus stop"],
   ["−", "fly freely; again, walk from right there"],
@@ -1562,6 +1764,7 @@ const instancesOf = (m: THREE.InstancedMesh) => ({
  * dressed as themselves. `shapes()` once, then `step()` each frame: each shape's instances.
  */
 export function createTown(roads: Road[], floorAt: FloorAt) {
+  townRoads = roads;
   const people = createPeople(roads, floorAt);
   townPeople = people;
   const traffic = createTraffic(roads, (x, z) => floorAt(x, z));
@@ -1573,7 +1776,8 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
     movers.add(mesh);
     return { ...b, mesh };
   });
-  loot = createLoot(people.graph, ground);
+  // packets lie indoors too, a third of the houses with a door (the buildings are read before the town)
+  loot = createLoot(people.graph, ground, scatterIndoors(buildings, (b) => floorLevel(b as Building, floorAt), 0.33, 4321));
   airport = createAirport(airfieldData, ground, (o) => movers.add(o), (o) => movers.remove(o), clockNow);
   for (const m of loot.meshes) movers.add(m);
   let dropSeed = 1;
@@ -1592,6 +1796,11 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       respawnAt: () => nearestOf(hospitals, me.controls.player()) ?? nearbyStreet(people.graph, me.controls.player(), (x, z) => t(districtAt(me.places, x, z, ground(x, z)))),
       message: (text) => me.say(t(text)),
       wasted: (cause, comeRound) => {
+        // down: out of the car, the train, the room, the talk, straight away (as the web game's)
+        if (you) {
+          const here = you.controls.mode() === "drive" ? you.controls.car()! : you.controls.player(); // (where you went down)
+          you.controls.respawn(here.x, here.z);
+        }
         downed = { word: wastedWord(Math.random(), lang()), cause: t(cause), until: clockNow + WASTED_FOR, comeRound };
       },
       onKnockOut: (x, z) => dropCash(loot!.cashDrops, x, z, dropSeed++),
@@ -1617,6 +1826,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
     shapes: (): Shape[] => [...people.parts.map((m) => shapeOf(m)), ...traffic.meshes.map((m, k) => shapeOf(m, k === 3 ? 1 : 0))],
     /** Advance `dt` seconds with you at (x, z), the camera at (camX, camZ), at `minutes` past midnight. */
     step(x: number, z: number, dt: number, minutes: number, camX: number, camZ: number, lampsOn: boolean) {
+      dt *= slowTime;
       clockSeconds += dt;
       clockNow = clockSeconds;
       // the fight: what you asked for (an attack, another weapon slot), then everyone's reactions and the police
@@ -1640,7 +1850,26 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
         // walking over what's lying about takes it
         if (loot && you.controls.mode() === "walk") {
           const me = you.controls.player();
-          loot.collect(me.x, me.z, false, wallet, (id) => combat!.give(id), (id) => (habit.stash[id] += 1), (text) => you!.say(t(text)));
+          loot.collect(me.x, me.z, !!indoors, wallet, (id) => combat!.give(id), (id) => (habit.stash[id] += 1), (text) => you!.say(t(text)));
+        }
+        // walked off and left the reservoir gate open or unlocked: a reminder, once (as the web game's)
+        {
+          const me = you.controls.player();
+          const away = Math.hypot(me.x - RESERVOIR_GATE.x, me.z - RESERVOIR_GATE.z) > 30 && !inReservoir(me.x, me.z);
+          if (away && !reservoirGate.locked && !gateLeftWarned) {
+            gateLeftWarned = true;
+            you.say(t(reservoirGate.open ? "You've left the reservoir gate open." : "You've left the reservoir gate unlocked."));
+          }
+        }
+        // a dealer scared off their corner goes back to it once they've calmed down and you're not watching
+        {
+          const me = you.controls.player();
+          for (const [i, c] of people.corners) {
+            const p = people.peds[i];
+            if (!p || p.down || p.mood || p.free || talking?.who === i) continue;
+            const at = pedestrianPose(p, people.graph);
+            if (Math.hypot(at.x - me.x, at.z - me.z) > 80 && Math.hypot(c.x - me.x, c.z - me.z) > 80) p.free = { ...c };
+          }
         }
         if (downed && clockSeconds >= downed.until) {
           const back = downed.comeRound;
@@ -1675,6 +1904,22 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
         for (const { svc, minutesIn } of trainService.dispatch(skyClock.day ?? 0, skyClock.minutes)) if (minutesIn < 30 && railway) coaches?.send(railway.stations, svc.dir, svc.id);
         coaches?.step(dt);
         const events = trainService.step(dt, lampsOn, (k) => riding?.train === k);
+        // standing on the line in front of a moving train is the end of you (as the web game's)
+        if (you && !riding && you.controls.mode() === "walk") {
+          const me = you.controls.player();
+          trainService.trains.forEach(({ t: tr }, k) => {
+            if (tr.speed <= 2) return;
+            for (let c = 0; c < 2; c++) {
+              const p = trainService!.pose(k, c);
+              const fx = -Math.sin(p.heading), fz = -Math.cos(p.heading);
+              const ax = me.x - p.x, az = me.z - p.z;
+              if (Math.abs(ax * fx + az * fz) < CAR_LENGTH / 2 && Math.abs(-ax * fz + az * fx) < 1.8) {
+                combat?.hurt(100, clockSeconds, "Hit by a train");
+                you!.say(t("You were hit by a train."));
+              }
+            }
+          });
+        }
         // riding: off on the platform side at the next stop
         const ev = riding ? events[riding.train] : undefined;
         if (riding && ev?.arrived && you) {

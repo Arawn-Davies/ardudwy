@@ -245,6 +245,7 @@ View Script::step(const PadInput& pad, float dt) {
   JS_SetPropertyStr(ctx, in, "use", JS_NewBool(ctx, pad.use));
   JS_SetPropertyStr(ctx, in, "fly", JS_NewBool(ctx, pad.fly));
   JS_SetPropertyStr(ctx, in, "lb", JS_NewBool(ctx, pad.lb));
+  JS_SetPropertyStr(ctx, in, "summon", JS_NewBool(ctx, pad.summon));
   JS_SetPropertyStr(ctx, in, "sink", JS_NewBool(ctx, pad.sink));
   JS_SetPropertyStr(ctx, in, "rb", JS_NewBool(ctx, pad.rb));
   JS_SetPropertyStr(ctx, in, "a", JS_NewBool(ctx, pad.a));
@@ -430,6 +431,18 @@ int Script::setBuildings(const std::string& json) {
   check(ctx, v, "buildings.json");
   JSValue args[1] = {v};
   JSValue r = callMethod(ctx, impl_->game, "setBuildings", 1, args);
+  int32_t n = 0;
+  JS_ToInt32(ctx, &n, r);
+  JS_FreeValue(ctx, r);
+  return n;
+}
+
+int Script::setWater(const std::string& json) {
+  JSContext* ctx = impl_->ctx;
+  JSValue v = JS_ParseJSON(ctx, json.c_str(), json.size(), "water.json");
+  check(ctx, v, "water.json");
+  JSValue args[1] = {v};
+  JSValue r = callMethod(ctx, impl_->game, "setWater", 1, args);
   int32_t n = 0;
   JS_ToInt32(ctx, &n, r);
   JS_FreeValue(ctx, r);

@@ -20,6 +20,7 @@ struct PadInput {
   bool fly = false;               // −, pressed this frame: fly the camera freely, or walk from where it is
   bool sink = false;              // B held: flying, sink
   bool lb = false;                // LB held: the weapon wheel
+  bool summon = false;            // R3 pressed: your car brought to you (or the garage, for a write-off)
   // pressed this frame (not held): the menu's buttons
   bool plus = false, a = false, b = false, up = false, down = false, left = false, right = false, rb = false, x = false;
 };
@@ -126,6 +127,8 @@ class Script {
 
   /** Llanbedr airfield (airfield.json's text): its runways, aprons and hangars, for its aircraft. */
   int setAirfield(const std::string& json);
+  /** The lakes and the reservoir (water.json): where cars stop, and the reservoir's private land. */
+  int setWater(const std::string& json);
 
   /** The trains (railway-built.json's text), on the floor; returns how many stations. */
   int createTrains(const std::string& railJson);

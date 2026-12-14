@@ -260,6 +260,7 @@ int main(int argc, char** argv) {
             case SDL_CONTROLLER_BUTTON_DPAD_DOWN: pressed.down = true; break;
             case SDL_CONTROLLER_BUTTON_DPAD_LEFT: pressed.left = true; break;
             case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: pressed.right = true; break;
+            case SDL_CONTROLLER_BUTTON_RIGHTSTICK: pressed.summon = true; break;  // R3: your car, as the web pad's
             default: break;
           }
         }
@@ -269,6 +270,7 @@ int main(int argc, char** argv) {
             case SDLK_e: pressed.use = true; break;
             case SDLK_f: pressed.fly = true; break;
             case SDLK_g: pressed.x = true; break;
+            case SDLK_v: pressed.summon = true; break;
             case SDLK_t: pressed.rb = true; break;
             case SDLK_RETURN: pressed.a = true; break;
             case SDLK_BACKSPACE: pressed.b = true; break;
@@ -298,6 +300,7 @@ int main(int argc, char** argv) {
         in.use |= p == "y";
         in.x |= p == "x";
         in.rb |= p == "rb";
+        in.summon |= p == "summon";
         in.fly |= p == "fly";
         gas |= p == "gas";
         rise |= p == "rise";

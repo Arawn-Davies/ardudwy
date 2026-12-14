@@ -58,6 +58,7 @@ Controller.
 | ZR / ZL (flying) | throttle up / down |
 | Left stick (flying) | back lifts the nose; left and right roll |
 | Y (flying) | climb out, or bail out in the air; again, cut the parachute away |
+| R-stick click | bring your car to the nearest road; a written-off car: the garage's offer |
 | D-pad up | the large map: left stick moves it, D-pad left / right zoom, A back to you, X go there, B close |
 | D-pad down | the timetable for the nearest station or bus stop |
 | − | fly freely; again, walk from right there |
