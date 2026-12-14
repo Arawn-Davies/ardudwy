@@ -66,3 +66,14 @@ test("on the Wasted screen you can't fight on, and a save then restores you well
   expect(combat.snapshot().wanted).toBe(0);
   expect(before).toBeGreaterThan(0);
 });
+
+test("God Mode's infinite health: a fall that would kill you, and a train, don't", () => {
+  const { combat } = setup();
+  combat.setInvincible(true);
+  combat.hurt(1000, 1, "Fell");
+  combat.update(0.1, 1.1);
+  expect(combat.view().health).toBe(100);
+  combat.setInvincible(false);
+  combat.hurt(1000, 2, "Fell");
+  expect(combat.view().health).toBe(0);
+});

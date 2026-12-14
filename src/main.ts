@@ -1583,7 +1583,9 @@ async function start(): Promise<void> {
       god: {
         on: () => god.on,
         set: (on) => {
-          god = { ...god, on };
+          // `god on` from the console: God Mode with nothing hurting you (it switched God Mode on alone, and a
+          // fall still killed you)
+          god = on ? { ...god, on, infiniteHealth: true } : { ...god, on };
           saveGod();
         },
       },
@@ -2352,7 +2354,7 @@ async function start(): Promise<void> {
     const wading = controls.mode() === "walk" && floodRise > 0.2 && (groundAt?.(controls.player().x, controls.player().z) ?? 99) < SEA_LEVEL + floodRise - 0.3;
     controls.setPace(high.pace * (god.on ? god.walkPace : 1) * (wading ? 0.45 : 1));
     combat.setRapidFire(god.on && god.rapidFire);
-    combat.setInfiniteAmmo(god.on && god.infiniteAmmo);
+    combat.setInfiniteAmmo(god.on && god.infiniteAmmo); combat.setInvincible(god.on && god.infiniteHealth);
     if (god.on) {
       if (god.infiniteHealth) combat.setHealth(100);
       if (god.infiniteSanity) habit.sanity = 100;

@@ -67,6 +67,7 @@ export function createCombat(opts: {
   const start = controls.player();
   const player = newPlayer(start.x, start.z);
   let infiniteAmmo = false; // God mode
+  let invincible = false; // God mode
   let rapid = false; // God mode
   let lastCause = "Hurt"; // what last hurt you, for when you go down
   let dying = false; // gone down: the screen is up, and you come round when it says
@@ -189,6 +190,11 @@ export function createCombat(opts: {
     setInfiniteAmmo(on: boolean) {
       infiniteAmmo = on;
     },
+    /** God Mode's infinite health: nothing hurts you at all (topping up each frame let one big hit, a long
+     * fall or a train, kill you first). */
+    setInvincible(on: boolean) {
+      invincible = on;
+    },
     /** R: reload the gun in hand. */
     /** Reload now: `now` is the same clock as update's and attack's (game time, not the page's). */
     reload(now: number) {
@@ -220,6 +226,7 @@ export function createCombat(opts: {
 
     /** Lose health directly, from overdoing it. */
     hurt(amount: number, now: number, cause = "Hurt") {
+      if (invincible) return;
       player.health = Math.max(0, player.health - amount);
       if (amount > 0) lastCause = cause;
       lastHurt = now;
@@ -418,6 +425,7 @@ export function createCombat(opts: {
 
       if (now - lastHurt > REGEN_AFTER) player.health = Math.min(100, player.health + REGEN * mods.regen * dt);
 
+      if (invincible) player.health = 100; // (shots and blows in the step above don't go through hurt)
       if (player.health <= 0 && !dying) {
         const cause = lastCause;
         const comeRound = () => {

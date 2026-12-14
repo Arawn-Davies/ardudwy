@@ -1686,7 +1686,7 @@ export function command(line: string): string {
     },
     weather: skyWeather,
     disaster: startDisaster,
-    god: { on: () => god.on, set: (on) => setGod("on")(on) },
+    god: { on: () => god.on, set: (on) => (on && setGod("infiniteHealth")(true), setGod("on")(on)) }, // (as the web's: nothing hurts you)
     fly: () => me.fly(),
     keys: { take: "RB to choose it, X to take it", walk: "− to walk again" },
   })
@@ -2100,7 +2100,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       if (combat && you) {
         combat.setModifiers(high);
         combat.setRapidFire(god.on && god.rapidFire);
-        combat.setInfiniteAmmo(god.on && god.infiniteAmmo);
+        combat.setInfiniteAmmo(god.on && god.infiniteAmmo); combat.setInvincible(god.on && god.infiniteHealth);
         if (god.on) {
           if (god.infiniteHealth) combat.setHealth(100);
           if (god.infiniteSanity) habit.sanity = 100;

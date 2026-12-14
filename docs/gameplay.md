@@ -222,7 +222,8 @@ God Mode, in the pause menu, bends the rules while it's switched on. It's kept b
 quick actions come first, at the top: the spawns, every weapon, five of everything, full health,
 £1,000, sobering up, mending the car and starting a disaster.
 - **Rules you can switch off.** Infinite health, sanity or ammo, rapid fire, no car damage, and the
-  wanted level held at any number of stars.
+  wanted level held at any number of stars. Infinite health is on to start with, and `god on` in the
+  console turns it on: then nothing hurts you at all, not a fall, a train or a burning car.
 - **What you can tune.** The speed of time, walking speed, car power, traffic, fixed weather and
   the time of day.
 - **What it can hand you.** Every weapon, five of every substance (or five of one you choose), full
