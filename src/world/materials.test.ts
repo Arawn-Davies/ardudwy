@@ -38,3 +38,12 @@ test("leaves: only grain; glass and the rest: neither", () => {
 test("a look's photo, as photo.ts's options", () => {
   expect(photoOptions(LOOKS.roof.photo!)).toEqual({ metres: 2.2, from: "all sides", colour: "photo", wash: 0.35, relief: 1, gain: 3.2 });
 });
+
+test("a mesh's look from its material's name: one of the looks, else plain", async () => {
+  const { lookOf } = await import("./materials");
+  expect(lookOf("wall")).toBe("wall");
+  expect(lookOf("road-paved")).toBe("road-paved");
+  expect(lookOf("")).toBe("plain");
+  expect(lookOf("something else")).toBe("plain");
+  expect(lookOf(undefined)).toBe("plain");
+});

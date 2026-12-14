@@ -44,3 +44,6 @@ export const LOOKS: Record<Look, LookSpec> = {
 
 /** A look's photo as photo.ts takes it. */
 export const photoOptions = (p: PhotoSpec): PhotoOptions => ({ metres: p.metres, from: p.from, colour: p.colour, wash: p.wash, relief: p.relief, gain: p.gain });
+
+/** A mesh's look from its material's name (applyLook names it): one of the looks, else plain. */
+export const lookOf = (name: string | undefined): Look => (name && name in LOOKS ? (name as Look) : "plain");

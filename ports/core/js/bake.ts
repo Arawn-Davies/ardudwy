@@ -23,6 +23,8 @@ import { parseRailway, trackAt, trimRailway } from "../../../src/world/railway";
 import { rasterMap } from "./mapRaster";
 import type { Chunk } from "../../../src/world/chunks";
 import { free } from "../../../src/world/chunks";
+import { LOOKS, type Look, lookOf } from "../../../src/world/materials";
+import { makeDetail } from "../../../src/world/surfaces";
 
 const [root, out] = [process.argv[2] ?? "public/", process.argv[3] ?? "ports/build/world/"];
 const FLOOR_STEP = 2; // metres
@@ -45,6 +47,7 @@ type MeshEntry = {
   instances: number; // 0: not instanced
   hex: number;
   glow: number;
+  look: Look;
   matrix: number[]; // world matrix, column-major
   lo: number[]; // bounds in the world (instances included)
   hi: number[];
@@ -150,6 +153,7 @@ function packMesh(m: THREE.Mesh, extra: Partial<MeshEntry>): MeshEntry | undefin
     wide,
     instances,
     hex: mat?.color ? mat.color.getHex() : 0xffffff,
+    look: lookOf(mat?.name), // (what it's made of: materials.ts, drawn alike natively)
     glow: /glass/.test(m.name) ? 1 : 0,
     matrix: Array.from(m.matrixWorld.elements),
     lo: box.min.toArray(),
@@ -421,6 +425,27 @@ writeFileSync(out + "roads-public.json", JSON.stringify(publicLand(world).public
 for (const f of ["places.json", "railway.json", "airfield.json", "buildings.json", "water.json"]) {
   const bytes = read("world/" + f);
   if (bytes) writeFileSync(out + f, new Uint8Array(bytes));
+}
+
+// what the meshes are made of (materials.ts): the table, the photographs it names, and the surface details,
+// beside the world, for the native renderer to draw them as the web game does
+{
+  mkdirSync(out + "textures", { recursive: true });
+  writeFileSync(out + "looks.json", JSON.stringify(LOOKS));
+  const sets = new Set(Object.values(LOOKS).flatMap((l) => (l.photo ? [l.photo.set] : [])));
+  for (const set of sets) {
+    mkdirSync(`${out}textures/${set}`, { recursive: true });
+    for (const map of ["color.jpg", "normal.jpg", "roughness.jpg"]) {
+      const bytes = read(`textures/${set}/${map}`);
+      if (bytes) writeFileSync(`${out}textures/${set}/${map}`, new Uint8Array(bytes));
+      else console.log(`bake: no textures/${set}/${map} (that look draws plain)`);
+    }
+  }
+  const kinds = new Set(Object.values(LOOKS).flatMap((l) => (l.detail ? [l.detail.kind] : [])));
+  for (const kind of kinds) {
+    const t = makeDetail(kind);
+    writeFileSync(`${out}textures/detail-${kind}.rgba`, new Uint8Array((t.image.data as Uint8Array).buffer.slice(0)));
+  }
 }
 
 const meshes = units.reduce((s, u) => s + u.meshes.length, 0);

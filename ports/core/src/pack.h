@@ -30,6 +30,7 @@ struct PackMesh {
   glm::vec3 origin{0}, extent{0};
   uint32_t hex = 0xffffff;
   float glow = 0;
+  std::string look = "plain";  // what it's made of (src/world/materials.ts): its photo and detail, natively too
   glm::mat4 matrix{1};
   glm::vec3 lo{0}, hi{0};
   bool lod = false;
