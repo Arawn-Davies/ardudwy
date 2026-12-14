@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ROOF_COLOUR, STRUCTURE_COLOUR, WALL_COLOUR } from "../shared/look";
+import { COVER_COLOURS, ROOF_COLOUR, SEA_LEVEL, STRUCTURE_COLOUR, WALL_COLOUR } from "../shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
 import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, addGates, buildPostAndRail, openAtRoads, parseBarriers, withBarbedWire } from "./barriers";
@@ -136,6 +136,25 @@ function shade<T extends THREE.Object3D>(root: T): T {
   return root;
 }
 
+const BACKDROP_SAND = new THREE.Color(COVER_COLOURS.sand);
+const BACKDROP_SHORE = new THREE.Color(COVER_COLOURS.shore);
+const BACKDROP_GRASS = new THREE.Color(COVER_COLOURS.grass);
+const BACKDROP_HEATH = new THREE.Color(COVER_COLOURS.heath);
+const BACKDROP_ROCK = new THREE.Color(COVER_COLOURS.rock);
+const mixed = new THREE.Color();
+/** The backdrop's colour at `h` metres: sand and shore near the sea, grass, then heath, then rock high up. */
+export function backdropColour(h: number, out: number[]): void {
+  const step = (a: number, b: number, x: number) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+  const above = h - SEA_LEVEL;
+  if (above < 2.5) mixed.copy(BACKDROP_SAND).lerp(BACKDROP_SHORE, step(1.5, 2.5, above));
+  else if (above < 8) mixed.copy(BACKDROP_SHORE).lerp(BACKDROP_GRASS, step(2.5, 8, above));
+  else if (above < 450) mixed.copy(BACKDROP_GRASS).lerp(BACKDROP_HEATH, step(250, 450, above));
+  else mixed.copy(BACKDROP_HEATH).lerp(BACKDROP_ROCK, step(450, 700, above));
+  out[0] = mixed.r;
+  out[1] = mixed.g;
+  out[2] = mixed.b;
+}
+
 export async function loadWorld(
   manifest: WorldManifest,
   baseUrl: string,
@@ -167,7 +186,10 @@ export async function loadWorld(
     addDetail(coveredMaterial, makeDetail("ground"), 7, 0.55, "above");
   }
   const COVER_VARIATION = 0.07;
-  const backdropMaterial = new THREE.MeshStandardMaterial({ color: 0x7d9478, roughness: 1 });
+  // the backdrop (OS Terrain 50, past the detailed tiles) coloured by its height, as the land is: the tidal
+  // sands and shore just above the sea (Traeth Bach, the Glaslyn), then grass, heath on the hills, rock on
+  // the tops; one green throughout drew the estuaries' sands as flat green fields
+  const backdropMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
 
   type Tile = WorldManifest["tiles"][number];
   // A tile's detailed heights and land-cover colours, fetched
@@ -239,6 +261,7 @@ export async function loadWorld(
         const piece = new THREE.Mesh(
           buildTerrainGeometry(heights, b.samples, b.spacing, BACKDROP_STRIDE, {
             window: { i0: pi * size, j0: pj * size, ni: size, nj: size },
+            colour: (i, j, out) => backdropColour(heights[j * b.samples + i], out),
           }),
           backdropMaterial,
         );
