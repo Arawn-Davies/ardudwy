@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { SEA_LEVEL } from "../shared/look";
-import { LINE_SPEED, type Railway, type Train, newTrain, stepTrain, trackAt } from "./railway";
-import { servicesFor, timeAt } from "./timetable";
+import { type Railway, type Train, newTrain, stepTrain, trackAt } from "./railway";
+import { alongAfter, servicesAround, type servicesFor, timeAt } from "./timetable";
 
 /** Metres: one car of the two-car diesel unit. */
 export const CAR_LENGTH = 23;
@@ -58,15 +58,15 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
      */
     dispatch(day: number, minutes: number) {
       const replaced: { svc: ReturnType<typeof servicesFor>[number]; minutesIn: number }[] = [];
-      for (const svc of servicesFor(day, rail)) {
+      for (const svc of servicesAround(day, rail)) {
         const leaves = svc.depart + svc.delay;
         const runFor = (timeAt(svc, rail, svc.dir === 1 ? rail.stations[rail.stations.length - 1].name : rail.stations[0].name) ?? svc.depart) - svc.depart;
         if (sent.has(svc.id) || minutes < leaves || minutes > leaves + runFor) continue;
         sent.add(svc.id);
         const minutesIn = minutes - leaves; // already on its way when the game began
         if (!svc.replaced) {
-          const startAlong = svc.dir === 1 ? 0 : rail.length;
-          const along = Math.min(rail.length, Math.max(0, startAlong + svc.dir * minutesIn * 2 * LINE_SPEED * 0.8));
+          // (where the timetable has it: running, and stood at each station it's passed)
+          const along = Math.min(rail.length, Math.max(0, alongAfter(svc, rail, minutesIn * 2)));
           const slot = trains.find((x) => x.done);
           if (slot) {
             Object.assign(slot.t, newTrain(along, svc.dir));

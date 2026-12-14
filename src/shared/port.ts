@@ -1747,7 +1747,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
         const me = you.controls.player();
         const moved = Math.hypot(me.x - impairedAt.x, me.z - impairedAt.z) / Math.max(dt, 1e-3);
         impairedAt = { x: me.x, z: me.z };
-        const imp = impairment.step(dt, habit, drunk.units, you.controls.mode() === "walk" && !indoors && !you.airborne(), moved > 0.8, moved > 4);
+        const imp = impairment.step(dt, habit, drunk.units, you.controls.mode() === "walk" && !indoors && !you.airborne() && !riding, moved > 0.8, moved > 4);
         if (imp.say) you.say(t(imp.say));
         if (imp.hurt) combat?.hurt(imp.hurt, clockSeconds, "Tripped over");
       }

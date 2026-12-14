@@ -2291,7 +2291,7 @@ async function start(): Promise<void> {
       const me = controls.player();
       const moved = Math.hypot(me.x - impairedAt.x, me.z - impairedAt.z) / Math.max(dt, 1e-3);
       impairedAt = { x: me.x, z: me.z };
-      const onFoot = controls.mode() === "walk" && !controls.parachuting();
+      const onFoot = controls.mode() === "walk" && !controls.parachuting() && !riding; // (on a train you're carried)
       const imp = impairment.step(dt, habit, drunk.units, onFoot && !indoors, moved > 0.8, moved > 4);
       if (imp.say) overlay.say(imp.say);
       if (imp.hurt) combat.hurt(imp.hurt, now / 1000, "Tripped over");

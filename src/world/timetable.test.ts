@@ -57,3 +57,12 @@ test("a station's board shows the next departures in order, with their state", (
     expect(/On time|Delayed \d+ min|Rail replacement bus/.test(row.status)).toBe(true);
   }
 });
+
+test("after midnight the boards still show the evening's trains that haven't called yet", () => {
+  const day = 20000;
+  // yesterday's 22:00 northbound reaches Middle (5 km on) at about 00:22 tonight
+  const late = servicesFor(day - 1, rail).find((s) => s.dir === 1 && s.depart === 22 * 60)!;
+  expect(timeAt(late, rail, "Middle")! - 1440).toBeGreaterThan(5);
+  const rows = boardFor("Middle", 5, day, rail, 20);
+  expect(rows.some((row) => row.service.id === late.id)).toBe(true);
+});

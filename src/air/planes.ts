@@ -83,7 +83,9 @@ export function stepPlane(
   const type = AIRCRAFT[p.kind];
   const CRUISE = type.cruise, LIFT_OFF = type.liftOff, CLIMB = type.climb, CRUISE_HEIGHT = type.cruiseHeight;
   const ROLL_ACCEL = type.thrust * 0.9;
-  const arrive = Math.max(ARRIVE, (p.speed / type.turn) * 0.5); // within half a turning circle
+  // within a whole turning circle: any less and a waypoint inside the circle a jet's turning on is never
+  // reached (it circles it for ever, taking up a flight)
+  const arrive = Math.max(ARRIVE, p.speed / type.turn);
 
   if (p.phase === "roll") {
     p.speed = Math.min(CRUISE, p.speed + ROLL_ACCEL * dt);
@@ -115,7 +117,8 @@ export function stepPlane(
   // flying the route
   const target = p.route[p.leg];
   steerTowards(p, target.x, target.z, dt);
-  p.speed = Math.min(CRUISE, p.speed + ROLL_ACCEL * dt);
+  // (on the approach it slows, below: the engines don't fight it, or a jet lands at cruising speed)
+  if (p.phase !== "approach") p.speed = Math.min(CRUISE, p.speed + ROLL_ACCEL * dt);
   const last = p.leg >= p.route.length - 1;
   const want = p.phase === "approach" ? ground : Math.max(ground + 150, CRUISE_HEIGHT);
   if (p.phase === "approach") {

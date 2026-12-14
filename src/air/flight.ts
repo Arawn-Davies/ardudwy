@@ -94,17 +94,20 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   const sink = stalled ? (STALL - a.speed) * 1.2 : 0;
   a.climb = a.speed * Math.sin(a.pitch) * Math.cos(a.roll) - sink;
   const along = a.speed * Math.cos(a.pitch);
+  const groundBefore = ground(a.x, a.z) + GEAR;
   a.x += -Math.sin(a.heading) * along * dt;
   a.z += -Math.cos(a.heading) * along * dt;
   a.y += a.climb * dt;
 
   const g = ground(a.x, a.z) + GEAR;
   if (a.y <= g) {
-    // flown into rising ground (a hillside, a building) rather than settling onto it
-    const intoTerrain = g - a.y > 1.5;
+    // how fast it came down onto the ground relative to the ground itself: its own sink, plus the ground
+    // rising to meet it (flown level into a hillside, the ground comes up at it as fast as it flies), so a
+    // landing is judged the same at any frame rate
+    const closing = a.climb - (g - groundBefore) / Math.max(dt, 1e-6);
     a.y = g;
     // a landing: gently down, wings level, nose not buried; anything else is a crash
-    if (!intoTerrain && a.climb >= -LAND_SINK && Math.abs(a.roll) < LAND_ROLL && a.pitch > -0.15) {
+    if (closing >= -LAND_SINK && Math.abs(a.roll) < LAND_ROLL && a.pitch > -0.15) {
       a.grounded = true;
       a.pitch = 0;
       a.roll = 0;
