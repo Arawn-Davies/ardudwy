@@ -11,7 +11,7 @@ const rail = {
     { name: "Middle", x: 5000, z: 0, along: 5000 },
     { name: "North", x: 10000, z: 0, along: 10000 },
   ],
-  platforms: [],
+  platforms: [], platformWidths: [],
   crossings: [],
 };
 

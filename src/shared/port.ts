@@ -4,8 +4,8 @@
  * follow camera, the place names, the language, the look), so the two versions can't drift apart.
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
-import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
-import { type ObstacleIndex, buildObstacleIndex, resolve } from "../world/obstacles";
+import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, HOP_CLEAR, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
+import { type ObstacleIndex, buildObstacleIndex, insideAny, resolve } from "../world/obstacles";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { wastedWord } from "../ui/wasted";
@@ -504,6 +504,10 @@ export function moversFrame(camX = NaN, camZ = NaN) {
 
 /** Everything solid (the bake's solids.bin), once it's read: the walls you and everyone walk round. */
 let obstacles: ObstacleIndex | undefined;
+/** The buildings and the castle alone: no footpath through them. */
+let buildingObstacles: ObstacleIndex | undefined;
+/** Everything but the fences: what you meet in a jump, over a fence. */
+let hopObstacles: ObstacleIndex | undefined;
 const clearOf = (x: number, z: number, radius: number) => (obstacles ? resolve(x, z, radius, obstacles) : { x, z });
 
 /** Read the bake's solids.bin: a u32 count, then each footprint as a u32 length and that many f32s. */
@@ -521,6 +525,12 @@ export function setSolids(buffer: ArrayBuffer, tileSize: number): number {
     footprints.push(f);
   }
   obstacles = buildObstacleIndex(footprints, tileSize);
+  // the buildings and the castle, the first so many (a newer bake says how many, after the footprints)
+  const built = at + 4 <= buffer.byteLength ? view.getUint32(at, true) : 0;
+  buildingObstacles = built > 0 && built <= n ? buildObstacleIndex(footprints.slice(0, built), tileSize) : undefined;
+  // and the fences after them, left out while you're in the air (hopped over)
+  const fenced = at + 8 <= buffer.byteLength ? view.getUint32(at + 4, true) : 0;
+  hopObstacles = fenced > 0 && built + fenced <= n ? buildObstacleIndex([...footprints.slice(0, built), ...footprints.slice(built + fenced)], tileSize) : undefined;
   return n;
 }
 
@@ -705,8 +715,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   let lastCarAt = { x, z }, lastWalkerAt = { x, z };
   let carRef: Car | undefined; // the car lastCarAt and lastDry belong to: a new car (stolen, brought, loaded) starts afresh
   /** Where a mover may be: `probe` only asks (a parking spot), and moves nothing on. */
-  const solidAt = (px: number, pz: number, radius: number, probe = false) => {
-    let clear = clearOf(px, pz, radius);
+  const solidAt = (px: number, pz: number, radius: number, probe: boolean | "hop" = false) => {
+    let clear = probe === "hop" && hopObstacles ? resolve(px, pz, radius, hopObstacles) : clearOf(px, pz, radius);
     // the traffic is solid too: you and your car are pushed clear of it
     for (const p of town?.traffic.poses() ?? []) {
       const dx = clear.x - p.x, dz = clear.z - p.z;
@@ -1438,7 +1448,9 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
           if (walker.grounded) parachute = false;
           else if (walker.vy < -CHUTE_FALL) walker.vy = -CHUTE_FALL;
         }
-        const clear = indoors ? keepInside(me.x, me.z, WALKER_RADIUS, indoors.building.points) : solidAt(me.x, me.z, WALKER_RADIUS);
+        // (in the air from a jump, over a fence: fences aren't in your way)
+        const hopping = !walker.grounded && walker.pos.y - floorHere(me.x, me.z) > HOP_CLEAR;
+        const clear = indoors ? keepInside(me.x, me.z, WALKER_RADIUS, indoors.building.points) : solidAt(me.x, me.z, WALKER_RADIUS, hopping ? "hop" : false);
         me.x = clear.x;
         me.z = clear.z;
         prof.walk += Date.now() - w0;
@@ -1615,7 +1627,9 @@ export function createTrains(railJson: unknown, floorAt: FloorAt) {
   trainService = createTrainService(rail, railHeight, (car) => movers.add(car));
   railway = rail;
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
-  boardAt = boardSpots(rail).map((b) => ({ ...b, y: railHeight(b.x, b.z) + 2.0 }));
+  // centred where the web game's board is (1.7 m up its posts), on the floor there: the platform's top, where
+  // it stands on one (the posts, from the scenery capture, stand on it too)
+  boardAt = boardSpots(rail).map((b) => ({ ...b, y: ground(b.x, b.z) + 1.7 }));
   if (town && you) {
     busStops = placeBusStops(rail.stations, you.places, town.traffic.driveGraph, ground, () => {}).stops;
     coaches = createCoaches(town.traffic.driveGraph, ground, (o) => movers.add(o));
@@ -2163,7 +2177,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
  * nearest PEOPLE_SLOTS of them walked and posed into the crowd's instanced body parts.
  */
 function createPeople(roads: Road[], floorAt: FloorAt) {
-  const graph = buildWalkGraph(roads);
+  const graph = buildWalkGraph(roads, (x, z) => (buildingObstacles ? insideAny(x, z, buildingObstacles) : false));
   const peds: Actor[] = spawnPedestrians(graph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   // Dewi: one more, after the crowd, as the web game's (same seed, same paths)
   const dewi = peds.length;

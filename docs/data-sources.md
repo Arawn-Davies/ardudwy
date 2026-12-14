@@ -92,6 +92,9 @@ its URL, checksum, licence and attribution. Downloads are cached in
   the build refuses a snapshot that does not cover the tiles.
   `python -m ardudwy_pipeline refresh-osm` rewrites it from the live map and
   re-records its checksum in `pipeline/sources.toml`.
+- What the map hasn't got yet is mapped by hand in `pipeline/data/osm-additions.json`
+  (the same form, negative ids), and added to the snapshot's ways whenever it's read. A refresh
+  leaves it alone. It holds Penyrhwylfa's car park, at the top of the estate's road between its two terraces.
 - Coordinates are stored in British National Grid metres, converted with the
   OSTN15 grid. Without the grid the conversion is about 1.8 m out at Harlech;
   the refresh checks a control point and refuses to run without it.

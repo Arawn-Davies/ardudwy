@@ -69,3 +69,13 @@ test("a platform is ground you stand on: its top, 0.9 m up, along its line and n
   expect(deckAt(pl, 1.1, 15)).toBeCloseTo(5.9, 5);
   expect(deckAt(pl, 2, 15)).toBeUndefined(); // off its edge, onto the line
 });
+
+test("a raised surface follows the ground under it, not a straight deck from end to end", async () => {
+  const { buildSurface, deckAt } = await import("./bridges");
+  const hill = (x: number, z: number) => (z < -50 ? 5 : 0) + x * 0; // a 5 m rise halfway along
+  const s = buildSurface([{ points: [0, 0, 0, -100], width: 4 }], (x, z) => hill(x, z) + 0.9);
+  expect(deckAt(s, 0, -20)).toBeCloseTo(0.9, 5);
+  expect(deckAt(s, 0, -80)).toBeCloseTo(5.9, 5);
+  expect(deckAt(s, 1.9, -80)).toBeCloseTo(5.9, 5); // across its width
+  expect(deckAt(s, 2.5, -80)).toBeUndefined(); // off its side
+});

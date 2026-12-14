@@ -8,7 +8,7 @@ const rail = parseRailway({
     { name: "Gogledd", x: 5, z: 500 },
     { name: "De", x: -4, z: 2000 },
   ],
-  platforms: [],
+  platforms: [], platformWidths: [],
   crossings: [],
 });
 
@@ -79,4 +79,37 @@ test("the line is trimmed to the stations in the world, and a little beyond the 
   expect(t.points[t.points.length - 2]).toBeCloseTo(2700, 3);
   expect(t.stations[0].along).toBeCloseTo(200, 3);
   expect(t.length).toBeCloseTo(1700, 3);
+});
+
+test("a platform mapped over the near rail is moved off the track, clear of the train's side", async () => {
+  const { clearOfTrack, PLATFORM_WIDTH } = await import("./railway");
+  const line = [0, 0, 0, -200]; // the track, north along z
+  const over = clearOfTrack([1, -50, 1, -150], line); // its centre 1 m off: its edge was over the rail
+  for (let i = 0; i < over.length; i += 2) expect(over[i] - PLATFORM_WIDTH / 2).toBeGreaterThanOrEqual(1.4); // (half the 2.8 m train)
+  expect(over[1]).toBe(-50);
+  const clear = [4, -50, 4, -150];
+  expect(clearOfTrack(clear, line)).toEqual(clear); // already clear: untouched
+  const west = clearOfTrack([-0.5, -50, -0.5, -150], line); // on the other side: moved that way
+  expect(west[0]).toBeLessThan(-2.6);
+});
+
+test("a platform has a slope up at each end: on the ground at its foot, full height on the platform", async () => {
+  const { platformEnds, platformRise, PLATFORM_RAMP } = await import("./railway");
+  const ends = platformEnds([0, 0, 0, -100]);
+  expect(platformRise(ends, 0, PLATFORM_RAMP - 0.01)).toBeLessThan(0.01); // the foot, 4 m beyond the south end
+  expect(platformRise(ends, 0, PLATFORM_RAMP / 2)).toBeCloseTo(0.5, 1);
+  expect(platformRise(ends, 0, -50)).toBe(1);
+  expect(platformRise(ends, 0, -100 - PLATFORM_RAMP / 2)).toBeCloseTo(0.5, 1);
+});
+
+test("a platform mapped as an outline becomes a line down its middle, as wide as it is; and stays so when the railway is trimmed", async () => {
+  const { parseRailway, trimRailway } = await import("./railway");
+  // a 4 m by 60 m outline, its near side 3 m from the track (x = 0)
+  const outline = [3, -20, 7, -20, 7, -80, 3, -80, 3, -20];
+  const r = parseRailway({ line: [0, 0, 0, -200], stations: [{ name: "A", x: 6, z: -50 }, { name: "B", x: 6, z: -150 }], platforms: [outline] });
+  expect(r.platformWidths[0]).toBeCloseTo(4, 1);
+  for (let i = 0; i < r.platforms[0].length; i += 2) expect(r.platforms[0][i]).toBeCloseTo(5, 1); // its middle
+  const t = trimRailway(r, () => true);
+  expect(t.platformWidths[0]).toBeCloseTo(4, 1);
+  expect(t.platforms[0]).toEqual(r.platforms[0]);
 });

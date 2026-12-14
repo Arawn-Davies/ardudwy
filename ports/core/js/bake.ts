@@ -18,7 +18,7 @@ import { parseManifest } from "../../../src/world/manifest";
 import { tileOrigin } from "../../../src/world/tileGrid";
 import { TRIM_RANGE, loadWorld } from "../../../src/world/world";
 import { publicLand } from "../../../src/world/publicLand";
-import { worldSolids } from "../../../src/world/worldSolids";
+import { worldSolidParts, worldSolids } from "../../../src/world/worldSolids";
 import { parseRailway, trackAt, trimRailway } from "../../../src/world/railway";
 import { rasterMap } from "./mapRaster";
 import type { Chunk } from "../../../src/world/chunks";
@@ -196,7 +196,7 @@ world.group.updateMatrixWorld(true);
     const bridges = (j as { bridges?: number[][] }).bridges ?? [];
     if (bridges.length) world.addBridges(bridges.map((points) => ({ points, width: 6 })), "rail");
     world.setRailLine(r.points); // (a footbridge or a road over the line lifted clear of the trains, as the web game's)
-    world.setPlatforms(r.platforms); // (the floor on the platforms, as the web game's)
+    world.setPlatforms(r.platforms, r.platformWidths); // (the floor on the platforms, as the web game's)
     // the line's own height (the terrain and its bridges, never a road bridge over it), every 2 m along
     const heights: number[] = [];
     for (let a = 0; a <= r.length; a += 2) {
@@ -367,7 +367,9 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
 {
   const solids = worldSolids(world, manifest.tileSize);
   const values = solids.reduce((s, f) => s + f.length, 0);
-  const buf = new ArrayBuffer(4 + solids.length * 4 + values * 4);
+  // (and at the end, how many of them come first as the buildings and the castle: world.solid, for the walk
+  // network to keep its paths out of; a reader that doesn't know it stops before it)
+  const buf = new ArrayBuffer(4 + solids.length * 4 + values * 4 + 8);
   const view = new DataView(buf);
   let at = 0;
   view.setUint32(at, solids.length, true);
@@ -380,6 +382,8 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
       at += 4;
     }
   }
+  view.setUint32(at, world.solid.length, true);
+  view.setUint32(at + 4, worldSolidParts(world, manifest.tileSize).fences.length, true); // (the fences, right after: hopped in a jump)
   writeFileSync(out + "solids.bin", new Uint8Array(buf));
   console.log(`solids: ${solids.length} footprints, ${(buf.byteLength / 1048576).toFixed(1)} MB`);
 }

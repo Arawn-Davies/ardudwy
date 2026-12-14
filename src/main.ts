@@ -56,7 +56,7 @@ import { createExplosions } from "./world/explosions";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
-import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
+import { type ObstacleIndex, buildObstacleIndex, insideAny, resolve } from "./world/obstacles";
 import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import { type Building, isShopName } from "./world/buildings";
@@ -76,7 +76,7 @@ import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
 import { postSolid } from "./world/solids";
 import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./world/reservoir";
-import { type Railway, type Train, parseRailway, trackAt, trimRailway } from "./world/railway";
+import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, parseRailway, platformEnds, trackAt, trimRailway } from "./world/railway";
 import { CAR_LENGTH, type RunningTrain, besideCar, createTrainService } from "./world/trainService";
 import { signBoard } from "./world/signBoard";
 import { makeDewi, steerDewi } from "./npc/dewi";
@@ -85,7 +85,7 @@ import { buildWeaponMesh } from "./combat/weaponMesh";
 import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { inPoly, publicLand } from "./world/publicLand";
-import { worldSolids } from "./world/worldSolids";
+import { worldSolidParts } from "./world/worldSolids";
 import { createSplashProgress } from "./ui/splash";
 import { mapMarkers } from "./ui/mapMarkers";
 import { fallDamage } from "./player/walker";
@@ -292,6 +292,7 @@ async function start(): Promise<void> {
   carMesh.add(driver.group);
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
+  let hopIndex: ObstacleIndex | undefined; // everything but the fences: what's in your way in a jump
   let buildingIndex: ObstacleIndex | undefined; // the buildings alone (the walking camera keeps out of them)
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
   const clutterSolids: number[][] = [];
@@ -333,6 +334,7 @@ async function start(): Promise<void> {
     (x, z) => floorAt(x, z),
     (x, z, radius, probe) => {
       if (probe === "buildings") return buildingIndex ? resolve(x, z, radius, buildingIndex) : { x, z };
+      if (probe === "hop" && hopIndex && !indoors) return resolve(x, z, radius, hopIndex); // (in a jump: over the fences)
       if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
       let clear = obstacles ? resolve(x, z, radius, obstacles) : { x, z };
       // only asking (a parking spot, a place to put you): walls and the traffic, nothing moved on, no boundary
@@ -537,7 +539,8 @@ async function start(): Promise<void> {
     post(hinge.position.x, hinge.position.z);
     post(RESERVOIR_GATE.x + ux * (width / 2), RESERVOIR_GATE.z + uz * (width / 2));
   }
-  const walkGraph = buildWalkGraph(publicRoads);
+  // (no path through a building or the castle's walls: buildings and the castle are what `obstacles` holds now)
+  const walkGraph = buildWalkGraph(publicRoads, (x, z) => (obstacles ? insideAny(x, z, obstacles) : false));
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   // Dewi: one more, after the crowd (and before any police), twice the size, running the whole coast
   const DEWI = pedestrians.length;
@@ -1117,18 +1120,35 @@ async function start(): Promise<void> {
       // (every platform slab merged into one mesh: one draw, not one per slab)
       const slab = new THREE.MeshStandardMaterial({ color: 0x9a968c, roughness: 0.9 });
       const slabs: THREE.BufferGeometry[] = [];
-      for (const pl of r.platforms) {
+      // on the ground itself, as the ground you stand on is (a slab under the footbridge's steps was lifted onto them)
+      const under = (x: number, z: number) => Math.max(world.railHeight(x, z), SEA_LEVEL);
+      r.platforms.forEach((pl, k) => {
+        const width = r.platformWidths[k] ?? PLATFORM_WIDTH;
         for (let i = 0; i + 3 < pl.length; i += 2) {
           const ax = pl[i], az = pl[i + 1], bx = pl[i + 2], bz = pl[i + 3];
           const len = Math.hypot(bx - ax, bz - az);
           if (len < 0.5) continue;
           slabs.push(
-            new THREE.BoxGeometry(2.4, 0.9, len + 1.2)
+            new THREE.BoxGeometry(width, PLATFORM_HEIGHT, len + 1.2)
               .rotateY(Math.atan2(-(bx - ax), -(bz - az)))
-              .translate((ax + bx) / 2, ground((ax + bx) / 2, (az + bz) / 2) + 0.45, (az + bz) / 2),
+              .translate((ax + bx) / 2, under((ax + bx) / 2, (az + bz) / 2) + PLATFORM_HEIGHT / 2, (az + bz) / 2),
           );
         }
-      }
+        // a slope up at each end (as the ground you walk on, world.setPlatforms): a wedge, its top brought
+        // down to the ground at the foot
+        for (const e of platformEnds(pl, width)) {
+          const wedge = new THREE.BoxGeometry(width, PLATFORM_HEIGHT, PLATFORM_RAMP);
+          const v = wedge.attributes.position;
+          for (let k = 0; k < v.count; k++) if (v.getZ(k) > 0 && v.getY(k) > 0) v.setY(k, -PLATFORM_HEIGHT / 2);
+          wedge.computeVertexNormals();
+          const cx = e.x + (e.ux * PLATFORM_RAMP) / 2, cz = e.z + (e.uz * PLATFORM_RAMP) / 2;
+          slabs.push(wedge.rotateY(Math.atan2(-e.ux, -e.uz)).translate(cx, under(cx, cz) + PLATFORM_HEIGHT / 2, cz));
+        }
+      });
+      // the platforms as ground you stand on, before what stands on them (the shelter, the nameboard, the
+      // departure boards) is placed: those stood on the ground beneath, their legs buried in the slab
+      world.setPlatforms(r.platforms, r.platformWidths);
+      const stand = (x: number, z: number) => world.platformAt(x, z) ?? ground(x, z); // (on the platform, where it's on one)
       if (slabs.length) {
         const m = new THREE.Mesh(mergeGeometries(slabs)!, slab);
         m.name = "platforms";
@@ -1143,7 +1163,7 @@ async function start(): Promise<void> {
         const sx = p.x + rx * side * 5.5;
         const sz = p.z + rz * side * 5.5;
         const shelter = new THREE.Mesh(new THREE.BoxGeometry(3, 2.4, 1.4), new THREE.MeshStandardMaterial({ color: 0x2f4a3a, roughness: 0.6, transparent: true, opacity: 0.85 }));
-        shelter.position.set(sx, ground(sx, sz) + 1.2, sz);
+        shelter.position.set(sx, stand(sx, sz) + 1.2, sz);
         shelter.rotation.y = p.heading;
         shelter.castShadow = true;
         scene.add(shelter);
@@ -1164,7 +1184,7 @@ async function start(): Promise<void> {
         const along = Math.atan2(rx * side, rz * side);
         const nx = sx + rx * side * 1.5, nz = sz + rz * side * 1.5;
         const sign = signBoard(new THREE.CanvasTexture(c), 4, 1, { facing: along, bottom: 2.6 });
-        sign.position.set(nx, ground(nx, nz), nz);
+        sign.position.set(nx, stand(nx, nz), nz);
         scene.add(sign);
       }
       // departure boards under each station's sign, kept up to date from the timetable
@@ -1179,12 +1199,10 @@ async function start(): Promise<void> {
         const brx = Math.cos(tp.heading), brz = -Math.sin(tp.heading);
         const bside = Math.sign((spot.x - tp.x) * brx + (spot.z - tp.z) * brz) || 1;
         const board = signBoard(tex, 2.4, 1.2, { facing: Math.atan2(brx * bside, brz * bside), bottom: 1.1 });
-        board.position.set(spot.x, ground(spot.x, spot.z), spot.z);
+        board.position.set(spot.x, stand(spot.x, spot.z), spot.z);
         scene.add(board);
         boards.push({ name: spot.name, canvas: c, tex, shown: "" });
       }
-      // the platforms as ground you stand on, once everything on them is placed (on the ground beneath, as drawn)
-      world.setPlatforms(r.platforms);
       solidRebuild?.();
       minimap.addLine(r.points, "#2a2a2a", 3);
       minimap.addLine(r.points, "#e8e8e8", 1.5, [6, 6]);
@@ -2285,7 +2303,9 @@ async function start(): Promise<void> {
   // Everything solid besides buildings: walls, fences and hedges (not where the map has one across a road),
   // tree trunks, lampposts, the things outside front doors, and station shelters
   const solidThings = () => {
-    obstacles = buildObstacleIndex([...worldSolids(world, manifest.tileSize), ...clutterSolids, ...shelterSolids], manifest.tileSize);
+    const parts = worldSolidParts(world, manifest.tileSize);
+    obstacles = buildObstacleIndex([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids], manifest.tileSize);
+    hopIndex = buildObstacleIndex([...parts.buildings, ...parts.rest, ...clutterSolids, ...shelterSolids], manifest.tileSize);
   };
   solidThings();
   solidRebuild = solidThings;

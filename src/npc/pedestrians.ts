@@ -43,7 +43,18 @@ export type WalkGraph = {
 };
 
 /** The network of streets and paths, joined wherever two ways share a point. */
-export function buildWalkGraph(roads: Road[]): WalkGraph {
+/**
+ * The walking network. `inside(x, z)` says whether a point is inside a building or the castle's walls: a
+ * footpath's stretch through one is left out (the paths mapped across the castle's walls had people
+ * walking through them; a street's pavements are kept, beside the houses as they are).
+ */
+export function buildWalkGraph(roads: Road[], inside?: (x: number, z: number) => boolean): WalkGraph {
+  const through = (ax: number, az: number, bx: number, bz: number) => {
+    if (!inside) return false;
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5));
+    for (let k = 1; k < steps; k++) if (inside(ax + ((bx - ax) * k) / steps, az + ((bz - az) * k) / steps)) return true;
+    return false;
+  };
   const xs: number[] = [];
   const zs: number[] = [];
   const ids = new Map<string, number>();
@@ -68,6 +79,10 @@ export function buildWalkGraph(roads: Road[]): WalkGraph {
     for (let i = 0; i < road.points.length; i += 2) {
       const here = node(road.points[i], road.points[i + 1]);
       if (STREET.has(road.kind)) inTown.add(here);
+      if (prev !== undefined && prev !== here && !CARRIAGEWAY.has(road.kind) && through(xs[prev], zs[prev], xs[here], zs[here])) {
+        prev = here; // (through a wall: not walked)
+        continue;
+      }
       if (prev !== undefined && prev !== here) {
         if (!adj[prev].includes(here)) adj[prev].push(here);
         if (!adj[here].includes(prev)) adj[here].push(prev);

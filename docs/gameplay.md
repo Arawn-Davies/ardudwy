@@ -81,7 +81,9 @@ Bicycles stand about the towns (blue on the map). E gets on and off; it goes whe
 
 ### Trains and coaches
 
-The Cambrian Coast line runs through, with real stations, platforms, shelters and signs.
+The Cambrian Coast line runs through, with real stations, platforms, shelters and signs. The
+platforms are as wide as OpenStreetMap maps them, stand 0.9 m high and clear of the train's side,
+and you walk up the slope at either end to stand on them.
 
 - **Departures.** Departure boards and J show the next departures. After midnight they still show the
   evening's late trains.
@@ -128,8 +130,9 @@ lakes are drawn as land.
 
 ## People
 
-1,400 people walk the streets and paths of all the towns. Traffic drives on the left, busiest in the
-morning and evening rush and thin in the small hours.
+1,400 people walk the streets and paths of all the towns, round the castle's walls and the buildings,
+not through them. Traffic drives on the left, busiest in the morning and evening rush and thin in the
+small hours.
 
 - **Talking.** C talks to whoever's beside you, outdoors or in: locals, shop workers, pub regulars,
   dealers, the police. 1 to 4 choose your reply.

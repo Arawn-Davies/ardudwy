@@ -17,7 +17,10 @@ export type Railway = {
   at: number[];
   length: number;
   stations: Station[];
+  /** Each platform's centre line (mapped as an outline, the line down its middle). */
   platforms: number[][];
+  /** Each platform's width, metres. */
+  platformWidths: number[];
   crossings: [number, number][];
 };
 
@@ -27,11 +30,149 @@ export function parseRailway(json: unknown): Railway {
   const points = o.line as number[];
   const at = [0];
   for (let i = 2; i < points.length; i += 2) at.push(at[at.length - 1] + Math.hypot(points[i] - points[i - 2], points[i + 1] - points[i - 1]));
-  const rail = { points, at, length: at[at.length - 1], stations: [] as Station[], platforms: (o.platforms as number[][]) ?? [], crossings: (o.crossings as [number, number][]) ?? [] };
+  // (a railway already shaped, re-parsed when trimmed, brings its widths: its lines are kept as they are)
+  const given = (o as { platformWidths?: number[] }).platformWidths;
+  const shaped = ((o.platforms as number[][]) ?? []).map((pl, k) => (given?.[k] !== undefined ? { points: pl, width: given[k] } : platformShape(pl)));
+  const platforms = shaped.map((p) => clearOfTrack(p.points, points, p.width));
+  const platformWidths = shaped.map((p) => p.width);
+  const rail = { points, at, length: at[at.length - 1], stations: [] as Station[], platforms, platformWidths, crossings: (o.crossings as [number, number][]) ?? [] };
   rail.stations = (o.stations as { name: string; x: number; z: number }[])
     .map((s) => ({ ...s, along: nearestAlong(rail, s.x, s.z) }))
     .sort((a, b) => a.along - b.along);
   return rail;
+}
+
+/** A platform mapped as a line is drawn and stood on this wide (one mapped as an outline, as wide as it is). */
+export const PLATFORM_WIDTH = 2.4;
+
+/**
+ * A platform as a centre line and a width. Most are mapped as outlines (closed areas): their line runs
+ * down the middle, along their length, and their width is the outline's (they were drawn as a 2.4 m slab
+ * round the outline's edge, hollow, the edge on the track side over the rail). A line is kept as it is.
+ */
+export function platformShape(pl: number[]): { points: number[]; width: number } {
+  const n = pl.length / 2;
+  const closed = n >= 4 && Math.hypot(pl[0] - pl[pl.length - 2], pl[1] - pl[pl.length - 1]) < 0.5;
+  if (!closed) return { points: pl, width: PLATFORM_WIDTH };
+  // its long way: the main axis of its points
+  let mx = 0, mz = 0;
+  for (let i = 0; i < pl.length; i += 2) (mx += pl[i]), (mz += pl[i + 1]);
+  mx /= n;
+  mz /= n;
+  let sxx = 0, szz = 0, sxz = 0;
+  for (let i = 0; i < pl.length; i += 2) {
+    const dx = pl[i] - mx, dz = pl[i + 1] - mz;
+    sxx += dx * dx;
+    szz += dz * dz;
+    sxz += dx * dz;
+  }
+  const angle = 0.5 * Math.atan2(2 * sxz, sxx - szz);
+  const ax = Math.cos(angle), az = Math.sin(angle); // along
+  const cx = -az, cz = ax; // across
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < pl.length; i += 2) {
+    const s = (pl[i] - mx) * ax + (pl[i + 1] - mz) * az;
+    lo = Math.min(lo, s);
+    hi = Math.max(hi, s);
+  }
+  // across it every 2 m along: where the outline is, either side; the middle of that, and how wide
+  const points: number[] = [];
+  const widths: number[] = [];
+  const steps = Math.max(1, Math.ceil((hi - lo) / 2));
+  for (let k = 0; k <= steps; k++) {
+    const s = lo + 0.3 + ((hi - lo - 0.6) * k) / steps; // (just inside each end, where there's a section)
+    let a = Infinity, b = -Infinity;
+    for (let i = 0; i + 3 < pl.length; i += 2) {
+      const s0 = (pl[i] - mx) * ax + (pl[i + 1] - mz) * az, s1 = (pl[i + 2] - mx) * ax + (pl[i + 3] - mz) * az;
+      if ((s0 - s) * (s1 - s) > 0 || s0 === s1) continue;
+      const t = (s - s0) / (s1 - s0);
+      const c = ((pl[i] - mx) * cx + (pl[i + 1] - mz) * cz) * (1 - t) + ((pl[i + 2] - mx) * cx + (pl[i + 3] - mz) * cz) * t;
+      a = Math.min(a, c);
+      b = Math.max(b, c);
+    }
+    if (!(b > a)) continue;
+    const mid = (a + b) / 2;
+    points.push(mx + ax * s + cx * mid, mz + az * s + cz * mid);
+    widths.push(b - a);
+  }
+  if (points.length < 4) return { points: pl, width: PLATFORM_WIDTH };
+  widths.sort((p, q) => p - q);
+  return { points, width: Math.min(8, Math.max(1.5, widths[Math.floor(widths.length / 2)])) };
+}
+/** Half the train's width (its body is 2.8 m) and a hand's breadth: a platform's edge is no nearer the track's centre. */
+const PLATFORM_EDGE = 1.45;
+
+/**
+ * A platform's centre line, moved off the track where OpenStreetMap has it too close: every point at least
+ * PLATFORM_EDGE + half its width from the line, on the side the platform is on (mapped as the edge, or a
+ * little out, many came over the near rail).
+ */
+export function clearOfTrack(platform: number[], line: number[], width = PLATFORM_WIDTH): number[] {
+  const want = PLATFORM_EDGE + width / 2;
+  const nearest = (x: number, z: number) => {
+    let best = { d: Infinity, qx: 0, qz: 0, nx: 0, nz: 0, side: 0 };
+    for (let i = 0; i + 3 < line.length; i += 2) {
+      const ax = line[i], az = line[i + 1], dx = line[i + 2] - ax, dz = line[i + 3] - az;
+      const len2 = dx * dx + dz * dz;
+      if (len2 < 1e-9) continue;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2));
+      const qx = ax + t * dx, qz = az + t * dz;
+      const d = Math.hypot(x - qx, z - qz);
+      if (d < best.d) {
+        const len = Math.sqrt(len2);
+        const nx = -dz / len, nz = dx / len; // (the line's left-hand normal)
+        best = { d, qx, qz, nx, nz, side: (x - qx) * nx + (z - qz) * nz };
+      }
+    }
+    return best;
+  };
+  // which side of the line the platform is on, by its points as a whole
+  let side = 0;
+  for (let i = 0; i + 1 < platform.length; i += 2) side += nearest(platform[i], platform[i + 1]).side;
+  const s = side >= 0 ? 1 : -1;
+  const out = platform.slice();
+  for (let i = 0; i + 1 < out.length; i += 2) {
+    const n = nearest(out[i], out[i + 1]);
+    if (n.d > want + 10 || n.side * s >= want) continue; // (well away from the line, or clear of it already)
+    out[i] = n.qx + n.nx * s * want;
+    out[i + 1] = n.qz + n.nz * s * want;
+  }
+  return out;
+}
+
+/** How high a platform stands, and how long the slope up at each end is. */
+export const PLATFORM_HEIGHT = 0.9;
+export const PLATFORM_RAMP = 4;
+
+/** Each end of a platform: the foot of its slope, and the way up it (towards the platform). */
+export function platformEnds(platform: number[], width = PLATFORM_WIDTH): { x: number; z: number; ux: number; uz: number; w: number }[] {
+  const n = platform.length;
+  if (n < 4) return [];
+  const end = (x0: number, z0: number, x1: number, z1: number) => {
+    // (x0, z0) the end, (x1, z1) the point inside it
+    const len = Math.hypot(x1 - x0, z1 - z0) || 1;
+    const ux = (x1 - x0) / len, uz = (z1 - z0) / len;
+    return { x: x0 - ux * PLATFORM_RAMP, z: z0 - uz * PLATFORM_RAMP, ux, uz, w: width };
+  };
+  return [end(platform[0], platform[1], platform[2], platform[3]), end(platform[n - 2], platform[n - 1], platform[n - 4], platform[n - 3])];
+}
+
+/** A platform's line with its slopes on: run out PLATFORM_RAMP metres past each end. */
+export function withRamps(platform: number[]): number[] {
+  // (the slope's foot only: its width is the platform's)
+  const [a, b] = platformEnds(platform);
+  return a && b ? [a.x, a.z, ...platform, b.x, b.z] : platform;
+}
+
+/** How far up a platform's height (x, z) is: 0 at the foot of a slope, 1 on the platform. */
+export function platformRise(ends: { x: number; z: number; ux: number; uz: number; w: number }[], x: number, z: number): number {
+  let rise = 1;
+  for (const e of ends) {
+    const along = (x - e.x) * e.ux + (z - e.z) * e.uz;
+    const across = Math.abs((x - e.x) * -e.uz + (z - e.z) * e.ux);
+    if (along > -0.5 && along < PLATFORM_RAMP && across < e.w) rise = Math.min(rise, Math.max(0, along / PLATFORM_RAMP));
+  }
+  return rise;
 }
 
 /** How far along the line the point nearest (x, z) is. */
@@ -124,6 +265,7 @@ export function trimRailway(r: Railway, keep: (x: number, z: number) => boolean,
     line: points,
     stations: kept.map((s) => ({ name: s.name, x: s.x, z: s.z })),
     platforms: r.platforms,
+    platformWidths: r.platformWidths,
     crossings: r.crossings,
   });
 }

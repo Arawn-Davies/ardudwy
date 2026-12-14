@@ -189,3 +189,27 @@ def test_normalise_keeps_a_multipolygons_holes():
     [way] = normalise({"elements": [lake]}, lambda lon, lat: (lon, lat), "2026-12-14")["ways"]
     assert way["tags"] == {"natural": "water"}
     assert len(way["holes"]) == 1 and way["holes"][0][0] == [0.4, 0.4]
+
+
+def test_load_snapshot_adds_the_hand_mapped_additions(tmp_path):
+    (tmp_path / "osm-x.json").write_text(json.dumps({"crs": "EPSG:27700", "ways": [{"id": 1, "points": [[0, 0], [1, 1]], "tags": {"highway": "path"}}]}))
+    (tmp_path / "osm-additions.json").write_text(json.dumps({"crs": "EPSG:27700", "ways": [{"id": -1, "points": [[0, 0], [5, 0], [5, 5], [0, 0]], "tags": {"amenity": "parking"}}]}))
+    snap = load_snapshot(tmp_path / "osm-x.json")
+    assert [w["id"] for w in snap["ways"]] == [1, -1]
+
+
+def test_load_snapshot_without_additions_is_the_snapshot(tmp_path):
+    (tmp_path / "osm-x.json").write_text(json.dumps({"crs": "EPSG:27700", "ways": [{"id": 1, "points": [[0, 0], [1, 1]], "tags": {}}]}))
+    assert [w["id"] for w in load_snapshot(tmp_path / "osm-x.json")["ways"]] == [1]
+
+
+def test_the_repo_additions_hold_penyrhwylfas_car_park():
+    from pathlib import Path
+
+    more = json.loads((Path(__file__).parents[1] / "data" / "osm-additions.json").read_text(encoding="utf-8"))
+    assert more["crs"] == "EPSG:27700"
+    park = [w for w in more["ways"] if w["tags"].get("amenity") == "parking"]
+    assert park and all(w["id"] < 0 for w in more["ways"])
+    e = sum(p[0] for p in park[0]["points"]) / len(park[0]["points"])
+    n = sum(p[1] for p in park[0]["points"]) / len(park[0]["points"])
+    assert abs(e - 258248) < 30 and abs(n - 331900) < 30

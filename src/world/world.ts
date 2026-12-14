@@ -5,7 +5,8 @@ import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
 import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, addGates, buildPostAndRail, openAtRoads, parseBarriers, withBarbedWire } from "./barriers";
 import { type Building, buildBuildingGeometries, parseBuildings } from "./buildings";
 import { type Chunk, free, groupByChunk, splitAtTiles } from "./chunks";
-import { type BridgeLine, type Bridges, bridgeGeometry, buildBridges, deckAt } from "./bridges";
+import { type BridgeLine, type Bridges, bridgeGeometry, buildBridges, buildSurface, deckAt } from "./bridges";
+import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
@@ -69,7 +70,9 @@ export type LoadResult = {
   /** The railway's line, once it's loaded: a road or path bridge over it is lifted clear of the trains. */
   setRailLine: (line: number[]) => void;
   /** The stations' platforms (their centre lines): ground you stand on, 0.9 m up, not slabs you walk through. */
-  setPlatforms: (lines: number[][]) => void;
+  setPlatforms: (lines: number[][], widths?: number[]) => void;
+  /** The top of a station's platform at (x, z), or undefined off every platform. */
+  platformAt: (x: number, z: number) => number | undefined;
   /** The height the railway runs at: the terrain, or a railway bridge (never lifted onto a road bridge). */
   railHeight: (x: number, z: number) => number;
   /** Whether (x, z) is on a bridge deck (so not in the water beneath). */
@@ -450,7 +453,6 @@ export async function loadWorld(
   const bridgeMaterial = new THREE.MeshStandardMaterial({ color: 0xa7a59e, roughness: 0.85 }); // concrete
   let bridgeMesh: THREE.Mesh | undefined;
   let railLine: number[] | undefined;
-  const PLATFORM_WIDTH = 2.4, PLATFORM_HEIGHT = 0.9; // (as main.ts draws them)
   const addBridges = (lines: BridgeLine[], kind: "road" | "rail" = "road") => {
     (kind === "road" ? roadBridgeLines : railBridgeLines).push(...lines);
     const railFor = railLine ? { line: railLine, height: terrainHeight } : undefined;
@@ -510,6 +512,12 @@ export async function loadWorld(
     z1: (Math.max(...tzs) + 1) * tileSize - edge,
   };
   const floorHeight = (x: number, z: number) => {
+    // the stations' platforms: stood on (walking goes by this, not groundHeight: they were walked through)
+    const pl = platforms ? deckAt(platforms, x, z) : undefined;
+    if (pl !== undefined) return Math.max(pl, surfaceHeight(x, z));
+    return surfaceHeight(x, z);
+  };
+  const surfaceHeight = (x: number, z: number) => {
     const d = deck(x, z);
     if (d !== undefined) return Math.max(d, terrainHeight(x, z));
     const here = tileSurface(x, z);
@@ -903,7 +911,13 @@ export async function loadWorld(
     return !manifest.coarse || tileHeights.has(key) || tileFailedAt.has(key);
   };
   return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
-    setPlatforms: (lines: number[][]) => {
-      platforms = lines.length ? buildBridges(lines.map((points) => ({ points, width: PLATFORM_WIDTH })), (x, z) => terrainHeight(x, z) + PLATFORM_HEIGHT, -1000) : undefined;
-    }, railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
+    setPlatforms: (lines: number[][], widths: number[] = []) => {
+      // (each with a slope up at either end: a 0.9 m step was a wall, or a lucky jump)
+      const ends = lines.flatMap((pl, k) => platformEnds(pl, widths[k] ?? PLATFORM_WIDTH));
+      platforms = lines.length
+        ? buildSurface(lines.map((points, k) => ({ points: withRamps(points), width: widths[k] ?? PLATFORM_WIDTH })), (x, z) => terrainHeight(x, z) + PLATFORM_HEIGHT * platformRise(ends, x, z))
+        : undefined;
+    },
+    platformAt: (x: number, z: number) => (platforms ? deckAt(platforms, x, z) : undefined),
+    railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
 }

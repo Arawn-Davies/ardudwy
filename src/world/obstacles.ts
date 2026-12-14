@@ -78,6 +78,12 @@ function pushOut(x: number, z: number, radius: number, f: number[]): { x: number
 }
 
 /** Where a circle of `radius` asked to be at (x, z) ends up once buildings push back. */
+/** Whether (x, z) is inside any footprint (pushed out of one, it would move). */
+export function insideAny(x: number, z: number, index: ObstacleIndex): boolean {
+  const p = resolve(x, z, 0.05, index);
+  return Math.abs(p.x - x) + Math.abs(p.z - z) > 1e-6;
+}
+
 export function resolve(x: number, z: number, radius: number, index: ObstacleIndex): { x: number; z: number } {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return { x, z }; // (its cell loop would never end)
   let p = { x, z };
