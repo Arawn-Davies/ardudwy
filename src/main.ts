@@ -80,6 +80,10 @@ import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Trai
 import { CAR_LENGTH, type RunningTrain, besideCar, createTrainService } from "./world/trainService";
 import { signBoard } from "./world/signBoard";
 import { makeDewi, steerDewi } from "./npc/dewi";
+import { type Sheep, createFlockMesh, placeSheep, sheepNear, stepSheep } from "./world/sheep";
+
+const SHEEP_RANGE = 260; // metres: sheep further off aren't walked or drawn
+const SHEEP_DRAWN = 600;
 import { STEAL_REACH, TRAFFIC_NEAR, TRAFFIC_RADIUS, createTraffic } from "./npc/trafficSystem";
 import { buildWeaponMesh } from "./combat/weaponMesh";
 import { worldToBng } from "./world/coords";
@@ -2264,6 +2268,7 @@ async function start(): Promise<void> {
       roads: () => world.roads,
       barriers: () => world.barriers,
       peds: () => pedestrians,
+      flocks: () => flocks,
       groundHeight: (x: number, z: number) => Math.max(world.floorHeight(x, z), SEA_LEVEL),
       trains: () => trains,
       rail: () => rail,
@@ -2294,6 +2299,13 @@ async function start(): Promise<void> {
     };
   }
   roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
+  // sheep in the fields: flocks over the farmland and meadows, not on a road, in a building or in water
+  const flocks = placeSheep(manifest.tiles, manifest.tileSize, world.coverAt, (x, z) =>
+    wet(x, z) || (roadIndex ? onRoad(x, z, roadIndex) : false) || (obstacles ? insideAny(x, z, obstacles) : false));
+  const flockMesh = createFlockMesh(SHEEP_DRAWN);
+  scene.add(flockMesh.group);
+  let nearSheep: Sheep[] = [];
+  let sheepSince = Infinity;
   for (const f of world.failed) {
     const what = /^-?\d+_-?\d+$/.test(f.key)
       ? `Tile ${f.key}`
@@ -2985,6 +2997,14 @@ async function start(): Promise<void> {
     }
 
     combat.update(dt, combatClock);
+    // the sheep near the view: who's near looked at once a second, those walked and drawn
+    sheepSince += dt;
+    if (sheepSince > 1) {
+      sheepSince = 0;
+      nearSheep = sheepNear(flocks, camera.position.x, camera.position.z, SHEEP_RANGE, SHEEP_DRAWN);
+    }
+    stepSheep(nearSheep, dt, (x, z) => (obstacles ? resolve(x, z, 0.4, obstacles) : { x, z }));
+    flockMesh.update(nearSheep, (x, z) => Math.max(world.floorHeight(x, z), SEA_LEVEL));
     steerDewi(pedestrians[DEWI], combatClock); // (the castle for a while, then the beach)
     stepPedestrians(pedestrians, walkGraph, dt, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (x, z) => (obstacles ? resolve(x, z, 0.3, obstacles) : { x, z }));
     pedGrid = poseGrid(pedestrians, walkGraph, pedGrid); // where everyone is, once a frame (its arrays reused)

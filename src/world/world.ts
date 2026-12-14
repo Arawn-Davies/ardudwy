@@ -50,6 +50,8 @@ export type LoadResult = {
   solid: number[][];
   /** The height of the top of each of `solid` (a building's roof, the castle's masonry), the same order. */
   solidTops: number[];
+  /** The land cover at (x, z) by the coarse grid (8 m): "field", "grass", "woodland"..., or undefined off the map. */
+  coverAt: (x: number, z: number) => string | undefined;
   /** Every building that was read, with its kind and door. */
   buildings: Building[];
   /** Walls, fences and hedges, as lines. */
@@ -296,6 +298,8 @@ export async function loadWorld(
   // A world with a coarse height file: every tile's heights on a 4 m grid from the start, the detailed
   // ones fetched as you come near (update)
   const coarseHeights = new Map<string, Float32Array>();
+  const coarseCovers = new Map<string, Uint8Array>(); // each tile's land cover on the coarse grid
+  let coverSamples = 0;
   const coarseStandIns = new Map<string, THREE.Object3D>();
   if (manifest.coarse) {
     const c = manifest.coarse;
@@ -323,6 +327,10 @@ export async function loadWorld(
         coarseHeights.set(key, h);
         // the distant ground: every other coarse sample (as coarse as the old coarsest level)
         const per2 = cc ? cc.samples * cc.samples : 0;
+        if (covers && cc) {
+          coarseCovers.set(key, covers.subarray(k * per2, (k + 1) * per2));
+          coverSamples = cc.samples;
+        }
         const colour =
           covers && cc && manifest.cover
             ? coverColourer(covers.subarray(k * per2, (k + 1) * per2), cc.samples, (c.samples - 1) / (cc.samples - 1), manifest.cover.classes, COVER_VARIATION)
@@ -917,7 +925,16 @@ export async function loadWorld(
     const key = tileKey(tx, tz);
     return !manifest.coarse || tileHeights.has(key) || tileFailedAt.has(key);
   };
-  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, solidTops, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
+  const coverAt = (x: number, z: number) => {
+    if (!coverSamples || !manifest.cover) return undefined;
+    const tx = Math.floor(x / tileSize), tz = Math.floor(z / tileSize);
+    const c = coarseCovers.get(tileKey(tx, tz));
+    if (!c) return undefined;
+    const step = tileSize / (coverSamples - 1);
+    const i = Math.round((x - tx * tileSize) / step), j = Math.round((z - tz * tileSize) / step);
+    return manifest.cover.classes[c[j * coverSamples + i]];
+  };
+  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, solidTops, coverAt, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
     setPlatforms: (lines: number[][], widths: number[] = []) => {
       // (each with a slope up at either end: a 0.9 m step was a wall, or a lucky jump)
       const ends = lines.flatMap((pl, k) => platformEnds(pl, widths[k] ?? PLATFORM_WIDTH));

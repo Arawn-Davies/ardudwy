@@ -16,6 +16,8 @@ beyond come from OS Terrain 50.
 - **Streamed as you go.** Detailed ground is fetched near you and dropped far behind. Roads,
   buildings and plants are built in tile-sized pieces as you approach. Terrain gets coarser with
   distance.
+- **Sheep.** Flocks graze the farmland and meadows: each sheep grazes a while, head down, then
+  ambles a few metres and grazes again, keeping to its flock and its field. (Not on the Switch yet.)
 - **Where you are.** It shows under the corner map: a named area you're in (Castell Harlech, Traeth
   Harlech, an estate, the golf course), else the nearest town, village or hamlet. Harlech itself
   splits into its Upper and Lower Town.
