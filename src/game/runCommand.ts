@@ -72,6 +72,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       if (!d.spawn) return ["! Nothing to spawn here."];
       return a0 === "car" || a0 === "plane" || a0 === "jet" || a0 === "widebody" || a0 === "bike" ? [d.spawn(a0)] : ["! spawn car|plane|jet|widebody|bike"];
     case "give": {
+      if (!a0) return ["! give <weapon>|all|ammo|<drug> [n]|drugs"]; // (an empty name matches every weapon)
       // substances: give drugs (five of each), or give <substance> [how many]
       if (a0 === "drugs") {
         for (const sub of SUBSTANCES) d.habit.stash[sub.id] += 5;

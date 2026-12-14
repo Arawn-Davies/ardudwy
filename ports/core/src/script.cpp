@@ -369,7 +369,7 @@ std::unordered_map<std::string, uint32_t> Script::coverColours() {
 }
 
 
-void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ) {
+void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed) {
   JSContext* ctx = impl_->ctx;
   JSValue args[2] = {JS_NewFloat64(ctx, camX), JS_NewFloat64(ctx, camZ)};
   JSValue r = callMethod(ctx, impl_->game, "moversFrame", 2, args);
@@ -380,6 +380,17 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, a);
+  if (removed) {
+    JSValue rm = JS_GetPropertyStr(ctx, r, "removed");
+    for (int k = 0, n = int(num(ctx, rm, "length")); k < n; k++) {
+      JSValue v = JS_GetPropertyUint32(ctx, rm, uint32_t(k));
+      int32_t id = 0;
+      JS_ToInt32(ctx, &id, v);
+      removed->push_back(id);
+      JS_FreeValue(ctx, v);
+    }
+    JS_FreeValue(ctx, rm);
+  }
   JSValue d = JS_GetPropertyStr(ctx, r, "draws");
   for (int k = 0, n = int(num(ctx, d, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, d, uint32_t(k));

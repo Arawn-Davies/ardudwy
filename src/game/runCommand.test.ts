@@ -52,3 +52,9 @@ test("give all hands over every weapon", () => {
   runCommand("give all", d);
   expect(given.length).toBeGreaterThan(3);
 });
+
+test("a bare give says how to use it, and gives nothing", () => {
+  const { d, given } = deps();
+  expect(runCommand("give", d)[0]).toMatch(/^! give/);
+  expect(given).toEqual([]);
+});

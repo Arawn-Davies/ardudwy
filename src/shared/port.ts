@@ -337,6 +337,7 @@ const movers = new THREE.Group();
 const explosions = createExplosions((o) => movers.add(o), (o) => movers.remove(o));
 const moverIds = new Map<THREE.Mesh, number>();
 let moverNext = 0;
+let moverPrune = 0; // frames since the forgotten meshes were last cleared out
 let cullX = NaN, cullZ = NaN; // the camera, this frame (for leaving out what's too far off)
 const moverBaked = new Map<number, THREE.Color>(); // each mover's colour when it was first sent
 /**
@@ -413,7 +414,21 @@ export function moversFrame(camX = NaN, camZ = NaN) {
     c.updateMatrixWorld(true);
     walk(c);
   }
-  return { added, draws: [...by].map(([id, list]) => ({ id, matrices: new Float32Array(list), colours: new Float32Array(tints.get(id) ?? []), ...looks.get(id) })) };
+  // every few seconds, forget the meshes taken out of the scene for good (explosions, rooms left, aircraft
+  // cleared away), and tell the host which shapes to free, or both sides would keep every one ever seen
+  const removed: number[] = [];
+  if (++moverPrune >= 300) {
+    moverPrune = 0;
+    for (const [mesh, id] of moverIds) {
+      let o: THREE.Object3D | null = mesh;
+      while (o && o !== movers) o = o.parent;
+      if (o) continue;
+      moverIds.delete(mesh);
+      moverBaked.delete(id);
+      removed.push(id);
+    }
+  }
+  return { added, removed, draws: [...by].map(([id, list]) => ({ id, matrices: new Float32Array(list), colours: new Float32Array(tints.get(id) ?? []), ...looks.get(id) })) };
 }
 
 /** Everything solid (the bake's solids.bin), once it's read: the walls you and everyone walk round. */
@@ -508,7 +523,20 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       heading: () => yaw,
       car: () => car,
       respawn: (px: number, pz: number) => {
+        // out of everything, as the web game's leaveEverything: rooms, talk, the timetable, the train, the bike,
+        // and an aircraft left in the air is lost (cleared away straight off; the apron is restocked as usual)
         leaveIndoors();
+        endTalking();
+        ordering = undefined;
+        timetable = undefined;
+        riding = undefined;
+        if (cycling) getOffBike();
+        if (mode === "pilot" && ownPlane && !ownPlane.grounded) {
+          const e = airport?.fleet.find((f) => f.craft === ownPlane);
+          if (e) e.wreckedAt = -Infinity;
+          ownPlane.wrecked = true;
+        }
+        parachute = false;
         mode = "walk";
         walker.pos.x = px;
         walker.pos.z = pz;
@@ -1279,14 +1307,14 @@ export function createSky(minutes = 10 * 60, day = today()) {
   skyWeather = weather;
   return {
     /** Advance `dt` seconds, and say how the world is lit and what the clock says. */
-    tick(dt: number, rand = Math.random()) {
+    tick(dt: number, rand: () => number = Math.random) {
       stepClock(clock, dt * (god.on ? god.timeScale : 1));
       if (god.on && god.weather !== "any") {
         weather.kind = weather.next = god.weather;
         weather.blend = 1;
         weather.left = 9999;
       }
-      stepWeather(weather, dt, () => rand);
+      stepWeather(weather, dt, rand); // (a fresh number for each choice: which weather next, and for how long)
       // natural disasters: a one-in-a-hundred chance each game hour, as the web game's
       const driving = you && you.controls.mode() === "drive" ? you.controls.car() : undefined;
       const now = disasters.step((clock.day ?? 0) * 1440 + clock.minutes, dt, Date.now(), { weather, car: driving, habit });

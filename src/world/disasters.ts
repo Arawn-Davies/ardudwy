@@ -71,7 +71,8 @@ export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?
         }
       }
       const I = disaster ? intensityOf(disaster, nowMin) : 0;
-      if (disaster && nowMin > disaster.start + disaster.length) {
+      // over, or the clock turned back to before it began (God Mode, the console): ended either way
+      if (disaster && (nowMin > disaster.start + disaster.length || nowMin < disaster.start)) {
         o.say(disaster.kind === "surge" ? "The water's going down." : disaster.kind === "gale" ? "The wind's dropping." : "The ground's still at last.");
         disaster = undefined;
       }

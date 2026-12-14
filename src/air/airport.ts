@@ -49,15 +49,21 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
     const end = main.length - 2;
     Object.assign(AIRFIELD, { x: main[0], z: main[1], heading: Math.atan2(-(main[end] - main[0]), -(main[end + 1] - main[1])) });
   }
+  // an aircraft (or its wreck) gone for good: off the scene, and its geometry and materials (each its own) freed
+  const drop = (mesh: THREE.Object3D) => {
+    remove(mesh);
+    mesh.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      for (const mat of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) mat.dispose();
+    });
+  };
   // the flights: a take-off every half minute or so
   const flights: { plane: Plane; mesh: THREE.Group; waitUntil: number }[] = [];
   /** The flight's mesh, rebuilt when the next flight is a different kind. */
   const flightMesh = (f: { plane: Plane; mesh?: THREE.Group }) => {
     if (f.mesh?.userData.kind === f.plane.kind) return f.mesh;
-    if (f.mesh) {
-      remove(f.mesh);
-      f.mesh.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-    }
+    if (f.mesh) drop(f.mesh);
     const mesh = buildPlaneMesh(f.plane.kind);
     mesh.userData.kind = f.plane.kind;
     mesh.visible = false;
@@ -155,7 +161,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
         const f = fleet[i];
         if (f.craft.wrecked && f.wreckedAt === undefined) f.wreckedAt = secs;
         if (f.craft.wrecked && secs - (f.wreckedAt ?? secs) > 60) {
-          remove(f.mesh);
+          drop(f.mesh);
           fleet.splice(i, 1);
         }
       }
@@ -168,7 +174,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
           if (fleet.length >= FLEET_MAX) {
             const k = fleet.findIndex((f) => f.craft !== flying && Math.hypot(f.craft.x - me.x, f.craft.z - me.z) > 300);
             if (k >= 0) {
-              remove(fleet[k].mesh);
+              drop(fleet[k].mesh);
               fleet.splice(k, 1);
             }
           }
@@ -214,8 +220,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
     stepWrecks(secs: number) {
       for (let i = debris.length - 1; i >= 0; i--) {
         if (secs < debris[i].until) continue;
-        remove(debris[i].mesh);
-        debris[i].mesh.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+        drop(debris[i].mesh);
         debris.splice(i, 1);
       }
       for (let i = fires.length - 1; i >= 0; i--) if (secs >= fires[i].until) fires.splice(i, 1);

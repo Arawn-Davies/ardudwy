@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DISASTER_CHANCE, type Disaster, intensityOf, rollDisaster } from "./disasters";
+import { DISASTER_CHANCE, type Disaster, createDisasterRun, intensityOf, rollDisaster } from "./disasters";
 
 test("each hour there's a 1% chance of a disaster", () => {
   expect(DISASTER_CHANCE).toBe(0.01);
@@ -28,4 +28,15 @@ test("a disaster builds, peaks and dies away", () => {
   expect(intensityOf(d, 115)).toBeLessThan(1);
   expect(intensityOf(d, 160)).toBe(0);
   expect(intensityOf(d, 200)).toBe(0);
+});
+
+test("turning the clock back ends a disaster, not leaves it hanging", () => {
+  const said: string[] = [];
+  const run = createDisasterRun({ say: (t) => said.push(t) });
+  const w = { weather: { kind: "clear", next: "clear", blend: 1, left: 100 }, habit: { sanity: 100 }, rand: () => 0.99 };
+  run.start({ kind: "gale", start: 14 * 60, length: 0 });
+  run.step(14 * 60 + 5, 1, 0, w);
+  expect(run.current()).toBeDefined();
+  run.step(9 * 60, 1, 0, w); // the clock set back to 09:00
+  expect(run.current()).toBeUndefined();
 });

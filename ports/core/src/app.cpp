@@ -369,7 +369,19 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   {
     std::vector<Script::MoverShape> added;
     std::vector<Script::MoverDraw> draws;
-    script_->moversFrame(added, draws, view_.camX, view_.camZ);
+    std::vector<int> gone;
+    script_->moversFrame(added, draws, view_.camX, view_.camZ, &gone);
+    // shapes no longer in the scene: freed on the GPU
+    for (int id : gone) {
+      if (auto it = movers_.find(id); it != movers_.end()) {
+        it->second.free();
+        movers_.erase(it);
+      }
+      if (auto it = moverShapes_.find(id); it != moverShapes_.end()) {
+        it->second.free();
+        moverShapes_.erase(it);
+      }
+    }
     for (const auto& a : added) moverShapes_[a.id].upload(fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow));
     for (auto& [id, inst] : movers_) inst.count = 0;
     // the solid ones first, then the see-through (flames, smoke) over them
