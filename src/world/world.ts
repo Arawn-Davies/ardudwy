@@ -61,7 +61,7 @@ export type LoadResult = {
    * Fetch the detailed heights of the tiles near (x, z), a few at a time, and drop those far away (worlds
    * with a coarse height file only; otherwise every tile is detailed from the start). Call it each frame.
    */
-  update: (x: number, z: number) => void;
+  update: (x: number, z: number, distance?: number) => void;
   /** More bridges (the railway's), whose decks the ground then follows. */
   addBridges: (lines: BridgeLine[], kind?: "road" | "rail") => void;
   /** The height the railway runs at: the terrain, or a railway bridge (never lifted onto a road bridge). */
@@ -335,7 +335,7 @@ export async function loadWorld(
     return undefined;
   };
   // Detailed tiles fetched near the viewer and dropped far away (coarse worlds only)
-  const FINE_LOAD = 1600; // metres
+  const FINE_LOAD = 1600; // metres (times the distance setting, when that's more: the ground under what's drawn)
   const FINE_DROP = 2300;
   const MAX_FETCHING = 4;
   const fineChunks = new Map<string, Chunk>();
@@ -349,6 +349,9 @@ export async function loadWorld(
       .then(({ heights, colour }) => {
         tileHeights.set(key, heights);
         const chunk: Chunk = { build: fineBuild(t, heights, colour), parent: group, ...centreOf(t), range: fineRange, standIn: coarseStandIns.get(key) };
+        // whatever was built on this tile's coarse heights meanwhile (far-off buildings, or roads and walls
+        // after a failed fetch) is built again on the detailed ones
+        for (const c of chunks) if (c.tile === key && c.object) free(c);
         chunks.push(chunk);
         fineChunks.set(key, chunk);
       })
@@ -359,7 +362,8 @@ export async function loadWorld(
       })
       .finally(() => fetching.delete(key));
   };
-  const update = (x: number, z: number) => {
+  const update = (x: number, z: number, distance = 1) => {
+    const far = Math.max(1, distance);
     // window frames and doors: only near enough to see
     for (let i = trims.length - 1; i >= 0; i--) {
       const t = trims[i];
@@ -376,8 +380,8 @@ export async function loadWorld(
       const c = centreOf(t);
       const d = Math.hypot(c.x - x, c.z - z);
       const resting = Date.now() - (tileFailedAt.get(key) ?? -Infinity) < RETRY_MS;
-      if (d <= FINE_LOAD && !tileHeights.has(key) && !fetching.has(key) && !resting && coarseHeights.has(key)) want.push({ t, d });
-      else if (d > FINE_DROP && tileHeights.has(key)) {
+      if (d <= FINE_LOAD * far && !tileHeights.has(key) && !fetching.has(key) && !resting && coarseHeights.has(key)) want.push({ t, d });
+      else if (d > FINE_DROP * far && tileHeights.has(key)) {
         // far behind: drop the detailed heights and ground; the coarse stays
         const chunk = fineChunks.get(key);
         if (chunk) {
@@ -399,7 +403,8 @@ export async function loadWorld(
   if (manifest.coarse && near) {
     const close = manifest.tiles.filter((t) => {
       const c = centreOf(t);
-      return Math.hypot(c.x - near.x, c.z - near.z) <= tileSize * 1.5 && coarseHeights.has(tileKey(t.tx, t.tz));
+      // (2.2 tiles: wide enough that the castle, beside the default start, stands on detailed ground)
+      return Math.hypot(c.x - near.x, c.z - near.z) <= tileSize * 2.2 && coarseHeights.has(tileKey(t.tx, t.tz));
     });
     await Promise.all(close.map(startFine));
   }
@@ -527,7 +532,7 @@ export async function loadWorld(
             mesh.name = `roads:${surface}:${key}`;
             return shade(mesh);
           };
-          chunks.push({ build, parent: roadGroup, ...chunkCentre(key), range: ROAD_RANGE, ready: groundReady(key) });
+          chunks.push({ build, parent: roadGroup, ...chunkCentre(key), range: ROAD_RANGE, ready: groundReady(key), tile: key });
         }
       }
       group.add(roadGroup);
@@ -585,7 +590,7 @@ export async function loadWorld(
             mesh.name = `vegetation:${name}:${key}`;
             return shade(mesh);
           };
-          chunks.push({ build, parent: vegetationGroup, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE, ready: groundReady(key) });
+          chunks.push({ build, parent: vegetationGroup, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE, ready: groundReady(key), tile: key });
         }
       } catch (e) {
         failed.push({ key: `vegetation:${name}`, reason: reasonOf(e) });
@@ -624,7 +629,7 @@ export async function loadWorld(
             mesh.name = `barriers:${kind}:${key}`;
             return shade(mesh);
           };
-          chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key) });
+          chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
         }
       }
       // barbed-wire fences: wooden posts and three strands of wire
@@ -639,7 +644,7 @@ export async function loadWorld(
           fence.add(new THREE.Mesh(posts, postMaterial), new THREE.LineSegments(wire, wireMaterial));
           return shade(fence);
         };
-        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key) });
+        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
       }
       // ordinary fences: wooden posts and two rails (see-through, as fences are)
       const fenceMaterial = new THREE.MeshStandardMaterial({ color: 0x7a6248, roughness: 0.9 });
@@ -649,7 +654,7 @@ export async function loadWorld(
           mesh.name = `barriers:fence:${key}`;
           return shade(mesh);
         };
-        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key) });
+        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
       }
       group.add(barrierGroup);
     } catch (e) {
@@ -716,7 +721,9 @@ export async function loadWorld(
         piece.add(wallMesh, roofMesh, trimMesh, glassMesh);
         return shade(piece);
         };
-        chunks.push({ build, parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE });
+        // built as far off as they're seen (on the coarse heights out there), and built again on the detailed
+        // heights when those come, so floors, doors and windows sit where the rooms inside them are
+        chunks.push({ build, parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE, tile: key });
       }
       group.add(buildingGroup);
     } catch (e) {

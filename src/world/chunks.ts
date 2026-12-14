@@ -34,6 +34,8 @@ export type Chunk = {
   object?: THREE.Object3D;
   /** Whether it can be built yet (its ground's detailed heights have arrived); always, if absent. */
   ready?: () => boolean;
+  /** The tile whose ground it stands on: built before that tile's detailed heights came, it's rebuilt then. */
+  tile?: string;
 };
 
 /** Past range by this factor, plus this many metres, a hidden chunk is freed (so a quick turn back is free). */

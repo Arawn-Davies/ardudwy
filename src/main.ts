@@ -2276,7 +2276,7 @@ async function start(): Promise<void> {
     const focus = controls.player();
     followSun(focus.x, focus.y, focus.z);
     // build what's come into range (a couple of pieces a frame, nearest first) and free what's far behind
-    world.update(camera.position.x, camera.position.z); // detailed ground fetched near you, dropped far away
+    world.update(camera.position.x, camera.position.z, gfx.distance); // detailed ground fetched near you (as far as things are drawn), dropped far away
     streamChunks(world.chunks, camera.position.x, camera.position.z, gfx.distance, CHUNKS_PER_FRAME);
     // what you have taken, and what you pick up
     stepHabit(habit, dt);
