@@ -63,7 +63,7 @@ jobs:
       matrix:
         include:
           - name: macOS
-            os: macos-14
+            os: macos-latest  # (Apple Silicon; a pinned image is retired from under it)
             artifact: ardudwy-macos
             program: ports/desktop/out/package/Ardudwy.app/Contents/MacOS/Ardudwy
     runs-on: ${{ matrix.os }}
