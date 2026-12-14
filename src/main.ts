@@ -328,9 +328,18 @@ async function start(): Promise<void> {
     carMesh,
     START,
     (x, z) => floorAt(x, z),
-    (x, z, radius) => {
+    (x, z, radius, probe) => {
       if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
       let clear = obstacles ? resolve(x, z, radius, obstacles) : { x, z };
+      // only asking (a parking spot, a place to put you): walls and the traffic, nothing moved on, no boundary
+      if (probe) {
+        for (const p of trafficPoses) {
+          const d = Math.hypot(clear.x - p.x, clear.z - p.z);
+          if (d < radius + TRAFFIC_RADIUS && d > 1e-6) clear = { x: p.x + ((clear.x - p.x) / d) * (radius + TRAFFIC_RADIUS), z: p.z + ((clear.z - p.z) / d) * (radius + TRAFFIC_RADIUS) };
+        }
+        if (radius >= ON_FOOT && wet(clear.x, clear.z)) return { x: Infinity, z: Infinity }; // (no car in the water)
+        return clear;
+      }
       // the private reservoir's boundary can only be crossed through its open gate
       const was = radius >= ON_FOOT ? lastCarAt : lastWalkerAt;
       if (was && !canCross(was, clear, inReservoir, reservoirGate, RESERVOIR_GATE)) clear = { ...was };

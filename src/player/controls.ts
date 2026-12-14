@@ -40,7 +40,9 @@ export function attachControls(
   start: { yaw: number; pitch: number },
   floorAt: (x: number, z: number) => number,
   /** Where a body of `radius` asked to be at (x, z) can actually be, given what is solid. */
-  solidAt: (x: number, z: number, radius: number) => { x: number; z: number },
+  /** Where a body of `radius` may stand near (x, z); `probe` only asks (walls and traffic: a parking spot,
+   * a place to put you), moving nothing on and judging no boundary. */
+  solidAt: (x: number, z: number, radius: number, probe?: boolean) => { x: number; z: number },
   /** What the car's wheels are on at (x, z). */
   surfaceAt: (x: number, z: number) => Surface,
 ): {
@@ -125,7 +127,7 @@ export function attachControls(
   carMesh.visible = false;
 
   const placeCar = (x: number, z: number, heading: number) => {
-    const clear = solidAt(x, z, CAR_RADIUS); // never inside a building
+    const clear = solidAt(x, z, CAR_RADIUS, true); // never inside a building
     car = newCar(clear.x, clear.z, heading);
     stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, floorAt);
     carMesh.visible = true;
@@ -155,11 +157,26 @@ export function attachControls(
     tell(fresh ? "Out you get." : `Your car's ${where}.`);
   };
   let parking: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[] = () => [];
+  /**
+   * Whether a car fits at (x, z) facing `heading`: its nose and tail clear of walls too (a circle at its middle
+   * let the car's ends into a house front), not steeper than a bank along its length (it sat nose up against
+   * a wall, or nose down in a kerb), and not on top of you (at (px, pz)).
+   */
+  const fits = (x: number, z: number, heading: number, px: number, pz: number) => {
+    if (Math.hypot(x - px, z - pz) < 3) return false;
+    const fx = -Math.sin(heading), fz = -Math.cos(heading);
+    const ends = [1.9, -1.9].map((d) => ({ x: x + fx * d, z: z + fz * d }));
+    for (const e of ends) {
+      const c = solidAt(e.x, e.z, 0.9, true);
+      if (Math.hypot(c.x - e.x, c.z - e.z) > 0.25) return false;
+    }
+    return Math.abs(floorAt(ends[0].x, ends[0].z) - floorAt(ends[1].x, ends[1].z)) < 1.1;
+  };
   const summonCar = (x: number, z: number, heading: number): string => {
     // on a road: beside you on it, then further along it, facing along it
     for (const spot of parking(x, z)) {
-      const clear = solidAt(spot.x, spot.z, CAR_RADIUS);
-      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5) {
+      const clear = solidAt(spot.x, spot.z, CAR_RADIUS, true);
+      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5 && fits(clear.x, clear.z, spot.heading, x, z)) {
         placeCar(clear.x, clear.z, spot.heading);
         return `${Math.round(Math.hypot(clear.x - x, clear.z - z))} m away`;
       }
@@ -173,8 +190,8 @@ export function attachControls(
       { x: x + fx * 10, z: z + fz * 10 }, { x: x - fx * 10, z: z - fz * 10 },
     ];
     for (const spot of spots) {
-      const clear = solidAt(spot.x, spot.z, CAR_RADIUS);
-      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5) {
+      const clear = solidAt(spot.x, spot.z, CAR_RADIUS, true);
+      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5 && fits(clear.x, clear.z, heading, x, z)) {
         placeCar(clear.x, clear.z, heading);
         return `${Math.round(Math.hypot(clear.x - x, clear.z - z))} m away`;
       }
@@ -184,8 +201,8 @@ export function attachControls(
       for (let k = 0; k < 16; k++) {
         const a = heading + (k * Math.PI) / 8;
         const sx = x - Math.sin(a) * r, sz = z - Math.cos(a) * r;
-        const clear = solidAt(sx, sz, CAR_RADIUS);
-        if (Math.hypot(clear.x - sx, clear.z - sz) < 0.5) {
+        const clear = solidAt(sx, sz, CAR_RADIUS, true);
+        if (Math.hypot(clear.x - sx, clear.z - sz) < 0.5 && fits(clear.x, clear.z, heading, x, z)) {
           placeCar(clear.x, clear.z, heading);
           return `${Math.round(Math.hypot(clear.x - x, clear.z - z))} m away`;
         }
@@ -202,7 +219,26 @@ export function attachControls(
   };
   let startView = true; // still on the view the game starts on (no save, not yet walked)
   const startWalking = (x: number, y: number, z: number) => {
-    // exactly where you're put, even in mid-air (out of flying: where the camera was; you fall from there)
+    // exactly where you're put, even in mid-air (out of flying: where the camera was; you fall from there),
+    // but never inside a building (dropped into its footprint, you stood in its glimpse of a room, outdoors)
+    let out = solidAt(x, z, WALKER_RADIUS, true);
+    // a terrace pushes you from one house into the next: if that didn't settle, the nearest clear ground
+    const settled = (p: { x: number; z: number }) => {
+      const again = solidAt(p.x, p.z, WALKER_RADIUS, true);
+      return Math.hypot(again.x - p.x, again.z - p.z) < 0.05;
+    };
+    if (!settled(out))
+      search: for (let r = 1; r <= 40; r += 1)
+        for (let k = 0; k < 16; k++) {
+          const a = (k * Math.PI) / 8;
+          const p = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
+          if (settled(p)) {
+            out = p;
+            break search;
+          }
+        }
+    x = out.x;
+    z = out.z;
     walker.pos.set(x, Math.max(floorAt(x, z), y), z);
     walker.vy = 0;
     walker.grounded = false;
@@ -479,6 +515,19 @@ export function attachControls(
           p.y = Math.min(p.y, walker.pos.y + INDOOR_HEIGHT);
         } else {
           p.copy(followCamera(walker.pos, yaw, pitch, FOLLOW_DISTANCE, SHOULDER));
+          // not inside a building behind you (it swung in through the wall, and showed the room within): drawn
+          // in along the line from you till it's clear
+          const fx = p.x, fz = p.z;
+          for (let k = 10; k >= 1; k--) {
+            const t = k / 10;
+            const qx = walker.pos.x + (fx - walker.pos.x) * t, qz = walker.pos.z + (fz - walker.pos.z) * t;
+            const c = solidAt(qx, qz, 0.2, true);
+            if (Math.hypot(c.x - qx, c.z - qz) < 0.01 || k === 1) {
+              p.x = qx;
+              p.z = qz;
+              break;
+            }
+          }
           keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
         }
       }
