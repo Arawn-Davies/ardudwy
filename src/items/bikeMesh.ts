@@ -40,6 +40,7 @@ export const BIKE_SEAT = { y: 0.29, z: 0.27 };
 export function buildBikeMesh(colour = 0x2a6fb0): THREE.Group {
   const bike = new THREE.Group();
   bike.name = "bicycle";
+  bike.userData.colour = colour; // (its paint goes with it: worked out from where it stands, it changed as it moved)
   material ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.3 });
   const mesh = new THREE.Mesh(bikeGeometry(colour), material);
   mesh.castShadow = true;

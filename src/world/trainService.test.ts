@@ -46,3 +46,18 @@ test("you can board from anywhere beside a carriage, the station's own spot too,
   expect(besideCar(car, 9, 0)).toBe(false); // across the way
   expect(besideCar(car, 0, -16)).toBe(false); // past its end
 });
+
+test("a train placed just short of a station is slow enough to stop at it, not run through", async () => {
+  const { stepTrain } = await import("./railway");
+  const day = 3;
+  const svc = servicesFor(day, rail).find((s) => !s.replaced && s.dir === 1)!;
+  // the moment it's 50 m short of Middle by the timetable
+  let at = -1;
+  for (let m = 0; m < 600 && at < 0; m += 0.01) if (Math.abs(alongAfter(svc, rail, m * 2) - 4950) < 2) at = m;
+  const service = createTrainService(rail, () => 0, () => {});
+  service.dispatch(day, svc.depart + svc.delay + at);
+  const t = service.trains[0].t;
+  let arrived = "";
+  for (let k = 0; k < 600 && !arrived; k++) arrived = stepTrain(t, rail, 0.1)?.arrived ?? "";
+  expect(arrived).toBe("Middle");
+});

@@ -86,7 +86,14 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
             if (st) {
               t.at = st.name;
               t.waiting = DWELL / 2;
-            } else t.speed = LINE_SPEED * 0.8;
+            } else {
+              // at speed, but no faster than it can still stop at the next station from (placed just short of
+              // one at full speed, it ran straight through)
+              const ahead = rail.stations.filter((x) => (x.along - along) * svc.dir > 0.5);
+              const next = svc.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
+              const togo = Math.abs((next ? next.along : svc.dir === 1 ? rail.length : 0) - along);
+              t.speed = Math.min(LINE_SPEED * 0.8, Math.sqrt(2 * 0.7 * Math.max(0, togo - 0.5)));
+            }
             return t;
           };
           const slot = trains.find((x) => x.done);

@@ -456,8 +456,8 @@ void App::hud(int width, int height) {
     auto label = [&](const std::string& t) { return text_->width(t, fs); };
     // whole pounds as they are, pence when there are any (as the web game's)
     char cashText[32];
-    const long pence = std::lround(h.cash * 100.0f);
-    if (pence % 100 == 0) std::snprintf(cashText, sizeof cashText, "%ld", pence / 100);
+    const long long pence = std::llround(h.cash * 100.0);
+    if (pence % 100 == 0) std::snprintf(cashText, sizeof cashText, "%lld", pence / 100);
     else std::snprintf(cashText, sizeof cashText, "%.2f", pence / 100.0);
     const std::string police = "Police", money = std::string("£") + cashText;
     const float ringW = h.maxWanted * 12 * s;

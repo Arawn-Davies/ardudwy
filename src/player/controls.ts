@@ -42,7 +42,7 @@ export function attachControls(
   /** Where a body of `radius` asked to be at (x, z) can actually be, given what is solid. */
   /** Where a body of `radius` may stand near (x, z); `probe` only asks (walls and traffic: a parking spot,
    * a place to put you), moving nothing on and judging no boundary. */
-  solidAt: (x: number, z: number, radius: number, probe?: boolean) => { x: number; z: number },
+  solidAt: (x: number, z: number, radius: number, probe?: boolean | "buildings") => { x: number; z: number },
   /** What the car's wheels are on at (x, z). */
   surfaceAt: (x: number, z: number) => Surface,
 ): {
@@ -55,7 +55,8 @@ export function attachControls(
   /** Which way you face (0 north, positive turns left). */
   heading(): number;
   /** Put you on foot at (x, z), out of the car. */
-  respawn(x: number, z: number): void;
+  /** Put you on foot at (x, z), out of whatever you were in; `exact`, just there (carried on a train). */
+  respawn(x: number, z: number, exact?: boolean): void;
   /** Turn to look along `yaw` and `pitch`. */
   look(yaw: number, pitch: number): void;
   /** Everything needed to put you back where you were. */
@@ -127,7 +128,10 @@ export function attachControls(
   carMesh.visible = false;
 
   const placeCar = (x: number, z: number, heading: number) => {
-    const clear = solidAt(x, z, CAR_RADIUS, true); // never inside a building
+    // never inside a building; and where the probe says no at all (the water), the world's own answer (the
+    // bank), never "nowhere" (a car at Infinity hung the game)
+    const probed = solidAt(x, z, CAR_RADIUS, true);
+    const clear = Number.isFinite(probed.x) && Number.isFinite(probed.z) ? probed : solidAt(x, z, CAR_RADIUS);
     car = newCar(clear.x, clear.z, heading);
     stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, floorAt);
     carMesh.visible = true;
@@ -222,17 +226,18 @@ export function attachControls(
     placeCar(spots[0].x, spots[0].z, heading);
     return "right beside you";
   };
+  let camReach = 1; // how far out the walking camera is, of its full distance (drawn in by a building behind you)
   let startView = true; // still on the view the game starts on (no save, not yet walked)
-  const startWalking = (x: number, y: number, z: number) => {
+  const startWalking = (x: number, y: number, z: number, exact = false) => {
     // exactly where you're put, even in mid-air (out of flying: where the camera was; you fall from there),
     // but never inside a building (dropped into its footprint, you stood in its glimpse of a room, outdoors)
-    let out = solidAt(x, z, WALKER_RADIUS, true);
+    let out = exact ? { x, z } : solidAt(x, z, WALKER_RADIUS, true);
     // a terrace pushes you from one house into the next: if that didn't settle, the nearest clear ground
     const settled = (p: { x: number; z: number }) => {
       const again = solidAt(p.x, p.z, WALKER_RADIUS, true);
       return Math.hypot(again.x - p.x, again.z - p.z) < 0.05;
     };
-    if (!settled(out))
+    if (!exact && !settled(out))
       search: for (let r = 1; r <= 40; r += 1)
         for (let k = 0; k < 16; k++) {
           const a = (k * Math.PI) / 8;
@@ -397,9 +402,9 @@ export function attachControls(
       yaw = y;
       pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, p));
     },
-    respawn: (x: number, z: number) => {
+    respawn: (x: number, z: number, exact = false) => {
       if (car) car.speed = 0;
-      startWalking(x, floorAt(x, z), z);
+      startWalking(x, floorAt(x, z), z, exact);
       figure.visible = true;
     },
     mph: () => (car ? Math.abs(car.speed) * MPH : 0),
@@ -520,19 +525,26 @@ export function attachControls(
           p.y = Math.min(p.y, walker.pos.y + INDOOR_HEIGHT);
         } else {
           p.copy(followCamera(walker.pos, yaw, pitch, FOLLOW_DISTANCE, SHOULDER));
-          // not inside a building behind you (it swung in through the wall, and showed the room within): drawn
-          // in along the line from you till it's clear
-          const fx = p.x, fz = p.z;
-          for (let k = 10; k >= 1; k--) {
-            const t = k / 10;
-            const qx = walker.pos.x + (fx - walker.pos.x) * t, qz = walker.pos.z + (fz - walker.pos.z) * t;
-            const c = solidAt(qx, qz, 0.2, true);
-            if (Math.hypot(c.x - qx, c.z - qz) < 0.01 || k === 1) {
-              p.x = qx;
-              p.z = qz;
-              break;
+          // not inside a building behind you (it swung in through the wall, and showed the room within): out from
+          // your head along the line to it, as far as the first building, and its height drawn in with it. Only
+          // buildings (a tree, a lamp or a car behind you made it jump in and out); eased back out, not snapped;
+          // not under a parachute (whatever's far below isn't behind you)
+          const head = { x: walker.pos.x, y: walker.pos.y + 1.6, z: walker.pos.z };
+          let reach = 1;
+          if (!parachute)
+            for (let k = 1; k <= 10; k++) {
+              const t = k / 10;
+              const qx = head.x + (p.x - head.x) * t, qz = head.z + (p.z - head.z) * t;
+              const c = solidAt(qx, qz, 0.25, "buildings");
+              if (Math.hypot(c.x - qx, c.z - qz) > 0.01) {
+                reach = Math.max(0.15, (k - 1) / 10);
+                break;
+              }
             }
-          }
+          camReach = reach < camReach ? reach : Math.min(reach, camReach + 0.04); // in at once, out slowly
+          p.x = head.x + (p.x - head.x) * camReach;
+          p.y = head.y + (p.y - head.y) * camReach;
+          p.z = head.z + (p.z - head.z) * camReach;
           keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
         }
       }

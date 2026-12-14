@@ -79,6 +79,7 @@ function pushOut(x: number, z: number, radius: number, f: number[]): { x: number
 
 /** Where a circle of `radius` asked to be at (x, z) ends up once buildings push back. */
 export function resolve(x: number, z: number, radius: number, index: ObstacleIndex): { x: number; z: number } {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return { x, z }; // (its cell loop would never end)
   let p = { x, z };
   for (let pass = 0; pass < 4; pass++) {
     let moved = false;

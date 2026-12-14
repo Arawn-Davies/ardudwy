@@ -29,7 +29,7 @@ struct PadInput {
 struct HudView {
   float health = 100, sanity = 100;
   int wanted = 0, maxWanted = 5;
-  float cash = 0;  // pounds and pence (as an int, a £4.20 pint left £95 showing for £95.80)
+  double cash = 0;  // pounds and pence (as an int, a £4.20 pint left £95 showing for £95.80)
   std::string weapon, word, cause;
 };
 

@@ -835,6 +835,17 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         return `${Math.round(Math.hypot(clear.x - x0, clear.z - z0))} m away`;
       }
     }
+    // nowhere that fits (a steep lane): the first road spot that's merely clear, before the kerb beside you
+    for (const spot of roadSpots(townRoads, x0, z0)) {
+      const clear = solidAt(spot.x, spot.z, CAR_RADIUS, true);
+      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5) {
+        const damage = fresh ? 0 : car.damage;
+        car = newCar(clear.x, clear.z, spot.heading);
+        car.damage = damage;
+        stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
+        return `${Math.round(Math.hypot(clear.x - x0, clear.z - z0))} m away`;
+      }
+    }
     const at = clearOf(x0 + Math.cos(yaw) * 3, z0 - Math.sin(yaw) * 3, CAR_RADIUS);
     const damage = fresh ? 0 : car.damage;
     car = newCar(at.x, at.z, yaw);
@@ -1015,7 +1026,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         }
       }
       if (best) {
-        cycling = { carAt: { x: car.x, z: car.z, heading: car.heading, damage: car.damage }, colour: bikeColourFor(best) };
+        cycling = { carAt: { x: car.x, z: car.z, heading: car.heading, damage: car.damage }, colour: (best.mesh.userData.colour as number | undefined) ?? bikeColourFor(best) };
         best.mesh.visible = false;
         car = newCar(best.x, best.z, best.heading);
         car.tune = BIKE_POWER;

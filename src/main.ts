@@ -290,6 +290,7 @@ async function start(): Promise<void> {
   carMesh.add(driver.group);
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
+  let buildingIndex: ObstacleIndex | undefined; // the buildings alone (the walking camera keeps out of them)
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
   const clutterSolids: number[][] = [];
   const shelterSolids: number[][] = [];
@@ -329,6 +330,7 @@ async function start(): Promise<void> {
     START,
     (x, z) => floorAt(x, z),
     (x, z, radius, probe) => {
+      if (probe === "buildings") return buildingIndex ? resolve(x, z, radius, buildingIndex) : { x, z };
       if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
       let clear = obstacles ? resolve(x, z, radius, obstacles) : { x, z };
       // only asking (a parking spot, a place to put you): walls and the traffic, nothing moved on, no boundary
@@ -338,6 +340,9 @@ async function start(): Promise<void> {
           if (d < radius + TRAFFIC_RADIUS && d > 1e-6) clear = { x: p.x + ((clear.x - p.x) / d) * (radius + TRAFFIC_RADIUS), z: p.z + ((clear.z - p.z) / d) * (radius + TRAFFIC_RADIUS) };
         }
         if (radius >= ON_FOOT && wet(clear.x, clear.z)) return { x: Infinity, z: Infinity }; // (no car in the water)
+        // nor over the reservoir's fence from you (as the Switch's): a car put there snapped back, or stayed
+        const me = lastWalkerAt ?? clear;
+        if (inReservoir(clear.x, clear.z) !== inReservoir(me.x, me.z)) return { x: Infinity, z: Infinity };
         return clear;
       }
       // the private reservoir's boundary can only be crossed through its open gate
@@ -459,6 +464,7 @@ async function start(): Promise<void> {
     signs.push(sprite);
   }
   obstacles = buildObstacleIndex(world.solid, manifest.tileSize);
+  buildingIndex = obstacles;
 
   // The private reservoir (you hold the key to its gate) and the airfield's airside: no place for walkers or traffic
   const land = publicLand(world);
@@ -599,7 +605,7 @@ async function start(): Promise<void> {
         const car = controls.car();
         cycling = { carAt: car ? { x: car.x, z: car.z, heading: car.heading, damage: car.damage } : { x: b.x, z: b.z, heading: b.heading, damage: 0 } };
         b.mesh.visible = false;
-        riderPaint = bikeColourFor(b);
+        riderPaint = (b.mesh.userData.colour as number | undefined) ?? bikeColourFor(b);
         controls.parkCarAt(b.x, b.z, b.heading);
         const bike = controls.car();
         if (bike) {
@@ -2756,7 +2762,7 @@ async function start(): Promise<void> {
             overlay.say(`${ev.arrived}. You get off the train.`);
           } else {
             const p = trainPose(k, 1);
-            controls.respawn(p.x, p.z); // you ride in the back car
+            controls.respawn(p.x, p.z, true); // you ride in the back car (exactly there: no push-out each frame)
           }
         } else if (controls.mode() === "walk" && t.speed > 2) {
           // standing on the line in front of a moving train is the end of you
