@@ -101,14 +101,15 @@ on the airside except the staff, a fire engine and an ambulance.
 |---|---|---|---|---|
 | Light aircraft | 8 m, high wing | about 140 knots | about 55 knots | very little |
 | Twin-jet airliner | 33 m, 34 m span | about 440 knots | about 150 knots | about 1 km |
-| Tri-jet wide-body | 55 m, 50 m span | about 440 knots | about 165 knots | about 1.4 km |
+| Tri-jet wide-body | 55 m, 50 m span | about 440 knots | about 165 knots | about 0.9 km (in about 22 seconds) |
 
 - **Parked planes.** The apron has one of each airliner as well as light aircraft, and more stand
   outside the hangars. Take one and another is wheeled out shortly.
 - **Air traffic.** Flights come and go all the time, mostly light aircraft with the odd airliner.
   One in a hundred dives on wherever you are.
-- **Landing and crashing.** Land gently with the wings level. A crash leaves a burnt, broken wreck
-  where it came down.
+- **Landing and crashing.** Land gently with the wings level. Flying into a building or the castle
+  below its top is a crash; skimming low over fences, walls, hedges and trees isn't. A crash leaves
+  a burnt, broken wreck where it came down.
 - **Bailing out.** E in the air bails you out under a parachute. The aircraft flies on, nose
   dropping, until it comes down, and goes up in a fireball. E again cuts the parachute away, and you
   fall.

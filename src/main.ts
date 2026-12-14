@@ -56,7 +56,7 @@ import { createExplosions } from "./world/explosions";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
-import { type ObstacleIndex, buildObstacleIndex, insideAny, resolve } from "./world/obstacles";
+import { type ObstacleIndex, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, resolve, topNear } from "./world/obstacles";
 import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import { type Building, isShopName } from "./world/buildings";
@@ -292,6 +292,7 @@ async function start(): Promise<void> {
   carMesh.add(driver.group);
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
+  let airTops: TopIndex | undefined;
   let hopIndex: ObstacleIndex | undefined; // everything but the fences: what's in your way in a jump
   let buildingIndex: ObstacleIndex | undefined; // the buildings alone (the walking camera keeps out of them)
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
@@ -498,6 +499,9 @@ async function start(): Promise<void> {
     signs.push(sign);
   }
   obstacles = buildObstacleIndex(world.solid, manifest.tileSize);
+  // what an aircraft flies into: buildings and the castle, to the height of their tops (not every fence,
+  // tree and lamppost under 14 m, as a flat footprint: low over a field was a crash)
+  airTops = buildTopIndex(world.solid, world.solidTops, manifest.tileSize);
   buildingIndex = obstacles;
 
   // The private reservoir (you hold the key to its gate) and the airfield's airside: no place for walkers or traffic
@@ -2886,10 +2890,11 @@ async function start(): Promise<void> {
       const secs = now / 1000;
       if (controls.mode() === "pilot" && !ownPlane.wrecked) {
         let ev = stepAircraft(ownPlane, controls.flightInput(dt), dt, airGround);
-        // flying into a building, low down, is a crash too; on the ground it stops you (a crash if fast)
-        if (!ownPlane.wrecked && obstacles && ownPlane.y - airGround(ownPlane.x, ownPlane.z) < 14) {
+        // flying into a building or the castle, below its top, is a crash too; on the ground it stops you (a
+        // crash if fast)
+        if (!ownPlane.wrecked && obstacles && airTops && ownPlane.y < topNear(ownPlane.x, ownPlane.z, 2, airTops)) {
           const c = resolve(ownPlane.x, ownPlane.z, 2, obstacles);
-          if (Math.hypot(c.x - ownPlane.x, c.z - ownPlane.z) > 0.3) {
+          {
             if (ownPlane.grounded && ownPlane.speed < 12) {
               ownPlane.x = c.x;
               ownPlane.z = c.z;
@@ -2932,7 +2937,7 @@ async function start(): Promise<void> {
           continue;
         }
         let ev = stepAircraft(a, UNPILOTED, dt, airGround);
-        if (obstacles && a.y - airGround(a.x, a.z) < 14 && Math.hypot(resolve(a.x, a.z, 2, obstacles).x - a.x, resolve(a.x, a.z, 2, obstacles).z - a.z) > 0.3) ev = "crash";
+        if (airTops && a.y < topNear(a.x, a.z, 2, airTops)) ev = "crash";
         if (ev === "landed" || ev === "crash" || a.grounded) {
           a.wrecked = true;
           unpiloted.delete(a);
