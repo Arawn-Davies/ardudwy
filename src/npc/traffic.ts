@@ -6,8 +6,9 @@ import type { Road } from "../world/roads";
  * at random at junctions. How many are about follows the time of day.
  */
 
-const DRIVABLE = new Set(["primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "service"]);
+const DRIVABLE = new Set(["trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "service"]);
 const LIMIT: Record<string, number> = {
+  trunk: 22, // about 50 mph on the A487 by Porthmadog
   primary: 20, // about 45 mph on the A496 out of town
   secondary: 15,
   tertiary: 13.4,

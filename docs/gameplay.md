@@ -7,7 +7,8 @@ Everything the game does, by subject. The keys and buttons are in [controls.md](
 The world runs along the A496 and the Cambrian Coast line: from Tal-y-bont and Dyffryn Ardudwy, past
 Llanbedr and its airfield, through Llandanwg, Llanfair and Harlech, past Ynys and Talsarnau, over Pont
 Briwet to Penrhyndeudraeth, Minffordd and Portmeirion, and along the Cob (the A487) to Porthmadog and
-up to Tremadog. The terrain is the real ground from 1 m LiDAR. Roads,
+up to Tremadog (the A487 has its traffic and street lights like the A496). The terrain is the real
+ground from 1 m LiDAR. Roads,
 the railway, buildings, walls, fences, hedges, woods and water come from OpenStreetMap. The hills
 beyond come from OS Terrain 50.
 

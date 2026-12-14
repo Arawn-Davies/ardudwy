@@ -119,7 +119,7 @@ export function lightingAt(minutes: number, w: Weather): Lighting {
   };
 }
 
-const LIT_ROADS = new Set(["primary", "secondary", "tertiary", "residential", "unclassified", "living_street"]);
+const LIT_ROADS = new Set(["trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "living_street"]);
 const LAMP_SPACING = 35; // metres
 const LAMP_SET_BACK = 0.8; // metres beyond the carriageway's edge
 

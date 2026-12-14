@@ -166,3 +166,16 @@ def test_normalise_turns_a_multipolygons_outer_rings_into_ways():
     w = ways[0]
     assert w["tags"] == {"natural": "wood", "name": "Coed"}
     assert w["points"][0] == w["points"][-1] and len(w["points"]) == 5  # one closed ring of the four corners
+
+
+def test_normalise_leaves_out_a_building_with_a_courtyard():
+    # Harlech Castle is a building relation with its ward as an inner ring: filled, it would be a solid box
+    ring = [{"lat": 0, "lon": 0}, {"lat": 0, "lon": 1}, {"lat": 1, "lon": 1}, {"lat": 1, "lon": 0}, {"lat": 0, "lon": 0}]
+    hole = [{"lat": 0.4, "lon": 0.4}, {"lat": 0.6, "lon": 0.4}, {"lat": 0.6, "lon": 0.6}, {"lat": 0.4, "lon": 0.4}]
+    def rel(tags, roles):
+        return {"type": "relation", "id": 9, "tags": {"type": "multipolygon", **tags},
+                "members": [{"type": "way", "role": r, "geometry": g} for r, g in roles]}  # fmt: skip
+    walled = rel({"building": "yes", "historic": "castle"}, [("outer", ring), ("inner", hole)])
+    plain = rel({"building": "yes"}, [("outer", ring)])
+    assert normalise({"elements": [walled]}, lambda lon, lat: (lon, lat), "2026-12-14")["ways"] == []
+    assert len(normalise({"elements": [plain]}, lambda lon, lat: (lon, lat), "2026-12-14")["ways"]) == 1

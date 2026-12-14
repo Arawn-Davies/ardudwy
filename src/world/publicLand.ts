@@ -21,9 +21,12 @@ export function inPoly(pts: number[], x: number, z: number): boolean {
  * (its runways, taxiways, aprons and a margin). The web game and the native ports both use this, so
  * everyone keeps to the same roads.
  */
+/** The public roads: the reservoir zone keeps clear of them, and walkers and traffic keep to them. */
+export const PUBLIC_WAYS = ["trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "service"];
+
 export function publicLand(world: { roads: Road[]; water: { id: number; points: number[] }[]; airfield?: Airfield }) {
   const reservoirWater = world.water.find((w) => w.id === RESERVOIR_WATER);
-  const publicWays = world.roads.filter((r) => ["primary", "secondary", "tertiary", "unclassified", "residential", "service"].includes(r.kind));
+  const publicWays = world.roads.filter((r) => PUBLIC_WAYS.includes(r.kind));
   const inReservoir = reservoirWater ? zoneTest(reservoirWater.points, publicWays, 6) : () => false;
   const airLines = world.airfield ? [...world.airfield.runways, ...world.airfield.taxiways] : [];
   const nearLine = (p: number[], x: number, z: number, reach: number) => {

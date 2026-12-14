@@ -152,12 +152,13 @@ async function start(): Promise<void> {
   // and restart on it, rather than sitting on a blank screen until the browser switches 3D off for the page
   canvas.addEventListener("webglcontextlost", (e) => {
     e.preventDefault();
-    // already on the lightest: restarting would only lose it again, every few seconds, for ever
-    if (presetOf(gfx) === "ultra low") {
+    // already as light as it goes (ultra low, or custom settings nothing lighter than, direct rendering on
+    // or not): restarting would only lose it again, every few seconds, for ever
+    const lighter = lighterThan(gfx);
+    if ((Object.keys(lighter) as (keyof typeof lighter)[]).every((k) => lighter[k] === gfx[k])) {
       showFatal("The graphics ran out of memory, even on the ultra low preset. Close other tabs and apps, then reload.");
       return;
     }
-    const lighter = lighterThan(gfx);
     try {
       localStorage.setItem(GRAPHICS_KEY, JSON.stringify(lighter));
       localStorage.setItem("ardudwy-gpu-lost", new Date().toISOString());
@@ -1470,7 +1471,9 @@ async function start(): Promise<void> {
     "keydown",
     (e) => {
       if (!menu.isOpen() || e.code === "Escape") return;
-      if (e.target instanceof HTMLElement && e.target.closest(".amenu")) return;
+      // in the menu (a focused slider, say), only the keys that move about in it; E, F, G and V stay out
+      const MENU_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Tab", "Enter", "Space"];
+      if (e.target instanceof HTMLElement && e.target.closest(".amenu") && MENU_KEYS.includes(e.code)) return;
       e.stopImmediatePropagation();
     },
     { capture: true },
@@ -2380,7 +2383,7 @@ async function start(): Promise<void> {
       camera.rotation.y += sx;
       camera.rotation.x += sy;
       const down = impairment.now().down;
-      if (down > 0) camera.position.y -= Math.min(1, down) * 1.1;
+      if (down > 0 && controls.mode() === "walk") camera.position.y -= Math.min(1, down) * 1.1; // (on foot: the free camera keeps its place frame to frame)
     }
     const sway = Math.min(1, high.wobble + drunkWobble(drunk));
     if (sway > 0) {

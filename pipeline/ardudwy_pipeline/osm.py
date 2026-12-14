@@ -110,6 +110,11 @@ def _relation_ways(el: dict, to_bng: Callable[[float, float], tuple[float, float
     tags = el.get("tags", {})
     if tags.get("type") != "multipolygon":
         return []
+    # a building with a courtyard (Harlech Castle's ward, a Porthmadog block) can't be drawn without its hole:
+    # filled, it's a solid box over the courtyard, so it's left out (the castle has its own model)
+    members = el.get("members", [])
+    if ("building" in tags or "historic" in tags) and any(m.get("role") == "inner" for m in members):
+        return []
     outer = [
         [(p["lon"], p["lat"]) for p in m["geometry"]]
         for m in el.get("members", [])

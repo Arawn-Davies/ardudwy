@@ -24,7 +24,7 @@ import { CAR_LENGTH, createTrainService } from "../world/trainService";
 import { avoidPedestrians } from "../npc/pedestrians";
 import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate, zoneTest } from "../world/reservoir";
 import { type Water, parseWater } from "../world/water";
-import { RESERVOIR_WATER, inPoly } from "../world/publicLand";
+import { PUBLIC_WAYS, RESERVOIR_WATER, inPoly } from "../world/publicLand";
 import { scatterIndoors } from "../items/pickups";
 import { floorLevel } from "../world/storeys";
 import { MAX_POLICE, createCombat } from "../combat/session";
@@ -234,7 +234,7 @@ export function setWater(json: unknown): number {
   }
   const lake = waterBodies.find((w) => w.id === RESERVOIR_WATER);
   const ways = townRoads.length ? townRoads : [];
-  inReservoir = lake ? zoneTest(lake.points, ways.filter((r) => ["primary", "secondary", "tertiary", "unclassified", "residential", "service"].includes(r.kind)), 6) : () => false;
+  inReservoir = lake ? zoneTest(lake.points, ways.filter((r) => PUBLIC_WAYS.includes(r.kind)), 6) : () => false;
   return waterBodies.length;
 }
 /** Water a car can't drive into: the sea (or a surge's flood) where the ground's below it, a lake, the reservoir. */

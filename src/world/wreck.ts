@@ -64,3 +64,25 @@ export const isWrecked = (root: THREE.Object3D): boolean => {
   root.traverse((o) => (any ||= o.userData[KEY] !== undefined));
   return any;
 };
+
+/**
+ * Before throwing a wreck away: its charred copies are freed and forgotten, and each part gets its own
+ * material back (so disposing the parts then frees those too). Otherwise the originals and the charred
+ * copies stay held by the shared map for ever.
+ */
+export function releaseWreck(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    const saved = m.userData?.[KEY] as Saved | undefined;
+    if (!saved) return;
+    for (const orig of Array.isArray(saved.material) ? saved.material : [saved.material]) {
+      charred.get(orig)?.dispose();
+      charred.delete(orig);
+    }
+    m.material = saved.material;
+    delete m.userData[KEY];
+  });
+}
+
+/** How many charred copies are held (for the tests). */
+export const charredHeld = (): number => charred.size;

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { setWrecked } from "../world/wreck";
+import { releaseWreck, setWrecked } from "../world/wreck";
 import { inPoly } from "../world/publicLand";
 import type { Airfield } from "../world/world";
 import { type Aircraft, newAircraft } from "./flight";
@@ -52,6 +52,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
   // an aircraft (or its wreck) gone for good: off the scene, and its geometry and materials (each its own) freed
   const drop = (mesh: THREE.Object3D) => {
     remove(mesh);
+    releaseWreck(mesh); // a wreck's own materials back, its charred copies freed
     mesh.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();

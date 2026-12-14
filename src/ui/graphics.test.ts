@@ -89,3 +89,10 @@ test("lighter than custom settings is never heavier in any of them, and keeps di
   expect(l.bloom).toBe(false);
   expect(l.direct).toBe(true);
 });
+
+test("nothing is lighter than ultra low, with or without direct rendering (so a lost GPU there stops, not reloads for ever)", () => {
+  for (const g of [PRESETS["ultra low"], { ...PRESETS["ultra low"], direct: true }]) {
+    const l = lighterThan(g);
+    for (const k of Object.keys(g) as (keyof typeof g)[]) expect(l[k]).toBe(g[k]);
+  }
+});
