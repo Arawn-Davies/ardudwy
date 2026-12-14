@@ -6,7 +6,7 @@ import { t } from "./lang";
  * frame the part round you is copied and the markers drawn on top.
  */
 
-export type Shape = "dot" | "square" | "diamond" | "pig" | "pint" | "weapon" | "plane" | "bike";
+export type Shape = "dot" | "square" | "diamond" | "pig" | "pint" | "weapon" | "plane" | "bike" | "footprint";
 export type MapMarker = { x: number; z: number; colour: string; size: number; shape?: Shape; label?: string };
 export type KeyEntry = { colour: string; shape: Shape; text: string } | { line: string; width: number; text: string } | { area: string; text: string };
 
@@ -26,6 +26,18 @@ export function drawSymbol(c: CanvasRenderingContext2D, shape: Shape, colour: st
     c.lineTo(px, py + size * 1.4);
     c.lineTo(px - size, py);
     c.fill();
+  } else if (shape === "footprint") {
+    // Dewi: a big bare footprint, a sole and five toes
+    const r = size * 1.2;
+    c.ellipse(px, py + r * 0.3, r * 0.6, r * 0.8, 0, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+    for (const [dx, dy, t] of [[-0.48, -0.78, 0.27], [-0.12, -1.0, 0.24], [0.2, -0.98, 0.21], [0.46, -0.8, 0.18]] as const) {
+      c.beginPath();
+      c.arc(px + dx * r, py + dy * r, t * r, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+    }
   } else if (shape === "pig") {
     // a police officer: a pink pig's face with a snout, under a blue hat
     const r = size * 1.3;

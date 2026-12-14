@@ -105,7 +105,14 @@ export type Pedestrian = {
   free?: { x: number; z: number; heading: number };
   /** Where they are drawn: follows their place on the way without ever jumping. */
   shown?: { x: number; z: number };
+  /** Drawn this many times ordinary size (Dewi is 2). */
+  scale?: number;
+  /** Where they keep to: out past `r` metres of it, they mostly take the way back at each junction. */
+  home?: { x: number; z: number; r: number };
 };
+
+/** At a junction, how often someone out past their home's edge takes the way back (else any way). */
+const HOMING = 0.8;
 
 /** A repeatable random number in [0, 1) and the seed for the next one. */
 export function draw(seed: number): [number, number] {
@@ -217,6 +224,16 @@ export function stepPedestrians(
         const [r, s] = draw(p.seed);
         p.seed = s;
         p.to = onward[Math.floor(r * onward.length)];
+        const h = p.home;
+        if (h && Math.hypot(graph.x(p.from) - h.x, graph.z(p.from) - h.z) > h.r) {
+          const [r2, s2] = draw(p.seed);
+          p.seed = s2;
+          if (r2 < HOMING) {
+            // out past home: the way that leads nearest it
+            const towards = (n: number) => Math.hypot(graph.x(n) - h.x, graph.z(n) - h.z);
+            p.to = onward.reduce((a, b) => (towards(b) < towards(a) ? b : a));
+          }
+        }
       }
       p.t = 0;
     }
