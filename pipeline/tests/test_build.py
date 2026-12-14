@@ -101,6 +101,17 @@ def test_build_clears_stale_output(tmp_path, rasters):
     assert not stale.exists()
 
 
+def test_build_keeps_what_the_other_stages_wrote(tmp_path, rasters):
+    # places, the railway and the airfield are written by their own stages: a rebuild mustn't lose them
+    dest = tmp_path / "world"
+    dest.mkdir()
+    for name in ("places.json", "railway.json", "airfield.json"):
+        (dest / name).write_text('{"kept": true}')
+    build_world(SMALL, rasters[0], rasters[1], SOURCES, dest)
+    for name in ("places.json", "railway.json", "airfield.json"):
+        assert (dest / name).read_text() == '{"kept": true}'
+
+
 def test_all_shared_edges_agree(out):
     def tile(tx, tz):
         raw = (out / f"tiles/{tx}_{tz}/height.bin").read_bytes()

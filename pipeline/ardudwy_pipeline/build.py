@@ -68,8 +68,16 @@ def build_world(
         shutil.rmtree(out_dir, ignore_errors=True)
         raise
     if final_dir.exists():
+        # what the other stages wrote into the world (`places`, `railway`, `airfield`) isn't this build's: carried
+        # over, or a rebuild alone left the game with no runways, no track and no place names
+        for name in KEPT_FROM_OTHER_STAGES:
+            if (final_dir / name).exists() and not (out_dir / name).exists():
+                shutil.copy2(final_dir / name, out_dir / name)
         shutil.rmtree(final_dir)
     out_dir.rename(final_dir)
+
+
+KEPT_FROM_OTHER_STAGES = ("places.json", "railway.json", "airfield.json")
 
 
 RASTER_KINDS = ("dtm", "terrain50")
