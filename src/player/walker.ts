@@ -45,6 +45,8 @@ export const CHUTE_FALL = 5;
 
 /** Metres: how wide a body on foot is, for keeping clear of walls. */
 export const WALKER_RADIUS = 0.22;
+/** How far off the ground you are, mid-jump, before a fence is under you (you hop it). */
+export const HOP_CLEAR = 0.3;
 
 export function stepWalker(
   w: Walker,

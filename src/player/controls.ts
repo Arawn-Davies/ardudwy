@@ -3,7 +3,7 @@ import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
 import { keepInside } from "../world/interiors";
 import { coast, driveStep } from "./drive";
-import { CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, type Walker, followCamera, stepWalker, WALKER_RADIUS } from "./walker";
+import { CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, type Walker, followCamera, stepWalker, HOP_CLEAR, WALKER_RADIUS } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive" | "pilot";
 export type ControlState = {
@@ -42,7 +42,7 @@ export function attachControls(
   /** Where a body of `radius` asked to be at (x, z) can actually be, given what is solid. */
   /** Where a body of `radius` may stand near (x, z); `probe` only asks (walls and traffic: a parking spot,
    * a place to put you), moving nothing on and judging no boundary. */
-  solidAt: (x: number, z: number, radius: number, probe?: boolean | "buildings") => { x: number; z: number },
+  solidAt: (x: number, z: number, radius: number, probe?: boolean | "buildings" | "hop") => { x: number; z: number },
   /** What the car's wheels are on at (x, z). */
   surfaceAt: (x: number, z: number) => Surface,
 ): {
@@ -528,7 +528,9 @@ export function attachControls(
           if (walker.grounded) parachute = false;
           else if (walker.vy < -CHUTE_FALL) walker.vy = -CHUTE_FALL;
         }
-        const clear = solidAt(walker.pos.x, walker.pos.z, WALKER_RADIUS);
+        // (in the air from a jump, over a fence: fences aren't in your way)
+        const hopping = !walker.grounded && walker.pos.y - floorAt(walker.pos.x, walker.pos.z) > HOP_CLEAR;
+        const clear = solidAt(walker.pos.x, walker.pos.z, WALKER_RADIUS, hopping ? "hop" : undefined);
         walker.pos.x = clear.x;
         walker.pos.z = clear.z;
         figure.position.copy(walker.pos);

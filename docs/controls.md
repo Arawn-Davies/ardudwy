@@ -12,7 +12,7 @@ buttons when one is in use.
 | Move | W A S D | left stick |
 | Look | mouse (click the view first), or the arrow keys | right stick |
 | Run | Shift | L3 |
-| Jump | Space | A |
+| Jump (over a fence, too: not a wall or a hedge) | Space | A |
 | Use what's in front of you: a door, your car, a bicycle, an aircraft, a train, a car in the traffic | E | Y |
 | Talk to whoever's next to you (1 to 4 to reply) | C | B |
 | Punch or shoot | click | RT |

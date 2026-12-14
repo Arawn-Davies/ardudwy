@@ -56,7 +56,7 @@ import { createExplosions } from "./world/explosions";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
-import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
+import { type ObstacleIndex, buildObstacleIndex, insideAny, resolve } from "./world/obstacles";
 import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import { type Building, isShopName } from "./world/buildings";
@@ -85,7 +85,7 @@ import { buildWeaponMesh } from "./combat/weaponMesh";
 import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { inPoly, publicLand } from "./world/publicLand";
-import { worldSolids } from "./world/worldSolids";
+import { worldSolidParts } from "./world/worldSolids";
 import { createSplashProgress } from "./ui/splash";
 import { mapMarkers } from "./ui/mapMarkers";
 import { fallDamage } from "./player/walker";
@@ -292,6 +292,7 @@ async function start(): Promise<void> {
   carMesh.add(driver.group);
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
+  let hopIndex: ObstacleIndex | undefined; // everything but the fences: what's in your way in a jump
   let buildingIndex: ObstacleIndex | undefined; // the buildings alone (the walking camera keeps out of them)
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
   const clutterSolids: number[][] = [];
@@ -333,6 +334,7 @@ async function start(): Promise<void> {
     (x, z) => floorAt(x, z),
     (x, z, radius, probe) => {
       if (probe === "buildings") return buildingIndex ? resolve(x, z, radius, buildingIndex) : { x, z };
+      if (probe === "hop" && hopIndex && !indoors) return resolve(x, z, radius, hopIndex); // (in a jump: over the fences)
       if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
       let clear = obstacles ? resolve(x, z, radius, obstacles) : { x, z };
       // only asking (a parking spot, a place to put you): walls and the traffic, nothing moved on, no boundary
@@ -537,7 +539,8 @@ async function start(): Promise<void> {
     post(hinge.position.x, hinge.position.z);
     post(RESERVOIR_GATE.x + ux * (width / 2), RESERVOIR_GATE.z + uz * (width / 2));
   }
-  const walkGraph = buildWalkGraph(publicRoads);
+  // (no path through a building or the castle's walls: buildings and the castle are what `obstacles` holds now)
+  const walkGraph = buildWalkGraph(publicRoads, (x, z) => (obstacles ? insideAny(x, z, obstacles) : false));
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   // Dewi: one more, after the crowd (and before any police), twice the size, running the whole coast
   const DEWI = pedestrians.length;
@@ -2300,7 +2303,9 @@ async function start(): Promise<void> {
   // Everything solid besides buildings: walls, fences and hedges (not where the map has one across a road),
   // tree trunks, lampposts, the things outside front doors, and station shelters
   const solidThings = () => {
-    obstacles = buildObstacleIndex([...worldSolids(world, manifest.tileSize), ...clutterSolids, ...shelterSolids], manifest.tileSize);
+    const parts = worldSolidParts(world, manifest.tileSize);
+    obstacles = buildObstacleIndex([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids], manifest.tileSize);
+    hopIndex = buildObstacleIndex([...parts.buildings, ...parts.rest, ...clutterSolids, ...shelterSolids], manifest.tileSize);
   };
   solidThings();
   solidRebuild = solidThings;
