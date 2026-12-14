@@ -29,6 +29,7 @@ struct PadInput {
   std::vector<std::string> keysHeld, keysPressed;
   float mouseDX = 0, mouseDY = 0;
   int zoom = 0;
+  int wheel = 0;  // the mouse wheel, notches this frame (up positive): the large map's zoom, else the rules' scroll
   bool cornerMap = false;
 };
 

@@ -11,6 +11,7 @@ if [ -z "$share" ] || [ ! -d "$share" ]; then
   echo "usage: ports/desktop/package.sh SHARE_DIR   (an existing directory to put the zip in)" >&2
   exit 2
 fi
+share="$(cd "$share" && pwd -P)"  # (as a full path, before moving to the repo: a relative one meant from here)
 cd "$(dirname "$0")/../.."
 case "$(uname -s)" in
   Darwin) platform=macos ;;

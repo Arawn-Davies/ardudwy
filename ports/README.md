@@ -71,10 +71,15 @@ ports/desktop/package.sh SHARE_DIR    # with the world, zipped as Ardudwy-<platf
   where it looked and stops.
 - **Keyboard and mouse** as the web game's (`docs/controls.md`), from one table in the rules
   (`src/input/keymap.ts`): click in the game to capture the mouse, Esc frees it. A controller works too.
+- **Saves and settings** go in the player's own app folder (macOS `~/Library/Application Support/Ardudwy/`,
+  Windows `%APPDATA%\Ardudwy\`); a shot or a bench run never touches them.
+- **The console**: `` ` `` or `/`, or the menu's "Command console…", asks for a line at the bottom of the
+  screen (Enter runs it, Esc puts it away).
+- **Graphics drivers**: anything with OpenGL 3.3 or later; one without says so in a box and stops.
 - **The bench**: `Ardudwy --bench` times the ten reference views in `ports/views.json` (1920×1080, or
   `--size`; `--retina` at the screen's own sharpness) and writes `bench.csv`. On macOS, double-click
   `bench.command` beside the app.
-- **Unsigned**: the Mac app is signed ad hoc. The first time, macOS says it can't check it: open it from
+- **macOS 11 or later** (Apple Silicon). **Unsigned**: the Mac app is signed ad hoc. The first time, macOS says it can't check it: open it from
   System Settings, Privacy & Security, "Open Anyway".
 - **CI** builds the macOS app on every push (the `desktop` job), without the world.
 

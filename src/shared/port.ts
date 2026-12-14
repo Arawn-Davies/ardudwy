@@ -68,7 +68,7 @@ import { type Effects, SUBSTANCES, type SubstanceId, effects, newHabit, step as 
 import { type ColourFilter, cssFilter } from "./cssFilter";
 import { buildWeaponMesh } from "../combat/weaponMesh";
 import { parseRailway, type Railway } from "../world/railway";
-import { applyKeys, keymapJson } from "../input/keymap";
+import { applyKeys, digitChoice, keymapJson } from "../input/keymap";
 import { BUS_FARE, type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
 import { buildHumanFigure, strideAfter } from "../npc/human";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
@@ -123,7 +123,12 @@ export type PadInput = {
    * slot (1 to 5) pressed this frame, and the mouse moved, in pixels since the last frame. */
   rudder?: number;
   reload?: boolean;
-  slot?: number;
+  /** A number key pressed this frame (1 to 9, 0 as 10): a choice on screen, else a weapon slot (1 to 5). */
+  digit?: number;
+  /** The mouse wheel scrolled this frame (1 up, -1 down): the weapon in the wheel's slot. */
+  scroll?: number;
+  /** The command console's key (` or /) pressed this frame: the host asks for a line, as from the menu. */
+  console?: boolean;
   mouseX?: number;
   mouseY?: number;
   /** The keys and mouse buttons held and pressed this frame, as desktop actions (the native shell's). */
@@ -1179,6 +1184,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       // the desktops' keyboard and mouse (src/input/keymap.ts): the keys held and pressed, as the controller's
       // input for what you're doing (W walks, accelerates or opens the throttle)
       if (pad.keysHeld || pad.keysPressed) pad = applyKeys(pad, new Set(pad.keysHeld ?? []), new Set(pad.keysPressed ?? []), mode);
+      if (pad.console) consoleAsked = true; // (` or / on a keyboard: the console, as the menu's item)
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
       if (riding || onBus !== undefined) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, use: false }; // on the train or the bus: carried
       // talking: the D-pad picks a choice, A takes it, B walks off (as the web game's number keys and C);
@@ -1191,6 +1197,11 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       if (pad.summon && !recovering && !talking && !ordering && !downed) summon(); // (not from the Wasted screen)
       if (recovering) {
         const n = 3;
+        const chosen = digitChoice(pad.digit, n); // (a number key: that one, as the web game's 1 to 3)
+        if (chosen !== undefined) {
+          recovering.pick = chosen;
+          pad = { ...pad, a: true };
+        }
         if (pad.up) recovering.pick = (recovering.pick + n - 1) % n;
         if (pad.down) recovering.pick = (recovering.pick + 1) % n;
         if (pad.a) {
@@ -1212,6 +1223,11 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       if (ordering && !atBar()) ordering = undefined;
       if (ordering) {
         const n = DRINKS.length + 1;
+        const chosen = digitChoice(pad.digit, DRINKS.length); // (a number key: that drink, as the web game's 1 to 9 and 0)
+        if (chosen !== undefined) {
+          ordering.pick = chosen;
+          pad = { ...pad, a: true };
+        }
         if (pad.up) ordering.pick = (ordering.pick + n - 1) % n;
         if (pad.down) ordering.pick = (ordering.pick + 1) % n;
         if (pad.a) {
@@ -1223,6 +1239,11 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         pad = { ...pad, b: false, jump: false };
       } else if (talking) {
         const n = talking.tree[talking.node].choices.length;
+        const chosen = digitChoice(pad.digit, n); // (a number key: that reply, as the web game's 1 to 4)
+        if (chosen !== undefined) {
+          talking.pick = chosen;
+          pad = { ...pad, a: true };
+        }
         if (pad.up) talking.pick = (talking.pick + n - 1) % n;
         if (pad.down) talking.pick = (talking.pick + 1) % n;
         if (pad.a && street) {
@@ -1329,7 +1350,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       // on foot, ZR fights (as the web game's RT); the D-pad goes through the weapon slots
       you!.attack = mode === "walk" && (pad.throttle ?? 0) > 0.5;
       you!.slot = pad.left ? -1 : pad.right ? 1 : 0;
-      you!.pick = pad.slot ?? 0; // (1 to 5 on a keyboard: that slot)
+      // (a number key on a keyboard: a weapon slot, 1 to 5, when there's no choice on screen to make)
+      you!.pick = !talking && !ordering && !recovering && (pad.digit ?? 0) <= 5 ? pad.digit ?? 0 : 0;
       if (pad.reload && mode === "walk") combat?.reload(clockNow); // (R on a keyboard)
       if (mode !== lastMode) {
         impairment.reset(); // walking, driving or flying: what your hands and feet were doing doesn't carry over
@@ -1342,16 +1364,16 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
           wheelOpen = true;
           wheelX = wheelY = 0;
         }
-        wheelX += pad.lookX * 14 * 60 * dt;
-        wheelY += pad.lookY * 14 * 60 * dt;
+        wheelX += pad.lookX * 14 * 60 * dt + (pad.mouseX ?? 0) * 1.5; // (the right stick, or the mouse: it points, not looks)
+        wheelY += pad.lookY * 14 * 60 * dt + (pad.mouseY ?? 0) * 1.5;
         const d = Math.hypot(wheelX, wheelY);
         if (d > 150) {
           wheelX = (wheelX / d) * 150;
           wheelY = (wheelY / d) * 150;
         }
         const i = wheelPick(wheelX, wheelY, SLOTS.length);
-        if (i !== undefined && (pad.left || pad.right)) combat.cycle(SLOTS[i], pad.right ? 1 : -1);
-        pad = { ...pad, lookX: 0, lookY: 0, left: false, right: false };
+        if (i !== undefined && (pad.left || pad.right || pad.scroll)) combat.cycle(SLOTS[i], pad.right || (pad.scroll ?? 0) > 0 ? 1 : -1); // (the scroll wheel too)
+        pad = { ...pad, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0, left: false, right: false };
       } else if (wheelOpen) {
         wheelOpen = false;
         const i = wheelPick(wheelX, wheelY, SLOTS.length);

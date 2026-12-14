@@ -82,11 +82,11 @@ test("flying an aircraft: W and S the throttle, A and D roll, the arrows pitch (
   expect(applyKeys(still, held("back"), held(), "pilot").brake).toBe(1);
 });
 
-test("pressed this frame: J the timetable, R reload, 1 to 5 a weapon slot", () => {
-  const p = applyKeys(still, held(), held("timetable", "reload", "slot3"), "walk");
+test("pressed this frame: J the timetable, R reload, a number key", () => {
+  const p = applyKeys(still, held(), held("timetable", "reload", "digit3"), "walk");
   expect(p.down).toBe(true);
   expect(p.reload).toBe(true);
-  expect(p.slot).toBe(3);
+  expect(p.digit).toBe(3);
 });
 
 test("a controller's input stands: the keys add to it", () => {
@@ -95,4 +95,29 @@ test("a controller's input stands: the keys add to it", () => {
   expect(p.moveX).toBe(0.5);
   expect(p.throttle).toBe(0.4);
   expect(applyKeys({ ...still, moveX: 0.6 }, held("right"), held(), "walk").moveX).toBe(1); // (clamped)
+});
+
+test("the number keys 1 to 9 and 0 are digits (0 the tenth), for choices, or a weapon slot", async () => {
+  const { KEYMAP: km } = await import("./keymap");
+  for (const d of ["Digit6", "Digit9", "Digit0"]) expect(km.some((k) => k.code === d)).toBe(true);
+  expect(applyKeys(still, held(), held("digit7"), "walk").digit).toBe(7);
+  expect(applyKeys(still, held(), held("digit0"), "walk").digit).toBe(10);
+});
+
+test("a digit picks a choice when one's on screen (1 the first), else nothing", async () => {
+  const { digitChoice } = await import("./keymap");
+  expect(digitChoice(2, 4)).toBe(1);
+  expect(digitChoice(5, 4)).toBeUndefined(); // (only four replies)
+  expect(digitChoice(10, 11)).toBe(9); // (0: the tenth drink)
+  expect(digitChoice(undefined, 4)).toBeUndefined();
+});
+
+test("the mouse wheel scrolls (for the weapon wheel's slot)", () => {
+  expect(applyKeys(still, held(), held("wheelUp"), "walk").scroll).toBe(1);
+  expect(applyKeys(still, held(), held("wheelDown"), "walk").scroll).toBe(-1);
+});
+
+test("the backquote and / keys open the command console, as on the web", () => {
+  for (const code of ["Backquote", "Slash"]) expect(KEYMAP.find((k) => k.code === code)).toEqual({ code, does: "console" });
+  expect(applyKeys(still, held(), held("console"), "walk").console).toBe(true);
 });

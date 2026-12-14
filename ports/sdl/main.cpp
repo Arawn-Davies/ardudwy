@@ -114,7 +114,7 @@ SDL_Scancode scancodeOf(const std::string& code) {
   static const std::vector<std::pair<const char*, SDL_Scancode>> named = {
       {"Space", SDL_SCANCODE_SPACE}, {"Escape", SDL_SCANCODE_ESCAPE}, {"ShiftLeft", SDL_SCANCODE_LSHIFT}, {"ShiftRight", SDL_SCANCODE_RSHIFT},
       {"ArrowUp", SDL_SCANCODE_UP}, {"ArrowDown", SDL_SCANCODE_DOWN}, {"ArrowLeft", SDL_SCANCODE_LEFT}, {"ArrowRight", SDL_SCANCODE_RIGHT},
-      {"Equal", SDL_SCANCODE_EQUALS}, {"Minus", SDL_SCANCODE_MINUS}, {"Enter", SDL_SCANCODE_RETURN}, {"Tab", SDL_SCANCODE_TAB}};
+      {"Equal", SDL_SCANCODE_EQUALS}, {"Minus", SDL_SCANCODE_MINUS}, {"Backquote", SDL_SCANCODE_GRAVE}, {"Slash", SDL_SCANCODE_SLASH}, {"Enter", SDL_SCANCODE_RETURN}, {"Tab", SDL_SCANCODE_TAB}};
   for (const auto& [name, sc] : named)
     if (code == name) return sc;
   return SDL_SCANCODE_UNKNOWN;
@@ -289,6 +289,14 @@ int main(int argc, char** argv) {
   }
 
 #ifndef __SWITCH__
+  // saves and settings: in the player's own app folder (macOS ~/Library/Application Support/Ardudwy, Windows
+  // %APPDATA%\Ardudwy), unless --save gave somewhere; not for a check run (a shot or the bench), which
+  // mustn't move where the player's game resumes
+  if (cfg.saveDir.empty() && shot.empty() && bench.empty())
+    if (char* pref = SDL_GetPrefPath("Ardudwy", "Ardudwy")) {
+      cfg.saveDir = pref;
+      SDL_free(pref);
+    }
   // no world, no game: say where it looked (in a box when opened from Finder or Explorer: no options given)
   if (!std::filesystem::exists(cfg.worldDir + "pack.json")) {
     std::string looked;
@@ -358,6 +366,43 @@ int main(int argc, char** argv) {
     return 1;
   }
   SDL_GL_SetSwapInterval(1);
+#ifndef __SWITCH__
+  // the command console's line, typed in a box over the game (Enter runs it, Esc puts it away); a check run
+  // can give the line instead (ARDUDWY_CONSOLE_LINE)
+  cfg.askText = [win](const std::string& header) -> std::string {
+    if (const char* given = std::getenv("ARDUDWY_CONSOLE_LINE")) return given;
+    Text text(FONT_FILE);
+    std::string line;
+    SDL_StartTextInput();
+    for (bool asking = true; asking;) {
+      SDL_Event e;
+      while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_QUIT) asking = false, line.clear();
+        if (e.type == SDL_TEXTINPUT && std::string(e.text.text) != "`") line += e.text.text;
+        if (e.type == SDL_KEYDOWN) {
+          if (e.key.keysym.scancode == SDL_SCANCODE_RETURN || e.key.keysym.scancode == SDL_SCANCODE_KP_ENTER) asking = false;
+          if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) asking = false, line.clear();
+          if (e.key.keysym.scancode == SDL_SCANCODE_BACKSPACE && !line.empty()) {
+            do line.pop_back();  // (a whole character: UTF-8's continuation bytes with it)
+            while (!line.empty() && (static_cast<unsigned char>(line.back()) & 0xC0) == 0x80);
+          }
+        }
+      }
+      int w = 0, h = 0;
+      SDL_GL_GetDrawableSize(win, &w, &h);
+      const float sc = h / 720.0f;
+      glViewport(0, 0, w, h);
+      text.begin(w, h);
+      text.rect(0, h - 120 * sc, float(w), 120 * sc, glm::vec3(0.05f), 0.92f);
+      text.write(header, 24 * sc, h - 80 * sc, 22 * sc, glm::vec3(0.75f));
+      text.write("> " + line + "_", 24 * sc, h - 36 * sc, 28 * sc);
+      text.end();
+      SDL_GL_SwapWindow(win);
+    }
+    SDL_StopTextInput();
+    return line;
+  };
+#endif
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 
   try {
@@ -420,9 +465,12 @@ int main(int argc, char** argv) {
         else in.keysPressed.push_back(b.does);
       }
     };
-    // the mouse: captured by a click in the game (it looks round, the buttons fire and aim), freed by Esc
-    bool mouseHeld = false;
+    // the mouse: captured by a click in the game (it looks round, the buttons fire and aim), freed by Esc.
+    // The click that captures it does nothing else (it isn't a shot) until it's let go. Not on the Switch,
+    // whose touch screen SDL would otherwise pass off as a mouse.
+    bool mouseHeld = false, fireDown = false, aimDown = false, captureClick = false;
     float mouseDX = 0, mouseDY = 0;
+    const bool logInput = std::getenv("ARDUDWY_LOG_INPUT") != nullptr;  // (a check: the input each frame)
     Uint64 last = SDL_GetPerformanceCounter();
     bool running = true;
     std::vector<std::string> pressList;
@@ -435,6 +483,7 @@ int main(int argc, char** argv) {
     int shotFrames = 0;
     bool gas = false;  // (scripted: the accelerator held from "gas" on)
     bool rise = false; // (scripted: A held from "rise" on, the free camera climbing, fast)
+    std::vector<SDL_Scancode> scriptedHeld;  // (scripted: keys held from "hold:<code>" on)
     for (int frame = 0; running; frame++) {
       SDL_Event e;
       PadInput pressed;
@@ -474,18 +523,33 @@ int main(int argc, char** argv) {
           // Esc opens the menu: the pointer's freed to use it, and a click in the game takes it again
           if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE && mouseHeld) {
             SDL_SetRelativeMouseMode(SDL_FALSE);
-            mouseHeld = false;
+            mouseHeld = fireDown = aimDown = captureClick = false;
           }
         }
-        if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && shot.empty()) {
-          SDL_SetRelativeMouseMode(SDL_TRUE);
-          mouseHeld = true;
+#ifndef __SWITCH__
+        const bool touch = (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) ? e.button.which == SDL_TOUCH_MOUSEID
+                           : e.type == SDL_MOUSEMOTION ? e.motion.which == SDL_TOUCH_MOUSEID
+                           : e.type == SDL_MOUSEWHEEL ? e.wheel.which == SDL_TOUCH_MOUSEID : false;
+        if (!touch) {
+          if (e.type == SDL_MOUSEBUTTONDOWN) {
+            if (!mouseHeld) {
+              if (shot.empty()) SDL_SetRelativeMouseMode(SDL_TRUE);
+              mouseHeld = captureClick = true;
+            } else if (e.button.button == SDL_BUTTON_LEFT) fireDown = true;
+            else if (e.button.button == SDL_BUTTON_RIGHT) aimDown = true;
+          }
+          if (e.type == SDL_MOUSEBUTTONUP) {
+            if (e.button.button == SDL_BUTTON_LEFT) fireDown = false;
+            if (e.button.button == SDL_BUTTON_RIGHT) aimDown = false;
+            captureClick = false;
+          }
+          if (e.type == SDL_MOUSEMOTION && mouseHeld) {
+            mouseDX += float(e.motion.xrel);
+            mouseDY += float(e.motion.yrel);
+          }
+          if (e.type == SDL_MOUSEWHEEL) pressed.wheel += e.wheel.y > 0 ? 1 : e.wheel.y < 0 ? -1 : 0;
         }
-        if (e.type == SDL_MOUSEMOTION && mouseHeld) {
-          mouseDX += float(e.motion.xrel);
-          mouseDY += float(e.motion.yrel);
-        }
-        if (e.type == SDL_MOUSEWHEEL) pressed.zoom += e.wheel.y > 0 ? 1 : e.wheel.y < 0 ? -1 : 0;
+#endif
       }
       const Uint64 now = SDL_GetPerformanceCounter();
       const float dt = shot.empty() ? float(now - last) / float(SDL_GetPerformanceFrequency()) : 1 / 60.0f;
@@ -508,6 +572,14 @@ int main(int argc, char** argv) {
         in.summon |= p == "summon";
         in.fly |= p == "fly";
         if (p.rfind("key:", 0) == 0) keyDown(in, scancodeOf(p.substr(4)));  // a key, by its code: key:KeyM
+        if (p.rfind("hold:", 0) == 0) scriptedHeld.push_back(scancodeOf(p.substr(5)));  // held from then on
+        if (p == "click" || p == "release") {  // the left mouse button, through the same events as a real one
+          SDL_Event m{};
+          m.type = p == "click" ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+          m.button.button = SDL_BUTTON_LEFT;
+          m.button.which = 0;
+          SDL_PushEvent(&m);
+        }
         gas |= p == "gas";
         rise |= p == "rise";
       }
@@ -524,18 +596,22 @@ int main(int argc, char** argv) {
       // the keys held: buttons as the controller's, actions for the rules to read for what you're doing
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       for (const auto& b : keymap) {
-        if (!keys[b.key]) continue;
+        if (!keys[b.key] && std::find(scriptedHeld.begin(), scriptedHeld.end(), b.key) == scriptedHeld.end()) continue;
         if (b.button >= 0) holdButton(in, b.button);
         else if (b.does != "zoomIn" && b.does != "zoomOut" && b.does != "cornerMap") in.keysHeld.push_back(b.does);
       }
-      if (mouseHeld) {
-        const Uint32 buttons = SDL_GetMouseState(nullptr, nullptr);
-        if (buttons & SDL_BUTTON(SDL_BUTTON_LEFT)) in.keysHeld.push_back("fire");
-        if (buttons & SDL_BUTTON(SDL_BUTTON_RIGHT)) in.keysHeld.push_back("aim");
+      if (mouseHeld && !captureClick) {
+        if (fireDown) in.keysHeld.push_back("fire");
+        if (aimDown) in.keysHeld.push_back("aim");
       }
       in.mouseDX = mouseDX;
       in.mouseDY = mouseDY;
       mouseDX = mouseDY = 0;
+      if (logInput && !in.keysHeld.empty()) {
+        std::string held;
+        for (const auto& k : in.keysHeld) held += " " + k;
+        std::printf("input %d:%s\n", frame, held.c_str());
+      }
       if (gas) in.throttle = 1;
       if (rise) in.jump = in.run = true;
 
@@ -554,6 +630,11 @@ int main(int argc, char** argv) {
   } catch (const std::exception& ex) {
     std::fprintf(stderr, "error: %s\n", ex.what());
     std::fflush(stdout);
+#ifndef __SWITCH__
+    // said in a box too, unless it's a check run (a shot or the bench): a desktop program started from Finder
+    // or Explorer has nowhere else to say it
+    if (shot.empty() && bench.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", (std::string("Ardudwy stopped: ") + ex.what()).c_str(), win);
+#endif
     SDL_Quit();
     return 1;
   }

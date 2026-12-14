@@ -197,8 +197,27 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   const auto ms = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
   const auto f0 = Clock::now();
   auto f1 = f0, f2 = f0, f3 = f0;
+  // a keyboard's keys, pressed and held, as the menu's and the large map's moves (the rules see them as
+  // they are, for what you're doing): the arrows and W A S D
+  bool kUp = false, kDown = false, kLeft = false, kRight = false;
+  for (const auto& k : pad.keysPressed) {
+    kUp |= k == "lookUp" || k == "forward";
+    kDown |= k == "lookDown" || k == "back";
+    kLeft |= k == "lookLeft" || k == "left";
+    kRight |= k == "lookRight" || k == "right";
+  }
+  float heldX = 0, heldY = 0;
+  for (const auto& k : pad.keysHeld) {
+    if (k == "left" || k == "lookLeft") heldX -= 1;
+    if (k == "right" || k == "lookRight") heldX += 1;
+    if (k == "forward" || k == "lookUp") heldY -= 1;
+    if (k == "back" || k == "lookDown") heldY += 1;
+  }
+  heldX = std::clamp(heldX, -1.0f, 1.0f);
+  heldY = std::clamp(heldY, -1.0f, 1.0f);
   // the menu: + opens and shuts it; while it's open the game stands still
-  const char* cmd = pad.plus ? "toggle" : !menu_.open ? nullptr : pad.b ? "back" : pad.a ? "choose" : pad.up ? "up" : pad.down ? "down" : pad.left ? "left" : pad.right ? "right" : nullptr;
+  const bool mUp = pad.up || kUp, mDown = pad.down || kDown, mLeft = pad.left || kLeft, mRight = pad.right || kRight;
+  const char* cmd = pad.plus ? "toggle" : !menu_.open ? nullptr : pad.b ? "back" : pad.a ? "choose" : mUp ? "up" : mDown ? "down" : mLeft ? "left" : mRight ? "right" : nullptr;
   if (cmd) {
     script_->menuCommand(cmd);
     menu_ = script_->menuView();
@@ -207,14 +226,8 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   // A brings it back to you, X takes you to its middle, B or D-pad up closes it; the game goes on
   PadInput in = pad;
   if (pad.cornerMap) cornerShown_ = !cornerShown_;
-  // in the menu, a keyboard's arrows move up and down it (out of it they look round)
-  if (menu_.open)
-    for (const auto& k : pad.keysPressed) {
-      if (k == "lookUp" || k == "forward") in.up = true;
-      if (k == "lookDown" || k == "back") in.down = true;
-      if (k == "lookLeft" || k == "left") in.left = true;
-      if (k == "lookRight" || k == "right") in.right = true;
-    }
+  // the mouse wheel off the large map: the rules' scroll (the weapon in the wheel's slot)
+  if (pad.wheel && !bigOpen_) in.keysPressed.push_back(pad.wheel > 0 ? "wheelUp" : "wheelDown");
   if (!menu_.open) {
     if (!bigOpen_ && pad.up && view_.talkPick < 0) {
       bigOpen_ = true;
@@ -224,17 +237,18 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       if (pad.b || pad.up) bigOpen_ = false;
       if (pad.left) bigRange_ = std::min(12000.0f, bigRange_ * 1.25f);
       if (pad.right) bigRange_ = std::max(200.0f, bigRange_ * 0.8f);
-      if (pad.zoom) bigRange_ = std::clamp(bigRange_ * std::pow(0.8f, float(pad.zoom)), 200.0f, 12000.0f);  // +/−, the wheel
+      if (pad.zoom || pad.wheel) bigRange_ = std::clamp(bigRange_ * std::pow(0.8f, float(pad.zoom + pad.wheel)), 200.0f, 12000.0f);  // +/−, the wheel
       if (pad.a) bigPanned_ = false;
       const float dz = 0.15f;
-      if (std::fabs(pad.moveX) > dz || std::fabs(pad.moveY) > dz) {
+      const float panX = std::clamp(pad.moveX + heldX, -1.0f, 1.0f), panY = std::clamp(pad.moveY + heldY, -1.0f, 1.0f);  // (the stick, or W A S D / the arrows)
+      if (std::fabs(panX) > dz || std::fabs(panY) > dz) {
         if (!bigPanned_) {
           bigX_ = view_.x;
           bigZ_ = view_.z;
           bigPanned_ = true;
         }
-        bigX_ += pad.moveX * dt * bigRange_ * 0.6f;
-        bigZ_ += pad.moveY * dt * bigRange_ * 0.6f;
+        bigX_ += panX * dt * bigRange_ * 0.6f;
+        bigZ_ += panY * dt * bigRange_ * 0.6f;
       }
       if (pad.x) {
         script_->teleport(bigPanned_ ? bigX_ : view_.x, bigPanned_ ? bigZ_ : view_.z);

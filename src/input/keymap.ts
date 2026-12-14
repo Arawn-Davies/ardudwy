@@ -15,8 +15,8 @@ export type DesktopAction =
   | "fire" | "aim"
   | "reload" | "timetable" | "cornerMap"
   | "rudderLeft" | "rudderRight"
-  | "slot1" | "slot2" | "slot3" | "slot4" | "slot5"
-  | "zoomIn" | "zoomOut";
+  | "digit1" | "digit2" | "digit3" | "digit4" | "digit5" | "digit6" | "digit7" | "digit8" | "digit9" | "digit0"
+  | "zoomIn" | "zoomOut" | "wheelUp" | "wheelDown" | "console";
 
 /** A key, by KeyboardEvent.code: a controller button it presses, or a desktop action. */
 export type KeyBinding = { code: string; button: number } | { code: string; does: DesktopAction };
@@ -26,8 +26,10 @@ const OWN: [string, DesktopAction][] = [
   ["ArrowUp", "lookUp"], ["ArrowDown", "lookDown"], ["ArrowLeft", "lookLeft"], ["ArrowRight", "lookRight"],
   ["KeyR", "reload"], ["KeyJ", "timetable"], ["KeyN", "cornerMap"],
   ["KeyZ", "rudderLeft"], ["KeyX", "rudderRight"],
-  ["Digit1", "slot1"], ["Digit2", "slot2"], ["Digit3", "slot3"], ["Digit4", "slot4"], ["Digit5", "slot5"],
+  ["Digit1", "digit1"], ["Digit2", "digit2"], ["Digit3", "digit3"], ["Digit4", "digit4"], ["Digit5", "digit5"],
+  ["Digit6", "digit6"], ["Digit7", "digit7"], ["Digit8", "digit8"], ["Digit9", "digit9"], ["Digit0", "digit0"],
   ["Equal", "zoomIn"], ["Minus", "zoomOut"],
+  ["Backquote", "console"], ["Slash", "console"],
 ];
 
 export const KEYMAP: KeyBinding[] = [
@@ -79,6 +81,18 @@ export function applyKeys(pad: PadInput, held: Set<string>, pressed: Set<string>
   }
   if (pressed.has("timetable")) out.down = true;
   if (pressed.has("reload")) out.reload = true;
-  for (let n = 1; n <= 5; n++) if (pressed.has(`slot${n}`)) out.slot = n;
+  for (let n = 1; n <= 9; n++) if (pressed.has(`digit${n}`)) out.digit = n;
+  if (pressed.has("digit0")) out.digit = 10;
+  if (pressed.has("console")) out.console = true;
+  if (pressed.has("wheelUp")) out.scroll = 1;
+  if (pressed.has("wheelDown")) out.scroll = -1;
   return out;
+}
+
+/**
+ * A number key as a choice on screen (a conversation's replies, the bar's drinks, the garage's offer): 1
+ * the first, 0 the tenth; undefined if it isn't one of the `count` there. As the web game's number keys.
+ */
+export function digitChoice(digit: number | undefined, count: number): number | undefined {
+  return digit !== undefined && digit >= 1 && digit <= count ? digit - 1 : undefined;
 }

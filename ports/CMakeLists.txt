@@ -1,6 +1,10 @@
 # The native ports: one core (ports/core), one SDL2 shell (ports/sdl), packaged per platform.
 #   desktop (Linux): ports/desktop/build.sh       Switch (.nro): ports/switch/build.sh
 cmake_minimum_required(VERSION 3.16)
+# macOS: runs on 11 (Big Sur) and later, whatever the building Mac's version (else it needs that one)
+if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+  set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0 CACHE STRING "The oldest macOS the app runs on" FORCE)
+endif()
 project(ardudwy_native C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
