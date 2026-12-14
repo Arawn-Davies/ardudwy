@@ -46,7 +46,7 @@ offers the garage's terms for a wrecked one.
 | Pitch (down lifts the nose) | ↓ / ↑ | left stick |
 | Roll, and steer on the ground | A / D | left stick |
 | Rudder | Z / X | |
-| Brakes (on the ground, throttle closed) | hold S | hold LT |
+| Brakes, then back up slowly once stopped (on the ground, throttle closed) | hold S | hold LT |
 | Climb out (stopped on the ground) / bail out under a parachute (in the air) | E | Y |
 | Cut away the parachute (and fall) | E | Y |
 

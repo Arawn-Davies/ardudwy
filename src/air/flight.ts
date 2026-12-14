@@ -39,6 +39,8 @@ const LAND_SINK = 4; // m/s down at most for a landing
 const LAND_ROLL = 0.35;
 const THROTTLE_RATE = 0.6; // per second
 const TRIM = 0.04; // radians: hands off, it settles into this gentle climb
+const REVERSE = 3; // m/s at most backing up on the ground (stopped, throttle closed, S held)
+const REVERSE_ACCEL = 1; // m/s²
 
 export function newAircraft(x: number, y: number, z: number, ground: (x: number, z: number) => number, heading = 0, kind: AircraftKind = "light"): Aircraft {
   return { kind, x, y: Math.max(y, ground(x, z) + AIRCRAFT[kind].gear), z, heading, pitch: 0, roll: 0, speed: 0, throttle: 0, grounded: true, wrecked: false, climb: 0 };
@@ -52,6 +54,19 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   const { thrust: THRUST, drag: DRAG, rolling: ROLLING, brake: BRAKE, liftOff: LIFT_OFF, stall: STALL, rollRate: ROLL_RATE, maxRoll: MAX_ROLL, pitchRate: PITCH_RATE, maxPitch: MAX_PITCH, yawRate: YAW_RATE, gear: GEAR } =
     AIRCRAFT[a.kind ?? "light"];
   a.throttle = clamp(a.throttle + input.throttle * THROTTLE_RATE * dt, 0, 1);
+  // on the ground, stopped with the throttle closed, holding it back backs you up (out of a stand, or
+  // round to face the runway); let go and it stops
+  if (a.grounded && a.throttle === 0 && (a.speed < 0 || (a.speed < 0.3 && input.throttle < 0))) {
+    a.speed = input.throttle < 0 ? Math.max(-REVERSE, Math.min(0, a.speed) - REVERSE_ACCEL * dt) : Math.min(0, a.speed + 2 * REVERSE_ACCEL * dt);
+    a.heading += (input.yaw - (Math.abs(input.roll) > HANDS_OFF ? input.roll : 0) * 0.5) * 0.5 * dt * (a.speed / 10);
+    a.roll = 0;
+    a.pitch = 0;
+    a.x += -Math.sin(a.heading) * a.speed * dt;
+    a.z += -Math.cos(a.heading) * a.speed * dt;
+    a.y = ground(a.x, a.z) + GEAR;
+    a.climb = 0;
+    return undefined;
+  }
   const thrust = a.throttle * THRUST;
   // on the ground with the throttle closed, holding it back (S) is the brakes
   const braking = a.grounded && a.throttle === 0 && input.throttle < 0 ? BRAKE : 0;
