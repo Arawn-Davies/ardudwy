@@ -125,6 +125,10 @@ void App::upload(LoadedUnit& l) {
   for (size_t k = 0; k < pu.meshes.size(); k++) {
     u.drawn[k].mesh.upload(l.geometry[k]);
     if (!l.instances[k].empty()) u.drawn[k].instanced.upload(u.drawn[k].mesh, l.instances[k], l.tints[k]);
+    if (k < l.far.size() && !l.far[k].empty()) {
+      u.drawn[k].farMesh.upload(l.far[k]);
+      u.drawn[k].farInstanced.upload(u.drawn[k].farMesh, l.instances[k], l.tints[k]);
+    }
   }
   u.state = Unit::In;
 }
@@ -156,6 +160,8 @@ void App::stream(float x, float z) {
         for (Drawn& dr : u.drawn) {
           dr.instanced.free();
           dr.mesh.free();
+          dr.farInstanced.free();
+          dr.farMesh.free();
         }
         u.drawn.clear();
         u.state = Unit::Out;
@@ -168,6 +174,10 @@ void App::stream(float x, float z) {
 }
 
 void App::frame(const PadInput& pad, float dt, int width, int height) {
+  using Clock = std::chrono::steady_clock;
+  const auto ms = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+  const auto f0 = Clock::now();
+  auto f1 = f0, f2 = f0, f3 = f0;
   // the menu: + opens and shuts it; while it's open the game stands still
   const char* cmd = pad.plus ? "toggle" : !menu_.open ? nullptr : pad.b ? "back" : pad.a ? "choose" : pad.up ? "up" : pad.down ? "down" : pad.left ? "left" : pad.right ? "right" : nullptr;
   if (cmd) {
@@ -209,6 +219,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   if (!menu_.open) {
     const std::string was = view_.place;
     view_ = script_->step(in, std::min(dt, 0.1f));
+    f1 = Clock::now();
     if (view_.place != was) std::printf("%s\n", view_.place.c_str());
     sky_ = script_->tickSky(std::min(dt, 0.1f));
     if (sky_.lightning) lightning_ = 0.12f;
@@ -248,6 +259,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       marksAge_ = 0;
     }
     const auto tp = std::chrono::steady_clock::now();
+    f2 = tp;
     const auto shapes = script_->stepTown(view_.x, view_.z, std::min(dt, 0.1f), sky_.minutes, view_.camX, view_.camZ, sky_.lampsOn);
     for (size_t k = 0; k < shapes.size() && k < town_.size(); k++) town_[k].update(townShapes_[k], shapes[k].matrices, shapes[k].colours);
     townMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tp).count();
@@ -256,7 +268,9 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       townMs_ = 0;
       townFrames_ = 0;
     }
-  }
+    f3 = Clock::now();
+  } else
+    f1 = f2 = f3 = Clock::now();
   stream(view_.x, view_.z);
 
   Frame f;
@@ -308,18 +322,39 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       }
       if (pm.near && std::hypot(pm.nearX - view_.x, pm.nearZ - view_.z) >= pm.nearRange) continue;
       const bool big = pm.hi.x - pm.lo.x > BIG;
-      if (!renderer_->visible(pm.lo, pm.hi, big ? 1e9f : 1e9f)) continue;
-      if (dr.instanced.count) renderer_->draw(dr.instanced, pm.matrix);
-      else renderer_->draw(dr.mesh, pm.matrix, big);
+      // past the fog's far edge it's all fog: not drawn
+      if (!renderer_->visible(pm.lo, pm.hi, f.fogFar)) continue;
+      if (dr.instanced.count) {
+        // trees past 300 m (their chunk's nearest edge): the cheap shape
+        const float dx = std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), dz = std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z});
+        if (dr.farInstanced.count && std::hypot(dx, dz) > 300) renderer_->draw(dr.farInstanced, pm.matrix);
+        else renderer_->draw(dr.instanced, pm.matrix);
+      }
+      else {
+        // far ground coarser, as BOTW's: the grid drawn no finer than about a 75th of how far off its
+        // nearest edge is (every 2nd, 4th or 8th point); the backdrop (100 m apart, no skirt, so one level
+        // throughout, and only seen past the tiles) every 2nd (any coarser and it bulges up through the valleys)
+        int lod = 0;
+        if (!dr.mesh.lods.empty()) {
+          if (big || dr.mesh.gridStep >= 50) lod = 1;
+          else {
+            const float dx = std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), dz = std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z});
+            const float want = std::hypot(dx, dz) / 75 / std::max(dr.mesh.gridStep, 0.01f);
+            lod = std::min(int(dr.mesh.lods.size()), want >= 8 ? 3 : want >= 4 ? 2 : want >= 2 ? 1 : 0);
+          }
+        }
+        renderer_->draw(dr.mesh, pm.matrix, big, lod);
+      }
     }
   }
   for (const Instanced& t : town_)
     if (t.count) renderer_->draw(t);
+  const auto f4 = Clock::now();
   // you and your car, as the web game builds them
   {
     std::vector<Script::MoverShape> added;
     std::vector<Script::MoverDraw> draws;
-    script_->moversFrame(added, draws);
+    script_->moversFrame(added, draws, view_.camX, view_.camZ);
     for (const auto& a : added) moverShapes_[a.id].upload(fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow));
     for (auto& [id, inst] : movers_) inst.count = 0;
     // the solid ones first, then the see-through (flames, smoke) over them
@@ -333,10 +368,36 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
         renderer_->draw(inst, glm::mat4(1), d.alpha, d.unlit);
       }
   }
+  const auto f5 = Clock::now();
+  perf_.draws += renderer_->draws;
+  perf_.triangles += renderer_->triangles;
   if (filtered) post_.end(view_.colour, view_.offset, view_.blur);
   hud(width, height);
   if (bigOpen_) drawBigMap(width, height);
   if (menu_.open) drawMenu(width, height);
+  const auto f6 = Clock::now();
+  perf_.step += ms(f0, f1);
+  perf_.other += ms(f1, f2);
+  perf_.town += ms(f2, f3);
+  perf_.world += ms(f3, f4);
+  perf_.movers += ms(f4, f5);
+  perf_.hud += ms(f5, f6);
+  perf_.frame += dt * 1000;
+  perf_.n++;
+  perfAge_ += dt;
+  if (perfAge_ >= 0.5f && perf_.n > 0) {
+    const double n = perf_.n;
+    char line[320];
+    std::snprintf(line, sizeof line, "%.0f fps  %.1f ms  %.2fM triangles  %ld draws\nscript %.1f  town %.1f  other %.1f  world %.1f  movers %.1f  hud %.1f ms",
+                  1000.0 / std::max(1e-3, perf_.frame / n), perf_.frame / n, perf_.triangles / n / 1e6, long(perf_.draws / n), perf_.step / n, perf_.town / n, perf_.other / n, perf_.world / n,
+                  perf_.movers / n, perf_.hud / n);
+    perfText_ = line;
+    static int logged = 0;
+    if (++logged % 10 == 0) std::printf("perf: %s\n", line);  // every five seconds, to the card's log
+    perf_ = Perf{};
+    perfAge_ = 0;
+  }
+  drawPerf(width, height);
 }
 
 void App::hud(int width, int height) {
@@ -438,11 +499,11 @@ void App::hud(int width, int height) {
     for (const auto& l : lines) w = std::max(w, text_->width(l, fs));
     w = std::min(w + 24 * s, width * 0.7f);
     const float a = std::min(1.0f, consoleFor_);
-    text_->rect(12 * s, 48 * s, w, 12 * s + line * float(lines.size()), glm::vec3(0.03f, 0.05f, 0.07f), 0.85f * a);
+    text_->rect(12 * s, 52 * s, w, 12 * s + line * float(lines.size()), glm::vec3(0.03f, 0.05f, 0.07f), 0.85f * a);
     for (size_t k = 0; k < lines.size(); k++) {
       const bool err = !lines[k].empty() && lines[k][0] == '!';
       const glm::vec3 c = k == 0 ? rgb(0x7fd4ff) : err ? rgb(0xff6b4a) : glm::vec3(1);
-      text_->write(lines[k], 24 * s, 48 * s + 6 * s + fs + line * float(k), fs, c);
+      text_->write(lines[k], 24 * s, 52 * s + 6 * s + fs + line * float(k), fs, c);
     }
   }
   // a panel of text (the timetable), bottom centre, as the web game's dialogue box
@@ -655,4 +716,19 @@ void App::runConsole(const std::string& line) {
   std::printf("console: %s\n", line.c_str());
   consoleOut_ = "> " + line + (said.empty() ? "" : "\n" + said);
   consoleFor_ = said.find('\n') != std::string::npos ? 15.0f : 6.0f;  // a long answer (help) stays longer
+}
+
+void App::drawPerf(int width, int height) {
+  // the stats box, top left, as the web game's: frames a second, frame time, triangles and draws, and the
+  // CPU time of each part of the frame (the GPU's shows in the frame time beyond them)
+  if (perfText_.empty()) return;
+  const float s = height / 720.0f, fs = 11 * s, line = 15 * s;
+  text_->begin(width, height);
+  const size_t nl = perfText_.find('\n');
+  const std::string a = perfText_.substr(0, nl), b = nl == std::string::npos ? "" : perfText_.substr(nl + 1);
+  const float w = std::max(text_->width(a, fs), text_->width(b, fs)) + 16 * s;
+  text_->rect(8 * s, 8 * s, w, 2 * line + 10 * s, glm::vec3(0.07f, 0.08f, 0.09f), 0.75f);
+  text_->write(a, 16 * s, 8 * s + 5 * s + fs, fs, glm::vec3(1));
+  text_->write(b, 16 * s, 8 * s + 5 * s + fs + line, fs, glm::vec3(0.85f));
+  text_->end();
 }

@@ -56,6 +56,8 @@ class App {
   struct Drawn {
     Mesh mesh;
     Instanced instanced;
+    Mesh farMesh;          // trees: a cheap shape for far off
+    Instanced farInstanced;
   };
   struct Unit {
     enum State { Out, Loading, In } state = Out;
@@ -70,6 +72,7 @@ class App {
   void drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels);
   void drawBigMap(int width, int height);
   void drawBoards(int width, int height);
+  void drawPerf(int width, int height);
 
   std::unique_ptr<Pack> pack_;
   std::unique_ptr<Script> script_;
@@ -93,7 +96,15 @@ class App {
   float boardsAge_ = 1;
   glm::mat4 viewProj_{1};
   float saveAge_ = 0;
-  float lightning_ = 0;  // seconds of lightning's flash left
+  float lightning_ = 0;
+  // the stats box, as the web game's (top left): frames a second, and where each frame's time goes (ms)
+  struct Perf {
+    double step = 0, town = 0, other = 0, world = 0, movers = 0, hud = 0, frame = 0;
+    long draws = 0, triangles = 0;
+    int n = 0;
+  } perf_;
+  std::string perfText_;
+  float perfAge_ = 0;  // seconds of lightning's flash left
   std::function<std::string(const std::string&)> askText_;
   std::function<void(const std::string&)> playSound_;
   std::vector<std::string> pendingCommands_;

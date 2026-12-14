@@ -326,13 +326,17 @@ const movers = new THREE.Group();
 const explosions = createExplosions((o) => movers.add(o), (o) => movers.remove(o));
 const moverIds = new Map<THREE.Mesh, number>();
 let moverNext = 0;
+let cullX = NaN, cullZ = NaN; // the camera, this frame (for leaving out what's too far off)
 const moverBaked = new Map<number, THREE.Color>(); // each mover's colour when it was first sent
 /**
  * The movers this frame: shapes not seen before (sent once), then which shapes to draw where (each
  * mesh's world matrix), grouped by shape.
  */
-export function moversFrame() {
-  movers.updateMatrixWorld(true);
+export function moversFrame(camX = NaN, camZ = NaN) {
+  cullX = camX;
+  cullZ = camZ;
+  movers.updateMatrix();
+  movers.matrixWorld.copy(movers.matrix);
   const added: (Shape & { id: number })[] = [];
   const by = new Map<number, number[]>();
   const tints = new Map<number, number[]>();
@@ -361,7 +365,10 @@ export function moversFrame() {
         for (let k = 0; k < inst.count; k++) {
           inst.getMatrixAt(k, one);
           if (one.elements[0] === 0 && one.elements[5] === 0 && one.elements[10] === 0) continue; // hidden (scaled to nothing)
-          list.push(...each.multiplyMatrices(m.matrixWorld, one).elements);
+          each.multiplyMatrices(m.matrixWorld, one);
+          // too far off to see (the pickups are all over the map): left out
+          if (Number.isFinite(cullX) && Math.hypot(each.elements[12] - cullX, each.elements[14] - cullZ) > 600) continue;
+          list.push(...each.elements);
           if (inst.instanceColor) {
             inst.getColorAt(k, c);
             cols.push(c.r, c.g, c.b);
@@ -379,7 +386,22 @@ export function moversFrame() {
     }
     for (const c of o.children) walk(c);
   };
-  walk(movers);
+  // each thing on its own: left out when it's too far off to see (how far grows with its size: a bike
+  // goes at 600 m, an airliner or a train at a few km), and only what's drawn has its matrices worked out
+  for (const c of movers.children) {
+    if (!c.visible) continue;
+    if (Number.isFinite(camX)) {
+      let r = c.userData.cullRadius as number | undefined;
+      if (r === undefined) {
+        const box = new THREE.Box3().setFromObject(c, false);
+        r = box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length() / 2;
+        c.userData.cullRadius = r;
+      }
+      if (Math.hypot(c.position.x - camX, c.position.z - camZ) > 600 + r * 60) continue;
+    }
+    c.updateMatrixWorld(true);
+    walk(c);
+  }
   return { added, draws: [...by].map(([id, list]) => ({ id, matrices: new Float32Array(list), colours: new Float32Array(tints.get(id) ?? []), ...looks.get(id) })) };
 }
 

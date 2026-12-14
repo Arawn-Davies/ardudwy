@@ -17,6 +17,9 @@ struct Vertex {
 struct Geometry {
   std::vector<Vertex> v;
   std::vector<uint32_t> i;
+  /** Coarser versions of it (a terrain grid's): each a range of `i` (offset, count), finest first. */
+  std::vector<std::pair<int, int>> lods;
+  float gridStep = 0;  // a terrain grid's spacing (m), when it has coarser versions
   void add(const Geometry& o);
   bool empty() const { return i.empty(); }
 };
@@ -25,6 +28,8 @@ struct Geometry {
 struct Mesh {
   unsigned vao = 0, vbo = 0, ibo = 0;
   int count = 0;
+  std::vector<std::pair<int, int>> lods;  // coarser versions: offsets and counts in the index buffer
+  float gridStep = 0;                     // their grid's spacing at full detail (m)
   glm::vec3 lo{0}, hi{0};
   void upload(const Geometry& g);
   void free();
@@ -56,8 +61,12 @@ class Renderer {
  public:
   Renderer();
   void begin(const Frame& f, int width, int height);
+  /** Draw calls and triangles since begin(): the stats box. */
+  int draws = 0;
+  long triangles = 0;
   /** Draw `m` moved by `model`. `offset` pushes it back in depth (for the backdrop under the tiles). */
-  void draw(const Mesh& m, const glm::mat4& model = glm::mat4(1), bool offset = false);
+  /** `lod` above 0: a coarser version of it, if it has one (1 the first). */
+  void draw(const Mesh& m, const glm::mat4& model = glm::mat4(1), bool offset = false, int lod = 0);
   /** `alpha` below 1: see-through (draw it after the solid things); `unlit`: its own colour, as a flame. */
   void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false);
   /** Whether a box is in front of the camera and within `range` of it (a cheap cull). */

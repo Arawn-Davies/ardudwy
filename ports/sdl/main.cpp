@@ -231,6 +231,7 @@ int main(int argc, char** argv) {
     }
     int shotFrames = 0;
     bool gas = false;  // (scripted: the accelerator held from "gas" on)
+    bool rise = false; // (scripted: A held from "rise" on, the free camera climbing, fast)
     for (int frame = 0; running; frame++) {
       SDL_Event e;
       PadInput pressed;
@@ -291,6 +292,7 @@ int main(int argc, char** argv) {
         in.rb |= p == "rb";
         in.fly |= p == "fly";
         gas |= p == "gas";
+        rise |= p == "rise";
       }
       in.moveX = axis(pad, SDL_CONTROLLER_AXIS_LEFTX);
       in.moveY = axis(pad, SDL_CONTROLLER_AXIS_LEFTY);
@@ -314,6 +316,7 @@ int main(int argc, char** argv) {
       in.throttle += float(keys[SDL_SCANCODE_W]);
       in.brake += float(keys[SDL_SCANCODE_S]);
       if (gas) in.throttle = 1;
+      if (rise) in.jump = in.run = true;
 
       int w = width, h = height;
       SDL_GL_GetDrawableSize(win, &w, &h);

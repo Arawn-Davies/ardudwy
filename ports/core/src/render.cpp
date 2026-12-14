@@ -38,6 +38,8 @@ void Mesh::upload(const Geometry& g) {
   glGenBuffers(1, &ibo);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(g.i.size() * sizeof(uint32_t)), g.i.data(), GL_STATIC_DRAW);
+  lods = g.lods;
+  gridStep = g.gridStep;
   for (int a = 0; a < 3; a++) {
     glEnableVertexAttribArray(a);
     glVertexAttribPointer(a, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(a * 12)));
@@ -45,7 +47,7 @@ void Mesh::upload(const Geometry& g) {
   glEnableVertexAttribArray(3);
   glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(36)));
   glBindVertexArray(0);
-  count = int(g.i.size());
+  count = g.lods.empty() ? int(g.i.size()) : g.lods[0].first;  // the full detail (the coarser versions follow it)
 }
 
 void Mesh::free() {
@@ -174,6 +176,8 @@ void Renderer::use(const Program& p) {
 }
 
 void Renderer::begin(const Frame& f, int width, int height) {
+  draws = 0;
+  triangles = 0;
   frame_ = f;
   glViewport(0, 0, width, height);
   // the sky: in linear, written through the same gamma as everything else
@@ -187,7 +191,7 @@ void Renderer::begin(const Frame& f, int width, int height) {
   use(plain_);
 }
 
-void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset) {
+void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod) {
   if (!m.ready()) return;
   if (offset) {
     glEnable(GL_POLYGON_OFFSET_FILL);
@@ -195,7 +199,11 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset) {
   }
   glUniformMatrix4fv(plain_.model, 1, GL_FALSE, glm::value_ptr(model));
   glBindVertexArray(m.vao);
-  glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_INT, nullptr);
+  const bool coarse = lod > 0 && lod <= int(m.lods.size());
+  const int n = coarse ? m.lods[size_t(lod - 1)].second : m.count;
+  glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_INT, reinterpret_cast<void*>(uintptr_t(coarse ? m.lods[size_t(lod - 1)].first : 0) * 4));
+  draws++;
+  triangles += n / 3;
   if (offset) glDisable(GL_POLYGON_OFFSET_FILL);
 }
 
@@ -271,6 +279,8 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
   }
   glBindVertexArray(m.vao);
   glDrawElementsInstanced(GL_TRIANGLES, m.shape.count, GL_UNSIGNED_INT, nullptr, m.count);
+  draws++;
+  triangles += long(m.shape.count / 3) * m.count;
   glBindVertexArray(0);
   if (see) {
     glDepthMask(GL_TRUE);

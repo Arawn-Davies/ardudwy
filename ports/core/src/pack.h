@@ -51,6 +51,7 @@ struct PackUnit {
 struct LoadedUnit {
   int unit = -1;
   std::vector<Geometry> geometry;
+  std::vector<Geometry> far;  // a cheap shape for far away (trees), or empty
   std::vector<std::vector<float>> instances, tints;
 };
 

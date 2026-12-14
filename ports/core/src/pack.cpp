@@ -194,6 +194,8 @@ LoadedUnit Pack::load(int unit) {
         for (uint32_t i = 0; i < m.indices; i++) a.index[i] = reinterpret_cast<const uint16_t*>(ix.data())[i];
     }
     out.geometry.push_back(fromArrays(a, m.hex, m.glow));
+    // terrain grids (the tiles, the backdrop): their coarser versions for far away, made here off the main thread
+    if (!m.instance.present() && (m.name.rfind("tile", 0) == 0 || units_[size_t(unit)].kind == PackUnit::Always)) addGridLods(out.geometry.back());
     std::vector<float> inst, tint;
     if (m.instance.present()) {
       const std::vector<uint8_t> b = inflate(m.instance);
@@ -206,6 +208,8 @@ LoadedUnit Pack::load(int unit) {
       } else
         tint.assign(size_t(m.instances) * 3, 1.0f);
     }
+    // trees: a cheap shape for far off, as BOTW-era engines draw distant forest
+    out.far.push_back(!inst.empty() && m.name.rfind("vegetation:trees", 0) == 0 ? farShape(out.geometry.back()) : Geometry{});
     out.instances.push_back(std::move(inst));
     out.tints.push_back(std::move(tint));
   }

@@ -153,7 +153,8 @@ class Script {
     float alpha = 1;     // the material's opacity (below 1: see-through)
     bool unlit = false;  // a flame or smoke: its own colour, not lit
   };
-  void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws);
+  /** The movers seen from the camera at (camX, camZ): those too far off to see are left out. */
+  void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX = 0, float camZ = 0);
 
   HudView hud();
   /** The maps' markers (the web game's, ui/mapMarkers.ts). */

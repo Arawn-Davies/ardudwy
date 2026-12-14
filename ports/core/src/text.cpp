@@ -15,7 +15,7 @@ constexpr int ATLAS = 1024;
 constexpr int SOLID = 4;  // texels of the solid block, bottom right
 
 // the characters baked: printable ASCII, Latin-1, Latin Extended-A
-const int RANGES[][2] = {{32, 95}, {160, 96}, {0x100, 128}, {0x2010, 0x30}, {0x2190, 0x10}};  // (and arrows)  // ... and dashes, quotes, the ellipsis
+const int RANGES[][2] = {{32, 95}, {160, 96}, {0x100, 128}, {0x2010, 0x30}, {0x2190, 0x10}, {0x2212, 1}};  // (and arrows, and the minus sign)  // ... and dashes, quotes, the ellipsis
 
 const char* VS = R"(#version 300 es
 precision highp float;

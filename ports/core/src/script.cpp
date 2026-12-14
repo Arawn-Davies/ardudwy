@@ -367,9 +367,10 @@ std::unordered_map<std::string, uint32_t> Script::coverColours() {
 }
 
 
-void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws) {
+void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ) {
   JSContext* ctx = impl_->ctx;
-  JSValue r = callMethod(ctx, impl_->game, "moversFrame", 0, nullptr);
+  JSValue args[2] = {JS_NewFloat64(ctx, camX), JS_NewFloat64(ctx, camZ)};
+  JSValue r = callMethod(ctx, impl_->game, "moversFrame", 2, args);
   JSValue a = JS_GetPropertyStr(ctx, r, "added");
   for (int k = 0, n = int(num(ctx, a, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, a, uint32_t(k));
