@@ -280,11 +280,14 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     const auto tp = std::chrono::steady_clock::now();
     f2 = tp;
     const auto shapes = script_->stepTown(view_.x, view_.z, std::min(dt, 0.1f), sky_.minutes, view_.camX, view_.camZ, sky_.lampsOn);
+    const auto tu = std::chrono::steady_clock::now();
     for (size_t k = 0; k < shapes.size() && k < town_.size(); k++) town_[k].update(townShapes_[k], shapes[k].matrices, shapes[k].colours);
     townMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tp).count();
+    townUploadMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tu).count();
     if (++townFrames_ == 1800) {
-      std::printf("town: %.2f ms a frame\n", townMs_ / townFrames_);
+      std::printf("town: %.2f ms a frame (of it, uploading the instances %.2f ms)\n", townMs_ / townFrames_, townUploadMs_ / townFrames_);
       townMs_ = 0;
+      townUploadMs_ = 0;
       townFrames_ = 0;
     }
     f3 = Clock::now();

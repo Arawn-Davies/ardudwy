@@ -117,5 +117,6 @@ class App {
   bool bigOpen_ = false, bigPanned_ = false;
   float bigRange_ = 1800, bigX_ = 0, bigZ_ = 0;
   double townMs_ = 0;  // what the people and traffic cost (logged every 600 frames)
+  double townUploadMs_ = 0;
   int townFrames_ = 0;
 };

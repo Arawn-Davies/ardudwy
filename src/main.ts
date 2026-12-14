@@ -2405,7 +2405,7 @@ async function start(): Promise<void> {
       heldId = cur.id;
       player.hold(buildWeaponMesh(cur.id), cur.slot !== "melee");
     }
-    loot.draw(now);
+    loot.draw(now, controls.player());
     if (controls.mode() === "walk") {
       const me = controls.player();
       loot.collect(me.x, me.z, !!indoors, wallet, (id) => combat.give(id), (id) => (habit.stash[id] += 1), (text) => overlay.say(text));

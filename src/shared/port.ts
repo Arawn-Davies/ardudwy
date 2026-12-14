@@ -1870,7 +1870,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
   }
   town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
   let clockSeconds = 0;
-  const timing = { people: 0, traffic: 0, combat: 0, all: 0, frames: 0 };
+  const timing = { people: 0, traffic: 0, combat: 0, all: 0, trains: 0, air: 0, rest: 0, out: 0, frames: 0 };
   return {
     shapes: (): Shape[] => [...people.parts.map((m) => shapeOf(m)), ...traffic.meshes.map((m, k) => shapeOf(m, k === 3 ? 1 : 0))],
     /** Advance `dt` seconds with you at (x, z), the camera at (camX, camZ), at `minutes` past midnight. */
@@ -1949,10 +1949,11 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       timing.all += Date.now() - tAll;
       if (timing.frames === 1800) {
         const f = (v: number) => (v / 1800).toFixed(2);
-        console.log(`town: people ${f(timing.people)} ms, traffic ${f(timing.traffic)} ms, combat ${f(timing.combat)} ms, all ${f(timing.all)} ms a frame (before the trains)`);
-        timing.people = timing.traffic = timing.combat = timing.all = timing.frames = 0;
+        console.log(`town: people ${f(timing.people)} ms, traffic ${f(timing.traffic)} ms, combat ${f(timing.combat)} ms, all ${f(timing.all)} ms (before the trains); trains ${f(timing.trains)}, air ${f(timing.air)}, rest ${f(timing.rest)}, out ${f(timing.out)} ms a frame`);
+        timing.people = timing.traffic = timing.combat = timing.all = timing.trains = timing.air = timing.rest = timing.out = timing.frames = 0;
       }
       // the trains: sent out by the timetable, run on along the line (drawn with the movers)
+      const tTrains = Date.now();
       if (trainService && skyClock) {
         // what's due goes out; a coach by road for each one cancelled
         for (const { svc, minutesIn } of trainService.dispatch(skyClock.day ?? 0, skyClock.minutes)) if (minutesIn < 30 && railway) coaches?.send(railway.stations, svc.dir, svc.id);
@@ -1986,6 +1987,8 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
           you.say(t(`${ev.arrived}. You get off the train.`));
         }
       }
+      const tAir = Date.now();
+      timing.trains += tAir - tTrains;
       // Llanbedr: the fleet, the flights in and out (a crash hurts whoever's under it), the planes you've left
       if (airport && you) {
         const me = you.controls.player();
@@ -2018,7 +2021,9 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
           }
         }
       }
-      loot?.draw(clockSeconds * 1000);
+      const tRest = Date.now();
+      timing.air += tRest - tAir;
+      loot?.draw(clockSeconds * 1000, { x, z });
       stepDrunk(drunk, dt);
       for (let i = pending.length - 1; i >= 0; i--)
         if (pending[i].at <= clockSeconds) {
@@ -2074,7 +2079,11 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
           you.say(t(`You lost your grip. You come round in ${woke.name}, shaking.`));
         }
       }
-      return [...people.parts, ...traffic.meshes].map(instancesOf);
+      const tOut = Date.now();
+      timing.rest += tOut - tRest;
+      const out = [...people.parts, ...traffic.meshes].map(instancesOf);
+      timing.out += Date.now() - tOut;
+      return out;
     },
   };
 }
