@@ -243,7 +243,7 @@ export function createMinimap(base: {
   const bigCanvas = document.createElement("canvas");
   bigCanvas.style.cssText = "flex:none;border:2px solid rgba(255,255,255,.7);box-shadow:0 0 16px #000;pointer-events:auto;cursor:grab;";
   const keyEl = document.createElement("div");
-  keyEl.style.cssText = "background:rgba(20,24,20,.92);padding:14px 16px;border-radius:6px;width:270px;flex:none;line-height:1.5;max-height:90vh;overflow:hidden;";
+  keyEl.style.cssText = "background:rgba(20,24,20,.92);padding:14px 16px;border-radius:6px;width:270px;flex:none;line-height:1.5;max-height:90vh;overflow-y:auto;pointer-events:auto;";
   const title = document.createElement("div");
   title.textContent = t("Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom)");
   title.style.cssText = "font-weight:bold;margin-bottom:8px;";
@@ -449,14 +449,20 @@ export function createMinimap(base: {
       // the key beside it on a wide screen; on a narrow one (a phone upright) the map has the width to itself
       const narrow = window.innerWidth < 700;
       keyEl.style.display = narrow ? "none" : "";
+      // on a touch screen, the key says how it's done there
+      const keyTitle = t(document.body.classList.contains("touch") ? "Map key   (Map to close · drag to move · pinch to zoom · double-tap to go there)" : "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom)");
+      if (title.textContent !== keyTitle) title.textContent = keyTitle;
       const size = Math.floor(Math.max(160, Math.min(narrow ? window.innerWidth - 32 : window.innerWidth - 340, window.innerHeight - 60, 1100)));
-      if (bigCanvas.width !== size) {
-        bigCanvas.width = size;
-        bigCanvas.height = size;
+      // drawn at the screen's own resolution (a phone's 3 pixels to the point: soft at 1), in points
+      const dpr = Math.min(3, window.devicePixelRatio || 1);
+      if (bigCanvas.width !== Math.round(size * dpr)) {
+        bigCanvas.width = Math.round(size * dpr);
+        bigCanvas.height = Math.round(size * dpr);
         bigCanvas.style.width = `${size}px`;
         bigCanvas.style.height = `${size}px`;
       }
       const g = bigCanvas.getContext("2d")!;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.fillStyle = "#2f4a2a";
       g.fillRect(0, 0, size, size);
       const range = bigRange;
@@ -603,7 +609,7 @@ export function createMinimap(base: {
       // the licence asks for credit where its data is shown as a map
       g.font = `${Math.round(9 * k)}px ui-monospace, Menlo, monospace`;
       g.fillText("© OpenStreetMap contributors", 16, 18 * k); // up in the corner, clear of the scale bar
-      g.fillText(t("drag to move · scroll to zoom · double-click to go there"), 16, 32 * k);
+      if (!document.body.classList.contains("touch")) g.fillText(t("drag to move · scroll to zoom · double-click to go there"), 16, 32 * k); // (on touch the key says it, and Map sits there)
       g.fillText("N ↑", size - 46, 26);
     },
   };

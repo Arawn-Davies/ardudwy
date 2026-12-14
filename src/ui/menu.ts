@@ -56,6 +56,8 @@ const CSS = `
 .amenu .wide { grid-column:1 / -1; }
 .amenu .done { width:100%; margin-top:14px; justify-content:center; background:rgba(200,16,46,.22); border-color:rgba(200,16,46,.45); }
 .amenu .done:hover, .amenu .done.focus { background:rgba(200,16,46,.38); }
+.amenu .done, .amenu h1, .amenu h2 { flex-shrink:0; } /* (squashed to 27 px on a phone on its side) */
+@media (max-width: 520px) { .amenu .grid { grid-template-columns:1fr; } .amenu .page { padding:18px 16px 14px; } }
 .amenu .slider { cursor:ew-resize; justify-content:space-between; }
 .amenu .slider .fill { position:absolute; left:14px; bottom:9px; height:3px; border-radius:2px; background:#c8102e; pointer-events:none; max-width:calc(100% - 28px); }
 .amenu .slider .knob { position:absolute; bottom:5px; width:11px; height:11px; margin-left:-5px; border-radius:50%; background:#fff;

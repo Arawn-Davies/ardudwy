@@ -207,6 +207,7 @@ export const CY: Record<string, string> = {
     "Allwedd y map   (M i gau · llusgo, WASD neu'r saethau i symud · sgrolio neu + / - i chwyddo)",
   "⌖ Back to you": "⌖ Yn ôl atoch chi",
   "drag to move · scroll to zoom · double-click to go there": "llusgo i symud · sgrolio i chwyddo · clic dwbl i fynd yno",
+  "Map key   (Map to close · drag to move · pinch to zoom · double-tap to go there)": "Allwedd y map   (Map i gau · llusgo i symud · pinsio i chwyddo · tapio dwbl i fynd yno)",
   // where you are, the weather and the moon
   "Open country": "Cefn gwlad",
   "Llanbedr Airfield": "Maes Awyr Llanbedr",

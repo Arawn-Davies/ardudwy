@@ -121,7 +121,7 @@ screen, and it does everything a controller does:
 | RB / Wheel | choose what to take / the weapon wheel (drag to point) |
 | ◀ ▶ | the previous or next weapon |
 | ☰ Map Fly Car | the menu, the large map, walk or fly, bring your car |
-| On the large map | drag to move it, pinch to zoom, double-tap to go there; Map again closes it |
+| On the large map | drag to move it, pinch to zoom, double-tap to go there; Map again closes it (the other buttons hide while it's open) |
 
 Turn the phone on its side. Phones start on the ultra low graphics preset and tablets on low; the
 corner map and the clock move to the top left, out of the buttons' way. To try the touch controls

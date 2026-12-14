@@ -32,7 +32,11 @@ export function createTouchPad() {
     body.touch #hud-stats { display: none !important; }
     body.touch #minimap { top: 8px !important; left: 8px !important; right: auto !important; width: 112px !important; height: 112px !important; }
     body.touch #hud-clock { top: 124px !important; left: 8px !important; right: auto !important; width: 112px !important; font-size: 10px !important; }
-    body.touch #hud-combat { font-size: 10px !important; padding: 3px 6px !important; }
+    body.touch #hud-combat { font-size: 10px !important; padding: 3px 6px !important; max-width: calc(100vw - 16px); box-sizing: border-box; white-space: nowrap; overflow: hidden; }
+    @media (orientation: portrait) {
+      body.touch #minimap { top: 84px !important; }
+      body.touch #hud-clock { top: 200px !important; }
+    }
   `;
   document.head.appendChild(style);
   document.body.classList.add("touch");
@@ -123,10 +127,11 @@ export function createTouchPad() {
       "position:absolute;display:flex;align-items:center;justify-content:center;border-radius:50%;pointer-events:auto;touch-action:none;" +
       "background:rgba(0,0,0,.35);border:2px solid rgba(255,255,255,.5);color:#fff;font:bold 14px ui-monospace,Menlo,monospace;" +
       css;
+    const idle = el.style.background; // (its own colour: Fire's red came back grey after the first press)
     const set = (on: boolean) => {
       buttons[index].pressed = on;
       buttons[index].value = on ? 1 : 0;
-      el.style.background = on ? "rgba(255,255,255,.4)" : "rgba(0,0,0,.35)";
+      el.style.background = on ? "rgba(255,255,255,.4)" : idle;
     };
     el.addEventListener("touchstart", (e) => {
       e.preventDefault();
@@ -158,12 +163,13 @@ export function createTouchPad() {
   const topRow = document.createElement("div");
   topRow.style.cssText = "position:fixed;inset:0;z-index:25;pointer-events:none;";
   document.body.appendChild(topRow);
-  const top = "width:44px;height:36px;font-size:11px;border-radius:10px;top:34px;";
-  button("☰", B.MENU, `${top}left:50%;margin-left:-100px;`, topRow);
-  button("Map", B.UP, `${top}left:50%;margin-left:-48px;`, topRow);
-  button("Fly", B.VIEW, `${top}left:50%;margin-left:4px;`, topRow);
-  button("Car", B.R3, `${top}left:50%;margin-left:56px;`, topRow);
+  const top = "width:46px;height:44px;font-size:11px;border-radius:10px;top:34px;";
+  const menuBtn = button("☰", B.MENU, `${top}left:50%;margin-left:-112px;`, topRow);
+  button("Map", B.UP, `${top}left:50%;margin-left:-54px;`, topRow);
+  const flyBtn = button("Fly", B.VIEW, `${top}left:50%;margin-left:4px;`, topRow);
+  const carBtn = button("Car", B.R3, `${top}left:50%;margin-left:62px;`, topRow);
 
+  let mapUp = false;
   return {
     /** The screen controller, as navigator.getGamepads() would give one. */
     pad: () => ({ id: "touch", connected: true, axes, buttons, mapping: "standard" as const }),
@@ -176,6 +182,16 @@ export function createTouchPad() {
     show(on: boolean) {
       root.style.display = on ? "block" : "none";
       topRow.style.display = on ? "block" : "none";
+    },
+    /** The large map's up: only Map (to close it) stays; the rest sat over the map and its key, and the
+     * face buttons beside it still took touches (A recentred the map). */
+    mapMode(on: boolean) {
+      if (on === mapUp) return; // (only as it opens or closes: the press on Map that closes it must stand)
+      mapUp = on;
+      root.style.visibility = on ? "hidden" : "";
+      for (const el of [menuBtn, flyBtn, carBtn]) el.style.visibility = on ? "hidden" : "";
+      if (on) for (const [i, b] of buttons.entries()) if (i !== B.UP) (b.pressed = false), (b.value = 0);
+      axes.fill(0);
     },
   };
 }

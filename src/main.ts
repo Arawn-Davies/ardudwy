@@ -1608,6 +1608,7 @@ async function start(): Promise<void> {
     // what's been dragged on the touch screen, taken every frame (so a drag while something else has the
     // controls doesn't pile up and jerk the view later)
     const [touchX, touchY] = touch?.takeLook() ?? [0, 0];
+    touch?.mapMode(minimap.bigOpen());
     overlay.setHelp(gp ? PAD_HELP : KEYBOARD_HELP);
     if (!gp || wastedScreen.active()) {
       for (const b of padHeld) if (BUTTONS[b]?.key) key(BUTTONS[b].key!, false);
