@@ -160,3 +160,10 @@ def test_a_building_with_no_lidar_under_it_stands_on_terrain50_not_at_zero(cfg, 
     coarse = write_geotiff(tmp_path / "t50.tif", 257800, 331650, 50.0, np.full((20, 20), 30.0))
     b = build_buildings(snap(way(8, square(300, 0), building="house")), cfg, *rasters, coarse=coarse)[0]
     assert b["base"] == pytest.approx(30.0, abs=0.01)
+
+
+def test_a_sliver_of_a_building_gets_no_door(cfg, rasters):
+    # 10 m long and 0.6 m deep: there's no room behind a door
+    sliver = [(0, 0), (10, 0), (10, 0.6), (0, 0.6), (0, 0)]
+    b = build_buildings(snap(way(9, sliver, building="yes")), cfg, *rasters)[0]
+    assert "door" not in b

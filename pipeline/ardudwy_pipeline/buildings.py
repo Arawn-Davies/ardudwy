@@ -60,6 +60,7 @@ def _measure(polygon, dsm: Path, dtm: Path, coarse: Path | None = None) -> tuple
 NO_DOOR = {"shed", "ruins", "roof", "static_caravan", "garage", "garages", "greenhouse"}
 MIN_DOOR_AREA = 20.0  # square metres: smaller buildings are not worth going into
 MIN_DOOR_WALL = 1.5  # metres: the shortest wall a door is put in
+MIN_DOOR_DEPTH = 1.2  # metres: as thin as a building with a door may be (its area over its longest wall)
 DOOR_SEARCH = 40.0  # metres: roads further than this do not decide the door
 
 
@@ -74,6 +75,10 @@ def _door(world: list[tuple[float, float]], roads: np.ndarray) -> list[float] | 
         if length >= MIN_DOOR_WALL:
             walls.append(((x0 + x1) / 2, (z0 + z1) / 2, length))
     if not walls:
+        return None
+    # a sliver (a lean-to, a wall mapped as a building) has no room behind a door: going in put you outside it
+    area = abs(sum(x0 * z1 - x1 * z0 for (x0, z0), (x1, z1) in zip(world, world[1:] + world[:1]))) / 2
+    if area / max(w[2] for w in walls) < MIN_DOOR_DEPTH:
         return None
     xs = [w[0] for w in walls]
     zs = [w[1] for w in walls]
