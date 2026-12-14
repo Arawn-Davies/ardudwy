@@ -1206,7 +1206,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         // X: take what RB has just chosen; else reload a gun in hand (on foot); else take what you're holding.
         // Driving or flying too: X has no other job there
         const does = padX(clockNow - rbChoseAt, mode === "walk" && !!combat?.current().magazine, carried.length > 0);
-        if (does === "reload") combat?.reload();
+        if (does === "reload") combat?.reload(clockNow);
         else if (does === "take") {
           const sub = carried[chosenSubstance % carried.length];
           if (take(habit, sub.id)) {
@@ -2094,6 +2094,9 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
         near = next.map((i) => peds[i]);
       }
       stepPedestrians(near, graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
+      // anyone knocked down further off still gets up in time (a knocked-out officer otherwise held his place
+      // in the chase for ever, and no fresh police came)
+      for (const p of peds) if (p.down && near.indexOf(p) < 0) stepPedestrians([p], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
       crowd.update(near, graph, ground, x, z, PEDESTRIAN_RANGE, dt);
     },
   };

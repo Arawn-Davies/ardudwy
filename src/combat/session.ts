@@ -101,6 +101,15 @@ export function createCombat(opts: {
       return d <= (loud ? HEARD : WITNESS);
     });
 
+  // one pull of the trigger is one crime: a shotgun's pellets are gathered here and reported once, the worst
+  // of them (each pellet a crime made one blast into the air worth four stars)
+  let volley: { seriousness: number; loud: boolean } | undefined;
+  const offend = (seriousness: number, loud: boolean) => {
+    if (volley) {
+      volley.seriousness = Math.max(volley.seriousness, seriousness);
+      volley.loud ||= loud;
+    } else crime(wanted, seriousness, witnessed(player.x, player.z, loud));
+  };
   const hurt = (a: Actor, amount: number, now: number) => {
     const from = { x: player.x, z: player.z };
     const out = damage(a, amount, from, graph);
@@ -108,7 +117,7 @@ export function createCombat(opts: {
     const loud = arsenal.current.loud;
     let seriousness: number = a.police ? CRIME.policeAssault : out ? CRIME.killing : CRIME.assault;
     if (loud) seriousness = Math.max(seriousness, CRIME.shooting);
-    crime(wanted, seriousness, witnessed(player.x, player.z, loud));
+    offend(seriousness, loud);
     void now;
   };
 
@@ -139,7 +148,7 @@ export function createCombat(opts: {
     if (hit.kind === "person" && hit.index !== undefined) {
       hurt(actors[standing[hit.index]], w.damage, now);
     } else if (w.loud) {
-      crime(wanted, CRIME.shooting, witnessed(me.x, me.z, true));
+      offend(CRIME.shooting, true);
     }
   };
 
@@ -181,8 +190,9 @@ export function createCombat(opts: {
       infiniteAmmo = on;
     },
     /** R: reload the gun in hand. */
-    reload() {
-      if (reload(arsenal, performance.now() / 1000)) opts.message("Reloading...");
+    /** Reload now: `now` is the same clock as update's and attack's (game time, not the page's). */
+    reload(now: number) {
+      if (reload(arsenal, now)) opts.message("Reloading...");
     },
     /** God mode: no wait between shots or swings. */
     setRapidFire(on: boolean) {
@@ -232,7 +242,9 @@ export function createCombat(opts: {
     },
 
     snapshot() {
-      return { health: player.health, wanted: wanted.level, weapon: WEAPON_NUMBER(arsenal.current.id), owned: [...arsenal.owned], ammo: JSON.parse(JSON.stringify(arsenal.ammo)) as Record<string, { mag: number; spare: number }> };
+      // saved while the Wasted screen's up: as you'll come round (well, and no longer wanted), not half dead
+      // and still chased
+      return { health: dying ? 100 : player.health, wanted: dying ? 0 : wanted.level, weapon: WEAPON_NUMBER(arsenal.current.id), owned: [...arsenal.owned], ammo: JSON.parse(JSON.stringify(arsenal.ammo)) as Record<string, { mag: number; spare: number }> };
     },
 
     restore(s: { health: number; wanted: number; weapon: number; owned?: string[]; ammo?: Record<string, { mag: number; spare: number }> }) {
@@ -249,7 +261,7 @@ export function createCombat(opts: {
 
     /** Use the current weapon, on foot only. */
     attack(now: number) {
-      if (controls.mode() !== "walk" || !canFire(arsenal, now)) return;
+      if (dying || controls.mode() !== "walk" || !canFire(arsenal, now)) return; // (no fighting on from the Wasted screen)
       const shot = fireRound(arsenal, now, infiniteAmmo);
       if (shot === "reloading") return;
       if (shot === "empty") {
@@ -294,7 +306,11 @@ export function createCombat(opts: {
       }
 
       // a gun: fire along the camera's line, through the crosshair; a shotgun fires a spread of pellets
+      volley = { seriousness: 0, loud: false };
       for (let shot = 0; shot < (w.pellets ?? 1); shot++) fire(w, me, now, rand);
+      const { seriousness, loud } = volley;
+      volley = undefined;
+      if (seriousness > 0) crime(wanted, seriousness, witnessed(me.x, me.z, loud));
       alarm(actors, graph, me.x, me.z, w.loud ? GUN_ALARM : FIST_ALARM, rand);
     },
 
@@ -339,7 +355,7 @@ export function createCombat(opts: {
         if (retired) actors.forEach((a, i) => a.police && crowd.dress(i, true));
       }
       // the police turn out in proportion to the wanted level
-      const police = actors.filter((a) => a.police);
+      const police = actors.filter((a) => a.police && !a.down); // (one knocked out is no use to the chase)
       const wantedPolice = POLICE_BY_LEVEL[wanted.level];
       if (police.length < wantedPolice) {
         const fresh = spawnPolice(graph, player.x, player.z, wantedPolice - police.length, policeSeed++);

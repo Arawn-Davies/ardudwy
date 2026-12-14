@@ -125,3 +125,14 @@ test("with no path 45-120 m away, police turn out from the nearest paths, never 
   const cops = spawnPolice(g, 0, 0, 3, 5);
   for (const c of cops) expect(Math.hypot(g.x(c.from), g.z(c.from))).toBeLessThan(100);
 });
+
+test("a knocked-out officer gets up with a place to stand (and his steps carry on, not throw)", () => {
+  const player = newPlayer(0, -50);
+  player.wantedLevel = 2;
+  const [cop] = spawnPolice(g, 0, -50, 1, 5);
+  damage(cop, 1000, { x: 0, z: -50 }, g);
+  expect(cop.down).toBeDefined();
+  expect(() => run([cop], player, 60)).not.toThrow();
+  expect(cop.down).toBeUndefined();
+  expect(cop.free).toBeDefined();
+});

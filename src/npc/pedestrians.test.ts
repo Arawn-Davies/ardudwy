@@ -254,3 +254,27 @@ test("avoiding people through a grid of where everyone is gives the same answer 
     }
   }
 });
+
+test("hit by a car on high ground, a body still flies (it starts above the ground there, not under it)", () => {
+  const peak = (height: number) => {
+    const { g, p } = lone();
+    knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 14 });
+    let top = -Infinity;
+    for (let k = 0; k < 60; k++) {
+      stepPedestrians([p], g, 1 / 60, () => height);
+      top = Math.max(top, p.down!.rag!.y - height);
+    }
+    return top;
+  };
+  expect(peak(40)).toBeCloseTo(peak(0), 1);
+  expect(peak(40)).toBeGreaterThan(1);
+});
+
+test("someone off the paths gets up where they landed, not back where they were hit", () => {
+  const { g, p } = lone();
+  p.free = { x: 0, z: -10, heading: 0 };
+  knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 14 });
+  for (let k = 0; k < 60 * 30 && p.down; k++) stepPedestrians([p], g, 1 / 60);
+  expect(p.down).toBeUndefined();
+  expect(Math.hypot(p.free!.x - 0, p.free!.z + 10)).toBeGreaterThan(2);
+});

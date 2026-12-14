@@ -524,6 +524,8 @@ async function start(): Promise<void> {
   let hospitalList: WakePlace[] | undefined; // worked out when first wanted (places load later)
   const hospitalWake = () => nearestOf((hospitalList ??= hospitalsOf(places, walkGraph)), controls.player());
   const wastedScreen = createWastedScreen();
+  /** The combat's clock, in seconds: game time (it stops while paused and slows with the weapon wheel). */
+  let combatClock = 0;
   const combat = createCombat({
     scene,
     camera,
@@ -930,7 +932,7 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyM" && !e.repeat) minimap.toggleBig();
     if (e.code === "KeyN" && !e.repeat) minimap.toggle();
-    if (e.code === "KeyR" && !e.repeat && controls.mode() === "walk") combat.reload();
+    if (e.code === "KeyR" && !e.repeat && controls.mode() === "walk") combat.reload(combatClock);
     if (minimap.bigOpen() && (e.code === "Equal" || e.code === "NumpadAdd")) minimap.zoomBig(1);
     if (minimap.bigOpen() && (e.code === "Minus" || e.code === "NumpadSubtract")) minimap.zoomBig(-1);
   });
@@ -1585,7 +1587,7 @@ async function start(): Promise<void> {
     "Y use (doors, car, dealer, train) · B talk · X take · RB choose what to take · LB (hold) weapon wheel\n" +
     "D-pad: up large map, down corner map, left/right weapon slot · View walk/fly · L3 run · R3 car · Menu pause";
   /** Read the controller once a frame: menu navigation when paused, otherwise the game. */
-  const pollPad = (now: number, dt: number) => {
+  const pollPad = (_now: number, dt: number) => {
     // the touch screen's controller works whatever the controller setting says (it's the only way to play)
     const gp = settings.controller ? connectedPad() : touch?.pad();
     // what's been dragged on the touch screen, taken every frame (so a drag while something else has the
@@ -1639,7 +1641,7 @@ async function start(): Promise<void> {
         const carrying = SUBSTANCES.some((sub) => habit.stash[sub.id] > 0);
         const does = padX(performance.now() / 1000 - rbChoseAt, !!combat.current().magazine, carrying);
         if (does === "reload") {
-          combat.reload();
+          combat.reload(combatClock);
           continue;
         }
       }
@@ -1665,7 +1667,7 @@ async function start(): Promise<void> {
     const driving = controls.mode() === "drive" || controls.mode() === "pilot";
     controls.setPad({ x: st.move.x, y: st.move.y, throttle: driving ? st.throttle : 0, brake: driving ? st.brake : 0 });
     padAiming = !driving && st.brake > 0.5;
-    if (!driving && controls.mode() === "walk" && st.throttle > 0.5) combat.attack(now / 1000);
+    if (!driving && controls.mode() === "walk" && st.throttle > 0.5) combat.attack(combatClock);
     if (wheel.isOpen()) wheel.move(st.look.x * 14, st.look.y * 14);
     else controls.lookBy(st.look.x * 900 * dt, st.look.y * 600 * dt);
     // dragging on the right of a touch screen looks about (or points the weapon wheel)
@@ -1839,7 +1841,7 @@ async function start(): Promise<void> {
   let heldId = "";
   canvas.addEventListener("mousedown", (e) => {
     if (wheel.isOpen()) return;
-    if (e.button === 0 && document.pointerLockElement === canvas) combat.attack(performance.now() / 1000);
+    if (e.button === 0 && document.pointerLockElement === canvas) combat.attack(combatClock);
     if (e.button === 2) mouseAiming = true;
   });
   window.addEventListener("mouseup", (e) => {
@@ -1876,7 +1878,7 @@ async function start(): Promise<void> {
     combat,
     say: (text) => overlay.say(text),
     mind: () => ({ drunk: drunkWobble(drunk), on: habit.active.filter((h) => !h.down).map((h) => h.id) }),
-    now: () => performance.now() / 1000,
+    now: () => combatClock,
     books: dealerBooks,
   };
   const endTalk = () => {
@@ -2206,6 +2208,7 @@ async function start(): Promise<void> {
     const real = Math.min((now - last) / 1000, 0.1);
     // paused in the menu; time slows while you choose a weapon
     const dt = menu.isOpen() || minimap.bigOpen() || consoleUi.isOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1) * wastedScreen.timeScale(); // the big map pauses, as GTA's does
+    combatClock += dt;
     // the big map open: WASD or the arrows move it
     if (minimap.bigOpen()) {
       const ax = (mapKeys.has("KeyD") || mapKeys.has("ArrowRight") ? 1 : 0) - (mapKeys.has("KeyA") || mapKeys.has("ArrowLeft") ? 1 : 0);
@@ -2225,14 +2228,14 @@ async function start(): Promise<void> {
       const car = controls.car();
       if (car && car.impact > 0) {
         if (controls.mode() === "drive" && car.impact > 10) {
-          combat.hurt((car.impact - 10) * 6, now / 1000, "A hard landing"); // a 25 m drop lands at about 22 m/s: badly hurt, not dead
+          combat.hurt((car.impact - 10) * 6, combatClock, "A hard landing"); // a 25 m drop lands at about 22 m/s: badly hurt, not dead
           if (car.impact > 14) overlay.say(car.impact > 22 ? "That landing nearly killed you." : "Oof. That was a hard landing.");
         }
         car.impact = 0;
       }
       // hitting things: hurts in a big crash, and a car you hit in traffic stops
       if (car && car.crash > 0) {
-        if (controls.mode() === "drive" && car.crash > 14) combat.hurt((car.crash - 14) * 5, now / 1000, "A car crash");
+        if (controls.mode() === "drive" && car.crash > 14) combat.hurt((car.crash - 14) * 5, combatClock, "A car crash");
         for (let i = 0; i < trafficPoses.length; i++) {
           if (Math.hypot(trafficPoses[i].x - car.x, trafficPoses[i].z - car.z) < 4.5) traffic[i].parked = Math.max(traffic[i].parked, 8);
         }
@@ -2254,7 +2257,7 @@ async function start(): Promise<void> {
         }
         if (burningSince !== undefined && burningSince > 0 && now / 1000 - burningSince > 6) {
           explode(car.x, car.y, car.z, now / 1000);
-          if (controls.mode() === "drive") combat.hurt(100, now / 1000, "Burned in a wrecked car");
+          if (controls.mode() === "drive") combat.hurt(100, combatClock, "Burned in a wrecked car");
           burningSince = -1; // done: a burnt-out shell
           setWrecked(carMesh, true, { seed: Math.round(car.x + car.z), crumple: 0.14 });
           carShell = true;
@@ -2297,7 +2300,7 @@ async function start(): Promise<void> {
       const onFoot = controls.mode() === "walk" && !controls.parachuting() && !riding; // (on a train you're carried)
       const imp = impairment.step(dt, habit, drunk.units, onFoot && !indoors, moved > 0.8, moved > 4);
       if (imp.say) overlay.say(imp.say);
-      if (imp.hurt) combat.hurt(imp.hurt, now / 1000, "Tripped over");
+      if (imp.hurt) combat.hurt(imp.hurt, combatClock, "Tripped over");
     }
     // wading through floodwater is slow going
     const wading = controls.mode() === "walk" && floodRise > 0.2 && (groundAt?.(controls.player().x, controls.player().z) ?? 99) < SEA_LEVEL + floodRise - 0.3;
@@ -2318,7 +2321,7 @@ async function start(): Promise<void> {
     }
     combat.setModifiers(high);
     if (habit.harm > 0) {
-      combat.hurt(habit.harm, now / 1000, "Overdosed");
+      combat.hurt(habit.harm, combatClock, "Overdosed");
       habit.harm = 0;
     }
     if (habit.sanity <= 0) habit.breakdown = true; // however it got there (the slider, an earthquake, the drugs)
@@ -2730,7 +2733,7 @@ async function start(): Promise<void> {
             const ax = me.x - p.x;
             const az = me.z - p.z;
             if (Math.abs(ax * fx + az * fz) < CAR_LENGTH / 2 && Math.abs(-ax * fz + az * fx) < 1.8) {
-              combat.hurt(100, now / 1000, "Hit by a train");
+              combat.hurt(100, combatClock, "Hit by a train");
               overlay.say("You were hit by a train.");
             }
           }
@@ -2769,7 +2772,7 @@ async function start(): Promise<void> {
           if (e) e.wreckedAt = secs;
           explode(ownPlane.x, ownPlane.y, ownPlane.z, secs);
           controls.setPiloting(besideOwnPlane());
-          combat.hurt(100, secs, "Crashed the plane");
+          combat.hurt(100, combatClock, "Crashed the plane");
         } else {
           // the chase camera, behind and a little above
           const h = ownPlane.heading, pt = ownPlane.pitch;
@@ -2795,13 +2798,13 @@ async function start(): Promise<void> {
           unpiloted.delete(a);
           explode(a.x, a.y, a.z, secs);
           const me = controls.player();
-          if (Math.hypot(me.x - a.x, me.z - a.z) < 15 && Math.abs(me.y - a.y) < 10) combat.hurt(100, secs, "Your own plane came down on you");
+          if (Math.hypot(me.x - a.x, me.z - a.z) < 15 && Math.abs(me.y - a.y) < 10) combat.hurt(100, combatClock, "Your own plane came down on you");
         }
       }
       canopy.visible = controls.parachuting();
       // coming down too hard on your feet hurts, and from high enough it kills
       const hit = fallDamage(controls.landing());
-      if (hit > 0) combat.hurt(hit, secs, "Fell");
+      if (hit > 0) combat.hurt(hit, combatClock, "Fell");
       // wrecks cleared after a minute, enough standing ready, each on its wheels or its belly
       airport.stepFleet(secs, controls.player(), controls.mode() === "pilot" ? ownPlane : undefined);
     }
@@ -2813,7 +2816,7 @@ async function start(): Promise<void> {
     airport.stepFlights(dt, secs, { x: me3.x, y: meY, z: me3.z }, (x, y, z) => {
       explode(x, y, z, secs);
       if (Math.hypot(x - me3.x, z - me3.z) < 15) {
-        combat.hurt(100, secs, "A plane came down on you");
+        combat.hurt(100, combatClock, "A plane came down on you");
         overlay.say("A plane came down on top of you.");
       }
       for (const a of pedestrians) {
@@ -2835,7 +2838,7 @@ async function start(): Promise<void> {
       }
     }
 
-    combat.update(dt, now / 1000);
+    combat.update(dt, combatClock);
     stepPedestrians(pedestrians, walkGraph, dt, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (x, z) => (obstacles ? resolve(x, z, 0.3, obstacles) : { x, z }));
     pedGrid = poseGrid(pedestrians, walkGraph, pedGrid); // where everyone is, once a frame (its arrays reused)
     const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(figure.position.x - lastFigure.x, figure.position.z - lastFigure.z);

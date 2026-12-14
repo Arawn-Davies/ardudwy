@@ -249,6 +249,8 @@ function recover(p: Actor, graph: WalkGraph, player: Player): void {
   p.health = 100;
   delete p.down;
   delete p.shown;
-  delete p.free;
   delete p.mood;
+  // an officer is never on the paths: he gets up where he's put, standing (without a place, stepPolice fails)
+  if (p.police) p.free = { x: graph.x(p.from), z: graph.z(p.from), heading: 0 };
+  else delete p.free;
 }
