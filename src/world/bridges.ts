@@ -110,6 +110,30 @@ export function buildBridges(
       segments.push({ ax: a0.x, az: a0.z, bx: a1.x, bz: a1.z, ya: deck(d0), yb: deck(d1), half: width / 2 });
     }
   }
+  return indexed(segments);
+}
+
+/**
+ * A raised surface that follows the ground under it (the stations' platforms): each line's top at
+ * `height(x, z)` a metre at a time, not a deck straight from end to end. Looked up as bridges are.
+ */
+export function buildSurface(lines: BridgeLine[], height: (x: number, z: number) => number): Bridges {
+  const segments: Segment[] = [];
+  for (const { points: p, width } of lines) {
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const ax = p[i], az = p[i + 1], bx = p[i + 2], bz = p[i + 3];
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
+      for (let k = 0; k < steps; k++) {
+        const x0 = ax + ((bx - ax) * k) / steps, z0 = az + ((bz - az) * k) / steps;
+        const x1 = ax + ((bx - ax) * (k + 1)) / steps, z1 = az + ((bz - az) * (k + 1)) / steps;
+        segments.push({ ax: x0, az: z0, bx: x1, bz: z1, ya: height(x0, z0), yb: height(x1, z1), half: width / 2 });
+      }
+    }
+  }
+  return indexed(segments);
+}
+
+function indexed(segments: Segment[]): Bridges {
   const cells = new Map<string, Segment[]>();
   for (const s of segments) {
     const x0 = Math.floor((Math.min(s.ax, s.bx) - s.half) / CELL), x1 = Math.floor((Math.max(s.ax, s.bx) + s.half) / CELL);

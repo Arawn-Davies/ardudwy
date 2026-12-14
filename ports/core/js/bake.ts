@@ -196,7 +196,7 @@ world.group.updateMatrixWorld(true);
     const bridges = (j as { bridges?: number[][] }).bridges ?? [];
     if (bridges.length) world.addBridges(bridges.map((points) => ({ points, width: 6 })), "rail");
     world.setRailLine(r.points); // (a footbridge or a road over the line lifted clear of the trains, as the web game's)
-    world.setPlatforms(r.platforms); // (the floor on the platforms, as the web game's)
+    world.setPlatforms(r.platforms, r.platformWidths); // (the floor on the platforms, as the web game's)
     // the line's own height (the terrain and its bridges, never a road bridge over it), every 2 m along
     const heights: number[] = [];
     for (let a = 0; a <= r.length; a += 2) {

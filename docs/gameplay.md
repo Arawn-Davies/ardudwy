@@ -81,7 +81,9 @@ Bicycles stand about the towns (blue on the map). E gets on and off; it goes whe
 
 ### Trains and coaches
 
-The Cambrian Coast line runs through, with real stations, platforms, shelters and signs.
+The Cambrian Coast line runs through, with real stations, platforms, shelters and signs. The
+platforms are as wide as OpenStreetMap maps them, stand 0.9 m high and clear of the train's side,
+and you walk up the slope at either end to stand on them.
 
 - **Departures.** Departure boards and J show the next departures. After midnight they still show the
   evening's late trains.

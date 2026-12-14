@@ -76,7 +76,7 @@ import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
 import { postSolid } from "./world/solids";
 import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./world/reservoir";
-import { type Railway, type Train, parseRailway, trackAt, trimRailway } from "./world/railway";
+import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, parseRailway, platformEnds, trackAt, trimRailway } from "./world/railway";
 import { CAR_LENGTH, type RunningTrain, besideCar, createTrainService } from "./world/trainService";
 import { signBoard } from "./world/signBoard";
 import { makeDewi, steerDewi } from "./npc/dewi";
@@ -1117,18 +1117,31 @@ async function start(): Promise<void> {
       // (every platform slab merged into one mesh: one draw, not one per slab)
       const slab = new THREE.MeshStandardMaterial({ color: 0x9a968c, roughness: 0.9 });
       const slabs: THREE.BufferGeometry[] = [];
-      for (const pl of r.platforms) {
+      // on the ground itself, as the ground you stand on is (a slab under the footbridge's steps was lifted onto them)
+      const under = (x: number, z: number) => Math.max(world.railHeight(x, z), SEA_LEVEL);
+      r.platforms.forEach((pl, k) => {
+        const width = r.platformWidths[k] ?? PLATFORM_WIDTH;
         for (let i = 0; i + 3 < pl.length; i += 2) {
           const ax = pl[i], az = pl[i + 1], bx = pl[i + 2], bz = pl[i + 3];
           const len = Math.hypot(bx - ax, bz - az);
           if (len < 0.5) continue;
           slabs.push(
-            new THREE.BoxGeometry(2.4, 0.9, len + 1.2)
+            new THREE.BoxGeometry(width, PLATFORM_HEIGHT, len + 1.2)
               .rotateY(Math.atan2(-(bx - ax), -(bz - az)))
-              .translate((ax + bx) / 2, ground((ax + bx) / 2, (az + bz) / 2) + 0.45, (az + bz) / 2),
+              .translate((ax + bx) / 2, under((ax + bx) / 2, (az + bz) / 2) + PLATFORM_HEIGHT / 2, (az + bz) / 2),
           );
         }
-      }
+        // a slope up at each end (as the ground you walk on, world.setPlatforms): a wedge, its top brought
+        // down to the ground at the foot
+        for (const e of platformEnds(pl, width)) {
+          const wedge = new THREE.BoxGeometry(width, PLATFORM_HEIGHT, PLATFORM_RAMP);
+          const v = wedge.attributes.position;
+          for (let k = 0; k < v.count; k++) if (v.getZ(k) > 0 && v.getY(k) > 0) v.setY(k, -PLATFORM_HEIGHT / 2);
+          wedge.computeVertexNormals();
+          const cx = e.x + (e.ux * PLATFORM_RAMP) / 2, cz = e.z + (e.uz * PLATFORM_RAMP) / 2;
+          slabs.push(wedge.rotateY(Math.atan2(-e.ux, -e.uz)).translate(cx, under(cx, cz) + PLATFORM_HEIGHT / 2, cz));
+        }
+      });
       if (slabs.length) {
         const m = new THREE.Mesh(mergeGeometries(slabs)!, slab);
         m.name = "platforms";
@@ -1184,7 +1197,7 @@ async function start(): Promise<void> {
         boards.push({ name: spot.name, canvas: c, tex, shown: "" });
       }
       // the platforms as ground you stand on, once everything on them is placed (on the ground beneath, as drawn)
-      world.setPlatforms(r.platforms);
+      world.setPlatforms(r.platforms, r.platformWidths);
       solidRebuild?.();
       minimap.addLine(r.points, "#2a2a2a", 3);
       minimap.addLine(r.points, "#e8e8e8", 1.5, [6, 6]);
