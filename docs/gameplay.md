@@ -4,9 +4,10 @@ Everything the game does, by subject. The keys and buttons are in [controls.md](
 
 ## The world
 
-The world runs along the A496 and the Cambrian Coast line: from Llanbedr and its airfield, through
-Llandanwg, Llanfair and Harlech, past Ynys and Talsarnau, over Pont Briwet to Penrhyndeudraeth and
-Minffordd, and along the Cob to Porthmadog and up to Tremadog. The terrain is the real ground from 1 m LiDAR. Roads,
+The world runs along the A496 and the Cambrian Coast line: from Tal-y-bont and Dyffryn Ardudwy, past
+Llanbedr and its airfield, through Llandanwg, Llanfair and Harlech, past Ynys and Talsarnau, over Pont
+Briwet to Penrhyndeudraeth, Minffordd and Portmeirion, and along the Cob (the A487) to Porthmadog and
+up to Tremadog. The terrain is the real ground from 1 m LiDAR. Roads,
 the railway, buildings, walls, fences, hedges, woods and water come from OpenStreetMap. The hills
 beyond come from OS Terrain 50.
 
@@ -111,7 +112,7 @@ M opens a large map with a key to every symbol: drugs, cash, dealers, police, pu
 aircraft, bicycles, bus stops, trains, your car and the traffic. Both maps show the roads, buildings,
 water and railway, and Llanbedr airfield's runways, taxiways, aprons and hangars.
 
-- **Moving it.** Drag it anywhere from Llanbedr to Porthmadog, and zoom from a single street out to
+- **Moving it.** Drag it anywhere from Tal-y-bont to Tremadog, and zoom from a single street out to
   the whole coast.
 - **Travelling by map.** Double-click a spot to go straight there: in your car if you're driving,
   or to the nearest road if you pick the sea.
