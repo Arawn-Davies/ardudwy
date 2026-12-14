@@ -59,7 +59,7 @@ import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, buildObstacleIndex, resolve } from "./world/obstacles";
 import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
-import type { Building } from "./world/buildings";
+import { type Building, isShopName } from "./world/buildings";
 import { type Plan, floorLevel, floorUnder } from "./world/storeys";
 import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "./items/pubs";
 import { createImpairment } from "./items/impairment";
@@ -78,6 +78,7 @@ import { postSolid } from "./world/solids";
 import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./world/reservoir";
 import { type Railway, type Train, parseRailway, trackAt, trimRailway } from "./world/railway";
 import { CAR_LENGTH, type RunningTrain, besideCar, createTrainService } from "./world/trainService";
+import { signBoard } from "./world/signBoard";
 import { STEAL_REACH, TRAFFIC_NEAR, TRAFFIC_RADIUS, createTraffic } from "./npc/trafficSystem";
 import { buildWeaponMesh } from "./combat/weaponMesh";
 import { worldToBng } from "./world/coords";
@@ -439,7 +440,7 @@ async function start(): Promise<void> {
   floorAt = (x, z) => (indoors ? floorUnder(indoors.plan, x, z, controls.player().y) : Math.max(world.floorHeight(x, z), SEA_LEVEL));
   // The pubs and bars, where OpenStreetMap has them, under made-up names, with a sign over the door.
   const pubNames = pubNamesOf(world.buildings);
-  const signs: THREE.Sprite[] = [];
+  const signs: THREE.Object3D[] = [];
   for (const pub of PUBS) {
     const b = world.buildings.find((x) => x.id === pub.building);
     if (!b?.door) continue;
@@ -457,15 +458,41 @@ async function start(): Promise<void> {
     g.textAlign = "center";
     g.textBaseline = "middle";
     g.fillText(pub.name, 256, 68);
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(sign), fog: true }));
-    sprite.scale.set(3.2, 0.8, 1);
-    const out = stepOutside(b); // just outside the door: hang the sign out over the pavement
+    const out = stepOutside(b); // just outside the door: hang the sign out over the pavement, square to the wall
     const ox = (out.x - b.door[0]) / 1.2;
     const oz = (out.z - b.door[1]) / 1.2;
-    sprite.position.set(b.door[0] + ox * 0.6, Math.max(world.groundHeight(b.door[0], b.door[1]), b.base) + 3.0, b.door[1] + oz * 0.6);
+    const sprite = signBoard(new THREE.CanvasTexture(sign), 2.4, 0.6, { facing: Math.atan2(oz, -ox), bottom: 0, posts: false });
+    sprite.position.set(b.door[0] + ox * 0.9, Math.max(world.groundHeight(b.door[0], b.door[1]), b.base) + 2.6, b.door[1] + oz * 0.9);
     sprite.name = `sign:${pub.name}`;
     scene.add(sprite);
     signs.push(sprite);
+  }
+  // the shops, by their own names, on a sign over the door (white, dark letters: not a pub's)
+  for (const b of world.buildings) {
+    if (!b.door || !isShopName(b.name)) continue;
+    const c = document.createElement("canvas");
+    c.width = 1024;
+    c.height = 128;
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#f3f1ea";
+    g.fillRect(0, 0, 1024, 128);
+    g.fillStyle = "#1b4f8a";
+    g.fillRect(0, 108, 1024, 20);
+    g.fillStyle = "#1d1d1d";
+    let px = 64;
+    g.font = `bold ${px}px Helvetica, Arial, sans-serif`;
+    while (g.measureText(b.name).width > 980 && px > 28) g.font = `bold ${(px -= 4)}px Helvetica, Arial, sans-serif`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(b.name, 512, 56);
+    const out = stepOutside(b);
+    const ox = (out.x - b.door[0]) / 1.2, oz = (out.z - b.door[1]) / 1.2;
+    // flat on the wall above the door, facing out
+    const sign = signBoard(new THREE.CanvasTexture(c), 4, 0.5, { facing: Math.atan2(ox, oz), bottom: 0, posts: false });
+    sign.position.set(b.door[0] + ox * 0.08, Math.max(world.groundHeight(b.door[0], b.door[1]), b.base) + 2.5, b.door[1] + oz * 0.08);
+    sign.name = `sign:${b.name}`;
+    scene.add(sign);
+    signs.push(sign);
   }
   obstacles = buildObstacleIndex(world.solid, manifest.tileSize);
   buildingIndex = obstacles;
@@ -1033,6 +1060,7 @@ async function start(): Promise<void> {
       // the line's bridges (Pont Briwet): the ground follows their decks, so the track and trains cross them
       const bridgesOfLine = (j as { bridges?: number[][] }).bridges ?? [];
       if (bridgesOfLine.length) world.addBridges(bridgesOfLine.map((points) => ({ points, width: 6 })), "rail");
+      world.setRailLine(r.points); // (a footbridge or a road over the line: lifted clear of the trains)
       // the track: ballast, sleepers and two rails, sampled every few metres along the line
       const STEP = 3;
       const ballast: number[] = [];
@@ -1126,9 +1154,11 @@ async function start(): Promise<void> {
         g.font = "bold 64px Helvetica, Arial, sans-serif";
         g.textAlign = "center";
         g.fillText(st.name, 256, 72);
-        const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c) }));
-        sign.scale.set(4, 1, 1);
-        sign.position.set(sx + rx * side * 1.5, ground(sx, sz) + 3.4, sz + rz * side * 1.5);
+        // the nameboard, on posts on the platform, along its edge: read from the platform and from the train
+        const along = Math.atan2(rx * side, rz * side);
+        const nx = sx + rx * side * 1.5, nz = sz + rz * side * 1.5;
+        const sign = signBoard(new THREE.CanvasTexture(c), 4, 1, { facing: along, bottom: 2.6 });
+        sign.position.set(nx, ground(nx, nz), nz);
         scene.add(sign);
       }
       // departure boards under each station's sign, kept up to date from the timetable
@@ -1137,12 +1167,18 @@ async function start(): Promise<void> {
         c.width = 512;
         c.height = 256;
         const tex = new THREE.CanvasTexture(c);
-        const board = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex }));
-        board.scale.set(4, 2, 1);
-        board.position.set(spot.x, ground(spot.x, spot.z) + 2.0, spot.z);
+        // standing on the platform, facing the line (as the nameboard)
+        const st = r.stations.find((x) => x.name === spot.name);
+        const tp = trackAt(r, st?.along ?? 0);
+        const brx = Math.cos(tp.heading), brz = -Math.sin(tp.heading);
+        const bside = Math.sign((spot.x - tp.x) * brx + (spot.z - tp.z) * brz) || 1;
+        const board = signBoard(tex, 2.4, 1.2, { facing: Math.atan2(brx * bside, brz * bside), bottom: 1.1 });
+        board.position.set(spot.x, ground(spot.x, spot.z), spot.z);
         scene.add(board);
         boards.push({ name: spot.name, canvas: c, tex, shown: "" });
       }
+      // the platforms as ground you stand on, once everything on them is placed (on the ground beneath, as drawn)
+      world.setPlatforms(r.platforms);
       solidRebuild?.();
       minimap.addLine(r.points, "#2a2a2a", 3);
       minimap.addLine(r.points, "#e8e8e8", 1.5, [6, 6]);

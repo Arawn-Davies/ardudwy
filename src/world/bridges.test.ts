@@ -39,3 +39,33 @@ test("a bridge is drawn as a deck slab under the road with piers down to the gro
   // piers reach down to the river bed (0 m)
   expect(box.min.y).toBeLessThanOrEqual(0.01);
 });
+
+test("a footbridge over the railway clears the trains, and comes down either side", async () => {
+  const { buildBridges, deckAt } = await import("./bridges");
+  // a 40 m footbridge, ground 10 m at both ends, over a railway running across its middle (rails at 10 m)
+  const b = buildBridges([{ points: [0, -20, 0, 20], width: 2 }], () => 10, 0, { line: [-50, 0, 50, 0], height: () => 10 });
+  expect(deckAt(b, 0, 0)).toBeGreaterThanOrEqual(14.8); // over the line
+  expect(deckAt(b, 0, 2.5)).toBeGreaterThanOrEqual(14.8); // still over it
+  expect(deckAt(b, 0, 19.5)!).toBeLessThan(deckAt(b, 0, 0)!); // lower towards the ends
+  // not crossing the line: as before, ground to ground
+  const flat = buildBridges([{ points: [0, 30, 0, 60], width: 2 }], () => 10, 0, { line: [-50, 0, 50, 0], height: () => 10 });
+  expect(deckAt(flat, 0, 45)).toBeCloseTo(10, 5);
+});
+
+test("the steps up to a footbridge over the line climb to it, not a wall at its end", async () => {
+  const { buildBridges, deckAt } = await import("./bridges");
+  const over = { line: [-50, 0, 50, 0], height: () => 10 };
+  // the span (z -4..4, over the line at z 0), and steps from the ground at z 14 up to its end at z 4
+  const b = buildBridges([{ points: [0, -4, 0, 4], width: 2 }, { points: [0, 14, 0, 4], width: 2 }], () => 10, 0, over);
+  const top = deckAt(b, 0, 4.5)!;
+  expect(top).toBeGreaterThan(13); // the steps' top, at the span's end
+  expect(deckAt(b, 0, 13.5)!).toBeLessThan(11); // their foot, on the ground
+});
+
+test("a platform is ground you stand on: its top, 0.9 m up, along its line and no further", async () => {
+  const { buildBridges, deckAt } = await import("./bridges");
+  const pl = buildBridges([{ points: [0, 0, 0, 30], width: 2.4 }], () => 5 + 0.9, -1000);
+  expect(deckAt(pl, 0, 15)).toBeCloseTo(5.9, 5);
+  expect(deckAt(pl, 1.1, 15)).toBeCloseTo(5.9, 5);
+  expect(deckAt(pl, 2, 15)).toBeUndefined(); // off its edge, onto the line
+});

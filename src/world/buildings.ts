@@ -12,7 +12,13 @@ export type Building = {
   kind?: string;
   /** Middle of the wall with the front door, if it has one you can go in by. */
   door?: [number, number];
+  /** Its name, where OpenStreetMap gives one (a shop's goes on a sign). */
+  name?: string;
 };
+
+/** A name that reads as a shop's (the sign over its door): Siop..., ... Stores, a garage, a café, the post office. */
+export const isShopName = (name: string | undefined): name is string =>
+  !!name && /\b(siop|shop|stores?|garej|garage|caffi|caf[eé]|post office|swyddfa'?r post)\b/i.test(name);
 
 export function parseBuildings(json: unknown): Building[] {
   const list = (json as { buildings?: unknown } | null)?.buildings;
@@ -37,6 +43,7 @@ export function parseBuildings(json: unknown): Building[] {
     }
     const building: Building = { id: o.id as number, base: o.base as number, top: o.top as number, points: pts as number[] };
     if (typeof o.kind === "string") building.kind = o.kind;
+    if (typeof o.name === "string" && o.name) building.name = o.name;
     const d = o.door;
     if (Array.isArray(d) && d.length === 2 && d.every((v) => Number.isFinite(v))) building.door = [d[0], d[1]];
     return building;

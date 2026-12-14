@@ -12,21 +12,102 @@ type Segment = { ax: number; az: number; bx: number; bz: number; ya: number; yb:
 export type Bridges = { segments: Segment[]; cells: Map<string, Segment[]>; cell: number };
 
 const CLEARANCE = 3; // metres above the sea, at least
+const RAIL_CLEAR = 4.8; // metres over the rails: a footbridge or a road over the line clears the trains
+const RAIL_SPAN = 3; // metres either side of the line held at that height
+const STAIR = 0.7; // rise per metre either side of it (about 35 degrees, a stair)
 const CELL = 64;
 
-export function buildBridges(lines: BridgeLine[], ground: (x: number, z: number) => number, seaLevel: number): Bridges {
+/** Where `a`-`b` crosses `c`-`d`: the fraction along a-b, or undefined. */
+function crossing(ax: number, az: number, bx: number, bz: number, cx: number, cz: number, dx: number, dz: number): number | undefined {
+  const rx = bx - ax, rz = bz - az, sx = dx - cx, sz = dz - cz;
+  const den = rx * sz - rz * sx;
+  if (Math.abs(den) < 1e-9) return undefined;
+  const t = ((cx - ax) * sz - (cz - az) * sx) / den;
+  const u = ((cx - ax) * rz - (cz - az) * rx) / den;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : undefined;
+}
+
+/**
+ * `over`: the railway's line and the height of its rails. A road or path bridge that crosses it is held
+ * RAIL_CLEAR over the rails there, and comes down either side as steeply as a stair (its ends on the ground:
+ * a deck from end to end crossed the line at the rails' own height).
+ */
+export function buildBridges(
+  lines: BridgeLine[],
+  ground: (x: number, z: number) => number,
+  seaLevel: number,
+  over?: { line: number[]; height: (x: number, z: number) => number },
+): Bridges {
   const segments: Segment[] = [];
-  for (const { points: p, width } of lines) {
-    if (p.length < 4) continue;
+  const liftsOf = (p: number[], along: number[]) => {
+    const lifts: { d: number; h: number }[] = [];
+    if (over) {
+      const r = over.line;
+      for (let i = 0; i + 3 < p.length; i += 2)
+        for (let j = 0; j + 3 < r.length; j += 2) {
+          const t = crossing(p[i], p[i + 1], p[i + 2], p[i + 3], r[j], r[j + 1], r[j + 2], r[j + 3]);
+          if (t === undefined) continue;
+          const x = p[i] + (p[i + 2] - p[i]) * t, z = p[i + 1] + (p[i + 3] - p[i + 1]) * t;
+          lifts.push({ d: along[i / 2] + (along[i / 2 + 1] - along[i / 2]) * t, h: over.height(x, z) + RAIL_CLEAR });
+        }
+    }
+    return lifts;
+  };
+  const alongOf = (p: number[]) => {
     const along = [0];
     for (let i = 2; i < p.length; i += 2) along.push(along[along.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
+    return along;
+  };
+  const liftedDeck = (y0: number, y1: number, total: number, lifts: { d: number; h: number }[]) => (d: number) => {
+    let y = Math.max(seaLevel + CLEARANCE, y0 + ((y1 - y0) * d) / total);
+    for (const l of lifts) y = Math.max(y, l.h - STAIR * Math.max(0, Math.abs(d - l.d) - RAIL_SPAN));
+    return y;
+  };
+  // the ends of the spans lifted over the railway: a bridge piece that meets one (the steps up to a footbridge)
+  // starts at its height there, not the ground's, so it climbs to it instead of a wall
+  const raised: { x: number; z: number; h: number }[] = [];
+  for (const { points: p } of lines) {
+    if (p.length < 4) continue;
+    const along = alongOf(p);
+    const lifts = liftsOf(p, along);
+    if (!lifts.length) continue;
     const total = along[along.length - 1] || 1;
-    const y0 = ground(p[0], p[1]);
-    const y1 = ground(p[p.length - 2], p[p.length - 1]);
-    const deck = (d: number) => Math.max(seaLevel + CLEARANCE, y0 + ((y1 - y0) * d) / total);
-    for (let i = 0; i + 3 < p.length; i += 2) {
-      const k = i / 2;
-      segments.push({ ax: p[i], az: p[i + 1], bx: p[i + 2], bz: p[i + 3], ya: deck(along[k]), yb: deck(along[k + 1]), half: width / 2 });
+    const deck = liftedDeck(ground(p[0], p[1]), ground(p[p.length - 2], p[p.length - 1]), total, lifts);
+    raised.push({ x: p[0], z: p[1], h: deck(0) }, { x: p[p.length - 2], z: p[p.length - 1], h: deck(total) });
+  }
+  const endAt = (x: number, z: number) => {
+    let h = ground(x, z);
+    for (const r of raised) if (Math.hypot(r.x - x, r.z - z) < 1) h = Math.max(h, r.h);
+    return h;
+  };
+  for (const { points: p, width } of lines) {
+    if (p.length < 4) continue;
+    const along = alongOf(p);
+    const total = along[along.length - 1] || 1;
+    const lifts = liftsOf(p, along);
+    const y0 = lifts.length ? ground(p[0], p[1]) : endAt(p[0], p[1]);
+    const y1 = lifts.length ? ground(p[p.length - 2], p[p.length - 1]) : endAt(p[p.length - 2], p[p.length - 1]);
+    const deck = liftedDeck(y0, y1, total, lifts);
+    if (!lifts.length) {
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        const k = i / 2;
+        segments.push({ ax: p[i], az: p[i + 1], bx: p[i + 2], bz: p[i + 3], ya: deck(along[k]), yb: deck(along[k + 1]), half: width / 2 });
+      }
+      continue;
+    }
+    // over the railway: a metre at a time, so the rise and the span over the line are where they should be
+    // (heights at the map's points alone put the top anywhere along a long segment)
+    const at = (d: number) => {
+      let k = 0;
+      while (k < along.length - 2 && along[k + 1] < d) k++;
+      const f = (d - along[k]) / (along[k + 1] - along[k] || 1);
+      return { x: p[k * 2] + (p[k * 2 + 2] - p[k * 2]) * f, z: p[k * 2 + 1] + (p[k * 2 + 3] - p[k * 2 + 1]) * f };
+    };
+    const steps = Math.max(1, Math.ceil(total));
+    for (let k = 0; k < steps; k++) {
+      const d0 = (total * k) / steps, d1 = (total * (k + 1)) / steps;
+      const a0 = at(d0), a1 = at(d1);
+      segments.push({ ax: a0.x, az: a0.z, bx: a1.x, bz: a1.z, ya: deck(d0), yb: deck(d1), half: width / 2 });
     }
   }
   const cells = new Map<string, Segment[]>();

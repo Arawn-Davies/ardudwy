@@ -23,6 +23,8 @@ CLASSES = (
     "sand",
     "rock",
     "shore",
+    "tarmac",  # a car park, surfaced
+    "gravel",  # a car park, not
 )
 STEP = 2  # metres between cover samples; matches the finest terrain mesh
 ROCK_SLOPE = 0.78  # rise per metre (38 degrees): steeper than this is bare rock
@@ -44,7 +46,10 @@ RULES = (
     ("natural", {"sand", "beach", "dune"}, "sand"),
     ("golf", {"bunker"}, "sand"),
     ("natural", {"bare_rock", "scree"}, "rock"),
+    ("amenity", {"parking"}, "tarmac"),  # (last: a car park is laid over whatever it's in)
 )
+# a car park's surface: these aren't tarmac
+UNPAVED = {"gravel", "fine_gravel", "compacted", "dirt", "earth", "ground", "grass", "grass_paver", "unpaved", "pebblestone"}
 CLASS = {name: i for i, name in enumerate(CLASSES)}
 
 
@@ -54,6 +59,8 @@ def _rank(tags: dict) -> tuple[int, int] | None:
     for priority, (key, values, name) in enumerate(RULES):
         if tags.get(key) in values:
             best = (priority, CLASS[name])
+    if best is not None and best[1] == CLASS["tarmac"] and tags.get("surface") in UNPAVED:
+        best = (best[0], CLASS["gravel"])
     return best
 
 

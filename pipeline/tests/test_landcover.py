@@ -119,3 +119,13 @@ def test_a_hole_in_an_area_keeps_what_is_under_it(cfg):
     cover = build_landcover(0, 0, cfg, flat(), [wood])
     assert cover[10, 10] == C["woodland"]  # x 20, z 20: in the wood
     assert cover[25, 25] == C["grass"]  # x 50, z 50: in the clearing
+
+
+def test_a_car_park_is_tarmac_over_whatever_it_is_in_or_gravel_if_it_says_so(cfg):
+    field = way(1, square(0, 0, 100), landuse="farmland")
+    tarmac = way(2, square(20, 20, 30), amenity="parking")
+    gravel = way(3, square(60, 60, 20), amenity="parking", surface="gravel")
+    cover = build_landcover(0, 0, cfg, flat(), [field, tarmac, gravel])
+    assert cover[17, 17] == C["tarmac"]  # x 34, z 34
+    assert cover[35, 35] == C["gravel"]  # x 70, z 70
+    assert cover[5, 5] == C["field"]

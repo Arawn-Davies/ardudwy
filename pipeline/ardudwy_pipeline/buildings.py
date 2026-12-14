@@ -172,6 +172,8 @@ def build_buildings(
         }
         if way.get("lidar"):
             building["origin"] = "lidar"
+        if way["tags"].get("name"):
+            building["name"] = way["tags"]["name"]  # (a shop's name goes on a sign over its door)
         if way["tags"]["building"] not in NO_DOOR and abs(_area(pts)) >= MIN_DOOR_AREA:
             door = _door(world, roads)
             if door is not None:

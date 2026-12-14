@@ -66,6 +66,10 @@ export type LoadResult = {
   update: (x: number, z: number, distance?: number) => void;
   /** More bridges (the railway's), whose decks the ground then follows. */
   addBridges: (lines: BridgeLine[], kind?: "road" | "rail") => void;
+  /** The railway's line, once it's loaded: a road or path bridge over it is lifted clear of the trains. */
+  setRailLine: (line: number[]) => void;
+  /** The stations' platforms (their centre lines): ground you stand on, 0.9 m up, not slabs you walk through. */
+  setPlatforms: (lines: number[][]) => void;
   /** The height the railway runs at: the terrain, or a railway bridge (never lifted onto a road bridge). */
   railHeight: (x: number, z: number) => number;
   /** Whether (x, z) is on a bridge deck (so not in the water beneath). */
@@ -445,12 +449,19 @@ export async function loadWorld(
   let levelWays: Bridges | undefined; // every road and path that isn't a bridge, for "is this underneath?"
   const bridgeMaterial = new THREE.MeshStandardMaterial({ color: 0xa7a59e, roughness: 0.85 }); // concrete
   let bridgeMesh: THREE.Mesh | undefined;
+  let railLine: number[] | undefined;
+  const PLATFORM_WIDTH = 2.4, PLATFORM_HEIGHT = 0.9; // (as main.ts draws them)
   const addBridges = (lines: BridgeLine[], kind: "road" | "rail" = "road") => {
     (kind === "road" ? roadBridgeLines : railBridgeLines).push(...lines);
-    roadBridges = roadBridgeLines.length ? buildBridges(roadBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
+    const railFor = railLine ? { line: railLine, height: terrainHeight } : undefined;
+    roadBridges = roadBridgeLines.length ? buildBridges(roadBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES, railFor) : undefined;
     railBridges = railBridgeLines.length ? buildBridges(railBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
     const all = [...roadBridgeLines, ...railBridgeLines];
-    const bridges = all.length ? buildBridges(all, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
+    // (the structure: the road bridges lifted as their decks are, the railway's as theirs)
+    const lifted = roadBridgeLines.length ? buildBridges(roadBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES, railFor) : undefined;
+    const bridges = all.length
+      ? { ...(lifted ?? { segments: [], cells: new Map(), cell: 64 }), segments: [...(lifted?.segments ?? []), ...(railBridges?.segments ?? [])] }
+      : undefined;
     // the structure: decks and piers, redrawn with each new set of bridges
     if (bridgeMesh) {
       group.remove(bridgeMesh);
@@ -474,10 +485,13 @@ export async function loadWorld(
     if (d === undefined) return undefined;
     return underneath(x, z) ? undefined : d;
   };
+  let platforms: Bridges | undefined;
   const groundHeight = (x: number, z: number) => {
     const g = terrainHeight(x, z);
     const d = deck(x, z);
-    return d !== undefined && d > g ? d : g;
+    const top = d !== undefined && d > g ? d : g;
+    const pl = platforms ? deckAt(platforms, x, z) : undefined;
+    return pl !== undefined && pl > top ? pl : top;
   };
   /** The height the railway runs at: the terrain, or a railway bridge's deck (never a road bridge's). */
   const railHeight = (x: number, z: number) => {
@@ -888,5 +902,8 @@ export async function loadWorld(
     const key = tileKey(tx, tz);
     return !manifest.coarse || tileHeights.has(key) || tileFailedAt.has(key);
   };
-  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
+  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
+    setPlatforms: (lines: number[][]) => {
+      platforms = lines.length ? buildBridges(lines.map((points) => ({ points, width: PLATFORM_WIDTH })), (x, z) => terrainHeight(x, z) + PLATFORM_HEIGHT, -1000) : undefined;
+    }, railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
 }

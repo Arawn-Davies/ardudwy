@@ -151,3 +151,13 @@ test("a hole is where the window is along its wall", () => {
   }
 });
 
+
+test("a shop's name is kept and read as a shop's; a house's name isn't", async () => {
+  const { isShopName, parseBuildings } = await import("./buildings");
+  const [b] = parseBuildings({ buildings: [{ id: 1, base: 0, top: 5, points: [0, 0, 5, 0, 5, 5], name: "Siop Nwyddau Gyfleus Morfa" }] });
+  expect(b.name).toBe("Siop Nwyddau Gyfleus Morfa");
+  expect(isShopName(b.name)).toBe(true);
+  expect(isShopName("Harlech Stores")).toBe(true);
+  expect(isShopName("Bron Y Garth")).toBe(false);
+  expect(isShopName(undefined)).toBe(false);
+});
