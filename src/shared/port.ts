@@ -5,7 +5,7 @@
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
 import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, HOP_CLEAR, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
-import { type ObstacleIndex, buildObstacleIndex, insideAny, resolve } from "../world/obstacles";
+import { type ObstacleIndex, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, resolve, topNear } from "../world/obstacles";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { wastedWord } from "../ui/wasted";
@@ -508,6 +508,12 @@ let obstacles: ObstacleIndex | undefined;
 let buildingObstacles: ObstacleIndex | undefined;
 /** Everything but the fences: what you meet in a jump, over a fence. */
 let hopObstacles: ObstacleIndex | undefined;
+/** The buildings and the castle with their tops: what an aircraft flies into (an older bake has none). */
+let airTops: TopIndex | undefined;
+/** Whether an aircraft at (x, y, z) has flown into something: below a building's or the castle's top, or (an
+ * older bake, without tops) low down by anything solid, as before. */
+const flownInto = (x: number, y: number, z: number, ground: number) =>
+  airTops ? y < topNear(x, z, 2, airTops) : !!obstacles && y - ground < 14 && Math.hypot(resolve(x, z, 2, obstacles).x - x, resolve(x, z, 2, obstacles).z - z) > 0.3;
 const clearOf = (x: number, z: number, radius: number) => (obstacles ? resolve(x, z, radius, obstacles) : { x, z });
 
 /** Read the bake's solids.bin: a u32 count, then each footprint as a u32 length and that many f32s. */
@@ -531,6 +537,11 @@ export function setSolids(buffer: ArrayBuffer, tileSize: number): number {
   // and the fences after them, left out while you're in the air (hopped over)
   const fenced = at + 8 <= buffer.byteLength ? view.getUint32(at + 4, true) : 0;
   hopObstacles = fenced > 0 && built + fenced <= n ? buildObstacleIndex([...footprints.slice(0, built), ...footprints.slice(built + fenced)], tileSize) : undefined;
+  // and the tops of the buildings and the castle, after that: what an aircraft flies into
+  if (built > 0 && at + 8 + built * 4 <= buffer.byteLength) {
+    const tops = Array.from({ length: built }, (_, k) => view.getFloat32(at + 8 + k * 4, true));
+    airTops = buildTopIndex(footprints.slice(0, built), tops, tileSize);
+  } else airTops = undefined;
   return n;
 }
 
@@ -1360,10 +1371,11 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         // the web pad's flying: the triggers the throttle, the left stick pitch (back lifts the nose: the
         // stick's raw Y here, down positive, where the web pad's is flipped) and roll
         let ev = stepAircraft(plane, { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: 0 }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
-        // flying into a building, low down, is a crash too; on the ground it stops you (a crash if fast)
-        if (!plane.wrecked && obstacles && plane.y - floorAt(plane.x, plane.z) < 14) {
+        // flying into a building or the castle, below its top, is a crash too; on the ground it stops you (a
+        // crash if fast)
+        if (!plane.wrecked && obstacles && flownInto(plane.x, plane.y, plane.z, floorAt(plane.x, plane.z))) {
           const c2 = resolve(plane.x, plane.z, 2, obstacles);
-          if (Math.hypot(c2.x - plane.x, c2.z - plane.z) > 0.3) {
+          {
             if (plane.grounded && plane.speed < 12) {
               plane.x = c2.x;
               plane.z = c2.z;
@@ -2096,7 +2108,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
             continue;
           }
           let ev = stepAircraft(a, UNPILOTED, dt, ground);
-          if (obstacles && a.y - ground(a.x, a.z) < 14 && Math.hypot(resolve(a.x, a.z, 2, obstacles).x - a.x, resolve(a.x, a.z, 2, obstacles).z - a.z) > 0.3) ev = "crash";
+          if (flownInto(a.x, a.y, a.z, ground(a.x, a.z))) ev = "crash";
           if (ev === "landed" || ev === "crash" || a.grounded) {
             a.wrecked = true;
             explosions.explode(a.x, a.y, a.z, clockSeconds); // the plane you bailed out of, coming down

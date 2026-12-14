@@ -58,7 +58,8 @@ export const AIRCRAFT: Record<AircraftKind, AircraftType> = {
   },
   trijet: {
     kind: "trijet", name: "tri-jet wide-body",
-    thrust: 2.9, drag: topSpeedDrag(2.9, 440), rolling: 0.3, brake: 2.6,
+    // (more thrust than it was, 2.9: it took a mile and a half of runway to get going; its top speed is the same)
+    thrust: 4.5, drag: topSpeedDrag(4.5, 440), rolling: 0.3, brake: 2.6,
     liftOff: 84, stall: 68, rollRate: 0.45, maxRoll: 0.7, pitchRate: 0.3, maxPitch: 0.4, yawRate: 0.06,
     gear: 3.8, span: 50, length: 55,
     cruise: 160, climb: 10, turn: 0.045, cruiseHeight: 2000,

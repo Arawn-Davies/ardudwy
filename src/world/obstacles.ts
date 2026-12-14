@@ -111,3 +111,59 @@ export function resolve(x: number, z: number, radius: number, index: ObstacleInd
   }
   return p;
 }
+
+/**
+ * Footprints with the height of their tops, looked up by place: what an aircraft flies into (a building's
+ * roof, the castle's walls), where a footprint alone (a fence, a tree's trunk) says nothing of how high.
+ */
+export type TopIndex = { cells: Map<string, { f: number[]; top: number }[]>; size: number };
+
+export function buildTopIndex(footprints: number[][], tops: number[], size: number): TopIndex {
+  const cells = new Map<string, { f: number[]; top: number }[]>();
+  footprints.forEach((f, k) => {
+    const top = tops[k];
+    if (!Number.isFinite(top)) return;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < f.length; i += 2) {
+      x0 = Math.min(x0, f[i]);
+      x1 = Math.max(x1, f[i]);
+      z0 = Math.min(z0, f[i + 1]);
+      z1 = Math.max(z1, f[i + 1]);
+    }
+    for (let cx = Math.floor(x0 / size); cx <= Math.floor(x1 / size); cx++)
+      for (let cz = Math.floor(z0 / size); cz <= Math.floor(z1 / size); cz++) {
+        const key = tileKey(cx, cz);
+        const list = cells.get(key);
+        if (list) list.push({ f, top });
+        else cells.set(key, [{ f, top }]);
+      }
+  });
+  return { cells, size };
+}
+
+/** The highest top of any footprint within `radius` of (x, z), or -Infinity if there's none. */
+export function topNear(x: number, z: number, radius: number, index: TopIndex): number {
+  let best = -Infinity;
+  const seen = new Set<number[]>();
+  for (let cx = Math.floor((x - radius) / index.size); cx <= Math.floor((x + radius) / index.size); cx++)
+    for (let cz = Math.floor((z - radius) / index.size); cz <= Math.floor((z + radius) / index.size); cz++)
+      for (const { f, top } of index.cells.get(tileKey(cx, cz)) ?? []) {
+        if (top <= best || seen.has(f)) continue;
+        seen.add(f);
+        if (insideOrNear(f, x, z, radius)) best = top;
+      }
+  return best;
+}
+
+function insideOrNear(f: number[], x: number, z: number, radius: number): boolean {
+  let inside = false;
+  const n = f.length / 2;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = f[i * 2], zi = f[i * 2 + 1], xj = f[j * 2], zj = f[j * 2 + 1];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    const ex = xj - xi, ez = zj - zi, len2 = ex * ex + ez * ez;
+    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - xi) * ex + (z - zi) * ez) / len2));
+    if (Math.hypot(x - xi - ex * t, z - zi - ez * t) <= radius) return true;
+  }
+  return inside;
+}
