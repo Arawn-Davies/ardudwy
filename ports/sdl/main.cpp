@@ -485,6 +485,14 @@ int main(int argc, char** argv) {
     // The click that captures it does nothing else (it isn't a shot) until it's let go. Not on the Switch,
     // whose touch screen SDL would otherwise pass off as a mouse.
     bool mouseHeld = false, fireDown = false, aimDown = false, captureClick = false;
+    float pointerX = -1, pointerY = -1;  // the pointer while the mouse is free (drawable pixels): the menu's
+    auto toDrawable = [win](float x, float y, float& ox, float& oy) {  // (window points to drawable pixels)
+      int ww = 1, wh = 1, dw = 1, dh = 1;
+      SDL_GetWindowSize(win, &ww, &wh);
+      SDL_GL_GetDrawableSize(win, &dw, &dh);
+      ox = x * float(dw) / float(std::max(ww, 1));
+      oy = y * float(dh) / float(std::max(wh, 1));
+    };
     float mouseDX = 0, mouseDY = 0;
     const bool logInput = std::getenv("ARDUDWY_LOG_INPUT") != nullptr;  // (a check: the input each frame)
     Uint64 last = SDL_GetPerformanceCounter();
@@ -500,6 +508,7 @@ int main(int argc, char** argv) {
     bool gas = false;  // (scripted: the accelerator held from "gas" on)
     bool rise = false; // (scripted: A held from "rise" on, the free camera climbing, fast)
     std::vector<SDL_Scancode> scriptedHeld;  // (scripted: keys held from "hold:<code>" on)
+    std::pair<int, int> scriptedPoint{0, 0};  // (scripted: where "point:x,y" last put the pointer)
     for (int frame = 0; running; frame++) {
       SDL_Event e;
       PadInput pressed;
@@ -547,6 +556,10 @@ int main(int argc, char** argv) {
                            : e.type == SDL_MOUSEMOTION ? e.motion.which == SDL_TOUCH_MOUSEID
                            : e.type == SDL_MOUSEWHEEL ? e.wheel.which == SDL_TOUCH_MOUSEID : false;
         if (!touch) {
+          if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && app.menuOpen() && e.button.button == SDL_BUTTON_LEFT) {
+            toDrawable(float(e.button.x), float(e.button.y), pointerX, pointerY);
+            pressed.click = true;  // (the menu's: it's used with the pointer free)
+          }
           if (e.type == SDL_MOUSEBUTTONDOWN) {
             if (!mouseHeld && !app.menuOpen()) {  // (not while the menu's up: it's used with the pointer free)
               if (shot.empty()) SDL_SetRelativeMouseMode(SDL_TRUE);
@@ -563,6 +576,7 @@ int main(int argc, char** argv) {
             mouseDX += float(e.motion.xrel);
             mouseDY += float(e.motion.yrel);
           }
+          if (e.type == SDL_MOUSEMOTION && !mouseHeld) toDrawable(float(e.motion.x), float(e.motion.y), pointerX, pointerY);
           if (e.type == SDL_MOUSEWHEEL) pressed.wheel += e.wheel.y > 0 ? 1 : e.wheel.y < 0 ? -1 : 0;
         }
 #endif
@@ -589,11 +603,20 @@ int main(int argc, char** argv) {
         in.fly |= p == "fly";
         if (p.rfind("key:", 0) == 0) keyDown(in, scancodeOf(p.substr(4)));  // a key, by its code: key:KeyM
         if (p.rfind("hold:", 0) == 0) scriptedHeld.push_back(scancodeOf(p.substr(5)));  // held from then on
+        if (p.rfind("point:", 0) == 0) {  // the pointer moved to x by y (window points), as a real move: point:640x338
+          SDL_Event m{};
+          m.type = SDL_MOUSEMOTION;
+          std::sscanf(p.c_str() + 6, "%dx%d", &m.motion.x, &m.motion.y);
+          scriptedPoint = {m.motion.x, m.motion.y};
+          SDL_PushEvent(&m);
+        }
         if (p == "click" || p == "release") {  // the left mouse button, through the same events as a real one
           SDL_Event m{};
           m.type = p == "click" ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
           m.button.button = SDL_BUTTON_LEFT;
           m.button.which = 0;
+          m.button.x = scriptedPoint.first;  // (where the scripted pointer last went)
+          m.button.y = scriptedPoint.second;
           SDL_PushEvent(&m);
         }
         gas |= p == "gas";
@@ -622,7 +645,10 @@ int main(int argc, char** argv) {
       }
       in.mouseDX = mouseDX;
       in.mouseDY = mouseDY;
+      in.pointerX = pointerX;
+      in.pointerY = pointerY;
       mouseDX = mouseDY = 0;
+      if (logInput && (in.pointerX >= 0 || in.click)) std::printf("pointer %d: %.0f,%.0f%s\n", frame, in.pointerX, in.pointerY, in.click ? " click" : "");
       if (logInput && !in.keysHeld.empty()) {
         std::string held;
         for (const auto& k : in.keysHeld) held += " " + k;

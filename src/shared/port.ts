@@ -1926,10 +1926,17 @@ export function createMenu(about: string) {
   });
   model.linkAction("Quit Game", () => (quit = true));
   return {
-    /** "toggle" (+), "back" (B), "choose" (A), "up", "down", "left", "right". */
+    /** "toggle" (+), "back" (B), "choose" (A), "up", "down", "left", "right"; and a mouse's: "focus:N" (the
+     * button at place N), "slide:F" (the highlighted slider to F of its way, 0 to 1). */
     command(name: string) {
       if (name === "toggle") return model.isOpen() ? model.close() : model.open();
       if (!model.isOpen()) return;
+      if (name.startsWith("focus:")) return model.focusAt(Number(name.slice(6)));
+      if (name.startsWith("slide:")) {
+        const item = model.focused(), s = item?.slider;
+        if (item && s) model.setSlider(item, s.min + (s.max - s.min) * Math.max(0, Math.min(1, Number(name.slice(6)))));
+        return;
+      }
       if (name === "back") model.back();
       else if (name === "choose") model.choose();
       else if (name === "up") model.move(-1);

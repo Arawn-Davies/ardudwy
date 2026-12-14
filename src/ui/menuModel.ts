@@ -141,6 +141,13 @@ export function createMenuModel() {
       focus = (focus + dir + n) % n;
       changed();
     },
+    /** Highlight the button at place `n` among the page's buttons (a mouse over it); else leave it. */
+    focusAt(n: number) {
+      const p = current();
+      if (!p || n < 0 || n >= focusable(p).length || n === focus) return;
+      focus = n;
+      changed();
+    },
     /** Left (-1) or right (1): change a slider, else move across. */
     adjust(dir: number) {
       const item = this.focused();

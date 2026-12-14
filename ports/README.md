@@ -70,7 +70,9 @@ ports/desktop/package.sh SHARE_DIR    # with the world, zipped as Ardudwy-<platf
   bundle, the font, the logo, the sounds, the reference views and the world. Without a world it says
   where it looked and stops.
 - **Keyboard and mouse** as the web game's (`docs/controls.md`), from one table in the rules
-  (`src/input/keymap.ts`): click in the game to capture the mouse, Esc frees it. A controller works too.
+  (`src/input/keymap.ts`): click in the game to capture the mouse, Esc frees it. The menu works with the
+  mouse too (hover, click, the wheel; a slider is set where it's clicked), or the arrows, Enter and Esc.
+  A controller works too.
 - **Saves and settings** go in the player's own app folder (macOS `~/Library/Application Support/Ardudwy/`,
   Windows `%APPDATA%\Ardudwy\`); a shot or a bench run never touches them.
 - **The console**: `` ` `` or `/`, or the menu's "Command console…", asks for a line at the bottom of the

@@ -30,6 +30,9 @@ struct PadInput {
   float mouseDX = 0, mouseDY = 0;
   int zoom = 0;
   int wheel = 0;  // the mouse wheel, notches this frame (up positive): the large map's zoom, else the rules' scroll
+  // the pointer while the mouse is free (drawable pixels; -1: none), and a left click this frame (the menu's)
+  float pointerX = -1, pointerY = -1;
+  bool click = false;
   bool cornerMap = false;
 };
 

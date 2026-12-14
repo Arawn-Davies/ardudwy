@@ -121,7 +121,17 @@ class App {
   int screenH_ = 720;
   // the large map (D-pad up): open, how far across, where it looks (following you until panned)
   bool bigOpen_ = false, bigPanned_ = false;
-  bool cornerShown_ = true;  // the corner map (N on a keyboard hides and shows it, as the web game's)
+  bool cornerShown_ = true;
+  // where the menu's buttons were drawn (for a mouse): each one's box, its place among the buttons, and for
+  // a slider where its track runs
+  struct MenuHit {
+    float x, y, w, h;
+    int focus;
+    bool slider;
+    float trackX, trackW;
+  };
+  std::vector<MenuHit> menuHits_;
+  float pointerX_ = -1, pointerY_ = -1;  // (the pointer last frame: it focuses only when it moves)  // the corner map (N on a keyboard hides and shows it, as the web game's)
   float bigRange_ = 1800, bigX_ = 0, bigZ_ = 0;
   double townMs_ = 0;  // what the people and traffic cost (logged every 600 frames)
   double townUploadMs_ = 0;

@@ -221,6 +221,24 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   const bool esc = std::find(pad.keysPressed.begin(), pad.keysPressed.end(), "escape") != pad.keysPressed.end();
   const bool escBack = esc && menu_.open && !menu_.h1;
   const bool escDialog = esc && !menu_.open && (view_.talkPick >= 0 || !view_.panel.empty());
+  // the menu with a mouse: the button under the pointer is highlighted when it moves over it, a click presses
+  // it (on a slider, sets it where it's clicked), and the wheel moves up and down the page
+  if (menu_.open) {
+    const MenuHit* hit = nullptr;
+    for (const auto& h : menuHits_)
+      if (pad.pointerX >= h.x && pad.pointerX <= h.x + h.w && pad.pointerY >= h.y && pad.pointerY <= h.y + h.h) hit = &h;
+    const bool moved = pad.pointerX != pointerX_ || pad.pointerY != pointerY_;
+    if (hit && (moved || pad.click)) script_->menuCommand("focus:" + std::to_string(hit->focus));
+    if (hit && pad.click) {
+      if (hit->slider && hit->trackW > 0)
+        script_->menuCommand("slide:" + std::to_string(std::clamp((pad.pointerX - hit->trackX) / hit->trackW, 0.0f, 1.0f)));
+      else script_->menuCommand("choose");
+    }
+    for (int k = 0; k < std::abs(pad.wheel); k++) script_->menuCommand(pad.wheel > 0 ? "up" : "down");
+    if ((hit && (moved || pad.click)) || pad.wheel) menu_ = script_->menuView();
+  }
+  pointerX_ = pad.pointerX;
+  pointerY_ = pad.pointerY;
   // the menu: + opens and shuts it; while it's open the game stands still
   const bool mUp = pad.up || kUp, mDown = pad.down || kDown, mLeft = pad.left || kLeft, mRight = pad.right || kRight;
   const char* cmd = escBack ? "back" : pad.plus && !escDialog ? "toggle" : !menu_.open ? nullptr : pad.b ? "back" : pad.a ? "choose" : mUp ? "up" : mDown ? "down" : mLeft ? "left" : mRight ? "right" : nullptr;
@@ -237,7 +255,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   }
   if (pad.cornerMap) cornerShown_ = !cornerShown_;
   // the mouse wheel off the large map: the rules' scroll (the weapon in the wheel's slot)
-  if (pad.wheel && !bigOpen_) in.keysPressed.push_back(pad.wheel > 0 ? "wheelUp" : "wheelDown");
+  if (pad.wheel && !bigOpen_ && !menu_.open) in.keysPressed.push_back(pad.wheel > 0 ? "wheelUp" : "wheelDown");
   if (!menu_.open) {
     if (!bigOpen_ && pad.up && view_.talkPick < 0) {
       bigOpen_ = true;
@@ -664,6 +682,19 @@ void App::drawMenu(int width, int height) {
   // lay the items out first, to size the card
   struct Box { float x, y, w, h; const MenuView::Item* item; };
   std::vector<Box> boxes;
+  menuHits_.clear();
+  // each button's place among the buttons (the notes between them aren't buttons): what "focus:N" names
+  std::vector<std::pair<const MenuView::Item*, int>> places;
+  {
+    int n = 0;
+    for (const auto& it : menu_.items)
+      if (it.kind != "note") places.push_back({&it, n++});
+  }
+  auto placeOf = [&places](const MenuView::Item* it) {
+    for (const auto& p : places)
+      if (p.first == it) return p.second;
+    return -1;
+  };
   const float inner = cw - pad * 2, colW = menu_.grid ? (inner - 12 * s) / 2 : std::min(inner, 360 * s);
   const float colX = menu_.grid ? x0 + pad : x0 + (cw - colW) / 2;
   float y = 0;
@@ -716,6 +747,7 @@ void App::drawMenu(int width, int height) {
     if (it.focused) text_->rect(b.x, by + 8 * s, 3 * s, b.h - 16 * s, red);
     const float shift = it.focused ? 3 * s : 0;
     text_->write(it.text, b.x + 16 * s + shift, by + b.h / 2 + 5 * s - (it.at >= 0 ? 4 * s : 0), 15 * s, white);
+    menuHits_.push_back({b.x, by, b.w, b.h, placeOf(&it), it.at >= 0, b.x + 14 * s, b.w - 28 * s});
     if (it.at >= 0) {
       const float tx = b.x + 14 * s, tw = b.w - 28 * s;
       text_->rect(tx, by + b.h - 9 * s, tw * it.at, 3 * s, red);
@@ -726,6 +758,7 @@ void App::drawMenu(int width, int height) {
   if (done) {
     const float by = top + std::min(y, view) + 8 * s;
     text_->rect(x0 + pad, by, inner, bh, red, done->focused ? 0.38f : 0.22f);
+    menuHits_.push_back({x0 + pad, by, inner, bh, placeOf(done), false, 0, 0});
     text_->write(done->text, x0 + cw / 2, by + bh / 2 + 5 * s, 15 * s, white, 0.5f);
   }
   text_->end();
