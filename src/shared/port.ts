@@ -806,10 +806,23 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   // V; written off, the garage's offer instead (repaired and delivered, or collect it from the beach car
   // park: game/recovery.ts)
   let recovering: { pick: number } | undefined;
+  // a car fits where its nose and tail are clear of walls, it's level enough along and across, and it isn't on
+  // top of you (as the web game's)
+  const fits = (x: number, z: number, heading: number, px: number, pz: number) => {
+    if (Math.hypot(x - px, z - pz) < 3) return false;
+    const fx = -Math.sin(heading), fz = -Math.cos(heading);
+    const ends = [1.9, -1.9].map((d) => ({ x: x + fx * d, z: z + fz * d }));
+    for (const e of ends) {
+      const c = clearOf(e.x, e.z, 0.9);
+      if (Math.hypot(c.x - e.x, c.z - e.z) > 0.25) return false;
+    }
+    const sx = Math.cos(heading) * 0.9, sz = -Math.sin(heading) * 0.9;
+    return Math.abs(floorAt(ends[0].x, ends[0].z) - floorAt(ends[1].x, ends[1].z)) < 1.1 && Math.abs(floorAt(x + sx, z + sz) - floorAt(x - sx, z - sz)) < 0.45;
+  };
   const parkNear = (x0: number, z0: number, fresh: boolean): string => {
     for (const spot of roadSpots(townRoads, x0, z0)) {
       const clear = solidAt(spot.x, spot.z, CAR_RADIUS, true);
-      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5) {
+      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5 && fits(clear.x, clear.z, spot.heading, x0, z0)) {
         const damage = fresh ? 0 : car.damage;
         car = newCar(clear.x, clear.z, spot.heading);
         car.damage = damage;
