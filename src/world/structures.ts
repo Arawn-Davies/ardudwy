@@ -6,6 +6,23 @@ import * as THREE from "three";
  * every side that stands above its neighbour, down to that neighbour's top or,
  * at the outside, to `baseAt(i, j)`.
  */
+/**
+ * Fill the survey's one-cell dropouts in a structure's heights (`cols` by `rows`, NaN where there's nothing): a
+ * cell missing between two that are there, either side of it (east and west, else north and south), takes their
+ * mean. Wider gaps (a real opening) and the edges stay as they are. In place.
+ */
+export function fillDropouts(heights: Float32Array, cols: number, rows: number): void {
+  const was = heights.slice();
+  const at = (i: number, j: number) => (i < 0 || j < 0 || i >= cols || j >= rows ? NaN : was[j * cols + i]);
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++) {
+      if (!Number.isNaN(was[j * cols + i])) continue;
+      const w = at(i - 1, j), e = at(i + 1, j), n = at(i, j - 1), so = at(i, j + 1);
+      if (!Number.isNaN(w) && !Number.isNaN(e)) heights[j * cols + i] = (w + e) / 2;
+      else if (!Number.isNaN(n) && !Number.isNaN(so)) heights[j * cols + i] = (n + so) / 2;
+    }
+}
+
 export function buildStructureGeometry(
   heights: Float32Array,
   cols: number,

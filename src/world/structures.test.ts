@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { buildStructureGeometry } from "./structures";
+import { describe, expect, it, test } from "vitest";
+import { buildStructureGeometry, fillDropouts } from "./structures";
 
 const E = NaN; // empty cell
 
@@ -77,4 +77,23 @@ test("triangles are wound to match their normals", () => {
       (uy * vz - uz * vy) * n.getX(t) + (uz * vx - ux * vz) * n.getY(t) + (ux * vy - uy * vx) * n.getZ(t);
     expect(facing).toBeGreaterThan(0);
   }
+});
+
+describe("fillDropouts: one-cell gaps in the castle's heights (the survey's dropouts)", () => {
+  it("fills a cell missing between two on either side, from them", () => {
+    // a wall three cells long, its middle missing
+    const h = new Float32Array([63, NaN, 64]);
+    fillDropouts(h, 3, 1);
+    expect(h[1]).toBeCloseTo(63.5);
+  });
+  it("fills a row missing across a wall (north and south of it)", () => {
+    const h = new Float32Array([63, 63, NaN, NaN, 64, 64]); // 2 wide, 3 deep: the middle row gone
+    fillDropouts(h, 2, 3);
+    expect(Array.from(h)).toEqual([63, 63, 63.5, 63.5, 64, 64]);
+  });
+  it("leaves a gap wider than a cell (a real opening) and the edges alone", () => {
+    const h = new Float32Array([63, NaN, NaN, 64, NaN]);
+    fillDropouts(h, 5, 1);
+    expect(Number.isNaN(h[1]) && Number.isNaN(h[2]) && Number.isNaN(h[4])).toBe(true);
+  });
 });

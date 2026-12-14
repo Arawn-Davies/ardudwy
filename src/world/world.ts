@@ -10,7 +10,7 @@ import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps 
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
-import { buildStructureGeometry } from "./structures";
+import { buildStructureGeometry, fillDropouts } from "./structures";
 import { buildFacadeGeometries, facadeLayout } from "./facades";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
@@ -829,6 +829,7 @@ export async function loadWorld(
   for (const s of manifest.structures) {
     try {
       const heights = decodeGrid(await fetchBuf(baseUrl + s.file), s.cols, s.rows, height);
+      fillDropouts(heights, s.cols, s.rows); // (the survey's one-cell gaps: a wall you'd drop through)
       const baseAt = (i: number, j: number) =>
         groundHeight(s.x + (i + 0.5) * s.cell, s.z + (j + 0.5) * s.cell) - STRUCTURE_FOOTING;
       const mesh = new THREE.Mesh(
