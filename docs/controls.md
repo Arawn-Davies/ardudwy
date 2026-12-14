@@ -76,7 +76,8 @@ was, even in mid-air (and you fall from there).
 
 Esc (Menu on a controller) pauses and opens it: Back to Game, Options (controller settings and
 Video Settings), God Mode, Controls, and About & Credits. Esc (B) goes back a page; the D-pad moves
-between buttons, left and right change a slider, A presses.
+between buttons, left and right change a slider or step a choice (Weather, Wanted level...), A
+presses.
 
 ## The command console
 
