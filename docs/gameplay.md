@@ -191,7 +191,9 @@ joggers) working a street corner. E next to a dealer buys what they sell (£10 t
 cash they give you one free every two minutes. T chooses what to take and G takes it.
 
 - **The effects.** Each substance has stylised effects of its kind on speed, damage, healing, aim
-  and the view, and many wear off into a come-down. Doubling up or mixing costs health.
+  and the view, and many wear off into a come-down. Doubling up or mixing costs health, and too much at once is an
+overdose: you're warned when you're close, and past it you go down (heroin gets you there soonest,
+cannabis slowest).
 - **Your hands and feet.** What you've taken (and drunk) gets into the controls too, as the real
   things do:
   - **Ketamine:** you trip over and go down for a moment, more often running; your walking and

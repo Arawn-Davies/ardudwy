@@ -224,3 +224,29 @@ test("a substance found by its id, its name, a start of either, or what people c
   expect(findSubstance("pistol")).toBeUndefined();
   expect(findSubstance("")).toBeUndefined();
 });
+
+test("too much and you overdose: warned first, then down", async () => {
+  const { newHabit, take, loadOf, OD_LIMIT } = await import("./substances");
+  const h = newHabit();
+  h.stash.heroin = 5;
+  take(h, "heroin"); // 1.5
+  expect(h.warning).toBeUndefined();
+  take(h, "heroin"); // 3: the warning
+  expect(h.warning).toMatch(/overdose/);
+  expect(h.harm).toBeLessThan(100);
+  h.warning = undefined;
+  take(h, "heroin"); // 4.5: over
+  expect(h.harm).toBeGreaterThanOrEqual(1000);
+  expect(h.active).toEqual([]); // you come round clean
+  expect(loadOf(h)).toBeLessThan(OD_LIMIT);
+});
+
+test("a joint or two is nowhere near an overdose", async () => {
+  const { newHabit, take } = await import("./substances");
+  const h = newHabit();
+  h.stash.cannabis = 3;
+  take(h, "cannabis");
+  take(h, "cannabis");
+  expect(h.warning).toBeUndefined();
+  expect(h.harm).toBeLessThan(100);
+});

@@ -1320,6 +1320,10 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
           const sub = carried[chosenSubstance % carried.length];
           if (take(habit, sub.id)) {
             say(t(`You take the ${sub.name.toLowerCase()}.`));
+            if (habit.warning) {
+              say(t(habit.warning)); // (close to overdosing, as the web game's)
+              habit.warning = undefined;
+            }
             combat?.reportUse();
           }
         }

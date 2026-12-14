@@ -33,6 +33,25 @@ export const SUBSTANCE_IDS = SUBSTANCES.map((s) => s.id);
 
 const EXTRA_DOSE_HARM = 15; // health lost for a dose on top of one still working
 const MIXING_HARM = 10; // health lost for taking one while another is working
+// how much a dose loads you, by kind; at OD_WARN you're warned, at OD_LIMIT it's an overdose (stylised, not a guide)
+const LOAD: Record<Kind, number> = { cannabis: 0.5, psychedelic: 0.6, stimulant: 1, empathogen: 1, dissociative: 1, opioid: 1.5 };
+export const OD_WARN = 3;
+export const OD_LIMIT = 4;
+const OVERDOSE_HARM = 1000; // all of it: you go down
+
+/** How loaded you are: every dose still working (not in its come-down), weighted by its kind. */
+export function loadOf(h: Habit): number {
+  return h.active.filter((a) => !a.down).reduce((sum, a) => sum + (a.doses ?? 1) * LOAD[substance(a.id).kind], 0);
+}
+
+/** After a dose: past the limit, an overdose; near it, a warning. */
+function judge(h: Habit): void {
+  const load = loadOf(h);
+  if (load >= OD_LIMIT) {
+    h.harm += OVERDOSE_HARM;
+    h.active = []; // (you come round clean, not into a come-down)
+  } else if (load >= OD_WARN) h.warning = "Your heart's hammering and the edges are going dark. Any more and you'll overdose.";
+}
 
 // How much a dose of each kind lifts your sanity.
 const SANITY_LIFT: Record<Kind, number> = {
@@ -57,7 +76,9 @@ export type Habit = {
   sober: number;
   /** Set when sanity has run out, for the game to act on and then clear. */
   breakdown: boolean;
-  active: { id: SubstanceId; left: number; down: boolean }[];
+  active: { id: SubstanceId; left: number; down: boolean; doses?: number }[];
+  /** Something to tell you after a dose (you're close to overdosing), for the game to say and then clear. */
+  warning?: string;
   /** Health owed from doubling up or mixing, for the game to take and then clear. */
   harm: number;
   /** Seconds since starting, for effects that change over time. */
@@ -81,12 +102,15 @@ export function take(h: Habit, id: SubstanceId): boolean {
   h.sober = 0;
   if (same) {
     same.left += s.lasts * 0.6;
+    same.doses = (same.doses ?? 1) + 1;
     h.harm += EXTRA_DOSE_HARM;
+    judge(h);
     return true;
   }
   if (h.active.some((a) => !a.down)) h.harm += MIXING_HARM;
   h.active = h.active.filter((a) => a.id !== id);
-  h.active.push({ id, left: s.lasts, down: false });
+  h.active.push({ id, left: s.lasts, down: false, doses: 1 });
+  judge(h);
   return true;
 }
 

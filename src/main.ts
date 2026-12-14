@@ -1458,6 +1458,10 @@ async function start(): Promise<void> {
       const s = have[chosen % have.length];
       if (take(habit, s.id)) {
         overlay.say(`You take the ${s.name.toLowerCase()}.`);
+        if (habit.warning) {
+          overlay.say(habit.warning); // (close to overdosing)
+          habit.warning = undefined;
+        }
         combat.reportUse();
       }
     }
