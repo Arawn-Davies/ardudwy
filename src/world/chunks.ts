@@ -36,6 +36,9 @@ export type Chunk = {
   ready?: () => boolean;
   /** The tile whose ground it stands on: built before that tile's detailed heights came, it's rebuilt then. */
   tile?: string;
+  /** Every tile it stands on, where that's more than one (a building across a tile's edge): rebuilt when any
+   * of their detailed heights come. */
+  tiles?: Set<string>;
 };
 
 /** Past range by this factor, plus this many metres, a hidden chunk is freed (so a quick turn back is free). */

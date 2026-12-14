@@ -340,15 +340,21 @@ closeSync(pack);
 // the floor, on a 2 m grid over each tile, as the tiles' heights are encoded
 const per = manifest.tileSize / FLOOR_STEP + 1;
 const floor = new Uint16Array(manifest.tiles.length * per * per);
-manifest.tiles.forEach((t, k) => {
+for (const [k, t] of manifest.tiles.entries()) {
   const o = tileOrigin(t.tx, t.tz, manifest.tileSize);
-  world.update(o.x + manifest.tileSize / 2, o.z + manifest.tileSize / 2);
+  // the tile's detailed heights first (read straight away, most tiles gave the coarse 4 m ones: the Switch
+  // walked on a different ground from the one it drew, and rooms' doors sat up to 2.4 m off the outside's)
+  for (let tries = 0; tries < 420; tries++) {
+    world.update(o.x + manifest.tileSize / 2, o.z + manifest.tileSize / 2);
+    if (world.detailed(t.tx, t.tz)) break;
+    await (tries < 20 ? settle() : new Promise((r) => setTimeout(r, 5))); // (a read from disk: up to ~2 s)
+  }
   for (let j = 0; j < per; j++)
     for (let i = 0; i < per; i++) {
       const h = world.floorHeight(o.x + i * FLOOR_STEP, o.z + j * FLOOR_STEP);
       floor[k * per * per + j * per + i] = Math.max(0, Math.min(65535, Math.round((h - manifest.height.offset) / manifest.height.scale)));
     }
-});
+}
 writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
 
 // everything solid (buildings, walls, fences, hedges, trunks, lampposts): a u32 count, then each

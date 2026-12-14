@@ -41,6 +41,8 @@ export type LoadResult = {
    * drops below the tiles' edge.
    */
   floorHeight: (x: number, z: number) => number;
+  /** Whether tile (tx, tz)'s detailed heights are in (or failed, or the world has no coarse level). */
+  detailed: (tx: number, tz: number) => boolean;
   /** Roads, buildings and plants, one piece per tile-sized area, each with its draw distance. */
   chunks: Chunk[];
   /** Footprints that cannot be walked or driven through (flattened x, z corners). */
@@ -369,7 +371,7 @@ export async function loadWorld(
         const chunk: Chunk = { build: fineBuild(t, heights, colour), parent: group, ...centreOf(t), range: fineRange, standIn: coarseStandIns.get(key) };
         // whatever was built on this tile's coarse heights meanwhile (far-off buildings, or roads and walls
         // after a failed fetch) is built again on the detailed ones
-        for (const c of chunks) if (c.tile === key && c.object) free(c);
+        for (const c of chunks) if ((c.tile === key || c.tiles?.has(key)) && c.object) free(c);
         chunks.push(chunk);
         fineChunks.set(key, chunk);
       })
@@ -741,7 +743,11 @@ export async function loadWorld(
         };
         // built as far off as they're seen (on the coarse heights out there), and built again on the detailed
         // heights when those come, so floors, doors and windows sit where the rooms inside them are
-        chunks.push({ build, parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE, tile: key });
+        // every tile its buildings stand on (one across a tile's edge has its door and windows placed on the
+        // other tile's ground too: rebuilt when that one's detailed heights come, or a door sat up to 1.2 m off)
+        const tiles = new Set<string>();
+        for (const b of list) for (let k = 0; k < b.points.length; k += 2) tiles.add(tileKey(Math.floor(b.points[k] / tileSize), Math.floor(b.points[k + 1] / tileSize)));
+        chunks.push({ build, parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE, tile: key, tiles });
       }
       group.add(buildingGroup);
     } catch (e) {
@@ -878,5 +884,9 @@ export async function loadWorld(
 
   // the lamps' glows follow the floodlights
   const flood = { get value() { return floodlit.value; }, set value(v: number) { floodlit.value = v; for (const g of floodGlows) g.opacity = Math.min(1, v * 1.2); } };
-  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
+  const detailed = (tx: number, tz: number) => {
+    const key = tileKey(tx, tz);
+    return !manifest.coarse || tileHeights.has(key) || tileFailedAt.has(key);
+  };
+  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
 }

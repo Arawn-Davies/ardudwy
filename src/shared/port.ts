@@ -1791,7 +1791,7 @@ const PEOPLE_SLOTS = 80;
 const PEOPLE_REFRESH = 0.5;
 
 /** A shape to draw many of: its arrays, colour (sRGB hex) and whether it glows after dark. */
-type Shape = { name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number };
+type Shape = { name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array };
 const shapeOf = (m: THREE.InstancedMesh, glow = 0): Shape => meshShape(m, glow);
 function meshShape(m: THREE.Mesh, glow = 0): Shape {
   const g = m.geometry.index ? m.geometry : m.geometry;
@@ -1803,6 +1803,8 @@ function meshShape(m: THREE.Mesh, glow = 0): Shape {
     index: g.getIndex() ? new Uint32Array(g.getIndex()!.array) : undefined,
     hex: mat?.color ? mat.color.getHex() : 0xffffff,
     glow: glow || (mat?.emissive && mat.emissive.getHex() !== 0 ? 1 : 0),
+    // its vertex colours, where the material uses them (a bike's frame and tyres: without them, all white)
+    ...(mat?.vertexColors && g.getAttribute("color")?.itemSize === 3 ? { colour: new Float32Array(g.getAttribute("color").array) } : {}),
   };
 }
 /** An instanced mesh's matrices and colours this frame, for the port to draw. */
