@@ -813,14 +813,18 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   let recovering: { pick: number } | undefined;
   // a car fits where its nose and tail are clear of walls, it's level enough along and across, and it isn't on
   // top of you (as the web game's)
+  const endsClear = (x: number, z: number, heading: number) => {
+    const fx = -Math.sin(heading), fz = -Math.cos(heading);
+    return [1.9, -1.9].every((d) => {
+      const e = { x: x + fx * d, z: z + fz * d };
+      const c = clearOf(e.x, e.z, 0.9);
+      return Math.hypot(c.x - e.x, c.z - e.z) <= 0.25;
+    });
+  };
   const fits = (x: number, z: number, heading: number, px: number, pz: number) => {
-    if (Math.hypot(x - px, z - pz) < 3) return false;
+    if (Math.hypot(x - px, z - pz) < 3 || !endsClear(x, z, heading)) return false;
     const fx = -Math.sin(heading), fz = -Math.cos(heading);
     const ends = [1.9, -1.9].map((d) => ({ x: x + fx * d, z: z + fz * d }));
-    for (const e of ends) {
-      const c = clearOf(e.x, e.z, 0.9);
-      if (Math.hypot(c.x - e.x, c.z - e.z) > 0.25) return false;
-    }
     const sx = Math.cos(heading) * 0.9, sz = -Math.sin(heading) * 0.9;
     return Math.abs(floorAt(ends[0].x, ends[0].z) - floorAt(ends[1].x, ends[1].z)) < 1.1 && Math.abs(floorAt(x + sx, z + sz) - floorAt(x - sx, z - sz)) < 0.45;
   };
@@ -835,10 +839,11 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         return `${Math.round(Math.hypot(clear.x - x0, clear.z - z0))} m away`;
       }
     }
-    // nowhere that fits (a steep lane): the first road spot that's merely clear, before the kerb beside you
+    // nowhere that fits (a steep lane): the first road spot clear of walls nose and tail, slope or no, before
+    // the kerb beside you
     for (const spot of roadSpots(townRoads, x0, z0)) {
       const clear = solidAt(spot.x, spot.z, CAR_RADIUS, true);
-      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5) {
+      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5 && endsClear(clear.x, clear.z, spot.heading)) {
         const damage = fresh ? 0 : car.damage;
         car = newCar(clear.x, clear.z, spot.heading);
         car.damage = damage;

@@ -342,7 +342,7 @@ async function start(): Promise<void> {
         if (radius >= ON_FOOT && wet(clear.x, clear.z)) return { x: Infinity, z: Infinity }; // (no car in the water)
         // nor over the reservoir's fence from you (as the Switch's): a car put there snapped back, or stayed
         const me = lastWalkerAt ?? clear;
-        if (inReservoir(clear.x, clear.z) !== inReservoir(me.x, me.z)) return { x: Infinity, z: Infinity };
+        if (radius >= ON_FOOT && inReservoir(clear.x, clear.z) !== inReservoir(me.x, me.z)) return { x: Infinity, z: Infinity };
         return clear;
       }
       // the private reservoir's boundary can only be crossed through its open gate

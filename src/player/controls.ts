@@ -130,8 +130,24 @@ export function attachControls(
   const placeCar = (x: number, z: number, heading: number) => {
     // never inside a building; and where the probe says no at all (the water), the world's own answer (the
     // bank), never "nowhere" (a car at Infinity hung the game)
-    const probed = solidAt(x, z, CAR_RADIUS, true);
-    const clear = Number.isFinite(probed.x) && Number.isFinite(probed.z) ? probed : solidAt(x, z, CAR_RADIUS);
+    let clear = solidAt(x, z, CAR_RADIUS, true);
+    // nowhere there (the water): the nearest place that will do, outwards in rings, else the nearest road
+    // (the movement path's answer was its last dry spot, which could be the far side of the map)
+    if (!Number.isFinite(clear.x) || !Number.isFinite(clear.z)) {
+      search: for (let r = 4; r <= 60; r += 4)
+        for (let k = 0; k < 16; k++) {
+          const a = (k * Math.PI) / 8;
+          const c = solidAt(x + Math.cos(a) * r, z + Math.sin(a) * r, CAR_RADIUS, true);
+          if (Number.isFinite(c.x) && Number.isFinite(c.z)) {
+            clear = c;
+            break search;
+          }
+        }
+      if (!Number.isFinite(clear.x) || !Number.isFinite(clear.z)) {
+        const road = parking(x, z, 2000)[0];
+        clear = road ? { x: road.x, z: road.z } : { x, z };
+      }
+    }
     car = newCar(clear.x, clear.z, heading);
     stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, floorAt);
     carMesh.visible = true;
@@ -531,20 +547,34 @@ export function attachControls(
           // not under a parachute (whatever's far below isn't behind you)
           const head = { x: walker.pos.x, y: walker.pos.y + 1.6, z: walker.pos.z };
           let reach = 1;
+          const blocked = (t: number) => {
+            const qx = head.x + (p.x - head.x) * t, qz = head.z + (p.z - head.z) * t;
+            const c = solidAt(qx, qz, 0.12, "buildings"); // (narrower than you: hugging a wall isn't "blocked")
+            return Math.hypot(c.x - qx, c.z - qz) > 0.01;
+          };
           if (!parachute)
             for (let k = 1; k <= 10; k++) {
-              const t = k / 10;
-              const qx = head.x + (p.x - head.x) * t, qz = head.z + (p.z - head.z) * t;
-              const c = solidAt(qx, qz, 0.25, "buildings");
-              if (Math.hypot(c.x - qx, c.z - qz) > 0.01) {
-                reach = Math.max(0.15, (k - 1) / 10);
-                break;
+              if (!blocked(k / 10)) continue;
+              // the last clear point before it, to a centimetre or so (a floor here put the camera past the wall)
+              let lo = (k - 1) / 10, hi = k / 10;
+              for (let i = 0; i < 6; i++) {
+                const mid = (lo + hi) / 2;
+                if (blocked(mid)) hi = mid;
+                else lo = mid;
               }
+              reach = lo;
+              break;
             }
-          camReach = reach < camReach ? reach : Math.min(reach, camReach + 0.04); // in at once, out slowly
+          camReach = reach < camReach ? reach : Math.min(reach, camReach + 2.4 * dt); // in at once, out over half a second
           p.x = head.x + (p.x - head.x) * camReach;
           p.y = head.y + (p.y - head.y) * camReach;
           p.z = head.z + (p.z - head.z) * camReach;
+          // and held off any wall it's come up against (right up to one, its near edge cut into the room)
+          if (!parachute && camReach < 1) {
+            const off = solidAt(p.x, p.z, 0.4, "buildings");
+            p.x = off.x;
+            p.z = off.z;
+          }
           keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
         }
       }

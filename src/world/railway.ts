@@ -6,7 +6,7 @@
 
 export const LINE_SPEED = 22; // m/s, about 50 mph along the coast
 const ACCEL = 0.5; // m/s²
-const BRAKE = 0.7; // m/s²
+export const BRAKE = 0.7; // m/s²
 export const DWELL = 20; // seconds stood at a station
 const LAYOVER = 40; // seconds at the end of the line before turning back
 

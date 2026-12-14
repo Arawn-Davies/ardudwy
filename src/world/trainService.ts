@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { SEA_LEVEL } from "../shared/look";
-import { DWELL, LINE_SPEED, type Railway, type Train, newTrain, stepTrain, trackAt } from "./railway";
+import { BRAKE, DWELL, LINE_SPEED, type Railway, type Train, newTrain, stepTrain, trackAt } from "./railway";
 import { alongAfter, servicesAround, type servicesFor, timeAt } from "./timetable";
 
 /** Metres: one car of the two-car diesel unit. */
@@ -92,7 +92,7 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
               const ahead = rail.stations.filter((x) => (x.along - along) * svc.dir > 0.5);
               const next = svc.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
               const togo = Math.abs((next ? next.along : svc.dir === 1 ? rail.length : 0) - along);
-              t.speed = Math.min(LINE_SPEED * 0.8, Math.sqrt(2 * 0.7 * Math.max(0, togo - 0.5)));
+              t.speed = Math.min(LINE_SPEED * 0.8, Math.sqrt(2 * BRAKE * Math.max(0, togo - 0.5)));
             }
             return t;
           };
