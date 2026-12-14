@@ -86,8 +86,8 @@ The Cambrian Coast line runs through, with real stations, platforms, shelters an
   evening's late trains.
 - **Delays.** Nearly every train runs late, and most are replaced by a coach that drives the roads,
   calling at bus stops.
-- **Riding.** At a station, E boards a standing train (£3.50, or free if you're broke), and you get
-  off at the next stop. Don't stand on the line.
+- **Riding.** At a station, E (Y on the Switch) boards a standing train from anywhere along either
+  carriage (£3.50, or free if you're broke), and you get off at the next stop. Don't stand on the line.
 
 ### Aircraft
 
