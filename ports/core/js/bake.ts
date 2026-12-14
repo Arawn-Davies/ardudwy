@@ -48,6 +48,7 @@ type MeshEntry = {
   hex: number;
   glow: number;
   look: Look;
+  twoSided: boolean;
   matrix: number[]; // world matrix, column-major
   lo: number[]; // bounds in the world (instances included)
   hi: number[];
@@ -154,6 +155,7 @@ function packMesh(m: THREE.Mesh, extra: Partial<MeshEntry>): MeshEntry | undefin
     instances,
     hex: mat?.color ? mat.color.getHex() : 0xffffff,
     look: lookOf(mat?.name), // (what it's made of: materials.ts, drawn alike natively)
+    twoSided: mat?.side === THREE.DoubleSide, // (seen from either face: not culled natively)
     glow: /glass/.test(m.name) ? 1 : 0,
     matrix: Array.from(m.matrixWorld.elements),
     lo: box.min.toArray(),
@@ -274,7 +276,7 @@ const extrasFile = process.argv[4] ?? "ports/build/extras.json";
 let extras = 0;
 try {
   const list = JSON.parse(readFileSync(extrasFile, "utf8")) as {
-    name: string; position: string; normal: string; colour: string; index: string; matrix: number[]; hex: number; glow: number; instances?: string; tints?: string;
+    name: string; position: string; normal: string; colour: string; index: string; matrix: number[]; hex: number; glow: number; instances?: string; tints?: string; twoSided?: number;
   }[];
   const f32 = (b: string) => (b ? new Float32Array(Uint8Array.from(Buffer.from(b, "base64")).buffer) : undefined);
   const u32 = (b: string) => (b ? new Uint32Array(Uint8Array.from(Buffer.from(b, "base64")).buffer) : undefined);
@@ -287,7 +289,7 @@ try {
     if (c) g.setAttribute("color", new THREE.BufferAttribute(c, 3));
     const ix = u32(e.index);
     if (ix) g.setIndex(new THREE.BufferAttribute(ix, 1));
-    const mat = new THREE.MeshStandardMaterial({ color: e.hex, vertexColors: !!c });
+    const mat = new THREE.MeshStandardMaterial({ color: e.hex, vertexColors: !!c, side: e.twoSided ? THREE.DoubleSide : THREE.FrontSide });
     if (e.glow) mat.emissive.setHex(0xffffff);
     const world4 = new THREE.Matrix4().fromArray(e.matrix);
     const inst = f32(e.instances ?? "");

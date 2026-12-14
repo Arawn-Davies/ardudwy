@@ -124,6 +124,7 @@ vec4 laid(sampler2D m, vec3 p, vec3 w, int from) {
 }
 void main() {
   vec3 n = normalize(vNormal);
+  if (!gl_FrontFacing) n = -n;  // (a two-sided surface seen from behind, lit as three.js lights it)
   vec3 base = vColour;
   float dist = length(vWorld - uEye);
   if (uPhoto > 0) {
@@ -286,6 +287,7 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod,
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(4, 4);
   }
+  if (m.twoSided) glDisable(GL_CULL_FACE);
   glUniformMatrix4fv(plain_.model, 1, GL_FALSE, glm::value_ptr(model));
   glBindVertexArray(m.vao);
   const bool coarse = lod > 0 && lod <= int(m.lods.size());
@@ -294,6 +296,7 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod,
   draws++;
   triangles += n / 3;
   if (offset) glDisable(GL_POLYGON_OFFSET_FILL);
+  if (m.twoSided) glEnable(GL_CULL_FACE);
 }
 
 void Instanced::upload(const Mesh& s, const std::vector<float>& matrices, const std::vector<float>& colours) {

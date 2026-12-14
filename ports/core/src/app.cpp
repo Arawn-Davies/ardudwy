@@ -155,6 +155,7 @@ void App::upload(LoadedUnit& l) {
   u.drawn.resize(pu.meshes.size());
   for (size_t k = 0; k < pu.meshes.size(); k++) {
     u.drawn[k].mesh.upload(l.geometry[k]);
+    u.drawn[k].mesh.twoSided = pu.meshes[k].twoSided;
     if (!l.instances[k].empty()) u.drawn[k].instanced.upload(u.drawn[k].mesh, l.instances[k], l.tints[k]);
     if (k < l.far.size() && !l.far[k].empty()) {
       u.drawn[k].farMesh.upload(l.far[k]);

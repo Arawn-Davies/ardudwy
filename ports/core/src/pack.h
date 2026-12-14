@@ -32,6 +32,7 @@ struct PackMesh {
   float glow = 0;
   std::string look = "plain";  // what it's made of (src/world/materials.ts): its photo and detail, natively too
   mutable int lookId = -2;     // its index among the looks (-1 plain; -2 not looked up yet)
+  bool twoSided = false;       // seen from either face (three.js's DoubleSide): drawn without culling
   glm::mat4 matrix{1};
   glm::vec3 lo{0}, hi{0};
   bool lod = false;
