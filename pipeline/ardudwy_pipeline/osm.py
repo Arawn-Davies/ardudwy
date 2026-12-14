@@ -153,10 +153,21 @@ def _relation_ways(el: dict, to_bng: Callable[[float, float], tuple[float, float
     return out
 
 
+ADDITIONS = "osm-additions.json"
+
+
 def load_snapshot(path: Path) -> dict:
+    """The snapshot, with the hand-mapped additions beside it (osm-additions.json: what OpenStreetMap
+    hasn't got, such as Penyrhwylfa's car park) added to its ways. A refresh rewrites the snapshot only."""
     snap = json.loads(Path(path).read_text(encoding="utf-8"))
     if snap.get("crs") != "EPSG:27700":
         raise ValueError(f"{path}: snapshot must be in EPSG:27700, got {snap.get('crs')}")
+    extra = Path(path).with_name(ADDITIONS)
+    if extra.exists() and Path(path).name != ADDITIONS:
+        more = json.loads(extra.read_text(encoding="utf-8"))
+        if more.get("crs") != "EPSG:27700":
+            raise ValueError(f"{extra}: additions must be in EPSG:27700, got {more.get('crs')}")
+        snap["ways"] = list(snap.get("ways", [])) + list(more.get("ways", []))
     return snap
 
 

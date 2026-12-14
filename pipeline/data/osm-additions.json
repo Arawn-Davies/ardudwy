@@ -1,0 +1,40 @@
+{
+ "about": "Features OpenStreetMap doesn't have yet, mapped by hand for the game, in the snapshot's form (EPSG:27700). load_snapshot adds them to the snapshot's ways; a refresh of the snapshot leaves them be. Negative ids keep clear of OSM's.",
+ "crs": "EPSG:27700",
+ "ways": [
+  {
+   "id": -1,
+   "points": [
+    [
+     258231.0,
+     331904.0
+    ],
+    [
+     258260.8,
+     331900.1
+    ],
+    [
+     258259.6,
+     331886.1
+    ],
+    [
+     258236.6,
+     331884.9
+    ],
+    [
+     258231.0,
+     331881.0
+    ],
+    [
+     258231.0,
+     331904.0
+    ]
+   ],
+   "tags": {
+    "amenity": "parking",
+    "name": "Penyrhwylfa",
+    "note": "the estate's car park, at the top of the Penyrhwylfa road between the two terraces (OSM has none)"
+   }
+  }
+ ]
+}
