@@ -389,6 +389,7 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
     roads: world.roads,
     buildings: world.buildings,
     water: world.water,
+    airfield: world.airfield,
     lines: rail ? [{ points: rail.points, colour: "#2a2a2a", width: 3 }] : [],
   });
   writeFileSync(out + "map.bin", deflateSync(map.image, { level: 6 }));

@@ -133,6 +133,8 @@ export const MAP_STYLE = {
   road: "#d9d6cf",
   smallRoad: "#b9ad8a",
   building: "#8a857c",
+  /** The airfield's tarmac: runways, taxiways and aprons. */
+  airfield: "#6b6e72",
   /** Roads drawn thin, in the small colour. */
   small: ["footway", "path", "steps", "track", "bridleway", "cycleway"],
   /** The narrowest a road is drawn (pixels), small and main. */
@@ -141,11 +143,22 @@ export const MAP_STYLE = {
 };
 let BAKE = BAKE_MAX;
 
+/** The airfield, as the maps draw it: its aprons filled, runways and taxiways as strips, hangars as buildings. */
+export function airfieldMap(af: { runways: { points: number[]; width: number }[]; taxiways: { points: number[]; width: number }[]; aprons: number[][]; hangars: number[][] } | undefined) {
+  return {
+    aprons: af?.aprons ?? [],
+    strips: [...(af?.runways ?? []), ...(af?.taxiways ?? [])],
+    hangars: (af?.hangars ?? []).map((points) => ({ points })),
+  };
+}
+
 export function createMinimap(base: {
   extent: { x0: number; z0: number; x1: number; z1: number };
   roads: { kind: string; width: number; points: number[] }[];
   buildings: { points: number[] }[];
   water: { points: number[] }[];
+  /** Llanbedr's runways, taxiways, aprons and hangars. */
+  airfield?: Parameters<typeof airfieldMap>[0];
   key: KeyEntry[];
 }) {
   const { x0, z0, x1, z1 } = base.extent;
@@ -174,6 +187,19 @@ export function createMinimap(base: {
   }
   b.lineCap = "round";
   b.lineJoin = "round";
+  // the airfield: aprons, then the runways and taxiways over them
+  const af = airfieldMap(base.airfield);
+  b.fillStyle = MAP_STYLE.airfield;
+  for (const a of af.aprons) {
+    path(a, true);
+    b.fill();
+  }
+  b.strokeStyle = MAP_STYLE.airfield;
+  for (const s of af.strips) {
+    b.lineWidth = Math.max(MAP_STYLE.minMain, s.width * BAKE);
+    path(s.points, false);
+    b.stroke();
+  }
   for (const r of base.roads) {
     const small = MAP_STYLE.small.includes(r.kind);
     b.strokeStyle = small ? MAP_STYLE.smallRoad : MAP_STYLE.road;
@@ -182,7 +208,7 @@ export function createMinimap(base: {
     b.stroke();
   }
   b.fillStyle = MAP_STYLE.building;
-  for (const h of base.buildings) {
+  for (const h of [...base.buildings, ...af.hangars]) {
     path(h.points, true);
     b.fill();
   }

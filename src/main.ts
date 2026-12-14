@@ -895,6 +895,7 @@ async function start(): Promise<void> {
     roads: world.roads,
     buildings: world.buildings,
     water: [],
+    airfield: world.airfield,
     key: [
       ...SUBSTANCES.map((sub) => ({ colour: `#${PACKET_COLOURS[sub.id].toString(16).padStart(6, "0")}`, shape: "dot" as const, text: `${sub.name} (packet)` })),
       { colour: "#7ee07a", shape: "square" as const, text: "Cash dropped" },

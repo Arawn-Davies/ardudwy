@@ -107,7 +107,8 @@ on the airside except the staff, a fire engine and an ambulance.
 ### The map
 
 M opens a large map with a key to every symbol: drugs, cash, dealers, police, pubs, weapons,
-aircraft, bicycles, bus stops, trains, your car and the traffic.
+aircraft, bicycles, bus stops, trains, your car and the traffic. Both maps show the roads, buildings,
+water and railway, and Llanbedr airfield's runways, taxiways, aprons and hangars.
 
 - **Moving it.** Drag it anywhere from Llanbedr to Porthmadog, and zoom from a single street out to
   the whole coast.
