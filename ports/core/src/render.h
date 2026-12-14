@@ -7,6 +7,8 @@
 
 #include <glm/glm.hpp>
 
+#include "looks.h"
+
 struct Vertex {
   float x, y, z;
   float nx, ny, nz;
@@ -69,9 +71,12 @@ class Renderer {
   long triangles = 0;
   /** Draw `m` moved by `model`. `offset` pushes it back in depth (for the backdrop under the tiles). */
   /** `lod` above 0: a coarser version of it, if it has one (1 the first). */
-  void draw(const Mesh& m, const glm::mat4& model = glm::mat4(1), bool offset = false, int lod = 0);
+  /** `look`: what it's made of (Looks' index; -1 plain). */
+  void draw(const Mesh& m, const glm::mat4& model = glm::mat4(1), bool offset = false, int lod = 0, int look = -1);
   /** `alpha` below 1: see-through (draw it after the solid things); `unlit`: its own colour, as a flame. */
-  void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false);
+  void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false, int look = -1);
+  /** The world's looks (their photos and details), for draws that name one; none: everything plain. */
+  void setLooks(const Looks* looks);
   /** Whether a box is in front of the camera and within `range` of it (a cheap cull). */
   bool visible(const glm::vec3& lo, const glm::vec3& hi, float range) const;
 
@@ -79,7 +84,11 @@ class Renderer {
   struct Program {
     unsigned id = 0;
     int viewProj = -1, model = -1, sun = -1, sky = -1, eye = -1, fog = -1, light = -1, mat = -1;
+    int photo = -1, photoTone = -1, photoK = -1, detail = -1, detailK = -1;
   };
+  const Looks* looks_ = nullptr;
+  int plainLook_ = -1;  // the look the plain program has set
+  void look(const Program& p, int k);
   Program plain_, instanced_;
   void use(const Program& p);
   Frame frame_{};

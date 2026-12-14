@@ -99,6 +99,11 @@ App::App(const AppConfig& cfg) {
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
   renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"));
+#ifdef ARDUDWY_LOOKS
+  // what the surfaces are made of (the web game's photos and details), where this build draws them
+  looks_ = std::make_unique<Looks>(cfg.worldDir);
+  renderer_->setLooks(looks_.get());
+#endif
   sea_.upload(seaMesh(45000, seaLevel_));
   text_ = std::make_unique<Text>(cfg.fontFile);
   map_ = std::make_unique<MapView>(cfg.worldDir);
@@ -136,6 +141,12 @@ App::~App() {
 float App::floorAt(float x, float z) const {
   const float h = pack_->floorAt(x, z);
   return std::isnan(h) ? seaLevel_ : h;
+}
+
+int App::lookOf(const PackMesh& pm) const {
+  // (found once per mesh, by its name, then kept)
+  if (pm.lookId == -2) pm.lookId = looks_ ? looks_->index(pm.look) : -1;
+  return pm.lookId;
 }
 
 void App::upload(LoadedUnit& l) {
@@ -408,8 +419,8 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       if (dr.instanced.count) {
         // trees past 300 m (their chunk's nearest edge): the cheap shape
         const float dx = std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), dz = std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z});
-        if (dr.farInstanced.count && std::hypot(dx, dz) > 300) renderer_->draw(dr.farInstanced, pm.matrix);
-        else renderer_->draw(dr.instanced, pm.matrix);
+        if (dr.farInstanced.count && std::hypot(dx, dz) > 300) renderer_->draw(dr.farInstanced, pm.matrix, 1, false, lookOf(pm));
+        else renderer_->draw(dr.instanced, pm.matrix, 1, false, lookOf(pm));
       }
       else {
         // far ground coarser, as BOTW's: the grid drawn no finer than about a 75th of how far off its
@@ -424,7 +435,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
             lod = std::min(int(dr.mesh.lods.size()), want >= 8 ? 3 : want >= 4 ? 2 : want >= 2 ? 1 : 0);
           }
         }
-        renderer_->draw(dr.mesh, pm.matrix, big, lod);
+        renderer_->draw(dr.mesh, pm.matrix, big, lod, lookOf(pm));
       }
     }
   }

@@ -35,10 +35,21 @@ else()
 endif()
 
 add_library(core STATIC
-  core/src/app.cpp core/src/geometry.cpp core/src/map.cpp core/src/pack.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/splash.cpp core/src/text.cpp
+  core/src/app.cpp core/src/geometry.cpp core/src/looks.cpp core/src/map.cpp core/src/pack.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/splash.cpp core/src/text.cpp
   ${GLAD_SOURCE})
 if(ARDUDWY_DESKTOP_GL)
   target_compile_definitions(core PUBLIC ARDUDWY_DESKTOP_GL)
+endif()
+# the web game's materials (photos and surface detail: src/world/materials.ts) drawn natively; the Switch
+# keeps its plain look until its quality setting can turn them down
+if(NINTENDO_SWITCH)
+  set(_looks OFF)
+else()
+  set(_looks ON)
+endif()
+option(ARDUDWY_LOOKS "Draw the world's photos and surface detail" ${_looks})
+if(ARDUDWY_LOOKS)
+  target_compile_definitions(core PUBLIC ARDUDWY_LOOKS)
 endif()
 target_include_directories(core PUBLIC core/src core/third_party core/third_party/glad/include)
 find_package(Threads REQUIRED)

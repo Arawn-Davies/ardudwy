@@ -84,6 +84,8 @@ class App {
   std::unique_ptr<Pack> pack_;
   std::unique_ptr<Script> script_;
   std::unique_ptr<Renderer> renderer_;
+  std::unique_ptr<Looks> looks_;  // what the surfaces are made of (photos, details), where drawn
+  int lookOf(const PackMesh& pm) const;
   std::unique_ptr<Text> text_;
   std::unique_ptr<MapView> map_;
   PostFX post_;
