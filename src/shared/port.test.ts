@@ -36,3 +36,64 @@ test("the sky: the web game's clock, weather and light", () => {
   sky.setTime(0);
   expect(sky.tick(0.016).night).toBeGreaterThan(0.5);
 });
+
+/** A solids.bin as the bake writes it: footprints, how many are buildings, how many fences after them. */
+function solidsBin(footprints: number[][], built: number, fenced: number, top = 30): ArrayBuffer {
+  const values = footprints.reduce((s, f) => s + f.length, 0);
+  const buf = new ArrayBuffer(4 + footprints.length * 4 + values * 4 + 8 + built * 4);
+  const v = new DataView(buf);
+  let at = 0;
+  v.setUint32(at, footprints.length, true);
+  at += 4;
+  for (const f of footprints) {
+    v.setUint32(at, f.length, true);
+    at += 4;
+    for (const x of f) (v.setFloat32(at, x, true), (at += 4));
+  }
+  v.setUint32(at, built, true);
+  v.setUint32(at + 4, fenced, true);
+  for (let k = 0; k < built; k++) v.setFloat32(at + 8 + k * 4, top, true);
+  return buf;
+}
+const square = (x0: number, z0: number, x1: number, z1: number) => [x0, z0, x1, z0, x1, z1, x0, z1];
+
+test("a wall (the castle's, a building's) stops you, walking or jumping", async () => {
+  const { setSolids } = await import("./port");
+  // a building 5 m north (z -5 to -15) and a fence far off
+  setSolids(solidsBin([square(-10, -15, 10, -5), square(100, 100, 101, 100.2)], 1, 1), 64);
+  for (const jump of [false, true]) {
+    const p = createPlayer(0, 0, flat, places);
+    let v = p.step(still, 1 / 60);
+    for (let k = 0; k < 240; k++) v = p.step({ ...still, moveY: -1, jump: jump && k % 30 === 0 }, 1 / 60);
+    expect(v.z, jump ? "jumping" : "walking").toBeGreaterThan(-5);
+  }
+});
+
+test("you can stand and walk on a wall's top (the castle's wall-walk), and fall off its end", async () => {
+  const { setSolids } = await import("./port");
+  // a wall 4 m wide (x -2 to 2), 30 m long (z -40 to -10), its top 1.5 m over the ground (at 10): too high
+  // to step up onto, low enough for the free camera to come down onto it in a test
+  setSolids(solidsBin([square(-2, -40, 2, -10), square(100, 100, 101, 100.2)], 1, 1, 11.5), 64);
+  const p = createPlayer(0, 0, flat, places);
+  let v = p.step(still, 1 / 60);
+  // walking into it from the ground: it stops you
+  for (let k = 0; k < 240; k++) v = p.step({ ...still, moveY: -1 }, 1 / 60);
+  expect(v.z, "stopped at its foot").toBeGreaterThan(-10);
+  // the free camera, over the wall, and out of it there (as you did, flying and landing on top)
+  v = p.step({ ...still, fly: true } as never, 1 / 60);
+  for (let k = 0; k < 600 && v.camera.z > -25; k++) v = p.step({ ...still, moveY: -1 } as never, 1 / 60);
+  expect(v.camera.z, "flown over it").toBeLessThan(-12);
+  expect(v.camera.y, "above its top").toBeGreaterThan(11.5);
+  v = p.step({ ...still, fly: true } as never, 1 / 60);
+  for (let k = 0; k < 120; k++) v = p.step(still, 1 / 60);
+  expect(v.y, "standing on its top").toBeCloseTo(11.5, 1);
+  // along it, north, and off its far end
+  const along = v.z;
+  for (let k = 0; k < 60; k++) v = p.step({ ...still, moveY: -1 }, 1 / 60);
+  expect(v.z, "walked along it").toBeLessThan(along - 1);
+  expect(v.y, "still on its top").toBeCloseTo(11.5, 1);
+  for (let k = 0; k < 900 && v.z > -45; k++) v = p.step({ ...still, moveY: -1 }, 1 / 60);
+  for (let k = 0; k < 120; k++) v = p.step(still, 1 / 60);
+  expect(v.z).toBeLessThan(-40);
+  expect(v.y, "fallen off to the ground").toBeCloseTo(10, 1);
+});

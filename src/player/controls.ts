@@ -42,9 +42,11 @@ export function attachControls(
   /** Where a body of `radius` asked to be at (x, z) can actually be, given what is solid. */
   /** Where a body of `radius` may stand near (x, z); `probe` only asks (walls and traffic: a parking spot,
    * a place to put you), moving nothing on and judging no boundary. */
-  solidAt: (x: number, z: number, radius: number, probe?: boolean | "buildings" | "hop") => { x: number; z: number },
+  solidAt: (x: number, z: number, radius: number, probe?: boolean | "buildings" | "hop", feet?: number) => { x: number; z: number },
   /** What the car's wheels are on at (x, z). */
   surfaceAt: (x: number, z: number) => Surface,
+  /** The top of a wall or building you stand on at (x, z) with your feet at `feet` (else -Infinity). */
+  topAt: (x: number, z: number, feet: number) => number = () => -Infinity,
 ): {
   update(dt: number): void;
   mode(): Mode;
@@ -246,11 +248,12 @@ export function attachControls(
   let startView = true; // still on the view the game starts on (no save, not yet walked)
   const startWalking = (x: number, y: number, z: number, exact = false) => {
     // exactly where you're put, even in mid-air (out of flying: where the camera was; you fall from there),
-    // but never inside a building (dropped into its footprint, you stood in its glimpse of a room, outdoors)
-    let out = exact ? { x, z } : solidAt(x, z, WALKER_RADIUS, true);
+    // but never inside a building (dropped into its footprint, you stood in its glimpse of a room, outdoors);
+    // over one (out of flying, above its top), you come down onto it
+    let out = exact ? { x, z } : solidAt(x, z, WALKER_RADIUS, true, y);
     // a terrace pushes you from one house into the next: if that didn't settle, the nearest clear ground
     const settled = (p: { x: number; z: number }) => {
-      const again = solidAt(p.x, p.z, WALKER_RADIUS, true);
+      const again = solidAt(p.x, p.z, WALKER_RADIUS, true, y);
       return Math.hypot(again.x - p.x, again.z - p.z) < 0.05;
     };
     if (!exact && !settled(out))
@@ -521,7 +524,7 @@ export function attachControls(
           { forward, right, run: shift(), jump: held.has("Space"), pace },
           yaw,
           dt,
-          floorAt,
+          (x, z) => Math.max(floorAt(x, z), topAt(x, z, walker.pos.y)), // (up on a wall: the castle's wall-walk)
         );
         // under a parachute: a gentle fall, until you're down
         if (parachute) {
@@ -530,7 +533,7 @@ export function attachControls(
         }
         // (in the air from a jump, over a fence: fences aren't in your way)
         const hopping = !walker.grounded && walker.pos.y - floorAt(walker.pos.x, walker.pos.z) > HOP_CLEAR;
-        const clear = solidAt(walker.pos.x, walker.pos.z, WALKER_RADIUS, hopping ? "hop" : undefined);
+        const clear = solidAt(walker.pos.x, walker.pos.z, WALKER_RADIUS, hopping ? "hop" : undefined, walker.pos.y);
         walker.pos.x = clear.x;
         walker.pos.z = clear.z;
         figure.position.copy(walker.pos);

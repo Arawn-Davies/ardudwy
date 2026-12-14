@@ -5,7 +5,7 @@
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
 import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, HOP_CLEAR, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
-import { type ObstacleIndex, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, resolve, topNear } from "../world/obstacles";
+import { type ObstacleIndex, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, resolve, topNear, topsByFootprint, topUnder, underFeet } from "../world/obstacles";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { wastedWord } from "../ui/wasted";
@@ -535,6 +535,8 @@ let buildingObstacles: ObstacleIndex | undefined;
 let hopObstacles: ObstacleIndex | undefined;
 /** The buildings and the castle with their tops: what an aircraft flies into (an older bake has none). */
 let airTops: TopIndex | undefined;
+/** Each building's and the castle's footprint's top: stood on, once you're up there (out of the free camera). */
+let topOf = new Map<number[], number>();
 /** Whether an aircraft at (x, y, z) has flown into something: below a building's or the castle's top, or (an
  * older bake, without tops) low down by anything solid, as before. */
 const flownInto = (x: number, y: number, z: number, ground: number) =>
@@ -566,7 +568,11 @@ export function setSolids(buffer: ArrayBuffer, tileSize: number): number {
   if (built > 0 && at + 8 + built * 4 <= buffer.byteLength) {
     const tops = Array.from({ length: built }, (_, k) => view.getFloat32(at + 8 + k * 4, true));
     airTops = buildTopIndex(footprints.slice(0, built), tops, tileSize);
-  } else airTops = undefined;
+    topOf = topsByFootprint(footprints.slice(0, built), tops);
+  } else {
+    airTops = undefined;
+    topOf = new Map();
+  }
   return n;
 }
 
@@ -753,7 +759,9 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   let carRef: Car | undefined; // the car lastCarAt and lastDry belong to: a new car (stolen, brought, loaded) starts afresh
   /** Where a mover may be: `probe` only asks (a parking spot), and moves nothing on. */
   const solidAt = (px: number, pz: number, radius: number, probe: boolean | "hop" = false) => {
-    let clear = probe === "hop" && hopObstacles ? resolve(px, pz, radius, hopObstacles) : clearOf(px, pz, radius);
+    // (on foot, up on a wall or a roof: what's under your feet isn't in your way)
+    const below = radius < 0.5 && !probe ? underFeet(topOf, walker.pos.y) : undefined;
+    let clear = probe === "hop" && hopObstacles ? resolve(px, pz, radius, hopObstacles, below) : obstacles ? resolve(px, pz, radius, obstacles, below) : { x: px, z: pz };
     // the traffic is solid too: you and your car are pushed clear of it
     for (const p of town?.traffic.poses() ?? []) {
       const dx = clear.x - p.x, dz = clear.z - p.z;
@@ -969,7 +977,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       car.crash = 0;
     }
   };
-  const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : Math.max(floorAt(px, pz), look.SEA_LEVEL));
+  // (outdoors: the ground, or the top of a wall or building you're up on: the castle's wall-walk)
+  const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : Math.max(floorAt(px, pz), look.SEA_LEVEL, topUnder(px, pz, walker.pos.y, airTops)));
   const leaveIndoors = () => {
     if (!indoors) return;
     movers.remove(indoors.room);

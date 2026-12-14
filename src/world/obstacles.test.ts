@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { buildObstacleIndex, resolve } from "./obstacles";
+import { describe, expect, it, test } from "vitest";
+import { buildObstacleIndex, buildTopIndex, resolve, topsByFootprint, topUnder, underFeet } from "./obstacles";
 
 const house = [0, 0, 10, 0, 10, 8, 0, 8]; // x 0..10, z 0..8
 const index = (...footprints: number[][]) => buildObstacleIndex(footprints, 256);
@@ -70,4 +70,22 @@ test("resolve hands back a position that isn't finite (its cell loop would never
   const { buildObstacleIndex, resolve } = await import("./obstacles");
   const index = buildObstacleIndex([[0, 0, 10, 0, 10, 10, 0, 10]], 256);
   expect(resolve(Infinity, Infinity, 1, index)).toEqual({ x: Infinity, z: Infinity });
+});
+
+describe("standing on tops (the castle's wall-walk)", () => {
+  const wall = [-2, -40, 2, -40, 2, -10, -2, -10];
+  const tops = buildTopIndex([wall], [11.5], 8);
+  const topOf = topsByFootprint([wall], [11.5]);
+  const index = buildObstacleIndex([wall], 8);
+  it("is your floor once you're up on it, not from the ground below it", () => {
+    expect(topUnder(0, -20, 11.5, tops)).toBe(11.5);
+    expect(topUnder(0, -20, 11.2, tops)).toBe(11.5); // (a step below your feet: still on it)
+    expect(topUnder(0, -20, 10, tops)).toBe(-Infinity); // (on the ground: a wall, not a floor)
+    expect(topUnder(0, -50, 12, tops)).toBe(-Infinity); // (off its end)
+  });
+  it("isn't in your way when you're on it, and is from the ground", () => {
+    expect(resolve(0, -20, 0.3, index, underFeet(topOf, 11.5))).toEqual({ x: 0, z: -20 });
+    const pushed = resolve(0, -20, 0.3, index, underFeet(topOf, 10));
+    expect(Math.abs(pushed.x) > 2 || pushed.z > -10 || pushed.z < -40).toBe(true);
+  });
 });

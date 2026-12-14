@@ -56,7 +56,7 @@ import { createExplosions } from "./world/explosions";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
-import { type ObstacleIndex, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, resolve, topNear } from "./world/obstacles";
+import { type ObstacleIndex, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, resolve, topNear, topsByFootprint, topUnder, underFeet } from "./world/obstacles";
 import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import { type Building, isShopName } from "./world/buildings";
@@ -297,6 +297,7 @@ async function start(): Promise<void> {
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
   let airTops: TopIndex | undefined;
+  let topOf = new Map<number[], number>(); // each building's and the castle's top, by footprint
   let hopIndex: ObstacleIndex | undefined; // everything but the fences: what's in your way in a jump
   let buildingIndex: ObstacleIndex | undefined; // the buildings alone (the walking camera keeps out of them)
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
@@ -337,11 +338,13 @@ async function start(): Promise<void> {
     carMesh,
     START,
     (x, z) => floorAt(x, z),
-    (x, z, radius, probe) => {
+    (x, z, radius, probe, feet) => {
       if (probe === "buildings") return buildingIndex ? resolve(x, z, radius, buildingIndex) : { x, z };
-      if (probe === "hop" && hopIndex && !indoors) return resolve(x, z, radius, hopIndex); // (in a jump: over the fences)
+      // (on foot, up on a wall or a roof: what's under your feet isn't in your way)
+      const below = feet !== undefined && radius < ON_FOOT ? underFeet(topOf, feet) : undefined;
+      if (probe === "hop" && hopIndex && !indoors) return resolve(x, z, radius, hopIndex, below); // (in a jump: over the fences)
       if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
-      let clear = obstacles ? resolve(x, z, radius, obstacles) : { x, z };
+      let clear = obstacles ? resolve(x, z, radius, obstacles, below) : { x, z };
       // only asking (a parking spot, a place to put you): walls and the traffic, nothing moved on, no boundary
       if (probe) {
         for (const p of trafficPoses) {
@@ -379,6 +382,7 @@ async function start(): Promise<void> {
       return pedGrid ? avoidInGrid(clear.x, clear.z, radius, pedGrid) : avoidPedestrians(clear.x, clear.z, radius, crowd.pedestrians, crowd.graph);
     },
     (x, z) => (roadIndex && onRoad(x, z, roadIndex) ? ROAD_SURFACE : GROUND_SURFACE),
+    (x, z, feet) => (indoors ? -Infinity : topUnder(x, z, feet, airTops)), // (the castle's wall-walk, a roof)
   );
   const overlay = createOverlay(manifest.attribution);
   controls.setTell((text) => overlay.say(text));
@@ -506,6 +510,7 @@ async function start(): Promise<void> {
   // what an aircraft flies into: buildings and the castle, to the height of their tops (not every fence,
   // tree and lamppost under 14 m, as a flat footprint: low over a field was a crash)
   airTops = buildTopIndex(world.solid, world.solidTops, manifest.tileSize);
+  topOf = topsByFootprint(world.solid, world.solidTops); // (stood on, once you're up there)
   buildingIndex = obstacles;
 
   // The private reservoir (you hold the key to its gate) and the airfield's airside: no place for walkers or traffic

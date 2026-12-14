@@ -84,7 +84,14 @@ export function insideAny(x: number, z: number, index: ObstacleIndex): boolean {
   return Math.abs(p.x - x) + Math.abs(p.z - z) > 1e-6;
 }
 
-export function resolve(x: number, z: number, radius: number, index: ObstacleIndex): { x: number; z: number } {
+/** How far up you step without a jump: a top this little above your feet (or below them) you walk onto. */
+export const STEP_UP = 0.5;
+
+/**
+ * Pushed clear of every footprint near (x, z), `radius` away; `below` (a footprint) says those you're above
+ * (stood on a wall's top, its footprint is under your feet, not in your way).
+ */
+export function resolve(x: number, z: number, radius: number, index: ObstacleIndex, below?: (f: number[]) => boolean): { x: number; z: number } {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return { x, z }; // (its cell loop would never end)
   let p = { x, z };
   for (let pass = 0; pass < 4; pass++) {
@@ -99,6 +106,7 @@ export function resolve(x: number, z: number, radius: number, index: ObstacleInd
         for (const f of index.chunks.get(tileKey(cx, cz)) ?? []) {
           if (seen.has(f)) continue;
           seen.add(f);
+          if (below?.(f)) continue;
           const out = pushOut(p.x, p.z, radius, f);
           if (out) {
             p = out;
@@ -142,6 +150,22 @@ export function buildTopIndex(footprints: number[][], tops: number[], size: numb
 }
 
 /** The highest top of any footprint within `radius` of (x, z), or -Infinity if there's none. */
+/**
+ * The top you stand on at (x, z) with your feet at `feet`: a building's or the castle's under you, if you're up
+ * on it (a step below your feet or less: come down onto it, or walked along it), else -Infinity (the ground).
+ */
+export function topUnder(x: number, z: number, feet: number, tops: TopIndex | undefined): number {
+  if (!tops) return -Infinity;
+  const top = topNear(x, z, 0, tops);
+  return top <= feet + STEP_UP ? top : -Infinity;
+}
+
+/** Each footprint's top, by footprint: for `resolve`'s `below` (what you're up on isn't in your way). */
+export const topsByFootprint = (footprints: number[][], tops: number[]) => new Map(footprints.map((f, k) => [f, tops[k]] as const));
+
+/** For `resolve`: the footprints whose tops are under feet at `feet` (you're up on them). */
+export const underFeet = (topOf: Map<number[], number>, feet: number) => (f: number[]) => (topOf.get(f) ?? Infinity) <= feet + STEP_UP;
+
 export function topNear(x: number, z: number, radius: number, index: TopIndex): number {
   let best = -Infinity;
   const seen = new Set<number[]>();
