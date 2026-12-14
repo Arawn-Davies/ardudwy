@@ -30,7 +30,13 @@ export type WorldManifest = {
   /** Land-cover classes, and the size and spacing (in height samples) of each tile's cover grid. */
   cover?: { classes: string[]; samples: number; step: number };
   /** Every tile's heights on a coarser grid (every `stride`th sample), in one file, in tile order. */
-  coarse?: { file: string; samples: number; stride: number };
+  coarse?: {
+    file: string;
+    samples: number;
+    stride: number;
+    /** Their land cover, coarser still (every other coarse sample), in one file, in tile order. */
+    cover?: { file: string; samples: number };
+  };
   vegetation?: { trees: PlantFile; bushes: PlantFile };
   structures: StructureEntry[];
 };
@@ -88,7 +94,14 @@ export function parseManifest(json: unknown): WorldManifest {
   const water = m.water === undefined ? undefined : { file: str(obj(m.water, "water"), "file", "water") };
   const coarseBlock = m.coarse === undefined ? undefined : obj(m.coarse, "coarse");
   const coarse = coarseBlock
-    ? { file: str(coarseBlock, "file", "coarse"), samples: num(coarseBlock, "samples", "coarse"), stride: num(coarseBlock, "stride", "coarse") }
+    ? {
+        file: str(coarseBlock, "file", "coarse"),
+        samples: num(coarseBlock, "samples", "coarse"),
+        stride: num(coarseBlock, "stride", "coarse"),
+        ...(coarseBlock.cover === undefined
+          ? {}
+          : { cover: { file: str(obj(coarseBlock.cover, "coarse.cover"), "file", "coarse.cover"), samples: num(obj(coarseBlock.cover, "coarse.cover"), "samples", "coarse.cover") } }),
+      }
     : undefined;
   const plantFile = (parent: Rec, key: string): PlantFile => {
     const o = obj(parent[key], `vegetation.${key}`);

@@ -34,7 +34,7 @@ export type GodState = {
 
 export const GOD_DEFAULTS: GodState = {
   on: false,
-  infiniteHealth: false,
+  infiniteHealth: true, // (God Mode on means nothing kills you, unless you turn this off)
   infiniteSanity: false,
   infiniteAmmo: false,
   rapidFire: false,

@@ -29,6 +29,8 @@ export type SaveState = {
   minutes?: number;
   /** The weather. */
   weather?: "clear" | "cloudy" | "rain" | "fog";
+  /** Saved while down (the Wasted screen up): you come round at a health centre, not where you fell. */
+  down?: boolean;
 };
 
 export const SAVE_KEY = "ardudwy.save";
@@ -60,7 +62,7 @@ export function parseSave(text: string | null): SaveState | undefined {
     mode: o.mode,
     camera: o.camera as SaveState["camera"],
     yaw: o.yaw as number,
-    pitch: o.pitch as number,
+    pitch: Math.max(-1.56, Math.min(1.56, o.pitch as number)), // never past straight up or down (the view would flip)
     walker: o.walker as SaveState["walker"],
     health: Math.min(100, Math.max(1, o.health as number)),
     wanted: Math.min(5, Math.max(0, Math.round(o.wanted as number))),
@@ -68,7 +70,7 @@ export function parseSave(text: string | null): SaveState | undefined {
   };
   if (o.car !== undefined) {
     const c = o.car as { x: number; z: number; heading: number; speed: number; damage?: unknown };
-    s.car = { x: c.x, z: c.z, heading: c.heading, speed: c.speed };
+    s.car = { x: c.x, z: c.z, heading: c.heading, speed: Math.max(-20, Math.min(80, c.speed)) }; // no car goes faster
     if (typeof c.damage === "number" && Number.isFinite(c.damage)) s.car.damage = Math.max(0, Math.min(100, c.damage)); // a wreck stays a wreck
   }
   if (o.ammo && typeof o.ammo === "object") {
@@ -82,6 +84,7 @@ export function parseSave(text: string | null): SaveState | undefined {
   if (Number.isInteger(o.day)) s.day = o.day as number;
   if (finite(o.minutes)) s.minutes = ((o.minutes % 1440) + 1440) % 1440;
   if (o.weather === "clear" || o.weather === "cloudy" || o.weather === "rain" || o.weather === "fog") s.weather = o.weather;
+  if (o.down === true) s.down = true;
   if (finite(o.cash)) s.cash = Math.max(0, Math.round(o.cash * 100) / 100); // to the penny: drinks cost £4.20
   if (finite(o.sanity)) s.sanity = Math.min(100, Math.max(1, o.sanity));
   if (typeof o.stash === "object" && o.stash !== null) {

@@ -3,7 +3,7 @@ import { GOD_DEFAULTS, LIMITS, parseGod } from "./god";
 
 test("god mode starts off, with everything at its ordinary value", () => {
   expect(GOD_DEFAULTS.on).toBe(false);
-  expect(GOD_DEFAULTS.infiniteHealth).toBe(false);
+  expect(GOD_DEFAULTS.infiniteHealth).toBe(true); // (God Mode on: nothing kills you, unless you turn it off)
   expect(GOD_DEFAULTS.wantedLock).toBe(-1); // not locked
   expect(GOD_DEFAULTS.timeScale).toBe(1);
   expect(GOD_DEFAULTS.walkPace).toBe(1);

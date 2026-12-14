@@ -149,3 +149,43 @@ def test_update_source_sha_fails_for_an_unknown_source(tmp_path):
     p.write_text('[[source]]\nname = "a"\nsha256 = "' + "1" * 64 + '"\n')
     with pytest.raises(ValueError, match="osm-harlech"):
         update_source_sha(p, "osm-harlech", "3" * 64)
+
+
+def test_normalise_turns_a_multipolygons_outer_rings_into_ways():
+    # a wood mapped as a relation: its outer boundary in two member ways that meet end to end
+    raw = {"elements": [{
+        "type": "relation", "id": 77, "tags": {"type": "multipolygon", "natural": "wood", "name": "Coed"},
+        "members": [
+            {"type": "way", "role": "outer", "geometry": [{"lat": 0, "lon": 0}, {"lat": 0, "lon": 1}, {"lat": 1, "lon": 1}]},
+            {"type": "way", "role": "outer", "geometry": [{"lat": 0, "lon": 0}, {"lat": 1, "lon": 0}, {"lat": 1, "lon": 1}]},
+        ],
+    }]}  # fmt: skip
+    ways = normalise(raw, lambda lon, lat: (lon, lat), "2026-12-14")["ways"]
+    assert len(ways) == 1
+    w = ways[0]
+    assert w["tags"] == {"natural": "wood", "name": "Coed"}
+    assert w["points"][0] == w["points"][-1] and len(w["points"]) == 5  # one closed ring of the four corners
+
+
+def test_normalise_leaves_out_a_building_with_a_courtyard():
+    # Harlech Castle is a building relation with its ward as an inner ring: filled, it would be a solid box
+    ring = [{"lat": 0, "lon": 0}, {"lat": 0, "lon": 1}, {"lat": 1, "lon": 1}, {"lat": 1, "lon": 0}, {"lat": 0, "lon": 0}]
+    hole = [{"lat": 0.4, "lon": 0.4}, {"lat": 0.6, "lon": 0.4}, {"lat": 0.6, "lon": 0.6}, {"lat": 0.4, "lon": 0.4}]
+    def rel(tags, roles):
+        return {"type": "relation", "id": 9, "tags": {"type": "multipolygon", **tags},
+                "members": [{"type": "way", "role": r, "geometry": g} for r, g in roles]}  # fmt: skip
+    walled = rel({"building": "yes", "historic": "castle"}, [("outer", ring), ("inner", hole)])
+    plain = rel({"building": "yes"}, [("outer", ring)])
+    assert normalise({"elements": [walled]}, lambda lon, lat: (lon, lat), "2026-12-14")["ways"] == []
+    assert len(normalise({"elements": [plain]}, lambda lon, lat: (lon, lat), "2026-12-14")["ways"]) == 1
+
+
+def test_normalise_keeps_a_multipolygons_holes():
+    # a lake with an island, a wood with a clearing: the inner ring goes with the outer, as a hole
+    ring = [{"lat": 0, "lon": 0}, {"lat": 0, "lon": 1}, {"lat": 1, "lon": 1}, {"lat": 1, "lon": 0}, {"lat": 0, "lon": 0}]
+    hole = [{"lat": 0.4, "lon": 0.4}, {"lat": 0.6, "lon": 0.4}, {"lat": 0.6, "lon": 0.6}, {"lat": 0.4, "lon": 0.4}]
+    lake = {"type": "relation", "id": 5, "tags": {"type": "multipolygon", "natural": "water"},
+            "members": [{"type": "way", "role": "outer", "geometry": ring}, {"type": "way", "role": "inner", "geometry": hole}]}  # fmt: skip
+    [way] = normalise({"elements": [lake]}, lambda lon, lat: (lon, lat), "2026-12-14")["ways"]
+    assert way["tags"] == {"natural": "water"}
+    assert len(way["holes"]) == 1 and way["holes"][0][0] == [0.4, 0.4]

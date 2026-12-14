@@ -71,11 +71,21 @@ export function scatterIndoors(
       [r, s] = draw(s);
       const t = 0.15 + r * 0.45;
       [r, s] = draw(s);
+      // the floor's height, read again now and then: the ground under a far-off building is only rough
+      // until you come near, and the packet should lie on the floor you'll find, not above or under it
+      let floor = floorOf(b);
+      let readAt = Date.now();
       out.push({
         id: KINDS[Math.floor(r * KINDS.length)],
         x: cx + (b.points[c * 2] - cx) * t,
         z: cz + (b.points[c * 2 + 1] - cz) * t,
-        y: floorOf(b),
+        get y() {
+          if (Date.now() - readAt > 2000) {
+            floor = floorOf(b);
+            readAt = Date.now();
+          }
+          return floor;
+        },
         indoors: true,
         taken: false,
       });

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <exception>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -56,6 +57,7 @@ App::App(const AppConfig& cfg) {
   look.sea = uint32_t(script_->look("SEA_COLOUR"));
   setLook(look);
   script_->createPlayer(cfg.startX, cfg.startZ, readText(cfg.worldDir + "places.json"), lang);
+  if (!std::isnan(cfg.startYaw)) script_->face(cfg.startYaw);
   script_->createSky();
   script_->createMenu(
       "Ardudwy: the Ardudwy coast of Gwynedd, from Harlech to Barmouth, built from open data.\n"
@@ -75,7 +77,11 @@ App::App(const AppConfig& cfg) {
   stage(0.7f);
   // Llanbedr airfield, for its aircraft (read before the town, which makes them)
   if (const std::string af = readText(cfg.worldDir + "airfield.json"); !af.empty()) std::printf("airfield: %d runways\n", script_->setAirfield(af));
+  // the lakes and the reservoir (where cars stop; the reservoir's private land), read before the town
+  if (const std::string wj = readText(cfg.worldDir + "water.json"); !wj.empty()) std::printf("water: %d bodies\n", script_->setWater(wj));
   // the people and the traffic: the web game's own, near you
+  // the buildings first: the town puts packets inside them (and names the pubs)
+  if (const std::string bj = readText(cfg.worldDir + "buildings.json"); !bj.empty()) std::printf("buildings: %d\n", script_->setBuildings(bj));
   script_->createTown(readText(cfg.worldDir + "roads-public.json"));
   for (const Script::Shape& sh : script_->townShapes()) {
     townShapes_.emplace_back();
@@ -84,7 +90,6 @@ App::App(const AppConfig& cfg) {
   town_.resize(townShapes_.size());
   stage(0.85f);
   // the buildings: their doors, and the rooms behind them
-  if (const std::string b = readText(cfg.worldDir + "buildings.json"); !b.empty()) std::printf("buildings: %d\n", script_->setBuildings(b));
   // the trains, on the railway the bake cut to the built world
   if (const std::string rail = readText(cfg.worldDir + "railway-built.json"); !rail.empty()) std::printf("railway: %d stations\n", script_->createTrains(rail));
   // carry on where you left off (and read the world round there, not round the start)
@@ -117,7 +122,14 @@ App::App(const AppConfig& cfg) {
 }
 
 App::~App() {
-  if (script_) script_->saveGame();  // leaving: saved, as the web game is on leaving the page
+  // leaving: saved, as the web game is on leaving the page; but not while an error is unwinding (the game's
+  // state may be half-way through a step: the last good save, two seconds old at most, stands), and a
+  // destructor must never throw
+  if (!script_ || std::uncaught_exceptions() > 0) return;
+  try {
+    script_->saveGame();
+  } catch (...) {
+  }
 }
 
 float App::floorAt(float x, float z) const {
@@ -268,11 +280,14 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     const auto tp = std::chrono::steady_clock::now();
     f2 = tp;
     const auto shapes = script_->stepTown(view_.x, view_.z, std::min(dt, 0.1f), sky_.minutes, view_.camX, view_.camZ, sky_.lampsOn);
+    const auto tu = std::chrono::steady_clock::now();
     for (size_t k = 0; k < shapes.size() && k < town_.size(); k++) town_[k].update(townShapes_[k], shapes[k].matrices, shapes[k].colours);
     townMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tp).count();
+    townUploadMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tu).count();
     if (++townFrames_ == 1800) {
-      std::printf("town: %.2f ms a frame\n", townMs_ / townFrames_);
+      std::printf("town: %.2f ms a frame (of it, uploading the instances %.2f ms)\n", townMs_ / townFrames_, townUploadMs_ / townFrames_);
       townMs_ = 0;
+      townUploadMs_ = 0;
       townFrames_ = 0;
     }
     f3 = Clock::now();
@@ -284,7 +299,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   glm::vec3 eye(view_.camX, view_.camY, view_.camZ);
   // an earthquake: the camera shakes, as the web game's
   float roll = view_.roll;
-  if (sky_.quake > 0) {
+  if (sky_.quake > 0 && !menu_.open) {  // (nothing shakes behind the menu)
     auto jitter = [] { return float(std::rand()) / float(RAND_MAX) - 0.5f; };
     eye.x += jitter() * sky_.quake;
     eye.y += jitter() * sky_.quake;
@@ -300,7 +315,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   // the light, from the web game's sky: the sun where the clock puts it, the weather's haze
   f.sunDir = glm::normalize(glm::vec3(sky_.sunX, std::max(sky_.sunY, 0.05f), sky_.sunZ));
   // lightning lights everything, a moment (the web game's exposure, 3.5 times)
-  const float bolt = lightning_ > 0 ? 3.5f : 1.0f;
+  const float bolt = lightning_ > 0 && !menu_.open ? 3.5f : 1.0f;  // (a flash caught as the menu opened stays out)
   f.sun = sky_.sunStrength * bolt;
   f.ambient = std::min(1.0f, sky_.ambient * bolt);
   f.night = sky_.night;
@@ -368,7 +383,19 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   {
     std::vector<Script::MoverShape> added;
     std::vector<Script::MoverDraw> draws;
-    script_->moversFrame(added, draws, view_.camX, view_.camZ);
+    std::vector<int> gone;
+    script_->moversFrame(added, draws, view_.camX, view_.camZ, &gone);
+    // shapes no longer in the scene: freed on the GPU
+    for (int id : gone) {
+      if (auto it = movers_.find(id); it != movers_.end()) {
+        it->second.free();
+        movers_.erase(it);
+      }
+      if (auto it = moverShapes_.find(id); it != moverShapes_.end()) {
+        it->second.free();
+        moverShapes_.erase(it);
+      }
+    }
     for (const auto& a : added) moverShapes_[a.id].upload(fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow));
     for (auto& [id, inst] : movers_) inst.count = 0;
     // the solid ones first, then the see-through (flames, smoke) over them
@@ -427,7 +454,12 @@ void App::hud(int width, int height) {
   {
     const float fs = 15 * s, bh = 26 * s, bw = 70 * s, gap = 16 * s;
     auto label = [&](const std::string& t) { return text_->width(t, fs); };
-    const std::string police = "Police", money = "£" + std::to_string(h.cash);
+    // whole pounds as they are, pence when there are any (as the web game's)
+    char cashText[32];
+    const long long pence = std::llround(h.cash * 100.0);
+    if (pence % 100 == 0) std::snprintf(cashText, sizeof cashText, "%lld", pence / 100);
+    else std::snprintf(cashText, sizeof cashText, "%.2f", pence / 100.0);
+    const std::string police = "Police", money = std::string("£") + cashText;
     const float ringW = h.maxWanted * 12 * s;
     const float total = label("Health") + 6 * s + bw + gap + label("Sanity") + 6 * s + bw + gap + label(police) + 6 * s + ringW + gap + label(money) + gap + label(h.weapon);
     float bx = (width - total) / 2 - 8 * s;

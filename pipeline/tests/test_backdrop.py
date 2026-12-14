@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from ardudwy_pipeline.backdrop import build_backdrop
+from ardudwy_pipeline.terrain import decode_heights
 from fixtures import write_geotiff
 
 # With world.toml: 801 samples at 100 m; sample (j, i) is X = (i - 400) * 100,
@@ -59,9 +60,15 @@ def test_backdrop_never_raised_above_its_own_height(cfg, tmp_path):
     assert b[400, 400] == 6500  # backdrop 30.0 m is already below ground - 5
 
 
-def test_backdrop_treats_lidar_voids_as_sea_bed(cfg, tmp_path):
-    b = build_backdrop(cfg, t50(tmp_path, 100), dtm(tmp_path, np.full((640, 704), -9999.0)))
+def test_backdrop_treats_lidar_voids_at_sea_as_sea_bed(cfg, tmp_path):
+    b = build_backdrop(cfg, t50(tmp_path, 0), dtm(tmp_path, np.full((640, 704), -9999.0)))
     assert b[400, 400] == 4600  # sea bed -3.0 m, less 5 m
+
+
+def test_backdrop_where_there_is_no_lidar_on_land_follows_terrain50(cfg, tmp_path):
+    # no 1 m LiDAR over hills (an area built from Terrain 50 alone, or a gap between areas): not the sea bed
+    b = build_backdrop(cfg, t50(tmp_path, 100), dtm(tmp_path, np.full((640, 704), -9999.0)))
+    assert decode_heights(np.array([b[400, 400]]))[0] == pytest.approx(95.0, abs=0.1)  # 100 m, less 5 m
 
 
 def test_backdrop_drowns_flat_tidal_water(cfg, tmp_path):
@@ -81,3 +88,25 @@ def test_backdrop_keeps_low_sloping_land(cfg, tmp_path):
     land = write_geotiff(tmp_path / "low.tif", 217100, 372250, 50.0, data)
     b = build_backdrop(cfg, land, dtm(tmp_path))
     assert b[0, 0] > 5000 and b[0, 800] > b[0, 0]
+
+
+def test_backdrop_in_a_gap_between_areas_keeps_its_own_height(cfg, tmp_path):
+    # two areas with a gap between them (no tiles at X 0): the backdrop there isn't lowered under the tiles'
+    # ground (it sank below the sea in the gaps, the bounding box taking them in)
+    from dataclasses import replace
+
+    gapped = replace(cfg, areas=((256800, 330200, 257300, 332400), (258700, 330200, 259200, 332400)))
+    b = build_backdrop(gapped, t50(tmp_path, 100), dtm(tmp_path))
+    assert decode_heights(np.array([b[400, 400]]))[0] == pytest.approx(100.0, abs=0.1)  # untouched
+    assert decode_heights(np.array([b[400, 400 - 12]]))[0] == pytest.approx(45.0, abs=0.1)  # X -1200, under a tile: 50 m less 5
+
+
+def test_backdrop_low_ground_joined_to_the_sea_goes_under_it():
+    from ardudwy_pipeline.backdrop import drown_foreshore
+    from ardudwy_pipeline.terrain import SEA_BED
+
+    # sea | a sloping foreshore (0.5..1.2 m) | a 5 m dune | low land behind it (0.8 m)
+    row = np.array([SEA_BED, 0.5, 0.9, 1.2, 5.0, 0.8, 0.8])
+    out = drown_foreshore(np.tile(row, (3, 1)).astype(np.float32))
+    assert (out[1, :4] == SEA_BED).all()  # the foreshore: sea
+    assert out[1, 4] == 5.0 and (out[1, 5:] == 0.8).all()  # the dune, and the land behind it, kept

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { SEA_LEVEL } from "../shared/look";
-import { LINE_SPEED, type Railway, type Train, newTrain, stepTrain, trackAt } from "./railway";
-import { servicesFor, timeAt } from "./timetable";
+import { BRAKE, DWELL, LINE_SPEED, type Railway, type Train, newTrain, stepTrain, trackAt } from "./railway";
+import { alongAfter, servicesAround, type servicesFor, timeAt } from "./timetable";
 
 /** Metres: one car of the two-car diesel unit. */
 export const CAR_LENGTH = 23;
@@ -35,6 +35,17 @@ export type RunningTrain = { t: Train; cars: THREE.Group[]; done?: boolean; serv
  * and the native ports both run them. `add` puts a new train's cars in the scene; `railHeight` is the
  * line's own height (the terrain and its bridges).
  */
+/**
+ * Whether (x, z) is beside a carriage posed at `p` (its centre and heading): along its 23 m length, give or
+ * take 3 m, and within 6 m of its middle line. (Within 9 m of its centre missed most of a carriage, and the
+ * station's own spot, where teleports put you, was out of reach of both.)
+ */
+export function besideCar(p: { x: number; z: number; heading: number }, x: number, z: number): boolean {
+  const fx = -Math.sin(p.heading), fz = -Math.cos(p.heading);
+  const ax = x - p.x, az = z - p.z;
+  return Math.abs(ax * fx + az * fz) <= CAR_LENGTH / 2 + 3 && Math.abs(-ax * fz + az * fx) <= 6;
+}
+
 export function createTrainService(rail: Railway, railHeight: (x: number, z: number) => number, add: (car: THREE.Group) => void) {
   const trains: RunningTrain[] = [];
   const sent = new Set<string>(); // services already under way today
@@ -58,25 +69,43 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
      */
     dispatch(day: number, minutes: number) {
       const replaced: { svc: ReturnType<typeof servicesFor>[number]; minutesIn: number }[] = [];
-      for (const svc of servicesFor(day, rail)) {
+      for (const svc of servicesAround(day, rail)) {
         const leaves = svc.depart + svc.delay;
         const runFor = (timeAt(svc, rail, svc.dir === 1 ? rail.stations[rail.stations.length - 1].name : rail.stations[0].name) ?? svc.depart) - svc.depart;
         if (sent.has(svc.id) || minutes < leaves || minutes > leaves + runFor) continue;
         sent.add(svc.id);
         const minutesIn = minutes - leaves; // already on its way when the game began
         if (!svc.replaced) {
-          const startAlong = svc.dir === 1 ? 0 : rail.length;
-          const along = Math.min(rail.length, Math.max(0, startAlong + svc.dir * minutesIn * 2 * LINE_SPEED * 0.8));
+          // (where the timetable has it: running, and stood at each station it's passed)
+          const along = Math.min(rail.length, Math.max(0, alongAfter(svc, rail, minutesIn * 2)));
+          // stood at a station, as the timetable has it: stopped there (boardable, as the board says), not
+          // passing through from rest; between stations, at speed (from rest it fell ten minutes behind)
+          const placed = (): Train => {
+            const t = newTrain(along, svc.dir);
+            const st = rail.stations.find((x) => Math.abs(x.along - along) < 1);
+            if (st) {
+              t.at = st.name;
+              t.waiting = DWELL / 2;
+            } else {
+              // at speed, but no faster than it can still stop at the next station from (placed just short of
+              // one at full speed, it ran straight through)
+              const ahead = rail.stations.filter((x) => (x.along - along) * svc.dir > 0.5);
+              const next = svc.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
+              const togo = Math.abs((next ? next.along : svc.dir === 1 ? rail.length : 0) - along);
+              t.speed = Math.min(LINE_SPEED * 0.8, Math.sqrt(2 * BRAKE * Math.max(0, togo - 0.5)));
+            }
+            return t;
+          };
           const slot = trains.find((x) => x.done);
           if (slot) {
-            Object.assign(slot.t, newTrain(along, svc.dir));
+            Object.assign(slot.t, placed());
             slot.done = false;
             slot.service = svc.id;
             slot.cars.forEach((c) => (c.visible = true));
           } else {
             const cars = [buildTrainCar(true), buildTrainCar(false)];
             cars.forEach(add);
-            trains.push({ t: newTrain(along, svc.dir), cars, service: svc.id });
+            trains.push({ t: placed(), cars, service: svc.id });
           }
         } else replaced.push({ svc, minutesIn });
       }

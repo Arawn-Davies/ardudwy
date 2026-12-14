@@ -56,6 +56,12 @@ def cmd_build() -> None:
     dsm = DSM_VRT if any(s.kind == "dsm" for s in sources) else None
     build_world(cfg, DTM_VRT, TERRAIN50_VRT, sources, OUT, osm=osm, dsm=dsm, cache=CACHE / "tiles")
     print(f"built {len(slice_tiles(cfg))} tiles into {OUT}")
+    # and what's made from the same snapshot and origin, made again with them (carried over, they could be a
+    # snapshot or an origin behind: old runways, track and place names)
+    if osm is not None:
+        cmd_places()
+        cmd_airfield()
+    cmd_railway()
 
 
 def cmd_refresh_osm() -> None:

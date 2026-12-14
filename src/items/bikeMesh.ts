@@ -25,7 +25,7 @@ function bikeGeometry(colour: number): THREE.BufferGeometry {
   bar(0.72, 0.48, 0.18, -0.9); // seat tube, down to the pedals
   bar(0.6, 0.5, -0.32, 0.9); // down tube
   bar(0.55, 0.45, 0.42, 0.35); // back to the rear wheel
-  bar(0.5, 0.62, -0.55, Math.PI / 2 - 0.3); // forks up to the bars
+  bar(0.525, 0.62, -0.515, Math.PI / 2 + 0.13); // forks, from the front hub up to the bars (raked forward, not back)
   paint(new THREE.BoxGeometry(0.5, 0.035, 0.035).translate(0, 0.88, -0.48), BLACK); // handlebars
   paint(new THREE.BoxGeometry(0.12, 0.05, 0.24).translate(0, 0.84, 0.22), BLACK); // seat
   const merged = mergeGeometries(parts)!;
@@ -40,6 +40,7 @@ export const BIKE_SEAT = { y: 0.29, z: 0.27 };
 export function buildBikeMesh(colour = 0x2a6fb0): THREE.Group {
   const bike = new THREE.Group();
   bike.name = "bicycle";
+  bike.userData.colour = colour; // (its paint goes with it: worked out from where it stands, it changed as it moved)
   material ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.3 });
   const mesh = new THREE.Mesh(bikeGeometry(colour), material);
   mesh.castShadow = true;

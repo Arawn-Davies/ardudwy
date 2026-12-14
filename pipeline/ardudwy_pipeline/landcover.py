@@ -9,7 +9,7 @@ residential area is woodland), whatever order they appear in the snapshot.
 import numpy as np
 
 from .config import WorldConfig
-from .geometry import inside
+from .geometry import inside, inside_area
 from .grid import tile_origin_bng
 
 CLASSES = (
@@ -23,6 +23,8 @@ CLASSES = (
     "sand",
     "rock",
     "shore",
+    "tarmac",  # a car park, surfaced
+    "gravel",  # a car park, not
 )
 STEP = 2  # metres between cover samples; matches the finest terrain mesh
 ROCK_SLOPE = 0.78  # rise per metre (38 degrees): steeper than this is bare rock
@@ -44,7 +46,10 @@ RULES = (
     ("natural", {"sand", "beach", "dune"}, "sand"),
     ("golf", {"bunker"}, "sand"),
     ("natural", {"bare_rock", "scree"}, "rock"),
+    ("amenity", {"parking"}, "tarmac"),  # (last: a car park is laid over whatever it's in)
 )
+# a car park's surface: these aren't tarmac
+UNPAVED = {"gravel", "fine_gravel", "compacted", "dirt", "earth", "ground", "grass", "grass_paver", "unpaved", "pebblestone"}
 CLASS = {name: i for i, name in enumerate(CLASSES)}
 
 
@@ -54,6 +59,8 @@ def _rank(tags: dict) -> tuple[int, int] | None:
     for priority, (key, values, name) in enumerate(RULES):
         if tags.get(key) in values:
             best = (priority, CLASS[name])
+    if best is not None and best[1] == CLASS["tarmac"] and tags.get("surface") in UNPAVED:
+        best = (best[0], CLASS["gravel"])
     return best
 
 
@@ -68,7 +75,8 @@ def prepare_areas(ways: list) -> list:
             continue
         es = [p[0] for p in pts]
         ns = [p[1] for p in pts]
-        out.append((ranked[0], way["id"], ranked[1], [tuple(p) for p in pts], (min(es), max(es), min(ns), max(ns))))
+        holes = [[tuple(p) for p in h] for h in way.get("holes", [])]
+        out.append((ranked[0], way["id"], ranked[1], [tuple(p) for p in pts], (min(es), max(es), min(ns), max(ns)), holes))
     return out
 
 
@@ -77,7 +85,7 @@ def areas_on_tile(areas: list, tx: int, tz: int, cfg: WorldConfig) -> list:
     e0, n0 = tile_origin_bng(tx, tz, cfg)
     span = cfg.tile_size
     hits = [a for a in areas if not (a[4][1] < e0 or a[4][0] > e0 + span or a[4][3] < n0 - span or a[4][2] > n0)]
-    return sorted((a[0], a[1], a[2], a[3]) for a in hits)
+    return sorted((a[0], a[1], a[2], a[3], a[5] if len(a) > 5 else []) for a in hits)
 
 
 def build_landcover(tx: int, tz: int, cfg: WorldConfig, heights: np.ndarray, ways: list | None = None, areas: list | None = None) -> np.ndarray:
@@ -93,8 +101,8 @@ def build_landcover(tx: int, tz: int, cfg: WorldConfig, heights: np.ndarray, way
 
     if areas is None:
         areas = prepare_areas(ways or [])
-    for _, _, cls, ring in areas_on_tile(areas, tx, tz, cfg):
-        cover[inside(ring, ee, nn)] = cls
+    for _, _, cls, ring, holes in areas_on_tile(areas, tx, tz, cfg):
+        cover[inside_area(ring, holes, ee, nn)] = cls  # (a clearing keeps what's under it)
 
     h = np.asarray(heights, dtype=np.float64)
     gz, gx = np.gradient(h)

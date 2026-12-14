@@ -78,6 +78,8 @@ The Switch draws what the web game draws, with distance doing the work, as BOTW-
 - **Trees:** past 300 m they're an eight-triangle stand-in built from the tree's own canopy.
 - **Fog:** whatever it hides entirely isn't drawn.
 - **Moving things:** anything too far off to see is left out before it reaches the renderer.
+- **People:** only the nearest 80 are stepped, drawn and walked round.
+- **Loot:** only packets, cash and crates within 200 m are placed; the rest are hidden once.
 
 The stats box top left gives frames a second, triangles, draw calls and each part of the frame's CPU
 time, and it's logged to the card every five seconds.

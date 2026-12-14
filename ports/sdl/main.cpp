@@ -135,6 +135,7 @@ int main(int argc, char** argv) {
       cfg.langGiven = true;
     } else if (a == "--save" && k + 1 < argc) cfg.saveDir = argv[++k];
     else if (a == "--command" && k + 1 < argc) cfg.commands.push_back(argv[++k]);
+    else if (a == "--yaw" && k + 1 < argc) cfg.startYaw = std::stof(argv[++k]);
     else if (a == "--at" && k + 2 < argc) {
       cfg.startX = std::stof(argv[++k]);
       cfg.startZ = std::stof(argv[++k]);
@@ -238,6 +239,13 @@ int main(int argc, char** argv) {
       while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT) running = false;
         if (e.type == SDL_CONTROLLERDEVICEADDED && !pad) pad = SDL_GameControllerOpen(e.cdevice.which);
+        // unplugged (or the Joy-Cons taken off): let it go, so the next one to come is picked up
+        if (e.type == SDL_CONTROLLERDEVICEREMOVED && pad && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad))) {
+          SDL_GameControllerClose(pad);
+          pad = nullptr;
+          for (int k = 0; k < SDL_NumJoysticks() && !pad; k++)
+            if (SDL_IsGameController(k)) pad = SDL_GameControllerOpen(k);
+        }
         if (e.type == SDL_CONTROLLERBUTTONDOWN) {
           // pressed this frame: + opens and shuts the menu, the D-pad, A and B work it
           switch (labelled(e.cbutton.button)) {
@@ -252,6 +260,7 @@ int main(int argc, char** argv) {
             case SDL_CONTROLLER_BUTTON_DPAD_DOWN: pressed.down = true; break;
             case SDL_CONTROLLER_BUTTON_DPAD_LEFT: pressed.left = true; break;
             case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: pressed.right = true; break;
+            case SDL_CONTROLLER_BUTTON_RIGHTSTICK: pressed.summon = true; break;  // R3: your car, as the web pad's
             default: break;
           }
         }
@@ -261,6 +270,7 @@ int main(int argc, char** argv) {
             case SDLK_e: pressed.use = true; break;
             case SDLK_f: pressed.fly = true; break;
             case SDLK_g: pressed.x = true; break;
+            case SDLK_v: pressed.summon = true; break;
             case SDLK_t: pressed.rb = true; break;
             case SDLK_RETURN: pressed.a = true; break;
             case SDLK_BACKSPACE: pressed.b = true; break;
@@ -290,6 +300,7 @@ int main(int argc, char** argv) {
         in.use |= p == "y";
         in.x |= p == "x";
         in.rb |= p == "rb";
+        in.summon |= p == "summon";
         in.fly |= p == "fly";
         gas |= p == "gas";
         rise |= p == "rise";

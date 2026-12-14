@@ -56,6 +56,8 @@ const CSS = `
 .amenu .wide { grid-column:1 / -1; }
 .amenu .done { width:100%; margin-top:14px; justify-content:center; background:rgba(200,16,46,.22); border-color:rgba(200,16,46,.45); }
 .amenu .done:hover, .amenu .done.focus { background:rgba(200,16,46,.38); }
+.amenu .done, .amenu h1, .amenu h2 { flex-shrink:0; } /* (squashed to 27 px on a phone on its side) */
+@media (max-width: 520px) { .amenu .grid { grid-template-columns:1fr; } .amenu .page { padding:18px 16px 14px; } }
 .amenu .slider { cursor:ew-resize; justify-content:space-between; }
 .amenu .slider .fill { position:absolute; left:14px; bottom:9px; height:3px; border-radius:2px; background:#c8102e; pointer-events:none; max-width:calc(100% - 28px); }
 .amenu .slider .knob { position:absolute; bottom:5px; width:11px; height:11px; margin-left:-5px; border-radius:50%; background:#fff;
@@ -205,7 +207,16 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
       const t = (r.get() - r.min) / (r.max - r.min);
       fill.style.width = `calc((100% - 28px) * ${t})`; // the track runs 14 px in from each side
       knob.style.left = `calc(14px + (100% - 28px) * ${t})`;
-      input.addEventListener("input", () => model.setSlider(item, Number(input.value)));
+      // dragging: the value and the slider's look change where they are (redrawing the page would take the
+      // slider out from under the pointer, and the drag would stop after one step); let go, and the menu redraws
+      input.addEventListener("input", () => {
+        r.set(Number(input.value));
+        const k = (r.get() - r.min) / (r.max - r.min);
+        fill.style.width = `calc((100% - 28px) * ${k})`;
+        knob.style.left = `calc(14px + (100% - 28px) * ${k})`;
+        text.textContent = item.text();
+      });
+      input.addEventListener("change", () => model.setSlider(item, Number(input.value)));
       wrap.append(fill, knob, text, input);
       return wrap;
     }

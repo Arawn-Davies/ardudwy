@@ -210,8 +210,12 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod)
 
 void Instanced::upload(const Mesh& s, const std::vector<float>& matrices, const std::vector<float>& colours) {
   free();
-  count = int(colours.size() / 3);
-  if (!count || !s.ready()) return;
+  // as many as there are both a matrix and a colour for; nothing at all if the shape isn't there
+  count = int(std::min(colours.size() / 3, matrices.size() / 16));
+  if (!count || !s.ready()) {
+    count = 0;
+    return;
+  }
   shape = s;
   lo = glm::vec3(1e9f);
   hi = glm::vec3(-1e9f);

@@ -4,8 +4,8 @@
 
 **An open-world sandbox game set on the real coast of north-west Wales, playable in your browser.**
 
-Sixteen kilometres of the Gwynedd coast: from Llanbedr and its airfield, through Harlech and its
-castle, over Pont Briwet to Porthmadog and Tremadog. Built from 1 m LiDAR terrain and OpenStreetMap, with
+Twenty kilometres of the Gwynedd coast: from Tal-y-bont and Dyffryn Ardudwy, past Llanbedr and its
+airfield, through Harlech and its castle, over Pont Briwet to Portmeirion, Porthmadog and Tremadog. Built from 1 m LiDAR terrain and OpenStreetMap, with
 every road, building, wall, railway line and wood where it really is. Drive it, fly it, ride the
 late-running Cambrian Coast line, or just wander about.
 
@@ -19,8 +19,8 @@ late-running Cambrian Coast line, or just wander about.
 
 ## What's in it
 
-- **The real place.** Harlech, Llanbedr, Llandanwg, Llanfair, Ynys, Talsarnau, Penrhyndeudraeth,
-  Porthmadog and Tremadog, streamed as you travel. Real terrain, roads, buildings, rail and water, with a day and
+- **The real place.** Tal-y-bont, Dyffryn Ardudwy, Llanbedr, Llandanwg, Llanfair, Harlech, Ynys,
+  Talsarnau, Penrhyndeudraeth, Portmeirion, Porthmadog and Tremadog, streamed as you travel. Real terrain, roads, buildings, rail and water, with a day and
   night, weather, haze and fog that lie as real ones do (in the valleys and over the bay, the hilltops
   standing clear), and the moon's real phase.
 - **Drive, ride and fly.** Hatchbacks and SUVs, bicycles, the trains and their replacement coaches,
@@ -32,7 +32,8 @@ late-running Cambrian Coast line, or just wander about.
 - **Cheats.** A God Mode menu and a command console (`` ` ``) to spawn vehicles, teleport, and change
   the time, the weather and the rules.
 - **In English or Welsh.** Switch the interface to Cymraeg under Options.
-- **Keyboard and mouse, or a controller.** It also runs in Edge on an Xbox.
+- **Keyboard and mouse, a controller, or a touch screen.** It also runs in Edge on an Xbox, and in
+  Safari or Chrome on a phone or tablet, with controls on the screen.
 - **On a Switch, too.** A homebrew port runs the same game code natively (see
   [ports/switch/README.md](ports/switch/README.md)).
 
@@ -41,11 +42,8 @@ late-running Cambrian Coast line, or just wander about.
 You need Docker, Node and npm (the geodata tools run in a container; nothing else is installed).
 
 ```sh
-docker compose run --rm pipeline python -m ardudwy_pipeline fetch     # source data, about 200 MB
-docker compose run --rm pipeline python -m ardudwy_pipeline build     # the world, into public/world/
-docker compose run --rm pipeline python -m ardudwy_pipeline places
-docker compose run --rm pipeline python -m ardudwy_pipeline railway
-docker compose run --rm pipeline python -m ardudwy_pipeline airfield
+docker compose run --rm pipeline python -m ardudwy_pipeline fetch     # source data, about 500 MB
+docker compose run --rm pipeline python -m ardudwy_pipeline build     # the world, into public/world/ (with the place names, railway and airfield)
 npm ci
 npm run dev
 ```

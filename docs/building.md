@@ -21,7 +21,7 @@ load. After that you only rerun it when the source data changes.
 | Docker with Compose v2 | [Docker Desktop](https://www.docker.com/products/docker-desktop/) with the WSL 2 back end | [Docker Desktop](https://www.docker.com/products/docker-desktop/), or OrbStack or Colima | Docker Engine and the `docker compose` plugin |
 | Node.js | current LTS (20 or newer), from [nodejs.org](https://nodejs.org) or nvm inside WSL | current LTS (20 or newer), from [nodejs.org](https://nodejs.org) or nvm | current LTS (20 or newer), from [nodejs.org](https://nodejs.org), nvm or NodeSource |
 | A browser | any current Chrome, Edge or Firefox with WebGL 2 | Chrome, Edge, Firefox or Safari 17+ | Chrome or Firefox |
-| Disk | about 1 GB free (data cache ~200 MB, world ~20 MB, node_modules ~200 MB, the Docker image ~1 GB) | the same | the same |
+| Disk | about 4 GB free (downloads ~500 MB, the tile cache ~2 GB, world ~220 MB, node_modules ~200 MB, the Docker image ~1 GB) | the same | the same |
 
 CI uses the current Node LTS (`.github/workflows/ci.yml`), so that is what's tested.
 
@@ -47,7 +47,7 @@ cd ardudwy
 docker compose build pipeline
 
 # 2. Download the source data: Welsh Government 1 m LiDAR (terrain and surface
-#    models, read as small windows over HTTP) and OS Terrain 50. About 200 MB,
+#    models, read as small windows over HTTP) and OS Terrain 50. About 500 MB,
 #    cached in data/cache/ and checked against the checksums in pipeline/sources.toml.
 docker compose run --rm pipeline python -m ardudwy_pipeline fetch
 
@@ -56,10 +56,8 @@ docker compose run --rm pipeline python -m ardudwy_pipeline fetch
 #    OpenStreetMap snapshot (pipeline/data/osm-harlech.json).
 docker compose run --rm pipeline python -m ardudwy_pipeline build
 
-# 4. Place names and the railway, from their committed snapshots.
-docker compose run --rm pipeline python -m ardudwy_pipeline places
-docker compose run --rm pipeline python -m ardudwy_pipeline railway
-docker compose run --rm pipeline python -m ardudwy_pipeline airfield   # Llanbedr's runways, aprons, hangars
+# 4. `build` also writes the place names, the railway and Llanbedr's runways from their
+#    committed snapshots. Each has its own command (places, railway, airfield) to remake it alone.
 
 # 5. The game
 npm ci
@@ -94,9 +92,9 @@ the browser warns that the certificate is self-made: choose Advanced, then
 Continue. (`.superpowers/` is git-ignored, so the key never reaches the
 repository.) On Edge for Xbox the controller drives the game directly.
 
-With nothing saved, a console (Edge on Xbox) starts on the ultra low preset
-and a device reporting 4 GB of memory or less on low; anything else starts
-on high. If the graphics run out of memory mid-game, the game saves the next
+With nothing saved, a console (Edge on Xbox) or a phone starts on the ultra
+low preset, a tablet on low, a device reporting 2 GB of memory or less on
+ultra low and 4 GB on low; anything else starts on high. If the graphics run out of memory mid-game, the game saves the next
 lighter preset and restarts on it. If a page says the browser has switched
 off 3D graphics, that happened too often: the browser blocks WebGL for the
 site until it's restarted. Close it completely (on Xbox: the Xbox button,
@@ -130,7 +128,7 @@ use the OSTN15 grid for an exact conversion to British National Grid, hence
 
 ```sh
 docker compose run --rm -e PROJ_NETWORK=ON pipeline python -m ardudwy_pipeline refresh-osm      # roads, buildings, water...
-docker compose run --rm pipeline python -m ardudwy_pipeline build
+docker compose run --rm pipeline python -m ardudwy_pipeline build   # the world, the place names, the railway and the airfield
 
 docker compose run --rm -e PROJ_NETWORK=ON pipeline python -m ardudwy_pipeline refresh-places   # place names
 docker compose run --rm pipeline python -m ardudwy_pipeline places
@@ -140,7 +138,7 @@ docker compose run --rm pipeline python -m ardudwy_pipeline railway
 ```
 
 Overpass sometimes answers 502 or 504 when it's busy; wait a minute and run
-the refresh again. `coverage` reports how much of each tile the LiDAR covers.
+the refresh again, or set `OVERPASS_URL` to a mirror (`-e OVERPASS_URL=…`). `coverage` reports how much of each tile the LiDAR covers.
 
 ## Windows
 
@@ -217,8 +215,8 @@ Install Docker Engine and the Compose plugin from your distribution or
 
 | Symptom | Cause and fix |
 | --- | --- |
-| The game loads to a blank sky, or the corner shows "failed" for terrain or buildings | The world hasn't been built: run steps 2 to 4. |
-| No district names under the map, or no railway | Step 4 wasn't run: `places` and `railway`. |
+| The game loads to a blank sky, or the corner shows "failed" for terrain or buildings | The world hasn't been built: run steps 2 and 3. |
+| No district names under the map, or no railway | The build stopped before the end: run `build` again (or just `places` and `railway`). |
 | `fetch` fails with a checksum mismatch | The upstream file changed; see `docs/data-sources.md` and update `pipeline/sources.toml` deliberately. Don't just delete the checksum. |
 | `refresh-*` fails with 429, 502 or 504 | Overpass is busy; wait and retry. |
 | `port 5173 is in use` | Another dev server is running; stop it, or `npm run dev -- --port 5174`. |

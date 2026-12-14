@@ -67,6 +67,7 @@ export function createCombat(opts: {
   const start = controls.player();
   const player = newPlayer(start.x, start.z);
   let infiniteAmmo = false; // God mode
+  let invincible = false; // God mode
   let rapid = false; // God mode
   let lastCause = "Hurt"; // what last hurt you, for when you go down
   let dying = false; // gone down: the screen is up, and you come round when it says
@@ -101,6 +102,15 @@ export function createCombat(opts: {
       return d <= (loud ? HEARD : WITNESS);
     });
 
+  // one pull of the trigger is one crime: a shotgun's pellets are gathered here and reported once, the worst
+  // of them (each pellet a crime made one blast into the air worth four stars)
+  let volley: { seriousness: number; loud: boolean } | undefined;
+  const offend = (seriousness: number, loud: boolean) => {
+    if (volley) {
+      volley.seriousness = Math.max(volley.seriousness, seriousness);
+      volley.loud ||= loud;
+    } else crime(wanted, seriousness, witnessed(player.x, player.z, loud));
+  };
   const hurt = (a: Actor, amount: number, now: number) => {
     const from = { x: player.x, z: player.z };
     const out = damage(a, amount, from, graph);
@@ -108,7 +118,7 @@ export function createCombat(opts: {
     const loud = arsenal.current.loud;
     let seriousness: number = a.police ? CRIME.policeAssault : out ? CRIME.killing : CRIME.assault;
     if (loud) seriousness = Math.max(seriousness, CRIME.shooting);
-    crime(wanted, seriousness, witnessed(player.x, player.z, loud));
+    offend(seriousness, loud);
     void now;
   };
 
@@ -139,11 +149,13 @@ export function createCombat(opts: {
     if (hit.kind === "person" && hit.index !== undefined) {
       hurt(actors[standing[hit.index]], w.damage, now);
     } else if (w.loud) {
-      crime(wanted, CRIME.shooting, witnessed(me.x, me.z, true));
+      offend(CRIME.shooting, true);
     }
   };
 
   return {
+    /** Down (the Wasted screen up): a game saved now comes back at a health centre. */
+    isDown: () => dying,
     view(): CombatView {
       return {
         health: Math.round(player.health),
@@ -180,9 +192,15 @@ export function createCombat(opts: {
     setInfiniteAmmo(on: boolean) {
       infiniteAmmo = on;
     },
+    /** God Mode's infinite health: nothing hurts you at all (topping up each frame let one big hit, a long
+     * fall or a train, kill you first). */
+    setInvincible(on: boolean) {
+      invincible = on;
+    },
     /** R: reload the gun in hand. */
-    reload() {
-      if (reload(arsenal, performance.now() / 1000)) opts.message("Reloading...");
+    /** Reload now: `now` is the same clock as update's and attack's (game time, not the page's). */
+    reload(now: number) {
+      if (reload(arsenal, now)) opts.message("Reloading...");
     },
     /** God mode: no wait between shots or swings. */
     setRapidFire(on: boolean) {
@@ -210,6 +228,7 @@ export function createCombat(opts: {
 
     /** Lose health directly, from overdoing it. */
     hurt(amount: number, now: number, cause = "Hurt") {
+      if (invincible) return;
       player.health = Math.max(0, player.health - amount);
       if (amount > 0) lastCause = cause;
       lastHurt = now;
@@ -232,7 +251,9 @@ export function createCombat(opts: {
     },
 
     snapshot() {
-      return { health: player.health, wanted: wanted.level, weapon: WEAPON_NUMBER(arsenal.current.id), owned: [...arsenal.owned], ammo: JSON.parse(JSON.stringify(arsenal.ammo)) as Record<string, { mag: number; spare: number }> };
+      // saved while the Wasted screen's up: as you'll come round (well, and no longer wanted), not half dead
+      // and still chased
+      return { health: dying ? 100 : player.health, wanted: dying ? 0 : wanted.level, weapon: WEAPON_NUMBER(arsenal.current.id), owned: [...arsenal.owned], ammo: JSON.parse(JSON.stringify(arsenal.ammo)) as Record<string, { mag: number; spare: number }> };
     },
 
     restore(s: { health: number; wanted: number; weapon: number; owned?: string[]; ammo?: Record<string, { mag: number; spare: number }> }) {
@@ -240,14 +261,16 @@ export function createCombat(opts: {
       wanted.level = s.wanted;
       wanted.unseen = 0;
       for (const id of s.owned ?? []) if (WEAPONS.some((w) => w.id === id)) give(arsenal, id);
-      for (const [id, am] of Object.entries(s.ammo ?? {})) if (arsenal.owned.has(id)) arsenal.ammo[id] = { mag: am.mag, spare: am.spare };
+      // (a magazine never more than full)
+      for (const [id, am] of Object.entries(s.ammo ?? {}))
+        if (arsenal.owned.has(id)) arsenal.ammo[id] = { mag: Math.min(am.mag, WEAPONS.find((w) => w.id === id)?.magazine ?? am.mag), spare: am.spare };
       const w = WEAPONS[s.weapon - 1];
       if (w) equip(arsenal, w.id);
     },
 
     /** Use the current weapon, on foot only. */
     attack(now: number) {
-      if (controls.mode() !== "walk" || !canFire(arsenal, now)) return;
+      if (dying || controls.mode() !== "walk" || !canFire(arsenal, now)) return; // (no fighting on from the Wasted screen)
       const shot = fireRound(arsenal, now, infiniteAmmo);
       if (shot === "reloading") return;
       if (shot === "empty") {
@@ -292,7 +315,14 @@ export function createCombat(opts: {
       }
 
       // a gun: fire along the camera's line, through the crosshair; a shotgun fires a spread of pellets
-      for (let shot = 0; shot < (w.pellets ?? 1); shot++) fire(w, me, now, rand);
+      const v = (volley = { seriousness: 0, loud: false });
+      try {
+        for (let shot = 0; shot < (w.pellets ?? 1); shot++) fire(w, me, now, rand);
+      } finally {
+        volley = undefined; // (cleared whatever happens, or later crimes would go unreported)
+      }
+      const { seriousness, loud } = v;
+      if (seriousness > 0) crime(wanted, seriousness, witnessed(me.x, me.z, loud));
       alarm(actors, graph, me.x, me.z, w.loud ? GUN_ALARM : FIST_ALARM, rand);
     },
 
@@ -337,7 +367,7 @@ export function createCombat(opts: {
         if (retired) actors.forEach((a, i) => a.police && crowd.dress(i, true));
       }
       // the police turn out in proportion to the wanted level
-      const police = actors.filter((a) => a.police);
+      const police = actors.filter((a) => a.police && !a.down); // (one knocked out is no use to the chase)
       const wantedPolice = POLICE_BY_LEVEL[wanted.level];
       if (police.length < wantedPolice) {
         const fresh = spawnPolice(graph, player.x, player.z, wantedPolice - police.length, policeSeed++);
@@ -347,8 +377,23 @@ export function createCombat(opts: {
           crowd.dress(actors.length - 1, true);
         }
       }
-      if (wanted.level === 0 && police.length > 0) {
-        const stillNear = police.some((a) => {
+      // more standing than the level asks for (fresh ones came while others were knocked out, and they've got
+      // up): the furthest stand down once they're out of sight, so a chase stays a chase, not a siege
+      if (wanted.level > 0 && police.length > wantedPolice) {
+        const far = police
+          .map((a) => ({ a, d: Math.hypot(pedestrianPose(a, graph).x - player.x, pedestrianPose(a, graph).z - player.z) }))
+          .sort((p, q) => q.d - p.d)
+          .slice(0, police.length - wantedPolice)
+          .filter((e) => e.d > POLICE_SIGHT)
+          .map((e) => e.a);
+        if (far.length) {
+          for (let i = actors.length - 1; i >= 0; i--) if (far.includes(actors[i])) actors.splice(i, 1);
+          actors.forEach((a, i) => a.police && crowd.dress(i, true));
+        }
+      }
+      const allPolice = actors.filter((a) => a.police);
+      if (wanted.level === 0 && allPolice.length > 0) {
+        const stillNear = allPolice.some((a) => {
           const at = pedestrianPose(a, graph);
           return Math.hypot(at.x - player.x, at.z - player.z) < 100;
         });
@@ -382,6 +427,7 @@ export function createCombat(opts: {
 
       if (now - lastHurt > REGEN_AFTER) player.health = Math.min(100, player.health + REGEN * mods.regen * dt);
 
+      if (invincible) player.health = 100; // (shots and blows in the step above don't go through hurt)
       if (player.health <= 0 && !dying) {
         const cause = lastCause;
         const comeRound = () => {

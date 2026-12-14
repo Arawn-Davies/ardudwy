@@ -4,9 +4,12 @@ Everything the game does, by subject. The keys and buttons are in [controls.md](
 
 ## The world
 
-The world runs along the A496 and the Cambrian Coast line: from Llanbedr and its airfield, through
-Llandanwg, Llanfair and Harlech, past Ynys and Talsarnau, over Pont Briwet to Penrhyndeudraeth and
-Minffordd, and along the Cob to Porthmadog and up to Tremadog. The terrain is the real ground from 1 m LiDAR. Roads,
+The world runs along the A496 and the Cambrian Coast line: from Tal-y-bont and Dyffryn Ardudwy, past
+Llanbedr and its airfield (with the dunes of Morfa Dyffryn on the shore), through Llandanwg, Llanfair and
+Harlech (Morfa Harlech's dunes out to the point), past Ynys and Talsarnau, over Pont
+Briwet to Penrhyndeudraeth, Minffordd and Portmeirion, and along the Cob (the A487) to Porthmadog and
+up to Tremadog (the A487 has its traffic and street lights like the A496). The terrain is the real
+ground from 1 m LiDAR. Roads,
 the railway, buildings, walls, fences, hedges, woods and water come from OpenStreetMap. The hills
 beyond come from OS Terrain 50.
 
@@ -35,7 +38,8 @@ beyond come from OS Terrain 50.
 
 - **The clock.** Time passes at a minute every two seconds, so a day lasts 48 minutes. A new game
   starts on today's date.
-- **Weather.** It turns between clear, cloudy, rain and fog.
+- **Weather.** It turns between clear, cloudy, rain and fog. Let go of God Mode's fixed weather and
+  it turns again within a few minutes.
 - **Haze and fog.** Light dies away with distance as it does in real air: you can see about 30 km on
   a clear day, 16 km when it's cloudy, 7 km in rain and 800 m in fog. The air thins with height, so
   on a clear day the far hills go blue-grey, and a fog lies in the valleys and over the bay with the
@@ -44,13 +48,15 @@ beyond come from OS Terrain 50.
   the castle is floodlit. Stars come out where the sky is clear, and the moon rises with its real
   phase for the date.
 - **Natural disasters.** Once in a while (a chance in a hundred each game hour) a storm surge, an
-  earthquake or a gale hits the coast.
+  earthquake or a gale hits the coast, one at a time (starting another from God Mode or the console
+  waits for the first to end). A gale brings the rain in over a minute or so.
 
 ## Getting about
 
 ### Cars
 
-A car is parked beside you the first time you walk, and V brings it to you on the nearest road.
+A new game starts on foot by the health centre in Harlech, your car parked nearby; a saved game carries on
+where you were, on your feet if you'd been flying. V brings the car to you on the nearest road.
 Cars are hatchbacks (small, about 84 mph flat out) or SUVs (bigger and stronger, about 98 mph).
 
 - **How it drives.** The car follows the terrain and feels the slope. Tyres have a grip limit: past
@@ -59,9 +65,11 @@ Cars are hatchbacks (small, about 84 mph flat out) or SUVs (bigger and stronger,
 - **In the air.** Cars leave the ground over a crest taken fast or off a wall, and a hard landing
   hurts.
 - **Where it can't go.** Off the road it's slower and gives up on hills. You can't drive into the
-  sea, the lakes or the reservoir.
+  sea, the lakes or the reservoir. A car caught in a storm surge can drive out of the water, never
+  deeper in.
 - **Damage.** Cars take damage from what they hit. Past half-wrecked they lose power and smoke; when
-  wrecked they catch fire and go up, leaving a burnt-out shell.
+  wrecked they catch fire and go up about six seconds later (not while paused), leaving a burnt-out
+  shell.
 - **A new car.** V offers the garage's terms for a wreck: £30 to repair it and bring it to you, or
   £10 to collect it yourself from the beach car park.
 - **Taking one.** E next to a car in the traffic hauls the driver out and takes it, which is a crime
@@ -75,11 +83,12 @@ Bicycles stand about the towns (blue on the map). E gets on and off; it goes whe
 
 The Cambrian Coast line runs through, with real stations, platforms, shelters and signs.
 
-- **Departures.** Departure boards and J show the next departures.
+- **Departures.** Departure boards and J show the next departures. After midnight they still show the
+  evening's late trains.
 - **Delays.** Nearly every train runs late, and most are replaced by a coach that drives the roads,
   calling at bus stops.
-- **Riding.** At a station, E boards a standing train (£3.50, or free if you're broke), and you get
-  off at the next stop. Don't stand on the line.
+- **Riding.** At a station, E (Y on the Switch) boards a standing train from anywhere along either
+  carriage (£3.50, or free if you're broke), and you get off at the next stop. Don't stand on the line.
 
 ### Aircraft
 
@@ -102,14 +111,17 @@ on the airside except the staff, a fire engine and an ambulance.
   dropping, until it comes down, and goes up in a fireball. E again cuts the parachute away, and you
   fall.
 - **Falling.** Coming down harder than about 11 m/s (a 6 m drop) hurts, and from about 30 m it
-  kills. Leaving the free camera puts you exactly where it was, even in mid-air.
+  kills. Leaving the free camera puts you exactly where it was, even in mid-air; the first time, out
+  of the view the game starts on, you're put on the ground below it.
 
 ### The map
 
 M opens a large map with a key to every symbol: drugs, cash, dealers, police, pubs, weapons,
-aircraft, bicycles, bus stops, trains, your car and the traffic.
+aircraft, bicycles, bus stops, trains, your car and the traffic. Both maps show the roads, buildings,
+water and railway, and Llanbedr airfield's runways, taxiways, aprons and hangars. Islands in the
+lakes are drawn as land.
 
-- **Moving it.** Drag it anywhere from Llanbedr to Porthmadog, and zoom from a single street out to
+- **Moving it.** Drag it anywhere from Tal-y-bont to Tremadog, and zoom from a single street out to
   the whole coast.
 - **Travelling by map.** Double-click a spot to go straight there: in your car if you're driving,
   or to the nearest road if you pick the sea.
@@ -148,7 +160,7 @@ Weapons come in five slots: melee, pistols, shotguns, submachine guns and rifles
 
 Witnessed crimes raise your wanted level, up to five stars (Police, on the HUD). The police turn out in
 proportion: at one star they come to grab you, from two they shoot. Stay out of sight for 20
-seconds to drop a level.
+seconds to drop a level. One shotgun blast is one crime, however many pellets hit.
 
 ### People in a fight
 
@@ -161,30 +173,52 @@ out drops some cash.
 Your health recovers when you're left alone. At none, the game slows and drains to grey and a
 word for the state you're in slams onto the screen (PLASTERED, WANKERED, SHITFACED, LEGLESS...),
 with what did it beneath. You come round at the nearest hospital or health centre: Ysbyty Alltwen in
-Tremadog, or the health centre on Ffordd Morfa in Harlech. The slate is wiped clean.
+Tremadog, or the health centre on Ffordd Morfa in Harlech. The slate is wiped clean. While the screen
+is up you can't move, use anything or open the pause menu; you're out of any car, train or room
+where you went down, and the garage's offer is withdrawn. Coming round puts you well and not
+wanted, even from a save made on that screen: close or reload the page on it and you come round at the
+health centre all the same. A wrecked car you left is a burnt-out shell when you come back to it.
 
 ## Money
 
-You start with £100. Cash lies about the streets (£1 to £100, mostly small change), and some
-buildings have a packet or two on the floor inside.
+You start with £100. Cash lies about the streets (£1 to £100, mostly small change).
 
 ## Drugs and drink
 
-Packets lie about the streets, and about one person in thirty is a dealer (dark hoodie, grey
+Packets lie about the streets and on the floor in about one house in three, and about one person
+in thirty is a dealer (dark hoodie, grey
 joggers) working a street corner. E next to a dealer buys what they sell (£10 to £50), and with no
 cash they give you one free every two minutes. T chooses what to take and G takes it.
 
 - **The effects.** Each substance has stylised effects of its kind on speed, damage, healing, aim
-  and the view, and many wear off into a come-down. Doubling up or mixing costs health.
+  and the view, and many wear off into a come-down. Doubling up or mixing costs health, and too much at once is an
+overdose: you're warned when you're close, and past it you go down (heroin gets you there soonest,
+cannabis slowest).
+- **Your hands and feet.** What you've taken (and drunk) gets into the controls too, as the real
+  things do:
+  - **Ketamine:** you trip over and go down for a moment, more often running; your walking and
+    steering wander; your reactions are slow; left and right swap now and then.
+  - **Heroin:** your reactions are slow, and you nod off, the screen dimming and the controls going
+    for a second or three, whatever you're driving or flying.
+  - **LSD and mushrooms:** left and right swap for a few seconds at a time, you wander, and now and
+    then you trip.
+  - **Speed, cocaine and MDMA:** the shakes, on your aim and the view.
+  - **Cannabis:** a little slower to react.
+  - **Drink:** past a couple of pints you wander and react slowly, and well gone you fall over.
+  - **Come-downs:** shaky and slow.
+  - Tripping takes a little health; you can't trip in mid-jump, falling, or on a train.
+- **Taking them anywhere.** You can take what you carry on foot, driving or flying (G; X on a
+  controller).
 - **Sanity.** It runs down once you've gone two minutes without anything working. A dose lifts it,
-  and the come-down lets it slip. Low sanity sways and greys the view, and at none you black out.
+  and the come-down lets it slip. Low sanity sways, greys and shakes the view, and at none you black out.
 - **The law.** Taking anything where the police can see is a crime.
 
 ## The reservoir
 
 The reservoir is private: nobody else (walkers, police, traffic) goes on its land. You hold the
 key to its gate. E at the gate unlocks it, opens it, shuts it and locks it, in turn, and you can only
-cross onto or off the land through the open gate.
+cross onto or off the land through the open gate (Y on the Switch). Walk off with the gate open or
+unlocked and you're reminded once.
 
 ## God Mode and the console
 
@@ -192,7 +226,8 @@ God Mode, in the pause menu, bends the rules while it's switched on. It's kept b
 quick actions come first, at the top: the spawns, every weapon, five of everything, full health,
 £1,000, sobering up, mending the car and starting a disaster.
 - **Rules you can switch off.** Infinite health, sanity or ammo, rapid fire, no car damage, and the
-  wanted level held at any number of stars.
+  wanted level held at any number of stars. Infinite health is on to start with, and `god on` in the
+  console turns it on: then nothing hurts you at all, not a fall, a train or a burning car.
 - **What you can tune.** The speed of time, walking speed, car power, traffic, fixed weather and
   the time of day.
 - **What it can hand you.** Every weapon, five of every substance (or five of one you choose), full
@@ -210,8 +245,8 @@ The pause menu's Video Settings have five presets: ultra low, low, medium, high 
   night glow, sky lighting, how many buildings show their rooms, surfaces (plain, made-up detail or
   photographed) and tree detail.
 - **Presets.** Change any setting and the preset becomes custom; all settings are kept.
-- **Starting preset.** A console (Edge on Xbox) starts on ultra low, and a device with 4 GB of
-  memory or less on low.
+- **Starting preset.** A console (Edge on Xbox) or a phone starts on ultra low, and a tablet on low;
+  otherwise 2 GB of memory or less starts on ultra low and 4 GB on low.
 - **Out of memory.** If the graphics run out of memory, the game drops to the next lighter preset by
   itself.
 

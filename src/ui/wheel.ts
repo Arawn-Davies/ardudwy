@@ -1,5 +1,6 @@
 import { SLOTS, type Slot, WEAPONS } from "../combat/weapons";
 import { wheelPick } from "../combat/weapons";
+import { t } from "./lang";
 
 /**
  * The weapon wheel: hold Q and it opens in the middle of the screen, one
@@ -47,13 +48,13 @@ export function createWheel() {
       c.textAlign = "center";
       c.fillStyle = empty ? "rgba(255,255,255,.35)" : i === hover ? "#111" : "#fff";
       c.font = "bold 13px ui-monospace, Menlo, monospace";
-      c.fillText(`${i + 1} ${LABEL[s.slot]}`, tx, ty - 12);
+      c.fillText(`${i + 1} ${t(LABEL[s.slot])}`, tx, ty - 12);
       c.font = "15px ui-monospace, Menlo, monospace";
       const w = WEAPONS.find((x) => x.id === s.chosen);
-      c.fillText(empty ? "—" : (w?.name ?? ""), tx, ty + 8);
+      c.fillText(empty ? "—" : t(w?.name ?? ""), tx, ty + 8);
       if (s.weapons.length > 1) {
         c.font = "12px ui-monospace, Menlo, monospace";
-        c.fillText(`${s.weapons.indexOf(s.chosen ?? "") + 1} of ${s.weapons.length} · scroll`, tx, ty + 26);
+        c.fillText(t(`${s.weapons.indexOf(s.chosen ?? "") + 1} of ${s.weapons.length} · scroll`), tx, ty + 26);
       }
     }
     c.fillStyle = "rgba(10,10,10,.85)";
@@ -63,7 +64,7 @@ export function createWheel() {
     c.fillStyle = "#fff";
     c.font = "bold 13px ui-monospace, Menlo, monospace";
     c.textAlign = "center";
-    c.fillText(WEAPONS.find((x) => x.id === current)?.name ?? "", cx, cy + 4);
+    c.fillText(t(WEAPONS.find((x) => x.id === current)?.name ?? ""), cx, cy + 4);
   };
 
   return {

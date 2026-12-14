@@ -195,6 +195,8 @@ world.group.updateMatrixWorld(true);
     const r = trimRailway(parseRailway(j), (x, z) => built.has(`${Math.floor(x / manifest.tileSize)}_${Math.floor(z / manifest.tileSize)}`));
     const bridges = (j as { bridges?: number[][] }).bridges ?? [];
     if (bridges.length) world.addBridges(bridges.map((points) => ({ points, width: 6 })), "rail");
+    world.setRailLine(r.points); // (a footbridge or a road over the line lifted clear of the trains, as the web game's)
+    world.setPlatforms(r.platforms); // (the floor on the platforms, as the web game's)
     // the line's own height (the terrain and its bridges, never a road bridge over it), every 2 m along
     const heights: number[] = [];
     for (let a = 0; a <= r.length; a += 2) {
@@ -340,15 +342,24 @@ closeSync(pack);
 // the floor, on a 2 m grid over each tile, as the tiles' heights are encoded
 const per = manifest.tileSize / FLOOR_STEP + 1;
 const floor = new Uint16Array(manifest.tiles.length * per * per);
-manifest.tiles.forEach((t, k) => {
+for (const [k, t] of manifest.tiles.entries()) {
   const o = tileOrigin(t.tx, t.tz, manifest.tileSize);
-  world.update(o.x + manifest.tileSize / 2, o.z + manifest.tileSize / 2);
+  // the tile's detailed heights first (read straight away, most tiles gave the coarse 4 m ones: the Switch
+  // walked on a different ground from the one it drew, and rooms' doors sat up to 2.4 m off the outside's)
+  for (let tries = 0; tries < 420; tries++) {
+    world.update(o.x + manifest.tileSize / 2, o.z + manifest.tileSize / 2);
+    if (world.detailed(t.tx, t.tz)) break;
+    await (tries < 20 ? settle() : new Promise((r) => setTimeout(r, 5))); // (a read from disk: up to ~2 s)
+  }
   for (let j = 0; j < per; j++)
     for (let i = 0; i < per; i++) {
-      const h = world.floorHeight(o.x + i * FLOOR_STEP, o.z + j * FLOOR_STEP);
+      // (the last row and column from this tile's own heights: at o + tileSize exactly they'd be the
+      // neighbour's, perhaps still coarse, or the backdrop 5 m below at the edge of the detailed areas)
+      const edge = manifest.tileSize - 1e-3;
+      const h = world.floorHeight(o.x + Math.min(i * FLOOR_STEP, edge), o.z + Math.min(j * FLOOR_STEP, edge));
       floor[k * per * per + j * per + i] = Math.max(0, Math.min(65535, Math.round((h - manifest.height.offset) / manifest.height.scale)));
     }
-});
+}
 writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
 
 // everything solid (buildings, walls, fences, hedges, trunks, lampposts): a u32 count, then each
@@ -389,6 +400,7 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
     roads: world.roads,
     buildings: world.buildings,
     water: world.water,
+    airfield: world.airfield,
     lines: rail ? [{ points: rail.points, colour: "#2a2a2a", width: 3 }] : [],
   });
   writeFileSync(out + "map.bin", deflateSync(map.image, { level: 6 }));
@@ -400,7 +412,7 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
 writeFileSync(out + "roads-public.json", JSON.stringify(publicLand(world).publicRoads));
 
 // the rest the game reads (place names, the railway, the airfield), as they are
-for (const f of ["places.json", "railway.json", "airfield.json", "buildings.json"]) {
+for (const f of ["places.json", "railway.json", "airfield.json", "buildings.json", "water.json"]) {
   const bytes = read("world/" + f);
   if (bytes) writeFileSync(out + f, new Uint8Array(bytes));
 }

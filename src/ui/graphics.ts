@@ -83,10 +83,14 @@ export function parseGraphics(text: string | null): Graphics {
 
 /**
  * The preset to start on when nothing is saved: consoles (Edge on Xbox has a small share of graphics
- * memory) and devices reporting 2 GB or less start on ultra low, 4 GB on low, the rest on high.
+ * memory) and phones start on ultra low, and tablets on low (Safari doesn't say how much memory there
+ * is, so it's judged by the device); otherwise devices reporting 2 GB or less start on ultra low, 4 GB
+ * on low, the rest on high. An iPad says it's a Mac, so `touchPoints` tells them apart.
  */
-export function startingPreset(userAgent: string, deviceMemory: number | undefined): PresetName {
+export function startingPreset(userAgent: string, deviceMemory: number | undefined, touchPoints = 0): PresetName {
   if (/xbox|playstation|nintendo/i.test(userAgent)) return "ultra low";
+  if (/iphone|ipod|android.*mobile/i.test(userAgent)) return "ultra low";
+  if (/ipad|android/i.test(userAgent) || (/macintosh/i.test(userAgent) && touchPoints > 1)) return "low";
   if (deviceMemory !== undefined && deviceMemory <= 2) return "ultra low";
   if (deviceMemory !== undefined && deviceMemory <= 4) return "low";
   return "high";
@@ -106,7 +110,20 @@ export function lighterThan(g: Graphics): Graphics {
       if (SHADOW_SIZE[g.shadows] >= SHADOW_SIZE[p.shadows] && order[g.surfaces] >= order[p.surfaces]) at = i;
     });
   }
-  return { ...PRESETS[PRESET_NAMES[Math.max(0, at - 1)]] };
+  const p = PRESETS[PRESET_NAMES[Math.max(0, at - 1)]];
+  // and never heavier than these settings in any one of them (a custom set at half resolution stays at
+  // half), keeping direct rendering if it was needed
+  return {
+    ...p,
+    resolution: Math.min(p.resolution, g.resolution),
+    distance: Math.min(p.distance, g.distance),
+    antialias: Math.min(p.antialias, g.antialias) as Graphics["antialias"],
+    rooms: Math.min(p.rooms, g.rooms),
+    bloom: p.bloom && g.bloom,
+    skyLight: p.skyLight && g.skyLight,
+    trees: g.trees === "standard" ? "standard" : p.trees,
+    direct: p.direct || g.direct,
+  };
 }
 
 /** The graphics settings as saved, readable from anywhere (high where there's no storage). */
@@ -116,7 +133,7 @@ export function graphicsWanted(): Graphics {
     const saved = globalThis.localStorage?.getItem(GRAPHICS_KEY) ?? null;
     if (saved === null && globalThis.navigator) {
       const nav = globalThis.navigator as Navigator & { deviceMemory?: number };
-      return { ...PRESETS[startingPreset(nav.userAgent ?? "", nav.deviceMemory)] };
+      return { ...PRESETS[startingPreset(nav.userAgent ?? "", nav.deviceMemory, nav.maxTouchPoints ?? 0)] };
     }
     return parseGraphics(saved);
   } catch {

@@ -3,7 +3,7 @@
  * water, roads and buildings in the same colours, widths and order, at the same resolution, into an RGB
  * image. Polygons fill even-odd; roads stroke with round caps and joins (as the canvas does).
  */
-import { BAKE_MAX, BAKE_PIXELS, MAP_STYLE } from "../../../src/ui/minimap";
+import { BAKE_MAX, BAKE_PIXELS, MAP_STYLE, airfieldMap } from "../../../src/ui/minimap";
 
 const rgb = (hex: string) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
 
@@ -11,7 +11,8 @@ export function rasterMap(o: {
   extent: { x0: number; z0: number; x1: number; z1: number };
   roads: { kind: string; width: number; points: number[] }[];
   buildings: { points: number[] }[];
-  water: { points: number[] }[];
+  water: { points: number[]; holes?: number[][] }[];
+  airfield?: Parameters<typeof airfieldMap>[0];
   lines?: { points: number[]; colour: string; width: number }[];
 }) {
   const { x0, z0, x1, z1 } = o.extent;
@@ -73,13 +74,19 @@ export function rasterMap(o: {
 
   const water = rgb(MAP_STYLE.water);
   for (const wa of o.water) fill(wa.points, water);
+  for (const wa of o.water) for (const h of wa.holes ?? []) fill(h, land); // (islands: land again)
+  // the airfield: aprons, then the runways and taxiways over them (as the web game's map)
+  const af = airfieldMap(o.airfield);
+  const tarmac = rgb(MAP_STYLE.airfield);
+  for (const a of af.aprons) fill(a, tarmac);
+  for (const s of af.strips) stroke(s.points, Math.max(MAP_STYLE.minMain, s.width * scale), tarmac);
   const main = rgb(MAP_STYLE.road), small = rgb(MAP_STYLE.smallRoad);
   for (const r of o.roads) {
     const isSmall = MAP_STYLE.small.includes(r.kind);
     stroke(r.points, Math.max(isSmall ? MAP_STYLE.minSmall : MAP_STYLE.minMain, r.width * scale), isSmall ? small : main);
   }
   const building = rgb(MAP_STYLE.building);
-  for (const b of o.buildings) fill(b.points, building);
+  for (const b of [...o.buildings, ...af.hangars]) fill(b.points, building);
   for (const l of o.lines ?? []) stroke(l.points, l.width, rgb(l.colour));
   return { width: w, height: h, scale, x0, z0, image: img };
 }

@@ -6,12 +6,14 @@ PROJ's OSTN15 grid. `refresh` rewrites it from live OpenStreetMap.
 """
 
 import json
+import os
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Callable
 
-OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+# the public Overpass server; OVERPASS_URL in the environment picks another (a mirror, when it is busy)
+OVERPASS_URL = os.environ.get("OVERPASS_URL", "https://overpass-api.de/api/interpreter")
 USER_AGENT = "ardudwy-pipeline"
 ALLOWED_TAGS = (
     "access", "aeroway", "amenity", "barrier", "bridge", "building", "foot", "footway", "golf", "highway", "historic",
@@ -24,7 +26,12 @@ def overpass_query(south: float, west: float, north: float, east: float) -> str:
     bbox = f"{south:.5f},{west:.5f},{north:.5f},{east:.5f}"
     return (
         "[out:json][timeout:90];"
-        f'(way["highway"]({bbox});way["historic"="castle"]({bbox});way["building"]({bbox});way["natural"]({bbox});way["landuse"]({bbox});way["leisure"]({bbox});way["golf"]({bbox});way["barrier"]({bbox});way["aeroway"]({bbox});way["amenity"="hospital"]({bbox}););'
+        f'(way["highway"]({bbox});way["historic"="castle"]({bbox});way["building"]({bbox});way["natural"]({bbox});way["landuse"]({bbox});way["leisure"]({bbox});way["golf"]({bbox});way["barrier"]({bbox});way["aeroway"]({bbox});way["amenity"="hospital"]({bbox});way["amenity"="parking"]({bbox});'
+        # areas mapped as multipolygon relations (woods, lakes, the golf club, big buildings): their member
+        # ways carry no tags of their own, so only the relation brings them
+        f'relation["type"="multipolygon"]["natural"]({bbox});relation["type"="multipolygon"]["landuse"]({bbox});relation["type"="multipolygon"]["amenity"="parking"]({bbox});'
+        f'relation["type"="multipolygon"]["leisure"]({bbox});relation["type"="multipolygon"]["building"]({bbox});'
+        f'relation["type"="multipolygon"]["water"]({bbox}););'
         "out geom;"
     )
 
@@ -42,6 +49,9 @@ def normalise(
     """Reduce an Overpass `out geom` response to sorted ways in BNG metres."""
     ways = []
     for el in raw.get("elements", []):
+        if el.get("type") == "relation":
+            ways.extend(_relation_ways(el, to_bng))
+            continue
         if el.get("type") != "way" or not el.get("geometry"):
             continue
         tags = el.get("tags", {})
@@ -63,6 +73,84 @@ def normalise(
         "crs": "EPSG:27700",
         "ways": ways,
     }
+
+
+# A multipolygon relation's outer rings become ways of their own, under ids no way has (OSM way ids are far
+# below this): RELATION_ID_BASE + relation id * 100 + ring number.
+RELATION_ID_BASE = 10**12
+
+
+def _rings(parts: list[list[tuple[float, float]]]) -> list[list[tuple[float, float]]]:
+    """Join a relation's member ways end to end into closed rings (in any order, either way round)."""
+    left = [list(p) for p in parts if len(p) >= 2]
+    rings = []
+    while left:
+        ring = left.pop(0)
+        grew = True
+        while ring[0] != ring[-1] and grew:
+            grew = False
+            for i, p in enumerate(left):
+                if p[0] == ring[-1]:
+                    ring += p[1:]
+                elif p[-1] == ring[-1]:
+                    ring += p[::-1][1:]
+                else:
+                    continue
+                left.pop(i)
+                grew = True
+                break
+        if ring[0] == ring[-1] and len(ring) >= 4:
+            rings.append(ring)
+    return rings
+
+
+def _ring_inside(inner: list, outer: list) -> bool:
+    """Whether a ring lies inside another: most of its points are (rings of one multipolygon don't cross, but
+    an inner may touch the outer at a node, where one point's test is ambiguous)."""
+    shared = set(outer)
+    pts = [p for p in inner[:-1] if p not in shared] or inner[:1]
+
+    def within(x: float, y: float) -> bool:
+        c = False
+        for (x1, y1), (x2, y2) in zip(outer, outer[1:]):
+            if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+                c = not c
+        return c
+
+    votes = [within(x, y) for x, y in pts[:: max(1, len(pts) // 7)]]
+    return sum(votes) * 2 > len(votes)
+
+
+def _relation_ways(el: dict, to_bng: Callable[[float, float], tuple[float, float]]) -> list[dict]:
+    """A multipolygon relation's outer rings, each as a way with the relation's tags and, as `holes`, the inner
+    rings inside it (a wood's clearings, a lake's islands): the stages leave them out of what they plant,
+    paint, carve and draw."""
+    tags = el.get("tags", {})
+    if tags.get("type") != "multipolygon":
+        return []
+    members = el.get("members", [])
+    # a building with a courtyard is still left out: drawn as one box it fills the courtyard (Harlech Castle's
+    # ward), and the buildings have no holes
+    if "building" in tags and any(m.get("role") == "inner" for m in members):
+        return []
+    def rings(role_ok) -> list:
+        return _rings([
+            [(p["lon"], p["lat"]) for p in m["geometry"]]
+            for m in members
+            if m.get("type") == "way" and role_ok(m.get("role", "outer")) and m.get("geometry")
+        ])
+    outer = rings(lambda r: r in ("outer", ""))
+    inner = rings(lambda r: r == "inner")
+    kept = {k: tags[k] for k in sorted(tags) if k in ALLOWED_TAGS}
+    bng = lambda ring: [[round(v, 2) for v in to_bng(lon, lat)] for lon, lat in ring]  # noqa: E731
+    out = []
+    for k, ring in enumerate(outer):
+        way = {"id": RELATION_ID_BASE + el["id"] * 100 + k, "tags": kept, "points": bng(ring)}
+        holes = [bng(h) for h in inner if _ring_inside(h, ring)]
+        if holes:
+            way["holes"] = holes
+        out.append(way)
+    return out
 
 
 def load_snapshot(path: Path) -> dict:
@@ -159,6 +247,8 @@ def refresh(
     """Write the snapshot at `path` from an Overpass response covering `coverage`."""
     lonlats = sorted(
         {(p["lon"], p["lat"]) for el in raw["elements"] for p in el.get("geometry", [])}
+        # (and every point of every relation's member ways: the multipolygons)
+        | {(p["lon"], p["lat"]) for el in raw["elements"] for m in el.get("members", []) for p in m.get("geometry") or []}
     )
     table = dict(zip(lonlats, convert(lonlats)))
     snap = normalise(raw, lambda lon, lat: table[(lon, lat)], retrieved)

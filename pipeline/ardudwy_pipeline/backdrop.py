@@ -32,6 +32,27 @@ def drown_tidal_flats(heights: np.ndarray) -> np.ndarray:
     return np.where(core | (low & beside), SEA_BED, heights).astype(np.float32)
 
 
+MAX_FORESHORE_STEPS = 10  # backdrop cells (1 km): Morfa Dyffryn's sands are 3 out, Traeth Mawr's middle 31
+
+
+def drown_foreshore(heights: np.ndarray) -> np.ndarray:
+    """Low ground (under TIDAL_MAX) joined to the sea through other low ground goes under it too: Terrain 50
+    has the sands a little above sea level, and the backdrop stood up out of the sea in pale sheets with a
+    strip of water between them and the tiles' beach. Low land behind a dune or an embankment, not joined to
+    the sea, stays land."""
+    sea = heights <= SEA_BED
+    low = heights < TIDAL_MAX
+    # no further than MAX_FORESHORE_STEPS from the sea: Terrain 50 blurs the Cob down to nothing, and the flood
+    # ran through it and drowned Traeth Mawr up past Pont Croesor (6.8 km of 1811's estuary, in plain view)
+    for _ in range(MAX_FORESHORE_STEPS):
+        p = np.pad(sea, 1)
+        grow = low & ~sea & (p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:])
+        if not grow.any():
+            break
+        sea = sea | grow
+    return np.where(sea, SEA_BED, heights).astype(np.float32)
+
+
 def build_backdrop(cfg: WorldConfig, terrain50: Path, dtm: Path) -> np.ndarray:
     """Backdrop heights, kept below the detailed tiles wherever they overlap.
 
@@ -44,6 +65,7 @@ def build_backdrop(cfg: WorldConfig, terrain50: Path, dtm: Path) -> np.ndarray:
     half = centre * s
     raw = sample_grid(terrain50, cfg.origin_e - half, cfg.origin_n + half, s, n, n)
     heights = drown_tidal_flats(np.where(np.isnan(raw), SEA_LEVEL, raw).astype(np.float32))
+    heights = drown_foreshore(heights)
 
     tiles = slice_tiles(cfg)
     size = cfg.tile_size
@@ -62,7 +84,28 @@ def build_backdrop(cfg: WorldConfig, terrain50: Path, dtm: Path) -> np.ndarray:
         rows,
         resample="min",
     )
+    # where there's no 1 m LiDAR (the gaps between the areas, and areas built from OS Terrain 50 alone), the
+    # ground is Terrain 50's: taken as the sea bed, the backdrop sank below the sea there and the sea showed
+    # through in great rectangles (the hills east of Llanbedr, Morfa Dyffryn, Morfa Harlech)
+    coarse = sample_grid(
+        terrain50,
+        cfg.origin_e + x_min + FLOOR_CELL / 2,
+        cfg.origin_n - z_min - FLOOR_CELL / 2,
+        FLOOR_CELL,
+        cols,
+        rows,
+        resample="min",
+    )
+    coarse = np.where(coarse < TIDAL_MAX, SEA_BED, coarse)  # (low and flat there: the tiles drown it, so must this)
+    ground = np.where(np.isnan(ground), coarse, ground)
     ground = np.where(np.isnan(ground), SEA_BED, ground)
+    # only ground that has a tile drawn on it matters: the gaps between the areas (the bounding box takes them
+    # in) have none, and clamping to them sank the backdrop there below the sea
+    on = set(tiles)
+    tx = np.floor((x_min + (np.arange(cols) + 0.5) * FLOOR_CELL) / size).astype(int)
+    tz = np.floor((z_min + (np.arange(rows) + 0.5) * FLOOR_CELL) / size).astype(int)
+    tiled = np.array([[(int(a), int(b)) in on for a in tx] for b in tz], dtype=bool)
+    ground = np.where(tiled, ground, np.inf)
 
     def block(lo: float, hi: float, origin: float, count: int) -> slice:
         a = max(0, int(np.floor((lo - origin) / FLOOR_CELL)))
@@ -78,6 +121,6 @@ def build_backdrop(cfg: WorldConfig, terrain50: Path, dtm: Path) -> np.ndarray:
             if x < x_min - s or x > x_max + s:
                 continue
             near = ground[block(z - s, z + s, z_min, rows), block(x - s, x + s, x_min, cols)]
-            if near.size:
-                heights[j, i] = min(heights[j, i], float(near.min()) - CLEARANCE)
+            if near.size and np.isfinite(lowest := float(near.min())):
+                heights[j, i] = min(heights[j, i], lowest - CLEARANCE)
     return encode_heights(heights)

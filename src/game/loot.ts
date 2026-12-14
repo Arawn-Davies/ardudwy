@@ -19,6 +19,9 @@ export const WEAPON_PICKUPS = WEAPONS.filter((w) => w.id !== "fists" && w.id !==
  * fell, and weapon crates; drawn as three instanced meshes (spinning and bobbing as the web game's), and
  * taken by walking over them. The web game and the native ports both use it.
  */
+/** How far off (metres, along x plus along z) what's lying about is still moved and drawn: well past seeing it. */
+const DRAW_NEAR = 200;
+
 export function createLoot(graph: WalkGraph, ground: (x: number, z: number) => number, indoors: Pickup[] = []) {
   const pickups = scatterPickups(graph, 450, 99).concat(indoors);
   const packets = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.14, 0.22), new THREE.MeshStandardMaterial({ emissive: 0x222222, roughness: 0.6 }), pickups.length);
@@ -36,36 +39,54 @@ export function createLoot(graph: WalkGraph, ground: (x: number, z: number) => n
     weaponPickups.length,
   );
   crate.name = "weaponPickups";
+  // only what's near is placed (draw), so the meshes' bounds (worked out once, by three.js and the Switch's
+  // culling alike) would be stuck round where you started: never culled whole, each instance is
+  for (const m of [packets, notes, crate]) {
+    m.frustumCulled = false;
+    m.userData.cullRadius = Infinity;
+  }
   const spin = new THREE.Matrix4();
+  // what's been hidden (taken, or far off): set to nothing once, not again every frame
+  const hiddenCrate = new Uint8Array(weaponPickups.length);
+  const hiddenPacket = new Uint8Array(pickups.length);
   const at = (x: number, z: number) => Math.max(ground(x, z), SEA_LEVEL);
   return {
     pickups,
     cashDrops,
     weaponPickups,
     meshes: [packets, notes, crate],
-    /** Spin and bob what's lying about (`now` in milliseconds), and hide what's been taken. */
-    draw(now: number) {
+    /**
+     * Spin and bob what's lying about (`now` in milliseconds), and hide what's been taken. Given where you are,
+     * only what's within DRAW_NEAR of you is moved (and drawn): the rest, a packet in every third house as well,
+     * is hidden once and left alone (moving thousands a frame cost the Switch milliseconds it hasn't got).
+     */
+    draw(now: number, near?: { x: number; z: number }) {
+      const far = (x: number, z: number) => !!near && Math.abs(x - near.x) + Math.abs(z - near.z) > DRAW_NEAR;
       for (let i = 0; i < weaponPickups.length; i++) {
         const p = weaponPickups[i];
-        if (p.taken) {
-          crate.setMatrixAt(i, spin.makeScale(0, 0, 0));
+        if (p.taken || far(p.x, p.z)) {
+          if (!hiddenCrate[i]) crate.setMatrixAt(i, spin.makeScale(0, 0, 0));
+          hiddenCrate[i] = 1;
           continue;
         }
+        hiddenCrate[i] = 0;
         crate.setMatrixAt(i, spin.makeRotationY(now / 500 + i).setPosition(p.x, at(p.x, p.z) + 0.5 + Math.sin(now / 300 + i) * 0.1, p.z));
       }
       crate.instanceMatrix.needsUpdate = true;
       pickups.forEach((p, i) => {
-        if (p.taken) {
-          packets.setMatrixAt(i, spin.makeScale(0, 0, 0));
+        if (p.taken || far(p.x, p.z)) {
+          if (!hiddenPacket[i]) packets.setMatrixAt(i, spin.makeScale(0, 0, 0));
+          hiddenPacket[i] = 1;
           return;
         }
+        hiddenPacket[i] = 0;
         const y = (p.y !== undefined ? p.y - 0.2 : at(p.x, p.z)) + 0.35 + Math.sin(now / 400 + i) * 0.08;
         packets.setMatrixAt(i, spin.makeRotationY(now / 700 + i).setPosition(p.x, y, p.z));
       });
       packets.instanceMatrix.needsUpdate = true;
       let n = 0;
       for (const d of cashDrops) {
-        if (d.taken || n >= 256) continue;
+        if (d.taken || n >= 256 || far(d.x, d.z)) continue;
         notes.setMatrixAt(n++, spin.makeRotationY(d.amount).setPosition(d.x, at(d.x, d.z) + 0.05, d.z));
       }
       notes.count = n;

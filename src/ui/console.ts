@@ -83,6 +83,12 @@ export function createConsole(run: (line: string) => string[]) {
       input.value = complete(input.value);
     }
   });
-  input.addEventListener("keyup", (e) => e.stopPropagation());
+  // (letting go of a key isn't stopped: a key held as the console opened must still let go in the game, or
+  // you'd walk on when it closes)
+  // clicked away (back into the game): the console closes, rather than staying open with your keys
+  // going to the game
+  input.addEventListener("blur", () => {
+    if (open) api.close();
+  });
   return api;
 }

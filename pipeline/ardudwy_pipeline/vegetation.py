@@ -13,8 +13,8 @@ import numpy as np
 
 from .config import WorldConfig
 from .grid import bng_to_world, on_tiles
-from .roads import EDGE_MARGIN, ROAD_WIDTHS, tile_extent
-from .geometry import inside as _inside
+from .roads import EDGE_MARGIN, road_kind, tile_extent
+from .geometry import inside_area
 from .terrain import sample_grid
 
 # spacing (m), minimum, default and maximum height (m)
@@ -40,7 +40,7 @@ def _jitter(way_id: int, i: int, j: int) -> tuple[float, float]:
     return ((h & 0xFFFF) / 65536.0, ((h >> 16) & 0xFFFF) / 65536.0)
 
 
-def _plant(way_id: int, polygon, rule: dict, dsm: Path, dtm: Path, roads: np.ndarray):
+def _plant(way_id: int, polygon, rule: dict, dsm: Path, dtm: Path, roads: np.ndarray, holes=None):
     """(e, n, height) for every plant of one area, in BNG."""
     s = rule["spacing"]
     es = [p[0] for p in polygon]
@@ -54,7 +54,7 @@ def _plant(way_id: int, polygon, rule: dict, dsm: Path, dtm: Path, roads: np.nda
             pts.append(((i + u) * s, (j + v) * s))
     e = np.array([p[0] for p in pts])
     n = np.array([p[1] for p in pts])
-    keep = _inside(polygon, e, n)
+    keep = inside_area(polygon, holes, e, n)  # (none in a clearing, or round the houses in a hole)
     e, n = e[keep], n[keep]
     keep = _clear_of_roads(e, n, roads, rule["clear"])
     e, n = e[keep], n[keep]
@@ -77,7 +77,8 @@ def _road_segments(snapshot: dict) -> np.ndarray:
     """(n, 5) array of e0, n0, e1, n1, half width for every road and path segment."""
     rows = []
     for way in snapshot["ways"]:
-        width = ROAD_WIDTHS.get(way["tags"].get("highway"))
+        drawn = road_kind(way["tags"].get("highway"))
+        width = drawn[1] if drawn else None
         if width is None:
             continue
         pts = way["points"]
@@ -119,7 +120,7 @@ def build_vegetation(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> 
         if kind is None or len(pts) < 4 or pts[0] != pts[-1]:
             continue
         rule = TREE if kind == "trees" else BUSH
-        for e, n, h in _plant(way["id"], pts, rule, dsm, dtm, roads):
+        for e, n, h in _plant(way["id"], pts, rule, dsm, dtm, roads, [[tuple(p) for p in h] for h in way.get("holes", [])]):
             x, z = bng_to_world(e, n, cfg)
             if lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg):
                 out[kind].append((round(x, 2), round(z, 2), round(h, 2)))

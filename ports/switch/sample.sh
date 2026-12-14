@@ -13,7 +13,7 @@ GDB="docker run --rm -v $PWD:/work -w /work ardudwy-switch /opt/devkitpro/devkit
 mkdir -p ports/build
 PID=$($GDB -ex "target extended-remote $HOST:22225" -ex "info os processes" 2>/dev/null | awk '$2 == "Application" { p = $1 } END { print p }')
 [ -n "$PID" ] || { echo "the game isn't running as a title (no Application process)"; exit 1; }
-BASE=$($GDB -ex "target extended-remote $HOST:22225" -ex "attach $PID" -ex "monitor get info" -ex "detach" 2>/dev/null | sed -n 's/^ *\(0x[0-9a-fA-F]*\) - 0x[0-9a-fA-F]* *ardudwy.*/\1/p' | head -1)
+BASE=$($GDB -ex "target extended-remote $HOST:22225" -ex "attach $PID" -ex "monitor get info" -ex "detach" 2>&1 | sed -n 's/^ *\(0x[0-9a-fA-F]*\) - 0x[0-9a-fA-F]* *ardudwy.*/\1/p' | head -1)
 [ -n "$BASE" ] || { echo "couldn't find the game's module in process $PID"; exit 1; }
 echo "process $PID, the game at $BASE"
 for i in $(seq 1 "$N"); do

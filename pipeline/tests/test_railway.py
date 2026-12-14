@@ -72,3 +72,10 @@ def test_stations_off_the_line_are_left_out():
     }
     out = build_railway(normalise_railway(raw, to_bng, "x"), CFG)
     assert [s["name"] for s in out["stations"]] == ["On the line"]
+
+
+def test_a_passing_loop_doesnt_end_the_line():
+    # Porthmadog's station loop: two tracks between the same two points, then the line carries on west
+    a, b, c, d = [0.0, 0.0], [100.0, 0.0], [200.0, 0.0], [300.0, 0.0]
+    line = chain([[d, c], [c, [150.0, 5.0], b], [c, [150.0, -5.0], b], [b, a]])
+    assert line[0] == d and line[-1] == a

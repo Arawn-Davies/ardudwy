@@ -18,6 +18,8 @@ export const COVER_COLOURS: Record<string, number> = {
   sand: 0xcdbf90,
   rock: 0x7b776d,
   shore: 0x9c9379,
+  tarmac: 0x3e4144, // a car park (a little lighter than the roads, so its edges read)
+  gravel: 0x8e877a,
 };
 
 export const WALL_COLOUR = 0xa39c8f;

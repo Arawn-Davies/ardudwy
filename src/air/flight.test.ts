@@ -124,3 +124,17 @@ test("on the ground, holding S with the throttle closed brakes", () => {
   run(brake, { ...idle, throttle: -1 }, 5);
   expect(brake.speed).toBeLessThan(coast.speed - 10);
 });
+
+test("flying level into a steep hillside is a crash at any frame rate, not a landing", () => {
+  for (const dt of [1 / 120, 1 / 60, 1 / 30]) {
+    // ground rising at 45 degrees ahead (north is -z): height = distance north of z = 0
+    const hill = (_x: number, z: number) => Math.max(0, -z);
+    const a = newAircraft(0, 20, 60, hill, 0, "light");
+    a.grounded = false;
+    a.speed = 60;
+    a.y = 20;
+    let ev: string | undefined;
+    for (let k = 0; k < 5 / dt && !ev; k++) ev = stepAircraft(a, { throttle: 1, pitch: 0, roll: 0, yaw: 0 }, dt, hill);
+    expect(ev).toBe("crash");
+  }
+});

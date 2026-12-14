@@ -148,11 +148,21 @@ JSValue storageSet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   const std::string path = keyFile(ctx, argv[0]);
   size_t n = 0;
   const char* v = JS_ToCStringLen(ctx, &n, argv[1]);
-  {
+  bool written = false;
+  if (v) {
     std::ofstream f(path + ".tmp", std::ios::binary | std::ios::trunc);
-    if (f && v) f.write(v, std::streamsize(n));
+    if (f) {
+      f.write(v, std::streamsize(n));
+      f.close();
+      written = !f.fail();
+    }
   }
   JS_FreeCString(ctx, v);
+  // only a whole new file replaces the old one: a full card leaves the last good save where it was
+  if (!written) {
+    std::remove((path + ".tmp").c_str());
+    return JS_UNDEFINED;
+  }
   std::remove(path.c_str());  // (rename won't replace a file on every system)
   std::rename((path + ".tmp").c_str(), path.c_str());
   return JS_UNDEFINED;
@@ -235,6 +245,7 @@ View Script::step(const PadInput& pad, float dt) {
   JS_SetPropertyStr(ctx, in, "use", JS_NewBool(ctx, pad.use));
   JS_SetPropertyStr(ctx, in, "fly", JS_NewBool(ctx, pad.fly));
   JS_SetPropertyStr(ctx, in, "lb", JS_NewBool(ctx, pad.lb));
+  JS_SetPropertyStr(ctx, in, "summon", JS_NewBool(ctx, pad.summon));
   JS_SetPropertyStr(ctx, in, "sink", JS_NewBool(ctx, pad.sink));
   JS_SetPropertyStr(ctx, in, "rb", JS_NewBool(ctx, pad.rb));
   JS_SetPropertyStr(ctx, in, "a", JS_NewBool(ctx, pad.a));
@@ -369,7 +380,7 @@ std::unordered_map<std::string, uint32_t> Script::coverColours() {
 }
 
 
-void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ) {
+void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed) {
   JSContext* ctx = impl_->ctx;
   JSValue args[2] = {JS_NewFloat64(ctx, camX), JS_NewFloat64(ctx, camZ)};
   JSValue r = callMethod(ctx, impl_->game, "moversFrame", 2, args);
@@ -380,6 +391,17 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, a);
+  if (removed) {
+    JSValue rm = JS_GetPropertyStr(ctx, r, "removed");
+    for (int k = 0, n = int(num(ctx, rm, "length")); k < n; k++) {
+      JSValue v = JS_GetPropertyUint32(ctx, rm, uint32_t(k));
+      int32_t id = 0;
+      JS_ToInt32(ctx, &id, v);
+      removed->push_back(id);
+      JS_FreeValue(ctx, v);
+    }
+    JS_FreeValue(ctx, rm);
+  }
   JSValue d = JS_GetPropertyStr(ctx, r, "draws");
   for (int k = 0, n = int(num(ctx, d, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, d, uint32_t(k));
@@ -409,6 +431,18 @@ int Script::setBuildings(const std::string& json) {
   check(ctx, v, "buildings.json");
   JSValue args[1] = {v};
   JSValue r = callMethod(ctx, impl_->game, "setBuildings", 1, args);
+  int32_t n = 0;
+  JS_ToInt32(ctx, &n, r);
+  JS_FreeValue(ctx, r);
+  return n;
+}
+
+int Script::setWater(const std::string& json) {
+  JSContext* ctx = impl_->ctx;
+  JSValue v = JS_ParseJSON(ctx, json.c_str(), json.size(), "water.json");
+  check(ctx, v, "water.json");
+  JSValue args[1] = {v};
+  JSValue r = callMethod(ctx, impl_->game, "setWater", 1, args);
   int32_t n = 0;
   JS_ToInt32(ctx, &n, r);
   JS_FreeValue(ctx, r);
@@ -565,6 +599,11 @@ std::vector<Script::Board> Script::boards(float x, float z) {
   return out;
 }
 
+void Script::face(float heading) {
+  JSValue args[1] = {JS_NewFloat64(impl_->ctx, heading)};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "face", 1, args));
+}
+
 void Script::teleport(float x, float z) {
   JSValue args[2] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z)};
   JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "teleport", 2, args));
@@ -581,7 +620,7 @@ HudView Script::hud() {
   h.sanity = j.value("sanity", 100.0f);
   h.wanted = j.value("wanted", 0);
   h.maxWanted = j.value("maxWanted", 5);
-  h.cash = j.value("cash", 0);
+  h.cash = j.value("cash", 0.0);
   h.weapon = j.value("weapon", "");
   h.word = j.value("word", "");
   h.cause = j.value("cause", "");

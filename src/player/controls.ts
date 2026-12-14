@@ -40,7 +40,9 @@ export function attachControls(
   start: { yaw: number; pitch: number },
   floorAt: (x: number, z: number) => number,
   /** Where a body of `radius` asked to be at (x, z) can actually be, given what is solid. */
-  solidAt: (x: number, z: number, radius: number) => { x: number; z: number },
+  /** Where a body of `radius` may stand near (x, z); `probe` only asks (walls and traffic: a parking spot,
+   * a place to put you), moving nothing on and judging no boundary. */
+  solidAt: (x: number, z: number, radius: number, probe?: boolean | "buildings") => { x: number; z: number },
   /** What the car's wheels are on at (x, z). */
   surfaceAt: (x: number, z: number) => Surface,
 ): {
@@ -53,7 +55,8 @@ export function attachControls(
   /** Which way you face (0 north, positive turns left). */
   heading(): number;
   /** Put you on foot at (x, z), out of the car. */
-  respawn(x: number, z: number): void;
+  /** Put you on foot at (x, z), out of whatever you were in; `exact`, just there (carried on a train). */
+  respawn(x: number, z: number, exact?: boolean): void;
   /** Turn to look along `yaw` and `pitch`. */
   look(yaw: number, pitch: number): void;
   /** Everything needed to put you back where you were. */
@@ -83,6 +86,8 @@ export function attachControls(
   bailOut(x: number, y: number, z: number): void;
   /** Whether you're coming down under a parachute. */
   parachuting(): boolean;
+  /** On your feet on the ground (not mid-jump or falling). */
+  grounded(): boolean;
   /** Cut the parachute away (you fall). */
   ditchParachute(): void;
   /** How hard (m/s) you last came down onto the ground on foot, once (then 0). */
@@ -90,7 +95,9 @@ export function attachControls(
   /** Take the controls of an aircraft (no argument), or climb out at (x, z). */
   setPiloting(outAt?: { x: number; z: number }): void;
   /** The flight controls from the keys and the controller: throttle change, pitch, roll and rudder, each -1 to 1. */
-  flightInput(): { throttle: number; pitch: number; roll: number; yaw: number };
+  /** What you've taken does to your hands and feet (items/impairment.ts): walking and steering pass through it. */
+  setImpairment(imp: { move(x: number, y: number, dt: number): [number, number]; steer(v: number, dt: number): number; reset(): void }): void;
+  flightInput(dt?: number): { throttle: number; pitch: number; roll: number; yaw: number };
   /** Get behind the wheel of your car, if it's within reach (as E does). */
   enterCar(): void;
   /** Bring the car to you, as V does. */
@@ -121,7 +128,26 @@ export function attachControls(
   carMesh.visible = false;
 
   const placeCar = (x: number, z: number, heading: number) => {
-    const clear = solidAt(x, z, CAR_RADIUS); // never inside a building
+    // never inside a building; and where the probe says no at all (the water), the world's own answer (the
+    // bank), never "nowhere" (a car at Infinity hung the game)
+    let clear = solidAt(x, z, CAR_RADIUS, true);
+    // nowhere there (the water): the nearest place that will do, outwards in rings, else the nearest road
+    // (the movement path's answer was its last dry spot, which could be the far side of the map)
+    if (!Number.isFinite(clear.x) || !Number.isFinite(clear.z)) {
+      search: for (let r = 4; r <= 60; r += 4)
+        for (let k = 0; k < 16; k++) {
+          const a = (k * Math.PI) / 8;
+          const c = solidAt(x + Math.cos(a) * r, z + Math.sin(a) * r, CAR_RADIUS, true);
+          if (Number.isFinite(c.x) && Number.isFinite(c.z)) {
+            clear = c;
+            break search;
+          }
+        }
+      if (!Number.isFinite(clear.x) || !Number.isFinite(clear.z)) {
+        const road = parking(x, z, 2000)[0];
+        clear = road ? { x: road.x, z: road.z } : { x, z };
+      }
+    }
     car = newCar(clear.x, clear.z, heading);
     stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, floorAt);
     carMesh.visible = true;
@@ -151,11 +177,31 @@ export function attachControls(
     tell(fresh ? "Out you get." : `Your car's ${where}.`);
   };
   let parking: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[] = () => [];
+  /**
+   * Whether a car fits at (x, z) facing `heading`: its nose and tail clear of walls too (a circle at its middle
+   * let the car's ends into a house front), not steeper than a bank along its length (it sat nose up against
+   * a wall, or nose down in a kerb), and not on top of you (at (px, pz)).
+   */
+  const fits = (x: number, z: number, heading: number, px: number, pz: number) => {
+    if (Math.hypot(x - px, z - pz) < 3) return false;
+    const fx = -Math.sin(heading), fz = -Math.cos(heading);
+    const ends = [1.9, -1.9].map((d) => ({ x: x + fx * d, z: z + fz * d }));
+    for (const e of ends) {
+      const c = solidAt(e.x, e.z, 0.9, true);
+      if (Math.hypot(c.x - e.x, c.z - e.z) > 0.25) return false;
+    }
+    // and level enough across it (on a bank or a kerb it sat on its side against a wall)
+    const sx = Math.cos(heading) * 0.9, sz = -Math.sin(heading) * 0.9;
+    return (
+      Math.abs(floorAt(ends[0].x, ends[0].z) - floorAt(ends[1].x, ends[1].z)) < 1.1 &&
+      Math.abs(floorAt(x + sx, z + sz) - floorAt(x - sx, z - sz)) < 0.45
+    );
+  };
   const summonCar = (x: number, z: number, heading: number): string => {
     // on a road: beside you on it, then further along it, facing along it
     for (const spot of parking(x, z)) {
-      const clear = solidAt(spot.x, spot.z, CAR_RADIUS);
-      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5) {
+      const clear = solidAt(spot.x, spot.z, CAR_RADIUS, true);
+      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5 && fits(clear.x, clear.z, spot.heading, x, z)) {
         placeCar(clear.x, clear.z, spot.heading);
         return `${Math.round(Math.hypot(clear.x - x, clear.z - z))} m away`;
       }
@@ -169,8 +215,8 @@ export function attachControls(
       { x: x + fx * 10, z: z + fz * 10 }, { x: x - fx * 10, z: z - fz * 10 },
     ];
     for (const spot of spots) {
-      const clear = solidAt(spot.x, spot.z, CAR_RADIUS);
-      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5) {
+      const clear = solidAt(spot.x, spot.z, CAR_RADIUS, true);
+      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5 && fits(clear.x, clear.z, heading, x, z)) {
         placeCar(clear.x, clear.z, heading);
         return `${Math.round(Math.hypot(clear.x - x, clear.z - z))} m away`;
       }
@@ -180,8 +226,8 @@ export function attachControls(
       for (let k = 0; k < 16; k++) {
         const a = heading + (k * Math.PI) / 8;
         const sx = x - Math.sin(a) * r, sz = z - Math.cos(a) * r;
-        const clear = solidAt(sx, sz, CAR_RADIUS);
-        if (Math.hypot(clear.x - sx, clear.z - sz) < 0.5) {
+        const clear = solidAt(sx, sz, CAR_RADIUS, true);
+        if (Math.hypot(clear.x - sx, clear.z - sz) < 0.5 && fits(clear.x, clear.z, heading, x, z)) {
           placeCar(clear.x, clear.z, heading);
           return `${Math.round(Math.hypot(clear.x - x, clear.z - z))} m away`;
         }
@@ -196,11 +242,34 @@ export function attachControls(
     placeCar(spots[0].x, spots[0].z, heading);
     return "right beside you";
   };
-  const startWalking = (x: number, y: number, z: number) => {
-    // exactly where you're put, even in mid-air (out of flying: where the camera was; you fall from there)
+  let camReach = 1; // how far out the walking camera is, of its full distance (drawn in by a building behind you)
+  let startView = true; // still on the view the game starts on (no save, not yet walked)
+  const startWalking = (x: number, y: number, z: number, exact = false) => {
+    // exactly where you're put, even in mid-air (out of flying: where the camera was; you fall from there),
+    // but never inside a building (dropped into its footprint, you stood in its glimpse of a room, outdoors)
+    let out = exact ? { x, z } : solidAt(x, z, WALKER_RADIUS, true);
+    // a terrace pushes you from one house into the next: if that didn't settle, the nearest clear ground
+    const settled = (p: { x: number; z: number }) => {
+      const again = solidAt(p.x, p.z, WALKER_RADIUS, true);
+      return Math.hypot(again.x - p.x, again.z - p.z) < 0.05;
+    };
+    if (!exact && !settled(out))
+      search: for (let r = 1; r <= 40; r += 1)
+        for (let k = 0; k < 16; k++) {
+          const a = (k * Math.PI) / 8;
+          const p = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
+          if (settled(p)) {
+            out = p;
+            break search;
+          }
+        }
+    x = out.x;
+    z = out.z;
     walker.pos.set(x, Math.max(floorAt(x, z), y), z);
     walker.vy = 0;
     walker.grounded = false;
+    startView = false; // walking now, however you got here: no longer on the view the game starts on
+    camReach = 1; // (the camera at its full distance, not pulled in from where you last stood)
     mode = "walk";
     if (!car) {
       summonCar(x, z, yaw); // the first time you walk, the car is parked beside you
@@ -229,8 +298,11 @@ export function attachControls(
       return;
     }
     if (e.code === "KeyF" && !e.repeat) {
-      if (mode === "fly") startWalking(camera.position.x, camera.position.y, camera.position.z);
+      // out of flying: where the camera is, even in mid-air; but out of the view the game starts on (high over
+      // the castle), down on the ground below it, not dropped from a height to your death
+      if (mode === "fly") startWalking(camera.position.x, startView ? floorAt(camera.position.x, camera.position.z) : camera.position.y, camera.position.z);
       else mode = "fly";
+      startView = false;
     }
     if (e.code === "KeyV" && !e.repeat && !summonGuard()) bringCar();
     if (e.code === "KeyE" && !e.repeat && use()) {
@@ -259,6 +331,13 @@ export function attachControls(
   const axis = (plus: string, minus: string) =>
     clamp1(keyAxis(plus, minus) + (plus === "KeyW" ? pad.y : plus === "KeyD" ? pad.x : 0));
   const shift = () => held.has("ShiftLeft") || held.has("ShiftRight");
+  // sober, the controls are your own
+  let impairment: { move(x: number, y: number, dt: number): [number, number]; steer(v: number, dt: number): number; reset(): void } = {
+    move: (x, y) => [x, y],
+    steer: (v) => v,
+    reset: () => {},
+  };
+  let lastMode = "";
 
   return {
     mode: () => mode,
@@ -277,6 +356,9 @@ export function attachControls(
     },
     setPad: (p) => {
       pad = p;
+    },
+    setImpairment: (imp) => {
+      impairment = imp;
     },
     lookBy: (dx, dy) => {
       if (!lookHeld) turn(dx, dy, 1); // a controller's reading has already had invert applied
@@ -318,6 +400,7 @@ export function attachControls(
       ...(car ? { car: { x: car.x, z: car.z, heading: car.heading, speed: car.speed, damage: car.damage } } : {}),
     }),
     restore: (state: ControlState) => {
+      startView = false;
       yaw = state.yaw;
       pitch = state.pitch;
       camera.position.set(state.camera.x, state.camera.y, state.camera.z);
@@ -336,9 +419,9 @@ export function attachControls(
       yaw = y;
       pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, p));
     },
-    respawn: (x: number, z: number) => {
+    respawn: (x: number, z: number, exact = false) => {
       if (car) car.speed = 0;
-      startWalking(x, floorAt(x, z), z);
+      startWalking(x, floorAt(x, z), z, exact);
       figure.visible = true;
     },
     mph: () => (car ? Math.abs(car.speed) * MPH : 0),
@@ -360,6 +443,7 @@ export function attachControls(
       figure.visible = true;
     },
     parachuting: () => parachute,
+    grounded: () => walker.grounded,
     ditchParachute: () => {
       parachute = false;
     },
@@ -377,20 +461,24 @@ export function attachControls(
         figure.visible = false;
       }
     },
-    flightInput: () => ({
+    flightInput: (dt = 1 / 60) => ({
       throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake),
       pitch: clamp1(keyAxis("ArrowDown", "ArrowUp") - pad.y), // back on the stick (down) lifts the nose
-      roll: clamp1(keyAxis("KeyD", "KeyA") + pad.x),
+      roll: impairment.steer(clamp1(keyAxis("KeyD", "KeyA") + pad.x), dt),
       yaw: keyAxis("KeyZ", "KeyX"),
     }),
     car: () => car,
     update(dt: number) {
       const p = camera.position;
+      if (mode !== lastMode) {
+        impairment.reset(); // walking, driving or flying: each starts afresh
+        lastMode = mode;
+      }
       if (car) {
         if (mode === "drive") {
           driveStep(
             car,
-            { throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake), steer: axis("KeyD", "KeyA"), handbrake: held.has("Space") },
+            { throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake), steer: impairment.steer(axis("KeyD", "KeyA"), dt), handbrake: held.has("Space") },
             dt,
             floorAt,
             solidAt,
@@ -427,9 +515,10 @@ export function attachControls(
           yaw -= turnX * KEY_TURN * dt;
           pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch + tiltY * KEY_TILT * dt));
         }
+        const [right, forward] = impairment.move(axis("KeyD", "KeyA"), axis("KeyW", "KeyS"), dt);
         stepWalker(
           walker,
-          { forward: axis("KeyW", "KeyS"), right: axis("KeyD", "KeyA"), run: shift(), jump: held.has("Space"), pace },
+          { forward, right, run: shift(), jump: held.has("Space"), pace },
           yaw,
           dt,
           floorAt,
@@ -453,6 +542,44 @@ export function attachControls(
           p.y = Math.min(p.y, walker.pos.y + INDOOR_HEIGHT);
         } else {
           p.copy(followCamera(walker.pos, yaw, pitch, FOLLOW_DISTANCE, SHOULDER));
+          // not inside a building behind you (it swung in through the wall, and showed the room within): out from
+          // your head along the line to it, as far as the first building, and its height drawn in with it. Only
+          // buildings (a tree, a lamp or a car behind you made it jump in and out); eased back out, not snapped;
+          // not under a parachute (whatever's far below isn't behind you)
+          const head = { x: walker.pos.x, y: walker.pos.y + 1.6, z: walker.pos.z };
+          let reach = 1;
+          const blocked = (t: number) => {
+            const qx = head.x + (p.x - head.x) * t, qz = head.z + (p.z - head.z) * t;
+            const c = solidAt(qx, qz, 0.12, "buildings"); // (narrower than you: hugging a wall isn't "blocked")
+            return Math.hypot(c.x - qx, c.z - qz) > 0.01;
+          };
+          if (!parachute)
+            for (let k = 1; k <= 20; k++) {
+              if (!blocked(k / 20)) continue; // (in twentieths: a corner cut short could fall between tenths)
+              // the last clear point before it, to a centimetre or so (a floor here put the camera past the wall)
+              let lo = (k - 1) / 20, hi = k / 20;
+              for (let i = 0; i < 6; i++) {
+                const mid = (lo + hi) / 2;
+                if (blocked(mid)) hi = mid;
+                else lo = mid;
+              }
+              reach = lo;
+              break;
+            }
+          camReach = reach < camReach ? reach : Math.min(reach, camReach + 2.4 * dt); // in at once, out over half a second
+          p.x = head.x + (p.x - head.x) * camReach;
+          p.y = head.y + (p.y - head.y) * camReach;
+          p.z = head.z + (p.z - head.z) * camReach;
+          // and held off any wall it's come up against (right up to one, its near edge cut into the room)
+          if (!parachute && camReach < 1) {
+            const off = solidAt(p.x, p.z, 0.4, "buildings");
+            // (only if that's clear too: in a narrow gap between two houses it pushed into the next one)
+            const still = solidAt(off.x, off.z, 0.12, "buildings");
+            if (Math.hypot(still.x - off.x, still.z - off.z) <= 0.01) {
+              p.x = off.x;
+              p.z = off.z;
+            }
+          }
           keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
         }
       }

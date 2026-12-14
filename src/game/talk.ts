@@ -61,7 +61,7 @@ export function endStreetTalk(d: StreetTalk, who: number): void {
   const corner = d.corners.get(who);
   const p = d.people[who];
   if (corner && p) p.free = { ...corner };
-  else delete p?.free;
+  else if (!p?.police) delete p?.free; // (an officer is never on the paths: he keeps his place, or stepPolice has nothing to move)
 }
 
 /** What a choice in the street does: beg, insult, buy from a dealer, ask whether you're wanted. */
@@ -121,6 +121,6 @@ export function buyFromDealer(d: StreetTalk, who: number): void {
   const name = substance(offer).name;
   if (r.kind === "free") d.say(`The dealer slips you some ${name.toLowerCase()}. "First one's on me."`);
   else if (r.kind === "bought") d.say(`You buy ${name.toLowerCase()} for £${r.price}.`);
-  else if (r.kind === "short") d.say(`${name} is £${r.price}. You have £${d.wallet.cash}.`);
+  else if (r.kind === "short") d.say(`${name} is £${r.price}. You have £${d.wallet.cash.toFixed(2)}.`);
   else d.say(`"Come back when you've got some cash."`);
 }

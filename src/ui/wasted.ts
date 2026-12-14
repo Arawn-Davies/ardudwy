@@ -71,7 +71,9 @@ export function createWastedScreen() {
     /** Go down: `text` is the word, `why` what did it; `comeRound` runs once the screen is black. */
     show(text: string, why: string, comeRound: () => void) {
       word.textContent = text;
-      word.style.fontSize = text.length > 12 ? "clamp(40px,7vw,100px)" : ""; // a long one still fits the screen
+      // a long one still fits the screen (set outright: "" wiped the size the `font` shorthand gave, and
+      // every word of 12 letters or fewer came out at 16 px, a red smear under its stroke)
+      word.style.fontSize = text.length > 12 ? "clamp(40px,7vw,100px)" : "clamp(56px,11vw,150px)";
       cause.textContent = why;
       then = comeRound;
       done = false;

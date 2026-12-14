@@ -10,9 +10,12 @@ const DRIVABLE = new Set(["motorway", "trunk", "primary", "secondary", "tertiary
 const REACH = 25; // metres from you a road may be
 const STEPS = [0, 6, -6, 12, -12, 18, -18, 24, -24];
 const CLEAR_OF_YOU = 3; // metres: the car never lands on you
+const NEAREST = 6; // stretches of road looked along
 
 export function roadSpots(roads: Road[], x: number, z: number, reach = REACH): Spot[] {
-  let best: { ax: number; az: number; ux: number; uz: number; len: number; t: number; d: number } | undefined;
+  // the nearest few stretches of road, not just the nearest one: that might be a stub a metre and a half long
+  // with no room on it at all (and you'd get a car "beside you", in whatever was there)
+  const near: { ax: number; az: number; ux: number; uz: number; len: number; t: number; d: number }[] = [];
   for (const r of roads) {
     if (!DRIVABLE.has(r.kind)) continue;
     const p = r.points;
@@ -24,20 +27,23 @@ export function roadSpots(roads: Road[], x: number, z: number, reach = REACH): S
       const ux = dx / len, uz = dz / len;
       const t = Math.min(len, Math.max(0, (x - ax) * ux + (z - az) * uz));
       const d = Math.hypot(ax + ux * t - x, az + uz * t - z);
-      if (d <= reach && (!best || d < best.d)) best = { ax, az, ux, uz, len, t, d };
+      if (d <= reach) near.push({ ax, az, ux, uz, len, t, d });
     }
   }
-  if (!best) return [];
-  const b = best;
-  // heading 0 faces -z; positive turns left (towards -x)
-  const heading = Math.atan2(-b.ux, -b.uz);
-  const seen = new Set<number>();
+  near.sort((a, b) => a.d - b.d);
+  const seen = new Set<string>();
   const spots: Spot[] = [];
-  for (const s of STEPS) {
-    const t = Math.min(b.len, Math.max(0, b.t + s));
-    if (seen.has(Math.round(t * 10))) continue;
-    seen.add(Math.round(t * 10));
-    spots.push({ x: b.ax + b.ux * t, z: b.az + b.uz * t, heading });
+  for (const b of near.slice(0, NEAREST)) {
+    // heading 0 faces -z; positive turns left (towards -x)
+    const heading = Math.atan2(-b.ux, -b.uz);
+    for (const s of STEPS) {
+      const t = Math.min(b.len, Math.max(0, b.t + s));
+      const spot = { x: b.ax + b.ux * t, z: b.az + b.uz * t, heading };
+      const key = `${Math.round(spot.x)},${Math.round(spot.z)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      spots.push(spot);
+    }
   }
   return spots.filter((p) => Math.hypot(p.x - x, p.z - z) >= CLEAR_OF_YOU).sort((p, q) => Math.hypot(p.x - x, p.z - z) - Math.hypot(q.x - x, q.z - z));
 }

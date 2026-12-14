@@ -130,7 +130,11 @@ Pack::Pack(const std::string& dir) : dir_(dir) {
 }
 
 Pack::~Pack() {
-  stop_ = true;
+  {
+    // under the lock, so the loader can't check stop_, miss this and then sleep for ever (a hang on quitting)
+    std::lock_guard<std::mutex> g(lock_);
+    stop_ = true;
+  }
   wake_.notify_all();
   if (thread_.joinable()) thread_.join();
   if (file_) std::fclose(file_);
@@ -172,22 +176,31 @@ LoadedUnit Pack::load(int unit) {
   for (const PackMesh& m : units_[size_t(unit)].meshes) {
     Arrays a;
     const size_t n = m.vertices;
+    // every block the size its mesh says, or the bake doesn't match this build: an error, not a read past the end
+    auto need = [&](const std::vector<uint8_t>& b, size_t bytes, const char* what) {
+      if (b.size() < bytes) throw std::runtime_error(std::string("pack.bin: bad block (") + what + " of " + m.name + ")");
+    };
+    if (!m.normal.present()) throw std::runtime_error("pack.bin: bad block (no normals for " + m.name + ")");
     const std::vector<uint8_t> p = inflate(m.position);
+    need(p, n * 6, "positions");
     const uint16_t* pq = reinterpret_cast<const uint16_t*>(p.data());
     a.position.resize(n * 3);
     for (size_t i = 0; i < n * 3; i++) a.position[i] = m.origin[int(i % 3)] + pq[i] / 65535.0f * m.extent[int(i % 3)];
     const std::vector<uint8_t> q = inflate(m.normal);
+    need(q, n * 4, "normals");
     a.normal.resize(n * 3);
     for (size_t i = 0; i < n; i++)
       for (int k = 0; k < 3; k++) a.normal[i * 3 + k] = int8_t(q[i * 4 + k]) / 127.0f;
     if (m.colour.present()) {
       const std::vector<uint8_t> c = inflate(m.colour);
+      need(c, n * 4, "colours");
       a.colour.resize(n * 3);
       for (size_t i = 0; i < n; i++)
         for (int k = 0; k < 3; k++) a.colour[i * 3 + k] = c[i * 4 + k] / 255.0f;
     }
     if (m.index.present()) {
       const std::vector<uint8_t> ix = inflate(m.index);
+      need(ix, size_t(m.indices) * (m.wide ? 4 : 2), "indices");
       a.index.resize(m.indices);
       if (m.wide) std::memcpy(a.index.data(), ix.data(), size_t(m.indices) * 4);
       else
@@ -199,9 +212,11 @@ LoadedUnit Pack::load(int unit) {
     std::vector<float> inst, tint;
     if (m.instance.present()) {
       const std::vector<uint8_t> b = inflate(m.instance);
+      need(b, size_t(m.instances) * 64, "instances");
       inst.assign(reinterpret_cast<const float*>(b.data()), reinterpret_cast<const float*>(b.data()) + size_t(m.instances) * 16);
       if (m.tint.present()) {
         const std::vector<uint8_t> t = inflate(m.tint);
+        need(t, size_t(m.instances) * 4, "tints");
         tint.resize(size_t(m.instances) * 3);
         for (size_t i = 0; i < m.instances; i++)
           for (int k = 0; k < 3; k++) tint[i * 3 + k] = t[i * 4 + k] / 255.0f;

@@ -78,3 +78,10 @@ def test_a_bridge_is_marked_so_the_game_can_carry_it_over_what_it_crosses(cfg):
         way(12, [(0, 30), (50, 30)], highway="primary"),
     ), cfg)
     assert [r.get("bridge", False) for r in roads] == [True, True, False, False]
+
+
+def test_trunk_roads_and_link_roads_are_drawn(cfg):
+    # the A487 through Porthmadog, Tremadog, Minffordd and Penrhyndeudraeth is a trunk road
+    roads = build_roads(snap(way(9, [(0, 0), (100, 0)], highway="trunk", ref="A487"), way(10, [(0, 10), (50, 10)], highway="primary_link")), cfg)
+    assert [r["kind"] for r in roads] == ["trunk", "primary"]  # a slip road is its road's kind (the game knows those)
+    assert roads[0]["width"] >= 6.5 and roads[1]["width"] < 6.5

@@ -20,7 +20,7 @@ buttons when one is in use.
 | Weapon wheel (time slows; scroll to change the weapon in a slot) | hold Q | hold LB |
 | Weapon slot | 1 to 5 | D-pad left / right |
 | Reload | R | X (with a gun in hand) |
-| Choose what to take / take it | T / G | RB / X (for five seconds after RB chooses, X takes it even with a gun in hand) |
+| Choose what to take / take it (on foot, driving or flying) | T / G | RB / X (for five seconds after RB chooses, X takes it even with a gun in hand) |
 | Order at the bar | C | B |
 | Timetable for the nearest station or bus stop | J | |
 | Bring your car to the nearest road | V | R3 |
@@ -76,7 +76,8 @@ was, even in mid-air (and you fall from there).
 
 Esc (Menu on a controller) pauses and opens it: Back to Game, Options (controller settings and
 Video Settings), God Mode, Controls, and About & Credits. Esc (B) goes back a page; the D-pad moves
-between buttons, left and right change a slider, A presses.
+between buttons, left and right change a slider or step a choice (Weather, Wanted level...), A
+presses.
 
 ## The command console
 
@@ -106,6 +107,26 @@ back through what you've typed, Tab finishes a command's name, and Esc or `` ` `
 Add a grid reference to the address, for example
 `?e=258480&n=331046&h=140&heading=90&pitch=-30` (easting, northing, height in metres, and compass
 heading and pitch in degrees). The game starts there in the free camera.
+
+## On a phone or tablet
+
+On a touch screen (Safari on an iPhone or iPad, Chrome on Android) the controller is drawn on the
+screen, and it does everything a controller does:
+
+| | |
+|---|---|
+| Move | the stick bottom left (put your thumb anywhere there); pushed right out, you run |
+| Look | drag anywhere on the right of the screen |
+| A, B, X, Y | jump, talk, take, use: as a controller's |
+| Fire / Aim | shoot (on foot) or accelerate; aim down the sights (on foot) or brake |
+| RB / Wheel | choose what to take / the weapon wheel (drag to point) |
+| ◀ ▶ | the previous or next weapon |
+| ☰ Map Fly Car | the menu, the large map, walk or fly, bring your car |
+| On the large map | drag to move it, pinch to zoom, double-tap to go there; Map again closes it (the other buttons hide while it's open) |
+
+Turn the phone on its side. Phones start on the ultra low graphics preset and tablets on low; the
+corner map and the clock move to the top left, out of the buttons' way. To try the touch controls
+on a computer, add `?touch=1` to the address.
 
 ## On the Switch
 

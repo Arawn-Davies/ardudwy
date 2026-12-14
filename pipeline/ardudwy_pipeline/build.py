@@ -34,6 +34,10 @@ OSM_SOURCE = "© OpenStreetMap contributors https://www.openstreetmap.org/copyri
 
 COARSE_FILE = "coarse.bin"
 COARSE_STRIDE = 4
+# the coarse level's land cover: every 4th cover sample (8 m), on every other coarse height sample, which is
+# all the distant stand-ins use; without it they were one flat green, paler than the grass beside them
+COARSE_COVER_STRIDE = 4
+COARSE_COVER_FILE = "coarse_cover.bin"
 
 
 def _write_heights(path: Path, values) -> None:
@@ -68,8 +72,17 @@ def build_world(
         shutil.rmtree(out_dir, ignore_errors=True)
         raise
     if final_dir.exists():
+        # what the other stages wrote into the world (`places`, `railway`, `airfield`) isn't this build's: carried
+        # over, or a rebuild alone left the game with no runways, no track and no place names (`build` from the
+        # command line then makes them again from the same snapshot and origin; this is the backstop)
+        for name in KEPT_FROM_OTHER_STAGES:
+            if (final_dir / name).exists() and not (out_dir / name).exists():
+                shutil.copy2(final_dir / name, out_dir / name)
         shutil.rmtree(final_dir)
     out_dir.rename(final_dir)
+
+
+KEPT_FROM_OTHER_STAGES = ("places.json", "railway.json", "airfield.json")
 
 
 RASTER_KINDS = ("dtm", "terrain50")
@@ -97,7 +110,8 @@ def _carve_on_tile(tx: int, tz: int, cfg: WorldConfig, carve: list) -> list:
     e0, n0 = tile_origin_bng(tx, tz, cfg)
     n = cfg.tile_size
     return [
-        (outline, level) for outline, level in carve
+        entry for entry in carve
+        for outline in [entry[0]]
         if not (max(p[0] for p in outline) < e0 or min(p[0] for p in outline) > e0 + n
                 or min(p[1] for p in outline) > n0 or max(p[1] for p in outline) < n0 - n)
     ]
@@ -111,11 +125,16 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     for body in water_bodies:
         pts = body["points"]
         ring = [world_to_bng(pts[k], pts[k + 1], cfg) for k in range(0, len(pts), 2)]
-        carve.append((ring + ring[:1], body["level"]))
+        holes = []
+        for h in body.get("holes", []):
+            hr = [world_to_bng(h[k], h[k + 1], cfg) for k in range(0, len(h), 2)]
+            holes.append(hr + hr[:1])
+        carve.append((ring + ring[:1], body["level"], holes) if holes else (ring + ring[:1], body["level"]))
 
     areas = prepare_areas(snapshot["ways"]) if snapshot is not None else []
     tiles = []
     coarse = []  # every tile on a 4 m grid, in one file: the game's heights everywhere from the start
+    coarse_cover = []  # and its land cover, coarser still
     for tx, tz in slice_tiles(cfg):
         rel = f"tiles/{tx}_{tz}/height.bin"
         carved = _carve_on_tile(tx, tz, cfg, carve)
@@ -138,12 +157,16 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
                 cover_bytes = build_landcover(tx, tz, cfg, decode_heights(encoded), areas=areas).tobytes()
                 cache.put(cover_key, cover_bytes)
             (out_dir / cover_rel).write_bytes(cover_bytes)
+            n = cfg.tile_size // STEP + 1
+            coarse_cover.append(np.frombuffer(cover_bytes, np.uint8).reshape(n, n)[::COARSE_COVER_STRIDE, ::COARSE_COVER_STRIDE].tobytes())
             entry["cover"] = cover_rel
         tiles.append(entry)
 
     if cache.root is not None:
         print(f"tiles: {cache.hits} from the cache, {cache.misses} built")
     (out_dir / COARSE_FILE).write_bytes(b"".join(coarse))
+    if coarse_cover:
+        (out_dir / COARSE_COVER_FILE).write_bytes(b"".join(coarse_cover))
     _write_heights(out_dir / BACKDROP_FILE, build_backdrop(cfg, terrain50, dtm))
 
     manifest = {
@@ -163,6 +186,10 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     }
     if snapshot is not None:
         manifest["cover"] = {"classes": list(CLASSES), "samples": cfg.tile_size // STEP + 1, "step": STEP}
+        manifest["coarse"]["cover"] = {
+            "file": COARSE_COVER_FILE,
+            "samples": (cfg.tile_size // STEP) // COARSE_COVER_STRIDE + 1,
+        }
     if snapshot is not None:
         roads = {
             "licence": OSM_LICENCE,
@@ -199,7 +226,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
             "licence": OSM_LICENCE,
             "source": OSM_SOURCE
             + "; buildings marked origin=lidar and all heights are from Welsh Government LiDAR (OGL v3)",
-            "buildings": build_buildings(snapshot, cfg, dsm, dtm, recover=True),
+            "buildings": build_buildings(snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50),
         }
         (out_dir / BUILDINGS_FILE).write_text(
             json.dumps(buildings, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",

@@ -35,6 +35,32 @@ export function servicesFor(day: number, r: Railway): Service[] {
   return out.sort((a, b) => a.depart - b.depart);
 }
 
+/**
+ * The services running on `day`: yesterday's too (timed from minutes before midnight, so yesterday's 22:00
+ * leaves at -120), since a run takes hours and the evening's trains are still going after midnight.
+ */
+export function servicesAround(day: number, r: Railway): Service[] {
+  return [...servicesFor(day - 1, r).map((s) => ({ ...s, depart: s.depart - 1440 })), ...servicesFor(day, r)];
+}
+
+/** Where (metres along the line) service `s` is `seconds` after it left: running, and stood at each station. */
+export function alongAfter(s: Pick<Service, "dir">, r: Railway, seconds: number): number {
+  const from = s.dir === 1 ? 0 : r.length;
+  const speed = LINE_SPEED * 0.8;
+  const stops = r.stations.map((x) => Math.abs(x.along - from)).filter((d) => d > 1).sort((a, b) => a - b);
+  let at = 0;
+  let left = seconds;
+  for (const d of stops) {
+    const run = (d - at) / speed;
+    if (left <= run) return from + s.dir * (at + left * speed);
+    left -= run;
+    at = d;
+    if (left <= DWELL) return from + s.dir * at; // stood at the station
+    left -= DWELL;
+  }
+  return from + s.dir * Math.min(r.length, at + left * speed);
+}
+
 /** When (game minutes past midnight, as timetabled) service `s` calls at station `name`. */
 export function timeAt(s: Service, r: Railway, name: string): number | undefined {
   const st = r.stations.find((x) => x.name === name);
@@ -52,7 +78,7 @@ export type BoardRow = { due: number; to: string; status: string; service: Servi
 export function boardFor(name: string, now: number, day: number, r: Railway, n: number): BoardRow[] {
   const ends = { 1: r.stations[r.stations.length - 1]?.name ?? "", [-1]: r.stations[0]?.name ?? "" } as Record<1 | -1, string>;
   const rows: BoardRow[] = [];
-  for (const s of servicesFor(day, r)) {
+  for (const s of servicesAround(day, r)) {
     if (ends[s.dir] === name) continue; // it ends here
     const due = timeAt(s, r, name);
     if (due === undefined || due + s.delay < now) continue;
@@ -67,4 +93,8 @@ export function boardFor(name: string, now: number, day: number, r: Railway, n: 
 }
 
 /** "HH:MM" for minutes past midnight. */
-export const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(Math.round(m) % 60).padStart(2, "0")}`;
+export const hhmm = (m: number) => {
+  // rounded first, then wrapped: yesterday's late trains (minutes below 0) read 23:53, not "-1:-7"; 1439.6 is 00:00
+  const r = ((Math.round(m) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(r / 60)).padStart(2, "0")}:${String(r % 60).padStart(2, "0")}`;
+};

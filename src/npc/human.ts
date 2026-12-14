@@ -226,13 +226,35 @@ export function createCrowd(capacity: number) {
           body.compose(pos, quat, one);
         }
         const walking = pose.fallen === 0 && moved > 1e-4 ? 1 : 0;
-        PARTS.forEach((part, k) => {
-          joint.makeTranslation(part.pivot[0], part.pivot[1], part.pivot[2]);
-          if (rag) swing.makeRotationX(rag.limbs[k % rag.limbs.length].angle).multiply(flail.makeRotationZ(rag.limbs[(k + 3) % rag.limbs.length].angle * 0.5));
-          else swing.makeRotationX(part.swing * Math.sin(phase[i]) * part.reach * walking);
-          out.multiplyMatrices(body, joint).multiply(swing);
-          meshes[k].setMatrixAt(i, out);
-        });
+        if (rag) {
+          PARTS.forEach((part, k) => {
+            joint.makeTranslation(part.pivot[0], part.pivot[1], part.pivot[2]);
+            swing.makeRotationX(rag.limbs[k % rag.limbs.length].angle).multiply(flail.makeRotationZ(rag.limbs[(k + 3) % rag.limbs.length].angle * 0.5));
+            out.multiplyMatrices(body, joint).multiply(swing);
+            meshes[k].setMatrixAt(i, out);
+          });
+        } else {
+          // on their feet: each part is the body, moved to its pivot, swung about x. Written straight into the
+          // instance arrays (the same matrices as body × translation × rotation, without building and multiplying
+          // three a part: the Switch posed 80 people a frame in 2.5 ms that way)
+          const b = body.elements;
+          const sw = Math.sin(phase[i]) * walking;
+          for (let k = 0; k < PARTS.length; k++) {
+            const part = PARTS[k];
+            const [px, py, pz] = part.pivot;
+            const a = part.swing * sw * part.reach;
+            const c = Math.cos(a), sn = Math.sin(a);
+            const e = meshes[k].instanceMatrix.array as Float32Array;
+            const o = i * 16;
+            e[o] = b[0]; e[o + 1] = b[1]; e[o + 2] = b[2]; e[o + 3] = b[3];
+            e[o + 4] = c * b[4] + sn * b[8]; e[o + 5] = c * b[5] + sn * b[9]; e[o + 6] = c * b[6] + sn * b[10]; e[o + 7] = c * b[7] + sn * b[11];
+            e[o + 8] = c * b[8] - sn * b[4]; e[o + 9] = c * b[9] - sn * b[5]; e[o + 10] = c * b[10] - sn * b[6]; e[o + 11] = c * b[11] - sn * b[7];
+            e[o + 12] = b[0] * px + b[4] * py + b[8] * pz + b[12];
+            e[o + 13] = b[1] * px + b[5] * py + b[9] * pz + b[13];
+            e[o + 14] = b[2] * px + b[6] * py + b[10] * pz + b[14];
+            e[o + 15] = b[3] * px + b[7] * py + b[11] * pz + b[15];
+          }
+        }
       }
       for (const m of meshes) m.instanceMatrix.needsUpdate = true;
       return drawn;

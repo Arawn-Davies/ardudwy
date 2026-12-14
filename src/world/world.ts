@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ROOF_COLOUR, STRUCTURE_COLOUR, WALL_COLOUR } from "../shared/look";
+import { COVER_COLOURS, ROOF_COLOUR, SEA_LEVEL, STRUCTURE_COLOUR, WALL_COLOUR } from "../shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
 import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, addGates, buildPostAndRail, openAtRoads, parseBarriers, withBarbedWire } from "./barriers";
@@ -41,6 +41,8 @@ export type LoadResult = {
    * drops below the tiles' edge.
    */
   floorHeight: (x: number, z: number) => number;
+  /** Whether tile (tx, tz)'s detailed heights are in (or failed, or the world has no coarse level). */
+  detailed: (tx: number, tz: number) => boolean;
   /** Roads, buildings and plants, one piece per tile-sized area, each with its draw distance. */
   chunks: Chunk[];
   /** Footprints that cannot be walked or driven through (flattened x, z corners). */
@@ -61,9 +63,13 @@ export type LoadResult = {
    * Fetch the detailed heights of the tiles near (x, z), a few at a time, and drop those far away (worlds
    * with a coarse height file only; otherwise every tile is detailed from the start). Call it each frame.
    */
-  update: (x: number, z: number) => void;
+  update: (x: number, z: number, distance?: number) => void;
   /** More bridges (the railway's), whose decks the ground then follows. */
   addBridges: (lines: BridgeLine[], kind?: "road" | "rail") => void;
+  /** The railway's line, once it's loaded: a road or path bridge over it is lifted clear of the trains. */
+  setRailLine: (line: number[]) => void;
+  /** The stations' platforms (their centre lines): ground you stand on, 0.9 m up, not slabs you walk through. */
+  setPlatforms: (lines: number[][]) => void;
   /** The height the railway runs at: the terrain, or a railway bridge (never lifted onto a road bridge). */
   railHeight: (x: number, z: number) => number;
   /** Whether (x, z) is on a bridge deck (so not in the water beneath). */
@@ -136,6 +142,25 @@ function shade<T extends THREE.Object3D>(root: T): T {
   return root;
 }
 
+const BACKDROP_SAND = new THREE.Color(COVER_COLOURS.sand);
+const BACKDROP_SHORE = new THREE.Color(COVER_COLOURS.shore);
+const BACKDROP_GRASS = new THREE.Color(COVER_COLOURS.grass);
+const BACKDROP_HEATH = new THREE.Color(COVER_COLOURS.heath);
+const BACKDROP_ROCK = new THREE.Color(COVER_COLOURS.rock);
+const mixed = new THREE.Color();
+/** The backdrop's colour at `h` metres: sand and shore near the sea, grass, then heath, then rock high up. */
+export function backdropColour(h: number, out: number[]): void {
+  const step = (a: number, b: number, x: number) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+  const above = h - SEA_LEVEL;
+  if (above < 2.5) mixed.copy(BACKDROP_SAND).lerp(BACKDROP_SHORE, step(1.5, 2.5, above));
+  else if (above < 8) mixed.copy(BACKDROP_SHORE).lerp(BACKDROP_GRASS, step(2.5, 8, above));
+  else if (above < 450) mixed.copy(BACKDROP_GRASS).lerp(BACKDROP_HEATH, step(250, 450, above));
+  else mixed.copy(BACKDROP_HEATH).lerp(BACKDROP_ROCK, step(450, 700, above));
+  out[0] = mixed.r;
+  out[1] = mixed.g;
+  out[2] = mixed.b;
+}
+
 export async function loadWorld(
   manifest: WorldManifest,
   baseUrl: string,
@@ -155,7 +180,7 @@ export async function loadWorld(
   const { tileSize, samples, height } = manifest;
   const spacing = tileSize / (samples - 1);
 
-  const tileMaterial = new THREE.MeshStandardMaterial({ color: 0x6f8f5a, roughness: 1 });
+  const tileMaterial = new THREE.MeshStandardMaterial({ color: COVER_COLOURS.grass /* (the grass everywhere else: 0x6f8f5a was paler) */, roughness: 1 });
   const coveredMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
   // grass and earth grain on the ground, at two scales so it never looks tiled
   if (photos()) {
@@ -167,7 +192,10 @@ export async function loadWorld(
     addDetail(coveredMaterial, makeDetail("ground"), 7, 0.55, "above");
   }
   const COVER_VARIATION = 0.07;
-  const backdropMaterial = new THREE.MeshStandardMaterial({ color: 0x7d9478, roughness: 1 });
+  // the backdrop (OS Terrain 50, past the detailed tiles) coloured by its height, as the land is: the tidal
+  // sands and shore just above the sea (Traeth Bach, the Glaslyn), then grass, heath on the hills, rock on
+  // the tops; one green throughout drew the estuaries' sands as flat green fields
+  const backdropMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
 
   type Tile = WorldManifest["tiles"][number];
   // A tile's detailed heights and land-cover colours, fetched
@@ -239,6 +267,7 @@ export async function loadWorld(
         const piece = new THREE.Mesh(
           buildTerrainGeometry(heights, b.samples, b.spacing, BACKDROP_STRIDE, {
             window: { i0: pi * size, j0: pj * size, ni: size, nj: size },
+            colour: (i, j, out) => backdropColour(heights[j * b.samples + i], out),
           }),
           backdropMaterial,
         );
@@ -269,12 +298,30 @@ export async function loadWorld(
       const per = c.samples * c.samples * 2;
       if (all.byteLength !== per * manifest.tiles.length) throw new Error(`expected ${per * manifest.tiles.length} bytes, got ${all.byteLength}`);
       const step = tileSize / (c.samples - 1);
+      // their land cover, if the world has it (else they're grass): without it they were one flat green, paler
+      // than the grass beside them, the detailed tiles' marsh and fields cut off square against it
+      let covers: Uint8Array | undefined;
+      const cc = c.cover;
+      if (cc && manifest.cover) {
+        try {
+          const buf = new Uint8Array(await fetchBuf(baseUrl + cc.file));
+          if (buf.byteLength === cc.samples * cc.samples * manifest.tiles.length) covers = buf;
+          else throw new Error(`expected ${cc.samples * cc.samples * manifest.tiles.length} bytes, got ${buf.byteLength}`);
+        } catch (e) {
+          failed.push({ key: "coarse cover", reason: reasonOf(e) });
+        }
+      }
       manifest.tiles.forEach((t, k) => {
         const h = decodeHeights(all.slice(k * per, (k + 1) * per), c.samples, height);
         const key = tileKey(t.tx, t.tz);
         coarseHeights.set(key, h);
         // the distant ground: every other coarse sample (as coarse as the old coarsest level)
-        const standIn = coarseMesh(t, levelMesh(h, c.samples, step, Math.max(1, coarsest.stride / c.stride)));
+        const per2 = cc ? cc.samples * cc.samples : 0;
+        const colour =
+          covers && cc && manifest.cover
+            ? coverColourer(covers.subarray(k * per2, (k + 1) * per2), cc.samples, (c.samples - 1) / (cc.samples - 1), manifest.cover.classes, COVER_VARIATION)
+            : undefined;
+        const standIn = coarseMesh(t, levelMesh(h, c.samples, step, Math.max(1, coarsest.stride / c.stride), colour));
         group.add(standIn);
         coarseStandIns.set(key, standIn);
       });
@@ -312,7 +359,7 @@ export async function loadWorld(
     return undefined;
   };
   // Detailed tiles fetched near the viewer and dropped far away (coarse worlds only)
-  const FINE_LOAD = 1600; // metres
+  const FINE_LOAD = 1600; // metres (times the distance setting, when that's more: the ground under what's drawn)
   const FINE_DROP = 2300;
   const MAX_FETCHING = 4;
   const fineChunks = new Map<string, Chunk>();
@@ -326,6 +373,9 @@ export async function loadWorld(
       .then(({ heights, colour }) => {
         tileHeights.set(key, heights);
         const chunk: Chunk = { build: fineBuild(t, heights, colour), parent: group, ...centreOf(t), range: fineRange, standIn: coarseStandIns.get(key) };
+        // whatever was built on this tile's coarse heights meanwhile (far-off buildings, or roads and walls
+        // after a failed fetch) is built again on the detailed ones
+        for (const c of chunks) if ((c.tile === key || c.tiles?.has(key)) && c.object) free(c);
         chunks.push(chunk);
         fineChunks.set(key, chunk);
       })
@@ -336,7 +386,8 @@ export async function loadWorld(
       })
       .finally(() => fetching.delete(key));
   };
-  const update = (x: number, z: number) => {
+  const update = (x: number, z: number, distance = 1) => {
+    const far = Math.max(1, distance);
     // window frames and doors: only near enough to see
     for (let i = trims.length - 1; i >= 0; i--) {
       const t = trims[i];
@@ -353,8 +404,8 @@ export async function loadWorld(
       const c = centreOf(t);
       const d = Math.hypot(c.x - x, c.z - z);
       const resting = Date.now() - (tileFailedAt.get(key) ?? -Infinity) < RETRY_MS;
-      if (d <= FINE_LOAD && !tileHeights.has(key) && !fetching.has(key) && !resting && coarseHeights.has(key)) want.push({ t, d });
-      else if (d > FINE_DROP && tileHeights.has(key)) {
+      if (d <= FINE_LOAD * far && !tileHeights.has(key) && !fetching.has(key) && !resting && coarseHeights.has(key)) want.push({ t, d });
+      else if (d > FINE_DROP * far && tileHeights.has(key)) {
         // far behind: drop the detailed heights and ground; the coarse stays
         const chunk = fineChunks.get(key);
         if (chunk) {
@@ -376,7 +427,8 @@ export async function loadWorld(
   if (manifest.coarse && near) {
     const close = manifest.tiles.filter((t) => {
       const c = centreOf(t);
-      return Math.hypot(c.x - near.x, c.z - near.z) <= tileSize * 1.5 && coarseHeights.has(tileKey(t.tx, t.tz));
+      // (2.2 tiles: wide enough that the castle, beside the default start, stands on detailed ground)
+      return Math.hypot(c.x - near.x, c.z - near.z) <= tileSize * 2.2 && coarseHeights.has(tileKey(t.tx, t.tz));
     });
     await Promise.all(close.map(startFine));
   }
@@ -397,12 +449,19 @@ export async function loadWorld(
   let levelWays: Bridges | undefined; // every road and path that isn't a bridge, for "is this underneath?"
   const bridgeMaterial = new THREE.MeshStandardMaterial({ color: 0xa7a59e, roughness: 0.85 }); // concrete
   let bridgeMesh: THREE.Mesh | undefined;
+  let railLine: number[] | undefined;
+  const PLATFORM_WIDTH = 2.4, PLATFORM_HEIGHT = 0.9; // (as main.ts draws them)
   const addBridges = (lines: BridgeLine[], kind: "road" | "rail" = "road") => {
     (kind === "road" ? roadBridgeLines : railBridgeLines).push(...lines);
-    roadBridges = roadBridgeLines.length ? buildBridges(roadBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
+    const railFor = railLine ? { line: railLine, height: terrainHeight } : undefined;
+    roadBridges = roadBridgeLines.length ? buildBridges(roadBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES, railFor) : undefined;
     railBridges = railBridgeLines.length ? buildBridges(railBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
     const all = [...roadBridgeLines, ...railBridgeLines];
-    const bridges = all.length ? buildBridges(all, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
+    // (the structure: the road bridges lifted as their decks are, the railway's as theirs)
+    const lifted = roadBridgeLines.length ? buildBridges(roadBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES, railFor) : undefined;
+    const bridges = all.length
+      ? { ...(lifted ?? { segments: [], cells: new Map(), cell: 64 }), segments: [...(lifted?.segments ?? []), ...(railBridges?.segments ?? [])] }
+      : undefined;
     // the structure: decks and piers, redrawn with each new set of bridges
     if (bridgeMesh) {
       group.remove(bridgeMesh);
@@ -426,10 +485,13 @@ export async function loadWorld(
     if (d === undefined) return undefined;
     return underneath(x, z) ? undefined : d;
   };
+  let platforms: Bridges | undefined;
   const groundHeight = (x: number, z: number) => {
     const g = terrainHeight(x, z);
     const d = deck(x, z);
-    return d !== undefined && d > g ? d : g;
+    const top = d !== undefined && d > g ? d : g;
+    const pl = platforms ? deckAt(platforms, x, z) : undefined;
+    return pl !== undefined && pl > top ? pl : top;
   };
   /** The height the railway runs at: the terrain, or a railway bridge's deck (never a road bridge's). */
   const railHeight = (x: number, z: number) => {
@@ -504,7 +566,7 @@ export async function loadWorld(
             mesh.name = `roads:${surface}:${key}`;
             return shade(mesh);
           };
-          chunks.push({ build, parent: roadGroup, ...chunkCentre(key), range: ROAD_RANGE, ready: groundReady(key) });
+          chunks.push({ build, parent: roadGroup, ...chunkCentre(key), range: ROAD_RANGE, ready: groundReady(key), tile: key });
         }
       }
       group.add(roadGroup);
@@ -562,7 +624,7 @@ export async function loadWorld(
             mesh.name = `vegetation:${name}:${key}`;
             return shade(mesh);
           };
-          chunks.push({ build, parent: vegetationGroup, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE, ready: groundReady(key) });
+          chunks.push({ build, parent: vegetationGroup, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE, ready: groundReady(key), tile: key });
         }
       } catch (e) {
         failed.push({ key: `vegetation:${name}`, reason: reasonOf(e) });
@@ -601,7 +663,7 @@ export async function loadWorld(
             mesh.name = `barriers:${kind}:${key}`;
             return shade(mesh);
           };
-          chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key) });
+          chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
         }
       }
       // barbed-wire fences: wooden posts and three strands of wire
@@ -616,7 +678,7 @@ export async function loadWorld(
           fence.add(new THREE.Mesh(posts, postMaterial), new THREE.LineSegments(wire, wireMaterial));
           return shade(fence);
         };
-        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key) });
+        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
       }
       // ordinary fences: wooden posts and two rails (see-through, as fences are)
       const fenceMaterial = new THREE.MeshStandardMaterial({ color: 0x7a6248, roughness: 0.9 });
@@ -626,7 +688,7 @@ export async function loadWorld(
           mesh.name = `barriers:fence:${key}`;
           return shade(mesh);
         };
-        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key) });
+        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
       }
       group.add(barrierGroup);
     } catch (e) {
@@ -693,7 +755,13 @@ export async function loadWorld(
         piece.add(wallMesh, roofMesh, trimMesh, glassMesh);
         return shade(piece);
         };
-        chunks.push({ build, parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE });
+        // built as far off as they're seen (on the coarse heights out there), and built again on the detailed
+        // heights when those come, so floors, doors and windows sit where the rooms inside them are
+        // every tile its buildings stand on (one across a tile's edge has its door and windows placed on the
+        // other tile's ground too: rebuilt when that one's detailed heights come, or a door sat up to 1.2 m off)
+        const tiles = new Set<string>();
+        for (const b of list) for (let k = 0; k < b.points.length; k += 2) tiles.add(tileKey(Math.floor(b.points[k] / tileSize), Math.floor(b.points[k + 1] / tileSize)));
+        chunks.push({ build, parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE, tile: key, tiles });
       }
       group.add(buildingGroup);
     } catch (e) {
@@ -830,5 +898,12 @@ export async function loadWorld(
 
   // the lamps' glows follow the floodlights
   const flood = { get value() { return floodlit.value; }, set value(v: number) { floodlit.value = v; for (const g of floodGlows) g.opacity = Math.min(1, v * 1.2); } };
-  return { group, failed, groundHeight, floorHeight, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
+  const detailed = (tx: number, tz: number) => {
+    const key = tileKey(tx, tz);
+    return !manifest.coarse || tileHeights.has(key) || tileFailedAt.has(key);
+  };
+  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
+    setPlatforms: (lines: number[][]) => {
+      platforms = lines.length ? buildBridges(lines.map((points) => ({ points, width: PLATFORM_WIDTH })), (x, z) => terrainHeight(x, z) + PLATFORM_HEIGHT, -1000) : undefined;
+    }, railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
 }

@@ -39,7 +39,25 @@ function distToLine(pts: number[], x: number, z: number, closed: boolean): numbe
  * metres of it, but never on or beside one of the public `lanes`.
  */
 export function zoneTest(water: number[], lanes: Road[], margin: number): (x: number, z: number) => boolean {
+  // only the lanes that come near the water can matter: the rest are dropped once, here (testing every public
+  // road in the world on each step cost the Switch ten milliseconds a frame by the reservoir)
+  const box = (pts: number[], pad: number) => {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (let i = 0; i < pts.length; i += 2) {
+      x0 = Math.min(x0, pts[i]);
+      x1 = Math.max(x1, pts[i]);
+      z0 = Math.min(z0, pts[i + 1]);
+      z1 = Math.max(z1, pts[i + 1]);
+    }
+    return { x0: x0 - pad, z0: z0 - pad, x1: x1 + pad, z1: z1 + pad };
+  };
+  const w = box(water, margin);
+  lanes = lanes.filter((l) => {
+    const b = box(l.points, l.width / 2 + 1);
+    return b.x1 >= w.x0 && b.x0 <= w.x1 && b.z1 >= w.z0 && b.z0 <= w.z1;
+  });
   return (x, z) => {
+    if (x < w.x0 || x > w.x1 || z < w.z0 || z > w.z1) return false;
     if (!inside(water, x, z) && distToLine(water, x, z, true) > margin) return false;
     return !lanes.some((l) => distToLine(l.points, x, z, false) < l.width / 2 + 1);
   };

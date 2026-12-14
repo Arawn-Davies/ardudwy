@@ -8,7 +8,7 @@ import numpy as np
 from .config import WorldConfig
 from .geometry import area as _area
 from .grid import bng_to_world, on_tiles
-from .roads import EDGE_MARGIN, ROAD_WIDTHS, tile_extent
+from .roads import EDGE_MARGIN, road_kind, tile_extent
 from .roofs import find_unmapped_buildings
 from .geometry import inside as _inside
 from .terrain import sample_grid
@@ -20,7 +20,7 @@ STANDING = 1.0  # a cell counts as building if the surface is this far above gro
 HEIGHT_PERCENTILE = 80
 
 
-def _measure(polygon, dsm: Path, dtm: Path) -> tuple[float, float, float | None]:
+def _measure(polygon, dsm: Path, dtm: Path, coarse: Path | None = None) -> tuple[float, float, float | None]:
     """(lowest ground, typical ground, height) for a BNG footprint.
 
     Height is None where the LiDAR looked and found nothing standing.
@@ -37,7 +37,12 @@ def _measure(polygon, dsm: Path, dtm: Path) -> tuple[float, float, float | None]
     inside = _inside(polygon, ee, nn) & ~np.isnan(ground)
     if not inside.any():
         # smaller than a cell: use the nearest ground sample
-        centre = sample_grid(dtm, float(np.mean(es[:-1])), float(np.mean(ns[:-1])), 1.0, 1, 1)
+        ce, cn = float(np.mean(es[:-1])), float(np.mean(ns[:-1]))
+        centre = sample_grid(dtm, ce, cn, 1.0, 1, 1)
+        # no 1 m LiDAR here at all: the ground the tiles are made from (Terrain 50), not 0 (836 houses round
+        # Dyffryn were buried 20-40 m under the ground that way)
+        if np.isnan(centre[0, 0]) and coarse is not None:
+            centre = sample_grid(coarse, ce, cn, 1.0, 1, 1)
         g = float(np.nan_to_num(centre, nan=0.0)[0, 0])
         return g, g, DEFAULT_HEIGHT
     g = ground[inside]
@@ -55,6 +60,7 @@ def _measure(polygon, dsm: Path, dtm: Path) -> tuple[float, float, float | None]
 NO_DOOR = {"shed", "ruins", "roof", "static_caravan", "garage", "garages", "greenhouse"}
 MIN_DOOR_AREA = 20.0  # square metres: smaller buildings are not worth going into
 MIN_DOOR_WALL = 1.5  # metres: the shortest wall a door is put in
+MIN_DOOR_DEPTH = 1.2  # metres: as thin as a building with a door may be (its area over its longest wall)
 DOOR_SEARCH = 40.0  # metres: roads further than this do not decide the door
 
 
@@ -69,6 +75,10 @@ def _door(world: list[tuple[float, float]], roads: np.ndarray) -> list[float] | 
         if length >= MIN_DOOR_WALL:
             walls.append(((x0 + x1) / 2, (z0 + z1) / 2, length))
     if not walls:
+        return None
+    # a sliver (a lean-to, a wall mapped as a building) has no room behind a door: going in put you outside it
+    area = abs(sum(x0 * z1 - x1 * z0 for (x0, z0), (x1, z1) in zip(world, world[1:] + world[:1]))) / 2
+    if area / max(w[2] for w in walls) < MIN_DOOR_DEPTH:
         return None
     xs = [w[0] for w in walls]
     zs = [w[1] for w in walls]
@@ -95,7 +105,7 @@ def _door(world: list[tuple[float, float]], roads: np.ndarray) -> list[float] | 
 
 
 def build_buildings(
-    snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path, recover: bool = False
+    snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path, recover: bool = False, coarse: Path | None = None
 ) -> list[dict]:
     """Closed building ways lying wholly inside the detailed tiles.
 
@@ -111,7 +121,7 @@ def build_buildings(
         [
             (*bng_to_world(*a, cfg), *bng_to_world(*b, cfg))
             for w in ways
-            if w["tags"].get("highway") in ROAD_WIDTHS
+            if road_kind(w["tags"].get("highway")) is not None
             for a, b in zip(w["points"], w["points"][1:])
         ],
         dtype=np.float64,
@@ -131,7 +141,7 @@ def build_buildings(
             math.floor(cfg.origin_n - lo_z),
         )
         woodland = [
-            [tuple(p) for p in w["points"]]
+            ([tuple(p) for p in w["points"]], [[tuple(p) for p in h] for h in w.get("holes", [])])
             for w in ways
             if (w["tags"].get("natural") in ("wood", "scrub") or w["tags"].get("landuse") == "forest")
             and len(w["points"]) >= 4
@@ -148,7 +158,7 @@ def build_buildings(
         world = [bng_to_world(e, n, cfg) for e, n in pts[:-1]]
         if not all(lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg) for x, z in world):
             continue
-        base, typical, height = _measure(pts, dsm, dtm)
+        base, typical, height = _measure(pts, dsm, dtm, coarse)
         if height is None:
             if way["tags"]["building"] == "ruins":
                 continue  # a ruin with nothing left standing is an outline on the ground
@@ -162,6 +172,8 @@ def build_buildings(
         }
         if way.get("lidar"):
             building["origin"] = "lidar"
+        if way["tags"].get("name"):
+            building["name"] = way["tags"]["name"]  # (a shop's name goes on a sign over its door)
         if way["tags"]["building"] not in NO_DOOR and abs(_area(pts)) >= MIN_DOOR_AREA:
             door = _door(world, roads)
             if door is not None:

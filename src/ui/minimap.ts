@@ -133,6 +133,8 @@ export const MAP_STYLE = {
   road: "#d9d6cf",
   smallRoad: "#b9ad8a",
   building: "#8a857c",
+  /** The airfield's tarmac: runways, taxiways and aprons. */
+  airfield: "#6b6e72",
   /** Roads drawn thin, in the small colour. */
   small: ["footway", "path", "steps", "track", "bridleway", "cycleway"],
   /** The narrowest a road is drawn (pixels), small and main. */
@@ -141,11 +143,22 @@ export const MAP_STYLE = {
 };
 let BAKE = BAKE_MAX;
 
+/** The airfield, as the maps draw it: its aprons filled, runways and taxiways as strips, hangars as buildings. */
+export function airfieldMap(af: { runways: { points: number[]; width: number }[]; taxiways: { points: number[]; width: number }[]; aprons: number[][]; hangars: number[][] } | undefined) {
+  return {
+    aprons: af?.aprons ?? [],
+    strips: [...(af?.runways ?? []), ...(af?.taxiways ?? [])],
+    hangars: (af?.hangars ?? []).map((points) => ({ points })),
+  };
+}
+
 export function createMinimap(base: {
   extent: { x0: number; z0: number; x1: number; z1: number };
   roads: { kind: string; width: number; points: number[] }[];
   buildings: { points: number[] }[];
-  water: { points: number[] }[];
+  water: { points: number[]; holes?: number[][] }[];
+  /** Llanbedr's runways, taxiways, aprons and hangars. */
+  airfield?: Parameters<typeof airfieldMap>[0];
   key: KeyEntry[];
 }) {
   const { x0, z0, x1, z1 } = base.extent;
@@ -172,8 +185,28 @@ export function createMinimap(base: {
     path(w.points, true);
     b.fill();
   }
+  // its islands, land again
+  b.fillStyle = MAP_STYLE.land;
+  for (const w of base.water)
+    for (const h of w.holes ?? []) {
+      path(h, true);
+      b.fill();
+    }
   b.lineCap = "round";
   b.lineJoin = "round";
+  // the airfield: aprons, then the runways and taxiways over them
+  const af = airfieldMap(base.airfield);
+  b.fillStyle = MAP_STYLE.airfield;
+  for (const a of af.aprons) {
+    path(a, true);
+    b.fill();
+  }
+  b.strokeStyle = MAP_STYLE.airfield;
+  for (const s of af.strips) {
+    b.lineWidth = Math.max(MAP_STYLE.minMain, s.width * BAKE);
+    path(s.points, false);
+    b.stroke();
+  }
   for (const r of base.roads) {
     const small = MAP_STYLE.small.includes(r.kind);
     b.strokeStyle = small ? MAP_STYLE.smallRoad : MAP_STYLE.road;
@@ -182,7 +215,7 @@ export function createMinimap(base: {
     b.stroke();
   }
   b.fillStyle = MAP_STYLE.building;
-  for (const h of base.buildings) {
+  for (const h of [...base.buildings, ...af.hangars]) {
     path(h.points, true);
     b.fill();
   }
@@ -193,6 +226,7 @@ export function createMinimap(base: {
   el.style.cssText =
     "position:fixed;top:84px;right:8px;width:220px;height:220px;border-radius:50%;" +
     "border:2px solid rgba(255,255,255,.6);box-shadow:0 0 8px rgba(0,0,0,.5);pointer-events:none;";
+  el.id = "minimap";
   document.body.appendChild(el);
   const c = el.getContext("2d")!;
   let shown = true;
@@ -209,7 +243,7 @@ export function createMinimap(base: {
   const bigCanvas = document.createElement("canvas");
   bigCanvas.style.cssText = "flex:none;border:2px solid rgba(255,255,255,.7);box-shadow:0 0 16px #000;pointer-events:auto;cursor:grab;";
   const keyEl = document.createElement("div");
-  keyEl.style.cssText = "background:rgba(20,24,20,.92);padding:14px 16px;border-radius:6px;width:270px;flex:none;line-height:1.5;max-height:90vh;overflow:hidden;";
+  keyEl.style.cssText = "background:rgba(20,24,20,.92);padding:14px 16px;border-radius:6px;width:270px;flex:none;line-height:1.5;max-height:90vh;overflow-y:auto;pointer-events:auto;";
   const title = document.createElement("div");
   title.textContent = t("Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom)");
   title.style.cssText = "font-weight:bold;margin-bottom:8px;";
@@ -282,6 +316,56 @@ export function createMinimap(base: {
   bigCanvas.addEventListener("dblclick", (e) => {
     const at = worldAt(e.clientX, e.clientY);
     onTeleport?.(at.x, at.z);
+  });
+  // on a touch screen: one finger drags it, two pinch to zoom, a double tap goes there
+  let touchAt: { x: number; y: number } | undefined;
+  let pinch: number | undefined;
+  let lastTap = 0;
+  let tapStart: { x: number; y: number; at: number; moved: boolean } | undefined; // a tap: short and still
+  bigCanvas.addEventListener("touchstart", (e) => {
+    e.preventDefault();
+    if (e.touches.length === 2) {
+      pinch = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      touchAt = undefined;
+      return;
+    }
+    const t = e.touches[0];
+    touchAt = { x: t.clientX, y: t.clientY };
+    tapStart = { x: t.clientX, y: t.clientY, at: performance.now(), moved: false };
+  }, { passive: false });
+  bigCanvas.addEventListener("touchmove", (e) => {
+    e.preventDefault();
+    if (e.touches.length === 2 && pinch !== undefined) {
+      const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      if (Math.abs(d - pinch) > 40) {
+        bigRange = zoomRange(bigRange, d > pinch ? 1 : -1);
+        pinch = d;
+      }
+      return;
+    }
+    const t = e.touches[0];
+    if (tapStart && t && Math.hypot(t.clientX - tapStart.x, t.clientY - tapStart.y) > 10) tapStart.moved = true;
+    if (!touchAt || !t || !big) return;
+    const perPixel = bigRange / bigCanvas.clientWidth;
+    const from = panned ?? lastCentre;
+    panned = clampView({ x: from.x - (t.clientX - touchAt.x) * perPixel, z: from.z - (t.clientY - touchAt.y) * perPixel });
+    touchAt = { x: t.clientX, y: t.clientY };
+  }, { passive: false });
+  bigCanvas.addEventListener("touchend", (e) => {
+    // two quick, still taps go there (two quick drags don't)
+    const now = performance.now();
+    if (tapStart && !tapStart.moved && now - tapStart.at < 250 && e.touches.length === 0) {
+      if (now - lastTap < 350) {
+        const at = worldAt(tapStart.x, tapStart.y);
+        onTeleport?.(at.x, at.z);
+        lastTap = 0;
+      } else lastTap = now;
+    }
+    tapStart = undefined;
+    pinch = undefined;
+    // a pinch over, one finger still down: it carries on dragging
+    const left = e.touches[0];
+    touchAt = left ? { x: left.clientX, y: left.clientY } : undefined;
   });
   bigEl.append(mapBox, keyEl);
   document.body.appendChild(bigEl);
@@ -362,14 +446,23 @@ export function createMinimap(base: {
       const centre = panned ?? player;
       recentre.style.display = panned ? "block" : "none";
       lastView = { x: centre.x, z: centre.z, range: bigRange };
-      const size = Math.floor(Math.min(window.innerWidth - 340, window.innerHeight - 60, 1100));
-      if (bigCanvas.width !== size) {
-        bigCanvas.width = size;
-        bigCanvas.height = size;
+      // the key beside it on a wide screen; on a narrow one (a phone upright) the map has the width to itself
+      const narrow = window.innerWidth < 700;
+      keyEl.style.display = narrow ? "none" : "";
+      // on a touch screen, the key says how it's done there
+      const keyTitle = t(document.body.classList.contains("touch") ? "Map key   (Map to close · drag to move · pinch to zoom · double-tap to go there)" : "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom)");
+      if (title.textContent !== keyTitle) title.textContent = keyTitle;
+      const size = Math.floor(Math.max(160, Math.min(narrow ? window.innerWidth - 32 : window.innerWidth - 340, window.innerHeight - 60, 1100)));
+      // drawn at the screen's own resolution (a phone's 3 pixels to the point: soft at 1), in points
+      const dpr = Math.min(3, window.devicePixelRatio || 1);
+      if (bigCanvas.width !== Math.round(size * dpr)) {
+        bigCanvas.width = Math.round(size * dpr);
+        bigCanvas.height = Math.round(size * dpr);
         bigCanvas.style.width = `${size}px`;
         bigCanvas.style.height = `${size}px`;
       }
       const g = bigCanvas.getContext("2d")!;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.fillStyle = "#2f4a2a";
       g.fillRect(0, 0, size, size);
       const range = bigRange;
@@ -400,6 +493,8 @@ export function createMinimap(base: {
         g.fillRect(0, 0, size, size);
         g.fillStyle = "#3d6a8a";
         for (const w of base.water) if (inView(w.points)) (trace(w.points, true), g.fill());
+        g.fillStyle = "#3f5a35"; // (islands: land again)
+        for (const w of base.water) if (inView(w.points)) for (const h of w.holes ?? []) (trace(h, true), g.fill());
         g.lineCap = "round";
         g.lineJoin = "round";
         for (const r of base.roads) {
@@ -422,7 +517,7 @@ export function createMinimap(base: {
         g.fillStyle = "#9a948a";
         g.strokeStyle = "#5e5a52";
         g.lineWidth = 1;
-        for (const h of base.buildings) {
+        for (const h of [...base.buildings, ...airfieldMap(base.airfield).hangars]) {
           if (!inView(h.points)) continue;
           trace(h.points, true);
           g.fill();
@@ -514,7 +609,7 @@ export function createMinimap(base: {
       // the licence asks for credit where its data is shown as a map
       g.font = `${Math.round(9 * k)}px ui-monospace, Menlo, monospace`;
       g.fillText("© OpenStreetMap contributors", 16, 18 * k); // up in the corner, clear of the scale bar
-      g.fillText(t("drag to move · scroll to zoom · double-click to go there"), 16, 32 * k);
+      if (!document.body.classList.contains("touch")) g.fillText(t("drag to move · scroll to zoom · double-click to go there"), 16, 32 * k); // (on touch the key says it, and Map sits there)
       g.fillText("N ↑", size - 46, 26);
     },
   };

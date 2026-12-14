@@ -9,7 +9,7 @@ from .geometry import area as _area
 from .config import WorldConfig
 from .grid import bng_to_world, on_tiles
 from .roads import EDGE_MARGIN, tile_extent
-from .geometry import inside as _inside
+from .geometry import inside as _inside, inside_area
 from .terrain import sample_grid
 
 
@@ -62,14 +62,17 @@ def build_water(snapshot: dict, cfg: WorldConfig, dtm: Path) -> list[dict]:
         world = [bng_to_world(e, n, cfg) for e, n in pts[:-1]]
         if not all(lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg) for x, z in world):
             continue
+        # its islands (a multipolygon's inner rings): left dry, not drowned and drawn over
+        holes = [[bng_to_world(e, n, cfg) for e, n in h[:-1]] for h in way.get("holes", []) if len(h) >= 4]
         level = _level(pts, dtm)
         if level is None:
             continue
-        out.append(
-            {
-                "id": way["id"],
-                "level": round(level, 2),
-                "points": [round(v, 2) + 0.0 for xz in world for v in xz],
-            }
-        )
+        body = {
+            "id": way["id"],
+            "level": round(level, 2),
+            "points": [round(v, 2) + 0.0 for xz in world for v in xz],
+        }
+        if holes:
+            body["holes"] = [[round(v, 2) + 0.0 for xz in h for v in xz] for h in holes]
+        out.append(body)
     return out

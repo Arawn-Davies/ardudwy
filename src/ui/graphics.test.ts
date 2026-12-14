@@ -63,5 +63,36 @@ test("after the graphics run out of memory, the next start is one preset lighter
   expect(lighterThan(PRESETS["ultra low"])).toEqual(PRESETS["ultra low"]);
   // custom settings drop to the preset below the heaviest one they don't exceed... simply: the first preset lighter in shadows or surfaces
   const custom = { ...PRESETS.high, rooms: 3 };
-  expect(presetOf(lighterThan(custom))).toBe("medium");
+  const l = lighterThan(custom);
+  expect(l.shadows).toBe(PRESETS.medium.shadows); // medium's...
+  expect(l.rooms).toBe(Math.min(3, PRESETS.medium.rooms)); // ...but never more than you had
+});
+
+test("phones start on ultra low and tablets on low, whatever they say about memory", () => {
+  const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+  const pixel = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
+  const tab = "Mozilla/5.0 (Linux; Android 15; SM-X910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+  const ipad = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+  expect(startingPreset(iphone, undefined)).toBe("ultra low");
+  expect(startingPreset(pixel, 8)).toBe("ultra low");
+  expect(startingPreset(tab, 8)).toBe("low");
+  expect(startingPreset(ipad, undefined, 5)).toBe("low");
+  expect(startingPreset(ipad, undefined, 0)).toBe("high"); // a real Mac
+});
+
+test("lighter than custom settings is never heavier in any of them, and keeps direct rendering", () => {
+  const custom = { ...PRESETS.ultra, resolution: 0.5, distance: 0.6, rooms: 0, bloom: false, direct: true };
+  const l = lighterThan(custom);
+  expect(l.resolution).toBeLessThanOrEqual(0.5);
+  expect(l.distance).toBeLessThanOrEqual(0.6);
+  expect(l.rooms).toBe(0);
+  expect(l.bloom).toBe(false);
+  expect(l.direct).toBe(true);
+});
+
+test("nothing is lighter than ultra low, with or without direct rendering (so a lost GPU there stops, not reloads for ever)", () => {
+  for (const g of [PRESETS["ultra low"], { ...PRESETS["ultra low"], direct: true }]) {
+    const l = lighterThan(g);
+    for (const k of Object.keys(g) as (keyof typeof g)[]) expect(l[k]).toBe(g[k]);
+  }
 });

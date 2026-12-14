@@ -26,6 +26,7 @@ struct AppConfig {
   std::string fontFile;     // a TrueType font for the HUD
   std::string lang = "en";
   float startX = 109, startZ = 140;  // Harlech
+  float startYaw = NAN;              // facing (radians), if given
   float startMinutes = -1;           // the time of day to start at (-1: mid-morning)
   /** Where the game, the settings and God Mode are kept, ending in '/' (empty: nothing kept, as in shots). */
   std::string saveDir;
@@ -116,5 +117,6 @@ class App {
   bool bigOpen_ = false, bigPanned_ = false;
   float bigRange_ = 1800, bigX_ = 0, bigZ_ = 0;
   double townMs_ = 0;  // what the people and traffic cost (logged every 600 frames)
+  double townUploadMs_ = 0;
   int townFrames_ = 0;
 };

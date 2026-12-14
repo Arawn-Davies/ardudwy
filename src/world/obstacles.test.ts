@@ -65,3 +65,9 @@ test("standing exactly on a wall line still ends up outside", () => {
   const p = resolve(0, 4, 0.4, index(house));
   expect(Math.abs(p.x + 0.4) < 1e-6 || Math.abs(p.x - 0.4) < 1e-6).toBe(true);
 });
+
+test("resolve hands back a position that isn't finite (its cell loop would never end)", async () => {
+  const { buildObstacleIndex, resolve } = await import("./obstacles");
+  const index = buildObstacleIndex([[0, 0, 10, 0, 10, 10, 0, 10]], 256);
+  expect(resolve(Infinity, Infinity, 1, index)).toEqual({ x: Infinity, z: Infinity });
+});

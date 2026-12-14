@@ -20,6 +20,7 @@ struct PadInput {
   bool fly = false;               // −, pressed this frame: fly the camera freely, or walk from where it is
   bool sink = false;              // B held: flying, sink
   bool lb = false;                // LB held: the weapon wheel
+  bool summon = false;            // R3 pressed: your car brought to you (or the garage, for a write-off)
   // pressed this frame (not held): the menu's buttons
   bool plus = false, a = false, b = false, up = false, down = false, left = false, right = false, rb = false, x = false;
 };
@@ -27,7 +28,8 @@ struct PadInput {
 /** The HUD: health, sanity, police, cash, what's in your hand; and the screen when you go down. */
 struct HudView {
   float health = 100, sanity = 100;
-  int wanted = 0, maxWanted = 5, cash = 0;
+  int wanted = 0, maxWanted = 5;
+  double cash = 0;  // pounds and pence (as an int, a £4.20 pint left £95 showing for £95.80)
   std::string weapon, word, cause;
 };
 
@@ -126,6 +128,8 @@ class Script {
 
   /** Llanbedr airfield (airfield.json's text): its runways, aprons and hangars, for its aircraft. */
   int setAirfield(const std::string& json);
+  /** The lakes and the reservoir (water.json): where cars stop, and the reservoir's private land. */
+  int setWater(const std::string& json);
 
   /** The trains (railway-built.json's text), on the floor; returns how many stations. */
   int createTrains(const std::string& railJson);
@@ -155,7 +159,8 @@ class Script {
     bool unlit = false;  // a flame or smoke: its own colour, not lit
   };
   /** The movers seen from the camera at (camX, camZ): those too far off to see are left out. */
-  void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX = 0, float camZ = 0);
+  /** `removed`: shapes no longer in the scene, to free. */
+  void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX = 0, float camZ = 0, std::vector<int>* removed = nullptr);
 
   HudView hud();
   /** The maps' markers (the web game's, ui/mapMarkers.ts). */
@@ -178,6 +183,8 @@ class Script {
   std::vector<Board> boards(float x, float z);
   /** You, at (x, z) (the large map's "go there"). */
   void teleport(float x, float z);
+  /** Face `heading` (radians). */
+  void face(float heading);
   /** The splash's line `seconds` into the load (src/ui/loading.ts), from `start`, in `lang`. */
   std::string loadingLine(float seconds, int start, const std::string& lang);
 

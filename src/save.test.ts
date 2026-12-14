@@ -76,3 +76,15 @@ test("cash is kept to the penny", () => {
   const back = parseSave(serialiseSave({ ...state, cash: 96.5 }));
   expect(back?.cash).toBe(96.5);
 });
+
+test("impossible values in a save are brought back within reason", () => {
+  const s = parseSave(serialiseSave({ ...state, pitch: 10, car: { x: 0, z: 0, heading: 0, speed: 1e6 } }))!;
+  expect(s.pitch).toBeLessThan(Math.PI / 2);
+  expect(s.car!.speed).toBeLessThanOrEqual(80);
+});
+
+test("a game saved while you were down says so (you come round at a health centre); otherwise nothing", () => {
+  expect(parseSave(serialiseSave({ ...state, down: true }))?.down).toBe(true);
+  expect(parseSave(serialiseSave(state))?.down).toBeUndefined();
+  expect(parseSave(JSON.stringify({ ...state, down: "yes" }))?.down).toBeUndefined();
+});
