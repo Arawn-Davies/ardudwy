@@ -1,15 +1,15 @@
 # Ardudwy: handoff
 
-Written 2026-12-12 22:22 GMT. State of the project for whoever picks it up
+Written 2026-12-12; brought up to date 2026-12-14. State of the project for whoever picks it up
 next, human or agent. `README.md` and the rest of `docs/` cover how to build and play; this covers
 where things stand, what was decided and why, and what to do next.
 
 ## What this is
 
-An open-world sandbox game set in Harlech, Gwynedd, in the browser, built
-from open geodata. "Ardudwy" is a working title. It is an original game in
-the third-person driving-sandbox genre: nothing is taken from any existing
-game, and the title must not be patterned on one.
+An open-world sandbox game set on the Ardudwy coast of Gwynedd (Llanbedr, Harlech, over Pont Briwet to
+Porthmadog and Tremadog), in the browser, built from open geodata, with a native homebrew port for the
+Switch. It is an original game in the third-person driving-sandbox genre: nothing is taken from any
+existing game, and the title must not be patterned on one.
 
 The measure of success is that someone who knows Harlech recognises it. The
 design is `docs/superpowers/specs/2026-12-12-harlech-open-world-design.md`;
@@ -17,48 +17,32 @@ the plan for the first build step is in `docs/superpowers/plans/`.
 
 ## Where things stand
 
-Updated 2026-12-12 23:03 GMT.
-
-| Branch | Remote | Contains |
-|---|---|---|
-| `main` | pushed | Terrain, roads, castle, buildings, water, vegetation, solid floor, start view |
-| `walking` | **local only** | Walking, levels of detail, the car, solid buildings, pedestrians, grip, handoff |
-| `ground-detail` | **local only** | Everything on `walking`, then: land cover, combat and wanted level, trees off roads, human figures, roofs and scale, sky and shadows, walls and fences, rolling car, glass and driver, saving, interiors |
-
-GitHub: `Arawn-Davies/ardudwy`, **private**. `ground-detail` is checked out
-and clean. Nothing since `main` has been pushed.
-
-Reviewed by a fresh reviewer, with fixes applied: everything up to `9e1dec9`
-(its fixes are `64ab1ec`). **Not yet reviewed:** everything after `64ab1ec`
-on `ground-detail` (combat onwards), plus vegetation, recovered buildings and
-the start view on `main`.
-
-Checks at the head of `ground-detail`: 280 web tests, 167 pipeline tests,
-`npx tsc --noEmit` clean, `npx vite build` succeeds, 60 fps in headless
-Chrome on an Apple M1 Pro at 1920 × 1080.
+- **GitHub:** `Arawn-Davies/ardudwy`, **public**. `main` is protected by a ruleset: changes go
+  through pull requests, and CI (the web game's tests and build, the pipeline's tests, and the
+  Switch `.nro`) runs on each.
+- **Everything is merged:** the last was #17, the Switch port.
+- **Checks at the head of `main`:** 617 web tests, `npx tsc --noEmit` clean, `npx vite build`
+  succeeds; the Switch port builds, and the desktop build renders.
 
 ## What is in the game now
 
-- **Terrain:** 110 tiles of 256 m at 1 m resolution round Harlech, from Welsh
-  Government LiDAR, three levels of detail, coloured by land cover (fields,
-  gardens, golf course, heath, woodland, marsh, sand, rock, shore).
-- **Backdrop:** OS Terrain 50 out to ±40 km, so Eryri and Llŷn are on the horizon.
-- **Sky and light:** physical sky, afternoon sun from the south-west, soft
-  shadows within 110 m, filmic tone mapping.
-- **Roads and paths:** 919 runs from OpenStreetMap.
-- **Buildings:** 1,367 (165 recovered from LiDAR where the map has none),
-  gabled slate roofs on rectangular ones; 975 have a front door and a
-  furnished ground-floor interior.
-- **Walls, fences, hedges:** 1,385, only where mapped.
-- **Castell Harlech:** LiDAR columns; the inner ward is reachable on foot.
-- **Water:** 28 reservoirs and ponds; a flat placeholder sea.
-- **Vegetation:** about 13,800 trees and 18,200 bushes, kept off roads and paths.
-- **Moving about:** fly, walk (F), drive (V, E). A 90 mph city car, with grip
-  by surface, that rolls on if you bail out. Buildings and castle are solid.
-- **People:** 600 human figures at 0.6 of life size walking streets and
-  paths; they run or fight back; police by wanted level; you can punch or
-  shoot (fists, pistol); health, wanted level, knock-outs.
-- **Saving:** to the browser every two seconds; a reload puts you back.
+See `README.md` and `docs/gameplay.md` for the whole of it. In short:
+
+- **The world:** 16 km of coast from 1 m LiDAR and OpenStreetMap, streamed as you travel: terrain
+  coloured by land cover, roads, buildings with windows, doors and rooms, walls and fences, the
+  castle, water, woods, the Cambrian line and Llanbedr airfield; OS Terrain 50 out to the horizon.
+- **The sky:** a day and night, weather, the moon's real phase, and haze and fog as the air makes
+  them (`src/world/fog.ts`).
+- **Getting about:** walking, cars (yours, or taken from the traffic), bicycles, trains to a
+  timetable with replacement coaches, light aircraft and airliners, the free camera.
+- **The town:** people walking the streets, traffic, pubs with regulars, people indoors to talk to,
+  dealers.
+- **Trouble:** fighting, weapons, a wanted level and the police, substances and their effects,
+  explosions, natural disasters.
+- **The rest:** a pause menu (Options, Video Settings, God Mode, Controls, About), a command
+  console, saving, English and Welsh.
+- **The Switch port** (`ports/`): all of the above, from the same TypeScript run in QuickJS, drawn
+  by a small C++ core; the world baked from the web loader. See `ports/README.md`.
 
 ## How it is put together
 
@@ -134,6 +118,16 @@ residents.
 
 ## Known problems
 
+**Now (2026-12-14)**
+- **The Switch's frame rate on the console itself** hasn't been measured since the performance pass
+  (the stats box and the log now give it); the town's scripts in QuickJS are the likely next cost.
+- **Untried on the console:** the Switch keyboard for the command console, and audio output.
+- On the Switch the platform boards draw over buildings in front of them, and the timetable's
+  columns don't line up (its font isn't fixed-width).
+
+**From 2026-12-12, not all re-checked since** (several are fixed: buildings have windows, doors and
+slate roofs, walls and fences are drawn, the ground is coloured by land cover)
+
 Left alone deliberately; none blocks play.
 
 **Driving and walking**
@@ -165,33 +159,10 @@ Left alone deliberately; none blocks play.
 
 ## What to do next
 
-The owner asked for these on 2026-12-12, in roughly this order. None is
-started.
-
-1. **Review** everything after `64ab1ec` with a fresh reviewer; earlier
-   reviews found real faults every time.
-2. **Interiors with storeys:** upper floors reached by stairs, sized from the
-   building's height; interiors for every building, not just those with a door.
-3. **Money, shops and robbery:** cash, shops selling items (food, health,
-   ammunition, weapons), robbing a till raises the wanted level.
-4. **Drug-taking mechanics:** items with timed effects on screen and on
-   handling, sold or found; design to settle with the owner.
-5. **Better wanted effects and UI:** clearer health, damage and money; a
-   proper wanted display; police cars and road blocks; an Escape menu with
-   settings and an About page.
-6. **More area:** Llanbedr (with the airfield), Llandanwg, Llanfair; then a
-   "Porthmadog" expansion with Tremadog, Ysbyty Alltwen and Penrhyndeudraeth.
-   This needs the streaming work described below first.
-7. **Flight from Llanbedr airfield:** a light aircraft.
-
-Earlier plan for expanding the area, still the right order:
-
-1. Load terrain tiles as you move instead of all up front.
-2. Write roads, buildings, water and plants per tile so they stream too.
-3. Ship each tile coarse first and its full detail on approach.
-4. Speed up the per-building pipeline steps.
-5. Widen `world.toml`, run `refresh-osm`, `fetch`, `coverage`, `build`.
-6. Check the known places and the drive between them.
+1. **Measure the Switch on the console** (the stats box, `ardudwy.log`, `ports/switch/sample.sh`) and
+   take the next performance step from what it shows.
+2. **The rough edges above.**
+3. **The Xbox:** a UWP build in Developer Mode (`ports/xbox/README.md`).
 
 ## Working rules the owner has set
 

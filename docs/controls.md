@@ -19,8 +19,8 @@ buttons when one is in use.
 | Aim down the sights (with a gun) | hold right button | hold LT |
 | Weapon wheel (time slows; scroll to change the weapon in a slot) | hold Q | hold LB |
 | Weapon slot | 1 to 5 | D-pad left / right |
-| Reload | R | X (with a gun) |
-| Choose what to take / take it | T / G | RB / X |
+| Reload | R | X (with a gun in hand) |
+| Choose what to take / take it | T / G | RB / X (for five seconds after RB chooses, X takes it even with a gun in hand) |
 | Order at the bar | C | B |
 | Timetable for the nearest station or bus stop | J | |
 | Bring your car to the nearest road | V | R3 |
@@ -48,15 +48,18 @@ offers the garage's terms for a wrecked one.
 | Rudder | Z / X | |
 | Brakes (on the ground, throttle closed) | hold S | hold LT |
 | Climb out (stopped on the ground) / bail out under a parachute (in the air) | E | Y |
+| Cut away the parachute (and fall) | E | Y |
 
 Take off past the aircraft's lift-off speed (about 55 knots for a light aircraft, 150 for a
 twin-jet, 165 for a wide-body) and pull the nose up. Land gently and with the wings level:
-anything else is a crash.
+anything else is a crash. An aircraft you bail out of flies on until it comes down, and goes up when
+it does. A landing faster than about 11 m/s (a 6 m drop) hurts, and from about 30 m it kills.
 
 ## The free camera
 
 F (View on a controller) switches between walking and the free camera. Flying free, W A S D move,
-Space and C go up and down, and Shift is fast.
+Space and C go up and down, and Shift is fast. Switching back puts you on foot exactly where the camera
+was, even in mid-air (and you fall from there).
 
 ## Maps
 
@@ -103,3 +106,8 @@ back through what you've typed, Tab finishes a command's name, and Esc or `` ` `
 Add a grid reference to the address, for example
 `?e=258480&n=331046&h=140&heading=90&pitch=-30` (easting, northing, height in metres, and compass
 heading and pitch in degrees). The game starts there in the free camera.
+
+## On the Switch
+
+The Switch port's buttons are in [ports/switch/README.md](../ports/switch/README.md), and in its pause
+menu under Controls.

@@ -36,6 +36,10 @@ beyond come from OS Terrain 50.
 - **The clock.** Time passes at a minute every two seconds, so a day lasts 48 minutes. A new game
   starts on today's date.
 - **Weather.** It turns between clear, cloudy, rain and fog.
+- **Haze and fog.** Light dies away with distance as it does in real air: you can see about 30 km on
+  a clear day, 16 km when it's cloudy, 7 km in rain and 800 m in fog. The air thins with height, so
+  on a clear day the far hills go blue-grey, and a fog lies in the valleys and over the bay with the
+  hilltops standing out of it.
 - **After dark.** Street lamps light the road, windows glow, cars run with their headlights on, and
   the castle is floodlit. Stars come out where the sky is clear, and the moon rises with its real
   phase for the date.
@@ -95,7 +99,10 @@ on the airside except the staff, a fire engine and an ambulance.
 - **Landing and crashing.** Land gently with the wings level. A crash leaves a burnt, broken wreck
   where it came down.
 - **Bailing out.** E in the air bails you out under a parachute. The aircraft flies on, nose
-  dropping, until it comes down.
+  dropping, until it comes down, and goes up in a fireball. E again cuts the parachute away, and you
+  fall.
+- **Falling.** Coming down harder than about 11 m/s (a 6 m drop) hurts, and from about 30 m it
+  kills. Leaving the free camera puts you exactly where it was, even in mid-air.
 
 ### The map
 
@@ -181,13 +188,15 @@ cross onto or off the land through the open gate.
 
 ## God Mode and the console
 
-God Mode, in the pause menu, bends the rules while it's switched on. It's kept between visits.
+God Mode, in the pause menu, bends the rules while it's switched on. It's kept between visits. Its
+quick actions come first, at the top: the spawns, every weapon, five of everything, full health,
+£1,000, sobering up, mending the car and starting a disaster.
 - **Rules you can switch off.** Infinite health, sanity or ammo, rapid fire, no car damage, and the
   wanted level held at any number of stars.
 - **What you can tune.** The speed of time, walking speed, car power, traffic, fixed weather and
   the time of day.
-- **What it can hand you.** Every weapon, five of every substance (or five of one you choose), £1,000, a repaired car, and
-  teleporting to any town, station or pub.
+- **What it can hand you.** Every weapon, five of every substance (or five of one you choose), full
+  health, £1,000, a repaired car, and teleporting to any town, station or pub.
 - **Spawning.** A car, a bicycle, a light aircraft, a twin-jet or a wide-body.
 
 The command console (`` ` ``) does much of the same from the keyboard. See
@@ -216,4 +225,11 @@ for now.
 ## Saving
 
 The game saves itself in the browser every couple of seconds, so a refresh puts you back where you
-were. The pause menu holds your settings, also kept between visits.
+were. The pause menu holds your settings, also kept between visits. The Switch port keeps the same
+save, in the same format, on the SD card.
+
+## Loading
+
+While the world loads, the splash screen shows a bar and a line about what's going on round here
+(nipping to the shop, filling up in Porthmadog because Harlech's fuel is daylight robbery, and the
+like), in English or Welsh.

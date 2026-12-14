@@ -1,23 +1,30 @@
 # Native ports
 
-The browser game in `src/` is the main version. The native ports exist to run it where a browser
-can't: on a Switch (homebrew), and later on an Xbox in Developer Mode. They are built to share as much
-as possible, so that a fix lands everywhere and the versions can't drift apart.
+The browser game in `src/` is the main version. The native ports run it where a browser can't: on a
+Switch (homebrew) now, and on an Xbox in Developer Mode later. They share as much as they can, so a fix
+lands everywhere and the versions can't drift apart. The Switch port plays the whole game: the same
+world, people, traffic, trains, buses, cars, bikes, aircraft, fighting, pubs, menus, God Mode, console,
+saves, weather, fog, disasters and sound.
 
 ## What's shared, and how
 
 | Layer | Where | Shared by |
 |---|---|---|
-| The world: terrain, roads, buildings, water, places | `public/world/`, from the pipeline | the web game and every port, as the same files |
-| The rules: walking, the camera, place names, the language, going-down words | `src/` (TypeScript), entered through `src/shared/port.ts` | the web game directly; each port runs them as one bundle (`ports/build/logic.js`) in [QuickJS](https://github.com/quickjs-ng/quickjs) |
-| The look: colours, sea level | `src/shared/look.ts` | the web game imports it; the ports read it from the bundle |
-| Loading, meshes, drawing (OpenGL ES 3.0), streaming | `ports/core/` (C++) | every native port |
-| Window, GL context, controller, clock | `ports/sdl/main.cpp` (SDL2) | every native port |
+| The world: terrain, roads, buildings, water, places | `public/world/`, from the pipeline, baked for the ports by `ports/bake.sh` | the web game and every port |
+| The scenery `main.ts` builds (railway, platforms, lamps, clutter, bus stops, signs) | captured from a dev build in headless Chrome by `ports/capture.sh` | baked in with the world |
+| The rules: everything that plays | `src/` (TypeScript), entered through `src/shared/port.ts` | the web game directly; each port runs them as one bundle (`ports/build/logic.js`) in [QuickJS](https://github.com/quickjs-ng/quickjs) |
+| The look: colours, sea level, the fog's GLSL | `src/shared/look.ts`, `src/world/fog.ts` | the web game imports them; the ports read them from the bundle |
+| The sound effects | `src/audio/synth.ts` | the web game renders them live; the build renders takes for the ports (`ports/core/js/sounds.ts`) |
+| Loading, meshes, drawing (OpenGL ES 3.0), streaming, the HUD | `ports/core/` (C++) | every native port |
+| Window, GL context, controller, audio, clock | `ports/sdl/` (SDL2) | every native port |
 | Packaging | `ports/switch/`, `ports/desktop/`, `ports/xbox/` | one per platform: the only code that differs |
 
-The rules are tested once, by the web game's tests (`npm test`, including `src/shared/port.test.ts`).
-Adding a rule to a port means exporting it through `src/shared/port.ts`, not rewriting it in C++.
-C++ only does what JavaScript can't do there: the GPU, the files and the controller.
+Wherever the port needed something that lived inline in `main.ts`, it moved into a shared module
+both versions use (the traffic, the trains, the airport, the menus, God Mode, the console, the bus
+service, the disasters, the explosions, the map markers, saving, the fog, the sound). The rules are
+tested once, by the web game's tests (`npm test`). Adding a rule to a port means exporting it through
+`src/shared/port.ts`, not rewriting it in C++. C++ only does what JavaScript can't do there: the GPU,
+the files, the controller and the audio.
 
 OpenGL ES 3.0 runs on all of them: the Switch (Mesa), Linux and macOS desktops, and the Xbox and
 Windows through ANGLE (ES on Direct3D).
@@ -27,18 +34,23 @@ Windows through ANGLE (ES on Direct3D).
 ```
 ports/
   CMakeLists.txt     one build for every target (GLM and QuickJS-ng fetched at pinned versions)
-  core/src/          world.*, geometry.*, render.*, script.* (the QuickJS host), app.* (the game loop)
-  core/js/           the Vite config that bundles src/shared/port.ts into ports/build/logic.js
+  bake.sh            the world, baked for the ports into ports/build/world/ (runs only when it's changed)
+  capture.sh         main.ts's scenery, captured from a dev build (needs Google Chrome)
+  core/src/          app.* (the game loop, the HUD), pack.* (the baked world, streamed on a thread),
+                     render.* (the shader, LODs), geometry.*, script.* (the QuickJS host), map.*,
+                     postfx.* (what you've taken does to the view), splash.*, text.*
+  core/js/           the bundle's Vite config, the bake, the capture, the sound renderer
   core/third_party/  nlohmann/json, the glad GLES 3.0 loader (generated)
-  sdl/main.cpp       the SDL2 shell
+  sdl/               main.cpp (the shell: window, controller, the Switch's keyboard), audio.* (the mixer)
   desktop/           Linux build and screenshots, in Docker
-  switch/            the .nro, with devkitPro's toolchain in Docker
+  switch/            the .nro, with devkitPro's toolchain in Docker; the debugger and the sampler
   xbox/              the plan for a UWP build in Developer Mode
 ```
 
 ## Building
 
-Everything builds in Docker, so nothing is installed on the host.
+Everything builds in Docker, so nothing is installed on the host (the bake and the sounds run in the
+project's own Node).
 
 ```sh
 ports/desktop/build.sh                                        # ports/desktop/out/ardudwy (Linux)
@@ -46,27 +58,26 @@ ports/desktop/build.sh shot 109 140 ports/desktop/out/h.png    # render a frame 
 ports/switch/build.sh                                         # ports/switch/out/ardudwy.nro
 ```
 
-## What's there so far
+A shot takes these, as environment variables:
 
-- **Milestone 1:** the whole map's terrain from the coarse heights, coloured by land cover; the
-  backdrop hills, the sea, lakes and roads, streamed within 2.6 km; walking (the web game's walker),
-  the follow camera, the place name.
-- **Milestone 2:**
-  - **Buildings** come from the web game's own builders: walls with window openings, pitched slate
-    roofs, glass, frames and doors.
-  - **Trees and bushes** come from the web game's own plant shapes and placement, drawn instanced.
-  - **The clock, the weather and the light** are the web game's own, so the sun moves, the haze
-    follows the weather, and windows light up after dark.
-  - **On-screen text:** place, date, time, weather and moon, in English or Welsh (DejaVu Sans Bold,
-    with Latin Extended-A for ŵ and ŷ).
-  - **The splash screen** with the logo, while the world loads.
-- **Background building:** each square's buildings and plants are built on a thread of their own
-  (`core/src/builder.*`), with a second QuickJS runtime running the same bundle. A square takes 40 to
-  200 ms of JavaScript, so walking never waits on it.
+| | |
+|---|---|
+| `FRAMES=` | frames to run before the picture (default 240) |
+| `TIME=hh:mm` | the time of day |
+| `PRESS=a,b,...` | buttons, one every 4 frames: `plus a b x y up down left right rb fly`, and `gas` / `rise` held from then on |
+| `CMD=`, `CMD2=` | console lines run once the game's up (`CMD="weather fog"`) |
+| `SAVE=dir/` | keep a save there (otherwise nothing is kept) |
 
-**Next, in order:**
-- The castle.
-- People and traffic (their rules are already TypeScript).
-- Cars.
-- Aircraft.
-- The menu and settings.
+## Performance
+
+The Switch draws what the web game draws, with distance doing the work, as BOTW-class engines do:
+
+- **Terrain:** every terrain grid gets coarser versions (every 2nd, 4th and 8th point), made in the
+  loader thread from the same vertices with the skirts kept, so tiles at different detail show no
+  gaps.
+- **Trees:** past 300 m they're an eight-triangle stand-in built from the tree's own canopy.
+- **Fog:** whatever it hides entirely isn't drawn.
+- **Moving things:** anything too far off to see is left out before it reaches the renderer.
+
+The stats box top left gives frames a second, triangles, draw calls and each part of the frame's CPU
+time, and it's logged to the card every five seconds.
