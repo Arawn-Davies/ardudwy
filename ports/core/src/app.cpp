@@ -1,4 +1,5 @@
 #include "app.h"
+#include "files.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -21,7 +22,7 @@ constexpr int UPLOADS_PER_FRAME = 2;  // units uploaded a frame (the rest wait t
 constexpr float BIG = 20000;          // metres across: the backdrop, pushed back in depth
 
 std::string readText(const std::string& path) {
-  std::ifstream f(path, std::ios::binary);
+  std::ifstream f(filePath(path), std::ios::binary);
   std::stringstream ss;
   ss << f.rdbuf();
   return ss.str();
@@ -197,8 +198,50 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   const auto ms = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
   const auto f0 = Clock::now();
   auto f1 = f0, f2 = f0, f3 = f0;
+  // a keyboard's keys, pressed and held, as the menu's and the large map's moves (the rules see them as
+  // they are, for what you're doing): the arrows and W A S D
+  bool kUp = false, kDown = false, kLeft = false, kRight = false;
+  for (const auto& k : pad.keysPressed) {
+    kUp |= k == "lookUp" || k == "forward";
+    kDown |= k == "lookDown" || k == "back";
+    kLeft |= k == "lookLeft" || k == "left";
+    kRight |= k == "lookRight" || k == "right";
+  }
+  float heldX = 0, heldY = 0;
+  for (const auto& k : pad.keysHeld) {
+    if (k == "left" || k == "lookLeft") heldX -= 1;
+    if (k == "right" || k == "lookRight") heldX += 1;
+    if (k == "forward" || k == "lookUp") heldY -= 1;
+    if (k == "back" || k == "lookDown") heldY += 1;
+  }
+  heldX = std::clamp(heldX, -1.0f, 1.0f);
+  heldY = std::clamp(heldY, -1.0f, 1.0f);
+  // Esc on a keyboard, as the web game's: back a page in the menu (+ on a controller shuts it), and puts away
+  // a conversation, the bar, the garage's offer or the timetable rather than opening the menu over them
+  const bool esc = std::find(pad.keysPressed.begin(), pad.keysPressed.end(), "escape") != pad.keysPressed.end();
+  const bool escBack = esc && menu_.open && !menu_.h1;
+  const bool escDialog = esc && !menu_.open && (view_.talkPick >= 0 || !view_.panel.empty());
+  // the menu with a mouse: the button under the pointer is highlighted when it moves over it, a click presses
+  // it (on a slider, sets it where it's clicked), and the wheel moves up and down the page
+  if (menu_.open) {
+    const MenuHit* hit = nullptr;
+    for (const auto& h : menuHits_)
+      if (pad.pointerX >= h.x && pad.pointerX <= h.x + h.w && pad.pointerY >= h.y && pad.pointerY <= h.y + h.h) hit = &h;
+    const bool moved = pad.pointerX != pointerX_ || pad.pointerY != pointerY_;
+    if (hit && (moved || pad.click)) script_->menuCommand("focus:" + std::to_string(hit->focus));
+    if (hit && pad.click) {
+      if (hit->slider && hit->trackW > 0)
+        script_->menuCommand("slide:" + std::to_string(std::clamp((pad.pointerX - hit->trackX) / hit->trackW, 0.0f, 1.0f)));
+      else script_->menuCommand("choose");
+    }
+    for (int k = 0; k < std::abs(pad.wheel); k++) script_->menuCommand(pad.wheel > 0 ? "up" : "down");
+    if ((hit && (moved || pad.click)) || pad.wheel) menu_ = script_->menuView();
+  }
+  pointerX_ = pad.pointerX;
+  pointerY_ = pad.pointerY;
   // the menu: + opens and shuts it; while it's open the game stands still
-  const char* cmd = pad.plus ? "toggle" : !menu_.open ? nullptr : pad.b ? "back" : pad.a ? "choose" : pad.up ? "up" : pad.down ? "down" : pad.left ? "left" : pad.right ? "right" : nullptr;
+  const bool mUp = pad.up || kUp, mDown = pad.down || kDown, mLeft = pad.left || kLeft, mRight = pad.right || kRight;
+  const char* cmd = escBack ? "back" : pad.plus && !escDialog ? "toggle" : !menu_.open ? nullptr : pad.b ? "back" : pad.a ? "choose" : mUp ? "up" : mDown ? "down" : mLeft ? "left" : mRight ? "right" : nullptr;
   if (cmd) {
     script_->menuCommand(cmd);
     menu_ = script_->menuView();
@@ -206,6 +249,13 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   // the large map (D-pad up, as the web pad's): the left stick moves it, the D-pad's left and right zoom,
   // A brings it back to you, X takes you to its middle, B or D-pad up closes it; the game goes on
   PadInput in = pad;
+  if (escDialog) {
+    in.plus = false;
+    in.b = true;  // (B puts each of them away)
+  }
+  if (pad.cornerMap) cornerShown_ = !cornerShown_;
+  // the mouse wheel off the large map: the rules' scroll (the weapon in the wheel's slot)
+  if (pad.wheel && !bigOpen_ && !menu_.open) in.keysPressed.push_back(pad.wheel > 0 ? "wheelUp" : "wheelDown");
   if (!menu_.open) {
     if (!bigOpen_ && pad.up && view_.talkPick < 0) {
       bigOpen_ = true;
@@ -215,16 +265,18 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       if (pad.b || pad.up) bigOpen_ = false;
       if (pad.left) bigRange_ = std::min(12000.0f, bigRange_ * 1.25f);
       if (pad.right) bigRange_ = std::max(200.0f, bigRange_ * 0.8f);
+      if (pad.zoom || pad.wheel) bigRange_ = std::clamp(bigRange_ * std::pow(0.8f, float(pad.zoom + pad.wheel)), 200.0f, 12000.0f);  // +/−, the wheel
       if (pad.a) bigPanned_ = false;
       const float dz = 0.15f;
-      if (std::fabs(pad.moveX) > dz || std::fabs(pad.moveY) > dz) {
+      const float panX = std::clamp(pad.moveX + heldX, -1.0f, 1.0f), panY = std::clamp(pad.moveY + heldY, -1.0f, 1.0f);  // (the stick, or W A S D / the arrows)
+      if (std::fabs(panX) > dz || std::fabs(panY) > dz) {
         if (!bigPanned_) {
           bigX_ = view_.x;
           bigZ_ = view_.z;
           bigPanned_ = true;
         }
-        bigX_ += pad.moveX * dt * bigRange_ * 0.6f;
-        bigZ_ += pad.moveY * dt * bigRange_ * 0.6f;
+        bigX_ += panX * dt * bigRange_ * 0.6f;
+        bigZ_ += panY * dt * bigRange_ * 0.6f;
       }
       if (pad.x) {
         script_->teleport(bigPanned_ ? bigX_ : view_.x, bigPanned_ ? bigZ_ : view_.z);
@@ -441,15 +493,24 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   drawPerf(width, height);
 }
 
+std::string App::keymap() { return script_->keymap(); }
+
+void App::benchView(float x, float z, float yaw, const std::string& time, const std::string& weather) {
+  script_->teleport(x, z);
+  script_->face(yaw);
+  script_->command("time " + time);
+  script_->command("weather " + weather);
+}
+
 void App::hud(int width, int height) {
   screenH_ = height;
   const HudView h = script_->hud();
   // the corner map, top right; under it where you are, the date, the time and the weather, as the web game's
   const float s = height / 720.0f;
   const float mapSize = 150 * s;
-  map_->draw(width, height, 8 * s, 56 * s, mapSize, view_.x, view_.z, view_.yaw);
+  if (cornerShown_) map_->draw(width, height, 8 * s, 56 * s, mapSize, view_.x, view_.z, view_.yaw);
   text_->begin(width, height);
-  if (map_->ready()) drawMarks(view_.x, view_.z, 400, width - 8 * s - mapSize, 56 * s, mapSize, mapSize, true, false);
+  if (cornerShown_ && map_->ready()) drawMarks(view_.x, view_.z, 400, width - 8 * s - mapSize, 56 * s, mapSize, mapSize, true, false);
   // the bar across the top, as the web game's: Health and Sanity as bars, Police as rings, cash, and what's in your hand
   {
     const float fs = 15 * s, bh = 26 * s, bw = 70 * s, gap = 16 * s;
@@ -621,6 +682,19 @@ void App::drawMenu(int width, int height) {
   // lay the items out first, to size the card
   struct Box { float x, y, w, h; const MenuView::Item* item; };
   std::vector<Box> boxes;
+  menuHits_.clear();
+  // each button's place among the buttons (the notes between them aren't buttons): what "focus:N" names
+  std::vector<std::pair<const MenuView::Item*, int>> places;
+  {
+    int n = 0;
+    for (const auto& it : menu_.items)
+      if (it.kind != "note") places.push_back({&it, n++});
+  }
+  auto placeOf = [&places](const MenuView::Item* it) {
+    for (const auto& p : places)
+      if (p.first == it) return p.second;
+    return -1;
+  };
   const float inner = cw - pad * 2, colW = menu_.grid ? (inner - 12 * s) / 2 : std::min(inner, 360 * s);
   const float colX = menu_.grid ? x0 + pad : x0 + (cw - colW) / 2;
   float y = 0;
@@ -673,6 +747,7 @@ void App::drawMenu(int width, int height) {
     if (it.focused) text_->rect(b.x, by + 8 * s, 3 * s, b.h - 16 * s, red);
     const float shift = it.focused ? 3 * s : 0;
     text_->write(it.text, b.x + 16 * s + shift, by + b.h / 2 + 5 * s - (it.at >= 0 ? 4 * s : 0), 15 * s, white);
+    menuHits_.push_back({b.x, by, b.w, b.h, placeOf(&it), it.at >= 0, b.x + 14 * s, b.w - 28 * s});
     if (it.at >= 0) {
       const float tx = b.x + 14 * s, tw = b.w - 28 * s;
       text_->rect(tx, by + b.h - 9 * s, tw * it.at, 3 * s, red);
@@ -683,6 +758,7 @@ void App::drawMenu(int width, int height) {
   if (done) {
     const float by = top + std::min(y, view) + 8 * s;
     text_->rect(x0 + pad, by, inner, bh, red, done->focused ? 0.38f : 0.22f);
+    menuHits_.push_back({x0 + pad, by, inner, bh, placeOf(done), false, 0, 0});
     text_->write(done->text, x0 + cw / 2, by + bh / 2 + 5 * s, 15 * s, white, 0.5f);
   }
   text_->end();

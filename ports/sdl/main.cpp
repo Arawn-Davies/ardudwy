@@ -7,6 +7,7 @@
 #include <SDL.h>
 
 #include "audio.h"
+#include "files.h"
 
 #include <cmath>
 #include <cstdio>
@@ -20,6 +21,7 @@
 
 #include "app.h"
 #include "gl.h"
+#include "json.hpp"
 #include "splash.h"
 #include "text.h"
 
@@ -31,18 +33,38 @@ static const char* LOGIC_FILE = "romfs:/logic.js";
 static const char* LOGO_FILE = "romfs:/logo.png";
 static const char* FONT_FILE = "romfs:/DejaVuSans-Bold.ttf";
 static const char* SOUND_DIR = "romfs:/sounds/";
+static const char* BENCH_VIEWS = "romfs:/views.json";
 #else
-static const char* WORLD_DIR = "ports/build/world/";  // ports/bake.sh
-static const char* LOGIC_FILE = "ports/build/logic.js";
-static const char* LOGO_FILE = "public/logo.png";
-static const char* FONT_FILE = "ports/core/assets/DejaVuSans-Bold.ttf";
-static const char* SOUND_DIR = "ports/build/sounds/";  // ports/core/js/sounds.ts
+#include <filesystem>
+// A desktop's data: beside the app (its folder; on macOS, the bundle's Resources), or,
+// run from the repo, where the build leaves it. The first that's there.
+static std::vector<std::string> dataPlaces(const std::string& name, const char* inRepo) {
+  std::vector<std::string> out;
+  if (char* base = SDL_GetBasePath()) {
+    const std::string b = base;
+    SDL_free(base);
+    out.push_back(b + name);  // beside the program: SDL's base path is the bundle's Resources on macOS
+  }
+  out.push_back(inRepo);
+  return out;
+}
+static std::string dataPath(const std::string& name, const char* inRepo) {
+  for (const auto& p : dataPlaces(name, inRepo))
+    if (std::filesystem::exists(filePath(p))) return p;
+  return inRepo;
+}
+static const std::string WORLD_DIR = dataPath("world/", "ports/build/world/");  // ports/bake.sh
+static const std::string LOGIC_FILE = dataPath("logic.js", "ports/build/logic.js");
+static const std::string LOGO_FILE = dataPath("logo.png", "public/logo.png");
+static const std::string FONT_FILE = dataPath("DejaVuSans-Bold.ttf", "ports/core/assets/DejaVuSans-Bold.ttf");
+static const std::string SOUND_DIR = dataPath("sounds/", "ports/build/sounds/");  // ports/core/js/sounds.ts
+static const std::string BENCH_VIEWS = dataPath("views.json", "ports/views.json");  // the reference views
 #endif
 
 namespace {
 
 std::string readText(const std::string& path) {
-  std::ifstream f(path, std::ios::binary);
+  std::ifstream f(filePath(path), std::ios::binary);
   std::stringstream ss;
   ss << f.rdbuf();
   return ss.str();
@@ -80,11 +102,111 @@ float axis(SDL_GameController* pad, SDL_GameControllerAxis a) {
 void savePpm(const std::string& path, int w, int h) {
   std::vector<unsigned char> px(size_t(w) * h * 4);
   glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
-  std::ofstream f(path, std::ios::binary);
+  std::ofstream f(filePath(path), std::ios::binary);
   f << "P6\n" << w << " " << h << "\n255\n";
   for (int y = h - 1; y >= 0; y--)
     for (int x = 0; x < w; x++) f.write(reinterpret_cast<const char*>(&px[(size_t(y) * w + x) * 4]), 3);
 }
+
+/** A key by its KeyboardEvent.code (the web game's names, as the keymap gives them), as SDL's scancode. */
+SDL_Scancode scancodeOf(const std::string& code) {
+  if (code.size() == 4 && code.rfind("Key", 0) == 0) return SDL_Scancode(SDL_SCANCODE_A + (code[3] - 'A'));
+  if (code.size() == 6 && code.rfind("Digit", 0) == 0) return code[5] == '0' ? SDL_SCANCODE_0 : SDL_Scancode(SDL_SCANCODE_1 + (code[5] - '1'));
+  static const std::vector<std::pair<const char*, SDL_Scancode>> named = {
+      {"Space", SDL_SCANCODE_SPACE}, {"Escape", SDL_SCANCODE_ESCAPE}, {"ShiftLeft", SDL_SCANCODE_LSHIFT}, {"ShiftRight", SDL_SCANCODE_RSHIFT},
+      {"ArrowUp", SDL_SCANCODE_UP}, {"ArrowDown", SDL_SCANCODE_DOWN}, {"ArrowLeft", SDL_SCANCODE_LEFT}, {"ArrowRight", SDL_SCANCODE_RIGHT},
+      {"Equal", SDL_SCANCODE_EQUALS}, {"Minus", SDL_SCANCODE_MINUS}, {"Backquote", SDL_SCANCODE_GRAVE}, {"Slash", SDL_SCANCODE_SLASH}, {"Enter", SDL_SCANCODE_RETURN}, {"Tab", SDL_SCANCODE_TAB}};
+  for (const auto& [name, sc] : named)
+    if (code == name) return sc;
+  return SDL_SCANCODE_UNKNOWN;
+}
+
+/** A key bound to a controller button (the standard layout's number) or to a desktop action. */
+struct KeyBinding {
+  SDL_Scancode key;
+  int button = -1;
+  std::string does;
+};
+
+/** A button of the standard layout pressed this frame, into the input as the controller's press would. */
+void pressButton(PadInput& in, int button) {
+  switch (button) {
+    case 0: in.a = true; break;
+    case 1: in.b = true; break;
+    case 2: in.x = true; break;
+    case 3: in.use = true; break;
+    case 5: in.rb = true; break;
+    case 8: in.fly = true; break;
+    case 9: in.plus = true; break;
+    case 11: in.summon = true; break;
+    case 12: in.up = true; break;
+    case 13: in.down = true; break;
+    case 14: in.left = true; break;
+    case 15: in.right = true; break;
+    default: break;
+  }
+}
+
+/** A button of the standard layout held down, into the input as the controller's would be. */
+void holdButton(PadInput& in, int button) {
+  switch (button) {
+    case 0: in.jump = true; break;
+    case 1: in.sink = true; break;
+    case 4: in.lb = true; break;
+    case 10: in.run = true; break;
+    default: break;
+  }
+}
+
+#ifndef __SWITCH__
+/**
+ * The bench: at each reference view, 5 s to settle, then the frame times for 10 s, unthrottled (no vsync).
+ * Writes view,width,height,frames,mean_ms,p95_ms,fps_mean,fps_p5 to `out`, one row a view. Returns 0, or 1
+ * if the views can't be read.
+ */
+int runBench(App& app, SDL_Window* win, const std::string& viewsFile, const std::string& out) {
+  const nlohmann::json views = nlohmann::json::parse(readText(viewsFile), nullptr, false);
+  if (!views.is_array() || views.empty()) {
+    std::fprintf(stderr, "bench: can't read the views in %s\n", viewsFile.c_str());
+    return 1;
+  }
+  SDL_GL_SetSwapInterval(0);
+  std::ofstream csv(filePath(out));
+  csv << "view,width,height,frames,mean_ms,p95_ms,fps_mean,fps_p5\n";
+  const double freq = double(SDL_GetPerformanceFrequency());
+  for (const auto& v : views) {
+    const std::string name = v.value("name", "view");
+    app.benchView(v.value("x", 0.0f), v.value("z", 0.0f), v.value("yaw", 0.0f), v.value("time", "12:00"), v.value("weather", "clear"));
+    std::vector<double> ms;
+    Uint64 start = SDL_GetPerformanceCounter(), last = start;
+    int w = 0, h = 0;
+    for (;;) {
+      SDL_Event e;
+      while (SDL_PollEvent(&e))
+        if (e.type == SDL_QUIT) return 0;
+      const Uint64 now = SDL_GetPerformanceCounter();
+      const double secs = double(now - start) / freq, dt = double(now - last) / freq;
+      last = now;
+      if (secs > 15) break;
+      SDL_GL_GetDrawableSize(win, &w, &h);
+      app.frame(PadInput{}, float(std::min(dt, 0.1)), w, h);
+      SDL_GL_SwapWindow(win);
+      if (secs > 5) ms.push_back(dt * 1000);
+    }
+    std::sort(ms.begin(), ms.end());
+    double sum = 0;
+    for (double m : ms) sum += m;
+    const double mean = ms.empty() ? 0 : sum / double(ms.size());
+    const double p95 = ms.empty() ? 0 : ms[std::min(ms.size() - 1, size_t(double(ms.size()) * 0.95))];
+    csv << name << ',' << w << ',' << h << ',' << ms.size() << ',' << mean << ',' << p95 << ',' << (mean > 0 ? 1000 / mean : 0) << ','
+        << (p95 > 0 ? 1000 / p95 : 0) << '\n';
+    csv.flush();
+    std::printf("bench: %s %dx%d %zu frames, mean %.2f ms (%.0f fps), 95th %.2f ms\n", name.c_str(), w, h, ms.size(), mean,
+                mean > 0 ? 1000 / mean : 0, p95);
+  }
+  return 0;
+}
+#endif
 
 }  // namespace
 
@@ -124,10 +246,16 @@ int main(int argc, char** argv) {
     return R_SUCCEEDED(rc) ? std::string(out) : std::string();
   };
 #endif
-  std::string logic = LOGIC_FILE, shot, splashShot, presses;
+  std::string logic = LOGIC_FILE, shot, splashShot, presses, bench, benchOut = "bench.csv";
+  bool retina = false;  // (the bench at the screen's full sharpness, not the size asked for)
+  bool sizeGiven = false;
   int frames = 120, width = 1280, height = 720;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
+    if (a == "--version") {  // (before any window: a check a build machine without a GPU can run)
+      std::printf("Ardudwy 0.1.0\n");
+      return 0;
+    }
     if (a == "--world" && k + 1 < argc) cfg.worldDir = argv[++k];
     else if (a == "--logic" && k + 1 < argc) logic = argv[++k];
     else if (a == "--lang" && k + 1 < argc) {
@@ -148,14 +276,53 @@ int main(int argc, char** argv) {
       std::sscanf(argv[++k], "%d:%d", &h, &m);
       cfg.startMinutes = float(h * 60 + m);
     }
-    else if (a == "--size" && k + 1 < argc) std::sscanf(argv[++k], "%dx%d", &width, &height);
+    else if (a == "--size" && k + 1 < argc) sizeGiven = std::sscanf(argv[++k], "%dx%d", &width, &height) == 2;
+    else if (a == "--bench") {
+      // the frame time at each reference view (ports/views.json, or the file given)
+      bench = k + 1 < argc && argv[k + 1][0] != '-' ? argv[++k] : BENCH_VIEWS;
+      if (!sizeGiven) width = 1920, height = 1080;  // (the web game's render cap, unless --size)
+    } else if (a == "--out" && k + 1 < argc) benchOut = argv[++k];
+    else if (a == "--retina") retina = true;
   }
   cfg.logicSource = readText(logic);
   if (cfg.logicSource.empty()) {
     std::fprintf(stderr, "can't read %s\n", logic.c_str());
+#ifndef __SWITCH__
+    if (shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr)
+      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", ("Ardudwy can't read its rules (" + logic + "): the download is incomplete.").c_str(), nullptr);
+#endif
     return 1;
   }
 
+#ifndef __SWITCH__
+  // saves and settings: in the player's own app folder (macOS ~/Library/Application Support/Ardudwy, Windows
+  // %APPDATA%\Ardudwy), unless --save gave somewhere; not for a check run (a shot or the bench), which
+  // mustn't move where the player's game resumes
+  if (cfg.saveDir.empty() && shot.empty() && bench.empty())
+    if (char* pref = SDL_GetPrefPath("Ardudwy", "Ardudwy")) {
+      cfg.saveDir = pref;
+      SDL_free(pref);
+    }
+  // problems before the game starts are said in a box too (a program started from Finder or Explorer has no
+  // console to read), unless it's a check run (a shot, the bench) or a build machine (ARDUDWY_NO_DIALOG)
+  const bool dialogs = shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr;
+  // no world, no game: say where it looked
+  if (!std::filesystem::exists(filePath(cfg.worldDir + "pack.json"))) {
+    std::string looked;
+    for (const auto& p : dataPlaces("world/", "ports/build/world/")) looked += "\n  " + p;
+    if (cfg.worldDir != WORLD_DIR) looked += "\n  " + cfg.worldDir;
+    const std::string said = "Ardudwy can't find its world (looked in:" + looked + "\n). Download the full zip from the share.";
+    std::fprintf(stderr, "%s\n", said.c_str());
+    if (dialogs) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", said.c_str(), nullptr);
+    return 1;
+  }
+#endif
+  // Windows: sharp on a scaled screen (not stretched), and mouse look at the pointer speed set there, as a
+  // browser's is (no effect elsewhere)
+  SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+#ifdef _WIN32
+  SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE, "1");
+#endif
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
     std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
     return 1;
@@ -167,22 +334,90 @@ int main(int argc, char** argv) {
   cfg.playSound = [&audio](const std::string& name) {
     if (audio) audio->play(name);
   };
+#ifdef ARDUDWY_DESKTOP_GL
+  // desktop OpenGL, core profile: 4.1 on macOS (its newest, and only forward-compatible), 3.3 or later elsewhere
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#ifdef __APPLE__
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+#endif
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-  SDL_Window* win = SDL_CreateWindow("Ardudwy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, SDL_WINDOW_OPENGL);
+  // on a desktop, a window you can resize, maximise or make full screen, at the screen's own sharpness; a
+  // shot keeps the size it asked for
+  Uint32 windowFlags = SDL_WINDOW_OPENGL;
+#ifndef __SWITCH__
+  if (shot.empty() && bench.empty()) windowFlags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+  if (retina) windowFlags |= SDL_WINDOW_ALLOW_HIGHDPI;
+#endif
+  SDL_Window* win = SDL_CreateWindow("Ardudwy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
   if (!win) {
     std::fprintf(stderr, "window: %s\n", SDL_GetError());
     return 1;
   }
   SDL_GLContext gl = SDL_GL_CreateContext(win);
-  if (!gl || !gladLoadGLES2(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress))) {
-    std::fprintf(stderr, "OpenGL ES 3.0: %s\n", SDL_GetError());
+#ifdef ARDUDWY_DESKTOP_GL
+  const bool loaded = gl && gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress));
+  const char* needs = "Ardudwy needs OpenGL 3.3 or later";
+#else
+  const bool loaded = gl && gladLoadGLES2(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress));
+  const char* needs = "Ardudwy needs OpenGL ES 3.0";
+#endif
+  if (!loaded) {
+    // said plainly, and in a box where there's a desktop to show one (an old graphics driver, a VM)
+    const char* offered = gl ? reinterpret_cast<const char*>(glGetString ? glGetString(GL_VERSION) : nullptr) : nullptr;
+    const std::string said = std::string(needs) + " (this computer offers: " + (offered ? offered : "none") + "). " + SDL_GetError();
+    std::fprintf(stderr, "%s\n", said.c_str());
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", said.c_str(), win);
     return 1;
   }
   SDL_GL_SetSwapInterval(1);
+#ifndef __SWITCH__
+  // the command console's line, typed in a box over the game (Enter runs it, Esc puts it away); a check run
+  // can give the line instead (ARDUDWY_CONSOLE_LINE)
+  cfg.askText = [win](const std::string& header) -> std::string {
+    if (const char* given = std::getenv("ARDUDWY_CONSOLE_LINE")) return given;
+    Text text(FONT_FILE);
+    std::string line;
+    SDL_StartTextInput();
+    for (bool asking = true; asking;) {
+      SDL_Event e;
+      while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_QUIT) asking = false, line.clear();
+        if (e.type == SDL_TEXTINPUT && std::string(e.text.text) != "`") line += e.text.text;
+        if (e.type == SDL_KEYDOWN) {
+          if (e.key.keysym.scancode == SDL_SCANCODE_RETURN || e.key.keysym.scancode == SDL_SCANCODE_KP_ENTER) asking = false;
+          if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) asking = false, line.clear();
+          if (e.key.keysym.scancode == SDL_SCANCODE_BACKSPACE && !line.empty()) {
+            do line.pop_back();  // (a whole character: UTF-8's continuation bytes with it)
+            while (!line.empty() && (static_cast<unsigned char>(line.back()) & 0xC0) == 0x80);
+          }
+        }
+      }
+      int w = 0, h = 0;
+      SDL_GL_GetDrawableSize(win, &w, &h);
+      const float sc = h / 720.0f;
+      glViewport(0, 0, w, h);
+      text.begin(w, h);
+      text.rect(0, h - 120 * sc, float(w), 120 * sc, glm::vec3(0.05f), 0.92f);
+      text.write(header, 24 * sc, h - 80 * sc, 22 * sc, glm::vec3(0.75f));
+      text.write("> " + line + "_", 24 * sc, h - 36 * sc, 28 * sc);
+      text.end();
+      SDL_GL_SwapWindow(win);
+    }
+    SDL_StopTextInput();
+    return line;
+  };
+#endif
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 
   try {
@@ -218,9 +453,48 @@ int main(int argc, char** argv) {
       cfg.progress = nullptr;
     }
     App& app = *made;
+#ifndef __SWITCH__
+    if (!bench.empty()) return runBench(app, win, bench, benchOut);
+#endif
     SDL_GameController* pad = nullptr;
     for (int k = 0; k < SDL_NumJoysticks() && !pad; k++)
       if (SDL_IsGameController(k)) pad = SDL_GameControllerOpen(k);
+    // the keyboard, from the rules' keymap (src/input/keymap.ts): each key a controller button or an action
+    std::vector<KeyBinding> keymap;
+    for (const auto& k : nlohmann::json::parse(app.keymap(), nullptr, false)) {
+      if (!k.is_object() || !k.contains("code")) continue;
+      KeyBinding b{scancodeOf(k["code"].get<std::string>())};
+      if (b.key == SDL_SCANCODE_UNKNOWN) continue;
+      if (k.contains("button")) b.button = k["button"].get<int>();
+      else if (k.contains("does")) b.does = k["does"].get<std::string>();
+      keymap.push_back(b);
+    }
+    // a key going down: its button pressed, or its action (the map's zoom and the corner map are the app's)
+    auto keyDown = [&keymap](PadInput& in, SDL_Scancode key) {
+      for (const auto& b : keymap) {
+        if (b.key != key) continue;
+        if (b.button >= 0) pressButton(in, b.button);
+        else if (b.does == "zoomIn") in.zoom++;
+        else if (b.does == "zoomOut") in.zoom--;
+        else if (b.does == "cornerMap") in.cornerMap = true;
+        else in.keysPressed.push_back(b.does);
+      }
+      if (key == SDL_SCANCODE_ESCAPE) in.keysPressed.push_back("escape");  // (the app's: back a page, or away)
+    };
+    // the mouse: captured by a click in the game (it looks round, the buttons fire and aim), freed by Esc.
+    // The click that captures it does nothing else (it isn't a shot) until it's let go. Not on the Switch,
+    // whose touch screen SDL would otherwise pass off as a mouse.
+    bool mouseHeld = false, fireDown = false, aimDown = false, captureClick = false;
+    float pointerX = -1, pointerY = -1;  // the pointer while the mouse is free (drawable pixels): the menu's
+    auto toDrawable = [win](float x, float y, float& ox, float& oy) {  // (window points to drawable pixels)
+      int ww = 1, wh = 1, dw = 1, dh = 1;
+      SDL_GetWindowSize(win, &ww, &wh);
+      SDL_GL_GetDrawableSize(win, &dw, &dh);
+      ox = x * float(dw) / float(std::max(ww, 1));
+      oy = y * float(dh) / float(std::max(wh, 1));
+    };
+    float mouseDX = 0, mouseDY = 0;
+    const bool logInput = std::getenv("ARDUDWY_LOG_INPUT") != nullptr;  // (a check: the input each frame)
     Uint64 last = SDL_GetPerformanceCounter();
     bool running = true;
     std::vector<std::string> pressList;
@@ -233,6 +507,8 @@ int main(int argc, char** argv) {
     int shotFrames = 0;
     bool gas = false;  // (scripted: the accelerator held from "gas" on)
     bool rise = false; // (scripted: A held from "rise" on, the free camera climbing, fast)
+    std::vector<SDL_Scancode> scriptedHeld;  // (scripted: keys held from "hold:<code>" on)
+    std::pair<int, int> scriptedPoint{0, 0};  // (scripted: where "point:x,y" last put the pointer)
     for (int frame = 0; running; frame++) {
       SDL_Event e;
       PadInput pressed;
@@ -265,22 +541,45 @@ int main(int argc, char** argv) {
           }
         }
         if (e.type == SDL_KEYDOWN && !e.key.repeat) {
-          switch (e.key.keysym.sym) {
-            case SDLK_ESCAPE: pressed.plus = true; break;
-            case SDLK_e: pressed.use = true; break;
-            case SDLK_f: pressed.fly = true; break;
-            case SDLK_g: pressed.x = true; break;
-            case SDLK_v: pressed.summon = true; break;
-            case SDLK_t: pressed.rb = true; break;
-            case SDLK_RETURN: pressed.a = true; break;
-            case SDLK_BACKSPACE: pressed.b = true; break;
-            case SDLK_UP: pressed.up = true; break;
-            case SDLK_DOWN: pressed.down = true; break;
-            case SDLK_LEFT: pressed.left = true; break;
-            case SDLK_RIGHT: pressed.right = true; break;
-            default: break;
+          keyDown(pressed, e.key.keysym.scancode);
+          // the menu's own keys: Enter chooses and Backspace goes back (as A and B; the arrows move in it: App)
+          if (e.key.keysym.scancode == SDL_SCANCODE_RETURN) pressed.a = true;
+          if (e.key.keysym.scancode == SDL_SCANCODE_BACKSPACE) pressed.b = true;
+          // Esc opens the menu: the pointer's freed to use it, and a click in the game takes it again
+          if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE && mouseHeld) {
+            SDL_SetRelativeMouseMode(SDL_FALSE);
+            mouseHeld = fireDown = aimDown = captureClick = false;
           }
         }
+#ifndef __SWITCH__
+        const bool touch = (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) ? e.button.which == SDL_TOUCH_MOUSEID
+                           : e.type == SDL_MOUSEMOTION ? e.motion.which == SDL_TOUCH_MOUSEID
+                           : e.type == SDL_MOUSEWHEEL ? e.wheel.which == SDL_TOUCH_MOUSEID : false;
+        if (!touch) {
+          if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && app.menuOpen() && e.button.button == SDL_BUTTON_LEFT) {
+            toDrawable(float(e.button.x), float(e.button.y), pointerX, pointerY);
+            pressed.click = true;  // (the menu's: it's used with the pointer free)
+          }
+          if (e.type == SDL_MOUSEBUTTONDOWN) {
+            if (!mouseHeld && !app.menuOpen()) {  // (not while the menu's up: it's used with the pointer free)
+              if (shot.empty()) SDL_SetRelativeMouseMode(SDL_TRUE);
+              mouseHeld = captureClick = true;
+            } else if (mouseHeld && e.button.button == SDL_BUTTON_LEFT) fireDown = true;
+            else if (mouseHeld && e.button.button == SDL_BUTTON_RIGHT) aimDown = true;
+          }
+          if (e.type == SDL_MOUSEBUTTONUP) {
+            if (e.button.button == SDL_BUTTON_LEFT) fireDown = false;
+            if (e.button.button == SDL_BUTTON_RIGHT) aimDown = false;
+            captureClick = false;
+          }
+          if (e.type == SDL_MOUSEMOTION && mouseHeld) {
+            mouseDX += float(e.motion.xrel);
+            mouseDY += float(e.motion.yrel);
+          }
+          if (e.type == SDL_MOUSEMOTION && !mouseHeld) toDrawable(float(e.motion.x), float(e.motion.y), pointerX, pointerY);
+          if (e.type == SDL_MOUSEWHEEL) pressed.wheel += e.wheel.y > 0 ? 1 : e.wheel.y < 0 ? -1 : 0;
+        }
+#endif
       }
       const Uint64 now = SDL_GetPerformanceCounter();
       const float dt = shot.empty() ? float(now - last) / float(SDL_GetPerformanceFrequency()) : 1 / 60.0f;
@@ -302,6 +601,24 @@ int main(int argc, char** argv) {
         in.rb |= p == "rb";
         in.summon |= p == "summon";
         in.fly |= p == "fly";
+        if (p.rfind("key:", 0) == 0) keyDown(in, scancodeOf(p.substr(4)));  // a key, by its code: key:KeyM
+        if (p.rfind("hold:", 0) == 0) scriptedHeld.push_back(scancodeOf(p.substr(5)));  // held from then on
+        if (p.rfind("point:", 0) == 0) {  // the pointer moved to x by y (window points), as a real move: point:640x338
+          SDL_Event m{};
+          m.type = SDL_MOUSEMOTION;
+          std::sscanf(p.c_str() + 6, "%dx%d", &m.motion.x, &m.motion.y);
+          scriptedPoint = {m.motion.x, m.motion.y};
+          SDL_PushEvent(&m);
+        }
+        if (p == "click" || p == "release") {  // the left mouse button, through the same events as a real one
+          SDL_Event m{};
+          m.type = p == "click" ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+          m.button.button = SDL_BUTTON_LEFT;
+          m.button.which = 0;
+          m.button.x = scriptedPoint.first;  // (where the scripted pointer last went)
+          m.button.y = scriptedPoint.second;
+          SDL_PushEvent(&m);
+        }
         gas |= p == "gas";
         rise |= p == "rise";
       }
@@ -315,22 +632,37 @@ int main(int argc, char** argv) {
       in.jump = held(pad, SDL_CONTROLLER_BUTTON_A);
       in.sink = held(pad, SDL_CONTROLLER_BUTTON_B);
       in.lb = held(pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+      // the keys held: buttons as the controller's, actions for the rules to read for what you're doing
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
-      in.moveY += float(keys[SDL_SCANCODE_S]) - float(keys[SDL_SCANCODE_W]);
-      in.moveX += float(keys[SDL_SCANCODE_D]) - float(keys[SDL_SCANCODE_A]);
-      in.lookX += float(keys[SDL_SCANCODE_RIGHT]) - float(keys[SDL_SCANCODE_LEFT]);
-      in.lookY += float(keys[SDL_SCANCODE_DOWN]) - float(keys[SDL_SCANCODE_UP]);
-      in.run = in.run || keys[SDL_SCANCODE_LSHIFT];
-      in.jump = in.jump || keys[SDL_SCANCODE_SPACE];
-      in.sink = in.sink || keys[SDL_SCANCODE_C];
-      in.lb = in.lb || keys[SDL_SCANCODE_Q];
-      in.throttle += float(keys[SDL_SCANCODE_W]);
-      in.brake += float(keys[SDL_SCANCODE_S]);
+      for (const auto& b : keymap) {
+        if (!keys[b.key] && std::find(scriptedHeld.begin(), scriptedHeld.end(), b.key) == scriptedHeld.end()) continue;
+        if (b.button >= 0) holdButton(in, b.button);
+        else if (b.does != "zoomIn" && b.does != "zoomOut" && b.does != "cornerMap") in.keysHeld.push_back(b.does);
+      }
+      if (mouseHeld && !captureClick) {
+        if (fireDown) in.keysHeld.push_back("fire");
+        if (aimDown) in.keysHeld.push_back("aim");
+      }
+      in.mouseDX = mouseDX;
+      in.mouseDY = mouseDY;
+      in.pointerX = pointerX;
+      in.pointerY = pointerY;
+      mouseDX = mouseDY = 0;
+      if (logInput && (in.pointerX >= 0 || in.click)) std::printf("pointer %d: %.0f,%.0f%s\n", frame, in.pointerX, in.pointerY, in.click ? " click" : "");
+      if (logInput && !in.keysHeld.empty()) {
+        std::string held;
+        for (const auto& k : in.keysHeld) held += " " + k;
+        std::printf("input %d:%s\n", frame, held.c_str());
+      }
       if (gas) in.throttle = 1;
       if (rise) in.jump = in.run = true;
 
       int w = width, h = height;
       SDL_GL_GetDrawableSize(win, &w, &h);
+      if (w <= 0 || h <= 0) {  // minimised: nothing to draw (and no aspect to draw it at) until it's back
+        SDL_Delay(16);
+        continue;
+      }
       app.frame(in, dt, w, h);
       if (app.quit()) running = false;
       if (!shot.empty() && app.worldReady()) shotFrames++;  // (counted once the world is up)
@@ -344,6 +676,11 @@ int main(int argc, char** argv) {
   } catch (const std::exception& ex) {
     std::fprintf(stderr, "error: %s\n", ex.what());
     std::fflush(stdout);
+#ifndef __SWITCH__
+    // said in a box too, unless it's a check run (a shot or the bench): a desktop program started from Finder
+    // or Explorer has nowhere else to say it
+    if (shot.empty() && bench.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", (std::string("Ardudwy stopped: ") + ex.what()).c_str(), win);
+#endif
     SDL_Quit();
     return 1;
   }

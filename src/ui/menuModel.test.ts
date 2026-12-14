@@ -89,4 +89,14 @@ describe("the menu model", () => {
     m.adjust(-1);
     expect(w).toBe("rain");
   });
+
+  it("a mouse focuses a given button (by its place among the buttons) and leaves the rest be", () => {
+    const m = createMenuModel();
+    addOptions(m, settings(), () => {}, () => {});
+    m.open();
+    m.focusAt(1);
+    expect(m.focused()?.text()).toBe("Options…");
+    m.focusAt(7); // (no such button: it stays)
+    expect(m.focused()?.text()).toBe("Options…");
+  });
 });

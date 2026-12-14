@@ -23,6 +23,17 @@ struct PadInput {
   bool summon = false;            // R3 pressed: your car brought to you (or the garage, for a write-off)
   // pressed this frame (not held): the menu's buttons
   bool plus = false, a = false, b = false, up = false, down = false, left = false, right = false, rb = false, x = false;
+  // the desktops' keyboard and mouse (src/input/keymap.ts): the actions held and pressed this frame (the
+  // rules turn them into the above, for what you're doing), the mouse moved (pixels), the map's zoom
+  // (+/−, the wheel: notches in), and the corner map shown or hidden (N)
+  std::vector<std::string> keysHeld, keysPressed;
+  float mouseDX = 0, mouseDY = 0;
+  int zoom = 0;
+  int wheel = 0;  // the mouse wheel, notches this frame (up positive): the large map's zoom, else the rules' scroll
+  // the pointer while the mouse is free (drawable pixels; -1: none), and a left click this frame (the menu's)
+  float pointerX = -1, pointerY = -1;
+  bool click = false;
+  bool cornerMap = false;
 };
 
 /** The HUD: health, sanity, police, cash, what's in your hand; and the screen when you go down. */
@@ -181,6 +192,8 @@ class Script {
     std::vector<Row> rows;
   };
   std::vector<Board> boards(float x, float z);
+  /** The desktops' keyboard and mouse map from the rules (src/input/keymap.ts), as JSON. */
+  std::string keymap();
   /** You, at (x, z) (the large map's "go there"). */
   void teleport(float x, float z);
   /** Face `heading` (radians). */

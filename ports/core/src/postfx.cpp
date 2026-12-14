@@ -4,9 +4,7 @@
 
 namespace {
 
-const char* VS = R"(#version 300 es
-precision highp float;
-layout(location = 0) in vec2 aPos;
+const char* VS = R"(layout(location = 0) in vec2 aPos;
 out vec2 vUv;
 void main() {
   vUv = aPos * 0.5 + 0.5;
@@ -14,9 +12,7 @@ void main() {
 }
 )";
 
-const char* FS = R"(#version 300 es
-precision highp float;
-in vec2 vUv;
+const char* FS = R"(in vec2 vUv;
 uniform sampler2D uScene;
 uniform mat3 uMatrix;
 uniform vec3 uOffset;
@@ -39,7 +35,8 @@ void main() {
 
 unsigned compile(unsigned kind, const char* src) {
   unsigned s = glCreateShader(kind);
-  glShaderSource(s, 1, &src, nullptr);
+  const char* parts[2] = {shaderHeader(), src};
+  glShaderSource(s, 2, parts, nullptr);
   glCompileShader(s);
   return s;
 }

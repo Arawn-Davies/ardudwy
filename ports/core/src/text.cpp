@@ -1,4 +1,5 @@
 #include "text.h"
+#include "files.h"
 
 #include <algorithm>
 #include <fstream>
@@ -17,9 +18,7 @@ constexpr int SOLID = 4;  // texels of the solid block, bottom right
 // the characters baked: printable ASCII, Latin-1, Latin Extended-A
 const int RANGES[][2] = {{32, 95}, {160, 96}, {0x100, 128}, {0x2010, 0x30}, {0x2190, 0x10}, {0x2212, 1}};  // (and arrows, and the minus sign)  // ... and dashes, quotes, the ellipsis
 
-const char* VS = R"(#version 300 es
-precision highp float;
-layout(location = 0) in vec2 aPos;
+const char* VS = R"(layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUv;
 layout(location = 2) in vec4 aColour;
 uniform vec2 uScreen;
@@ -32,9 +31,7 @@ void main() {
 }
 )";
 
-const char* FS = R"(#version 300 es
-precision highp float;
-in vec2 vUv;
+const char* FS = R"(in vec2 vUv;
 in vec4 vColour;
 uniform sampler2D uAtlas;
 out vec4 outColour;
@@ -43,7 +40,8 @@ void main() { outColour = vec4(vColour.rgb, vColour.a * texture(uAtlas, vUv).r);
 
 unsigned compile(unsigned kind, const char* src) {
   unsigned s = glCreateShader(kind);
-  glShaderSource(s, 1, &src, nullptr);
+  const char* parts[2] = {shaderHeader(), src};
+  glShaderSource(s, 2, parts, nullptr);
   glCompileShader(s);
   return s;
 }
@@ -61,7 +59,7 @@ unsigned nextCode(const std::string& s, size_t& i) {
 }  // namespace
 
 Text::Text(const std::string& ttf) {
-  std::ifstream f(ttf, std::ios::binary);
+  std::ifstream f(filePath(ttf), std::ios::binary);
   std::vector<unsigned char> font((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   if (font.empty()) return;
   std::vector<unsigned char> atlas(size_t(ATLAS) * ATLAS);

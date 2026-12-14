@@ -1,4 +1,5 @@
 #include "script.h"
+#include "files.h"
 
 #include "json.hpp"
 
@@ -136,7 +137,7 @@ std::string keyFile(JSContext* ctx, JSValueConst key) {
 }
 JSValue storageGet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (storageDir.empty() || argc < 1) return JS_NULL;
-  std::ifstream f(keyFile(ctx, argv[0]), std::ios::binary);
+  std::ifstream f(filePath(keyFile(ctx, argv[0])), std::ios::binary);
   if (!f) return JS_NULL;
   std::stringstream ss;
   ss << f.rdbuf();
@@ -150,7 +151,7 @@ JSValue storageSet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   const char* v = JS_ToCStringLen(ctx, &n, argv[1]);
   bool written = false;
   if (v) {
-    std::ofstream f(path + ".tmp", std::ios::binary | std::ios::trunc);
+    std::ofstream f(filePath(path + ".tmp"), std::ios::binary | std::ios::trunc);
     if (f) {
       f.write(v, std::streamsize(n));
       f.close();
@@ -160,15 +161,15 @@ JSValue storageSet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   JS_FreeCString(ctx, v);
   // only a whole new file replaces the old one: a full card leaves the last good save where it was
   if (!written) {
-    std::remove((path + ".tmp").c_str());
+    removeFile(path + ".tmp");
     return JS_UNDEFINED;
   }
-  std::remove(path.c_str());  // (rename won't replace a file on every system)
-  std::rename((path + ".tmp").c_str(), path.c_str());
+  removeFile(path);  // (rename won't replace a file on every system)
+  renameFile(path + ".tmp", path);
   return JS_UNDEFINED;
 }
 JSValue storageRemove(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-  if (!storageDir.empty() && argc >= 1) std::remove(keyFile(ctx, argv[0]).c_str());
+  if (!storageDir.empty() && argc >= 1) removeFile(keyFile(ctx, argv[0]));
   return JS_UNDEFINED;
 }
 
@@ -255,6 +256,18 @@ View Script::step(const PadInput& pad, float dt) {
   JS_SetPropertyStr(ctx, in, "x", JS_NewBool(ctx, pad.x));
   JS_SetPropertyStr(ctx, in, "left", JS_NewBool(ctx, pad.left));
   JS_SetPropertyStr(ctx, in, "right", JS_NewBool(ctx, pad.right));
+  // the desktops' keyboard and mouse (not set on a controller-only port)
+  if (!pad.keysHeld.empty() || !pad.keysPressed.empty() || pad.mouseDX != 0 || pad.mouseDY != 0) {
+    auto list = [ctx](const std::vector<std::string>& names) {
+      JSValue a = JS_NewArray(ctx);
+      for (size_t k = 0; k < names.size(); k++) JS_SetPropertyUint32(ctx, a, uint32_t(k), JS_NewString(ctx, names[k].c_str()));
+      return a;
+    };
+    JS_SetPropertyStr(ctx, in, "keysHeld", list(pad.keysHeld));
+    JS_SetPropertyStr(ctx, in, "keysPressed", list(pad.keysPressed));
+    JS_SetPropertyStr(ctx, in, "mouseX", JS_NewFloat64(ctx, pad.mouseDX));
+    JS_SetPropertyStr(ctx, in, "mouseY", JS_NewFloat64(ctx, pad.mouseDY));
+  }
   JSValue args[2] = {in, JS_NewFloat64(ctx, dt)};
   JSValue r = JS_Call(ctx, impl_->stepFn, impl_->player, 2, args);
   JS_FreeValue(ctx, args[0]);
@@ -582,6 +595,15 @@ std::string Script::command(const std::string& line) {
 }
 
 void Script::saveGame() { JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "saveGame", 0, nullptr)); }
+
+std::string Script::keymap() {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "keymap", 0, nullptr);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  std::string out = s ? s : "[]";
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  return out;
+}
 
 std::vector<Script::Board> Script::boards(float x, float z) {
   JSValue args[2] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z)};

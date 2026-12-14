@@ -52,3 +52,55 @@ jobs:
           name: ardudwy-nro
           path: ports/switch/out/ardudwy.nro
           if-no-files-found: error
+
+  desktop:
+    # the native desktop game, built on each platform with its own compiler (ports/desktop/native.sh); the
+    # programs only: the world is added on the machine that packages it (ports/desktop/package.sh).
+    # Windows joins the matrix when its build lands.
+    name: Desktop (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest  # (Apple Silicon; a pinned image is retired from under it)
+            artifact: ardudwy-macos
+            program: ports/desktop/out/package/Ardudwy.app/Contents/MacOS/Ardudwy
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: ports/desktop/native.sh
+      - run: ports/desktop/native.sh --gles
+      - name: It runs, and says plainly when there's no world
+        shell: bash
+        env:
+          ARDUDWY_NO_DIALOG: "1"  # (said on the console only: no box to wait on a build machine)
+        run: |
+          "${{ matrix.program }}" --version
+          set +e
+          "${{ matrix.program }}" --world /nonexistent/ > start.txt 2>&1
+          code=$?
+          cat start.txt
+          test $code -eq 1 && grep -q "can't find its world" start.txt
+      - name: Zip (keeping the app bundle whole)
+        shell: bash
+        run: |
+          (cd ports/desktop/out/package && zip -qry ../../../../${{ matrix.artifact }}.zip .)
+          (cd ports/desktop/out/package-gles && zip -qry ../../../../${{ matrix.artifact }}-gles.zip .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}.zip
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}-gles
+          path: ${{ matrix.artifact }}-gles.zip
+          retention-days: 7
+          if-no-files-found: error

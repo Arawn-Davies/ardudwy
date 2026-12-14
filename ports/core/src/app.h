@@ -46,6 +46,12 @@ class App {
   explicit App(const AppConfig& cfg);
   ~App();
   void frame(const PadInput& pad, float dt, int width, int height);
+  /** Whether the pause menu is up (the desktops leave the mouse free while it is). */
+  bool menuOpen() const { return menu_.open; }
+  /** The desktops' keyboard and mouse map, from the rules (JSON). */
+  std::string keymap();
+  /** Put the view at a reference view (the bench's): there, facing `yaw`, at `time` (HH:MM) in `weather`. */
+  void benchView(float x, float z, float yaw, const std::string& time, const std::string& weather);
   const View& view() const { return view_; }
   const Sky& sky() const { return sky_; }
   /** The ground round the start is read before play, so the world is always ready. */
@@ -115,6 +121,17 @@ class App {
   int screenH_ = 720;
   // the large map (D-pad up): open, how far across, where it looks (following you until panned)
   bool bigOpen_ = false, bigPanned_ = false;
+  bool cornerShown_ = true;
+  // where the menu's buttons were drawn (for a mouse): each one's box, its place among the buttons, and for
+  // a slider where its track runs
+  struct MenuHit {
+    float x, y, w, h;
+    int focus;
+    bool slider;
+    float trackX, trackW;
+  };
+  std::vector<MenuHit> menuHits_;
+  float pointerX_ = -1, pointerY_ = -1;  // (the pointer last frame: it focuses only when it moves)  // the corner map (N on a keyboard hides and shows it, as the web game's)
   float bigRange_ = 1800, bigX_ = 0, bigZ_ = 0;
   double townMs_ = 0;  // what the people and traffic cost (logged every 600 frames)
   double townUploadMs_ = 0;
