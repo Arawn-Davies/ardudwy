@@ -55,7 +55,8 @@ beyond come from OS Terrain 50.
 
 ### Cars
 
-A car is parked beside you the first time you walk, and V brings it to you on the nearest road.
+A new game starts on foot by the health centre in Harlech, your car parked nearby; a saved game carries on
+where you were, on your feet if you'd been flying. V brings the car to you on the nearest road.
 Cars are hatchbacks (small, about 84 mph flat out) or SUVs (bigger and stronger, about 98 mph).
 
 - **How it drives.** The car follows the terrain and feels the slope. Tyres have a grip limit: past

@@ -354,7 +354,12 @@ export function loadGame(): [number, number] | null {
     you.say(t(`You come round at ${w.name}.`));
     return [w.x, w.z];
   }
-  const at = saved.mode === "fly" ? saved.camera : saved.mode === "drive" && saved.car ? saved.car : saved.walker;
+  // you start on your feet, on the ground (saved in the free camera, it came up flying), as the web game's
+  if (saved.mode === "fly") {
+    you.controls.respawn(saved.camera.x, saved.camera.z);
+    return [saved.camera.x, saved.camera.z];
+  }
+  const at = saved.mode === "drive" && saved.car ? saved.car : saved.walker;
   return [at.x, at.z];
 }
 /** Where you come round (the nearest health centre, else a street nearby): set once the town's made. */

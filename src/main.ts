@@ -1491,6 +1491,16 @@ async function start(): Promise<void> {
         overlay.say(`You come round at ${wake.name}.`);
       });
   }
+  // you start on your feet, on the ground (a new game, or one saved in the free camera came up flying in mid-air),
+  // unless the address asks for a height to look from (?h=: a view, not a game)
+  if (!/[?&]h=/.test(window.location.search) && controls.mode() === "fly") controls.respawn(camera.position.x, camera.position.z);
+  // a new game starts at the health centre (the start view's spot was the castle's ward, the car parked in it)
+  if (!saved && !asked)
+    void placesReady.then(() => {
+      const start = hospitalWake() ?? nearbyStreet();
+      controls.respawn(start.x, start.z);
+      controls.bringCar(); // (and your car with you, on the road there: not left where the start view was)
+    });
   const save = () => {
     try {
       localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...savedControls(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash, minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next }));
