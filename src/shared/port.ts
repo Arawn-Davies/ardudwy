@@ -537,6 +537,8 @@ let hopObstacles: ObstacleIndex | undefined;
 let airTops: TopIndex | undefined;
 /** Each building's and the castle's footprint's top: stood on, once you're up there (out of the free camera). */
 let topOf = new Map<number[], number>();
+/** Every top you can stand on: the buildings', the castle's, and its cells left open below (the wall-walk). */
+let standTops: TopIndex | undefined;
 /** Whether an aircraft at (x, y, z) has flown into something: below a building's or the castle's top, or (an
  * older bake, without tops) low down by anything solid, as before. */
 const flownInto = (x: number, y: number, z: number, ground: number) =>
@@ -569,8 +571,21 @@ export function setSolids(buffer: ArrayBuffer, tileSize: number): number {
     const tops = Array.from({ length: built }, (_, k) => view.getFloat32(at + 8 + k * 4, true));
     airTops = buildTopIndex(footprints.slice(0, built), tops, tileSize);
     topOf = topsByFootprint(footprints.slice(0, built), tops);
+    // and the castle's cells left open below, after those (a newer bake): stood on, not in your way
+    const open: number[][] = [], openTops: number[] = [];
+    let o = at + 8 + built * 4;
+    if (o + 4 <= buffer.byteLength) {
+      const m = view.getUint32(o, true);
+      o += 4;
+      for (let k = 0; k < m && o + 36 <= buffer.byteLength; k++, o += 36) {
+        open.push(Array.from({ length: 8 }, (_, i) => view.getFloat32(o + i * 4, true)));
+        openTops.push(view.getFloat32(o + 32, true));
+      }
+    }
+    standTops = buildTopIndex([...footprints.slice(0, built), ...open], [...tops, ...openTops], tileSize);
   } else {
     airTops = undefined;
+    standTops = undefined;
     topOf = new Map();
   }
   return n;
@@ -978,7 +993,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     }
   };
   // (outdoors: the ground, or the top of a wall or building you're up on: the castle's wall-walk)
-  const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : Math.max(floorAt(px, pz), look.SEA_LEVEL, topUnder(px, pz, walker.pos.y, airTops)));
+  const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : Math.max(floorAt(px, pz), look.SEA_LEVEL, topUnder(px, pz, walker.pos.y, standTops)));
   const leaveIndoors = () => {
     if (!indoors) return;
     movers.remove(indoors.room);

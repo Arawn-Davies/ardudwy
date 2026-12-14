@@ -89,3 +89,16 @@ describe("standing on tops (the castle's wall-walk)", () => {
     expect(Math.abs(pushed.x) > 2 || pushed.z > -10 || pushed.z < -40).toBe(true);
   });
 });
+
+describe("standing on the castle's cells", () => {
+  const cell = (x: number, z: number) => [x, z, x + 1, z, x + 1, z + 1, x, z + 1];
+  it("holds you on the seam between two cells", () => {
+    const tops = buildTopIndex([cell(0, 0), cell(1, 0)], [20, 20], 8);
+    expect(topUnder(1, 0.5, 20, tops)).toBe(20);
+    expect(topUnder(1.0000001, 0.5, 20, tops)).toBe(20);
+  });
+  it("is the wall-walk under you beside a tower that stands higher", () => {
+    const tops = buildTopIndex([cell(0, 0), cell(1, 0)], [20, 26], 8); // you on the first, the tower the second
+    expect(topUnder(0.9, 0.5, 20, tops)).toBe(20);
+  });
+});

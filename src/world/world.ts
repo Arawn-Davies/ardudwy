@@ -50,6 +50,10 @@ export type LoadResult = {
   solid: number[][];
   /** The height of the top of each of `solid` (a building's roof, the castle's masonry), the same order. */
   solidTops: number[];
+  /** The castle's cells left open below (a mapped path through or along them: a gateway, the wall-walk), with
+   * their tops: walked through on the ground, stood on up top. */
+  openSolid: number[][];
+  openTops: number[];
   /** The land cover at (x, z) by the coarse grid (8 m): "field", "grass", "woodland"..., or undefined off the map. */
   coverAt: (x: number, z: number) => string | undefined;
   /** Every building that was read, with its kind and door. */
@@ -181,6 +185,8 @@ export async function loadWorld(
   const trims: { mesh: THREE.Mesh; x: number; z: number }[] = [];
   const solid: number[][] = [];
   const solidTops: number[] = [];
+  const openSolid: number[][] = [];
+  const openTops: number[] = [];
   let buildingList: Building[] = [];
   let paths: number[][] = []; // every road and path, as flattened x, z points
   let roadList: Road[] = [];
@@ -860,7 +866,12 @@ export async function loadWorld(
           if (Number.isNaN(heights[j * s.cols + i])) continue;
           const x0 = s.x + i * s.cell;
           const z0 = s.z + j * s.cell;
-          if (onPath(x0 + s.cell / 2, z0 + s.cell / 2)) continue;
+          if (onPath(x0 + s.cell / 2, z0 + s.cell / 2)) {
+            // (open below, for the path; its top still stood on, up on the walls)
+            openSolid.push([x0, z0, x0 + s.cell, z0, x0 + s.cell, z0 + s.cell, x0, z0 + s.cell]);
+            openTops.push(heights[j * s.cols + i]);
+            continue;
+          }
           solid.push([x0, z0, x0 + s.cell, z0, x0 + s.cell, z0 + s.cell, x0, z0 + s.cell]);
           solidTops.push(heights[j * s.cols + i]);
         }
@@ -922,7 +933,7 @@ export async function loadWorld(
     const i = Math.round((x - tx * tileSize) / step), j = Math.round((z - tz * tileSize) / step);
     return manifest.cover.classes[c[j * coverSamples + i]];
   };
-  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, solidTops, coverAt, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
+  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, solidTops, openSolid, openTops, coverAt, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
     setPlatforms: (lines: number[][], widths: number[] = []) => {
       // (each with a slope up at either end: a 0.9 m step was a wall, or a lucky jump)
       const ends = lines.flatMap((pl, k) => platformEnds(pl, widths[k] ?? PLATFORM_WIDTH));

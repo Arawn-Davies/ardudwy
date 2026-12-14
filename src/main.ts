@@ -298,6 +298,7 @@ async function start(): Promise<void> {
   let obstacles: ObstacleIndex | undefined;
   let airTops: TopIndex | undefined;
   let topOf = new Map<number[], number>(); // each building's and the castle's top, by footprint
+  let standTops: TopIndex | undefined; // every top you can stand on (the castle's open cells too)
   let hopIndex: ObstacleIndex | undefined; // everything but the fences: what's in your way in a jump
   let buildingIndex: ObstacleIndex | undefined; // the buildings alone (the walking camera keeps out of them)
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
@@ -382,7 +383,7 @@ async function start(): Promise<void> {
       return pedGrid ? avoidInGrid(clear.x, clear.z, radius, pedGrid) : avoidPedestrians(clear.x, clear.z, radius, crowd.pedestrians, crowd.graph);
     },
     (x, z) => (roadIndex && onRoad(x, z, roadIndex) ? ROAD_SURFACE : GROUND_SURFACE),
-    (x, z, feet) => (indoors ? -Infinity : topUnder(x, z, feet, airTops)), // (the castle's wall-walk, a roof)
+    (x, z, feet) => (indoors ? -Infinity : topUnder(x, z, feet, standTops)), // (the castle's wall-walk, a roof)
   );
   const overlay = createOverlay(manifest.attribution);
   controls.setTell((text) => overlay.say(text));
@@ -511,6 +512,8 @@ async function start(): Promise<void> {
   // tree and lamppost under 14 m, as a flat footprint: low over a field was a crash)
   airTops = buildTopIndex(world.solid, world.solidTops, manifest.tileSize);
   topOf = topsByFootprint(world.solid, world.solidTops); // (stood on, once you're up there)
+  // every top you can stand on: the castle's cells left open below for its paths too (the wall-walk)
+  standTops = buildTopIndex([...world.solid, ...world.openSolid], [...world.solidTops, ...world.openTops], manifest.tileSize);
   buildingIndex = obstacles;
 
   // The private reservoir (you hold the key to its gate) and the airfield's airside: no place for walkers or traffic

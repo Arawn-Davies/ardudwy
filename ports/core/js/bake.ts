@@ -376,7 +376,9 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
   // (and at the end, how many of them come first as the buildings and the castle: world.solid, for the walk
   // network to keep its paths out of; a reader that doesn't know it stops before it)
   // (then the tops of those buildings and the castle's cells, f32 each: what an aircraft flies into)
-  const buf = new ArrayBuffer(4 + solids.length * 4 + values * 4 + 8 + world.solid.length * 4);
+  // (then the castle's cells left open below, for its paths: a u32 count, eight f32 corners and the top each,
+  // stood on up on the walls)
+  const buf = new ArrayBuffer(4 + solids.length * 4 + values * 4 + 8 + world.solid.length * 4 + 4 + world.openSolid.length * 9 * 4);
   const view = new DataView(buf);
   let at = 0;
   view.setUint32(at, solids.length, true);
@@ -392,6 +394,15 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
   view.setUint32(at, world.solid.length, true);
   view.setUint32(at + 4, worldSolidParts(world, manifest.tileSize).fences.length, true); // (the fences, right after: hopped in a jump)
   world.solidTops.forEach((top, k) => view.setFloat32(at + 8 + k * 4, top, true));
+  let open = at + 8 + world.solidTops.length * 4;
+  view.setUint32(open, world.openSolid.length, true);
+  open += 4;
+  world.openSolid.forEach((f, k) => {
+    for (const x of [...f, world.openTops[k]]) {
+      view.setFloat32(open, x, true);
+      open += 4;
+    }
+  });
   writeFileSync(out + "solids.bin", new Uint8Array(buf));
   console.log(`solids: ${solids.length} footprints, ${(buf.byteLength / 1048576).toFixed(1)} MB`);
 }

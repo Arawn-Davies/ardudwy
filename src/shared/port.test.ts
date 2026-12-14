@@ -38,9 +38,9 @@ test("the sky: the web game's clock, weather and light", () => {
 });
 
 /** A solids.bin as the bake writes it: footprints, how many are buildings, how many fences after them. */
-function solidsBin(footprints: number[][], built: number, fenced: number, top = 30): ArrayBuffer {
+function solidsBin(footprints: number[][], built: number, fenced: number, top = 30, open: number[][] = []): ArrayBuffer {
   const values = footprints.reduce((s, f) => s + f.length, 0);
-  const buf = new ArrayBuffer(4 + footprints.length * 4 + values * 4 + 8 + built * 4);
+  const buf = new ArrayBuffer(4 + footprints.length * 4 + values * 4 + 8 + built * 4 + (open.length ? 4 + open.length * 9 * 4 : 0));
   const v = new DataView(buf);
   let at = 0;
   v.setUint32(at, footprints.length, true);
@@ -53,6 +53,13 @@ function solidsBin(footprints: number[][], built: number, fenced: number, top = 
   v.setUint32(at, built, true);
   v.setUint32(at + 4, fenced, true);
   for (let k = 0; k < built; k++) v.setFloat32(at + 8 + k * 4, top, true);
+  // the castle's cells left open (a mapped path through them: a gateway, the wall-walk): eight values and a top
+  if (open.length) {
+    at += 8 + built * 4;
+    v.setUint32(at, open.length, true);
+    at += 4;
+    for (const f of open) for (const x of [...f, top]) (v.setFloat32(at, x, true), (at += 4));
+  }
   return buf;
 }
 const square = (x0: number, z0: number, x1: number, z1: number) => [x0, z0, x1, z0, x1, z1, x0, z1];
@@ -96,4 +103,20 @@ test("you can stand and walk on a wall's top (the castle's wall-walk), and fall 
   for (let k = 0; k < 120; k++) v = p.step(still, 1 / 60);
   expect(v.z).toBeLessThan(-40);
   expect(v.y, "fallen off to the ground").toBeCloseTo(10, 1);
+});
+
+test("a stretch of wall-walk a path is mapped along (left open below) holds you up too", async () => {
+  const { setSolids } = await import("./port");
+  // the wall's south half solid, its north half open (a path mapped along it): the same top all along
+  setSolids(solidsBin([square(-2, -25, 2, -10), square(100, 100, 101, 100.2)], 1, 1, 11.5, [square(-2, -40, 2, -25)]), 64);
+  const p = createPlayer(0, 0, flat, places);
+  let v = p.step(still, 1 / 60);
+  v = p.step({ ...still, fly: true } as never, 1 / 60);
+  for (let k = 0; k < 600 && v.camera.z > -15; k++) v = p.step({ ...still, moveY: -1 } as never, 1 / 60);
+  v = p.step({ ...still, fly: true } as never, 1 / 60);
+  for (let k = 0; k < 120; k++) v = p.step(still, 1 / 60);
+  expect(v.y, "on the top").toBeCloseTo(11.5, 1);
+  for (let k = 0; k < 900 && v.z > -35; k++) v = p.step({ ...still, moveY: -1 }, 1 / 60);
+  expect(v.z, "along the open stretch").toBeLessThan(-30);
+  expect(v.y, "still on its top").toBeCloseTo(11.5, 1);
 });
