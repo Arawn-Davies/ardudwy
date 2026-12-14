@@ -69,8 +69,37 @@ def sample_grid(
     return out
 
 
-def fill_voids(primary: np.ndarray, fallback: np.ndarray) -> np.ndarray:
+FEATHER = 16  # metres over which a void's fill eases from the LiDAR's height to Terrain 50's
+
+
+def _feathered(primary: np.ndarray, fallback: np.ndarray) -> np.ndarray:
+    """The fallback, shifted near the LiDAR by the LiDAR's difference from it there, the shift fading over
+    FEATHER metres (1 m samples): no step where the 1 m LiDAR stops and Terrain 50 takes over (up to 7 m
+    at the edges of the windows)."""
     void = np.isnan(primary)
+    offset = np.where(void, np.nan, primary - fallback)
+    have = ~np.isnan(offset)
+    shift = np.zeros_like(fallback, dtype=np.float64)
+    for d in range(1, FEATHER + 1):
+        p = np.pad(np.where(have, offset, 0.0), 1)
+        c = np.pad(have.astype(np.float64), 1)
+        total = p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]
+        count = c[:-2, 1:-1] + c[2:, 1:-1] + c[1:-1, :-2] + c[1:-1, 2:]
+        grow = ~have & (count > 0)
+        if not grow.any():
+            break
+        offset = np.where(grow, total / np.maximum(count, 1), offset)
+        shift = np.where(grow, (1 - d / (FEATHER + 1)), shift)
+        have = have | grow
+    return fallback + np.where(void & ~np.isnan(offset), np.nan_to_num(offset) * shift, 0.0)
+
+
+def fill_voids(primary: np.ndarray, fallback: np.ndarray, feather: bool = False) -> np.ndarray:
+    void = np.isnan(primary)
+    if feather and void.any() and (~void).any():
+        # (on land only: by the shore, easing the beach's height out over the sea would move the coast)
+        eased = _feathered(primary, fallback)
+        fallback = np.where(fallback >= TIDAL_MAX, eased, fallback)
     out = np.where(void, fallback, primary)
     out = np.where(np.isnan(out), SEA_LEVEL, out)
     return np.where(void & (out < TIDAL_MAX), SEA_BED, out).astype(np.float32)
@@ -88,7 +117,11 @@ def build_tile(
     n = cfg.tile_size + 1
     heights = sample_grid(dtm, e0, n0, 1.0, n, n)
     if np.isnan(heights).any():
-        heights = fill_voids(heights, sample_grid(fallback, e0, n0, 1.0, n, n))
+        # sampled with a FEATHER margin, so two tiles ease their shared edge alike
+        m = FEATHER
+        big = sample_grid(dtm, e0 - m, n0 + m, 1.0, n + 2 * m, n + 2 * m)
+        filled = fill_voids(big, sample_grid(fallback, e0 - m, n0 + m, 1.0, n + 2 * m, n + 2 * m), feather=True)
+        heights = filled[m : m + n, m : m + n]
     for outline, level in water or []:
         es = [p[0] for p in outline]
         ns = [p[1] for p in outline]

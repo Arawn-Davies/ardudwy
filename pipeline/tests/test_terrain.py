@@ -118,3 +118,18 @@ def test_carved_tiles_still_share_their_edge(cfg, tmp_path):
     a = build_tile(0, 0, cfg, flat, flat, water=[(across, 28.0)])
     b = build_tile(1, 0, cfg, flat, flat, water=[(across, 28.0)])
     assert (a[:, 256] == b[:, 0]).all() and (a[:, 256] < encode_heights(np.array([30.0]))[0]).any()
+
+
+def test_a_void_fill_eases_into_the_lidar_with_no_step():
+    # LiDAR (40 m) on the left half, a void on the right where Terrain 50 says 33 m: the fill starts at the
+    # LiDAR's height and eases down to Terrain 50's over FEATHER metres, never a 7 m cliff
+    import numpy as np
+
+    from ardudwy_pipeline.terrain import FEATHER, fill_voids
+
+    primary = np.full((5, 60), 40.0)
+    primary[:, 30:] = np.nan
+    out = fill_voids(primary, np.full((5, 60), 33.0), feather=True)
+    steps = np.abs(np.diff(out[2]))
+    assert steps.max() < 1.0
+    assert out[2, 30] > 39.0 and out[2, 30 + FEATHER + 2] == 33.0
