@@ -379,6 +379,8 @@ export function hud() {
 
 /** The people, once the town's made (for the maps). */
 let townPeople: ReturnType<typeof createPeople> | undefined;
+/** The people near you (the ones walked and drawn): what you walk round (all 1,400 cost 2 ms a frame). */
+let nearPeople: Pedestrian[] = [];
 /** The public roads (the town's), for bringing your car to the nearest one. */
 let townRoads: Road[] = [];
 
@@ -720,7 +722,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       lastDry = clear;
     }
     // on foot, the people in the street too: you walk round them, not through them (as the web game's)
-    if (radius < 0.5 && townPeople && !indoors) clear = avoidPedestrians(clear.x, clear.z, radius, townPeople.peds, townPeople.graph);
+    if (radius < 0.5 && townPeople && !indoors) clear = avoidPedestrians(clear.x, clear.z, radius, nearPeople, townPeople.graph);
     return clear;
   };
   const surfaceAt = (px: number, pz: number) => (town && onRoad(px, pz, town.roadIndex) ? ROAD_SURFACE : GROUND_SURFACE);
@@ -2155,6 +2157,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
         });
         nearIdx = next;
         near = next.map((i) => peds[i]);
+        nearPeople = near;
       }
       stepPedestrians(near, graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
       // anyone knocked down further off still gets up in time (a knocked-out officer otherwise held his place
