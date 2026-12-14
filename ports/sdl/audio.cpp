@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "files.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -11,7 +12,7 @@
 namespace {
 
 std::string readAll(const std::string& path) {
-  std::ifstream f(path, std::ios::binary);
+  std::ifstream f(filePath(path), std::ios::binary);
   if (!f) return "";
   std::stringstream ss;
   ss << f.rdbuf();

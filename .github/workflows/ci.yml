@@ -78,6 +78,8 @@ jobs:
       - run: ports/desktop/native.sh --gles
       - name: It runs, and says plainly when there's no world
         shell: bash
+        env:
+          ARDUDWY_NO_DIALOG: "1"  # (said on the console only: no box to wait on a build machine)
         run: |
           "${{ matrix.program }}" --version
           set +e

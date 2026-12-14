@@ -1,4 +1,5 @@
 #include "script.h"
+#include "files.h"
 
 #include "json.hpp"
 
@@ -136,7 +137,7 @@ std::string keyFile(JSContext* ctx, JSValueConst key) {
 }
 JSValue storageGet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (storageDir.empty() || argc < 1) return JS_NULL;
-  std::ifstream f(keyFile(ctx, argv[0]), std::ios::binary);
+  std::ifstream f(filePath(keyFile(ctx, argv[0])), std::ios::binary);
   if (!f) return JS_NULL;
   std::stringstream ss;
   ss << f.rdbuf();
@@ -150,7 +151,7 @@ JSValue storageSet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   const char* v = JS_ToCStringLen(ctx, &n, argv[1]);
   bool written = false;
   if (v) {
-    std::ofstream f(path + ".tmp", std::ios::binary | std::ios::trunc);
+    std::ofstream f(filePath(path + ".tmp"), std::ios::binary | std::ios::trunc);
     if (f) {
       f.write(v, std::streamsize(n));
       f.close();
@@ -160,15 +161,15 @@ JSValue storageSet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   JS_FreeCString(ctx, v);
   // only a whole new file replaces the old one: a full card leaves the last good save where it was
   if (!written) {
-    std::remove((path + ".tmp").c_str());
+    removeFile(path + ".tmp");
     return JS_UNDEFINED;
   }
-  std::remove(path.c_str());  // (rename won't replace a file on every system)
-  std::rename((path + ".tmp").c_str(), path.c_str());
+  removeFile(path);  // (rename won't replace a file on every system)
+  renameFile(path + ".tmp", path);
   return JS_UNDEFINED;
 }
 JSValue storageRemove(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-  if (!storageDir.empty() && argc >= 1) std::remove(keyFile(ctx, argv[0]).c_str());
+  if (!storageDir.empty() && argc >= 1) removeFile(keyFile(ctx, argv[0]));
   return JS_UNDEFINED;
 }
 

@@ -188,9 +188,10 @@ Node LTS, then follow the steps above in Terminal.
 - The first `docker compose build` downloads the GDAL image (several hundred
   MB); later builds reuse it.
 - Safari 17 and newer run the game; Chrome gives the best frame rate.
-- **Or play it as a Mac app**, faster than any browser: `ports/desktop/native.sh` builds `Ardudwy.app`
-  with Xcode's compiler and CMake (nothing to install), and `ports/desktop/package.sh SHARE_DIR` zips it
-  with the world. See `ports/README.md`, "The desktops".
+- **Or play it as a Mac app**, faster than any browser: `ports/desktop/native.sh` builds `Ardudwy.app`.
+  It needs Xcode (or its Command Line Tools), CMake and Node, the same Node the web game uses; SDL2 is
+  built from source into the app, so playing it needs nothing at all. `ports/desktop/package.sh SHARE_DIR`
+  zips it with the world. See `ports/README.md`, "The desktops".
 - A Bluetooth controller paired with the Mac (Xbox, PlayStation, Switch Pro)
   works in Chrome and Safari; press a button on it once the game has loaded.
 

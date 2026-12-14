@@ -7,6 +7,7 @@
 #include <SDL.h>
 
 #include "audio.h"
+#include "files.h"
 
 #include <cmath>
 #include <cstdio>
@@ -49,7 +50,7 @@ static std::vector<std::string> dataPlaces(const std::string& name, const char* 
 }
 static std::string dataPath(const std::string& name, const char* inRepo) {
   for (const auto& p : dataPlaces(name, inRepo))
-    if (std::filesystem::exists(p)) return p;
+    if (std::filesystem::exists(filePath(p))) return p;
   return inRepo;
 }
 static const std::string WORLD_DIR = dataPath("world/", "ports/build/world/");  // ports/bake.sh
@@ -63,7 +64,7 @@ static const std::string BENCH_VIEWS = dataPath("views.json", "ports/views.json"
 namespace {
 
 std::string readText(const std::string& path) {
-  std::ifstream f(path, std::ios::binary);
+  std::ifstream f(filePath(path), std::ios::binary);
   std::stringstream ss;
   ss << f.rdbuf();
   return ss.str();
@@ -101,7 +102,7 @@ float axis(SDL_GameController* pad, SDL_GameControllerAxis a) {
 void savePpm(const std::string& path, int w, int h) {
   std::vector<unsigned char> px(size_t(w) * h * 4);
   glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
-  std::ofstream f(path, std::ios::binary);
+  std::ofstream f(filePath(path), std::ios::binary);
   f << "P6\n" << w << " " << h << "\n255\n";
   for (int y = h - 1; y >= 0; y--)
     for (int x = 0; x < w; x++) f.write(reinterpret_cast<const char*>(&px[(size_t(y) * w + x) * 4]), 3);
@@ -170,7 +171,7 @@ int runBench(App& app, SDL_Window* win, const std::string& viewsFile, const std:
     return 1;
   }
   SDL_GL_SetSwapInterval(0);
-  std::ofstream csv(out);
+  std::ofstream csv(filePath(out));
   csv << "view,width,height,frames,mean_ms,p95_ms,fps_mean,fps_p5\n";
   const double freq = double(SDL_GetPerformanceFrequency());
   for (const auto& v : views) {
@@ -247,6 +248,7 @@ int main(int argc, char** argv) {
 #endif
   std::string logic = LOGIC_FILE, shot, splashShot, presses, bench, benchOut = "bench.csv";
   bool retina = false;  // (the bench at the screen's full sharpness, not the size asked for)
+  bool sizeGiven = false;
   int frames = 120, width = 1280, height = 720;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
@@ -274,17 +276,21 @@ int main(int argc, char** argv) {
       std::sscanf(argv[++k], "%d:%d", &h, &m);
       cfg.startMinutes = float(h * 60 + m);
     }
-    else if (a == "--size" && k + 1 < argc) std::sscanf(argv[++k], "%dx%d", &width, &height);
+    else if (a == "--size" && k + 1 < argc) sizeGiven = std::sscanf(argv[++k], "%dx%d", &width, &height) == 2;
     else if (a == "--bench") {
       // the frame time at each reference view (ports/views.json, or the file given)
       bench = k + 1 < argc && argv[k + 1][0] != '-' ? argv[++k] : BENCH_VIEWS;
-      if (width == 1280 && height == 720) width = 1920, height = 1080;  // (the web game's render cap, unless --size)
+      if (!sizeGiven) width = 1920, height = 1080;  // (the web game's render cap, unless --size)
     } else if (a == "--out" && k + 1 < argc) benchOut = argv[++k];
     else if (a == "--retina") retina = true;
   }
   cfg.logicSource = readText(logic);
   if (cfg.logicSource.empty()) {
     std::fprintf(stderr, "can't read %s\n", logic.c_str());
+#ifndef __SWITCH__
+    if (shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr)
+      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", ("Ardudwy can't read its rules (" + logic + "): the download is incomplete.").c_str(), nullptr);
+#endif
     return 1;
   }
 
@@ -297,16 +303,25 @@ int main(int argc, char** argv) {
       cfg.saveDir = pref;
       SDL_free(pref);
     }
-  // no world, no game: say where it looked (in a box when opened from Finder or Explorer: no options given)
-  if (!std::filesystem::exists(cfg.worldDir + "pack.json")) {
+  // problems before the game starts are said in a box too (a program started from Finder or Explorer has no
+  // console to read), unless it's a check run (a shot, the bench) or a build machine (ARDUDWY_NO_DIALOG)
+  const bool dialogs = shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr;
+  // no world, no game: say where it looked
+  if (!std::filesystem::exists(filePath(cfg.worldDir + "pack.json"))) {
     std::string looked;
     for (const auto& p : dataPlaces("world/", "ports/build/world/")) looked += "\n  " + p;
     if (cfg.worldDir != WORLD_DIR) looked += "\n  " + cfg.worldDir;
     const std::string said = "Ardudwy can't find its world (looked in:" + looked + "\n). Download the full zip from the share.";
     std::fprintf(stderr, "%s\n", said.c_str());
-    if (argc == 1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", said.c_str(), nullptr);
+    if (dialogs) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", said.c_str(), nullptr);
     return 1;
   }
+#endif
+  // Windows: sharp on a scaled screen (not stretched), and mouse look at the pointer speed set there, as a
+  // browser's is (no effect elsewhere)
+  SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+#ifdef _WIN32
+  SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE, "1");
 #endif
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
     std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
@@ -464,6 +479,7 @@ int main(int argc, char** argv) {
         else if (b.does == "cornerMap") in.cornerMap = true;
         else in.keysPressed.push_back(b.does);
       }
+      if (key == SDL_SCANCODE_ESCAPE) in.keysPressed.push_back("escape");  // (the app's: back a page, or away)
     };
     // the mouse: captured by a click in the game (it looks round, the buttons fire and aim), freed by Esc.
     // The click that captures it does nothing else (it isn't a shot) until it's let go. Not on the Switch,
@@ -532,11 +548,11 @@ int main(int argc, char** argv) {
                            : e.type == SDL_MOUSEWHEEL ? e.wheel.which == SDL_TOUCH_MOUSEID : false;
         if (!touch) {
           if (e.type == SDL_MOUSEBUTTONDOWN) {
-            if (!mouseHeld) {
+            if (!mouseHeld && !app.menuOpen()) {  // (not while the menu's up: it's used with the pointer free)
               if (shot.empty()) SDL_SetRelativeMouseMode(SDL_TRUE);
               mouseHeld = captureClick = true;
-            } else if (e.button.button == SDL_BUTTON_LEFT) fireDown = true;
-            else if (e.button.button == SDL_BUTTON_RIGHT) aimDown = true;
+            } else if (mouseHeld && e.button.button == SDL_BUTTON_LEFT) fireDown = true;
+            else if (mouseHeld && e.button.button == SDL_BUTTON_RIGHT) aimDown = true;
           }
           if (e.type == SDL_MOUSEBUTTONUP) {
             if (e.button.button == SDL_BUTTON_LEFT) fireDown = false;
@@ -617,6 +633,10 @@ int main(int argc, char** argv) {
 
       int w = width, h = height;
       SDL_GL_GetDrawableSize(win, &w, &h);
+      if (w <= 0 || h <= 0) {  // minimised: nothing to draw (and no aspect to draw it at) until it's back
+        SDL_Delay(16);
+        continue;
+      }
       app.frame(in, dt, w, h);
       if (app.quit()) running = false;
       if (!shot.empty() && app.worldReady()) shotFrames++;  // (counted once the world is up)

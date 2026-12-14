@@ -22,9 +22,15 @@ ports/desktop/native.sh
 ports/bake.sh
 pkg=ports/desktop/out/package
 if [ -d "$pkg/Ardudwy.app" ]; then data="$pkg/Ardudwy.app/Contents/Resources"; else data="$pkg/Ardudwy"; fi
-# the world, copied in over what's there (not linked: the zip carries it); then the Mac app signed again,
-# as its contents changed
-cmake -E copy_directory ports/build/world "$data/world"
+# the world, mirrored in (not linked: the zip carries it): exactly the baked one, so a file a re-bake dropped
+# doesn't ride along; then the Mac app signed again, as its contents changed
+if command -v rsync > /dev/null 2>&1; then
+  rsync -a --delete ports/build/world/ "$data/world/"
+elif command -v robocopy > /dev/null 2>&1; then
+  robocopy "$(cygpath -w ports/build/world 2>/dev/null || echo ports/build/world)" "$(cygpath -w "$data/world" 2>/dev/null || echo "$data/world")" //MIR //NJH //NJS //NFL //NDL > /dev/null || [ $? -lt 8 ]
+else
+  cmake -E copy_directory ports/build/world "$data/world"  # (nothing to mirror with: copied over what's there)
+fi
 if [ -d "$pkg/Ardudwy.app" ]; then codesign --force --deep -s - "$pkg/Ardudwy.app"; fi
 zip="Ardudwy-$platform.zip"
 out="ports/desktop/out/$zip"

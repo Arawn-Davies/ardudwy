@@ -12,7 +12,7 @@ import { wastedWord } from "../ui/wasted";
 import * as look from "./look";
 import { clockText, holdWeather, lightingAt, newWeather, stepClock, stepWeather, sunAt, type Clock } from "../world/sky";
 import { dateText, moonPhase, today } from "../world/calendar";
-import { DEFAULT_SETTINGS, MOUSE_LOOK, SETTINGS_KEY, padX, parseSettings, type Settings } from "../input/gamepad";
+import { DEFAULT_SETTINGS, KEY_TILT, KEY_TURN, MOUSE_LOOK, SETTINGS_KEY, padX, parseSettings, type Settings } from "../input/gamepad";
 import { addOptions, createMenuModel } from "../ui/menuModel";
 import * as THREE from "three";
 import type { Road } from "../world/roads";
@@ -127,6 +127,9 @@ export type PadInput = {
   digit?: number;
   /** The mouse wheel scrolled this frame (1 up, -1 down): the weapon in the wheel's slot. */
   scroll?: number;
+  /** The arrow keys held, -1 to 1 (x right, y down): looking round at the web game's arrow-key rates. */
+  keyLookX?: number;
+  keyLookY?: number;
   /** The command console's key (` or /) pressed this frame: the host asks for a line, as from the menu. */
   console?: boolean;
   mouseX?: number;
@@ -1418,6 +1421,12 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       }
       const speed = LOOK_SPEED * settings.sensitivity * aimZoom; // slower aiming down the sights
       const lx = deadzone(pad.lookX), ly = deadzone(pad.lookY) * (settings.invertY ? -1 : 1);
+      // the arrow keys, as the web game's: at their own rates, not the stick's (and not by the sensitivity)
+      if (pad.keyLookX || pad.keyLookY) {
+        if (mode === "drive") lookRound -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
+        else yaw -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
+        pitch = Math.max(-1.5, Math.min(1.5, pitch - (pad.keyLookY ?? 0) * KEY_TILT * dt));
+      }
       // the mouse, as the web game's: so far for each pixel, whatever the frame time
       if (pad.mouseX || pad.mouseY) {
         const k = MOUSE_LOOK * settings.sensitivity;

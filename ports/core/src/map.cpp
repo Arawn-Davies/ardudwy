@@ -1,4 +1,5 @@
 #include "map.h"
+#include "files.h"
 
 #include <cstdio>
 #include <fstream>
@@ -70,7 +71,7 @@ unsigned compile(unsigned kind, const char* src) {
 }
 
 std::string readAll(const std::string& path) {
-  std::ifstream f(path, std::ios::binary);
+  std::ifstream f(filePath(path), std::ios::binary);
   std::stringstream ss;
   ss << f.rdbuf();
   return ss.str();

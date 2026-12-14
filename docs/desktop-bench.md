@@ -7,21 +7,37 @@ game in Chrome, at the ten reference views (`ports/views.json`).
 ## macOS: Apple M1 Pro, 2026-12-14
 
 1920×1080 (the web game's render cap). Native: `Ardudwy --bench`, 5 s to settle then 10 s timed per view,
-without vsync; "5th pct" is the frame rate the slowest 5% of frames fall below. Web: the same views in
-Chrome, frames counted for 10 s (held to 60 by the display).
+without vsync; "5th pct" is the frame rate the slowest 5% of frames fall below.
 
-| View | OpenGL 4.1 mean fps | OpenGL 4.1 5th pct | ANGLE (Metal) mean fps | ANGLE 5th pct | Web game in Chrome fps |
-|---|---|---|---|---|---|
-| castle | 60 | 49 | 69 | 59 | 30.4 |
-| penyrhwylfa | 80 | 58 | 87 | 59 | 44.2 |
-| reservoir | 71 | 55 | 82 | 68 | 31.0 |
-| harlech-station | 71 | 56 | 82 | 67 | 31.3 |
-| beach | 97 | 66 | 105 | 82 | 60.0 |
-| llanbedr-airfield | 76 | 56 | 84 | 70 | 54.0 |
-| porthmadog | 79 | 59 | 88 | 72 | 37.4 |
-| sheep-field | 75 | 56 | 86 | 70 | 47.4 |
-| street-at-night | 64 | 52 | 73 | 60 | 27.2 |
-| a496-rain | 61 | 51 | 74 | 60 | 31.4 |
+| View | OpenGL 4.1 mean fps | OpenGL 4.1 5th pct | ANGLE (Metal) mean fps | ANGLE 5th pct |
+|---|---|---|---|---|
+| castle | 60 | 49 | 69 | 59 |
+| penyrhwylfa | 80 | 58 | 87 | 59 |
+| reservoir | 71 | 55 | 82 | 68 |
+| harlech-station | 71 | 56 | 82 | 67 |
+| beach | 97 | 66 | 105 | 82 |
+| llanbedr-airfield | 76 | 56 | 84 | 70 |
+| porthmadog | 79 | 59 | 88 | 72 |
+| sheep-field | 75 | 56 | 86 | 70 |
+| street-at-night | 64 | 52 | 73 | 60 |
+| a496-rain | 61 | 51 | 74 | 60 |
+
+The web game in Chrome at the same views, frames counted for 10 s. These are **held to 60 by the display**
+(the browser draws at most once a refresh), so they can't be set beside the uncapped native numbers above:
+a 60 here means "at least 60", and below 60 it's what the browser managed.
+
+| View | Web game in Chrome fps (capped at 60) |
+|---|---|
+| castle | 30.4 |
+| penyrhwylfa | 44.2 |
+| reservoir | 31.0 |
+| harlech-station | 31.3 |
+| beach | 60.0 |
+| llanbedr-airfield | 54.0 |
+| porthmadog | 37.4 |
+| sheep-field | 47.4 |
+| street-at-night | 27.2 |
+| a496-rain | 31.4 |
 
 **What this compares, and what it doesn't.** The native game still draws the Switch's picture (about 1.3M
 triangles, vertex colours, no textures or shadows); the web game draws its full one (6 to 7M triangles,

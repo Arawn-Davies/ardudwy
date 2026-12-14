@@ -1,4 +1,5 @@
 #include "app.h"
+#include "files.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -21,7 +22,7 @@ constexpr int UPLOADS_PER_FRAME = 2;  // units uploaded a frame (the rest wait t
 constexpr float BIG = 20000;          // metres across: the backdrop, pushed back in depth
 
 std::string readText(const std::string& path) {
-  std::ifstream f(path, std::ios::binary);
+  std::ifstream f(filePath(path), std::ios::binary);
   std::stringstream ss;
   ss << f.rdbuf();
   return ss.str();
@@ -215,9 +216,14 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   }
   heldX = std::clamp(heldX, -1.0f, 1.0f);
   heldY = std::clamp(heldY, -1.0f, 1.0f);
+  // Esc on a keyboard, as the web game's: back a page in the menu (+ on a controller shuts it), and puts away
+  // a conversation, the bar, the garage's offer or the timetable rather than opening the menu over them
+  const bool esc = std::find(pad.keysPressed.begin(), pad.keysPressed.end(), "escape") != pad.keysPressed.end();
+  const bool escBack = esc && menu_.open && !menu_.h1;
+  const bool escDialog = esc && !menu_.open && (view_.talkPick >= 0 || !view_.panel.empty());
   // the menu: + opens and shuts it; while it's open the game stands still
   const bool mUp = pad.up || kUp, mDown = pad.down || kDown, mLeft = pad.left || kLeft, mRight = pad.right || kRight;
-  const char* cmd = pad.plus ? "toggle" : !menu_.open ? nullptr : pad.b ? "back" : pad.a ? "choose" : mUp ? "up" : mDown ? "down" : mLeft ? "left" : mRight ? "right" : nullptr;
+  const char* cmd = escBack ? "back" : pad.plus && !escDialog ? "toggle" : !menu_.open ? nullptr : pad.b ? "back" : pad.a ? "choose" : mUp ? "up" : mDown ? "down" : mLeft ? "left" : mRight ? "right" : nullptr;
   if (cmd) {
     script_->menuCommand(cmd);
     menu_ = script_->menuView();
@@ -225,6 +231,10 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   // the large map (D-pad up, as the web pad's): the left stick moves it, the D-pad's left and right zoom,
   // A brings it back to you, X takes you to its middle, B or D-pad up closes it; the game goes on
   PadInput in = pad;
+  if (escDialog) {
+    in.plus = false;
+    in.b = true;  // (B puts each of them away)
+  }
   if (pad.cornerMap) cornerShown_ = !cornerShown_;
   // the mouse wheel off the large map: the rules' scroll (the weapon in the wheel's slot)
   if (pad.wheel && !bigOpen_) in.keysPressed.push_back(pad.wheel > 0 ? "wheelUp" : "wheelDown");

@@ -46,6 +46,8 @@ class App {
   explicit App(const AppConfig& cfg);
   ~App();
   void frame(const PadInput& pad, float dt, int width, int height);
+  /** Whether the pause menu is up (the desktops leave the mouse free while it is). */
+  bool menuOpen() const { return menu_.open; }
   /** The desktops' keyboard and mouse map, from the rules (JSON). */
   std::string keymap();
   /** Put the view at a reference view (the bench's): there, facing `yaw`, at `time` (HH:MM) in `weather`. */

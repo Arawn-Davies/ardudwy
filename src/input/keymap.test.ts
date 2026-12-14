@@ -59,7 +59,7 @@ test("on foot: W A S D walk, the arrows look, the mouse buttons fire and aim", (
   const p = applyKeys(still, held("forward", "right", "lookLeft", "fire", "aim"), held(), "walk");
   expect(p.moveY).toBe(-1); // (the stick's up)
   expect(p.moveX).toBe(1);
-  expect(p.lookX).toBe(-1);
+  expect(p.keyLookX).toBe(-1);
   expect(p.throttle).toBe(1);
   expect(p.brake).toBe(1);
 });
@@ -120,4 +120,41 @@ test("the mouse wheel scrolls (for the weapon wheel's slot)", () => {
 test("the backquote and / keys open the command console, as on the web", () => {
   for (const code of ["Backquote", "Slash"]) expect(KEYMAP.find((k) => k.code === code)).toEqual({ code, does: "console" });
   expect(applyKeys(still, held(), held("console"), "walk").console).toBe(true);
+});
+
+test("on foot and driving, the arrows look at the web game's own rates (not the stick's), as keyLook", () => {
+  const p = applyKeys(still, held("lookLeft", "lookUp"), held(), "walk");
+  expect(p.lookX).toBe(0);
+  expect(p.keyLookX).toBe(-1);
+  expect(p.keyLookY).toBe(-1);
+  expect(applyKeys(still, held("lookRight"), held(), "drive").keyLookX).toBe(1);
+});
+
+/** Each key docs/controls.md lists, with what it does on the desktop: a controller button, or the pad it makes. */
+const DOCUMENTED: [string, string, (p: ReturnType<typeof applyKeys>) => unknown, unknown][] = [
+  ["walk", "forward", (p) => p.moveY, -1],
+  ["walk", "back", (p) => p.moveY, 1],
+  ["walk", "left", (p) => p.moveX, -1],
+  ["walk", "right", (p) => p.moveX, 1],
+  ["walk", "fire", (p) => p.throttle, 1],
+  ["walk", "aim", (p) => p.brake, 1],
+  ["drive", "forward", (p) => p.throttle, 1],
+  ["drive", "back", (p) => p.brake, 1],
+  ["drive", "left", (p) => p.moveX, -1],
+  ["pilot", "forward", (p) => p.throttle, 1],
+  ["pilot", "back", (p) => p.brake, 1],
+  ["pilot", "lookDown", (p) => p.moveY, 1],
+  ["pilot", "lookUp", (p) => p.moveY, -1],
+  ["pilot", "right", (p) => p.moveX, 1],
+  ["pilot", "rudderLeft", (p) => p.rudder, -1],
+  ["pilot", "rudderRight", (p) => p.rudder, 1],
+];
+
+test("every documented held key does what the controls doc says, in each mode", () => {
+  for (const [mode, action, read, want] of DOCUMENTED) expect([mode, action, read(applyKeys(still, held(action), held(), mode as "walk"))]).toEqual([mode, action, want]);
+});
+
+test("the documented button keys press their controller buttons (Space A, C B, G X, E Y, Q LB, T RB, Shift L3, V R3, Esc Menu, M map)", () => {
+  const want: Record<string, number> = { Space: 0, KeyC: 1, KeyG: 2, KeyE: 3, KeyQ: 4, KeyT: 5, ShiftLeft: 10, KeyV: 11, Escape: 9, KeyM: 12, KeyF: 8 };
+  for (const [code, button] of Object.entries(want)) expect(KEYMAP.find((k) => k.code === code)).toEqual({ code, button });
 });

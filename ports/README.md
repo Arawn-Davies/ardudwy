@@ -53,9 +53,9 @@ ports/
 
 ### The desktops (macOS now; Windows next)
 
-The desktop game builds natively, with the machine's own compiler and CMake (Xcode on macOS, Visual
-Studio's on Windows); SDL2 is built from source and linked in, so neither building nor playing needs
-anything installed. One script for every desktop:
+The desktop game builds natively, with the machine's own compiler (Xcode on macOS, Visual Studio's on
+Windows), CMake and Node; SDL2 is built from source and linked in, so playing it needs nothing installed.
+One script for every desktop:
 
 ```sh
 ports/desktop/native.sh               # ports/desktop/out/package/  (Ardudwy.app on macOS, Ardudwy/ elsewhere)

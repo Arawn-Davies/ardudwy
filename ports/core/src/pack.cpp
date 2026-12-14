@@ -1,4 +1,5 @@
 #include "pack.h"
+#include "files.h"
 
 #include <cmath>
 #include <cstdio>
@@ -41,7 +42,7 @@ float number(const json& v) {
 }  // namespace
 
 Pack::Pack(const std::string& dir) : dir_(dir) {
-  std::ifstream f(dir + "pack.json", std::ios::binary);
+  std::ifstream f(filePath(dir + "pack.json"), std::ios::binary);
   if (!f) throw std::runtime_error("can't read " + dir + "pack.json");
   std::stringstream ss;
   ss << f.rdbuf();
@@ -117,11 +118,11 @@ Pack::Pack(const std::string& dir) : dir_(dir) {
   tileIndex_.assign(size_t(tw_) * th_, -1);
   int k = 0;
   for (const auto& t : fl["tiles"]) tileIndex_[size_t(t[1].get<int>() - tz0_) * tw_ + (t[0].get<int>() - tx0_)] = k++;
-  std::ifstream ff(dir + fl["file"].get<std::string>(), std::ios::binary);
+  std::ifstream ff(filePath(dir + fl["file"].get<std::string>()), std::ios::binary);
   floor_.resize(size_t(k) * floorSamples_ * floorSamples_);
   if (!ff.read(reinterpret_cast<char*>(floor_.data()), std::streamsize(floor_.size() * 2))) throw std::runtime_error("can't read the floor");
 
-  file_ = std::fopen((dir + "pack.bin").c_str(), "rb");
+  file_ = openFile(dir + "pack.bin", "rb");
   if (!file_) throw std::runtime_error("can't read " + dir + "pack.bin");
   size_t meshes = 0;
   for (const auto& u : units_) meshes += u.meshes.size();

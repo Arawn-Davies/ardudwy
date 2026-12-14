@@ -1,4 +1,5 @@
 #include "text.h"
+#include "files.h"
 
 #include <algorithm>
 #include <fstream>
@@ -58,7 +59,7 @@ unsigned nextCode(const std::string& s, size_t& i) {
 }  // namespace
 
 Text::Text(const std::string& ttf) {
-  std::ifstream f(ttf, std::ios::binary);
+  std::ifstream f(filePath(ttf), std::ios::binary);
   std::vector<unsigned char> font((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   if (font.empty()) return;
   std::vector<unsigned char> atlas(size_t(ATLAS) * ATLAS);

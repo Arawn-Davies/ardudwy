@@ -61,8 +61,8 @@ export function applyKeys(pad: PadInput, held: Set<string>, pressed: Set<string>
     out.throttle = Math.max(pad.throttle ?? 0, on("forward"));
     out.brake = Math.max(pad.brake ?? 0, on("back"));
     out.moveX = clamp(pad.moveX + side);
-    out.lookX = clamp(pad.lookX + lookX);
-    out.lookY = clamp(pad.lookY + lookY);
+    out.keyLookX = lookX; // (the arrows look at their own rates: KEY_TURN, KEY_TILT, as the web game's)
+    out.keyLookY = lookY;
   } else if (mode === "pilot") {
     out.throttle = Math.max(pad.throttle ?? 0, on("forward"));
     out.brake = Math.max(pad.brake ?? 0, on("back"));
@@ -72,8 +72,8 @@ export function applyKeys(pad: PadInput, held: Set<string>, pressed: Set<string>
   } else {
     out.moveX = clamp(pad.moveX + side);
     out.moveY = clamp(pad.moveY - ahead);
-    out.lookX = clamp(pad.lookX + lookX);
-    out.lookY = clamp(pad.lookY + lookY);
+    out.keyLookX = lookX;
+    out.keyLookY = lookY;
     if (mode === "walk") {
       out.throttle = Math.max(pad.throttle ?? 0, on("fire"));
       out.brake = Math.max(pad.brake ?? 0, on("aim"));
