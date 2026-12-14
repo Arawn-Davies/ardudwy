@@ -1142,6 +1142,10 @@ async function start(): Promise<void> {
           slabs.push(wedge.rotateY(Math.atan2(-e.ux, -e.uz)).translate(cx, under(cx, cz) + PLATFORM_HEIGHT / 2, cz));
         }
       });
+      // the platforms as ground you stand on, before what stands on them (the shelter, the nameboard, the
+      // departure boards) is placed: those stood on the ground beneath, their legs buried in the slab
+      world.setPlatforms(r.platforms, r.platformWidths);
+      const stand = (x: number, z: number) => world.platformAt(x, z) ?? ground(x, z); // (on the platform, where it's on one)
       if (slabs.length) {
         const m = new THREE.Mesh(mergeGeometries(slabs)!, slab);
         m.name = "platforms";
@@ -1156,7 +1160,7 @@ async function start(): Promise<void> {
         const sx = p.x + rx * side * 5.5;
         const sz = p.z + rz * side * 5.5;
         const shelter = new THREE.Mesh(new THREE.BoxGeometry(3, 2.4, 1.4), new THREE.MeshStandardMaterial({ color: 0x2f4a3a, roughness: 0.6, transparent: true, opacity: 0.85 }));
-        shelter.position.set(sx, ground(sx, sz) + 1.2, sz);
+        shelter.position.set(sx, stand(sx, sz) + 1.2, sz);
         shelter.rotation.y = p.heading;
         shelter.castShadow = true;
         scene.add(shelter);
@@ -1177,7 +1181,7 @@ async function start(): Promise<void> {
         const along = Math.atan2(rx * side, rz * side);
         const nx = sx + rx * side * 1.5, nz = sz + rz * side * 1.5;
         const sign = signBoard(new THREE.CanvasTexture(c), 4, 1, { facing: along, bottom: 2.6 });
-        sign.position.set(nx, ground(nx, nz), nz);
+        sign.position.set(nx, stand(nx, nz), nz);
         scene.add(sign);
       }
       // departure boards under each station's sign, kept up to date from the timetable
@@ -1192,12 +1196,10 @@ async function start(): Promise<void> {
         const brx = Math.cos(tp.heading), brz = -Math.sin(tp.heading);
         const bside = Math.sign((spot.x - tp.x) * brx + (spot.z - tp.z) * brz) || 1;
         const board = signBoard(tex, 2.4, 1.2, { facing: Math.atan2(brx * bside, brz * bside), bottom: 1.1 });
-        board.position.set(spot.x, ground(spot.x, spot.z), spot.z);
+        board.position.set(spot.x, stand(spot.x, spot.z), spot.z);
         scene.add(board);
         boards.push({ name: spot.name, canvas: c, tex, shown: "" });
       }
-      // the platforms as ground you stand on, once everything on them is placed (on the ground beneath, as drawn)
-      world.setPlatforms(r.platforms, r.platformWidths);
       solidRebuild?.();
       minimap.addLine(r.points, "#2a2a2a", 3);
       minimap.addLine(r.points, "#e8e8e8", 1.5, [6, 6]);

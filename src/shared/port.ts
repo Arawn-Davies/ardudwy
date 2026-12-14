@@ -1615,7 +1615,9 @@ export function createTrains(railJson: unknown, floorAt: FloorAt) {
   trainService = createTrainService(rail, railHeight, (car) => movers.add(car));
   railway = rail;
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
-  boardAt = boardSpots(rail).map((b) => ({ ...b, y: railHeight(b.x, b.z) + 2.0 }));
+  // centred where the web game's board is (1.7 m up its posts), on the floor there: the platform's top, where
+  // it stands on one (the posts, from the scenery capture, stand on it too)
+  boardAt = boardSpots(rail).map((b) => ({ ...b, y: ground(b.x, b.z) + 1.7 }));
   if (town && you) {
     busStops = placeBusStops(rail.stations, you.places, town.traffic.driveGraph, ground, () => {}).stops;
     coaches = createCoaches(town.traffic.driveGraph, ground, (o) => movers.add(o));

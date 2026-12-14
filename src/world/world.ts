@@ -71,6 +71,8 @@ export type LoadResult = {
   setRailLine: (line: number[]) => void;
   /** The stations' platforms (their centre lines): ground you stand on, 0.9 m up, not slabs you walk through. */
   setPlatforms: (lines: number[][], widths?: number[]) => void;
+  /** The top of a station's platform at (x, z), or undefined off every platform. */
+  platformAt: (x: number, z: number) => number | undefined;
   /** The height the railway runs at: the terrain, or a railway bridge (never lifted onto a road bridge). */
   railHeight: (x: number, z: number) => number;
   /** Whether (x, z) is on a bridge deck (so not in the water beneath). */
@@ -915,5 +917,7 @@ export async function loadWorld(
       platforms = lines.length
         ? buildSurface(lines.map((points, k) => ({ points: withRamps(points), width: widths[k] ?? PLATFORM_WIDTH })), (x, z) => terrainHeight(x, z) + PLATFORM_HEIGHT * platformRise(ends, x, z))
         : undefined;
-    }, railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
+    },
+    platformAt: (x: number, z: number) => (platforms ? deckAt(platforms, x, z) : undefined),
+    railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
 }
