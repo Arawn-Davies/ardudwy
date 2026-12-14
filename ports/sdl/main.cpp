@@ -239,6 +239,13 @@ int main(int argc, char** argv) {
       while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT) running = false;
         if (e.type == SDL_CONTROLLERDEVICEADDED && !pad) pad = SDL_GameControllerOpen(e.cdevice.which);
+        // unplugged (or the Joy-Cons taken off): let it go, so the next one to come is picked up
+        if (e.type == SDL_CONTROLLERDEVICEREMOVED && pad && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad))) {
+          SDL_GameControllerClose(pad);
+          pad = nullptr;
+          for (int k = 0; k < SDL_NumJoysticks() && !pad; k++)
+            if (SDL_IsGameController(k)) pad = SDL_GameControllerOpen(k);
+        }
         if (e.type == SDL_CONTROLLERBUTTONDOWN) {
           // pressed this frame: + opens and shuts the menu, the D-pad, A and B work it
           switch (labelled(e.cbutton.button)) {

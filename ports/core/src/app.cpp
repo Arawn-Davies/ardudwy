@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <exception>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -118,7 +119,14 @@ App::App(const AppConfig& cfg) {
 }
 
 App::~App() {
-  if (script_) script_->saveGame();  // leaving: saved, as the web game is on leaving the page
+  // leaving: saved, as the web game is on leaving the page; but not while an error is unwinding (the game's
+  // state may be half-way through a step: the last good save, two seconds old at most, stands), and a
+  // destructor must never throw
+  if (!script_ || std::uncaught_exceptions() > 0) return;
+  try {
+    script_->saveGame();
+  } catch (...) {
+  }
 }
 
 float App::floorAt(float x, float z) const {

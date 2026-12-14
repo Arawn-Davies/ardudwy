@@ -148,11 +148,21 @@ JSValue storageSet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   const std::string path = keyFile(ctx, argv[0]);
   size_t n = 0;
   const char* v = JS_ToCStringLen(ctx, &n, argv[1]);
-  {
+  bool written = false;
+  if (v) {
     std::ofstream f(path + ".tmp", std::ios::binary | std::ios::trunc);
-    if (f && v) f.write(v, std::streamsize(n));
+    if (f) {
+      f.write(v, std::streamsize(n));
+      f.close();
+      written = !f.fail();
+    }
   }
   JS_FreeCString(ctx, v);
+  // only a whole new file replaces the old one: a full card leaves the last good save where it was
+  if (!written) {
+    std::remove((path + ".tmp").c_str());
+    return JS_UNDEFINED;
+  }
   std::remove(path.c_str());  // (rename won't replace a file on every system)
   std::rename((path + ".tmp").c_str(), path.c_str());
   return JS_UNDEFINED;
