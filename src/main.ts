@@ -1273,7 +1273,8 @@ async function start(): Promise<void> {
   const clockEl = document.createElement("div");
   clockEl.style.cssText =
     "position:fixed;top:312px;right:8px;width:220px;text-align:center;font:bold 16px ui-monospace,Menlo,monospace;" +
-    "color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre-line;line-height:1.35;";
+    // (an outline as well as the shadow: against a pale sky the shadow alone left it hard to read)
+    "color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 1px 3px #000;pointer-events:none;white-space:pre-line;line-height:1.35;";
   clockEl.id = "hud-clock";
   document.body.appendChild(clockEl);
   const daySky = new THREE.Color(SKY);
