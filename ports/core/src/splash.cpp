@@ -10,9 +10,7 @@
 
 namespace {
 
-const char* VS = R"(#version 300 es
-precision highp float;
-layout(location = 0) in vec2 aPos;
+const char* VS = R"(layout(location = 0) in vec2 aPos;
 uniform vec4 uRect;  // x, y, width, height in clip space
 out vec2 vUv;
 void main() {
@@ -21,9 +19,7 @@ void main() {
 }
 )";
 
-const char* FS = R"(#version 300 es
-precision highp float;
-in vec2 vUv;
+const char* FS = R"(in vec2 vUv;
 uniform sampler2D uLogo;
 out vec4 outColour;
 void main() { outColour = texture(uLogo, vUv); }
@@ -31,7 +27,8 @@ void main() { outColour = texture(uLogo, vUv); }
 
 unsigned compile(unsigned kind, const char* src) {
   unsigned s = glCreateShader(kind);
-  glShaderSource(s, 1, &src, nullptr);
+  const char* parts[2] = {shaderHeader(), src};
+  glShaderSource(s, 2, parts, nullptr);
   glCompileShader(s);
   return s;
 }

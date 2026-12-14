@@ -14,9 +14,7 @@ namespace {
 
 constexpr float RANGE = 400;  // metres across, as the web game's corner map
 
-const char* VS = R"(#version 300 es
-precision highp float;
-layout(location = 0) in vec2 aPos;  // -1 to 1 across the map's square
+const char* VS = R"(layout(location = 0) in vec2 aPos;  // -1 to 1 across the map's square
 uniform vec4 uRect;                 // x, y, w, h in pixels from the top left
 uniform vec2 uScreen;
 out vec2 vLocal;
@@ -28,9 +26,7 @@ void main() {
 )";
 
 // the map round you, clipped to a circle with a light rim, and you as an arrow in the middle
-const char* FS = R"(#version 300 es
-precision highp float;
-in vec2 vLocal;
+const char* FS = R"(in vec2 vLocal;
 uniform sampler2D uMap;
 uniform vec2 uCentre;   // where you are, in the map image's pixels
 uniform vec2 uSize;     // the image's size, pixels
@@ -67,7 +63,8 @@ void main() {
 
 unsigned compile(unsigned kind, const char* src) {
   unsigned s = glCreateShader(kind);
-  glShaderSource(s, 1, &src, nullptr);
+  const char* parts[2] = {shaderHeader(), src};
+  glShaderSource(s, 2, parts, nullptr);
   glCompileShader(s);
   return s;
 }

@@ -16,9 +16,26 @@ set(QJS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(glm quickjs)
 
+# Desktop OpenGL (core profile) on the desktops; OpenGL ES 3.0 on the Switch, and wherever it's turned off
+# (to run through ANGLE). The renderer and its shaders are the same either way (core/src/gl.h).
+if(NINTENDO_SWITCH)
+  set(_desktop_gl OFF)
+else()
+  set(_desktop_gl ON)
+endif()
+option(ARDUDWY_DESKTOP_GL "Desktop OpenGL core profile (else OpenGL ES 3.0)" ${_desktop_gl})
+if(ARDUDWY_DESKTOP_GL)
+  set(GLAD_SOURCE core/third_party/glad/src/gl.c)
+else()
+  set(GLAD_SOURCE core/third_party/glad/src/gles2.c)
+endif()
+
 add_library(core STATIC
   core/src/app.cpp core/src/geometry.cpp core/src/map.cpp core/src/pack.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/splash.cpp core/src/text.cpp
-  core/third_party/glad/src/gles2.c)
+  ${GLAD_SOURCE})
+if(ARDUDWY_DESKTOP_GL)
+  target_compile_definitions(core PUBLIC ARDUDWY_DESKTOP_GL)
+endif()
 target_include_directories(core PUBLIC core/src core/third_party core/third_party/glad/include)
 find_package(Threads REQUIRED)
 find_package(ZLIB REQUIRED)

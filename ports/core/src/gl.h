@@ -1,3 +1,20 @@
-// OpenGL ES 3.0, loaded through the platform (SDL) on every port: the Switch (Mesa), desktops, the Xbox (ANGLE).
+// OpenGL, loaded through the platform (SDL) on every port. Two front doors to one renderer: OpenGL ES 3.0
+// (the Switch through Mesa, and anything through ANGLE) and desktop OpenGL core (macOS 4.1, Windows and
+// Linux 3.3 or later), chosen at build time by ARDUDWY_DESKTOP_GL. The shaders have one source each and
+// take their first lines from shaderHeader(), so they compile for either.
 #pragma once
+#ifdef ARDUDWY_DESKTOP_GL
+#include <glad/gl.h>
+#else
 #include <glad/gles2.h>
+#endif
+
+/** A shader's first lines for this build's GL: its version, and (on ES) the float precision; INSTANCED
+ * defined when asked. Put in front of every shader's source. */
+inline const char* shaderHeader(bool instanced = false) {
+#ifdef ARDUDWY_DESKTOP_GL
+  return instanced ? "#version 410 core\n#define INSTANCED 1\n" : "#version 410 core\n";
+#else
+  return instanced ? "#version 300 es\nprecision highp float;\n#define INSTANCED 1\n" : "#version 300 es\nprecision highp float;\n";
+#endif
+}

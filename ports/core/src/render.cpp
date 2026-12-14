@@ -124,7 +124,7 @@ void main() {
 
 unsigned compile(unsigned kind, const char* src, bool instanced = false) {
   unsigned s = glCreateShader(kind);
-  const char* parts[2] = {instanced ? "#version 300 es\nprecision highp float;\n#define INSTANCED 1\n" : "#version 300 es\nprecision highp float;\n", src};
+  const char* parts[2] = {shaderHeader(instanced), src};
   glShaderSource(s, 2, parts, nullptr);
   glCompileShader(s);
   int ok = 0;

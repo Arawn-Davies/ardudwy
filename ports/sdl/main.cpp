@@ -167,9 +167,22 @@ int main(int argc, char** argv) {
   cfg.playSound = [&audio](const std::string& name) {
     if (audio) audio->play(name);
   };
+#ifdef ARDUDWY_DESKTOP_GL
+  // desktop OpenGL, core profile: 4.1 on macOS (its newest, and only forward-compatible), 3.3 or later elsewhere
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#ifdef __APPLE__
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+#endif
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
   SDL_Window* win = SDL_CreateWindow("Ardudwy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, SDL_WINDOW_OPENGL);
@@ -178,8 +191,19 @@ int main(int argc, char** argv) {
     return 1;
   }
   SDL_GLContext gl = SDL_GL_CreateContext(win);
-  if (!gl || !gladLoadGLES2(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress))) {
-    std::fprintf(stderr, "OpenGL ES 3.0: %s\n", SDL_GetError());
+#ifdef ARDUDWY_DESKTOP_GL
+  const bool loaded = gl && gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress));
+  const char* needs = "Ardudwy needs OpenGL 3.3 or later";
+#else
+  const bool loaded = gl && gladLoadGLES2(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress));
+  const char* needs = "Ardudwy needs OpenGL ES 3.0";
+#endif
+  if (!loaded) {
+    // said plainly, and in a box where there's a desktop to show one (an old graphics driver, a VM)
+    const char* offered = gl ? reinterpret_cast<const char*>(glGetString ? glGetString(GL_VERSION) : nullptr) : nullptr;
+    const std::string said = std::string(needs) + " (this computer offers: " + (offered ? offered : "none") + "). " + SDL_GetError();
+    std::fprintf(stderr, "%s\n", said.c_str());
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", said.c_str(), win);
     return 1;
   }
   SDL_GL_SetSwapInterval(1);
