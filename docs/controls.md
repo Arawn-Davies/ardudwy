@@ -20,7 +20,7 @@ buttons when one is in use.
 | Weapon wheel (time slows; scroll to change the weapon in a slot) | hold Q | hold LB |
 | Weapon slot | 1 to 5 | D-pad left / right |
 | Reload | R | X (with a gun in hand) |
-| Choose what to take / take it | T / G | RB / X (for five seconds after RB chooses, X takes it even with a gun in hand) |
+| Choose what to take / take it (on foot, driving or flying) | T / G | RB / X (for five seconds after RB chooses, X takes it even with a gun in hand) |
 | Order at the bar | C | B |
 | Timetable for the nearest station or bus stop | J | |
 | Bring your car to the nearest road | V | R3 |

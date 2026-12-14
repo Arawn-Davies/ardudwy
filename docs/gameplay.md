@@ -177,6 +177,19 @@ cash they give you one free every two minutes. T chooses what to take and G take
 
 - **The effects.** Each substance has stylised effects of its kind on speed, damage, healing, aim
   and the view, and many wear off into a come-down. Doubling up or mixing costs health.
+- **Your hands and feet.** What you've taken (and drunk) gets into the controls too, as the real
+  things do:
+  - **Ketamine:** you trip over and go down for a moment, more often running; your walking and
+    steering wander; your reactions are slow; left and right swap now and then.
+  - **Heroin:** your reactions are slow, and you nod off, the screen dimming and the controls going
+    for a second or three, whatever you're driving or flying.
+  - **LSD and mushrooms:** left and right swap for a few seconds at a time, and you wander.
+  - **Speed, cocaine and MDMA:** the shakes, on your aim and the view.
+  - **Cannabis:** a little slower to react.
+  - **Drink:** past a couple of pints you wander and react slowly, and well gone you fall over.
+  - **Come-downs:** shaky and slow.
+- **Taking them anywhere.** You can take what you carry on foot, driving or flying (G; X on a
+  controller).
 - **Sanity.** It runs down once you've gone two minutes without anything working. A dose lifts it,
   and the come-down lets it slip. Low sanity sways and greys the view, and at none you black out.
 - **The law.** Taking anything where the police can see is a crime.

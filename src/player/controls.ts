@@ -90,7 +90,9 @@ export function attachControls(
   /** Take the controls of an aircraft (no argument), or climb out at (x, z). */
   setPiloting(outAt?: { x: number; z: number }): void;
   /** The flight controls from the keys and the controller: throttle change, pitch, roll and rudder, each -1 to 1. */
-  flightInput(): { throttle: number; pitch: number; roll: number; yaw: number };
+  /** What you've taken does to your hands and feet (items/impairment.ts): walking and steering pass through it. */
+  setImpairment(imp: { move(x: number, y: number, dt: number): [number, number]; steer(v: number, dt: number): number }): void;
+  flightInput(dt?: number): { throttle: number; pitch: number; roll: number; yaw: number };
   /** Get behind the wheel of your car, if it's within reach (as E does). */
   enterCar(): void;
   /** Bring the car to you, as V does. */
@@ -259,6 +261,11 @@ export function attachControls(
   const axis = (plus: string, minus: string) =>
     clamp1(keyAxis(plus, minus) + (plus === "KeyW" ? pad.y : plus === "KeyD" ? pad.x : 0));
   const shift = () => held.has("ShiftLeft") || held.has("ShiftRight");
+  // sober, the controls are your own
+  let impairment: { move(x: number, y: number, dt: number): [number, number]; steer(v: number, dt: number): number } = {
+    move: (x, y) => [x, y],
+    steer: (v) => v,
+  };
 
   return {
     mode: () => mode,
@@ -277,6 +284,9 @@ export function attachControls(
     },
     setPad: (p) => {
       pad = p;
+    },
+    setImpairment: (imp) => {
+      impairment = imp;
     },
     lookBy: (dx, dy) => {
       if (!lookHeld) turn(dx, dy, 1); // a controller's reading has already had invert applied
@@ -377,10 +387,10 @@ export function attachControls(
         figure.visible = false;
       }
     },
-    flightInput: () => ({
+    flightInput: (dt = 1 / 60) => ({
       throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake),
       pitch: clamp1(keyAxis("ArrowDown", "ArrowUp") - pad.y), // back on the stick (down) lifts the nose
-      roll: clamp1(keyAxis("KeyD", "KeyA") + pad.x),
+      roll: impairment.steer(clamp1(keyAxis("KeyD", "KeyA") + pad.x), dt),
       yaw: keyAxis("KeyZ", "KeyX"),
     }),
     car: () => car,
@@ -390,7 +400,7 @@ export function attachControls(
         if (mode === "drive") {
           driveStep(
             car,
-            { throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake), steer: axis("KeyD", "KeyA"), handbrake: held.has("Space") },
+            { throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake), steer: impairment.steer(axis("KeyD", "KeyA"), dt), handbrake: held.has("Space") },
             dt,
             floorAt,
             solidAt,
@@ -427,9 +437,10 @@ export function attachControls(
           yaw -= turnX * KEY_TURN * dt;
           pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch + tiltY * KEY_TILT * dt));
         }
+        const [right, forward] = impairment.move(axis("KeyD", "KeyA"), axis("KeyW", "KeyS"), dt);
         stepWalker(
           walker,
-          { forward: axis("KeyW", "KeyS"), right: axis("KeyD", "KeyA"), run: shift(), jump: held.has("Space"), pace },
+          { forward, right, run: shift(), jump: held.has("Space"), pace },
           yaw,
           dt,
           floorAt,

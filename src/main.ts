@@ -62,6 +62,7 @@ import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import type { Building } from "./world/buildings";
 import { type Plan, floorLevel, floorUnder } from "./world/storeys";
 import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "./items/pubs";
+import { createImpairment } from "./items/impairment";
 import { cheer, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, readPad } from "./input/gamepad";
@@ -1382,6 +1383,9 @@ async function start(): Promise<void> {
     }
   });
   let lastFilter = "none";
+  const impairment = createImpairment();
+  controls.setImpairment(impairment);
+  let impairedAt = { x: 0, z: 0 };
   const baseFov = camera.fov;
   let aimZoom = 1;
 
@@ -2245,6 +2249,16 @@ async function start(): Promise<void> {
     // what you have taken, and what you pick up
     stepHabit(habit, dt);
     const high = effects(habit);
+    // what it does to your hands and feet: tripping over, nodding off, left and right swapped, the shakes
+    {
+      const me = controls.player();
+      const moved = Math.hypot(me.x - impairedAt.x, me.z - impairedAt.z) / Math.max(dt, 1e-3);
+      impairedAt = { x: me.x, z: me.z };
+      const onFoot = controls.mode() === "walk" && !controls.parachuting();
+      const imp = impairment.step(dt, habit, drunk.units, onFoot && !indoors, moved > 0.8, moved > 4);
+      if (imp.say) overlay.say(imp.say);
+      if (imp.hurt) combat.hurt(imp.hurt, now / 1000, "Tripped over");
+    }
     // wading through floodwater is slow going
     const wading = controls.mode() === "walk" && floodRise > 0.2 && (groundAt?.(controls.player().x, controls.player().z) ?? 99) < SEA_LEVEL + floodRise - 0.3;
     controls.setPace(high.pace * (god.on ? god.walkPace : 1) * (wading ? 0.45 : 1));
@@ -2278,9 +2292,13 @@ async function start(): Promise<void> {
       controls.respawn(woke.x, woke.z);
       overlay.say(`You lost your grip. You come round in ${woke.name}, shaking.`);
     }
-    if (high.filter !== lastFilter) {
-      canvas.style.filter = high.filter;
-      lastFilter = high.filter;
+    {
+      const nod = impairment.filter(); // nodding off: the view dims
+      const filter = nod ? (high.filter === "none" ? nod : `${high.filter} ${nod}`) : high.filter;
+      if (filter !== lastFilter) {
+        canvas.style.filter = filter;
+        lastFilter = filter;
+      }
     }
     stepDrunk(drunk, dt);
     // a dealer scared off their corner goes back to it once they've calmed down and you're not watching
@@ -2318,6 +2336,14 @@ async function start(): Promise<void> {
       controls.setLook(settings.sensitivity * (1 - adsAmount * (1 - zoom)), settings.invertY);
       scope.style.opacity = gun.slot === "rifle" ? String(adsAmount) : String(adsAmount * 0.35);
       aimZoom = 1 - adsAmount * (1 - zoom);
+    }
+    {
+      // the shakes, and down on the ground for a moment after a trip
+      const [sx, sy] = impairment.shake();
+      camera.rotation.y += sx;
+      camera.rotation.x += sy;
+      const down = impairment.now().down;
+      if (down > 0) camera.position.y -= Math.min(1, down) * 1.1;
     }
     const sway = Math.min(1, high.wobble + drunkWobble(drunk));
     if (sway > 0) {
@@ -2676,7 +2702,7 @@ async function start(): Promise<void> {
     {
       const secs = now / 1000;
       if (controls.mode() === "pilot" && !ownPlane.wrecked) {
-        let ev = stepAircraft(ownPlane, controls.flightInput(), dt, airGround);
+        let ev = stepAircraft(ownPlane, controls.flightInput(dt), dt, airGround);
         // flying into a building, low down, is a crash too; on the ground it stops you (a crash if fast)
         if (!ownPlane.wrecked && obstacles && ownPlane.y - airGround(ownPlane.x, ownPlane.z) < 14) {
           const c = resolve(ownPlane.x, ownPlane.z, 2, obstacles);

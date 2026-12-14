@@ -36,6 +36,7 @@ import { AIRCRAFT } from "../air/types";
 import { alarm, damage } from "../npc/behaviour";
 import { createDisasterRun } from "../world/disasters";
 import { createExplosions } from "../world/explosions";
+import { createImpairment } from "../items/impairment";
 import { fogModel } from "../world/fog";
 import type { Airfield } from "../world/world";
 import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pubs";
@@ -172,6 +173,8 @@ let you:
       fly: () => void;
       /** Turn to face `heading` (radians, 0 north, positive turning left). */
       face: (heading: number) => void;
+      /** Off your feet: under a parachute, or falling. */
+      airborne: () => boolean;
     }
   | undefined;
 /** The bicycles parked about the place (the web game's 90, in its colours), once the town's made. */
@@ -218,6 +221,9 @@ let riding: { train: number } | undefined;
 
 /** How much you've had to drink (the web game's, items/pubs.ts), and ordering at a bar. */
 const drunk = newDrunk();
+/** What you've taken and drunk does to your hands and feet (items/impairment.ts, the web game's). */
+const impairment = createImpairment();
+let impairedAt = { x: 0, z: 0 };
 let ordering: { pick: number } | undefined;
 /** Things to do after a while (QuickJS has no setTimeout): run from the town's step. */
 const pending: { at: number; fn: () => void }[] = [];
@@ -569,6 +575,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     face: (heading: number) => {
       yaw = heading;
     },
+    airborne: () => parachute || !walker.grounded,
     fly: () => {
       if (mode !== "walk") return; // as − does: from on foot
       mode = "fly";
@@ -990,9 +997,10 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         const sub = carried[chosenSubstance % carried.length];
         say(`${t(sub.name)} (${habit.stash[sub.id]}). X to take it.`);
       }
-      if (pad.x && mode === "walk") {
-        // X: take what RB has just chosen; else reload a gun in hand; else take what you're holding
-        const does = padX(clockNow - rbChoseAt, !!combat?.current().magazine, carried.length > 0);
+      if (pad.x && mode !== "fly") {
+        // X: take what RB has just chosen; else reload a gun in hand (on foot); else take what you're holding.
+        // Driving or flying too: X has no other job there
+        const does = padX(clockNow - rbChoseAt, mode === "walk" && !!combat?.current().magazine, carried.length > 0);
         if (does === "reload") combat?.reload();
         else if (does === "take") {
           const sub = carried[chosenSubstance % carried.length];
@@ -1022,7 +1030,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         const plane: Aircraft = ownPlane;
         // the web pad's flying: the triggers the throttle, the left stick pitch (back lifts the nose: the
         // stick's raw Y here, down positive, where the web pad's is flipped) and roll
-        let ev = stepAircraft(plane, { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: deadzone(pad.moveX), yaw: 0 }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
+        let ev = stepAircraft(plane, { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: 0 }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
         // flying into a building, low down, is a crash too; on the ground it stops you (a crash if fast)
         if (!plane.wrecked && obstacles && plane.y - floorAt(plane.x, plane.z) < 14) {
           const c2 = resolve(plane.x, plane.z, 2, obstacles);
@@ -1064,7 +1072,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       } else if (mode === "drive") {
         driveStep(
           car,
-          { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), steer: deadzone(pad.moveX), handbrake: pad.jump },
+          { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), steer: impairment.steer(deadzone(pad.moveX), dt), handbrake: pad.jump },
           dt,
           ground,
           solidAt,
@@ -1092,7 +1100,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         const w0 = Date.now();
         yaw -= lx * speed * dt;
         pitch = Math.max(-1.2, Math.min(0.6, pitch - ly * speed * dt));
-        stepWalker(walker, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), run: pad.run, jump: pad.jump, pace: high.pace * (god.on ? god.walkPace : 1) * (wading() ? 0.45 : 1) }, yaw, dt, floorHere);
+        const [right, forward] = impairment.move(deadzone(pad.moveX), -deadzone(pad.moveY), dt);
+        stepWalker(walker, { forward, right, run: pad.run, jump: pad.jump, pace: high.pace * (god.on ? god.walkPace : 1) * (wading() ? 0.45 : 1) }, yaw, dt, floorHere);
         // coming down too hard on your feet hurts, and from high enough it kills
         const hit = fallDamage(walker.landed ?? 0);
         if (hit > 0) combat?.hurt(hit, clockNow, "Fell");
@@ -1147,6 +1156,14 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean));
       driver.group.visible = mode === "drive";
       lastCam = cam;
+      // the shakes, and down on the ground for a moment after a trip
+      {
+        const [sx, sy] = impairment.shake();
+        const far = Math.hypot(target.x - cam.x, target.y - cam.y, target.z - cam.z);
+        target = { x: target.x + Math.cos(yaw) * sx * far, y: target.y + sy * far, z: target.z - Math.sin(yaw) * sx * far };
+        const down = impairment.now().down;
+        if (down > 0 && mode === "walk") cam = { ...cam, y: cam.y - Math.min(1, down) * 1.1 };
+      }
       camera.position.set(cam.x, cam.y, cam.z);
       camera.lookAt(target.x, target.y, target.z);
       camera.updateMatrixWorld();
@@ -1187,7 +1204,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
             }
           : undefined,
         drink: drunk.units >= 0.5 ? t(`Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}`) : "",
-        filter: cssFilter(high.filter),
+        filter: cssFilter(impairment.filter() ? (high.filter === "none" ? impairment.filter() : `${high.filter} ${impairment.filter()}`) : high.filter),
         talk: ordering
           ? {
               say: t(`What can I get you? (you have £${wallet.cash.toFixed(2)})`),
@@ -1368,7 +1385,7 @@ const SWITCH_CONTROLS: [string, string][] = [
   ["L (hold)", "the weapon wheel: right stick points, D-pad changes the weapon"],
   ["D-pad left / right", "the previous or next weapon"],
   ["R", "choose what to take"],
-  ["X", "take it (a gun in hand: reload, unless R has just chosen)"],
+  ["X", "take it, on foot, driving or flying (on foot with a gun in hand: reload, unless R has just chosen)"],
   ["ZR / ZL (driving)", "accelerate / brake and reverse"],
   ["Left stick (driving)", "steer; A: handbrake"],
   ["ZR / ZL (flying)", "throttle up / down"],
@@ -1692,6 +1709,15 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       // what you've taken: its effects, the harm an overdose does, and losing your grip
       stepHabit(habit, dt);
       high = effects(habit);
+      // what it does to your hands and feet: tripping over, nodding off, left and right swapped, the shakes
+      if (you) {
+        const me = you.controls.player();
+        const moved = Math.hypot(me.x - impairedAt.x, me.z - impairedAt.z) / Math.max(dt, 1e-3);
+        impairedAt = { x: me.x, z: me.z };
+        const imp = impairment.step(dt, habit, drunk.units, you.controls.mode() === "walk" && !indoors && !you.airborne(), moved > 0.8, moved > 4);
+        if (imp.say) you.say(t(imp.say));
+        if (imp.hurt) combat?.hurt(imp.hurt, clockSeconds, "Tripped over");
+      }
       if (combat && you) {
         combat.setModifiers(high);
         combat.setRapidFire(god.on && god.rapidFire);

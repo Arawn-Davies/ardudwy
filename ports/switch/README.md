@@ -52,7 +52,7 @@ Controller.
 | L (hold) | the weapon wheel: right stick points, D-pad changes the weapon |
 | D-pad left / right | the previous or next weapon |
 | R | choose what to take |
-| X | take it (a gun in hand: reload, unless R has just chosen) |
+| X | take it, on foot, driving or flying (on foot with a gun in hand: reload, unless R has just chosen) |
 | ZR / ZL (driving) | accelerate / brake and reverse |
 | Left stick (driving) | steer; A: handbrake |
 | ZR / ZL (flying) | throttle up / down |
