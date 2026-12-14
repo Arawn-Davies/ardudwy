@@ -1,7 +1,8 @@
 # Native ports
 
-The browser game in `src/` is the main version. The native ports run it where a browser can't: on a
-Switch (homebrew) now, and on an Xbox in Developer Mode later. They share as much as they can, so a fix
+The browser game in `src/` is the main version. The native ports run it where a browser can't, or
+better than one does: on a Switch (homebrew), on the desktops (macOS now; Windows next, from the same
+code), and on an Xbox in Developer Mode later. They share as much as they can, so a fix
 lands everywhere and the versions can't drift apart. The Switch port plays the whole game: the same
 world, people, traffic, trains, buses, cars, bikes, aircraft, fighting, pubs, menus, God Mode, console,
 saves, weather, fog, disasters and sound.
@@ -42,15 +43,45 @@ ports/
   core/js/           the bundle's Vite config, the bake, the capture, the sound renderer
   core/third_party/  nlohmann/json, the glad GLES 3.0 loader (generated)
   sdl/               main.cpp (the shell: window, controller, the Switch's keyboard), audio.* (the mixer)
-  desktop/           Linux build and screenshots, in Docker
+  desktop/           the desktops: native.sh builds on the machine (macOS, Windows, Linux), package.sh adds
+                     the world and zips it; build.sh is the Linux build and screenshots, in Docker
   switch/            the .nro, with devkitPro's toolchain in Docker; the debugger and the sampler
   xbox/              the plan for a UWP build in Developer Mode
 ```
 
 ## Building
 
-Everything builds in Docker, so nothing is installed on the host (the bake and the sounds run in the
-project's own Node).
+### The desktops (macOS now; Windows next)
+
+The desktop game builds natively, with the machine's own compiler and CMake (Xcode on macOS, Visual
+Studio's on Windows); SDL2 is built from source and linked in, so neither building nor playing needs
+anything installed. One script for every desktop:
+
+```sh
+ports/desktop/native.sh               # ports/desktop/out/package/  (Ardudwy.app on macOS, Ardudwy/ elsewhere)
+ports/desktop/native.sh --gles        # the OpenGL ES flavour, for ANGLE
+ports/desktop/package.sh SHARE_DIR    # with the world, zipped as Ardudwy-<platform>.zip into SHARE_DIR
+```
+
+- **Graphics**: desktop OpenGL, core profile (4.1 on macOS, 3.3 or later elsewhere); the Switch, and the
+  `--gles` flavour, use OpenGL ES 3.0. One renderer and one copy of each shader for both
+  (`core/src/gl.h`, `ARDUDWY_DESKTOP_GL`).
+- **Its data** sits beside the program (on macOS, in the bundle's `Contents/Resources`): the logic
+  bundle, the font, the logo, the sounds, the reference views and the world. Without a world it says
+  where it looked and stops.
+- **Keyboard and mouse** as the web game's (`docs/controls.md`), from one table in the rules
+  (`src/input/keymap.ts`): click in the game to capture the mouse, Esc frees it. A controller works too.
+- **The bench**: `Ardudwy --bench` times the ten reference views in `ports/views.json` (1920×1080, or
+  `--size`; `--retina` at the screen's own sharpness) and writes `bench.csv`. On macOS, double-click
+  `bench.command` beside the app.
+- **Unsigned**: the Mac app is signed ad hoc. The first time, macOS says it can't check it: open it from
+  System Settings, Privacy & Security, "Open Anyway".
+- **CI** builds the macOS app on every push (the `desktop` job), without the world.
+
+### The Switch and the Linux check (Docker)
+
+The Switch's toolchain and the Linux screenshot build run in Docker, so nothing is installed on the host
+(the bake and the sounds run in the project's own Node).
 
 ```sh
 ports/desktop/build.sh                                        # ports/desktop/out/ardudwy (Linux)

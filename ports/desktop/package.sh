@@ -1,0 +1,39 @@
+#!/bin/sh
+# Package the native desktop game with its world, for the platform this runs on, and put the zip in
+# SHARE_DIR (the latest only: it replaces the last one).
+#   ports/desktop/package.sh SHARE_DIR
+# Builds the game here (ports/desktop/native.sh), bakes the world if it's changed (ports/bake.sh), puts
+# the world inside (macOS: Ardudwy.app/Contents/Resources/world; elsewhere Ardudwy/world), and zips it as
+# Ardudwy-<platform>.zip. The share's path is given each time, never written into the repo.
+set -e
+share="$1"
+if [ -z "$share" ] || [ ! -d "$share" ]; then
+  echo "usage: ports/desktop/package.sh SHARE_DIR   (an existing directory to put the zip in)" >&2
+  exit 2
+fi
+cd "$(dirname "$0")/../.."
+case "$(uname -s)" in
+  Darwin) platform=macos ;;
+  MINGW* | MSYS* | CYGWIN*) platform=windows ;;
+  *) platform=linux ;;
+esac
+ports/desktop/native.sh
+ports/bake.sh
+pkg=ports/desktop/out/package
+if [ -d "$pkg/Ardudwy.app" ]; then data="$pkg/Ardudwy.app/Contents/Resources"; else data="$pkg/Ardudwy"; fi
+# the world, copied in over what's there (not linked: the zip carries it); then the Mac app signed again,
+# as its contents changed
+cmake -E copy_directory ports/build/world "$data/world"
+if [ -d "$pkg/Ardudwy.app" ]; then codesign --force --deep -s - "$pkg/Ardudwy.app"; fi
+zip="Ardudwy-$platform.zip"
+out="ports/desktop/out/$zip"
+# written fresh under its own name, then moved into place (zip -y keeps the bundle's links; no macOS metadata)
+fresh="ports/desktop/out/.$zip.$$"
+(cd "$pkg" && COPYFILE_DISABLE=1 zip -qry "../$(basename "$fresh")" . -x '*.DS_Store' -x '._*')
+mv -f "$fresh" "$out"
+# onto the share: the latest only, no ._ files left there
+if [ "$platform" = macos ]; then cp -X "$out" "$share/$zip"; else cp "$out" "$share/$zip"; fi
+find "$share" -maxdepth 1 -name '._*' -delete
+size=$(wc -c < "$share/$zip" | tr -d ' ')
+sum=$(shasum -a 256 "$share/$zip" 2>/dev/null || sha256sum "$share/$zip")
+echo "packaged: $share/$zip ($size bytes, sha256 $(echo "$sum" | cut -c1-12))"
