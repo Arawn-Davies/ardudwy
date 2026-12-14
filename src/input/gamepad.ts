@@ -65,6 +65,10 @@ export function padX(sinceChosen: number, gunInHand: boolean, carrying: boolean)
   return carrying ? "take" : "none";
 }
 
+/** Radians of turn for each pixel the mouse moves (times the look sensitivity): the web game's and the
+ * native desktops'. */
+export const MOUSE_LOOK = 0.002;
+
 /** The right trigger fires on foot (and accelerates when driving). */
 export const FIRE = 7;
 export const BRAKE = 6;

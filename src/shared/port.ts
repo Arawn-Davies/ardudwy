@@ -12,7 +12,7 @@ import { wastedWord } from "../ui/wasted";
 import * as look from "./look";
 import { clockText, holdWeather, lightingAt, newWeather, stepClock, stepWeather, sunAt, type Clock } from "../world/sky";
 import { dateText, moonPhase, today } from "../world/calendar";
-import { DEFAULT_SETTINGS, SETTINGS_KEY, padX, parseSettings, type Settings } from "../input/gamepad";
+import { DEFAULT_SETTINGS, MOUSE_LOOK, SETTINGS_KEY, padX, parseSettings, type Settings } from "../input/gamepad";
 import { addOptions, createMenuModel } from "../ui/menuModel";
 import * as THREE from "three";
 import type { Road } from "../world/roads";
@@ -68,6 +68,7 @@ import { type Effects, SUBSTANCES, type SubstanceId, effects, newHabit, step as 
 import { type ColourFilter, cssFilter } from "./cssFilter";
 import { buildWeaponMesh } from "../combat/weaponMesh";
 import { parseRailway, type Railway } from "../world/railway";
+import { applyKeys, keymapJson } from "../input/keymap";
 import { BUS_FARE, type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
 import { buildHumanFigure, strideAfter } from "../npc/human";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
@@ -118,6 +119,16 @@ export type PadInput = {
   /** The D-pad, pressed this frame: left and right go to the previous and next weapon slot. */
   left?: boolean;
   right?: boolean;
+  /** The desktops' keyboard and mouse (src/input/keymap.ts): the rudder (Z, X), reload (R) and a weapon
+   * slot (1 to 5) pressed this frame, and the mouse moved, in pixels since the last frame. */
+  rudder?: number;
+  reload?: boolean;
+  slot?: number;
+  mouseX?: number;
+  mouseY?: number;
+  /** The keys and mouse buttons held and pressed this frame, as desktop actions (the native shell's). */
+  keysHeld?: string[];
+  keysPressed?: string[];
 };
 
 export type View = {
@@ -169,6 +180,7 @@ let you:
       say: (text: string) => void;
       attack: boolean;
       slot: number; // -1, 0 or 1: the previous or next weapon slot wanted
+      pick: number; // 1 to 5: that weapon slot wanted (a keyboard's number keys), else 0
       /** Put a weapon in your hand (its id; raised to aim if a gun). */
       hold: (id: string, aim: boolean) => void;
       /** Your car, when you're not in it (for the maps). */
@@ -648,6 +660,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     say: (text: string) => say(text),
     attack: false,
     slot: 0,
+    pick: 0,
     hold: (id: string, aim: boolean) => {
       if (id === heldId) return;
       heldId = id;
@@ -1163,6 +1176,9 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       dt *= slowTime; // the weapon wheel open: time slows, as the web game's
       const t0 = Date.now();
       burn(); // (a burning car goes up whatever you're doing: flying the free camera, or a plane, too)
+      // the desktops' keyboard and mouse (src/input/keymap.ts): the keys held and pressed, as the controller's
+      // input for what you're doing (W walks, accelerates or opens the throttle)
+      if (pad.keysHeld || pad.keysPressed) pad = applyKeys(pad, new Set(pad.keysHeld ?? []), new Set(pad.keysPressed ?? []), mode);
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
       if (riding || onBus !== undefined) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, use: false }; // on the train or the bus: carried
       // talking: the D-pad picks a choice, A takes it, B walks off (as the web game's number keys and C);
@@ -1313,6 +1329,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       // on foot, ZR fights (as the web game's RT); the D-pad goes through the weapon slots
       you!.attack = mode === "walk" && (pad.throttle ?? 0) > 0.5;
       you!.slot = pad.left ? -1 : pad.right ? 1 : 0;
+      you!.pick = pad.slot ?? 0; // (1 to 5 on a keyboard: that slot)
+      if (pad.reload && mode === "walk") combat?.reload(clockNow); // (R on a keyboard)
       if (mode !== lastMode) {
         impairment.reset(); // walking, driving or flying: what your hands and feet were doing doesn't carry over
         lastMode = mode;
@@ -1378,6 +1396,13 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       }
       const speed = LOOK_SPEED * settings.sensitivity * aimZoom; // slower aiming down the sights
       const lx = deadzone(pad.lookX), ly = deadzone(pad.lookY) * (settings.invertY ? -1 : 1);
+      // the mouse, as the web game's: so far for each pixel, whatever the frame time
+      if (pad.mouseX || pad.mouseY) {
+        const k = MOUSE_LOOK * settings.sensitivity;
+        if (mode === "drive") lookRound -= (pad.mouseX ?? 0) * k;
+        else yaw -= (pad.mouseX ?? 0) * k;
+        pitch = Math.max(-1.5, Math.min(1.5, pitch - (pad.mouseY ?? 0) * k * (settings.invertY ? -1 : 1)));
+      }
       let cam: { x: number; y: number; z: number };
       let target: { x: number; y: number; z: number };
       const me = walker.pos;
@@ -1396,7 +1421,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         const plane: Aircraft = ownPlane;
         // the web pad's flying: the triggers the throttle, the left stick pitch (back lifts the nose: the
         // stick's raw Y here, down positive, where the web pad's is flipped) and roll
-        let ev = stepAircraft(plane, { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: 0 }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
+        let ev = stepAircraft(plane, { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: -(pad.rudder ?? 0) }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
         // flying into a building or the castle, below its top, is a crash too; on the ground it stops you (a
         // crash if fast)
         if (!plane.wrecked && obstacles && flownInto(plane.x, plane.y, plane.z, floorAt(plane.x, plane.z))) {
@@ -2011,7 +2036,8 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       // the fight: what you asked for (an attack, another weapon slot), then everyone's reactions and the police
       if (combat && you) {
         if (you.attack && !downed) combat.attack(clockSeconds);
-        if (you.slot) {
+        if (you.pick) combat.select(you.pick);
+        else if (you.slot) {
           const slots = combat.slots();
           const at = slots.findIndex((s) => s.slot === combat!.current().slot);
           for (let k = 1; k <= slots.length; k++) {
@@ -2320,6 +2346,11 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
       crowd.update(near, graph, ground, x, z, PEDESTRIAN_RANGE, dt);
     },
   };
+}
+
+/** The desktops' keyboard and mouse map (src/input/keymap.ts), as JSON: [{ code, button } | { code, does }]. */
+export function keymap(): string {
+  return keymapJson();
 }
 
 /**

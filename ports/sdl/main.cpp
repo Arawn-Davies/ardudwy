@@ -20,6 +20,7 @@
 
 #include "app.h"
 #include "gl.h"
+#include "json.hpp"
 #include "splash.h"
 #include "text.h"
 
@@ -102,6 +103,56 @@ void savePpm(const std::string& path, int w, int h) {
   f << "P6\n" << w << " " << h << "\n255\n";
   for (int y = h - 1; y >= 0; y--)
     for (int x = 0; x < w; x++) f.write(reinterpret_cast<const char*>(&px[(size_t(y) * w + x) * 4]), 3);
+}
+
+/** A key by its KeyboardEvent.code (the web game's names, as the keymap gives them), as SDL's scancode. */
+SDL_Scancode scancodeOf(const std::string& code) {
+  if (code.size() == 4 && code.rfind("Key", 0) == 0) return SDL_Scancode(SDL_SCANCODE_A + (code[3] - 'A'));
+  if (code.size() == 6 && code.rfind("Digit", 0) == 0) return code[5] == '0' ? SDL_SCANCODE_0 : SDL_Scancode(SDL_SCANCODE_1 + (code[5] - '1'));
+  static const std::vector<std::pair<const char*, SDL_Scancode>> named = {
+      {"Space", SDL_SCANCODE_SPACE}, {"Escape", SDL_SCANCODE_ESCAPE}, {"ShiftLeft", SDL_SCANCODE_LSHIFT}, {"ShiftRight", SDL_SCANCODE_RSHIFT},
+      {"ArrowUp", SDL_SCANCODE_UP}, {"ArrowDown", SDL_SCANCODE_DOWN}, {"ArrowLeft", SDL_SCANCODE_LEFT}, {"ArrowRight", SDL_SCANCODE_RIGHT},
+      {"Equal", SDL_SCANCODE_EQUALS}, {"Minus", SDL_SCANCODE_MINUS}, {"Enter", SDL_SCANCODE_RETURN}, {"Tab", SDL_SCANCODE_TAB}};
+  for (const auto& [name, sc] : named)
+    if (code == name) return sc;
+  return SDL_SCANCODE_UNKNOWN;
+}
+
+/** A key bound to a controller button (the standard layout's number) or to a desktop action. */
+struct KeyBinding {
+  SDL_Scancode key;
+  int button = -1;
+  std::string does;
+};
+
+/** A button of the standard layout pressed this frame, into the input as the controller's press would. */
+void pressButton(PadInput& in, int button) {
+  switch (button) {
+    case 0: in.a = true; break;
+    case 1: in.b = true; break;
+    case 2: in.x = true; break;
+    case 3: in.use = true; break;
+    case 5: in.rb = true; break;
+    case 8: in.fly = true; break;
+    case 9: in.plus = true; break;
+    case 11: in.summon = true; break;
+    case 12: in.up = true; break;
+    case 13: in.down = true; break;
+    case 14: in.left = true; break;
+    case 15: in.right = true; break;
+    default: break;
+  }
+}
+
+/** A button of the standard layout held down, into the input as the controller's would be. */
+void holdButton(PadInput& in, int button) {
+  switch (button) {
+    case 0: in.jump = true; break;
+    case 1: in.sink = true; break;
+    case 4: in.lb = true; break;
+    case 10: in.run = true; break;
+    default: break;
+  }
 }
 
 }  // namespace
@@ -215,7 +266,13 @@ int main(int argc, char** argv) {
 #endif
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-  SDL_Window* win = SDL_CreateWindow("Ardudwy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, SDL_WINDOW_OPENGL);
+  // on a desktop, a window you can resize, maximise or make full screen, at the screen's own sharpness; a
+  // shot keeps the size it asked for
+  Uint32 windowFlags = SDL_WINDOW_OPENGL;
+#ifndef __SWITCH__
+  if (shot.empty()) windowFlags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+#endif
+  SDL_Window* win = SDL_CreateWindow("Ardudwy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
   if (!win) {
     std::fprintf(stderr, "window: %s\n", SDL_GetError());
     return 1;
@@ -275,6 +332,30 @@ int main(int argc, char** argv) {
     SDL_GameController* pad = nullptr;
     for (int k = 0; k < SDL_NumJoysticks() && !pad; k++)
       if (SDL_IsGameController(k)) pad = SDL_GameControllerOpen(k);
+    // the keyboard, from the rules' keymap (src/input/keymap.ts): each key a controller button or an action
+    std::vector<KeyBinding> keymap;
+    for (const auto& k : nlohmann::json::parse(app.keymap(), nullptr, false)) {
+      if (!k.is_object() || !k.contains("code")) continue;
+      KeyBinding b{scancodeOf(k["code"].get<std::string>())};
+      if (b.key == SDL_SCANCODE_UNKNOWN) continue;
+      if (k.contains("button")) b.button = k["button"].get<int>();
+      else if (k.contains("does")) b.does = k["does"].get<std::string>();
+      keymap.push_back(b);
+    }
+    // a key going down: its button pressed, or its action (the map's zoom and the corner map are the app's)
+    auto keyDown = [&keymap](PadInput& in, SDL_Scancode key) {
+      for (const auto& b : keymap) {
+        if (b.key != key) continue;
+        if (b.button >= 0) pressButton(in, b.button);
+        else if (b.does == "zoomIn") in.zoom++;
+        else if (b.does == "zoomOut") in.zoom--;
+        else if (b.does == "cornerMap") in.cornerMap = true;
+        else in.keysPressed.push_back(b.does);
+      }
+    };
+    // the mouse: captured by a click in the game (it looks round, the buttons fire and aim), freed by Esc
+    bool mouseHeld = false;
+    float mouseDX = 0, mouseDY = 0;
     Uint64 last = SDL_GetPerformanceCounter();
     bool running = true;
     std::vector<std::string> pressList;
@@ -319,22 +400,25 @@ int main(int argc, char** argv) {
           }
         }
         if (e.type == SDL_KEYDOWN && !e.key.repeat) {
-          switch (e.key.keysym.sym) {
-            case SDLK_ESCAPE: pressed.plus = true; break;
-            case SDLK_e: pressed.use = true; break;
-            case SDLK_f: pressed.fly = true; break;
-            case SDLK_g: pressed.x = true; break;
-            case SDLK_v: pressed.summon = true; break;
-            case SDLK_t: pressed.rb = true; break;
-            case SDLK_RETURN: pressed.a = true; break;
-            case SDLK_BACKSPACE: pressed.b = true; break;
-            case SDLK_UP: pressed.up = true; break;
-            case SDLK_DOWN: pressed.down = true; break;
-            case SDLK_LEFT: pressed.left = true; break;
-            case SDLK_RIGHT: pressed.right = true; break;
-            default: break;
+          keyDown(pressed, e.key.keysym.scancode);
+          // the menu's own keys: Enter chooses and Backspace goes back (as A and B; the arrows move in it: App)
+          if (e.key.keysym.scancode == SDL_SCANCODE_RETURN) pressed.a = true;
+          if (e.key.keysym.scancode == SDL_SCANCODE_BACKSPACE) pressed.b = true;
+          // Esc opens the menu: the pointer's freed to use it, and a click in the game takes it again
+          if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE && mouseHeld) {
+            SDL_SetRelativeMouseMode(SDL_FALSE);
+            mouseHeld = false;
           }
         }
+        if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && shot.empty()) {
+          SDL_SetRelativeMouseMode(SDL_TRUE);
+          mouseHeld = true;
+        }
+        if (e.type == SDL_MOUSEMOTION && mouseHeld) {
+          mouseDX += float(e.motion.xrel);
+          mouseDY += float(e.motion.yrel);
+        }
+        if (e.type == SDL_MOUSEWHEEL) pressed.zoom += e.wheel.y > 0 ? 1 : e.wheel.y < 0 ? -1 : 0;
       }
       const Uint64 now = SDL_GetPerformanceCounter();
       const float dt = shot.empty() ? float(now - last) / float(SDL_GetPerformanceFrequency()) : 1 / 60.0f;
@@ -356,6 +440,7 @@ int main(int argc, char** argv) {
         in.rb |= p == "rb";
         in.summon |= p == "summon";
         in.fly |= p == "fly";
+        if (p.rfind("key:", 0) == 0) keyDown(in, scancodeOf(p.substr(4)));  // a key, by its code: key:KeyM
         gas |= p == "gas";
         rise |= p == "rise";
       }
@@ -369,17 +454,21 @@ int main(int argc, char** argv) {
       in.jump = held(pad, SDL_CONTROLLER_BUTTON_A);
       in.sink = held(pad, SDL_CONTROLLER_BUTTON_B);
       in.lb = held(pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+      // the keys held: buttons as the controller's, actions for the rules to read for what you're doing
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
-      in.moveY += float(keys[SDL_SCANCODE_S]) - float(keys[SDL_SCANCODE_W]);
-      in.moveX += float(keys[SDL_SCANCODE_D]) - float(keys[SDL_SCANCODE_A]);
-      in.lookX += float(keys[SDL_SCANCODE_RIGHT]) - float(keys[SDL_SCANCODE_LEFT]);
-      in.lookY += float(keys[SDL_SCANCODE_DOWN]) - float(keys[SDL_SCANCODE_UP]);
-      in.run = in.run || keys[SDL_SCANCODE_LSHIFT];
-      in.jump = in.jump || keys[SDL_SCANCODE_SPACE];
-      in.sink = in.sink || keys[SDL_SCANCODE_C];
-      in.lb = in.lb || keys[SDL_SCANCODE_Q];
-      in.throttle += float(keys[SDL_SCANCODE_W]);
-      in.brake += float(keys[SDL_SCANCODE_S]);
+      for (const auto& b : keymap) {
+        if (!keys[b.key]) continue;
+        if (b.button >= 0) holdButton(in, b.button);
+        else if (b.does != "zoomIn" && b.does != "zoomOut" && b.does != "cornerMap") in.keysHeld.push_back(b.does);
+      }
+      if (mouseHeld) {
+        const Uint32 buttons = SDL_GetMouseState(nullptr, nullptr);
+        if (buttons & SDL_BUTTON(SDL_BUTTON_LEFT)) in.keysHeld.push_back("fire");
+        if (buttons & SDL_BUTTON(SDL_BUTTON_RIGHT)) in.keysHeld.push_back("aim");
+      }
+      in.mouseDX = mouseDX;
+      in.mouseDY = mouseDY;
+      mouseDX = mouseDY = 0;
       if (gas) in.throttle = 1;
       if (rise) in.jump = in.run = true;
 

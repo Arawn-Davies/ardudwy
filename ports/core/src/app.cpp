@@ -206,6 +206,15 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   // the large map (D-pad up, as the web pad's): the left stick moves it, the D-pad's left and right zoom,
   // A brings it back to you, X takes you to its middle, B or D-pad up closes it; the game goes on
   PadInput in = pad;
+  if (pad.cornerMap) cornerShown_ = !cornerShown_;
+  // in the menu, a keyboard's arrows move up and down it (out of it they look round)
+  if (menu_.open)
+    for (const auto& k : pad.keysPressed) {
+      if (k == "lookUp" || k == "forward") in.up = true;
+      if (k == "lookDown" || k == "back") in.down = true;
+      if (k == "lookLeft" || k == "left") in.left = true;
+      if (k == "lookRight" || k == "right") in.right = true;
+    }
   if (!menu_.open) {
     if (!bigOpen_ && pad.up && view_.talkPick < 0) {
       bigOpen_ = true;
@@ -215,6 +224,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       if (pad.b || pad.up) bigOpen_ = false;
       if (pad.left) bigRange_ = std::min(12000.0f, bigRange_ * 1.25f);
       if (pad.right) bigRange_ = std::max(200.0f, bigRange_ * 0.8f);
+      if (pad.zoom) bigRange_ = std::clamp(bigRange_ * std::pow(0.8f, float(pad.zoom)), 200.0f, 12000.0f);  // +/−, the wheel
       if (pad.a) bigPanned_ = false;
       const float dz = 0.15f;
       if (std::fabs(pad.moveX) > dz || std::fabs(pad.moveY) > dz) {
@@ -441,15 +451,17 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   drawPerf(width, height);
 }
 
+std::string App::keymap() { return script_->keymap(); }
+
 void App::hud(int width, int height) {
   screenH_ = height;
   const HudView h = script_->hud();
   // the corner map, top right; under it where you are, the date, the time and the weather, as the web game's
   const float s = height / 720.0f;
   const float mapSize = 150 * s;
-  map_->draw(width, height, 8 * s, 56 * s, mapSize, view_.x, view_.z, view_.yaw);
+  if (cornerShown_) map_->draw(width, height, 8 * s, 56 * s, mapSize, view_.x, view_.z, view_.yaw);
   text_->begin(width, height);
-  if (map_->ready()) drawMarks(view_.x, view_.z, 400, width - 8 * s - mapSize, 56 * s, mapSize, mapSize, true, false);
+  if (cornerShown_ && map_->ready()) drawMarks(view_.x, view_.z, 400, width - 8 * s - mapSize, 56 * s, mapSize, mapSize, true, false);
   // the bar across the top, as the web game's: Health and Sanity as bars, Police as rings, cash, and what's in your hand
   {
     const float fs = 15 * s, bh = 26 * s, bw = 70 * s, gap = 16 * s;

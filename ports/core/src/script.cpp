@@ -255,6 +255,18 @@ View Script::step(const PadInput& pad, float dt) {
   JS_SetPropertyStr(ctx, in, "x", JS_NewBool(ctx, pad.x));
   JS_SetPropertyStr(ctx, in, "left", JS_NewBool(ctx, pad.left));
   JS_SetPropertyStr(ctx, in, "right", JS_NewBool(ctx, pad.right));
+  // the desktops' keyboard and mouse (not set on a controller-only port)
+  if (!pad.keysHeld.empty() || !pad.keysPressed.empty() || pad.mouseDX != 0 || pad.mouseDY != 0) {
+    auto list = [ctx](const std::vector<std::string>& names) {
+      JSValue a = JS_NewArray(ctx);
+      for (size_t k = 0; k < names.size(); k++) JS_SetPropertyUint32(ctx, a, uint32_t(k), JS_NewString(ctx, names[k].c_str()));
+      return a;
+    };
+    JS_SetPropertyStr(ctx, in, "keysHeld", list(pad.keysHeld));
+    JS_SetPropertyStr(ctx, in, "keysPressed", list(pad.keysPressed));
+    JS_SetPropertyStr(ctx, in, "mouseX", JS_NewFloat64(ctx, pad.mouseDX));
+    JS_SetPropertyStr(ctx, in, "mouseY", JS_NewFloat64(ctx, pad.mouseDY));
+  }
   JSValue args[2] = {in, JS_NewFloat64(ctx, dt)};
   JSValue r = JS_Call(ctx, impl_->stepFn, impl_->player, 2, args);
   JS_FreeValue(ctx, args[0]);
@@ -582,6 +594,15 @@ std::string Script::command(const std::string& line) {
 }
 
 void Script::saveGame() { JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "saveGame", 0, nullptr)); }
+
+std::string Script::keymap() {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "keymap", 0, nullptr);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  std::string out = s ? s : "[]";
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  return out;
+}
 
 std::vector<Script::Board> Script::boards(float x, float z) {
   JSValue args[2] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z)};

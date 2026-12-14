@@ -1,3 +1,4 @@
+import { MOUSE_LOOK } from "../input/gamepad";
 import * as THREE from "three";
 import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
@@ -15,7 +16,7 @@ export type ControlState = {
   car?: { x: number; z: number; heading: number; speed: number; damage?: number };
 };
 
-const LOOK_SENSITIVITY = 0.002; // radians per pixel
+const LOOK_SENSITIVITY = MOUSE_LOOK; // radians per pixel (shared with the native desktops)
 const MAX_PITCH = Math.PI / 2 - 0.01;
 const KEY_TURN = 2.2; // radians a second: turning with the arrow keys on foot
 const KEY_TILT = 1.3; // and looking up and down
