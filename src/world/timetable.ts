@@ -93,4 +93,8 @@ export function boardFor(name: string, now: number, day: number, r: Railway, n: 
 }
 
 /** "HH:MM" for minutes past midnight. */
-export const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(Math.round(m) % 60).padStart(2, "0")}`;
+export const hhmm = (m: number) => {
+  // rounded first, then wrapped: yesterday's late trains (minutes below 0) read 23:53, not "-1:-7"; 1439.6 is 00:00
+  const r = ((Math.round(m) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(r / 60)).padStart(2, "0")}:${String(r % 60).padStart(2, "0")}`;
+};

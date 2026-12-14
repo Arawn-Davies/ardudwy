@@ -46,7 +46,8 @@ beyond come from OS Terrain 50.
   the castle is floodlit. Stars come out where the sky is clear, and the moon rises with its real
   phase for the date.
 - **Natural disasters.** Once in a while (a chance in a hundred each game hour) a storm surge, an
-  earthquake or a gale hits the coast.
+  earthquake or a gale hits the coast, one at a time (starting another from God Mode or the console
+  waits for the first to end). A gale brings the rain in over a minute or so.
 
 ## Getting about
 

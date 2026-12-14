@@ -10,7 +10,7 @@ import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { wastedWord } from "../ui/wasted";
 import * as look from "./look";
-import { clockText, lightingAt, newWeather, stepClock, stepWeather, sunAt, type Clock } from "../world/sky";
+import { clockText, holdWeather, lightingAt, newWeather, stepClock, stepWeather, sunAt, type Clock } from "../world/sky";
 import { dateText, moonPhase, today } from "../world/calendar";
 import { DEFAULT_SETTINGS, SETTINGS_KEY, padX, parseSettings, type Settings } from "../input/gamepad";
 import { addOptions, createMenuModel } from "../ui/menuModel";
@@ -1540,7 +1540,7 @@ export function createTrains(railJson: unknown, floorAt: FloorAt) {
   return rail.stations.length;
 }
 
-export function createSky(minutes = 10 * 60, day = today()) {
+export function createSky(minutes = 9 * 60, day = today()) {
   const clock: Clock = { minutes, day };
   skyClock = clock;
   const weather = newWeather();
@@ -1550,11 +1550,7 @@ export function createSky(minutes = 10 * 60, day = today()) {
     tick(dt: number, rand: () => number = Math.random) {
       dt *= slowTime;
       stepClock(clock, dt * (god.on ? god.timeScale : 1));
-      if (god.on && god.weather !== "any") {
-        weather.kind = weather.next = god.weather;
-        weather.blend = 1;
-        weather.left = 9999;
-      }
+      holdWeather(weather, god.on && god.weather !== "any" ? god.weather : undefined, rand);
       stepWeather(weather, dt, rand); // (a fresh number for each choice: which weather next, and for how long)
       // natural disasters: a one-in-a-hundred chance each game hour, as the web game's
       const driving = you && you.controls.mode() === "drive" ? you.controls.car() : undefined;

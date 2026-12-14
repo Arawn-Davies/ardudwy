@@ -6,7 +6,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { clockText, lightingAt, newWeather, placeStreetLights, stepClock, stepWeather, sunAt } from "./world/sky";
+import { clockText, holdWeather, lightingAt, newWeather, placeStreetLights, stepClock, stepWeather, sunAt } from "./world/sky";
 import { parseStartView } from "./camera/startView";
 import { SAVE_KEY, parseSave, serialiseSave } from "./save";
 import { scatterIndoors } from "./items/pickups";
@@ -64,7 +64,7 @@ import { type Plan, floorLevel, floorUnder } from "./world/storeys";
 import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "./items/pubs";
 import { createImpairment } from "./items/impairment";
 import { createTouchPad, wantsTouch } from "./input/touch";
-import { cheer, smash } from "./ui/sound";
+import { cheer, prepare as preparePubSounds, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, readPad } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
@@ -660,7 +660,8 @@ async function start(): Promise<void> {
       disposeTree(glimpse);
       glimpses.delete(b.id);
     }
-    const furnished = furnishRoom(b, world.groundHeight, pubNames.get(b.id), performance.now() / 1000);
+    const furnished = furnishRoom(b, world.groundHeight, pubNames.get(b.id), combatClock);
+    if (furnished.pub) preparePubSounds(Math.max(4, furnished.pub.crowd.length + 3)); // (the glass and the cheer, ready)
     const room = furnished.room;
     scene.add(room);
     // its shaders compiled in the background (no stall), on a layer the camera doesn't draw till they're
@@ -2359,7 +2360,7 @@ async function start(): Promise<void> {
     }
     const pub = indoors?.pub;
     if (pub) {
-      const inFor = now / 1000 - pub.since;
+      const inFor = combatClock - pub.since; // (game time: no glass smashing behind the pause menu)
       if (pub.dropAt !== undefined && !pub.dropped && inFor >= pub.dropAt) {
         pub.dropped = true;
         smash();
@@ -2473,11 +2474,7 @@ async function start(): Promise<void> {
 
     // the clock, the weather and the light
     stepClock(clock, dt * (god.on ? god.timeScale : 1));
-    if (god.on && god.weather !== "any") {
-      weather.kind = weather.next = god.weather;
-      weather.blend = 1;
-      weather.left = 9999;
-    }
+    holdWeather(weather, god.on && god.weather !== "any" ? god.weather : undefined);
     stepWeather(weather, dt, Math.random);
     // natural disasters: a one-in-a-hundred chance each game hour
     {
@@ -2525,7 +2522,9 @@ async function start(): Promise<void> {
     fogColour.copy(daySky).lerp(greySky, Math.min(1, light.fog * 900)).lerp(nightSky, light.night);
     setFog(scene.fog as THREE.Fog, fogModel(light.fog, light.night), fogColour);
     renderer.toneMappingExposure = (0.9 + 0.2 * light.night) * (now < lightningUntil ? 3.5 : 1); // let the eye adjust a little at night; lightning lights everything
-    if (quake > 0) {
+    // not while paused (nothing shakes behind the menu), nor flying (the free camera keeps its place, so the
+    // shake added up into a drift)
+    if (quake > 0 && dt > 0 && controls.mode() !== "fly") {
       camera.position.x += (Math.random() - 0.5) * quake;
       camera.position.y += (Math.random() - 0.5) * quake;
       camera.rotation.z += (Math.random() - 0.5) * quake * 0.05;

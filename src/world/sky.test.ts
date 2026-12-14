@@ -100,3 +100,14 @@ test("a street lamp is never left standing in another road (at a junction, say)"
   }
   expect(lamps.length).toBeGreaterThan(5);
 });
+
+test("God Mode's weather, let go, changes again within minutes, not hours", async () => {
+  const { holdWeather, newWeather } = await import("./sky");
+  const w = newWeather();
+  holdWeather(w, "rain");
+  expect(w.kind).toBe("rain");
+  holdWeather(w, undefined, () => 0.5);
+  expect(w.left).toBeLessThan(300);
+  holdWeather(w, undefined, () => 0.5); // (not held: left alone)
+  expect(w.left).toBe(165);
+});

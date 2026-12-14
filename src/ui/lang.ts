@@ -262,6 +262,7 @@ export const CY: Record<string, string> = {
   "Never mind": "Dim ots",
   "You haul the driver out and take the car.": "Rydych chi'n llusgo'r gyrrwr allan ac yn cymryd y car.",
   "Get off the bike first (E).": "Dewch oddi ar y beic yn gyntaf (E).",
+  "Hold on: one disaster at a time.": "Arhoswch: un trychineb ar y tro.",
 };
 
 const DAYS: Record<string, string> = { Sun: "Sul", Mon: "Llun", Tue: "Maw", Wed: "Mer", Thu: "Iau", Fri: "Gwe", Sat: "Sad" };

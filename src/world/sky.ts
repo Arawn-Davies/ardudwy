@@ -42,7 +42,7 @@ export function sunAt(minutes: number): { x: number; y: number; z: number; eleva
 
 export type WeatherKind = "clear" | "cloudy" | "rain" | "fog";
 /** The weather turning from `kind` to `next`; `blend` runs 0 to 1 as it does; `left` is seconds until the next change. */
-export type Weather = { kind: WeatherKind; next: WeatherKind; blend: number; left: number };
+export type Weather = { kind: WeatherKind; next: WeatherKind; blend: number; left: number; /** Held by God Mode. */ held?: boolean };
 
 const WEATHER: Record<WeatherKind, { sun: number; fog: number; rain: number; dim: number }> = {
   clear: { sun: 1, fog: 0.000032, rain: 0, dim: 0 },
@@ -61,6 +61,22 @@ const BLEND_TIME = 25; // real seconds to turn from one weather to the next
 
 export function newWeather(): Weather {
   return { kind: "clear", next: "clear", blend: 1, left: 180 };
+}
+
+/**
+ * God Mode's weather: `kind` holds it there; undefined lets it go, and it changes again in a few minutes as
+ * usual (it was left counting down from 9999 s: hours of the same weather after God Mode let go).
+ */
+export function holdWeather(w: Weather, kind: WeatherKind | undefined, rand: () => number = Math.random): void {
+  if (kind) {
+    w.kind = w.next = kind;
+    w.blend = 1;
+    w.left = 9999;
+    w.held = true;
+  } else if (w.held) {
+    w.held = false;
+    w.left = 90 + rand() * 150;
+  }
 }
 
 export function stepWeather(w: Weather, dt: number, rand: () => number): void {

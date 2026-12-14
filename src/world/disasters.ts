@@ -38,6 +38,12 @@ export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?
   let disaster: Disaster | undefined;
   let hour = -1;
   const start = (d: Disaster) => {
+    // one at a time: another started (God Mode, the console) while one's on would cut it off (a surge's 3 m of
+    // water gone in a frame)
+    if (disaster) {
+      o.say("Hold on: one disaster at a time.");
+      return;
+    }
     disaster = { ...d, length: d.length || { surge: 90, earthquake: 3, gale: 120 }[d.kind] };
     if (d.kind === "earthquake") o.quakeStarts?.(); // everyone runs
     o.say(
@@ -78,8 +84,11 @@ export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?
       }
       const out: DisasterNow = { floodRise: disaster?.kind === "surge" ? 3 * I : 0, quake: 0, lightning: false };
       if (disaster?.kind === "gale" && I > 0) {
-        w.weather.kind = w.weather.next = "rain";
-        w.weather.blend = 1;
+        // the rain comes in over the usual blend, not all at once
+        if (w.weather.next !== "rain") {
+          w.weather.next = "rain";
+          w.weather.blend = w.weather.kind === "rain" ? 1 : 0;
+        }
         w.weather.left = Math.max(w.weather.left, 60);
         // gusts shove the car about
         if (w.car) w.car.x += Math.sin(nowMs / 700) * Math.sin(nowMs / 2300) * 2.5 * I * dt;

@@ -66,3 +66,10 @@ test("after midnight the boards still show the evening's trains that haven't cal
   const rows = boardFor("Middle", 5, day, rail, 20);
   expect(rows.some((row) => row.service.id === late.id)).toBe(true);
 });
+
+test("times wrap round midnight: yesterday's late trains read 23:53, and 1439.6 is 00:00", async () => {
+  const { hhmm } = await import("./timetable");
+  expect(hhmm(-7)).toBe("23:53");
+  expect(hhmm(1439.6)).toBe("00:00");
+  expect(hhmm(9 * 60 + 5)).toBe("09:05");
+});

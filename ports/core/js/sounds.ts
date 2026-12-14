@@ -8,7 +8,7 @@ const out = process.argv[2] ?? "ports/build/sounds/";
 mkdirSync(out, { recursive: true });
 // a seeded random, so every build has the same takes
 let seed = 12345;
-const rand = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32);
+const rand = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32); // (imul: the float product lost its low bits, and the noise looped every 275 ms)
 const pcm = (x: Float32Array) => {
   const s = new Int16Array(x.length);
   for (let i = 0; i < x.length; i++) s[i] = Math.max(-32767, Math.min(32767, Math.round(x[i] * 0.6 * 32767)));

@@ -40,3 +40,15 @@ test("turning the clock back ends a disaster, not leaves it hanging", () => {
   run.step(9 * 60, 1, 0, w); // the clock set back to 09:00
   expect(run.current()).toBeUndefined();
 });
+
+test("a gale brings the rain in over the usual blend, and a second disaster doesn't cut the first off", () => {
+  const said: string[] = [];
+  const run = createDisasterRun({ say: (t) => said.push(t) });
+  const w = { weather: { kind: "clear", next: "clear", blend: 1, left: 100 }, habit: { sanity: 100 }, rand: () => 0.99 };
+  run.start({ kind: "gale", start: 14 * 60, length: 0 });
+  run.step(14 * 60 + 30, 1, 0, w);
+  expect(w.weather.next).toBe("rain");
+  expect(w.weather.blend).toBe(0); // blending, not rain at once
+  run.start({ kind: "surge", start: 14 * 60 + 30, length: 0 });
+  expect(run.current()?.kind).toBe("gale");
+});

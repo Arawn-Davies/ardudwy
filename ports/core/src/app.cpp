@@ -296,7 +296,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   glm::vec3 eye(view_.camX, view_.camY, view_.camZ);
   // an earthquake: the camera shakes, as the web game's
   float roll = view_.roll;
-  if (sky_.quake > 0) {
+  if (sky_.quake > 0 && !menu_.open) {  // (nothing shakes behind the menu)
     auto jitter = [] { return float(std::rand()) / float(RAND_MAX) - 0.5f; };
     eye.x += jitter() * sky_.quake;
     eye.y += jitter() * sky_.quake;
@@ -312,7 +312,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   // the light, from the web game's sky: the sun where the clock puts it, the weather's haze
   f.sunDir = glm::normalize(glm::vec3(sky_.sunX, std::max(sky_.sunY, 0.05f), sky_.sunZ));
   // lightning lights everything, a moment (the web game's exposure, 3.5 times)
-  const float bolt = lightning_ > 0 ? 3.5f : 1.0f;
+  const float bolt = lightning_ > 0 && !menu_.open ? 3.5f : 1.0f;  // (a flash caught as the menu opened stays out)
   f.sun = sky_.sunStrength * bolt;
   f.ambient = std::min(1.0f, sky_.ambient * bolt);
   f.night = sky_.night;
