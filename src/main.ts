@@ -1459,6 +1459,17 @@ async function start(): Promise<void> {
     if (menu.isOpen()) menu.back();
     else if (!talk && !ordering && !recovering && !timetableOpen && !wheel.isOpen()) openMenu();
   });
+  // Paused, the game's keys do nothing (E would go through a door, G take something, F fly): presses go only
+  // to the menu itself, and Escape; letting go of a key still goes through, so nothing's left held down
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (!menu.isOpen() || e.code === "Escape") return;
+      if (e.target instanceof HTMLElement && e.target.closest(".amenu")) return;
+      e.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
   // Escape while the pointer is captured releases it rather than sending a key: open the menu then too
   // With the big map open, its keys are the map's: moving it, back to you; nothing reaches the game
   const MAP_PAN = 0.6; // map-widths a second
@@ -1567,12 +1578,17 @@ async function start(): Promise<void> {
     "D-pad: up large map, down corner map, left/right weapon slot · View walk/fly · L3 run · R3 car · Menu pause";
   /** Read the controller once a frame: menu navigation when paused, otherwise the game. */
   const pollPad = (now: number, dt: number) => {
-    const gp = settings.controller ? connectedPad() : undefined;
+    // the touch screen's controller works whatever the controller setting says (it's the only way to play)
+    const gp = settings.controller ? connectedPad() : touch?.pad();
+    // what's been dragged on the touch screen, taken every frame (so a drag while something else has the
+    // controls doesn't pile up and jerk the view later)
+    const [touchX, touchY] = touch?.takeLook() ?? [0, 0];
     overlay.setHelp(gp ? PAD_HELP : KEYBOARD_HELP);
     if (!gp) {
       for (const b of padHeld) if (BUTTONS[b]?.key) key(BUTTONS[b].key!, false);
       padHeld = new Set();
       controls.setPad({ x: 0, y: 0, throttle: 0, brake: 0 });
+      padAiming = false;
       return;
     }
     const st = readPad(gp, settings);
@@ -1645,10 +1661,10 @@ async function start(): Promise<void> {
     if (wheel.isOpen()) wheel.move(st.look.x * 14, st.look.y * 14);
     else controls.lookBy(st.look.x * 900 * dt, st.look.y * 600 * dt);
     // dragging on the right of a touch screen looks about (or points the weapon wheel)
-    if (touch) {
-      const [dx, dy] = touch.takeLook();
-      if (wheel.isOpen()) wheel.move(dx, dy);
-      else controls.lookBy(dx * 1.4 * settings.sensitivity, dy * 1.4 * settings.sensitivity * (settings.invertY ? -1 : 1));
+    // (the look's sensitivity is applied by the controls themselves)
+    if (touchX || touchY) {
+      if (wheel.isOpen()) wheel.move(touchX, touchY);
+      else controls.lookBy(touchX * 1.4, touchY * 1.4 * (settings.invertY ? -1 : 1));
     }
   };
   void FIRE;
@@ -1793,6 +1809,12 @@ async function start(): Promise<void> {
     const slot = wheel.hovered();
     const chosen = slot && combat.slots().find((s) => s.slot === slot)?.chosen;
     if (chosen) combat.equip(chosen);
+    wheel.close();
+    controls.holdLook(false);
+  });
+  // away from the window with Q held: the key-up never comes, so close the wheel (or time stays slowed)
+  window.addEventListener("blur", () => {
+    if (!wheel.isOpen()) return;
     wheel.close();
     controls.holdLook(false);
   });

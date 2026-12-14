@@ -128,8 +128,12 @@ export function createImpairment(rand: () => number = Math.random) {
     /** Steering (a car, a bike, an aircraft's roll), -1 to 1. */
     steer(v: number, dt: number): number {
       if (now.nod > 0.5) return lagged.steer; // gone: the wheel stays where it was
-      lagged.steer = smooth(dt, lagged.steer, (now.swapped ? -v : v) + p.drift * wander(1));
-      return Math.max(-1, Math.min(1, lagged.steer));
+      lagged.steer = Math.max(-1, Math.min(1, smooth(dt, lagged.steer, (now.swapped ? -v : v) + p.drift * wander(1))));
+      return lagged.steer;
+    },
+    /** Into or out of a vehicle: what your hands and feet were doing doesn't carry over. */
+    reset() {
+      lagged.x = lagged.y = lagged.steer = 0;
     },
     /** A shake to add to the look (radians): yaw, pitch. */
     shake(): [number, number] {

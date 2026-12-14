@@ -28,6 +28,9 @@ export type Aircraft = {
 };
 
 /** Each -1 to 1 (throttle: up/down change; the rest held deflections). */
+/** A stick this close to the middle is let go (a stick at rest, or controls easing back, are never quite 0). */
+const HANDS_OFF = 0.03;
+
 export type FlightInput = { throttle: number; pitch: number; roll: number; yaw: number };
 
 // each kind's thrust, drag, take-off and stalling speeds, rates and size: see types.ts
@@ -61,7 +64,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   if (a.grounded) {
     // steering on the ground with the rudder (and the roll keys), nose held level until flying speed
     // D (roll right) steers right on the ground, as it banks right in the air (heading: positive is left)
-    a.heading += (input.yaw - input.roll * 0.5) * 0.5 * dt * Math.min(1, a.speed / 10);
+    a.heading += (input.yaw - (Math.abs(input.roll) > HANDS_OFF ? input.roll : 0) * 0.5) * 0.5 * dt * Math.min(1, a.speed / 10);
     a.roll = 0;
     const canFly = a.speed >= LIFT_OFF;
     a.pitch = canFly ? clamp(a.pitch + input.pitch * PITCH_RATE * dt, 0, MAX_PITCH) : 0;
@@ -79,9 +82,9 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   }
 
   // in the air: roll and pitch from the stick, the wings level themselves gently when let go
-  a.roll = clamp(a.roll + (input.roll ? input.roll * ROLL_RATE * dt : -a.roll * 0.6 * dt), -MAX_ROLL, MAX_ROLL);
+  a.roll = clamp(a.roll + (Math.abs(input.roll) > HANDS_OFF ? input.roll * ROLL_RATE * dt : -a.roll * 0.6 * dt), -MAX_ROLL, MAX_ROLL);
   // let go of the stick and the nose eases back to a gentle climb, as a trimmed aircraft does
-  a.pitch = clamp(a.pitch + (input.pitch ? input.pitch * PITCH_RATE * dt : (TRIM - a.pitch) * 0.5 * dt), -MAX_PITCH, MAX_PITCH);
+  a.pitch = clamp(a.pitch + (Math.abs(input.pitch) > HANDS_OFF ? input.pitch * PITCH_RATE * dt : (TRIM - a.pitch) * 0.5 * dt), -MAX_PITCH, MAX_PITCH);
   // a banked aircraft turns (a coordinated turn), plus a little rudder
   const turn = (G * Math.tan(a.roll)) / Math.max(a.speed, 10);
   a.heading += (-turn + input.yaw * YAW_RATE) * dt;

@@ -91,7 +91,7 @@ export function attachControls(
   setPiloting(outAt?: { x: number; z: number }): void;
   /** The flight controls from the keys and the controller: throttle change, pitch, roll and rudder, each -1 to 1. */
   /** What you've taken does to your hands and feet (items/impairment.ts): walking and steering pass through it. */
-  setImpairment(imp: { move(x: number, y: number, dt: number): [number, number]; steer(v: number, dt: number): number }): void;
+  setImpairment(imp: { move(x: number, y: number, dt: number): [number, number]; steer(v: number, dt: number): number; reset(): void }): void;
   flightInput(dt?: number): { throttle: number; pitch: number; roll: number; yaw: number };
   /** Get behind the wheel of your car, if it's within reach (as E does). */
   enterCar(): void;
@@ -204,6 +204,7 @@ export function attachControls(
     walker.pos.set(x, Math.max(floorAt(x, z), y), z);
     walker.vy = 0;
     walker.grounded = false;
+    startView = false; // walking now, however you got here: no longer on the view the game starts on
     mode = "walk";
     if (!car) {
       summonCar(x, z, yaw); // the first time you walk, the car is parked beside you
@@ -266,10 +267,12 @@ export function attachControls(
     clamp1(keyAxis(plus, minus) + (plus === "KeyW" ? pad.y : plus === "KeyD" ? pad.x : 0));
   const shift = () => held.has("ShiftLeft") || held.has("ShiftRight");
   // sober, the controls are your own
-  let impairment: { move(x: number, y: number, dt: number): [number, number]; steer(v: number, dt: number): number } = {
+  let impairment: { move(x: number, y: number, dt: number): [number, number]; steer(v: number, dt: number): number; reset(): void } = {
     move: (x, y) => [x, y],
     steer: (v) => v,
+    reset: () => {},
   };
+  let lastMode = "";
 
   return {
     mode: () => mode,
@@ -401,6 +404,10 @@ export function attachControls(
     car: () => car,
     update(dt: number) {
       const p = camera.position;
+      if (mode !== lastMode) {
+        impairment.reset(); // walking, driving or flying: each starts afresh
+        lastMode = mode;
+      }
       if (car) {
         if (mode === "drive") {
           driveStep(

@@ -490,6 +490,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   let heldId = "";
   let timetable: string | undefined; // the timetable, while it's up
   let rbChoseAt = -Infinity; // when RB last chose something to take
+  let lastMode = "";
   let aimZoom = 1; // the field of view's scale, aiming
   let scope = 0;
   let planeRoll = 0; // the chase camera banks with the aircraft
@@ -984,6 +985,10 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       // on foot, ZR fights (as the web game's RT); the D-pad goes through the weapon slots
       you!.attack = mode === "walk" && (pad.throttle ?? 0) > 0.5;
       you!.slot = pad.left ? -1 : pad.right ? 1 : 0;
+      if (mode !== lastMode) {
+        impairment.reset(); // walking, driving or flying: what your hands and feet were doing doesn't carry over
+        lastMode = mode;
+      }
       // the weapon wheel: hold LB, point with the right stick (the look stands still), D-pad left and right
       // change the weapon in the slot pointed at (the web game's scroll), let go to take it up
       if (combat && mode === "walk" && pad.lb) {

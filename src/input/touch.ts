@@ -116,7 +116,7 @@ export function createTouchPad() {
   stickZone.addEventListener("touchcancel", endStick);
 
   // a button: held while touched
-  const button = (label: string, index: number, css: string) => {
+  const button = (label: string, index: number, css: string, parent: HTMLElement = root) => {
     const el = document.createElement("div");
     el.textContent = label;
     el.style.cssText =
@@ -137,7 +137,7 @@ export function createTouchPad() {
       set(false);
     }, { passive: false });
     el.addEventListener("touchcancel", () => set(false));
-    root.appendChild(el);
+    parent.appendChild(el);
     return el;
   };
   // the face buttons and triggers, bottom right, where your right thumb is
@@ -153,12 +153,16 @@ export function createTouchPad() {
   button("Wheel", B.LB, `${small}right:190px;bottom:200px;`);
   button("◀", B.LEFT, `${small}right:190px;bottom:24px;`);
   button("▶", B.RIGHT, `${small}right:24px;bottom:24px;`);
-  // along the top, under the health bar: the menu, the map, walk or fly, your car
+  // along the top, under the health bar: the menu, the map, walk or fly, your car; above the large map (so
+  // Map closes it again), under the menu
+  const topRow = document.createElement("div");
+  topRow.style.cssText = "position:fixed;inset:0;z-index:25;pointer-events:none;";
+  document.body.appendChild(topRow);
   const top = "width:44px;height:36px;font-size:11px;border-radius:10px;top:34px;";
-  button("☰", B.MENU, `${top}left:50%;margin-left:-100px;`);
-  button("Map", B.UP, `${top}left:50%;margin-left:-48px;`);
-  button("Fly", B.VIEW, `${top}left:50%;margin-left:4px;`);
-  button("Car", B.R3, `${top}left:50%;margin-left:56px;`);
+  button("☰", B.MENU, `${top}left:50%;margin-left:-100px;`, topRow);
+  button("Map", B.UP, `${top}left:50%;margin-left:-48px;`, topRow);
+  button("Fly", B.VIEW, `${top}left:50%;margin-left:4px;`, topRow);
+  button("Car", B.R3, `${top}left:50%;margin-left:56px;`, topRow);
 
   return {
     /** The screen controller, as navigator.getGamepads() would give one. */
@@ -171,6 +175,7 @@ export function createTouchPad() {
     },
     show(on: boolean) {
       root.style.display = on ? "block" : "none";
+      topRow.style.display = on ? "block" : "none";
     },
   };
 }

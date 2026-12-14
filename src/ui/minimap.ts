@@ -310,6 +310,47 @@ export function createMinimap(base: {
     const at = worldAt(e.clientX, e.clientY);
     onTeleport?.(at.x, at.z);
   });
+  // on a touch screen: one finger drags it, two pinch to zoom, a double tap goes there
+  let touchAt: { x: number; y: number } | undefined;
+  let pinch: number | undefined;
+  let lastTap = 0;
+  bigCanvas.addEventListener("touchstart", (e) => {
+    e.preventDefault();
+    if (e.touches.length === 2) {
+      pinch = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      touchAt = undefined;
+      return;
+    }
+    const t = e.touches[0];
+    touchAt = { x: t.clientX, y: t.clientY };
+    const now = performance.now();
+    if (now - lastTap < 320) {
+      const at = worldAt(t.clientX, t.clientY);
+      onTeleport?.(at.x, at.z);
+    }
+    lastTap = now;
+  }, { passive: false });
+  bigCanvas.addEventListener("touchmove", (e) => {
+    e.preventDefault();
+    if (e.touches.length === 2 && pinch !== undefined) {
+      const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      if (Math.abs(d - pinch) > 40) {
+        bigRange = zoomRange(bigRange, d > pinch ? 1 : -1);
+        pinch = d;
+      }
+      return;
+    }
+    const t = e.touches[0];
+    if (!touchAt || !t || !big) return;
+    const perPixel = bigRange / bigCanvas.clientWidth;
+    const from = panned ?? lastCentre;
+    panned = clampView({ x: from.x - (t.clientX - touchAt.x) * perPixel, z: from.z - (t.clientY - touchAt.y) * perPixel });
+    touchAt = { x: t.clientX, y: t.clientY };
+  }, { passive: false });
+  bigCanvas.addEventListener("touchend", () => {
+    touchAt = undefined;
+    pinch = undefined;
+  });
   bigEl.append(mapBox, keyEl);
   document.body.appendChild(bigEl);
 
@@ -449,7 +490,7 @@ export function createMinimap(base: {
         g.fillStyle = "#9a948a";
         g.strokeStyle = "#5e5a52";
         g.lineWidth = 1;
-        for (const h of base.buildings) {
+        for (const h of [...base.buildings, ...airfieldMap(base.airfield).hangars]) {
           if (!inView(h.points)) continue;
           trace(h.points, true);
           g.fill();
