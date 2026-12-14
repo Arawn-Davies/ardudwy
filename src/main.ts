@@ -347,7 +347,11 @@ async function start(): Promise<void> {
       }
       // the private reservoir's boundary can only be crossed through its open gate
       const was = radius >= ON_FOOT ? lastCarAt : lastWalkerAt;
-      if (was && !canCross(was, clear, inReservoir, reservoirGate, RESERVOIR_GATE)) clear = { ...was };
+      // (a jump isn't a step: a teleport, waking at the hospital, the car brought to you; the last position's from
+      // the frame before it, and judged a step across the fence, you or the car snapped back. A walker never moves
+      // 5 m in a step, nor a car 25 m in a frame)
+      const jumped = was !== undefined && Math.hypot(clear.x - was.x, clear.z - was.z) > (radius >= ON_FOOT ? 25 : 5);
+      if (was && !jumped && !canCross(was, clear, inReservoir, reservoirGate, RESERVOIR_GATE)) clear = { ...was };
       // no driving into water: the car stops at the bank of a lake, the reservoir or the sea
       if (radius >= ON_FOOT) {
         // (stranded in water by a surge: only out, never deeper, as the Switch's; it was frozen till it went down)

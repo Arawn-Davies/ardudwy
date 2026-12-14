@@ -843,7 +843,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     // the kerb beside you
     for (const spot of roadSpots(townRoads, x0, z0)) {
       const clear = solidAt(spot.x, spot.z, CAR_RADIUS, true);
-      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5 && endsClear(clear.x, clear.z, spot.heading)) {
+      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5 && endsClear(clear.x, clear.z, spot.heading) && Math.hypot(clear.x - x0, clear.z - z0) >= 3) {
         const damage = fresh ? 0 : car.damage;
         car = newCar(clear.x, clear.z, spot.heading);
         car.damage = damage;

@@ -269,6 +269,7 @@ export function attachControls(
     walker.vy = 0;
     walker.grounded = false;
     startView = false; // walking now, however you got here: no longer on the view the game starts on
+    camReach = 1; // (the camera at its full distance, not pulled in from where you last stood)
     mode = "walk";
     if (!car) {
       summonCar(x, z, yaw); // the first time you walk, the car is parked beside you
@@ -553,10 +554,10 @@ export function attachControls(
             return Math.hypot(c.x - qx, c.z - qz) > 0.01;
           };
           if (!parachute)
-            for (let k = 1; k <= 10; k++) {
-              if (!blocked(k / 10)) continue;
+            for (let k = 1; k <= 20; k++) {
+              if (!blocked(k / 20)) continue; // (in twentieths: a corner cut short could fall between tenths)
               // the last clear point before it, to a centimetre or so (a floor here put the camera past the wall)
-              let lo = (k - 1) / 10, hi = k / 10;
+              let lo = (k - 1) / 20, hi = k / 20;
               for (let i = 0; i < 6; i++) {
                 const mid = (lo + hi) / 2;
                 if (blocked(mid)) hi = mid;
@@ -572,8 +573,12 @@ export function attachControls(
           // and held off any wall it's come up against (right up to one, its near edge cut into the room)
           if (!parachute && camReach < 1) {
             const off = solidAt(p.x, p.z, 0.4, "buildings");
-            p.x = off.x;
-            p.z = off.z;
+            // (only if that's clear too: in a narrow gap between two houses it pushed into the next one)
+            const still = solidAt(off.x, off.z, 0.12, "buildings");
+            if (Math.hypot(still.x - off.x, still.z - off.z) <= 0.01) {
+              p.x = off.x;
+              p.z = off.z;
+            }
           }
           keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
         }
