@@ -1,25 +1,33 @@
 # The Switch port (homebrew)
 
-A native build for a Switch running homebrew (the Homebrew Menu). It's the same game as the
-browser version: the same world data, and the same rules run in QuickJS. See `ports/README.md`.
+A native build for a Switch running homebrew (the Homebrew Menu). It's the same game as the browser
+version: the same world, and the same rules run in QuickJS. See `ports/README.md`.
 
 ## Build
 
 ```sh
-ports/switch/build.sh   # ports/switch/out/ardudwy.nro
+ports/switch/build.sh   # ports/switch/out/ardudwy.nro (and ardudwy.elf, its symbols)
 ```
 
-This builds in Docker with devkitPro's toolchain (libnx, SDL2, Mesa).
+This builds in Docker with devkitPro's toolchain (libnx, SDL2, Mesa). It bakes the world first if it
+has changed (`ports/bake.sh`), renders the sound effects, and repacks the `.nro` every time. CI builds
+the `.nro` on every pull request too (the "Switch port (.nro)" job, artifact `ardudwy-nro`), without
+the world.
 
 ## Put it on the SD card
 
 ```
 sd:/switch/ardudwy/ardudwy.nro    ports/switch/out/ardudwy.nro
-sd:/switch/ardudwy/world/         a copy of public/world/ (about 160 MB)
+sd:/switch/ardudwy/world/         ports/build/world/, the baked world (about 210 MB)
 ```
 
-The game's rules are inside the `.nro`; the world data is read from the card. To send a new `.nro`
-without taking the card out, start the Homebrew Menu's netloader (Y) and run
+To carry the world over, pack it as one file and unpack it on the card's side:
+`COPYFILE_DISABLE=1 tar -czf ardudwy-world.tar.gz -C ports/build world` (one file also keeps macOS's
+`._` files off a network share). The game's rules, font, logo and sounds are inside the `.nro`; the
+world is read from the card. The game keeps its save, settings and God Mode in
+`sd:/switch/ardudwy/save/`, and its log in `sd:/switch/ardudwy/ardudwy.log`.
+
+To send a new `.nro` without taking the card out, start the Homebrew Menu's netloader (Y) and run
 `nxlink -a <switch-ip> ports/switch/out/ardudwy.nro`. `nxlink` comes with devkitPro, or run it from
 the build image.
 
@@ -28,30 +36,42 @@ Album runs homebrew with only a few hundred MB of memory.
 
 ## Controls
 
+The same list is in the game, under Controls in the pause menu. Joy-Cons attached, or a Pro
+Controller.
+
 | | |
 |---|---|
-| Left stick | walk |
+| Left stick | move |
 | Right stick | look |
-| B or L3 (held) | run |
+| L-stick click (hold) | run |
 | A | jump |
-| + | quit to the Homebrew Menu |
+| B | talk; in a conversation, D-pad and A choose; at the bar, order |
+| Y | use: a door, your car, a bike, an aircraft, a train; take a car from the traffic |
+| ZR (on foot) | punch or shoot |
+| ZL (on foot, a gun in hand) | aim down the sights |
+| L (hold) | the weapon wheel: right stick points, D-pad changes the weapon |
+| D-pad left / right | the previous or next weapon |
+| R | choose what to take |
+| X | take it (a gun in hand: reload, unless R has just chosen) |
+| ZR / ZL (driving) | accelerate / brake and reverse |
+| Left stick (driving) | steer; A: handbrake |
+| ZR / ZL (flying) | throttle up / down |
+| Left stick (flying) | back lifts the nose; left and right roll |
+| Y (flying) | climb out, or bail out in the air; again, cut the parachute away |
+| D-pad up | the large map: left stick moves it, D-pad left / right zoom, A back to you, X go there, B close |
+| D-pad down | the timetable for the nearest station or bus stop |
+| − | fly freely; again, walk from right there |
+| A / B (flying freely) | up / down; L-stick click: fast |
+| + | the pause menu (Options, God Mode, Command console…, Controls, About, Quit) |
 
-Joy-Cons attached, or a Pro Controller.
-
-## Status
-
-- **Milestone 1** works on a console: walking the real terrain of the whole map, with roads, water and
-  the sea.
-- **Milestone 2:**
-  - the web game's own buildings (pitched roofs, windows, doors), trees and bushes
-  - the clock, the weather and the light, with lit windows at night
-  - the HUD (place, date, time, weather; English or Welsh)
-  - the splash screen
-- **Background building:** squares are built in the background, so walking doesn't stutter.
+The command console (pause menu → Command console…) types on the Switch's own keyboard; the commands
+are the web game's (see `docs/controls.md`).
 
 ## Debugging on the Switch
 
 **The log.** Everything the game prints goes to `sdmc:/switch/ardudwy/ardudwy.log`. Its first line gives the memory the game got and how it was launched. Applet mode (from the album) gives far too little memory, so launch it as a title: from a forwarder, or by holding R over a game.
+
+**Frame times.** The stats box top left shows frames a second, triangles, draw calls, and the CPU time of each part of the frame: the script's step, the town, the rest of the script, the world's draw calls, the movers and the HUD (the GPU's share is the frame time beyond them). The same line is written to the log every five seconds.
 
 **A live debugger.** Atmosphère has a GDB stub built in, and `debug.sh` runs devkitPro's GDB against it in Docker, so nothing is installed on your computer.
 

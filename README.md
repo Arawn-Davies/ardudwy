@@ -21,7 +21,8 @@ late-running Cambrian Coast line, or just wander about.
 
 - **The real place.** Harlech, Llanbedr, Llandanwg, Llanfair, Ynys, Talsarnau, Penrhyndeudraeth,
   Porthmadog and Tremadog, streamed as you travel. Real terrain, roads, buildings, rail and water, with a day and
-  night, weather, and the moon's real phase.
+  night, weather, haze and fog that lie as real ones do (in the valleys and over the bay, the hilltops
+  standing clear), and the moon's real phase.
 - **Drive, ride and fly.** Hatchbacks and SUVs, bicycles, the trains and their replacement coaches,
   and aircraft from Llanbedr: light aircraft, twin-jet airliners and tri-jet wide-bodies.
 - **A living town.** 1,400 people on the streets, traffic that follows the rush hour, pubs with
@@ -32,6 +33,8 @@ late-running Cambrian Coast line, or just wander about.
   the time, the weather and the rules.
 - **In English or Welsh.** Switch the interface to Cymraeg under Options.
 - **Keyboard and mouse, or a controller.** It also runs in Edge on an Xbox.
+- **On a Switch, too.** A homebrew port runs the same game code natively (see
+  [ports/switch/README.md](ports/switch/README.md)).
 
 ## Play it
 
@@ -58,6 +61,7 @@ including serving it to other devices on your network, are in [docs/building.md]
 | Run / jump | Shift / Space | L3 / A |
 | Use (doors, cars, bikes, aircraft, trains) | E | Y |
 | Shoot / aim | click / hold right button | RT / LT |
+| Choose what to take / take it | T / G | RB / X (X reloads a gun in hand, unless RB has just chosen) |
 | Bring your car | V | R3 |
 | Map | M | D-pad up |
 | Walk or fly the free camera | F | View |
@@ -73,6 +77,7 @@ Every control, for each vehicle, is in [docs/controls.md](docs/controls.md) and 
 - [Building and running](docs/building.md): setup on each platform and the data pipeline.
 - [Data sources](docs/data-sources.md): where every piece of the world comes from.
 - [Native ports](ports/README.md): the Switch (homebrew) port, and how the ports share the web game's code.
+- [Handoff](docs/handoff.md): where the project stands, how it's put together, and what's next.
 
 ```sh
 npm test                                                  # the game's tests
