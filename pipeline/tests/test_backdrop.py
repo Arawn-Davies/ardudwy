@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from ardudwy_pipeline.backdrop import build_backdrop
+from ardudwy_pipeline.terrain import decode_heights
 from fixtures import write_geotiff
 
 # With world.toml: 801 samples at 100 m; sample (j, i) is X = (i - 400) * 100,
@@ -59,9 +60,15 @@ def test_backdrop_never_raised_above_its_own_height(cfg, tmp_path):
     assert b[400, 400] == 6500  # backdrop 30.0 m is already below ground - 5
 
 
-def test_backdrop_treats_lidar_voids_as_sea_bed(cfg, tmp_path):
-    b = build_backdrop(cfg, t50(tmp_path, 100), dtm(tmp_path, np.full((640, 704), -9999.0)))
+def test_backdrop_treats_lidar_voids_at_sea_as_sea_bed(cfg, tmp_path):
+    b = build_backdrop(cfg, t50(tmp_path, 0), dtm(tmp_path, np.full((640, 704), -9999.0)))
     assert b[400, 400] == 4600  # sea bed -3.0 m, less 5 m
+
+
+def test_backdrop_where_there_is_no_lidar_on_land_follows_terrain50(cfg, tmp_path):
+    # no 1 m LiDAR over hills (an area built from Terrain 50 alone, or a gap between areas): not the sea bed
+    b = build_backdrop(cfg, t50(tmp_path, 100), dtm(tmp_path, np.full((640, 704), -9999.0)))
+    assert decode_heights(np.array([b[400, 400]]))[0] == pytest.approx(95.0, abs=0.1)  # 100 m, less 5 m
 
 
 def test_backdrop_drowns_flat_tidal_water(cfg, tmp_path):

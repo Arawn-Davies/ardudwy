@@ -20,7 +20,7 @@ STANDING = 1.0  # a cell counts as building if the surface is this far above gro
 HEIGHT_PERCENTILE = 80
 
 
-def _measure(polygon, dsm: Path, dtm: Path) -> tuple[float, float, float | None]:
+def _measure(polygon, dsm: Path, dtm: Path, coarse: Path | None = None) -> tuple[float, float, float | None]:
     """(lowest ground, typical ground, height) for a BNG footprint.
 
     Height is None where the LiDAR looked and found nothing standing.
@@ -37,7 +37,12 @@ def _measure(polygon, dsm: Path, dtm: Path) -> tuple[float, float, float | None]
     inside = _inside(polygon, ee, nn) & ~np.isnan(ground)
     if not inside.any():
         # smaller than a cell: use the nearest ground sample
-        centre = sample_grid(dtm, float(np.mean(es[:-1])), float(np.mean(ns[:-1])), 1.0, 1, 1)
+        ce, cn = float(np.mean(es[:-1])), float(np.mean(ns[:-1]))
+        centre = sample_grid(dtm, ce, cn, 1.0, 1, 1)
+        # no 1 m LiDAR here at all: the ground the tiles are made from (Terrain 50), not 0 (836 houses round
+        # Dyffryn were buried 20-40 m under the ground that way)
+        if np.isnan(centre[0, 0]) and coarse is not None:
+            centre = sample_grid(coarse, ce, cn, 1.0, 1, 1)
         g = float(np.nan_to_num(centre, nan=0.0)[0, 0])
         return g, g, DEFAULT_HEIGHT
     g = ground[inside]
@@ -95,7 +100,7 @@ def _door(world: list[tuple[float, float]], roads: np.ndarray) -> list[float] | 
 
 
 def build_buildings(
-    snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path, recover: bool = False
+    snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path, recover: bool = False, coarse: Path | None = None
 ) -> list[dict]:
     """Closed building ways lying wholly inside the detailed tiles.
 
@@ -148,7 +153,7 @@ def build_buildings(
         world = [bng_to_world(e, n, cfg) for e, n in pts[:-1]]
         if not all(lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg) for x, z in world):
             continue
-        base, typical, height = _measure(pts, dsm, dtm)
+        base, typical, height = _measure(pts, dsm, dtm, coarse)
         if height is None:
             if way["tags"]["building"] == "ruins":
                 continue  # a ruin with nothing left standing is an outline on the ground

@@ -62,6 +62,20 @@ def build_backdrop(cfg: WorldConfig, terrain50: Path, dtm: Path) -> np.ndarray:
         rows,
         resample="min",
     )
+    # where there's no 1 m LiDAR (the gaps between the areas, and areas built from OS Terrain 50 alone), the
+    # ground is Terrain 50's: taken as the sea bed, the backdrop sank below the sea there and the sea showed
+    # through in great rectangles (the hills east of Llanbedr, Morfa Dyffryn, Morfa Harlech)
+    coarse = sample_grid(
+        terrain50,
+        cfg.origin_e + x_min + FLOOR_CELL / 2,
+        cfg.origin_n - z_min - FLOOR_CELL / 2,
+        FLOOR_CELL,
+        cols,
+        rows,
+        resample="min",
+    )
+    coarse = np.where(coarse < TIDAL_MAX, SEA_BED, coarse)  # (low and flat there: the tiles drown it, so must this)
+    ground = np.where(np.isnan(ground), coarse, ground)
     ground = np.where(np.isnan(ground), SEA_BED, ground)
 
     def block(lo: float, hi: float, origin: float, count: int) -> slice:

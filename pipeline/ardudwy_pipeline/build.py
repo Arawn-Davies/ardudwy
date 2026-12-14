@@ -207,7 +207,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
             "licence": OSM_LICENCE,
             "source": OSM_SOURCE
             + "; buildings marked origin=lidar and all heights are from Welsh Government LiDAR (OGL v3)",
-            "buildings": build_buildings(snapshot, cfg, dsm, dtm, recover=True),
+            "buildings": build_buildings(snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50),
         }
         (out_dir / BUILDINGS_FILE).write_text(
             json.dumps(buildings, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
