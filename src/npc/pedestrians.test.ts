@@ -278,3 +278,10 @@ test("someone off the paths gets up where they landed, not back where they were 
   expect(p.down).toBeUndefined();
   expect(Math.hypot(p.free!.x - 0, p.free!.z + 10)).toBeGreaterThan(2);
 });
+
+test("a body thrown while paused is lifted onto the ground once, not again every paused frame", () => {
+  const { g, p } = lone();
+  knockDown([p], g, { x: 0, z: -8.2, heading: 0, speed: 14 });
+  for (let k = 0; k < 5; k++) stepPedestrians([p], g, 0, () => 40);
+  expect(p.down!.rag!.y).toBeLessThan(42);
+});

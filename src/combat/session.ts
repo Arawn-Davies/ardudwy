@@ -306,10 +306,13 @@ export function createCombat(opts: {
       }
 
       // a gun: fire along the camera's line, through the crosshair; a shotgun fires a spread of pellets
-      volley = { seriousness: 0, loud: false };
-      for (let shot = 0; shot < (w.pellets ?? 1); shot++) fire(w, me, now, rand);
-      const { seriousness, loud } = volley;
-      volley = undefined;
+      const v = (volley = { seriousness: 0, loud: false });
+      try {
+        for (let shot = 0; shot < (w.pellets ?? 1); shot++) fire(w, me, now, rand);
+      } finally {
+        volley = undefined; // (cleared whatever happens, or later crimes would go unreported)
+      }
+      const { seriousness, loud } = v;
       if (seriousness > 0) crime(wanted, seriousness, witnessed(me.x, me.z, loud));
       alarm(actors, graph, me.x, me.z, w.loud ? GUN_ALARM : FIST_ALARM, rand);
     },
@@ -365,8 +368,23 @@ export function createCombat(opts: {
           crowd.dress(actors.length - 1, true);
         }
       }
-      if (wanted.level === 0 && police.length > 0) {
-        const stillNear = police.some((a) => {
+      // more standing than the level asks for (fresh ones came while others were knocked out, and they've got
+      // up): the furthest stand down once they're out of sight, so a chase stays a chase, not a siege
+      if (wanted.level > 0 && police.length > wantedPolice) {
+        const far = police
+          .map((a) => ({ a, d: Math.hypot(pedestrianPose(a, graph).x - player.x, pedestrianPose(a, graph).z - player.z) }))
+          .sort((p, q) => q.d - p.d)
+          .slice(0, police.length - wantedPolice)
+          .filter((e) => e.d > POLICE_SIGHT)
+          .map((e) => e.a);
+        if (far.length) {
+          for (let i = actors.length - 1; i >= 0; i--) if (far.includes(actors[i])) actors.splice(i, 1);
+          actors.forEach((a, i) => a.police && crowd.dress(i, true));
+        }
+      }
+      const allPolice = actors.filter((a) => a.police);
+      if (wanted.level === 0 && allPolice.length > 0) {
+        const stillNear = allPolice.some((a) => {
           const at = pedestrianPose(a, graph);
           return Math.hypot(at.x - player.x, at.z - player.z) < 100;
         });

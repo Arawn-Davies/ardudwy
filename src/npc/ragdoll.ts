@@ -18,6 +18,8 @@ export const LIMBS = 6; // left leg, right leg, torso, left arm, right arm, head
 
 export type Limb = { angle: number; vel: number; target: number };
 export type Ragdoll = {
+  /** Lifted onto the ground where it was made (made at height 0): once, even if the first steps are paused. */
+  lifted?: boolean;
   x: number;
   /** Height of the middle of the body. */
   y: number;

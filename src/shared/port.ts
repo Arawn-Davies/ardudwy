@@ -685,7 +685,9 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   };
   let lastDry = { x, z };
   let lastCarAt = { x, z }, lastWalkerAt = { x, z };
-  const solidAt = (px: number, pz: number, radius: number) => {
+  let carRef: Car | undefined; // the car lastCarAt and lastDry belong to: a new car (stolen, brought, loaded) starts afresh
+  /** Where a mover may be: `probe` only asks (a parking spot), and moves nothing on. */
+  const solidAt = (px: number, pz: number, radius: number, probe = false) => {
     let clear = clearOf(px, pz, radius);
     // the traffic is solid too: you and your car are pushed clear of it
     for (const p of town?.traffic.poses() ?? []) {
@@ -694,14 +696,29 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       const need = radius + TRAFFIC_RADIUS;
       if (d < need && d > 1e-6) clear = { x: p.x + (dx / d) * need, z: p.z + (dz / d) * need };
     }
-    // the private reservoir's land can only be crossed through its open gate (as the web game's). Where you
-    // and your car were is taken once a frame, from where they really are (end of step): a probe for a parking
-    // spot, or the car coasting, doesn't move it; and a jump (a teleport, respawning, a save loaded) isn't a step
+    if (probe) {
+      // a parking spot: not in water, and on the same side of the reservoir's fence as whoever asks
+      const me = walker.pos;
+      if (wetAt(floorAt, clear.x, clear.z) || inReservoir(clear.x, clear.z) !== inReservoir(me.x, me.z)) return { x: Infinity, z: Infinity };
+      return clear;
+    }
+    if (radius >= 0.5 && car !== carRef) {
+      carRef = car;
+      lastCarAt = { x: car.x, z: car.z };
+      lastDry = { x: car.x, z: car.z };
+    }
+    // the private reservoir's land can only be crossed through its open gate (as the web game's), step by step
     const was = radius >= 0.5 ? lastCarAt : lastWalkerAt;
-    if (Math.hypot(clear.x - was.x, clear.z - was.z) < 10 && !canCross(was, clear, inReservoir, reservoirGate, RESERVOIR_GATE)) clear = { ...was };
+    if (!canCross(was, clear, inReservoir, reservoirGate, RESERVOIR_GATE)) clear = { ...was };
+    if (radius >= 0.5) lastCarAt = clear;
+    else lastWalkerAt = clear;
     // a car (not you on foot, who wades) stops at the water's edge: the sea, a surge's flood over the low
-    // ground, a lake or the reservoir (as the web game's)
-    if (radius >= 0.5 && wetAt(floorAt, clear.x, clear.z) && Math.hypot(clear.x - lastDry.x, clear.z - lastDry.z) < 10) return { ...lastDry };
+    // ground, a lake or the reservoir (as the web game's). A car that's somehow in the water already (put
+    // there) may drive out of it
+    if (radius >= 0.5) {
+      if (wetAt(floorAt, clear.x, clear.z) && !wetAt(floorAt, lastDry.x, lastDry.z)) return { ...lastDry };
+      lastDry = clear;
+    }
     // on foot, the people in the street too: you walk round them, not through them (as the web game's)
     if (radius < 0.5 && townPeople && !indoors) clear = avoidPedestrians(clear.x, clear.z, radius, townPeople.peds, townPeople.graph);
     return clear;
@@ -787,7 +804,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   let recovering: { pick: number } | undefined;
   const parkNear = (x0: number, z0: number, fresh: boolean): string => {
     for (const spot of roadSpots(townRoads, x0, z0)) {
-      const clear = solidAt(spot.x, spot.z, CAR_RADIUS);
+      const clear = solidAt(spot.x, spot.z, CAR_RADIUS, true);
       if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5) {
         const damage = fresh ? 0 : car.damage;
         car = newCar(clear.x, clear.z, spot.heading);
@@ -1343,6 +1360,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         const w0 = Date.now();
         yaw -= lx * speed * dt;
         pitch = Math.max(-1.2, Math.min(0.6, pitch - ly * speed * dt));
+        // put somewhere (respawned, teleported, out of a car, a save loaded): that's where you are now, not a step
+        if (Math.hypot(walker.pos.x - lastWalkerAt.x, walker.pos.z - lastWalkerAt.z) > 1.5) lastWalkerAt = { x: walker.pos.x, z: walker.pos.z };
         const [right, forward] = impairment.move(deadzone(pad.moveX), -deadzone(pad.moveY), dt);
         stepWalker(walker, { forward, right, run: pad.run, jump: pad.jump, pace: high.pace * (god.on ? god.walkPace : 1) * (wading() ? 0.45 : 1) }, yaw, dt, floorHere);
         // coming down too hard on your feet hurts, and from high enough it kills
@@ -1435,10 +1454,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         console.log(`player: move ${(prof.move / 1800).toFixed(2)} ms (coast ${(prof.coast / 1800).toFixed(2)}, walk ${(prof.walk / 1800).toFixed(2)}), place ${(prof.place / 1800).toFixed(2)} ms a frame`);
         prof.move = prof.place = prof.coast = prof.walk = prof.n = 0;
       }
-      // where you and the car really are, this frame: the reservoir's boundary and the water's edge go from here
-      lastWalkerAt = { x: walker.pos.x, z: walker.pos.z };
-      lastCarAt = { x: car.x, z: car.z };
-      if (!wetAt(floorAt, car.x, car.z)) lastDry = { x: car.x, z: car.z };
+      // you're where your car is while you drive it (so getting out is a step from there, not from where you got in)
+      if (mode === "drive") lastWalkerAt = { x: car.x, z: car.z };
       return {
         x: me.x,
         y: me.y,
@@ -1853,7 +1870,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
   }
   town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
   let clockSeconds = 0;
-  const timing = { people: 0, traffic: 0, frames: 0 };
+  const timing = { people: 0, traffic: 0, combat: 0, all: 0, frames: 0 };
   return {
     shapes: (): Shape[] => [...people.parts.map((m) => shapeOf(m)), ...traffic.meshes.map((m, k) => shapeOf(m, k === 3 ? 1 : 0))],
     /** Advance `dt` seconds with you at (x, z), the camera at (camX, camZ), at `minutes` past midnight. */
@@ -1861,6 +1878,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       dt *= slowTime;
       clockSeconds += dt;
       clockNow = clockSeconds;
+      const tAll = Date.now();
       // the fight: what you asked for (an attack, another weapon slot), then everyone's reactions and the police
       if (combat && you) {
         if (you.attack && !downed) combat.attack(clockSeconds);
@@ -1875,7 +1893,9 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
             }
           }
         }
+        const tc = Date.now();
         combat.update(dt, clockSeconds);
+        timing.combat += Date.now() - tc;
         // what you have in hand, as the web game shows it
         const cur = combat.current();
         you.hold(cur.id, cur.slot !== "melee");
@@ -1926,9 +1946,11 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       timing.people += t1 - t0;
       timing.traffic += t2 - t1;
       timing.frames++;
+      timing.all += Date.now() - tAll;
       if (timing.frames === 1800) {
-        console.log(`town: people ${(timing.people / 1800).toFixed(2)} ms, traffic ${(timing.traffic / 1800).toFixed(2)} ms a frame`);
-        timing.people = timing.traffic = timing.frames = 0;
+        const f = (v: number) => (v / 1800).toFixed(2);
+        console.log(`town: people ${f(timing.people)} ms, traffic ${f(timing.traffic)} ms, combat ${f(timing.combat)} ms, all ${f(timing.all)} ms a frame (before the trains)`);
+        timing.people = timing.traffic = timing.combat = timing.all = timing.frames = 0;
       }
       // the trains: sent out by the timetable, run on along the line (drawn with the movers)
       if (trainService && skyClock) {

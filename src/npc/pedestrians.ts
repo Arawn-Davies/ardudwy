@@ -168,7 +168,10 @@ export function stepPedestrians(
       if (rag && !rag.settled) {
         // thrown: flying, tumbling and sliding, stopped by walls. A body's made at height 0 (above the
         // ground where it was hit, here): off the ground at Harlech's height, not under it and sliding at once
-        if (p.down.elapsed === 0) rag.y += ground(rag.x, rag.z);
+        if (!rag.lifted) {
+          rag.y += ground(rag.x, rag.z);
+          rag.lifted = true; // (by a flag: paused, elapsed stays 0 and it climbed every frame)
+        }
         stepRagdoll(rag, dt, ground);
         const free = clear(rag.x, rag.z);
         if (free.x !== rag.x || free.z !== rag.z) {
