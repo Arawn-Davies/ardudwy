@@ -174,7 +174,7 @@ export async function loadWorld(
   const { tileSize, samples, height } = manifest;
   const spacing = tileSize / (samples - 1);
 
-  const tileMaterial = new THREE.MeshStandardMaterial({ color: 0x6f8f5a, roughness: 1 });
+  const tileMaterial = new THREE.MeshStandardMaterial({ color: COVER_COLOURS.grass /* (the grass everywhere else: 0x6f8f5a was paler) */, roughness: 1 });
   const coveredMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
   // grass and earth grain on the ground, at two scales so it never looks tiled
   if (photos()) {
@@ -292,12 +292,30 @@ export async function loadWorld(
       const per = c.samples * c.samples * 2;
       if (all.byteLength !== per * manifest.tiles.length) throw new Error(`expected ${per * manifest.tiles.length} bytes, got ${all.byteLength}`);
       const step = tileSize / (c.samples - 1);
+      // their land cover, if the world has it (else they're grass): without it they were one flat green, paler
+      // than the grass beside them, the detailed tiles' marsh and fields cut off square against it
+      let covers: Uint8Array | undefined;
+      const cc = c.cover;
+      if (cc && manifest.cover) {
+        try {
+          const buf = new Uint8Array(await fetchBuf(baseUrl + cc.file));
+          if (buf.byteLength === cc.samples * cc.samples * manifest.tiles.length) covers = buf;
+          else throw new Error(`expected ${cc.samples * cc.samples * manifest.tiles.length} bytes, got ${buf.byteLength}`);
+        } catch (e) {
+          failed.push({ key: "coarse cover", reason: reasonOf(e) });
+        }
+      }
       manifest.tiles.forEach((t, k) => {
         const h = decodeHeights(all.slice(k * per, (k + 1) * per), c.samples, height);
         const key = tileKey(t.tx, t.tz);
         coarseHeights.set(key, h);
         // the distant ground: every other coarse sample (as coarse as the old coarsest level)
-        const standIn = coarseMesh(t, levelMesh(h, c.samples, step, Math.max(1, coarsest.stride / c.stride)));
+        const per2 = cc ? cc.samples * cc.samples : 0;
+        const colour =
+          covers && cc && manifest.cover
+            ? coverColourer(covers.subarray(k * per2, (k + 1) * per2), cc.samples, (c.samples - 1) / (cc.samples - 1), manifest.cover.classes, COVER_VARIATION)
+            : undefined;
+        const standIn = coarseMesh(t, levelMesh(h, c.samples, step, Math.max(1, coarsest.stride / c.stride), colour));
         group.add(standIn);
         coarseStandIns.set(key, standIn);
       });

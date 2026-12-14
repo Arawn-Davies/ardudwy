@@ -30,7 +30,9 @@ See `README.md` and `docs/gameplay.md` for the whole of it. In short:
 
 - **The world:** 20 km of coast (Tal-y-bont to Tremadog) from 1 m LiDAR and OpenStreetMap, streamed as you travel: terrain
   coloured by land cover, roads, buildings with windows, doors and rooms, walls and fences, the
-  castle, water, woods, the Cambrian line and Llanbedr airfield; OS Terrain 50 out to the horizon.
+  castle, water, woods, the Cambrian line and Llanbedr airfield; OS Terrain 50 out to the horizon. Far
+  off, every tile's ground is drawn from `coarse.bin` (4 m) coloured from `coarse_cover.bin` (8 m land
+  cover), till its detailed tile loads.
 - **The sky:** a day and night, weather, the moon's real phase, and haze and fog as the air makes
   them (`src/world/fog.ts`).
 - **Getting about:** walking, cars (yours, or taken from the traffic), bicycles, trains to a

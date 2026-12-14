@@ -220,7 +220,19 @@ def test_build_with_roads_and_castle_is_deterministic(tmp_path, rasters, extras)
     a, b = tmp_path / "a", tmp_path / "b"
     for d in (a, b):
         build_world(SMALL, rasters[0], rasters[1], SOURCES, d, osm=extras[0], dsm=extras[1])
-    assert hashes(a) == hashes(b) and len(hashes(a)) == 18  # with coarse.bin
+    assert hashes(a) == hashes(b)
+    assert len(hashes(a)) == 19  # with coarse.bin and coarse_cover.bin
+
+
+def test_the_coarse_level_has_its_land_cover_every_8_m(tmp_path, rasters, extras):
+    dest = tmp_path / "w"
+    build_world(SMALL, rasters[0], rasters[1], SOURCES, dest, osm=extras[0], dsm=extras[1])
+    m = json.loads((dest / "manifest.json").read_text())
+    assert m["coarse"]["cover"] == {"file": "coarse_cover.bin", "samples": 33}
+    coarse = np.frombuffer((dest / "coarse_cover.bin").read_bytes(), np.uint8).reshape(len(m["tiles"]), 33, 33)
+    for k, t in enumerate(m["tiles"]):
+        full = np.frombuffer((dest / t["cover"]).read_bytes(), np.uint8).reshape(129, 129)
+        assert (coarse[k] == full[::4, ::4]).all()
 
 
 def test_build_without_osm_has_no_roads_or_structures(out):
