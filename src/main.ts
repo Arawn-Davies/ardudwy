@@ -79,6 +79,7 @@ import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate 
 import { type Railway, type Train, parseRailway, trackAt, trimRailway } from "./world/railway";
 import { CAR_LENGTH, type RunningTrain, besideCar, createTrainService } from "./world/trainService";
 import { signBoard } from "./world/signBoard";
+import { makeDewi, steerDewi } from "./npc/dewi";
 import { STEAL_REACH, TRAFFIC_NEAR, TRAFFIC_RADIUS, createTraffic } from "./npc/trafficSystem";
 import { buildWeaponMesh } from "./combat/weaponMesh";
 import { worldToBng } from "./world/coords";
@@ -538,7 +539,11 @@ async function start(): Promise<void> {
   }
   const walkGraph = buildWalkGraph(publicRoads);
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
+  // Dewi: one more, after the crowd (and before any police), twice the size, running the whole coast
+  const DEWI = pedestrians.length;
+  pedestrians.push(makeDewi(spawnPedestrians(walkGraph, 1, 4242)[0] as Actor, walkGraph));
   const figures = createCrowd(pedestrians.length + MAX_POLICE);
+  figures.dress(DEWI, false, false, DEWI, true);
   // Money, and the dealers among the crowd.
   const wallet = { cash: STARTING_CASH };
   // what lies about to be picked up: packets (outdoors and in), cash, weapon crates
@@ -546,7 +551,7 @@ async function start(): Promise<void> {
   for (const m of loot.meshes) scene.add(m);
   const cashDrops = loot.cashDrops; // money lying about, and what people drop when knocked out
   let dropSeed = 1;
-  const dealers = chooseDealers(pedestrians.length, 31);
+  const dealers = chooseDealers(PEDESTRIANS, 31); // (from the crowd: not Dewi)
   for (const i of dealers) figures.dress(i, false, true);
   // Dealers work street corners: each stands at their own, facing into the junction.
   const corners = new Map<number, { x: number; z: number; heading: number }>();
@@ -971,6 +976,7 @@ async function start(): Promise<void> {
       { colour: "#7ee07a", shape: "square" as const, text: "Cash dropped" },
       { colour: "#c8ff3c", shape: "diamond" as const, text: "Dealer" },
       { colour: "#1c3fb0", shape: "pig" as const, text: "Police officer" },
+      { colour: "#8a5228", shape: "footprint" as const, text: "Dewi (even odds: a gift, or a beating)" },
       { colour: "#e0a020", shape: "pint" as const, text: "Pub or bar" },
       { colour: "#ff3b3b", shape: "weapon" as const, text: "Weapon" },
       { colour: "#ffffff", shape: "plane" as const, text: "Aircraft (flying)" },
@@ -1983,6 +1989,7 @@ async function start(): Promise<void> {
     mind: () => ({ drunk: drunkWobble(drunk), on: habit.active.filter((h) => !h.down).map((h) => h.id) }),
     now: () => combatClock,
     books: dealerBooks,
+    dewi: DEWI,
   };
   const endTalk = () => {
     if (talk && !talk.indoor) endStreetTalk(street, talk.who); // back to watching the corner, or on their way
@@ -2539,6 +2546,7 @@ async function start(): Promise<void> {
         coaches: coachService.running(),
         dealers: [...dealers].map((i) => pedestrians[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, walkGraph)),
         police: pedestrians.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, walkGraph)),
+        dewi: pedestrians[DEWI] && !pedestrians[DEWI].down ? pedestrianPose(pedestrians[DEWI], walkGraph) : undefined,
         stations: rail?.stations,
         trains: rail ? trains.map((tr, k) => (tr.done ? undefined : trainPose(k, 0))).filter((p): p is { x: number; z: number; heading: number } => !!p) : [],
         traffic: trafficPoses,
@@ -2951,6 +2959,7 @@ async function start(): Promise<void> {
     }
 
     combat.update(dt, combatClock);
+    steerDewi(pedestrians[DEWI], combatClock); // (the castle for a while, then the beach)
     stepPedestrians(pedestrians, walkGraph, dt, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (x, z) => (obstacles ? resolve(x, z, 0.3, obstacles) : { x, z }));
     pedGrid = poseGrid(pedestrians, walkGraph, pedGrid); // where everyone is, once a frame (its arrays reused)
     const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(figure.position.x - lastFigure.x, figure.position.z - lastFigure.z);

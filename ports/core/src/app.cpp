@@ -701,7 +701,19 @@ void App::drawMarks(float cx, float cz, float range, float x0, float y0, float w
     } else if (px < x0 || py < y0 || px > x0 + w || py > y0 + h) continue;
     const glm::vec3 c = rgb(m.colour);
     const float r = std::max(1.2f, m.size * s * 0.8f);
-    if (m.size > 0.5f) {
+    if (m.size > 0.5f && m.shape == "footprint") {
+      // Dewi: a big bare footprint, as the web game's (a sole, and four toes along its top), each piece
+      // outlined in black (not on a square: the toes are lost on one)
+      const float f = std::max(6.0f, r * 1.8f); // (larger than the rest: the toes need room to show)
+      const float t = std::max(2.0f, f * 0.26f);
+      for (int pass = 0; pass < 2; pass++) {
+        const float o = pass == 0 ? 1.0f : 0.0f;
+        const glm::vec3 col = pass == 0 ? glm::vec3(0) : c;
+        text_->rect(px - f * 0.5f - o, py - f * 0.25f - o, f + 2 * o, f * 1.15f + 2 * o, col); // the sole
+        for (int k = 0; k < 3; k++) // the toes, a row above it with gaps between, the middle one higher
+          text_->rect(px - f * 0.5f + k * (f - t) * 0.5f - o, py - f * 0.25f - t - 3 - (k == 1 ? t * 0.5f : 0.0f) - o, t + 2 * o, t + 2 * o, col);
+      }
+    } else if (m.size > 0.5f) {
       text_->rect(px - r - 1, py - r - 1, 2 * r + 2, 2 * r + 2, glm::vec3(0), 0.6f);
       if (m.shape == "diamond" || m.shape == "plane") {
         for (int k = 0; k < int(r); k++) text_->rect(px - k, py - r + k, 2 * k + 1, 1, c);

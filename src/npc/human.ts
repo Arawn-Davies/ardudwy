@@ -60,7 +60,11 @@ function pick<T>(list: T[], seed: number, salt: number): T {
   return list[(h >>> 8) % list.length];
 }
 
-function colourFor(look: Part["look"], seed: number, police: boolean, dealer = false): number {
+// Dewi: shaggy brown from head to foot (his hair, his beard, his coat of it)
+const HAIRY: Record<Part["look"], number> = { skin: 0xc79a7a, hair: 0x3b2a1e, coat: 0x5a3e2b, trousers: 0x4a3324 };
+
+function colourFor(look: Part["look"], seed: number, police: boolean, dealer = false, hairy = false): number {
+  if (hairy) return HAIRY[look];
   if (police && (look === "coat" || look === "trousers")) return POLICE[look];
   if (dealer && (look === "coat" || look === "trousers")) return DEALER[look];
   const salt = { skin: 1, hair: 2, coat: 3, trousers: 4 }[look];
@@ -154,10 +158,10 @@ export function createCrowd(capacity: number) {
     return mesh;
   });
   const colour = new THREE.Color();
-  /** Dress figure `i`: as police, a dealer, or in clothes chosen by `seed` (by default its number). */
-  const dress = (i: number, police: boolean, dealer = false, seed = i) => {
+  /** Dress figure `i`: as police, a dealer, Dewi (`hairy`), or in clothes chosen by `seed` (by default its number). */
+  const dress = (i: number, police: boolean, dealer = false, seed = i, hairy = false) => {
     PARTS.forEach((part, k) => {
-      meshes[k].setColorAt(i, colour.setHex(colourFor(part.look, seed, police, dealer)));
+      meshes[k].setColorAt(i, colour.setHex(colourFor(part.look, seed, police, dealer, hairy)));
       if (meshes[k].instanceColor) meshes[k].instanceColor.needsUpdate = true;
     });
   };
@@ -175,6 +179,7 @@ export function createCrowd(capacity: number) {
   const turn = new THREE.Quaternion();
   const tip = new THREE.Quaternion();
   const one = new THREE.Vector3(FIGURE_SCALE, FIGURE_SCALE, FIGURE_SCALE);
+  const sized = new THREE.Vector3(); // one figure's own size (Dewi's twice the rest)
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   const up = new THREE.Vector3(0, 1, 0);
   const across = new THREE.Vector3(1, 0, 0);
@@ -219,11 +224,11 @@ export function createCrowd(capacity: number) {
           // a ragdoll: the body where it has been thrown, tumbled and rolled; the middle of the body at its height
           pos.set(rag.x, rag.y, rag.z);
           quat.copy(turn.setFromAxisAngle(up, rag.heading)).multiply(tip.setFromAxisAngle(across, rag.pitch)).multiply(spin.setFromAxisAngle(forward, rag.roll));
-          body.compose(pos, quat, one).multiply(centre);
+          body.compose(pos, quat, sized.copy(one).multiplyScalar(peds[i].scale ?? 1)).multiply(centre);
         } else {
           pos.set(pose.x, groundHeight(pose.x, pose.z) + LIE_LIFT * pose.fallen, pose.z);
           quat.copy(turn.setFromAxisAngle(up, pose.heading)).multiply(tip.setFromAxisAngle(across, (-Math.PI / 2) * pose.fallen));
-          body.compose(pos, quat, one);
+          body.compose(pos, quat, sized.copy(one).multiplyScalar(peds[i].scale ?? 1));
         }
         const walking = pose.fallen === 0 && moved > 1e-4 ? 1 : 0;
         if (rag) {

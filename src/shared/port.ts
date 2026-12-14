@@ -19,6 +19,7 @@ import type { Road } from "../world/roads";
 import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, buildWalkGraph, pedestrianPose, pedestrianPoseInto, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
 import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
+import { makeDewi, steerDewi } from "../npc/dewi";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
 import { CAR_LENGTH, besideCar, createTrainService } from "../world/trainService";
 import { avoidPedestrians } from "../npc/pedestrians";
@@ -1934,6 +1935,7 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
       mind: mindNow,
       now: () => clockNow,
       books: new Map(),
+      dewi: people.dewi,
     };
   }
   town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
@@ -2163,8 +2165,11 @@ export function createTown(roads: Road[], floorAt: FloorAt) {
 function createPeople(roads: Road[], floorAt: FloorAt) {
   const graph = buildWalkGraph(roads);
   const peds: Actor[] = spawnPedestrians(graph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
+  // Dewi: one more, after the crowd, as the web game's (same seed, same paths)
+  const dewi = peds.length;
+  peds.push(makeDewi(spawnPedestrians(graph, 1, 4242)[0] as Actor, graph));
   const police = new Set<number>(); // actors the combat has put in uniform
-  const dealers = chooseDealers(peds.length, 31);
+  const dealers = chooseDealers(PEDESTRIANS, 31); // (from the crowd: not Dewi)
   const cornerList = dealerCorners(graph, dealers.size, 77);
   const corners = new Map<number, { x: number; z: number; heading: number }>();
   [...dealers].forEach((i, k) => {
@@ -2182,12 +2187,14 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
   const slotPolice: boolean[] = [];
   let nearIdx: number[] = [];
   let since = Infinity;
+  let lived = 0; // seconds of the town so far
   return {
     parts,
     peds,
     graph,
     dealers,
     corners,
+    dewi,
     /** For the combat: room for everyone and the police, and putting one in uniform (drawn so when near). */
     crowdHook: {
       capacity: peds.length + MAX_POLICE,
@@ -2205,6 +2212,8 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
       }),
     step(x: number, z: number, dt: number) {
       since += dt;
+      lived += dt;
+      steerDewi(peds[dewi], lived); // (the castle for a while, then the beach, as the web game's)
       if (since >= PEOPLE_REFRESH) {
         // who's near now, nearest first; each keeps their own clothes whichever slot they're in
         since = 0;
@@ -2218,7 +2227,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
         const next = by.slice(0, PEOPLE_SLOTS).map((b) => b.i);
         next.forEach((i, slot) => {
           const uniform = police.has(i);
-          if (nearIdx[slot] !== i || slotPolice[slot] !== uniform) crowd.dress(slot, uniform, dealers.has(i), i);
+          if (nearIdx[slot] !== i || slotPolice[slot] !== uniform) crowd.dress(slot, uniform, dealers.has(i), i, i === dewi);
           slotPolice[slot] = uniform;
         });
         nearIdx = next;
@@ -2229,6 +2238,8 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
       // anyone knocked down further off still gets up in time (a knocked-out officer otherwise held his place
       // in the chase for ever, and no fresh police came)
       for (const p of peds) if (p.down && near.indexOf(p) < 0) stepPedestrians([p], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
+      // Dewi runs the coast wherever you are (he's on the map), not only when he's near
+      if (!peds[dewi].down && near.indexOf(peds[dewi]) < 0) stepPedestrians([peds[dewi]], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
       crowd.update(near, graph, ground, x, z, PEDESTRIAN_RANGE, dt);
     },
   };
@@ -2260,6 +2271,7 @@ export function mapMarks(): string {
     parkedAircraft: airport?.fleet.filter((f) => !f.craft.wrecked && f.craft.grounded).map((f) => f.craft),
     dealers: people ? [...people.dealers].map((i) => people.peds[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, people.graph)) : [],
     police: people ? people.peds.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, people.graph)) : [],
+    dewi: people && !people.peds[people.dewi].down ? pedestrianPose(people.peds[people.dewi], people.graph) : undefined,
     stations: trainService?.stations,
     busStops,
     coaches: coaches?.running(),

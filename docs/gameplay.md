@@ -117,7 +117,7 @@ on the airside except the staff, a fire engine and an ambulance.
 ### The map
 
 M opens a large map with a key to every symbol: drugs, cash, dealers, police, pubs, weapons,
-aircraft, bicycles, bus stops, trains, your car and the traffic. Both maps show the roads, buildings,
+aircraft, bicycles, bus stops, trains, your car, the traffic and Dewi (a big brown footprint). Both maps show the roads, buildings,
 water and railway, and Llanbedr airfield's runways, taxiways, aprons and hangars. Islands in the
 lakes are drawn as land.
 
@@ -137,6 +137,9 @@ morning and evening rush and thin in the small hours.
   take offence. Pub regulars have stories and stand rounds.
 - **They notice the state you're in.** Drunk or high, you talk differently: slurring after a few
   pints, telling everyone you love them on MDMA, insisting the castle is breathing on LSD.
+- **Dewi.** A big hairy man, twice anyone else's size, runs about Harlech: round the castle for a
+  few minutes, then down to the beach, and back. He's on both maps as a big brown footprint. Talk
+  to him (C) and it's even odds: he gives you two bags of something, or he comes for you.
 - **Pubs.** There's one wherever OpenStreetMap has one, under made-up names (Yr Hebog, Tafarn y
   Graig, Y Llong Lwyd, Bar y Seren). C at the bar orders from ten drinks; drink makes the world
   sway and wears off at a unit an hour. On 44% of visits the barman drops a glass and the whole pub

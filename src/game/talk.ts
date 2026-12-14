@@ -1,3 +1,4 @@
+import { dewiAttacks, talkToDewi } from "../npc/dewi";
 import { PRICES, deal, dealerOffer } from "../items/dealers";
 import { type Habit, substance } from "../items/substances";
 import { type Actor, alarm } from "../npc/behaviour";
@@ -21,6 +22,10 @@ export type StreetTalk = {
   now: () => number; // seconds
   /** Each dealer's book (when they last gave one free), shared with buying straight from them. */
   books: Map<number, { freeAt?: number }>;
+  /** Which person is Dewi, if he's about. */
+  dewi?: number;
+  /** The dice (talking to Dewi is even odds); Math.random if not given. */
+  rand?: () => number;
 };
 
 /**
@@ -46,10 +51,18 @@ export function startStreetTalk(d: StreetTalk, x: number, z: number): { who: num
   }
   const p = d.people[who];
   if (p.mood && !p.police) {
-    d.say("They're in no mood to chat.");
+    d.say(who === d.dewi ? "Dewi's in no mood to chat." : "They're in no mood to chat.");
     return undefined;
   }
   const at = pedestrianPose(p, d.graph);
+  // Dewi: no conversation, just even odds (a couple of bags, or he goes for you)
+  if (who === d.dewi) {
+    const out = talkToDewi(d.rand ?? Math.random);
+    if (out.kind === "gift") d.habit.stash[out.id] += out.count;
+    else dewiAttacks(p, at);
+    d.say(out.say);
+    return undefined;
+  }
   const kind = p.police ? "police" : d.dealers.has(who) ? "dealer" : "local";
   const offer = dealerOffer(who);
   if (!p.police) p.free = { x: at.x, z: at.z, heading: Math.atan2(-(x - at.x), -(z - at.z)) }; // they stop and face you

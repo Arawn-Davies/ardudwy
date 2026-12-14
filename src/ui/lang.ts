@@ -265,6 +265,9 @@ export const CY: Record<string, string> = {
   "Get off the bike first (E).": "Dewch oddi ar y beic yn gyntaf (E).",
   "Hold on: one disaster at a time.": "Arhoswch: un trychineb ar y tro.",
   "Your heart's hammering and the edges are going dark. Any more and you'll overdose.": "Mae'ch calon yn curo'n wyllt ac mae'r ymylon yn tywyllu. Rhagor ac fe gewch chi orddos.",
+  "Dewi (even odds: a gift, or a beating)": "Dewi (hanner a hanner: rhodd, neu gweir)",
+  "Dewi's in no mood to chat.": "Dydy Dewi ddim yn yr hwyl i sgwrsio.",
+  "Dewi doesn't like the look of you. He's coming for you.": "Dydy Dewi ddim yn hoffi golwg arnoch chi. Mae e'n dod amdanoch chi.",
 };
 
 const DAYS: Record<string, string> = { Sun: "Sul", Mon: "Llun", Tue: "Maw", Wed: "Mer", Thu: "Iau", Fri: "Gwe", Sat: "Sad" };
