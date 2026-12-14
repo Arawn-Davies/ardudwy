@@ -69,7 +69,8 @@ def build_world(
         raise
     if final_dir.exists():
         # what the other stages wrote into the world (`places`, `railway`, `airfield`) isn't this build's: carried
-        # over, or a rebuild alone left the game with no runways, no track and no place names
+        # over, or a rebuild alone left the game with no runways, no track and no place names (`build` from the
+        # command line then makes them again from the same snapshot and origin; this is the backstop)
         for name in KEPT_FROM_OTHER_STAGES:
             if (final_dir / name).exists() and not (out_dir / name).exists():
                 shutil.copy2(final_dir / name, out_dir / name)

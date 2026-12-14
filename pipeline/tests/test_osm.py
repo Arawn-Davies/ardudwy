@@ -158,7 +158,6 @@ def test_normalise_turns_a_multipolygons_outer_rings_into_ways():
         "members": [
             {"type": "way", "role": "outer", "geometry": [{"lat": 0, "lon": 0}, {"lat": 0, "lon": 1}, {"lat": 1, "lon": 1}]},
             {"type": "way", "role": "outer", "geometry": [{"lat": 0, "lon": 0}, {"lat": 1, "lon": 0}, {"lat": 1, "lon": 1}]},
-            {"type": "way", "role": "inner", "geometry": [{"lat": 0.4, "lon": 0.4}, {"lat": 0.6, "lon": 0.4}, {"lat": 0.4, "lon": 0.4}]},
         ],
     }]}  # fmt: skip
     ways = normalise(raw, lambda lon, lat: (lon, lat), "2026-12-14")["ways"]
@@ -179,3 +178,12 @@ def test_normalise_leaves_out_a_building_with_a_courtyard():
     plain = rel({"building": "yes"}, [("outer", ring)])
     assert normalise({"elements": [walled]}, lambda lon, lat: (lon, lat), "2026-12-14")["ways"] == []
     assert len(normalise({"elements": [plain]}, lambda lon, lat: (lon, lat), "2026-12-14")["ways"]) == 1
+
+
+def test_normalise_leaves_out_any_multipolygon_with_holes():
+    # a lake with an island, a wood with a clearing: drawn without the hole, the island drowns, trees fill it
+    ring = [{"lat": 0, "lon": 0}, {"lat": 0, "lon": 1}, {"lat": 1, "lon": 1}, {"lat": 1, "lon": 0}, {"lat": 0, "lon": 0}]
+    hole = [{"lat": 0.4, "lon": 0.4}, {"lat": 0.6, "lon": 0.4}, {"lat": 0.6, "lon": 0.6}, {"lat": 0.4, "lon": 0.4}]
+    lake = {"type": "relation", "id": 5, "tags": {"type": "multipolygon", "natural": "water"},
+            "members": [{"type": "way", "role": "outer", "geometry": ring}, {"type": "way", "role": "inner", "geometry": hole}]}  # fmt: skip
+    assert normalise({"elements": [lake]}, lambda lon, lat: (lon, lat), "2026-12-14")["ways"] == []

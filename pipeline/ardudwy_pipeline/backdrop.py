@@ -77,6 +77,13 @@ def build_backdrop(cfg: WorldConfig, terrain50: Path, dtm: Path) -> np.ndarray:
     coarse = np.where(coarse < TIDAL_MAX, SEA_BED, coarse)  # (low and flat there: the tiles drown it, so must this)
     ground = np.where(np.isnan(ground), coarse, ground)
     ground = np.where(np.isnan(ground), SEA_BED, ground)
+    # only ground that has a tile drawn on it matters: the gaps between the areas (the bounding box takes them
+    # in) have none, and clamping to them sank the backdrop there below the sea
+    on = set(tiles)
+    tx = np.floor((x_min + (np.arange(cols) + 0.5) * FLOOR_CELL) / size).astype(int)
+    tz = np.floor((z_min + (np.arange(rows) + 0.5) * FLOOR_CELL) / size).astype(int)
+    tiled = np.array([[(int(a), int(b)) in on for a in tx] for b in tz], dtype=bool)
+    ground = np.where(tiled, ground, np.inf)
 
     def block(lo: float, hi: float, origin: float, count: int) -> slice:
         a = max(0, int(np.floor((lo - origin) / FLOOR_CELL)))
@@ -92,6 +99,6 @@ def build_backdrop(cfg: WorldConfig, terrain50: Path, dtm: Path) -> np.ndarray:
             if x < x_min - s or x > x_max + s:
                 continue
             near = ground[block(z - s, z + s, z_min, rows), block(x - s, x + s, x_min, cols)]
-            if near.size:
-                heights[j, i] = min(heights[j, i], float(near.min()) - CLEARANCE)
+            if near.size and np.isfinite(lowest := float(near.min())):
+                heights[j, i] = min(heights[j, i], lowest - CLEARANCE)
     return encode_heights(heights)

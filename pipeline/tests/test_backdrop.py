@@ -88,3 +88,14 @@ def test_backdrop_keeps_low_sloping_land(cfg, tmp_path):
     land = write_geotiff(tmp_path / "low.tif", 217100, 372250, 50.0, data)
     b = build_backdrop(cfg, land, dtm(tmp_path))
     assert b[0, 0] > 5000 and b[0, 800] > b[0, 0]
+
+
+def test_backdrop_in_a_gap_between_areas_keeps_its_own_height(cfg, tmp_path):
+    # two areas with a gap between them (no tiles at X 0): the backdrop there isn't lowered under the tiles'
+    # ground (it sank below the sea in the gaps, the bounding box taking them in)
+    from dataclasses import replace
+
+    gapped = replace(cfg, areas=((256800, 330200, 257300, 332400), (258700, 330200, 259200, 332400)))
+    b = build_backdrop(gapped, t50(tmp_path, 100), dtm(tmp_path))
+    assert decode_heights(np.array([b[400, 400]]))[0] == pytest.approx(100.0, abs=0.1)  # untouched
+    assert decode_heights(np.array([b[400, 400 - 12]]))[0] == pytest.approx(45.0, abs=0.1)  # X -1200, under a tile: 50 m less 5
