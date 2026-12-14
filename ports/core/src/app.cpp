@@ -453,6 +453,13 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
 
 std::string App::keymap() { return script_->keymap(); }
 
+void App::benchView(float x, float z, float yaw, const std::string& time, const std::string& weather) {
+  script_->teleport(x, z);
+  script_->face(yaw);
+  script_->command("time " + time);
+  script_->command("weather " + weather);
+}
+
 void App::hud(int width, int height) {
   screenH_ = height;
   const HudView h = script_->hud();

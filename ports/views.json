@@ -1,0 +1,12 @@
+[
+  { "name": "castle", "x": 20, "z": 30, "yaw": 0, "time": "12:00", "weather": "clear" },
+  { "name": "penyrhwylfa", "x": 136, "z": -640, "yaw": 0, "time": "12:00", "weather": "clear" },
+  { "name": "reservoir", "x": 380, "z": 204, "yaw": 0, "time": "12:00", "weather": "clear" },
+  { "name": "harlech-station", "x": 10, "z": -205, "yaw": 0, "time": "12:00", "weather": "clear" },
+  { "name": "beach", "x": -664, "z": -481, "yaw": 1.57, "time": "12:00", "weather": "clear" },
+  { "name": "llanbedr-airfield", "x": -980, "z": 5340, "yaw": 0, "time": "12:00", "weather": "clear" },
+  { "name": "porthmadog", "x": -1168, "z": -7338, "yaw": 0, "time": "12:00", "weather": "clear" },
+  { "name": "sheep-field", "x": 354, "z": -271, "yaw": 0, "time": "12:00", "weather": "clear" },
+  { "name": "street-at-night", "x": 26, "z": 194, "yaw": 0, "time": "22:30", "weather": "clear" },
+  { "name": "a496-rain", "x": -5, "z": -385, "yaw": 0, "time": "15:00", "weather": "rain" }
+]

@@ -48,6 +48,8 @@ class App {
   void frame(const PadInput& pad, float dt, int width, int height);
   /** The desktops' keyboard and mouse map, from the rules (JSON). */
   std::string keymap();
+  /** Put the view at a reference view (the bench's): there, facing `yaw`, at `time` (HH:MM) in `weather`. */
+  void benchView(float x, float z, float yaw, const std::string& time, const std::string& weather);
   const View& view() const { return view_; }
   const Sky& sky() const { return sky_; }
   /** The ground round the start is read before play, so the world is always ready. */

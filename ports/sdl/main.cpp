@@ -32,6 +32,7 @@ static const char* LOGIC_FILE = "romfs:/logic.js";
 static const char* LOGO_FILE = "romfs:/logo.png";
 static const char* FONT_FILE = "romfs:/DejaVuSans-Bold.ttf";
 static const char* SOUND_DIR = "romfs:/sounds/";
+static const char* BENCH_VIEWS = "romfs:/views.json";
 #else
 #include <filesystem>
 // A desktop's data: beside the app (its folder; on macOS, the bundle's Resources), or,
@@ -56,6 +57,7 @@ static const std::string LOGIC_FILE = dataPath("logic.js", "ports/build/logic.js
 static const std::string LOGO_FILE = dataPath("logo.png", "public/logo.png");
 static const std::string FONT_FILE = dataPath("DejaVuSans-Bold.ttf", "ports/core/assets/DejaVuSans-Bold.ttf");
 static const std::string SOUND_DIR = dataPath("sounds/", "ports/build/sounds/");  // ports/core/js/sounds.ts
+static const std::string BENCH_VIEWS = dataPath("views.json", "ports/views.json");  // the reference views
 #endif
 
 namespace {
@@ -155,6 +157,56 @@ void holdButton(PadInput& in, int button) {
   }
 }
 
+#ifndef __SWITCH__
+/**
+ * The bench: at each reference view, 5 s to settle, then the frame times for 10 s, unthrottled (no vsync).
+ * Writes view,width,height,frames,mean_ms,p95_ms,fps_mean,fps_p5 to `out`, one row a view. Returns 0, or 1
+ * if the views can't be read.
+ */
+int runBench(App& app, SDL_Window* win, const std::string& viewsFile, const std::string& out) {
+  const nlohmann::json views = nlohmann::json::parse(readText(viewsFile), nullptr, false);
+  if (!views.is_array() || views.empty()) {
+    std::fprintf(stderr, "bench: can't read the views in %s\n", viewsFile.c_str());
+    return 1;
+  }
+  SDL_GL_SetSwapInterval(0);
+  std::ofstream csv(out);
+  csv << "view,width,height,frames,mean_ms,p95_ms,fps_mean,fps_p5\n";
+  const double freq = double(SDL_GetPerformanceFrequency());
+  for (const auto& v : views) {
+    const std::string name = v.value("name", "view");
+    app.benchView(v.value("x", 0.0f), v.value("z", 0.0f), v.value("yaw", 0.0f), v.value("time", "12:00"), v.value("weather", "clear"));
+    std::vector<double> ms;
+    Uint64 start = SDL_GetPerformanceCounter(), last = start;
+    int w = 0, h = 0;
+    for (;;) {
+      SDL_Event e;
+      while (SDL_PollEvent(&e))
+        if (e.type == SDL_QUIT) return 0;
+      const Uint64 now = SDL_GetPerformanceCounter();
+      const double secs = double(now - start) / freq, dt = double(now - last) / freq;
+      last = now;
+      if (secs > 15) break;
+      SDL_GL_GetDrawableSize(win, &w, &h);
+      app.frame(PadInput{}, float(std::min(dt, 0.1)), w, h);
+      SDL_GL_SwapWindow(win);
+      if (secs > 5) ms.push_back(dt * 1000);
+    }
+    std::sort(ms.begin(), ms.end());
+    double sum = 0;
+    for (double m : ms) sum += m;
+    const double mean = ms.empty() ? 0 : sum / double(ms.size());
+    const double p95 = ms.empty() ? 0 : ms[std::min(ms.size() - 1, size_t(double(ms.size()) * 0.95))];
+    csv << name << ',' << w << ',' << h << ',' << ms.size() << ',' << mean << ',' << p95 << ',' << (mean > 0 ? 1000 / mean : 0) << ','
+        << (p95 > 0 ? 1000 / p95 : 0) << '\n';
+    csv.flush();
+    std::printf("bench: %s %dx%d %zu frames, mean %.2f ms (%.0f fps), 95th %.2f ms\n", name.c_str(), w, h, ms.size(), mean,
+                mean > 0 ? 1000 / mean : 0, p95);
+  }
+  return 0;
+}
+#endif
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -193,7 +245,8 @@ int main(int argc, char** argv) {
     return R_SUCCEEDED(rc) ? std::string(out) : std::string();
   };
 #endif
-  std::string logic = LOGIC_FILE, shot, splashShot, presses;
+  std::string logic = LOGIC_FILE, shot, splashShot, presses, bench, benchOut = "bench.csv";
+  bool retina = false;  // (the bench at the screen's full sharpness, not the size asked for)
   int frames = 120, width = 1280, height = 720;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
@@ -218,6 +271,12 @@ int main(int argc, char** argv) {
       cfg.startMinutes = float(h * 60 + m);
     }
     else if (a == "--size" && k + 1 < argc) std::sscanf(argv[++k], "%dx%d", &width, &height);
+    else if (a == "--bench") {
+      // the frame time at each reference view (ports/views.json, or the file given)
+      bench = k + 1 < argc && argv[k + 1][0] != '-' ? argv[++k] : BENCH_VIEWS;
+      if (width == 1280 && height == 720) width = 1920, height = 1080;  // (the web game's render cap, unless --size)
+    } else if (a == "--out" && k + 1 < argc) benchOut = argv[++k];
+    else if (a == "--retina") retina = true;
   }
   cfg.logicSource = readText(logic);
   if (cfg.logicSource.empty()) {
@@ -270,7 +329,8 @@ int main(int argc, char** argv) {
   // shot keeps the size it asked for
   Uint32 windowFlags = SDL_WINDOW_OPENGL;
 #ifndef __SWITCH__
-  if (shot.empty()) windowFlags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+  if (shot.empty() && bench.empty()) windowFlags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+  if (retina) windowFlags |= SDL_WINDOW_ALLOW_HIGHDPI;
 #endif
   SDL_Window* win = SDL_CreateWindow("Ardudwy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
   if (!win) {
@@ -329,6 +389,9 @@ int main(int argc, char** argv) {
       cfg.progress = nullptr;
     }
     App& app = *made;
+#ifndef __SWITCH__
+    if (!bench.empty()) return runBench(app, win, bench, benchOut);
+#endif
     SDL_GameController* pad = nullptr;
     for (int k = 0; k < SDL_NumJoysticks() && !pad; k++)
       if (SDL_IsGameController(k)) pad = SDL_GameControllerOpen(k);

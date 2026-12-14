@@ -79,20 +79,25 @@ if(APPLE)
   set_target_properties(ardudwy PROPERTIES OUTPUT_NAME Ardudwy MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/desktop/Info.plist)
 endif()
 
-# `cmake --install BUILD --prefix OUT` lays out a playable copy: OUT/Ardudwy.app (macOS: the data in its
+# `cmake --install BUILD --component game --prefix OUT` lays out a playable copy (only the game: not the
+# libraries' own install rules): OUT/Ardudwy.app (macOS: the data in its
 # Contents/Resources) or OUT/Ardudwy/ (elsewhere: the data beside the program). The world isn't included
 # (it's large, and baked on the machine that packages it: ports/desktop/package.sh adds it).
 if(NOT NINTENDO_SWITCH)
   if(APPLE)
-    install(TARGETS ardudwy BUNDLE DESTINATION .)
+    install(TARGETS ardudwy BUNDLE DESTINATION . COMPONENT game)
     set(ARDUDWY_DATA_DIR Ardudwy.app/Contents/Resources)
   else()
-    install(TARGETS ardudwy RUNTIME DESTINATION Ardudwy)
+    install(TARGETS ardudwy RUNTIME DESTINATION Ardudwy COMPONENT game)
     set(ARDUDWY_DATA_DIR Ardudwy)
   endif()
   install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/build/logic.js ${CMAKE_CURRENT_SOURCE_DIR}/core/assets/DejaVuSans-Bold.ttf
-          ${CMAKE_CURRENT_SOURCE_DIR}/../public/logo.png DESTINATION ${ARDUDWY_DATA_DIR})
-  install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/build/sounds DESTINATION ${ARDUDWY_DATA_DIR})
+          ${CMAKE_CURRENT_SOURCE_DIR}/../public/logo.png DESTINATION ${ARDUDWY_DATA_DIR} COMPONENT game)
+  install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/build/sounds DESTINATION ${ARDUDWY_DATA_DIR} COMPONENT game)
+  install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/views.json DESTINATION ${ARDUDWY_DATA_DIR} COMPONENT game)  # the bench's reference views
+  if(APPLE)
+    install(PROGRAMS ${CMAKE_CURRENT_SOURCE_DIR}/desktop/bench.command DESTINATION . COMPONENT game)  # beside the app: double-click to bench
+  endif()
 endif()
 
 if(NINTENDO_SWITCH)
