@@ -1,0 +1,47 @@
+# Desktop bench results
+
+Phase 1 of the desktop ports (`docs/superpowers/specs/2026-12-14-native-desktop-ports-design.md`): how
+fast today's native game runs on a Mac, through desktop OpenGL and through ANGLE on Metal, beside the web
+game in Chrome, at the ten reference views (`ports/views.json`).
+
+## macOS: Apple M1 Pro, 2026-12-14
+
+1920×1080 (the web game's render cap). Native: `Ardudwy --bench`, 5 s to settle then 10 s timed per view,
+without vsync; "5th pct" is the frame rate the slowest 5% of frames fall below. Web: the same views in
+Chrome, frames counted for 10 s (held to 60 by the display).
+
+| View | OpenGL 4.1 mean fps | OpenGL 4.1 5th pct | ANGLE (Metal) mean fps | ANGLE 5th pct | Web game in Chrome fps |
+|---|---|---|---|---|---|
+| castle | 60 | 49 | 69 | 59 | 30.4 |
+| penyrhwylfa | 80 | 58 | 87 | 59 | 44.2 |
+| reservoir | 71 | 55 | 82 | 68 | 31.0 |
+| harlech-station | 71 | 56 | 82 | 67 | 31.3 |
+| beach | 97 | 66 | 105 | 82 | 60.0 |
+| llanbedr-airfield | 76 | 56 | 84 | 70 | 54.0 |
+| porthmadog | 79 | 59 | 88 | 72 | 37.4 |
+| sheep-field | 75 | 56 | 86 | 70 | 47.4 |
+| street-at-night | 64 | 52 | 73 | 60 | 27.2 |
+| a496-rain | 61 | 51 | 74 | 60 | 31.4 |
+
+**What this compares, and what it doesn't.** The native game still draws the Switch's picture (about 1.3M
+triangles, vertex colours, no textures or shadows); the web game draws its full one (6 to 7M triangles,
+photo textures, shadows). So these say how the native renderer stands before phases 2 to 4 bring the
+web look across, not how the finished desktop game will compare. Native frame times are mostly the rules
+and the town (people, traffic) on the CPU, not drawing.
+
+## Decision: ANGLE on Metal for the Mac
+
+The rule (phase 1's plan): desktop OpenGL 4.1 if it holds 60 fps at every view, else ANGLE. OpenGL 4.1
+doesn't: the castle averages 59.6 fps and its slowest frames drop to 49. ANGLE on Metal is faster at every
+view (about 10 to 20% on the mean, more on the slowest frames); its slowest 5% of frames stay at 58.7
+fps or better (the castle), against OpenGL's 49. Apple's OpenGL is a deprecated layer over Metal; ANGLE talks to Metal directly.
+
+So the Mac build moves to the OpenGL ES flavour through ANGLE (`ports/desktop/native.sh --gles`), and
+**shipping a redistributable ANGLE build** inside the app is the first task of phase 2's plan. The ANGLE
+measured here was Firefox's own (`/Applications/Firefox.app/Contents/MacOS/libEGL.dylib` and
+`libGLESv2.dylib`, run with `DYLD_LIBRARY_PATH` and `SDL_OPENGL_ES_DRIVER=1`), for this measurement only:
+nothing of it is in the repo or the app. Until phase 2 ships ANGLE, the packaged app uses OpenGL 4.1.
+
+## Windows
+
+To come: `bench.bat` on the owner's Windows PC, when its build lands.
