@@ -317,6 +317,19 @@ int main(int argc, char** argv) {
     return 1;
   }
 #endif
+#if defined(__APPLE__) && !defined(ARDUDWY_DESKTOP_GL)
+  // OpenGL ES through ANGLE (on Metal), inside the app (Contents/Frameworks: ports/desktop/native.sh puts
+  // it there): SDL told where it is. Without it, an OpenGL ES build can't start on a Mac (it says so)
+  if (char* base = SDL_GetBasePath()) {
+    const std::string frameworks = std::string(base) + "../Frameworks/";
+    SDL_free(base);
+    if (std::filesystem::exists(frameworks + "libEGL.dylib")) {
+      SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, "1");
+      setenv("SDL_VIDEO_EGL_DRIVER", (frameworks + "libEGL.dylib").c_str(), 1);
+      setenv("SDL_VIDEO_GL_DRIVER", (frameworks + "libGLESv2.dylib").c_str(), 1);
+    }
+  }
+#endif
   // Windows: sharp on a scaled screen (not stretched), and mouse look at the pointer speed set there, as a
   // browser's is (no effect elsewhere)
   SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");

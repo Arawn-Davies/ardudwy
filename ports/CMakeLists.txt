@@ -91,7 +91,9 @@ else()
   target_link_libraries(ardudwy PRIVATE ${SDL2_LIBRARIES})
 endif()
 if(APPLE)
-  set_target_properties(ardudwy PROPERTIES OUTPUT_NAME Ardudwy MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/desktop/Info.plist)
+  # (and libraries inside the app, ANGLE's, found in its Frameworks)
+  set_target_properties(ardudwy PROPERTIES OUTPUT_NAME Ardudwy MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/desktop/Info.plist
+    BUILD_RPATH "@executable_path/../Frameworks" INSTALL_RPATH "@executable_path/../Frameworks")
 endif()
 
 # `cmake --install BUILD --component game --prefix OUT` lays out a playable copy (only the game: not the

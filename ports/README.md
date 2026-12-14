@@ -63,6 +63,11 @@ ports/desktop/native.sh --gles        # the OpenGL ES flavour, for ANGLE
 ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and zips Ardudwy-<platform>.zip into SHARE_DIR
 ```
 
+- **ANGLE on the Mac** (faster than Apple's OpenGL: `docs/desktop-bench.md`): built in CI with its own
+  toolchain (`.github/workflows/angle.yml`, by hand or when the file changes), downloaded by
+  `ports/desktop/angle.sh` into `ports/build/angle/`. With it there, `native.sh` builds the OpenGL ES app and
+  puts ANGLE in `Ardudwy.app/Contents/Frameworks` (the app points SDL at it); without it, the app uses
+  OpenGL 4.1.
 - **Graphics**: desktop OpenGL, core profile (4.1 on macOS, 3.3 or later elsewhere); the Switch, and the
   `--gles` flavour, use OpenGL ES 3.0. One renderer and one copy of each shader for both
   (`core/src/gl.h`, `ARDUDWY_DESKTOP_GL`).
