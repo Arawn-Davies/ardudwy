@@ -250,6 +250,10 @@ int main(int argc, char** argv) {
   int frames = 120, width = 1280, height = 720;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
+    if (a == "--version") {  // (before any window: a check a build machine without a GPU can run)
+      std::printf("Ardudwy 0.1.0\n");
+      return 0;
+    }
     if (a == "--world" && k + 1 < argc) cfg.worldDir = argv[++k];
     else if (a == "--logic" && k + 1 < argc) logic = argv[++k];
     else if (a == "--lang" && k + 1 < argc) {
