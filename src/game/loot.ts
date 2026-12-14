@@ -39,6 +39,12 @@ export function createLoot(graph: WalkGraph, ground: (x: number, z: number) => n
     weaponPickups.length,
   );
   crate.name = "weaponPickups";
+  // only what's near is placed (draw), so the meshes' bounds (worked out once, by three.js and the Switch's
+  // culling alike) would be stuck round where you started: never culled whole, each instance is
+  for (const m of [packets, notes, crate]) {
+    m.frustumCulled = false;
+    m.userData.cullRadius = Infinity;
+  }
   const spin = new THREE.Matrix4();
   // what's been hidden (taken, or far off): set to nothing once, not again every frame
   const hiddenCrate = new Uint8Array(weaponPickups.length);

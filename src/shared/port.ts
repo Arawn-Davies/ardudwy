@@ -718,7 +718,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     // ground, a lake or the reservoir (as the web game's). A car that's somehow in the water already (put
     // there) may drive out of it
     if (radius >= 0.5) {
-      if (wetAt(floorAt, clear.x, clear.z) && !wetAt(floorAt, lastDry.x, lastDry.z)) return { ...lastDry };
+      // (stranded in water, by a surge or a save: only out, never deeper; no driving off to sea)
+      if (wetAt(floorAt, clear.x, clear.z) && (!wetAt(floorAt, lastDry.x, lastDry.z) || floorAt(clear.x, clear.z) < floorAt(lastDry.x, lastDry.z) - 0.01)) return { ...lastDry };
       lastDry = clear;
     }
     // on foot, the people in the street too: you walk round them, not through them (as the web game's)
@@ -945,8 +946,10 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       return;
     }
     if (mode === "drive") {
-      // out, on the kerb side
-      const out = clearOf(car.x + Math.cos(car.heading) * -1.6, car.z - Math.sin(car.heading) * -1.6, WALKER_RADIUS);
+      // out, on the kerb side (or the other, or where the car is, if the reservoir's fence is in the way)
+      const side = (k: number) => clearOf(car.x + Math.cos(car.heading) * k, car.z - Math.sin(car.heading) * k, WALKER_RADIUS);
+      const ok = (p: { x: number; z: number }) => canCross({ x: car.x, z: car.z }, p, inReservoir, reservoirGate, RESERVOIR_GATE);
+      const out = [side(-1.6), side(1.6)].find(ok) ?? { x: car.x, z: car.z };
       walker.pos.x = out.x;
       walker.pos.z = out.z;
       walker.pos.y = floorAt(out.x, out.z);

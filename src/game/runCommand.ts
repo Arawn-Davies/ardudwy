@@ -28,7 +28,8 @@ export type CommandDeps = {
   wallet: { cash: number };
   clock: { minutes: number };
   weather?: { kind: string; next: string; blend: number };
-  disaster?: (kind: DisasterKind) => void;
+  /** Start one: false if refused (one's already on, and it said so). */
+  disaster?: (kind: DisasterKind) => boolean | void;
   god: { on: () => boolean; set: (on: boolean) => void };
   /** Into the free camera. */
   fly?: () => void;
@@ -135,7 +136,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
     case "disaster":
       if (a0 !== "surge" && a0 !== "earthquake" && a0 !== "gale") return ["! disaster surge|earthquake|gale"];
       if (!d.disaster) return ["! No disasters here yet."];
-      d.disaster(a0);
+      if (d.disaster(a0) === false) return []; // (refused: it's said why)
       return [`A ${a0 === "surge" ? "storm surge" : a0}.`];
     case "god":
       if (a0 !== "on" && a0 !== "off") return [`! god on|off (it's ${d.god.on() ? "on" : "off"})`];

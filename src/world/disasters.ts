@@ -37,12 +37,13 @@ export type DisasterNow = { floodRise: number; quake: number; lightning: boolean
 export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?: () => void }) {
   let disaster: Disaster | undefined;
   let hour = -1;
-  const start = (d: Disaster) => {
+  /** Start one: false if one's already on (it says so). */
+  const start = (d: Disaster): boolean => {
     // one at a time: another started (God Mode, the console) while one's on would cut it off (a surge's 3 m of
     // water gone in a frame)
     if (disaster) {
       o.say("Hold on: one disaster at a time.");
-      return;
+      return false;
     }
     disaster = { ...d, length: d.length || { surge: 90, earthquake: 3, gale: 120 }[d.kind] };
     if (d.kind === "earthquake") o.quakeStarts?.(); // everyone runs
@@ -53,6 +54,7 @@ export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?
           ? "EARTHQUAKE! Everything's shaking."
           : "GALE WARNING: a storm's blowing in off the bay. Mind the gusts on the road.",
     );
+    return true;
   };
   return {
     start,
@@ -85,7 +87,8 @@ export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?
       const out: DisasterNow = { floodRise: disaster?.kind === "surge" ? 3 * I : 0, quake: 0, lightning: false };
       if (disaster?.kind === "gale" && I > 0) {
         // the rain comes in over the usual blend, not all at once
-        if (w.weather.next !== "rain") {
+        // (a blend already under way finishes first, rather than the sky jumping back to where it began)
+        if (w.weather.next !== "rain" && w.weather.blend >= 1) {
           w.weather.next = "rain";
           w.weather.blend = w.weather.kind === "rain" ? 1 : 0;
         }
