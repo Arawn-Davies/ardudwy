@@ -170,7 +170,12 @@ export function attachControls(
       const c = solidAt(e.x, e.z, 0.9, true);
       if (Math.hypot(c.x - e.x, c.z - e.z) > 0.25) return false;
     }
-    return Math.abs(floorAt(ends[0].x, ends[0].z) - floorAt(ends[1].x, ends[1].z)) < 1.1;
+    // and level enough across it (on a bank or a kerb it sat on its side against a wall)
+    const sx = Math.cos(heading) * 0.9, sz = -Math.sin(heading) * 0.9;
+    return (
+      Math.abs(floorAt(ends[0].x, ends[0].z) - floorAt(ends[1].x, ends[1].z)) < 1.1 &&
+      Math.abs(floorAt(x + sx, z + sz) - floorAt(x - sx, z - sz)) < 0.45
+    );
   };
   const summonCar = (x: number, z: number, heading: number): string => {
     // on a road: beside you on it, then further along it, facing along it
