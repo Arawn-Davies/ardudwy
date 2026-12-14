@@ -1,0 +1,95 @@
+// The web game's world, baked (ports/core/js/bake.ts): every mesh it would ever stream, with the rule
+// for when each is drawn, read from the card as you come near and freed as you leave. A loader thread
+// reads and inflates; the game thread only uploads and draws. Nothing of the world is built here.
+#pragma once
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "render.h"
+
+struct PackBlock {
+  uint64_t at = 0;
+  uint32_t size = 0, raw = 0;  // deflated, inflated
+  bool present() const { return raw > 0; }
+};
+
+struct PackMesh {
+  std::string name;
+  uint32_t vertices = 0, indices = 0, instances = 0;
+  bool wide = false;
+  PackBlock position, normal, colour, index, instance, tint;
+  glm::vec3 origin{0}, extent{0};
+  uint32_t hex = 0xffffff;
+  float glow = 0;
+  glm::mat4 matrix{1};
+  glm::vec3 lo{0}, hi{0};
+  bool lod = false;
+  glm::vec3 lodCentre{0};
+  float lodFrom = 0, lodTo = 0;
+  bool near = false;
+  float nearX = 0, nearZ = 0, nearRange = 0;
+  bool hidden = false;
+};
+
+struct PackUnit {
+  enum Kind { Always, Chunk, StandIn } kind = Always;
+  float x = 0, z = 0, range = 0;
+  int standIn = -1;  // the coarse ground this chunk replaces
+  std::vector<PackMesh> meshes;
+};
+
+/** A unit's meshes, inflated and ready to upload. */
+struct LoadedUnit {
+  int unit = -1;
+  std::vector<Geometry> geometry;
+  std::vector<Geometry> far;  // a cheap shape for far away (trees), or empty
+  std::vector<std::vector<float>> instances, tints;
+};
+
+class Pack {
+ public:
+  /** `dir` holds pack.json, pack.bin and floor.bin. Throws if they can't be read. */
+  explicit Pack(const std::string& dir);
+  ~Pack();
+  const std::vector<PackUnit>& units() const { return units_; }
+  /** Ask for a unit's meshes (they come back through take()). */
+  void request(int unit);
+  bool take(LoadedUnit& out);
+  /** Load a unit now, on this thread (the start). */
+  LoadedUnit loadNow(int unit);
+  /** The web game's floor (decks included) at (x, z), or NaN off the tiles. */
+  float floorAt(float x, float z) const;
+  std::string error() const;
+
+ private:
+  LoadedUnit load(int unit);
+  std::vector<uint8_t> inflate(const PackBlock& b);
+  void run();
+
+  std::string dir_;
+  std::vector<PackUnit> units_;
+  // the floor
+  float floorStep_ = 2, tileSize_ = 256, hScale_ = 1, hOffset_ = 0;
+  int floorSamples_ = 0, tx0_ = 0, tz0_ = 0, tw_ = 0, th_ = 0;
+  std::vector<int> tileIndex_;  // (tz - tz0) * tw + (tx - tx0) -> tile, or -1
+  std::vector<uint16_t> floor_;
+  // the loader
+  std::mutex fileLock_;
+  std::FILE* file_ = nullptr;
+  mutable std::mutex lock_;
+  std::condition_variable wake_;
+  std::deque<int> todo_;
+  std::deque<LoadedUnit> done_;
+  std::string error_;
+  std::atomic<bool> stop_{false};
+  std::thread thread_;
+};

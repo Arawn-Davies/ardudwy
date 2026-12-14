@@ -34,6 +34,9 @@ function bikeGeometry(colour: number): THREE.BufferGeometry {
 }
 
 /** A bicycle about 1.7 m long, front wheel along -Z, standing on y = 0. */
+/** Where the rider sits on the bike: the hips on the saddle. */
+export const BIKE_SEAT = { y: 0.29, z: 0.27 };
+
 export function buildBikeMesh(colour = 0x2a6fb0): THREE.Group {
   const bike = new THREE.Group();
   bike.name = "bicycle";

@@ -309,6 +309,37 @@ export function buildInterior(
   walls.name = "walls";
   room.add(walls);
 
+  // the reveals: the room's walls stand LINING inside the outer ones, so line the depth between them round
+  // each opening (its jambs, its head, and a window's sill), or you'd see through the gap to the sky and the
+  // door would sit in its frame off true
+  {
+    const pos: number[] = [];
+    for (const o of openings) {
+      const y0 = Math.max(o.y0, low);
+      const y1 = Math.min(o.y1, ceilY);
+      if (y1 <= y0) continue;
+      const hx = (o.ux * o.w) / 2;
+      const hz = (o.uz * o.w) / 2;
+      const ix = -o.nx * LINING;
+      const iz = -o.nz * LINING;
+      const quad = (a: number[], b: number[], c: number[], d: number[]) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+      for (const side of [-1, 1]) {
+        const x = o.x + side * hx;
+        const z = o.z + side * hz;
+        quad([x, y0, z], [x + ix, y0, z + iz], [x + ix, y1, z + iz], [x, y1, z]); // a jamb
+      }
+      const edge = (y: number) => quad([o.x - hx, y, o.z - hz], [o.x + hx, y, o.z + hz], [o.x + hx + ix, y, o.z + hz + iz], [o.x - hx + ix, y, o.z - hz + iz]);
+      edge(y1); // the head
+      if (!o.door) edge(y0); // a window's sill
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+    g.computeVertexNormals();
+    const reveals = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xe6dccb, roughness: 1, side: THREE.DoubleSide }));
+    reveals.name = "reveals";
+    room.add(reveals);
+  }
+
   // see-through glass in the window openings, and a glazed front door, on the wall line
   const pane = (list: Opening[]) => {
     const pos: number[] = [];

@@ -1,12 +1,13 @@
 import { BUTTONS, type Settings } from "../input/gamepad";
-import { lang, setLang, t as tr } from "./lang";
+import { t as tr } from "./lang";
+import { type MenuItem, type MenuPage, addOptions, createMenuModel } from "./menuModel";
 
 /**
- * The pause menu: a card over the blurred game holding a short main menu
+ * The pause menu, drawn as HTML: a card over the blurred game holding a short main menu
  * (Back to Game, Options, Controls, God Mode, About & Credits), each leading
- * to its own page of settings in two columns, every page ending in Done. The game stays visible behind, darkened and blurred. Escape (or B on
- * a controller) goes back a page, and from the main menu back to the game;
- * the D-pad moves between buttons, left and right change a slider, A presses.
+ * to its own page of settings in two columns, every page ending in Done. The game stays visible behind,
+ * darkened and blurred. What's on the pages and moving about them is menuModel.ts, shared with the
+ * native ports; this only draws it and takes the mouse.
  */
 
 const KEYBOARD: [string, string][] = [
@@ -68,14 +69,6 @@ const CSS = `
 .amenu .about { white-space:pre-wrap; font-weight:400; font-size:14px; line-height:1.55; background:rgba(255,255,255,.04); border-radius:8px; padding:14px 16px; }
 `;
 
-type UI = {
-  toggle: (label: string, get: () => boolean, set: (v: boolean) => void) => void;
-  slider: (label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, show?: (v: number) => string) => void;
-  cycle: <T extends string | number>(label: string, options: T[], show: (v: T) => string, get: () => T, set: (v: T) => void) => void;
-  action: (label: string, act: () => void) => void;
-  note: (text: string | (() => string)) => void;
-};
-
 export function createMenu(opts: { settings: Settings; onChange: (s: Settings) => void; controllerName: () => string | undefined; about: string }) {
   const s = opts.settings;
   if (!document.getElementById("amenu-css")) {
@@ -88,259 +81,153 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
   root.className = "amenu";
   document.body.appendChild(root);
 
-  type Page = { el: HTMLElement; body: HTMLElement; focusable: HTMLElement[]; repaint: (() => void)[]; onShow?: () => void };
-  const pages = new Map<string, Page>();
-  const stack: string[] = [];
-  let focus = 0;
-
-  const makePage = (id: string, title: string, opts2: { grid?: boolean; done?: boolean; h1?: boolean } = {}): Page => {
-    const el = document.createElement("div");
-    el.className = "page";
-    const h = document.createElement(opts2.h1 ? "h1" : "h2");
-    h.textContent = tr(title);
-    const scroll = document.createElement("div");
-    scroll.className = "scroll";
-    const body = document.createElement("div");
-    body.className = opts2.grid ? "grid" : "col";
-    if (!opts2.grid) body.style.margin = "0 auto";
-    scroll.appendChild(body);
-    el.append(h, scroll);
-    root.appendChild(el);
-    const page: Page = { el, body, focusable: [], repaint: [] };
-    pages.set(id, page);
-    if (opts2.done !== false) {
-      const done = document.createElement("div");
-      done.className = "btn done";
-      done.textContent = tr("Done");
-      done.addEventListener("click", () => back());
-      el.appendChild(done);
-      page.focusable.push(done);
-    }
-    return page;
-  };
-
-  const addButton = (page: Page, text: () => string, act: () => void, wide = false) => {
-    const b = document.createElement("div");
-    b.className = `btn${wide ? " wide" : ""}`;
-    const paint = () => (b.textContent = tr(text()));
-    paint();
-    b.addEventListener("click", () => {
-      act();
-      for (const r of page.repaint) r();
-    });
-    // keep Done last among the focusable
-    page.body.appendChild(b);
-    page.focusable.splice(Math.max(0, page.focusable.length - (page.el.querySelector(".done") ? 1 : 0)), 0, b);
-    page.repaint.push(paint);
-    return b;
-  };
-
-  const addSlider = (page: Page, label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, show = (v: number) => v.toFixed(2)) => {
-    const wrap = document.createElement("div");
-    wrap.className = "slider";
-    const fill = document.createElement("div");
-    fill.className = "fill";
-    const knob = document.createElement("div");
-    knob.className = "knob";
-    const text = document.createElement("span");
-    const input = document.createElement("input");
-    input.type = "range";
-    input.min = String(min);
-    input.max = String(max);
-    input.step = String(step);
-    const paint = () => {
-      const v = get();
-      input.value = String(v);
-      const t = (v - min) / (max - min);
-      fill.style.width = `calc((100% - 28px) * ${t})`; // the track runs 14 px in from each side
-      knob.style.left = `calc(14px + (100% - 28px) * ${t})`;
-      text.textContent = `${tr(label)}: ${show(v)}`;
-    };
-    input.addEventListener("input", () => {
-      set(Number(input.value));
-      for (const r of page.repaint) r();
-    });
-    wrap.append(fill, knob, text, input);
-    page.body.appendChild(wrap);
-    page.focusable.splice(Math.max(0, page.focusable.length - (page.el.querySelector(".done") ? 1 : 0)), 0, wrap);
-    page.repaint.push(paint);
-    paint();
-  };
-
-  const addNote = (page: Page, text: string | (() => string)) => {
-    const n = document.createElement("div");
-    n.className = "note wide";
-    const paint = () => (n.textContent = tr(typeof text === "string" ? text : text()));
-    paint();
-    page.body.appendChild(n);
-    page.repaint.push(paint);
-  };
-
-  const uiFor = (page: Page): UI => ({
-    toggle: (label, get, set) => void addButton(page, () => `${tr(label)}: ${tr(get() ? "On" : "Off")}`, () => set(!get())),
-    slider: (label, min, max, step, get, set, show) => addSlider(page, label, min, max, step, get, set, show),
-    cycle: (label, options, show, get, set) =>
-      void addButton(page, () => `${tr(label)}: ${tr(show(get()))}`, () => set(options[(options.indexOf(get()) + 1) % options.length])),
-    action: (label, act) => void addButton(page, () => label, act),
-    note: (text) => addNote(page, text),
-  });
-
-  // --- the pages ---
-  const main = makePage("main", "Game Menu", { done: false, h1: true });
-  const mainButton = (label: string, act: () => void) => addButton(main, () => label, act);
-  mainButton("Back to Game", () => close());
-
-  const options = makePage("options", "Options", { grid: true });
+  const model = createMenuModel();
   const changed = () => opts.onChange({ ...s });
-  const ui = uiFor(options);
-  // the language: named in both, so either reader can find it; switching reloads to redraw everything
-  ui.cycle("Language · Iaith", ["en", "cy"] as const, (v) => (v === "en" ? "English" : "Cymraeg"), lang, (v) => {
-    setLang(v);
-    location.reload();
-  });
+  // switching the language reloads, to redraw everything in it
+  const options = addOptions(model, s, changed, () => location.reload());
+  const ui = model.uiFor(options);
   ui.toggle("Controller", () => s.controller, (v) => ((s.controller = v), changed()));
-  ui.toggle("Invert look up/down", () => s.invertY, (v) => ((s.invertY = v), changed()));
-  ui.slider("Look sensitivity", 0.25, 3, 0.05, () => s.sensitivity, (v) => ((s.sensitivity = v), changed()), (v) => `${Math.round(v * 100)}%`);
-  ui.slider("Stick deadzone", 0, 0.5, 0.01, () => s.deadzone, (v) => ((s.deadzone = v), changed()), (v) => `${Math.round(v * 100)}%`);
   ui.note(() => {
     if (!window.isSecureContext)
       return "Controllers only work over a secure connection: open the game at its https:// address (see docs/building.md), or on this computer at localhost.";
     const name = opts.controllerName();
     return name ? `Controller connected: ${name}` : "No controller connected. Wired or Bluetooth: pair it with the computer, then press a button on it.";
   });
+  // the pages that are more than buttons, drawn here
+  model.makePage("controls", "Controls");
+  model.makePage("about", "About & Credits");
+  model.linkLast("Controls…", "controls");
+  model.linkLast("About & Credits…", "about");
+  const extra: Record<string, () => HTMLElement> = {
+    controls: () => {
+      const keys = document.createElement("div");
+      keys.className = "keys wide";
+      const column = (title: string, rows: [string, string][]) => {
+        const c = document.createElement("div");
+        const t = document.createElement("b");
+        t.textContent = tr(title);
+        c.appendChild(t);
+        for (const [k, v] of rows) {
+          const r = document.createElement("div");
+          r.className = "row";
+          const kk = document.createElement("span");
+          kk.textContent = tr(k);
+          const vv = document.createElement("span");
+          vv.textContent = tr(v);
+          r.append(kk, vv);
+          c.appendChild(r);
+        }
+        keys.appendChild(c);
+      };
+      column("Keyboard and mouse", KEYBOARD);
+      column("Controller", [
+        ["Left stick", "move / steer"],
+        ["Right stick", "look"],
+        ["RT", "shoot / accelerate"],
+        ["LT", "brake / reverse"],
+        ...Object.values(BUTTONS).map((b) => [b.label, b.does] as [string, string]),
+      ]);
+      return keys;
+    },
+    about: () => {
+      const a = document.createElement("div");
+      a.className = "about";
+      a.textContent = opts.about;
+      return a;
+    },
+  };
 
-  const controls = makePage("controls", "Controls");
-  {
-    const keys = document.createElement("div");
-    keys.className = "keys";
-    const column = (title: string, rows: [string, string][]) => {
-      const c = document.createElement("div");
-      const t = document.createElement("b");
-      t.textContent = tr(title);
-      c.appendChild(t);
-      for (const [k, v] of rows) {
-        const r = document.createElement("div");
-        r.className = "row";
-        const kk = document.createElement("span");
-        kk.textContent = tr(k);
-        const vv = document.createElement("span");
-        vv.textContent = tr(v);
-        r.append(kk, vv);
-        c.appendChild(r);
-      }
-      keys.appendChild(c);
-    };
-    column("Keyboard and mouse", KEYBOARD);
-    column("Controller", [
-      ["Left stick", "move / steer"],
-      ["Right stick", "look"],
-      ["RT", "shoot / accelerate"],
-      ["LT", "brake / reverse"],
-      ...Object.values(BUTTONS).map((b) => [b.label, b.does] as [string, string]),
-    ]);
-    controls.body.style.width = "100%";
-    controls.body.appendChild(keys);
-  }
-
-  const about = makePage("about", "About & Credits");
-  {
-    const a = document.createElement("div");
-    a.className = "about";
-    a.textContent = opts.about;
-    about.body.style.width = "100%";
-    about.body.appendChild(a);
-  }
-
-  // main menu order: Back to Game, Options, [added pages], Controls, About
-  const mainLinks: [string, string][] = [["Options…", "options"]];
-  const tailLinks: [string, string][] = [["Controls…", "controls"], ["About & Credits…", "about"]];
-  let linkButtons: HTMLElement[] = [];
-  const relink = () => {
-    for (const b of linkButtons) {
-      b.remove();
-      main.focusable.splice(main.focusable.indexOf(b), 1);
+  // --- drawing the page showing ---
+  let shownId = "";
+  const draw = () => {
+    const page: MenuPage | undefined = model.current();
+    root.style.display = page ? "flex" : "none";
+    if (!page) {
+      shownId = "";
+      return;
     }
-    linkButtons = [...mainLinks, ...tailLinks].map(([label, id]) => mainButton(label, () => show(id)));
+    const focused = model.focused();
+    const el = document.createElement("div");
+    el.className = "page on";
+    const h = document.createElement(page.h1 ? "h1" : "h2");
+    h.textContent = tr(page.title);
+    const scroll = document.createElement("div");
+    scroll.className = "scroll";
+    const body = document.createElement("div");
+    body.className = page.grid ? "grid" : "col";
+    if (!page.grid) body.style.margin = "0 auto";
+    if (extra[page.id]) {
+      body.style.width = "100%";
+      body.appendChild(extra[page.id]());
+    }
+    let focusEl: HTMLElement | undefined;
+    const done: HTMLElement[] = [];
+    for (const item of page.items) {
+      const node = drawItem(item);
+      if (item === focused) {
+        node.classList.add("focus");
+        focusEl = node;
+      }
+      if (item.done) done.push(node);
+      else body.appendChild(node);
+    }
+    scroll.appendChild(body);
+    el.append(h, scroll, ...done);
+    const keep = shownId === page.id ? root.querySelector(".scroll")?.scrollTop : 0;
+    root.replaceChildren(el);
+    scroll.scrollTop = keep ?? 0;
+    shownId = page.id;
+    focusEl?.scrollIntoView({ block: "nearest" });
   };
-  relink();
-
-  // --- moving about ---
-  const current = () => pages.get(stack[stack.length - 1] ?? "main")!;
-  const highlight = () => {
-    for (const p of pages.values()) for (const f of p.focusable) f.classList.remove("focus");
-    const page = current();
-    const el = page.focusable[focus];
-    el?.classList.add("focus");
-    el?.scrollIntoView({ block: "nearest" });
+  const drawItem = (item: MenuItem): HTMLElement => {
+    if (item.kind === "note") {
+      const n = document.createElement("div");
+      n.className = "note wide";
+      n.textContent = item.text();
+      return n;
+    }
+    if (item.kind === "slider" && item.slider) {
+      const r = item.slider;
+      const wrap = document.createElement("div");
+      wrap.className = "slider";
+      const fill = document.createElement("div");
+      fill.className = "fill";
+      const knob = document.createElement("div");
+      knob.className = "knob";
+      const text = document.createElement("span");
+      text.textContent = item.text();
+      const input = document.createElement("input");
+      input.type = "range";
+      input.min = String(r.min);
+      input.max = String(r.max);
+      input.step = String(r.step);
+      input.value = String(r.get());
+      const t = (r.get() - r.min) / (r.max - r.min);
+      fill.style.width = `calc((100% - 28px) * ${t})`; // the track runs 14 px in from each side
+      knob.style.left = `calc(14px + (100% - 28px) * ${t})`;
+      input.addEventListener("input", () => model.setSlider(item, Number(input.value)));
+      wrap.append(fill, knob, text, input);
+      return wrap;
+    }
+    const b = document.createElement("div");
+    b.className = `btn${item.wide ? " wide" : ""}${item.done ? " done" : ""}`;
+    b.textContent = item.text();
+    b.addEventListener("click", () => model.press(item));
+    return b;
   };
-  const show = (id: string) => {
-    stack.push(id);
-    for (const [pid, p] of pages) p.el.classList.toggle("on", pid === id);
-    const page = pages.get(id)!;
-    page.onShow?.();
-    for (const r of page.repaint) r();
-    focus = 0;
-    highlight();
-  };
-  const back = () => {
-    stack.pop();
-    if (!stack.length) return close();
-    const id = stack.pop()!;
-    show(id);
-  };
-  let onClose = () => {};
-  const close = () => {
-    root.style.display = "none";
-    stack.length = 0;
-    onClose();
-  };
+  model.onChange(draw);
 
   return {
-    isOpen: () => root.style.display === "flex", // hidden by the stylesheet until opened
-    open() {
-      root.style.display = "flex";
-      stack.length = 0;
-      show("main");
-    },
-    close,
+    isOpen: model.isOpen,
+    open: () => model.open(),
+    close: () => model.close(),
     /** Escape or B: back a page, or out of the menu from the main page. */
-    back,
-    /** Up (-1) or down (1), or across the columns with left and right on a grid page. */
-    move(dir: number) {
-      const n = current().focusable.length;
-      focus = (focus + dir + n) % n;
-      highlight();
-    },
-    /** Left (-1) or right (1): change a slider, or move across. */
-    adjust(dir: number) {
-      const el = current().focusable[focus];
-      const input = el?.querySelector("input");
-      if (input) {
-        input.value = String(Number(input.value) + dir * Number(input.step) * 5);
-        input.dispatchEvent(new Event("input"));
-      } else this.move(dir);
-    },
-    /** A: press the highlighted button. */
-    choose() {
-      current().focusable[focus]?.click();
-    },
-    onClose(fn: () => void) {
-      onClose = fn;
-    },
-    /**
-     * A page of settings reached from the main menu (or from Options, `under: "options"`),
-     * built from switches, sliders, choices, one-press actions and notes.
-     */
-    addSection(title: string, build: (ui: UI) => void, where: { under?: "main" | "options"; label?: string } = {}) {
-      const id = `page:${title}`;
-      const page = makePage(id, title, { grid: true });
-      build(uiFor(page));
-      const label = where.label ?? `${title}…`;
-      if (where.under === "options") addButton(options, () => label, () => show(id), true);
-      else {
-        mainLinks.push([label, id]);
-        relink();
-      }
-    },
+    back: () => model.back(),
+    move: (dir: number) => model.move(dir),
+    adjust: (dir: number) => model.adjust(dir),
+    choose: () => model.choose(),
+    onClose: (fn: () => void) => model.onClose(fn),
+    addSection: (title: string, build: Parameters<typeof model.addSection>[1], where: Parameters<typeof model.addSection>[2] = {}) =>
+      model.addSection(title, build, where),
   };
 }

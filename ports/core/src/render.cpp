@@ -38,6 +38,8 @@ void Mesh::upload(const Geometry& g) {
   glGenBuffers(1, &ibo);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(g.i.size() * sizeof(uint32_t)), g.i.data(), GL_STATIC_DRAW);
+  lods = g.lods;
+  gridStep = g.gridStep;
   for (int a = 0; a < 3; a++) {
     glEnableVertexAttribArray(a);
     glVertexAttribPointer(a, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(a * 12)));
@@ -45,7 +47,7 @@ void Mesh::upload(const Geometry& g) {
   glEnableVertexAttribArray(3);
   glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(36)));
   glBindVertexArray(0);
-  count = int(g.i.size());
+  count = g.lods.empty() ? int(g.i.size()) : g.lods[0].first;  // the full detail (the coarser versions follow it)
 }
 
 void Mesh::free() {
@@ -79,7 +81,7 @@ out vec3 vWorld;
 out float vGlow;
 void main() {
 #ifdef INSTANCED
-  mat4 m = mat4(aM0, aM1, aM2, aM3);
+  mat4 m = uModel * mat4(aM0, aM1, aM2, aM3);
   vColour = aColour * aTint;
 #else
   mat4 m = uModel;
@@ -101,8 +103,9 @@ in float vGlow;
 uniform vec3 uSun;
 uniform vec3 uSky;
 uniform vec3 uEye;
-uniform vec2 uFog;
+uniform vec3 uFog;    // the fog: extinction at sea level, its scale height, the sea level
 uniform vec3 uLight;  // the sun's strength, the ambient, and the night (0 day to 1 night)
+uniform vec2 uMat;    // the material: its opacity, and 1 if unlit (as three.js's MeshBasicMaterial: flames, smoke)
 out vec4 outColour;
 void main() {
   vec3 n = normalize(vNormal);
@@ -111,10 +114,11 @@ void main() {
   vec3 lit = vColour * (vec3(1.0, 0.96, 0.88) * sun + uSky * skyLight * 0.9 + vec3(0.03));
   // lit windows after dark
   lit += vGlow * uLight.z * vec3(1.0, 0.72, 0.38) * 0.9;
-  float d = length(vWorld - uEye);
-  float fog = clamp((d - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
-  vec3 c = mix(lit, uSky, fog * fog);
-  outColour = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
+  if (uMat.y > 0.5) lit = vColour;
+  // haze and fog as the air makes them (world/fog.ts): thicker low down, exponential with distance
+  float fog = fogAmount(uFog.x, uFog.y, length(vWorld - uEye), uEye.y - uFog.z, vWorld.y - uFog.z);
+  vec3 c = mix(lit, uSky, fog);
+  outColour = vec4(pow(c, vec3(1.0 / 2.2)), uMat.x);
 }
 )";
 
@@ -135,12 +139,13 @@ unsigned compile(unsigned kind, const char* src, bool instanced = false) {
 
 }  // namespace
 
-Renderer::Renderer() {
-  auto make = [](bool instanced) {
+Renderer::Renderer(const std::string& fogGlsl) {
+  const std::string fs = fogGlsl + FS;
+  auto make = [&fs](bool instanced) {
     Program p;
     p.id = glCreateProgram();
     glAttachShader(p.id, compile(GL_VERTEX_SHADER, VS, instanced));
-    glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, FS));
+    glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, fs.c_str()));
     glLinkProgram(p.id);
     int ok = 0;
     glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
@@ -152,6 +157,9 @@ Renderer::Renderer() {
     p.eye = glGetUniformLocation(p.id, "uEye");
     p.fog = glGetUniformLocation(p.id, "uFog");
     p.light = glGetUniformLocation(p.id, "uLight");
+    p.mat = glGetUniformLocation(p.id, "uMat");
+    glUseProgram(p.id);
+    glUniform2f(p.mat, 1.0f, 0.0f);  // opaque and lit, unless a draw says otherwise
     return p;
   };
   plain_ = make(false);
@@ -164,11 +172,13 @@ void Renderer::use(const Program& p) {
   glUniform3fv(p.sun, 1, glm::value_ptr(frame_.sunDir));
   glUniform3fv(p.sky, 1, glm::value_ptr(frame_.sky));
   glUniform3fv(p.eye, 1, glm::value_ptr(frame_.eye));
-  glUniform2f(p.fog, frame_.fogNear, frame_.fogFar);
+  glUniform3f(p.fog, frame_.fogBeta, frame_.fogHeight, frame_.seaLevel);
   glUniform3f(p.light, frame_.sun, frame_.ambient, frame_.night);
 }
 
 void Renderer::begin(const Frame& f, int width, int height) {
+  draws = 0;
+  triangles = 0;
   frame_ = f;
   glViewport(0, 0, width, height);
   // the sky: in linear, written through the same gamma as everything else
@@ -182,7 +192,7 @@ void Renderer::begin(const Frame& f, int width, int height) {
   use(plain_);
 }
 
-void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset) {
+void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod) {
   if (!m.ready()) return;
   if (offset) {
     glEnable(GL_POLYGON_OFFSET_FILL);
@@ -190,7 +200,11 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset) {
   }
   glUniformMatrix4fv(plain_.model, 1, GL_FALSE, glm::value_ptr(model));
   glBindVertexArray(m.vao);
-  glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_INT, nullptr);
+  const bool coarse = lod > 0 && lod <= int(m.lods.size());
+  const int n = coarse ? m.lods[size_t(lod - 1)].second : m.count;
+  glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_INT, reinterpret_cast<void*>(uintptr_t(coarse ? m.lods[size_t(lod - 1)].first : 0) * 4));
+  draws++;
+  triangles += n / 3;
   if (offset) glDisable(GL_POLYGON_OFFSET_FILL);
 }
 
@@ -233,6 +247,18 @@ void Instanced::upload(const Mesh& s, const std::vector<float>& matrices, const 
   glBindVertexArray(0);
 }
 
+void Instanced::update(const Mesh& s, const std::vector<float>& matrices, const std::vector<float>& colours) {
+  if (!vao) return upload(s, matrices, colours);
+  count = int(std::min(colours.size() / 3, matrices.size() / 16));
+  std::vector<float> data(size_t(count) * 19);
+  for (int k = 0; k < count; k++) {
+    std::copy(&matrices[k * 16], &matrices[k * 16] + 16, &data[size_t(k) * 19]);
+    std::copy(&colours[k * 3], &colours[k * 3] + 3, &data[size_t(k) * 19 + 16]);
+  }
+  glBindBuffer(GL_ARRAY_BUFFER, instances);
+  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STREAM_DRAW);
+}
+
 void Instanced::free() {
   if (instances) glDeleteBuffers(1, &instances);
   if (vao) glDeleteVertexArrays(1, &vao);
@@ -240,12 +266,28 @@ void Instanced::free() {
   count = 0;
 }
 
-void Renderer::draw(const Instanced& m) {
-  if (!m.count) return;
+void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, bool unlit) {
+  if (!m.count || alpha <= 0) return;
   use(instanced_);
+  glUniformMatrix4fv(instanced_.model, 1, GL_FALSE, glm::value_ptr(model));
+  const bool see = alpha < 1;
+  if (see || unlit) glUniform2f(instanced_.mat, alpha, unlit ? 1.0f : 0.0f);
+  if (see) {
+    // see-through (drawn after everything solid): blended, and not hiding what's behind it
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+  }
   glBindVertexArray(m.vao);
   glDrawElementsInstanced(GL_TRIANGLES, m.shape.count, GL_UNSIGNED_INT, nullptr, m.count);
+  draws++;
+  triangles += long(m.shape.count / 3) * m.count;
   glBindVertexArray(0);
+  if (see) {
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+  }
+  if (see || unlit) glUniform2f(instanced_.mat, 1.0f, 0.0f);
   use(plain_);
 }
 

@@ -10,3 +10,4 @@ photos/
 /ports/build/
 /ports/*/out/
 /ports/switch/build/
+/public/.world.building/

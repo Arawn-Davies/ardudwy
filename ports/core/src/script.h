@@ -3,6 +3,8 @@
 // back where everything is.
 #pragma once
 
+#include <cmath>
+
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -13,6 +15,32 @@
 struct PadInput {
   float moveX = 0, moveY = 0, lookX = 0, lookY = 0;
   bool run = false, jump = false;
+  float throttle = 0, brake = 0;  // the triggers, 0 to 1
+  bool use = false;               // Y, pressed this frame: in or out of a car
+  bool fly = false;               // −, pressed this frame: fly the camera freely, or walk from where it is
+  bool sink = false;              // B held: flying, sink
+  bool lb = false;                // LB held: the weapon wheel
+  // pressed this frame (not held): the menu's buttons
+  bool plus = false, a = false, b = false, up = false, down = false, left = false, right = false, rb = false, x = false;
+};
+
+/** The HUD: health, sanity, police, cash, what's in your hand; and the screen when you go down. */
+struct HudView {
+  float health = 100, sanity = 100;
+  int wanted = 0, maxWanted = 5, cash = 0;
+  std::string weapon, word, cause;
+};
+
+/** The pause menu's page showing, from the shared menu (src/ui/menuModel.ts). */
+struct MenuView {
+  struct Item {
+    std::string kind, text;
+    bool wide = false, done = false, focused = false;
+    float at = -1;  // a slider's place, 0 to 1 (-1: not a slider)
+  };
+  bool open = false, quit = false, h1 = false, grid = false;
+  std::string title;
+  std::vector<Item> items;
 };
 
 /** A geometry's arrays from the JS side: positions, normals, colours (if any), indices (if any). */
@@ -21,21 +49,13 @@ struct Arrays {
   std::vector<uint32_t> index;
 };
 
-/** A square's buildings, built by the web game's own builders. */
-struct BuildingParts {
-  Arrays walls, roofs, glass, frames, doors;
-};
-
-/** Plants in a square: a 4x4 matrix (column-major) and a colour each. */
-struct Plants {
-  int count = 0;
-  std::vector<float> matrices, colours;
-};
-
 /** The clock, the weather and the light, from the web game's own sky. */
 struct Sky {
   float minutes = 0, sunX = 0, sunY = 1, sunZ = 0, sunStrength = 1, ambient = 0.6f, fog = 0, rain = 0, night = 0;
   bool lampsOn = false;
+  float floodRise = 0, quake = 0;
+  float fogBeta = 0, fogHeight = 1000;  // the fog (world/fog.ts)  // a storm surge's rise (m); an earthquake's shake
+  bool lightning = false;          // lightning struck this tick
   std::string time, date, weather, moon;
 };
 
@@ -43,12 +63,49 @@ struct View {
   float x = 0, y = 0, z = 0, yaw = 0, pitch = 0;
   float camX = 0, camY = 0, camZ = 0, lookX = 0, lookY = 0, lookZ = 0;
   std::string place;
+  bool driving = false;
+  float mph = 0;
+  std::string hint, vehicle, drink;
+  // someone talking to you: what they say, your choices, the highlighted one (-1: nobody)
+  std::string talkSay;
+  std::vector<std::string> talkChoices;
+  int talkPick = -1;
+  // what you've taken does to the view: a roll, the field of view's scale, a colour matrix and a blur
+  float roll = 0, fovScale = 1, blur = 0, scope = 0;
+  std::string panel;  // text over the game (the timetable), or empty
+  // the weapon wheel while LB's held: each slot's name, weapon and "n of m", empty or not; which is pointed at
+  struct WheelSlot {
+    std::string label, weapon, more;
+    bool empty = false;
+  };
+  std::vector<WheelSlot> wheel;
+  int wheelHover = -1;
+  std::string wheelCurrent;
+  float colour[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, offset[3] = {0, 0, 0};
+  bool filtered() const {
+    static const float id[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    for (int k = 0; k < 9; k++)
+      if (std::abs(colour[k] - id[k]) > 1e-4f) return true;
+    return blur > 0 || offset[0] != 0 || offset[1] != 0 || offset[2] != 0;
+  }
 };
 
 class Script {
  public:
   /** Run the bundle `source`; `floorAt` is the ground the player walks on. Throws if the bundle fails. */
-  Script(const std::string& source, std::function<float(float, float)> floorAt);
+  /** `storageDir` (ending in '/', or empty for none) backs the JS side's localStorage: a file a key. */
+  Script(const std::string& source, std::function<float(float, float)> floorAt, const std::string& storageDir = "");
+  /** Your settings and God Mode as you left them; the language kept ("en" or "cy"). */
+  std::string loadSettings();
+  /** Carry on where you left off: true (and where you are) if there was a game saved. */
+  bool loadGame(float& x, float& z);
+  void saveGame();
+  /** True once after the menu's "Command console": ask for a line. */
+  bool wantsConsole();
+  /** The sound effects asked for since last time, comma-separated ("smash,cheer"). */
+  std::string takeSounds();
+  /** Run a console line: what it says back (lines split by '\n'). */
+  std::string command(const std::string& line);
   ~Script();
   Script(const Script&) = delete;
   Script& operator=(const Script&) = delete;
@@ -57,17 +114,83 @@ class Script {
   void createPlayer(float x, float z, const std::string& placesJson, const std::string& lang);
   View step(const PadInput& pad, float dt);
 
-  /** The world's buildings and plants (buildings.json's text, trees.bin and bushes.bin). */
-  void createWorld(const std::string& buildingsJson, const std::vector<uint8_t>& trees, const std::vector<uint8_t>& bushes);
-  BuildingParts buildingsIn(float x0, float z0, float x1, float z1);
-  Arrays plantShape(const std::string& kind, bool high);
-  Plants plantsIn(const std::string& kind, float x0, float z0, float x1, float z1);
   void createSky();
   Sky tickSky(float dt);
   void setTime(float minutes);
 
+  /** Everything solid (solids.bin's bytes), for walking round; returns how many footprints. */
+  int setSolids(const std::vector<uint8_t>& bytes, float tileSize);
+
+  /** The buildings (buildings.json's text), for their doors and rooms; returns how many. */
+  int setBuildings(const std::string& json);
+
+  /** Llanbedr airfield (airfield.json's text): its runways, aprons and hangars, for its aircraft. */
+  int setAirfield(const std::string& json);
+
+  /** The trains (railway-built.json's text), on the floor; returns how many stations. */
+  int createTrains(const std::string& railJson);
+
+  /** The people and the traffic (roads-public.json's text): their shapes once, then each frame each shape's instances. */
+  void createTown(const std::string& roadsJson);
+  struct Shape {
+    Arrays arrays;
+    uint32_t hex = 0xffffff;
+    float glow = 0;
+  };
+  std::vector<Shape> townShapes();
+  struct Instances {
+    std::vector<float> matrices, colours;
+  };
+  std::vector<Instances> stepTown(float x, float z, float dt, float minutes, float camX, float camZ, bool lampsOn);
+
+  /** Things that move (your figure, your car): new shapes (sent once, by id), then each shape's matrices this frame. */
+  struct MoverShape {
+    int id;
+    Shape shape;
+  };
+  struct MoverDraw {
+    int id;
+    std::vector<float> matrices, colours;
+    float alpha = 1;     // the material's opacity (below 1: see-through)
+    bool unlit = false;  // a flame or smoke: its own colour, not lit
+  };
+  /** The movers seen from the camera at (camX, camZ): those too far off to see are left out. */
+  void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX = 0, float camZ = 0);
+
+  HudView hud();
+  /** The maps' markers (the web game's, ui/mapMarkers.ts). */
+  struct Mark {
+    float x, z, size;
+    uint32_t colour;
+    std::string shape, label;
+  };
+  std::vector<Mark> mapMarks();
+  /** The departure boards near (x, z): where each stands, its station, its next departures. */
+  struct Board {
+    float x, y, z;
+    std::string name;
+    struct Row {
+      std::string due, to, status;
+      bool onTime;
+    };
+    std::vector<Row> rows;
+  };
+  std::vector<Board> boards(float x, float z);
+  /** You, at (x, z) (the large map's "go there"). */
+  void teleport(float x, float z);
+  /** The splash's line `seconds` into the load (src/ui/loading.ts), from `start`, in `lang`. */
+  std::string loadingLine(float seconds, int start, const std::string& lang);
+
+  /** The pause menu, with `about` on its About page. */
+  void createMenu(const std::string& about);
+  /** "toggle", "back", "choose", "up", "down", "left" or "right". */
+  void menuCommand(const std::string& name);
+  MenuView menuView();
+
   /** A number from the shared look (src/shared/look.ts), e.g. "SEA_LEVEL", "WALL_COLOUR". */
   double look(const std::string& name);
+  /** A text constant the bundle exports (FOG_GLSL). */
+  std::string text(const std::string& name);
   /** The land-cover colours, by class name. */
   std::unordered_map<std::string, uint32_t> coverColours();
 

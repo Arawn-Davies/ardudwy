@@ -1,0 +1,152 @@
+import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { CAR_KINDS, carKindFor } from "../player/carKinds";
+import { SEA_LEVEL } from "../shared/look";
+import type { Road } from "../world/roads";
+import { type Vehicle, buildDriveGraph, densityAt, spawnVehicle, stepTraffic, vehiclePose } from "./traffic";
+
+/** Cars about at once, at the busiest. */
+export const MAX_TRAFFIC = 36;
+/** Metres: a car in the traffic, seen as a circle (you and your car are pushed clear of it). */
+export const TRAFFIC_RADIUS = 1.3;
+/** Metres from a car in the traffic within which you can take it. */
+export const STEAL_REACH = 3.2;
+/** Metres: cars further than this from you are taken off. */
+export const TRAFFIC_NEAR = 650;
+
+export type TrafficPose = { x: number; z: number; heading: number };
+
+/**
+ * Traffic: cars on the public roads, more by day and at rush hour, few at night, coming and going out
+ * of sight, drawn as four instanced meshes (body, cabin, wheels, lamps). The web game and the native
+ * ports both drive it, so the two keep the same traffic.
+ */
+export function createTraffic(roads: Road[], groundHeight: (x: number, z: number) => number) {
+  const driveGraph = buildDriveGraph(roads);
+  const driveNodes = Array.from({ length: driveGraph.count }, (_, n) => n).filter((n) => driveGraph.neighbours(n).length > 0);
+  const driveNodesByTile = new Map<string, number[]>(); // the road points, by 256 m tile, for spawning near you
+  for (const n of driveNodes) {
+    const key = `${Math.floor(driveGraph.x(n) / 256)}_${Math.floor(driveGraph.z(n) / 256)}`;
+    const list = driveNodesByTile.get(key);
+    if (list) list.push(n);
+    else driveNodesByTile.set(key, [n]);
+  }
+  const vehicles: Vehicle[] = [];
+  let poses: TrafficPose[] = [];
+  const body = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.45, 0.62, 3.3).translate(0, 0.5, 0),
+    new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.4 }),
+    MAX_TRAFFIC,
+  );
+  const cabin = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.3, 0.5, 1.75).translate(0, 1.06, 0.15),
+    new THREE.MeshStandardMaterial({ color: 0x1c2630, roughness: 0.1, metalness: 0.5 }),
+    MAX_TRAFFIC,
+  );
+  const wheels = new THREE.InstancedMesh(
+    (() => {
+      const w = new THREE.CylinderGeometry(0.3, 0.3, 1.5, 12).rotateZ(Math.PI / 2);
+      return mergeGeometries([w.clone().translate(0, 0.3, -1.05), w.clone().translate(0, 0.3, 1.05)])!;
+    })(),
+    new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 }),
+    MAX_TRAFFIC,
+  );
+  const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0x000000 });
+  const lamps = new THREE.InstancedMesh(
+    (() => {
+      const l = new THREE.BoxGeometry(0.3, 0.14, 0.05);
+      return mergeGeometries([l.clone().translate(-0.5, 0.62, -1.66), l.clone().translate(0.5, 0.62, -1.66)])!;
+    })(),
+    headlightMat,
+    MAX_TRAFFIC,
+  );
+  const meshes = [body, cabin, wheels, lamps];
+  for (const m of meshes) {
+    m.count = 0;
+    m.castShadow = true;
+    m.frustumCulled = false;
+    m.name = "traffic";
+  }
+  let spawnAt = 0;
+  const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), ONE = new THREE.Vector3(1, 1, 1), UP = new THREE.Vector3(0, 1, 0), POS = new THREE.Vector3(), COLOUR = new THREE.Color();
+
+  return {
+    driveGraph,
+    vehicles,
+    meshes,
+    headlightMat,
+    /** Where each car is, as of the last step. */
+    poses: () => poses,
+    /** Take a car out of the traffic (you've taken it). */
+    remove(i: number) {
+      vehicles.splice(i, 1);
+      poses.splice(i, 1);
+    },
+    /**
+     * Keep the numbers to the time of day (`scale` more or fewer), bring cars on 180-550 m off and take
+     * them off well away and out of sight, then drive them round `inTheWay` and pose them.
+     */
+    step(o: {
+      me: { x: number; z: number };
+      camera: { x: number; z: number };
+      minutes: number;
+      scale: number;
+      inTheWay: { x: number; z: number }[];
+      dt: number;
+      now: number; // seconds
+      lampsOn: boolean;
+      random?: () => number;
+    }) {
+      const random = o.random ?? Math.random;
+      const { me } = o;
+      const want = Math.min(vehicles.length + 3, Math.round(MAX_TRAFFIC * densityAt(o.minutes) * o.scale), MAX_TRAFFIC);
+      for (let i = vehicles.length - 1; i >= 0; i--) {
+        const p = vehiclePose(vehicles[i], driveGraph);
+        const d = Math.hypot(p.x - me.x, p.z - me.z);
+        const seen = Math.hypot(o.camera.x - p.x, o.camera.z - p.z) < 200;
+        if (d > TRAFFIC_NEAR || (vehicles.length > want + 2 && d > 250 && !seen)) vehicles.splice(i, 1);
+      }
+      if (o.now > spawnAt && vehicles.length < want && driveNodes.length) {
+        spawnAt = o.now + 0.4;
+        // a road point 180-550 m off: drawn from the tiles round about (the whole map is far too big to
+        // pick from at random), a few tries
+        const tx = Math.floor(me.x / 256), tz = Math.floor(me.z / 256);
+        const near: number[][] = [];
+        for (let i = tx - 3; i <= tx + 3; i++)
+          for (let j = tz - 3; j <= tz + 3; j++) {
+            const list = driveNodesByTile.get(`${i}_${j}`);
+            if (list) near.push(list);
+          }
+        for (let tries = 0; tries < 6 && near.length; tries++) {
+          const list = near[Math.floor(random() * near.length)];
+          const n = list[Math.floor(random() * list.length)];
+          const d = Math.hypot(driveGraph.x(n) - me.x, driveGraph.z(n) - me.z);
+          if (d > 180 && d < 550) {
+            const next = driveGraph.neighbours(n);
+            const v = spawnVehicle(driveGraph, n, next[Math.floor(random() * next.length)], random);
+            v.kind = carKindFor(random());
+            vehicles.push(v);
+            break;
+          }
+        }
+      }
+      stepTraffic(vehicles, driveGraph, o.dt, random, o.inTheWay);
+      poses = vehicles.map((v) => vehiclePose(v, driveGraph));
+      poses.forEach((p, i) => {
+        Q.setFromAxisAngle(UP, p.heading);
+        const sc = CAR_KINDS[vehicles[i].kind ?? "hatchback"].scale;
+        M4.compose(POS.set(p.x, Math.max(groundHeight(p.x, p.z), SEA_LEVEL), p.z), Q, ONE.set(sc[0], sc[1], sc[2]));
+        for (const m of meshes) m.setMatrixAt(i, M4);
+        body.setColorAt(i, COLOUR.setHex(vehicles[i].colour));
+      });
+      for (const m of meshes) {
+        m.count = vehicles.length;
+        m.instanceMatrix.needsUpdate = true;
+      }
+      if (body.instanceColor) body.instanceColor.needsUpdate = true;
+      headlightMat.emissive.setHex(o.lampsOn ? 0xfff0c0 : 0x000000);
+      headlightMat.emissiveIntensity = o.lampsOn ? 3 : 0;
+      return poses;
+    },
+  };
+}

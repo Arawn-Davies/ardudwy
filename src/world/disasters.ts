@@ -24,3 +24,72 @@ export function intensityOf(d: Disaster, now: number): number {
   if (t <= 0 || t >= 1) return 0;
   return Math.sin(t * Math.PI) ** 0.7;
 }
+
+/** What a disaster is doing this frame: the sea's rise, the camera's shake, and whether lightning struck. */
+export type DisasterNow = { floodRise: number; quake: number; lightning: boolean };
+
+/**
+ * The natural disasters as they play out: a one-in-a-hundred chance each game hour (or started by God
+ * Mode or the console), the warnings, and what each does while it lasts (a surge floods the low ground, a
+ * gale brings rain and gusts that shove the car and lightning, an earthquake shakes everything, knocks the
+ * car about and frays your nerves). Shared by the web game and the native ports.
+ */
+export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?: () => void }) {
+  let disaster: Disaster | undefined;
+  let hour = -1;
+  const start = (d: Disaster) => {
+    disaster = { ...d, length: d.length || { surge: 90, earthquake: 3, gale: 120 }[d.kind] };
+    if (d.kind === "earthquake") o.quakeStarts?.(); // everyone runs
+    o.say(
+      d.kind === "surge"
+        ? "STORM SURGE: the sea's coming in over the low ground. Get up high, and keep the car out of it."
+        : d.kind === "earthquake"
+          ? "EARTHQUAKE! Everything's shaking."
+          : "GALE WARNING: a storm's blowing in off the bay. Mind the gusts on the road.",
+    );
+  };
+  return {
+    start,
+    current: () => disaster,
+    /**
+     * Step on to game minute `nowMin` (days * 1440 + minutes), `dt` seconds on, `nowMs` the wall clock (for
+     * the gusts): it acts on the weather, your car (if you're driving it) and your sanity.
+     */
+    step(
+      nowMin: number,
+      dt: number,
+      nowMs: number,
+      w: { weather: { kind: string; next: string; blend: number; left: number }; car?: { x: number; damage: number }; habit: { sanity: number }; rand?: () => number },
+    ): DisasterNow {
+      const rand = w.rand ?? Math.random;
+      const h = Math.floor(nowMin / 60);
+      if (h !== hour) {
+        hour = h;
+        if (!disaster) {
+          const d = rollDisaster(rand, nowMin);
+          if (d) start(d);
+        }
+      }
+      const I = disaster ? intensityOf(disaster, nowMin) : 0;
+      if (disaster && nowMin > disaster.start + disaster.length) {
+        o.say(disaster.kind === "surge" ? "The water's going down." : disaster.kind === "gale" ? "The wind's dropping." : "The ground's still at last.");
+        disaster = undefined;
+      }
+      const out: DisasterNow = { floodRise: disaster?.kind === "surge" ? 3 * I : 0, quake: 0, lightning: false };
+      if (disaster?.kind === "gale" && I > 0) {
+        w.weather.kind = w.weather.next = "rain";
+        w.weather.blend = 1;
+        w.weather.left = Math.max(w.weather.left, 60);
+        // gusts shove the car about
+        if (w.car) w.car.x += Math.sin(nowMs / 700) * Math.sin(nowMs / 2300) * 2.5 * I * dt;
+        if (rand() < dt * 0.25 * I) out.lightning = true;
+      }
+      if (disaster?.kind === "earthquake" && I > 0) {
+        out.quake = 0.35 * I;
+        if (w.car) w.car.damage = Math.min(99, w.car.damage + dt * 4 * I);
+        w.habit.sanity = Math.max(0, w.habit.sanity - dt * 1.5 * I);
+      }
+      return out;
+    },
+  };
+}

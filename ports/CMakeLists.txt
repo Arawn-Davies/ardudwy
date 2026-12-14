@@ -17,14 +17,15 @@ set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(glm quickjs)
 
 add_library(core STATIC
-  core/src/app.cpp core/src/builder.cpp core/src/geometry.cpp core/src/render.cpp core/src/script.cpp core/src/splash.cpp core/src/text.cpp core/src/world.cpp
+  core/src/app.cpp core/src/geometry.cpp core/src/map.cpp core/src/pack.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/splash.cpp core/src/text.cpp
   core/third_party/glad/src/gles2.c)
 target_include_directories(core PUBLIC core/src core/third_party core/third_party/glad/include)
 find_package(Threads REQUIRED)
-target_link_libraries(core PUBLIC glm::glm qjs Threads::Threads)
+find_package(ZLIB REQUIRED)
+target_link_libraries(core PUBLIC glm::glm qjs Threads::Threads ZLIB::ZLIB)
 
 find_package(SDL2 REQUIRED)
-add_executable(ardudwy sdl/main.cpp)
+add_executable(ardudwy sdl/main.cpp sdl/audio.cpp)
 target_link_libraries(ardudwy PRIVATE core)
 if(TARGET SDL2::SDL2)
   target_link_libraries(ardudwy PRIVATE SDL2::SDL2)

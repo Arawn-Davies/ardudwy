@@ -1,6 +1,14 @@
 import * as THREE from "three";
 
-export type Walker = { pos: THREE.Vector3; vy: number; grounded: boolean };
+/** `landed`: how fast (m/s, downwards) it came down onto the ground this step, if it did. */
+export type Walker = { pos: THREE.Vector3; vy: number; grounded: boolean; landed?: number };
+
+/** m/s: a landing slower than this does no harm (about a 6 m drop). */
+export const SAFE_LANDING = 11;
+/** m/s: a landing this fast or faster is the end of you (about a 30 m drop). */
+export const FATAL_LANDING = 24;
+/** The harm (0 to 100) of landing at `speed` m/s. */
+export const fallDamage = (speed: number): number => (speed <= SAFE_LANDING ? 0 : Math.min(100, ((speed - SAFE_LANDING) / (FATAL_LANDING - SAFE_LANDING)) * 100));
 export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number };
 
 const WALK_SPEED = 2.5; // metres per second
@@ -16,6 +24,28 @@ const HEAD_HEIGHT = 1.3; // where the follow camera looks from, a little above t
  * Advance a walker one frame. `pos` is where their feet are. Heading 0 faces
  * north (-Z); positive yaw turns left. `floorAt` is the solid ground.
  */
+/** Metres the camera trails you on foot, and indoors; how high indoors it may rise (under the ceiling). */
+export const FOLLOW_DISTANCE = 4.5;
+export const INDOOR_DISTANCE = 1.6;
+export const INDOOR_HEIGHT = 2.2;
+/** Metres to your right the camera sits, so the crosshair isn't hidden behind you. */
+export const SHOULDER = 0.9;
+/** Metres the follow camera stays above the floor. */
+export const CAMERA_CLEARANCE = 0.4;
+/** Metres within which you can get into your car. */
+export const REACH = 5;
+/** Where a camera at yaw, pitch (as the game's camera.rotation, order YXZ) looks: a unit vector. */
+export function lookDirection(yaw: number, pitch: number): { x: number; y: number; z: number } {
+  const cp = Math.cos(pitch);
+  return { x: -Math.sin(yaw) * cp, y: Math.sin(pitch), z: -Math.cos(yaw) * cp };
+}
+
+/** m/s down under a parachute, at most. */
+export const CHUTE_FALL = 5;
+
+/** Metres: how wide a body on foot is, for keeping clear of walls. */
+export const WALKER_RADIUS = 0.22;
+
 export function stepWalker(
   w: Walker,
   input: WalkInput,
@@ -23,6 +53,7 @@ export function stepWalker(
   dt: number,
   floorAt: (x: number, z: number) => number,
 ): void {
+  w.landed = 0;
   let f = input.forward;
   let r = input.right;
   const len = Math.hypot(f, r);
@@ -67,6 +98,7 @@ export function stepWalker(
   w.vy -= GRAVITY * dt;
   w.pos.y += w.vy * dt;
   if (w.pos.y <= floor) {
+    w.landed = -w.vy; // how hard you came down
     w.pos.y = floor;
     w.vy = 0;
     w.grounded = true;

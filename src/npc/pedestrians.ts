@@ -24,6 +24,11 @@ const MAX_SIDE = 4;
 const CARRIAGEWAY = new Set(["residential", "unclassified", "service", "track"]);
 const CATCH_UP = 1.5; // metres per second faster than walking that someone moves to rejoin their way
 
+/** People walking the streets and paths, of all the towns. */
+export const PEDESTRIANS = 1400;
+/** Metres within which they are drawn. */
+export const PEDESTRIAN_RANGE = 500;
+
 export type WalkGraph = {
   /** Number of points in the network. */
   count: number;

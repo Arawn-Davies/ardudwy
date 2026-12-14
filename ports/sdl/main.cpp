@@ -3,7 +3,10 @@
 // and how the app is packaged (ports/switch/, ports/desktop/, later ports/xbox/).
 //
 //   ardudwy [--world DIR/] [--logic FILE] [--lang en|cy] [--at X Z] [--time HH:MM] [--shot OUT.ppm [--frames N]] [--size WxH]
+//           [--press plus,down,a,...]   (buttons pressed one by one, for checking the menu in a shot)
 #include <SDL.h>
+
+#include "audio.h"
 
 #include <cmath>
 #include <cstdio>
@@ -11,23 +14,29 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <algorithm>
+#include <memory>
 #include <vector>
 
 #include "app.h"
 #include "gl.h"
 #include "splash.h"
+#include "text.h"
 
 #ifdef __SWITCH__
 #include <switch.h>
+#include <sys/stat.h>
 static const char* WORLD_DIR = "sdmc:/switch/ardudwy/world/";
 static const char* LOGIC_FILE = "romfs:/logic.js";
 static const char* LOGO_FILE = "romfs:/logo.png";
 static const char* FONT_FILE = "romfs:/DejaVuSans-Bold.ttf";
+static const char* SOUND_DIR = "romfs:/sounds/";
 #else
-static const char* WORLD_DIR = "public/world/";
+static const char* WORLD_DIR = "ports/build/world/";  // ports/bake.sh
 static const char* LOGIC_FILE = "ports/build/logic.js";
 static const char* LOGO_FILE = "public/logo.png";
 static const char* FONT_FILE = "ports/core/assets/DejaVuSans-Bold.ttf";
+static const char* SOUND_DIR = "ports/build/sounds/";  // ports/core/js/sounds.ts
 #endif
 
 namespace {
@@ -39,10 +48,32 @@ std::string readText(const std::string& path) {
   return ss.str();
 }
 
+/**
+ * A face button by the label on it. SDL names them by position on an Xbox pad (A at the bottom), but a
+ * Switch pad's A is on the right and B at the bottom, and X on top and Y on the left: swapped in pairs.
+ */
+int labelled(int button) {
+#ifdef __SWITCH__
+  switch (button) {
+    case SDL_CONTROLLER_BUTTON_A: return SDL_CONTROLLER_BUTTON_B;
+    case SDL_CONTROLLER_BUTTON_B: return SDL_CONTROLLER_BUTTON_A;
+    case SDL_CONTROLLER_BUTTON_X: return SDL_CONTROLLER_BUTTON_Y;
+    case SDL_CONTROLLER_BUTTON_Y: return SDL_CONTROLLER_BUTTON_X;
+    default: return button;
+  }
+#else
+  return button;
+#endif
+}
+
+bool held(SDL_GameController* pad, int labelledButton) {
+  return pad && SDL_GameControllerGetButton(pad, SDL_GameControllerButton(labelled(labelledButton)));
+}
+
 float axis(SDL_GameController* pad, SDL_GameControllerAxis a) {
   if (!pad) return 0;
   const float v = SDL_GameControllerGetAxis(pad, a) / 32767.0f;
-  return std::fabs(v) < 0.15f ? 0 : v;  // the dead zone
+  return v;  // (the dead zone is the shared settings', applied by the logic bundle)
 }
 
 /** The frame as a binary PPM (for checking a build without a screen). */
@@ -60,22 +91,56 @@ void savePpm(const std::string& path, int w, int h) {
 int main(int argc, char** argv) {
 #ifdef __SWITCH__
   romfsInit();
+  // everything printed goes to a log on the card (the Switch has no console), so a failure says why
+  std::freopen("sdmc:/switch/ardudwy/ardudwy.log", "w", stdout);
+  std::freopen("sdmc:/switch/ardudwy/ardudwy.log", "a", stderr);
+  setvbuf(stdout, nullptr, _IOLBF, 0);
+  setvbuf(stderr, nullptr, _IONBF, 0);
+  {
+    u64 total = 0, used = 0;
+    svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
+    const AppletType type = appletGetAppletType();
+    std::printf("ardudwy: memory %llu MB (%llu used), %s\n", (unsigned long long)(total >> 20), (unsigned long long)(used >> 20),
+                type == AppletType_Application || type == AppletType_SystemApplication ? "full (title)" : "applet mode: launch from a title, not the album");
+  }
 #endif
   AppConfig cfg;
   cfg.worldDir = WORLD_DIR;
   cfg.fontFile = FONT_FILE;
-  std::string logic = LOGIC_FILE, shot, splashShot;
+#ifdef __SWITCH__
+  mkdir("sdmc:/switch/ardudwy/save", 0777);
+  cfg.saveDir = "sdmc:/switch/ardudwy/save/";  // kept on the card, beside the world
+  // the console's line, typed on the Switch's own keyboard
+  cfg.askText = [](const std::string& header) -> std::string {
+    SwkbdConfig kbd;
+    char out[256] = {0};
+    if (R_FAILED(swkbdCreate(&kbd, 0))) return "";
+    swkbdConfigMakePresetDefault(&kbd);
+    swkbdConfigSetHeaderText(&kbd, header.c_str());
+    swkbdConfigSetGuideText(&kbd, "tp barmouth · give all · spawn plane · time 21:00");
+    const Result rc = swkbdShow(&kbd, out, sizeof out);
+    swkbdClose(&kbd);
+    return R_SUCCEEDED(rc) ? std::string(out) : std::string();
+  };
+#endif
+  std::string logic = LOGIC_FILE, shot, splashShot, presses;
   int frames = 120, width = 1280, height = 720;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
     if (a == "--world" && k + 1 < argc) cfg.worldDir = argv[++k];
     else if (a == "--logic" && k + 1 < argc) logic = argv[++k];
-    else if (a == "--lang" && k + 1 < argc) cfg.lang = argv[++k];
+    else if (a == "--lang" && k + 1 < argc) {
+      cfg.lang = argv[++k];
+      cfg.langGiven = true;
+    } else if (a == "--save" && k + 1 < argc) cfg.saveDir = argv[++k];
+    else if (a == "--command" && k + 1 < argc) cfg.commands.push_back(argv[++k]);
     else if (a == "--at" && k + 2 < argc) {
       cfg.startX = std::stof(argv[++k]);
       cfg.startZ = std::stof(argv[++k]);
     } else if (a == "--shot" && k + 1 < argc) shot = argv[++k];
     else if (a == "--frames" && k + 1 < argc) frames = std::stoi(argv[++k]);
+    else if (a == "--press" && k + 1 < argc) presses = argv[++k];
     else if (a == "--splash-shot" && k + 1 < argc) splashShot = argv[++k];
     else if (a == "--time" && k + 1 < argc) {
       int h = 0, m = 0;
@@ -94,6 +159,13 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
     return 1;
   }
+  // the sound effects (silent, not stopped, if there's no audio)
+  std::unique_ptr<Audio> audio;
+  if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) audio = std::make_unique<Audio>(SOUND_DIR);
+  else std::printf("sound: %s\n", SDL_GetError());
+  cfg.playSound = [&audio](const std::string& name) {
+    if (audio) audio->play(name);
+  };
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
@@ -113,45 +185,125 @@ int main(int argc, char** argv) {
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 
   try {
-    // the logo while the world loads (a few seconds from an SD card)
+    // the logo while the world loads, with the web game's bar and its line of what's going on, redrawn as
+    // the start gets on (App tells us how far, and which line)
+    std::unique_ptr<App> made;
     {
       Splash splash(LOGO_FILE);
-      int w = width, h = height;
-      SDL_GL_GetDrawableSize(win, &w, &h);
-      for (int k = 0; k < 2; k++) {  // both buffers, so it shows whichever is up
+      Text text(cfg.fontFile);
+      bool shotTaken = false;
+      auto drawSplash = [&](float f, const std::string& line) {
+        int w = width, h = height;
+        SDL_GL_GetDrawableSize(win, &w, &h);
         splash.draw(w, h);
-        if (!splashShot.empty() && k == 0) {
+        const float sc = h / 720.0f, barW = std::min(380 * sc, w * 0.6f), top = h * 0.715f;
+        text.begin(w, h);
+        text.write("LOADING THE COAST…", w / 2.0f, top, 13 * sc, glm::vec3(0.79f, 0.73f, 0.66f), 0.5f);
+        text.rect((w - barW) / 2, top + 14 * sc, barW, 5 * sc, glm::vec3(1), 0.12f);
+        text.rect((w - barW) / 2, top + 14 * sc, barW * std::clamp(f, 0.0f, 1.0f), 5 * sc, glm::vec3(0.784f, 0.063f, 0.18f));
+        text.write(line, w / 2.0f, top + 44 * sc, 14 * sc, glm::vec3(0.91f, 0.86f, 0.81f), 0.5f);
+        text.end();
+        if (!splashShot.empty() && !shotTaken && f >= 0.5f) {
           savePpm(splashShot, w, h);
           std::printf("saved %s\n", splashShot.c_str());
+          shotTaken = true;
         }
         SDL_GL_SwapWindow(win);
-      }
+        SDL_PumpEvents();  // (keep the window alive while the start is busy)
+      };
+      for (int k = 0; k < 2; k++) drawSplash(0, "Putting the kettle on…");  // both buffers, so it shows whichever is up
+      cfg.progress = drawSplash;
+      made = std::make_unique<App>(cfg);
+      cfg.progress = nullptr;
     }
-    App app(cfg);
+    App& app = *made;
     SDL_GameController* pad = nullptr;
     for (int k = 0; k < SDL_NumJoysticks() && !pad; k++)
       if (SDL_IsGameController(k)) pad = SDL_GameControllerOpen(k);
     Uint64 last = SDL_GetPerformanceCounter();
     bool running = true;
+    std::vector<std::string> pressList;
+    for (size_t at = 0; !presses.empty() && at <= presses.size();) {
+      const size_t comma = presses.find(',', at);
+      pressList.push_back(presses.substr(at, comma == std::string::npos ? std::string::npos : comma - at));
+      if (comma == std::string::npos) break;
+      at = comma + 1;
+    }
+    int shotFrames = 0;
+    bool gas = false;  // (scripted: the accelerator held from "gas" on)
+    bool rise = false; // (scripted: A held from "rise" on, the free camera climbing, fast)
     for (int frame = 0; running; frame++) {
       SDL_Event e;
+      PadInput pressed;
       while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT) running = false;
         if (e.type == SDL_CONTROLLERDEVICEADDED && !pad) pad = SDL_GameControllerOpen(e.cdevice.which);
-        if (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == SDL_CONTROLLER_BUTTON_START) running = false;  // + quits
-        if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) running = false;
+        if (e.type == SDL_CONTROLLERBUTTONDOWN) {
+          // pressed this frame: + opens and shuts the menu, the D-pad, A and B work it
+          switch (labelled(e.cbutton.button)) {
+            case SDL_CONTROLLER_BUTTON_START: pressed.plus = true; break;
+            case SDL_CONTROLLER_BUTTON_Y: pressed.use = true; break;
+            case SDL_CONTROLLER_BUTTON_BACK: pressed.fly = true; break;
+            case SDL_CONTROLLER_BUTTON_X: pressed.x = true; break;
+            case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: pressed.rb = true; break;
+            case SDL_CONTROLLER_BUTTON_A: pressed.a = true; break;
+            case SDL_CONTROLLER_BUTTON_B: pressed.b = true; break;
+            case SDL_CONTROLLER_BUTTON_DPAD_UP: pressed.up = true; break;
+            case SDL_CONTROLLER_BUTTON_DPAD_DOWN: pressed.down = true; break;
+            case SDL_CONTROLLER_BUTTON_DPAD_LEFT: pressed.left = true; break;
+            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: pressed.right = true; break;
+            default: break;
+          }
+        }
+        if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+          switch (e.key.keysym.sym) {
+            case SDLK_ESCAPE: pressed.plus = true; break;
+            case SDLK_e: pressed.use = true; break;
+            case SDLK_f: pressed.fly = true; break;
+            case SDLK_g: pressed.x = true; break;
+            case SDLK_t: pressed.rb = true; break;
+            case SDLK_RETURN: pressed.a = true; break;
+            case SDLK_BACKSPACE: pressed.b = true; break;
+            case SDLK_UP: pressed.up = true; break;
+            case SDLK_DOWN: pressed.down = true; break;
+            case SDLK_LEFT: pressed.left = true; break;
+            case SDLK_RIGHT: pressed.right = true; break;
+            default: break;
+          }
+        }
       }
       const Uint64 now = SDL_GetPerformanceCounter();
       const float dt = shot.empty() ? float(now - last) / float(SDL_GetPerformanceFrequency()) : 1 / 60.0f;
       last = now;
 
-      PadInput in;
+      PadInput in = pressed;
+      // scripted presses: one every 4 frames from frame 10
+      if (!presses.empty() && frame >= 10 && frame % 4 == 0 && (frame - 10) / 4 < int(pressList.size())) {
+        const std::string& p = pressList[size_t((frame - 10) / 4)];
+        in.plus |= p == "plus";
+        in.a |= p == "a";
+        in.b |= p == "b";
+        in.up |= p == "up";
+        in.down |= p == "down";
+        in.left |= p == "left";
+        in.right |= p == "right";
+        in.use |= p == "y";
+        in.x |= p == "x";
+        in.rb |= p == "rb";
+        in.fly |= p == "fly";
+        gas |= p == "gas";
+        rise |= p == "rise";
+      }
       in.moveX = axis(pad, SDL_CONTROLLER_AXIS_LEFTX);
       in.moveY = axis(pad, SDL_CONTROLLER_AXIS_LEFTY);
       in.lookX = axis(pad, SDL_CONTROLLER_AXIS_RIGHTX);
       in.lookY = axis(pad, SDL_CONTROLLER_AXIS_RIGHTY);
-      in.run = pad && (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_B) || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_LEFTSTICK));
-      in.jump = pad && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_A);
+      in.throttle = axis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
+      in.brake = axis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
+      in.run = held(pad, SDL_CONTROLLER_BUTTON_LEFTSTICK);  // L3, as the web game's pad (B talks)
+      in.jump = held(pad, SDL_CONTROLLER_BUTTON_A);
+      in.sink = held(pad, SDL_CONTROLLER_BUTTON_B);
+      in.lb = held(pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       in.moveY += float(keys[SDL_SCANCODE_S]) - float(keys[SDL_SCANCODE_W]);
       in.moveX += float(keys[SDL_SCANCODE_D]) - float(keys[SDL_SCANCODE_A]);
@@ -159,11 +311,19 @@ int main(int argc, char** argv) {
       in.lookY += float(keys[SDL_SCANCODE_DOWN]) - float(keys[SDL_SCANCODE_UP]);
       in.run = in.run || keys[SDL_SCANCODE_LSHIFT];
       in.jump = in.jump || keys[SDL_SCANCODE_SPACE];
+      in.sink = in.sink || keys[SDL_SCANCODE_C];
+      in.lb = in.lb || keys[SDL_SCANCODE_Q];
+      in.throttle += float(keys[SDL_SCANCODE_W]);
+      in.brake += float(keys[SDL_SCANCODE_S]);
+      if (gas) in.throttle = 1;
+      if (rise) in.jump = in.run = true;
 
       int w = width, h = height;
       SDL_GL_GetDrawableSize(win, &w, &h);
       app.frame(in, dt, w, h);
-      if (!shot.empty() && frame + 1 >= frames) {
+      if (app.quit()) running = false;
+      if (!shot.empty() && app.worldReady()) shotFrames++;  // (counted once the world is up)
+      if (!shot.empty() && shotFrames >= frames) {
         savePpm(shot, w, h);
         std::printf("saved %s (%dx%d) at %.0f, %.0f: %s\n", shot.c_str(), w, h, app.view().x, app.view().z, app.view().place.c_str());
         running = false;
@@ -172,6 +332,7 @@ int main(int argc, char** argv) {
     }
   } catch (const std::exception& ex) {
     std::fprintf(stderr, "error: %s\n", ex.what());
+    std::fflush(stdout);
     SDL_Quit();
     return 1;
   }

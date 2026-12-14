@@ -1,5 +1,8 @@
 import { draw } from "../npc/pedestrians";
 
+/** Pounds in your pocket at the start of a new game. */
+export const STARTING_CASH = 100;
+
 export type CashDrop = { x: number; z: number; amount: number; taken: boolean };
 
 /** Someone knocked out at (x, z) drops £5 to £40, chosen by `seed`. Returns the list with it added. */

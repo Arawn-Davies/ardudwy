@@ -1,0 +1,52 @@
+// Run in the web game (a development build) by ports/capture.sh: the static things main.ts adds to the
+// scene beside the world (the railway, platforms, street lamps, doorstep clutter, bus stops, signs), as
+// JSON for the bake. Typed arrays are base64.
+(async () => {
+  navigator.getGamepads = () => [];
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let k = 0; k < 180 && !window.ardudwyDebug; k++) await wait(1000);
+  await wait(20000); // the railway and the rest load after the world
+  const d = window.ardudwyDebug;
+  const scene = d.scene;
+  const b64 = (a) => {
+    const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+    let s = "";
+    for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
+  // what moves or can be used, and what isn't scenery: not captured
+  const SKIP = /^(crowd|traffic|figure|car|bicycle|plane|sea|glimpse|interior|rain|stars|moon|smoke|packets|cash|weaponPickups)/;
+  const out = [];
+  const take = (m) => {
+    const g = m.geometry;
+    const pos = g?.attributes?.position;
+    if (!pos || !m.visible) return;
+    const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+    if (!mat || mat.type === "ShaderMaterial" || mat.type === "MeshBasicMaterial" || mat.type === "SpriteMaterial") return;
+    m.updateWorldMatrix(true, false);
+    const ni = g.getAttribute("normal");
+    const col = mat.vertexColors ? g.getAttribute("color") : undefined;
+    const e = {
+      name: m.name || m.parent?.name || "",
+      position: b64(new Float32Array(pos.array)),
+      normal: ni ? b64(new Float32Array(ni.array)) : "",
+      colour: col ? b64(new Float32Array(col.array)) : "",
+      index: g.index ? b64(new Uint32Array(g.index.array)) : "",
+      matrix: Array.from(m.matrixWorld.elements),
+      hex: mat.color ? mat.color.getHex() : 0xffffff,
+      glow: mat.emissive && mat.emissive.getHex() !== 0 ? 1 : 0,
+    };
+    if (m.isInstancedMesh) {
+      e.instances = b64(new Float32Array(m.instanceMatrix.array.slice(0, m.count * 16)));
+      if (m.instanceColor) e.tints = b64(new Float32Array(m.instanceColor.array.slice(0, m.count * 3)));
+    }
+    out.push(e);
+  };
+  for (const top of scene.children) {
+    if (top === d.world?.group || top.name === "world" || SKIP.test(top.name)) continue;
+    if (!top.visible) continue;
+    if (top.isMesh) take(top);
+    else if (top.name) top.traverse((o) => o.isMesh && o !== top && take(o));
+  }
+  return JSON.stringify(out);
+})()

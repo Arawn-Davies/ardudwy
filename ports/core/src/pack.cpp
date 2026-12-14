@@ -1,0 +1,267 @@
+#include "pack.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+
+#include "json.hpp"
+#include <zlib.h>
+
+#include "geometry.h"
+
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
+
+using nlohmann::json;
+
+namespace {
+
+PackBlock block(const json& m, const char* name) {
+  PackBlock b;
+  if (!m.contains(name)) return b;
+  const auto& a = m[name];
+  b.at = a[0].get<uint64_t>();
+  b.size = a[1].get<uint32_t>();
+  b.raw = a[2].get<uint32_t>();
+  return b;
+}
+
+glm::vec3 vec3(const json& a) { return glm::vec3(a[0].get<float>(), a[1].get<float>(), a[2].get<float>()); }
+
+float number(const json& v) {
+  // JSON has no Infinity: the bake writes it as null
+  return v.is_null() ? std::numeric_limits<float>::infinity() : v.get<float>();
+}
+
+}  // namespace
+
+Pack::Pack(const std::string& dir) : dir_(dir) {
+  std::ifstream f(dir + "pack.json", std::ios::binary);
+  if (!f) throw std::runtime_error("can't read " + dir + "pack.json");
+  std::stringstream ss;
+  ss << f.rdbuf();
+  const json j = json::parse(ss.str());
+  if (j.value("version", 0) != 2) throw std::runtime_error("pack.json: an older bake; bake the world again");
+  for (const auto& u : j["units"]) {
+    PackUnit unit;
+    const std::string kind = u["kind"].get<std::string>();
+    unit.kind = kind == "chunk" ? PackUnit::Chunk : kind == "standin" ? PackUnit::StandIn : PackUnit::Always;
+    unit.x = u.value("x", 0.0f);
+    unit.z = u.value("z", 0.0f);
+    unit.range = u.value("range", 0.0f);
+    unit.standIn = u.contains("standIn") && !u["standIn"].is_null() ? u["standIn"].get<int>() : -1;
+    for (const auto& m : u["meshes"]) {
+      PackMesh pm;
+      pm.name = m.value("name", "");
+      pm.vertices = m["vertices"].get<uint32_t>();
+      pm.indices = m["indices"].get<uint32_t>();
+      pm.instances = m.value("instances", 0u);
+      pm.wide = m.value("wide", false);
+      pm.position = block(m, "position");
+      pm.normal = block(m, "normal");
+      pm.colour = block(m, "colour");
+      pm.index = block(m, "index");
+      pm.instance = block(m, "instance");
+      pm.tint = block(m, "tint");
+      pm.origin = vec3(m["origin"]);
+      pm.extent = vec3(m["extent"]);
+      pm.hex = m["hex"].get<uint32_t>();
+      pm.glow = m.value("glow", 0.0f);
+      const auto& mat = m["matrix"];
+      for (int k = 0; k < 16; k++) pm.matrix[k / 4][k % 4] = mat[k].get<float>();
+      pm.lo = vec3(m["lo"]);
+      pm.hi = vec3(m["hi"]);
+      if (m.contains("lod")) {
+        const auto& l = m["lod"];
+        pm.lod = true;
+        pm.lodCentre = glm::vec3(l[0].get<float>(), l[1].get<float>(), l[2].get<float>());
+        pm.lodFrom = number(l[3]);
+        pm.lodTo = number(l[4]);
+      }
+      if (m.contains("near")) {
+        const auto& n = m["near"];
+        pm.near = true;
+        pm.nearX = n[0].get<float>();
+        pm.nearZ = n[1].get<float>();
+        pm.nearRange = n[2].get<float>();
+      }
+      pm.hidden = m.value("hidden", false);
+      unit.meshes.push_back(std::move(pm));
+    }
+    units_.push_back(std::move(unit));
+  }
+
+  // the floor: one grid per tile, in the order the bake lists them
+  const auto& fl = j["floor"];
+  floorStep_ = fl["step"].get<float>();
+  floorSamples_ = fl["samples"].get<int>();
+  tileSize_ = fl["tileSize"].get<float>();
+  hScale_ = fl["height"]["scale"].get<float>();
+  hOffset_ = fl["height"]["offset"].get<float>();
+  int x0 = 1 << 30, z0 = 1 << 30, x1 = -(1 << 30), z1 = -(1 << 30);
+  for (const auto& t : fl["tiles"]) {
+    x0 = std::min(x0, t[0].get<int>());
+    x1 = std::max(x1, t[0].get<int>());
+    z0 = std::min(z0, t[1].get<int>());
+    z1 = std::max(z1, t[1].get<int>());
+  }
+  tx0_ = x0;
+  tz0_ = z0;
+  tw_ = x1 - x0 + 1;
+  th_ = z1 - z0 + 1;
+  tileIndex_.assign(size_t(tw_) * th_, -1);
+  int k = 0;
+  for (const auto& t : fl["tiles"]) tileIndex_[size_t(t[1].get<int>() - tz0_) * tw_ + (t[0].get<int>() - tx0_)] = k++;
+  std::ifstream ff(dir + fl["file"].get<std::string>(), std::ios::binary);
+  floor_.resize(size_t(k) * floorSamples_ * floorSamples_);
+  if (!ff.read(reinterpret_cast<char*>(floor_.data()), std::streamsize(floor_.size() * 2))) throw std::runtime_error("can't read the floor");
+
+  file_ = std::fopen((dir + "pack.bin").c_str(), "rb");
+  if (!file_) throw std::runtime_error("can't read " + dir + "pack.bin");
+  size_t meshes = 0;
+  for (const auto& u : units_) meshes += u.meshes.size();
+  std::printf("pack: %zu units, %zu meshes, %d floor tiles\n", units_.size(), meshes, k);
+  thread_ = std::thread(&Pack::run, this);
+}
+
+Pack::~Pack() {
+  stop_ = true;
+  wake_.notify_all();
+  if (thread_.joinable()) thread_.join();
+  if (file_) std::fclose(file_);
+}
+
+float Pack::floorAt(float x, float z) const {
+  const int tx = int(std::floor(x / tileSize_)), tz = int(std::floor(z / tileSize_));
+  if (tx < tx0_ || tz < tz0_ || tx >= tx0_ + tw_ || tz >= tz0_ + th_) return std::numeric_limits<float>::quiet_NaN();
+  const int k = tileIndex_[size_t(tz - tz0_) * tw_ + (tx - tx0_)];
+  if (k < 0) return std::numeric_limits<float>::quiet_NaN();
+  const float fx = (x - tx * tileSize_) / floorStep_, fz = (z - tz * tileSize_) / floorStep_;
+  const int n = floorSamples_;
+  const int i = std::min(int(fx), n - 2), j = std::min(int(fz), n - 2);
+  const float u = fx - i, v = fz - j;
+  const uint16_t* g = &floor_[size_t(k) * n * n];
+  auto h = [&](int a, int b) { return g[b * n + a] * hScale_ + hOffset_; };
+  return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
+}
+
+std::vector<uint8_t> Pack::inflate(const PackBlock& b) {
+  std::vector<uint8_t> z(b.size), out(b.raw);
+  {
+    std::lock_guard<std::mutex> g(fileLock_);
+#ifdef _WIN32
+    _fseeki64(file_, int64_t(b.at), SEEK_SET);
+#else
+    fseeko(file_, off_t(b.at), SEEK_SET);
+#endif
+    if (std::fread(z.data(), 1, z.size(), file_) != z.size()) throw std::runtime_error("pack.bin: short read");
+  }
+  uLongf len = b.raw;
+  if (uncompress(out.data(), &len, z.data(), b.size) != Z_OK || len != b.raw) throw std::runtime_error("pack.bin: bad block");
+  return out;
+}
+
+LoadedUnit Pack::load(int unit) {
+  LoadedUnit out;
+  out.unit = unit;
+  for (const PackMesh& m : units_[size_t(unit)].meshes) {
+    Arrays a;
+    const size_t n = m.vertices;
+    const std::vector<uint8_t> p = inflate(m.position);
+    const uint16_t* pq = reinterpret_cast<const uint16_t*>(p.data());
+    a.position.resize(n * 3);
+    for (size_t i = 0; i < n * 3; i++) a.position[i] = m.origin[int(i % 3)] + pq[i] / 65535.0f * m.extent[int(i % 3)];
+    const std::vector<uint8_t> q = inflate(m.normal);
+    a.normal.resize(n * 3);
+    for (size_t i = 0; i < n; i++)
+      for (int k = 0; k < 3; k++) a.normal[i * 3 + k] = int8_t(q[i * 4 + k]) / 127.0f;
+    if (m.colour.present()) {
+      const std::vector<uint8_t> c = inflate(m.colour);
+      a.colour.resize(n * 3);
+      for (size_t i = 0; i < n; i++)
+        for (int k = 0; k < 3; k++) a.colour[i * 3 + k] = c[i * 4 + k] / 255.0f;
+    }
+    if (m.index.present()) {
+      const std::vector<uint8_t> ix = inflate(m.index);
+      a.index.resize(m.indices);
+      if (m.wide) std::memcpy(a.index.data(), ix.data(), size_t(m.indices) * 4);
+      else
+        for (uint32_t i = 0; i < m.indices; i++) a.index[i] = reinterpret_cast<const uint16_t*>(ix.data())[i];
+    }
+    out.geometry.push_back(fromArrays(a, m.hex, m.glow));
+    // terrain grids (the tiles, the backdrop): their coarser versions for far away, made here off the main thread
+    if (!m.instance.present() && (m.name.rfind("tile", 0) == 0 || units_[size_t(unit)].kind == PackUnit::Always)) addGridLods(out.geometry.back());
+    std::vector<float> inst, tint;
+    if (m.instance.present()) {
+      const std::vector<uint8_t> b = inflate(m.instance);
+      inst.assign(reinterpret_cast<const float*>(b.data()), reinterpret_cast<const float*>(b.data()) + size_t(m.instances) * 16);
+      if (m.tint.present()) {
+        const std::vector<uint8_t> t = inflate(m.tint);
+        tint.resize(size_t(m.instances) * 3);
+        for (size_t i = 0; i < m.instances; i++)
+          for (int k = 0; k < 3; k++) tint[i * 3 + k] = t[i * 4 + k] / 255.0f;
+      } else
+        tint.assign(size_t(m.instances) * 3, 1.0f);
+    }
+    // trees: a cheap shape for far off, as BOTW-era engines draw distant forest
+    out.far.push_back(!inst.empty() && m.name.rfind("vegetation:trees", 0) == 0 ? farShape(out.geometry.back()) : Geometry{});
+    out.instances.push_back(std::move(inst));
+    out.tints.push_back(std::move(tint));
+  }
+  return out;
+}
+
+LoadedUnit Pack::loadNow(int unit) { return load(unit); }
+
+void Pack::request(int unit) {
+  {
+    std::lock_guard<std::mutex> g(lock_);
+    todo_.push_back(unit);
+  }
+  wake_.notify_one();
+}
+
+bool Pack::take(LoadedUnit& out) {
+  std::lock_guard<std::mutex> g(lock_);
+  if (done_.empty()) return false;
+  out = std::move(done_.front());
+  done_.pop_front();
+  return true;
+}
+
+std::string Pack::error() const {
+  std::lock_guard<std::mutex> g(lock_);
+  return error_;
+}
+
+void Pack::run() {
+#ifdef __SWITCH__
+  // a core of its own (Horizon never moves threads, nor shares a core between equal priorities)
+  svcSetThreadCoreMask(threadGetCurHandle(), 2, 1u << 2);
+  svcSetThreadPriority(threadGetCurHandle(), 0x2D);
+#endif
+  for (;;) {
+    int unit;
+    {
+      std::unique_lock<std::mutex> g(lock_);
+      wake_.wait(g, [this] { return stop_.load() || !todo_.empty(); });
+      if (stop_) return;
+      unit = todo_.front();
+      todo_.pop_front();
+    }
+    try {
+      LoadedUnit u = load(unit);
+      std::lock_guard<std::mutex> g(lock_);
+      done_.push_back(std::move(u));
+    } catch (const std::exception& e) {
+      std::lock_guard<std::mutex> g(lock_);
+      error_ = e.what();
+      return;
+    }
+  }
+}

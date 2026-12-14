@@ -124,8 +124,21 @@ function scaleLength(range: number): number {
   for (const m of [50, 100, 250, 500, 1000, 2000, 5000]) if (m >= range / 5) return m;
   return 5000;
 }
-const BAKE_MAX = 1; // pixels per metre on the baked map, at most
-const BAKE_PIXELS = 12_000_000; // and never more pixels than this (memory; iOS refuses canvases over ~16.7M)
+export const BAKE_MAX = 1; // pixels per metre on the baked map, at most
+export const BAKE_PIXELS = 12_000_000; // and never more pixels than this (memory; iOS refuses canvases over ~16.7M)
+/** The map's look: the land, water, roads (main and small) and buildings. The native ports' map is baked to the same. */
+export const MAP_STYLE = {
+  land: "#3f5a35",
+  water: "#3d6a8a",
+  road: "#d9d6cf",
+  smallRoad: "#b9ad8a",
+  building: "#8a857c",
+  /** Roads drawn thin, in the small colour. */
+  small: ["footway", "path", "steps", "track", "bridleway", "cycleway"],
+  /** The narrowest a road is drawn (pixels), small and main. */
+  minSmall: 1.5,
+  minMain: 4,
+};
 let BAKE = BAKE_MAX;
 
 export function createMinimap(base: {
@@ -142,7 +155,7 @@ export function createMinimap(base: {
   baked.width = Math.ceil((x1 - x0) * BAKE);
   baked.height = Math.ceil((z1 - z0) * BAKE);
   const b = baked.getContext("2d")!;
-  b.fillStyle = "#3f5a35";
+  b.fillStyle = MAP_STYLE.land;
   b.fillRect(0, 0, baked.width, baked.height);
   const path = (pts: number[], close: boolean) => {
     b.beginPath();
@@ -154,7 +167,7 @@ export function createMinimap(base: {
     }
     if (close) b.closePath();
   };
-  b.fillStyle = "#3d6a8a";
+  b.fillStyle = MAP_STYLE.water;
   for (const w of base.water) {
     path(w.points, true);
     b.fill();
@@ -162,13 +175,13 @@ export function createMinimap(base: {
   b.lineCap = "round";
   b.lineJoin = "round";
   for (const r of base.roads) {
-    const small = ["footway", "path", "steps", "track", "bridleway", "cycleway"].includes(r.kind);
-    b.strokeStyle = small ? "#b9ad8a" : "#d9d6cf";
-    b.lineWidth = Math.max(small ? 1.5 : 4, r.width * BAKE);
+    const small = MAP_STYLE.small.includes(r.kind);
+    b.strokeStyle = small ? MAP_STYLE.smallRoad : MAP_STYLE.road;
+    b.lineWidth = Math.max(small ? MAP_STYLE.minSmall : MAP_STYLE.minMain, r.width * BAKE);
     path(r.points, false);
     b.stroke();
   }
-  b.fillStyle = "#8a857c";
+  b.fillStyle = MAP_STYLE.building;
   for (const h of base.buildings) {
     path(h.points, true);
     b.fill();

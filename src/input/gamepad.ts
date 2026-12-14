@@ -19,6 +19,9 @@ export type Settings = {
 
 export const DEFAULT_SETTINGS: Settings = { controller: true, sensitivity: 1, invertY: false, deadzone: 0.15 };
 
+/** Where the settings are kept (the browser's storage; the Switch's card). */
+export const SETTINGS_KEY = "ardudwy-settings";
+
 export function parseSettings(text: string | null): Settings {
   try {
     const o = JSON.parse(text ?? "") as Partial<Settings>;
@@ -37,7 +40,7 @@ export function parseSettings(text: string | null): Settings {
 export const BUTTONS: Record<number, { does: string; key?: string; label: string }> = {
   0: { does: "jump / handbrake / fly up", key: "Space", label: "A" },
   1: { does: "talk / fly down", key: "KeyC", label: "B" },
-  2: { does: "reload (gun in hand) / take what you're holding", key: "KeyG", label: "X" },
+  2: { does: "take what RB chose / reload (gun in hand)", key: "KeyG", label: "X" },
   3: { does: "use: doors, car, dealer, train", key: "KeyE", label: "Y" },
   4: { does: "weapon wheel (hold)", key: "KeyQ", label: "LB" },
   5: { does: "choose what to take", key: "KeyT", label: "RB" },
@@ -50,6 +53,18 @@ export const BUTTONS: Record<number, { does: string; key?: string; label: string
   14: { does: "previous weapon slot", label: "D-pad left" },
   15: { does: "next weapon slot", label: "D-pad right" },
 };
+/** Seconds after RB chooses something to take that X takes it, even with a gun in hand. */
+export const TAKE_WINDOW = 5;
+/**
+ * What the pad's X does: takes what RB has just chosen (within TAKE_WINDOW seconds), else reloads a gun in
+ * hand, else takes what you're holding. Shared by the web game's pad and the Switch.
+ */
+export function padX(sinceChosen: number, gunInHand: boolean, carrying: boolean): "take" | "reload" | "none" {
+  if (carrying && sinceChosen < TAKE_WINDOW) return "take";
+  if (gunInHand) return "reload";
+  return carrying ? "take" : "none";
+}
+
 /** The right trigger fires on foot (and accelerates when driving). */
 export const FIRE = 7;
 export const BRAKE = 6;

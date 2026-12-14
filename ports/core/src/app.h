@@ -1,55 +1,120 @@
-// The game, for every native port: the world streamed in around you and drawn, and the rules run
-// from the logic bundle. A port's shell (ports/sdl/) gives it a GL context, the controller and the
-// time, and calls frame() once a frame.
+// The game, for every native port. The world is the web game's own, baked on the computer
+// (ports/core/js/bake.ts) and streamed here from the card (pack.*); the rules (walking, the camera, the
+// sky, the place names) are the web game's own, run from the logic bundle. This draws them and the HUD.
+// A port's shell (ports/sdl/) gives it a GL context, the controller and the time, and calls frame().
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
-#include "builder.h"
+#include <glm/glm.hpp>
+
 #include "geometry.h"
+#include "map.h"
+#include "pack.h"
+#include "postfx.h"
 #include "render.h"
 #include "script.h"
 #include "text.h"
-#include "world.h"
 
 struct AppConfig {
-  std::string worldDir;     // public/world/, ending in '/'
+  std::string worldDir;     // the baked world (pack.json, pack.bin, floor.bin) and places.json, ending in '/'
   std::string logicSource;  // the logic bundle's text
   std::string fontFile;     // a TrueType font for the HUD
   std::string lang = "en";
   float startX = 109, startZ = 140;  // Harlech
   float startMinutes = -1;           // the time of day to start at (-1: mid-morning)
-  bool highDetail = true;            // finer tree crowns
+  /** Where the game, the settings and God Mode are kept, ending in '/' (empty: nothing kept, as in shots). */
+  std::string saveDir;
+  bool langGiven = false;
+  /** Asks for a line of text (the Switch's own keyboard): what was typed, or empty. */
+  std::function<std::string(const std::string& header)> askText;
+  /** Console lines run once the game's up (for testing on the desktop: --command). */
+  std::vector<std::string> commands;
+  /** Plays a sound effect by name (the shell's audio). */
+  std::function<void(const std::string&)> playSound;            // --lang given: it, not the one kept
+  /** Told how far the start has got (0 to 1) and the splash's line, to show it: the shell redraws the splash. */
+  std::function<void(float, const std::string&)> progress;
 };
 
 class App {
  public:
   explicit App(const AppConfig& cfg);
+  ~App();
   void frame(const PadInput& pad, float dt, int width, int height);
   const View& view() const { return view_; }
   const Sky& sky() const { return sky_; }
+  /** The ground round the start is read before play, so the world is always ready. */
+  bool worldReady() const { return true; }
+  /** Quit Game was chosen in the menu. */
+  bool quit() const { return menu_.quit; }
 
  private:
-  struct Cell {
-    Mesh roads, walls, roofs, glass, frames, doors;
-    Instanced trees, bushes;
-    bool ready = false;  // false while the builder is on it
-    void free();
+  struct Drawn {
+    Mesh mesh;
+    Instanced instanced;
+    Mesh farMesh;          // trees: a cheap shape for far off
+    Instanced farInstanced;
   };
-  void stream();
+  struct Unit {
+    enum State { Out, Loading, In } state = Out;
+    bool shown = false;
+    std::vector<Drawn> drawn;  // one per mesh, in the pack's order
+  };
+  void upload(LoadedUnit& u);
+  void stream(float x, float z);
+  float floorAt(float x, float z) const;
   void hud(int width, int height);
+  void drawMenu(int width, int height);
+  void drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels);
+  void drawBigMap(int width, int height);
+  void drawBoards(int width, int height);
+  void drawPerf(int width, int height);
 
-  World world_;
+  std::unique_ptr<Pack> pack_;
   std::unique_ptr<Script> script_;
   std::unique_ptr<Renderer> renderer_;
   std::unique_ptr<Text> text_;
-  std::unique_ptr<Builder> builder_;
-  Mesh backdrop_, sea_, water_, figure_, treeShape_, bushShape_;
-  std::vector<Mesh> tiles_;
-  std::unordered_map<int64_t, Cell> cells_;
+  std::unique_ptr<MapView> map_;
+  PostFX post_;
+  std::vector<Unit> units_;
+  Mesh sea_;
+  std::unordered_map<int, Mesh> moverShapes_;     // your figure's and your car's pieces, by id
+  std::unordered_map<int, Instanced> movers_;     // and where each is this frame
+  std::vector<Mesh> townShapes_;  // the people's body parts and the cars' pieces
+  std::vector<Instanced> town_;   // and everyone and everything near, a shape at a time
+  float seaLevel_ = 0;
   View view_;
   Sky sky_;
+  MenuView menu_;
+  std::vector<Script::Mark> marks_;  // the maps' markers, refreshed a few times a second
+  float marksAge_ = 1;
+  std::vector<Script::Board> boards_;  // the departure boards near you, refreshed each second
+  float boardsAge_ = 1;
+  glm::mat4 viewProj_{1};
+  float saveAge_ = 0;
+  float lightning_ = 0;
+  // the stats box, as the web game's (top left): frames a second, and where each frame's time goes (ms)
+  struct Perf {
+    double step = 0, town = 0, other = 0, world = 0, movers = 0, hud = 0, frame = 0;
+    long draws = 0, triangles = 0;
+    int n = 0;
+  } perf_;
+  std::string perfText_;
+  float perfAge_ = 0;  // seconds of lightning's flash left
+  std::function<std::string(const std::string&)> askText_;
+  std::function<void(const std::string&)> playSound_;
+  std::vector<std::string> pendingCommands_;
+  std::string consoleOut_;  // what the last console line said back, shown a while
+  float consoleFor_ = 0;
+  void runConsole(const std::string& line);  // the game is saved every two seconds, as the web game's
+  int screenH_ = 720;
+  // the large map (D-pad up): open, how far across, where it looks (following you until panned)
+  bool bigOpen_ = false, bigPanned_ = false;
+  float bigRange_ = 1800, bigX_ = 0, bigZ_ = 0;
+  double townMs_ = 0;  // what the people and traffic cost (logged every 600 frames)
+  int townFrames_ = 0;
 };

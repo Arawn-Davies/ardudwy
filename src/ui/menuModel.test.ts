@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { addOptions, createMenuModel } from "./menuModel";
+import { setLang } from "./lang";
+
+const settings = () => ({ controller: true, invertY: false, sensitivity: 1, deadzone: 0.15 }) as never;
+
+describe("the menu model", () => {
+  it("opens on the main page, Back to Game first, Options next", () => {
+    setLang("en");
+    const m = createMenuModel();
+    addOptions(m, settings(), () => {}, () => {});
+    m.open();
+    expect(m.current()?.id).toBe("main");
+    expect(m.current()?.items.map((i) => i.text())).toEqual(["Back to Game", "Options…"]);
+    expect(m.focused()?.text()).toBe("Back to Game");
+  });
+
+  it("moves round, goes into a page, and Done (always last) comes back", () => {
+    const m = createMenuModel();
+    addOptions(m, settings(), () => {}, () => {});
+    m.open();
+    m.move(1);
+    m.choose();
+    expect(m.current()?.id).toBe("options");
+    const items = m.current()!.items;
+    expect(items[items.length - 1].done).toBe(true);
+    m.move(-1); // wraps to Done
+    expect(m.focused()?.done).toBe(true);
+    m.choose();
+    expect(m.current()?.id).toBe("main");
+  });
+
+  it("left and right change a slider within its range, by five steps", () => {
+    const s = settings() as { sensitivity: number };
+    const m = createMenuModel();
+    addOptions(m, s as never, () => {}, () => {});
+    m.open();
+    m.move(1);
+    m.choose();
+    while (!m.focused()?.text().startsWith("Look sensitivity")) m.move(1);
+    m.adjust(1);
+    expect(s.sensitivity).toBeCloseTo(1.25);
+    for (let k = 0; k < 20; k++) m.adjust(1);
+    expect(s.sensitivity).toBe(3);
+  });
+
+  it("sections join the main page before the tail links; back from the main page closes", () => {
+    const m = createMenuModel();
+    addOptions(m, settings(), () => {}, () => {});
+    m.makePage("about", "About");
+    m.linkLast("About…", "about");
+    m.addSection("God Mode", (ui) => ui.toggle("Fly", () => false, () => {}));
+    let closed = 0;
+    m.onClose(() => closed++);
+    m.open();
+    expect(m.current()?.items.map((i) => i.text())).toEqual(["Back to Game", "Options…", "God Mode…", "About…"]);
+    m.back();
+    expect(m.isOpen()).toBe(false);
+    expect(closed).toBe(1);
+  });
+
+  it("a toggle flips and says so", () => {
+    let on = false;
+    const m = createMenuModel();
+    addOptions(m, settings(), () => {}, () => {});
+    m.addSection("Test", (ui) => ui.toggle("Thing", () => on, (v) => (on = v)));
+    m.open();
+    m.move(2);
+    m.choose();
+    expect(m.focused()?.text()).toBe("Thing: Off");
+    m.choose();
+    expect(on).toBe(true);
+    expect(m.focused()?.text()).toBe("Thing: On");
+  });
+});

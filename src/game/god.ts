@@ -57,6 +57,9 @@ export const LIMITS = {
 
 const WEATHERS: GodWeather[] = ["any", "clear", "cloudy", "rain", "fog"];
 
+/** Where God Mode's switches are kept. */
+export const GOD_KEY = "ardudwy-god";
+
 export function parseGod(text: string | null): GodState {
   let o: Record<string, unknown>;
   try {

@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { BUTTONS, DEFAULT_SETTINGS, buttonEdges, parseSettings, readPad } from "./gamepad";
+import { describe, expect, it, test } from "vitest";
+import { BUTTONS, DEFAULT_SETTINGS, TAKE_WINDOW, buttonEdges, padX, parseSettings, readPad } from "./gamepad";
 
 const pad = (axes: number[], pressed: number[] = [], values: Record<number, number> = {}) => ({
   axes,
@@ -44,4 +44,20 @@ test("saved settings are read back, and anything odd falls back to the defaults"
   expect(parseSettings("not json")).toEqual(DEFAULT_SETTINGS);
   expect(parseSettings(JSON.stringify({ sensitivity: 99, deadzone: -1, invertY: "yes" }))).toEqual(DEFAULT_SETTINGS);
   expect(parseSettings(null)).toEqual(DEFAULT_SETTINGS);
+});
+
+describe("padX", () => {
+  it("takes what RB has just chosen, even with a gun in hand", () => {
+    expect(padX(1, true, true)).toBe("take");
+  });
+  it("reloads a gun in hand once the choice has gone stale", () => {
+    expect(padX(TAKE_WINDOW + 1, true, true)).toBe("reload");
+  });
+  it("takes what you're holding with no gun in hand", () => {
+    expect(padX(Infinity, false, true)).toBe("take");
+  });
+  it("reloads with nothing to take", () => {
+    expect(padX(0, true, false)).toBe("reload");
+    expect(padX(0, false, false)).toBe("none");
+  });
 });

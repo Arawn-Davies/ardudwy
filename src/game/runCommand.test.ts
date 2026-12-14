@@ -1,0 +1,54 @@
+import { expect, test } from "vitest";
+import { newHabit } from "../items/substances";
+import { type CommandDeps, runCommand } from "./runCommand";
+
+const deps = () => {
+  const at = { x: 0, z: 0 };
+  let health = 50;
+  let wanted = 0;
+  let godOn = false;
+  const given: string[] = [];
+  const d: CommandDeps = {
+    teleport: (x, z) => Object.assign(at, { x, z }),
+    spots: () => [{ name: "Barmouth", x: 10, z: 20 }],
+    combat: {
+      give: (id) => (given.push(id), true),
+      equip: () => true,
+      current: () => ({ id: "pistol", name: "Pistol" }),
+      setHealth: (h) => (health = h),
+      setWanted: (l) => (wanted = l),
+      view: () => ({ health, wanted }),
+    },
+    habit: newHabit(),
+    wallet: { cash: 0 },
+    clock: { minutes: 0 },
+    god: { on: () => godOn, set: (on) => (godOn = on) },
+  };
+  return { d, at, given, god: () => godOn };
+};
+
+test("tp by name and by coordinates", () => {
+  const { d, at } = deps();
+  expect(runCommand("tp barm", d)).toEqual(["You arrive at Barmouth."]);
+  expect(at).toEqual({ x: 10, z: 20 });
+  runCommand("tp 5 -7", d);
+  expect(at).toEqual({ x: 5, z: -7 });
+});
+
+test("money, time, god, and what a port lacks", () => {
+  const { d, god } = deps();
+  runCommand("money 12.5", d);
+  expect(d.wallet.cash).toBe(12.5);
+  runCommand("time 7:30", d);
+  expect(d.clock.minutes).toBe(450);
+  runCommand("god on", d);
+  expect(god()).toBe(true);
+  expect(runCommand("disaster gale", d)[0]).toMatch(/^!/);
+  expect(runCommand("spawn car", d)[0]).toMatch(/^!/);
+});
+
+test("give all hands over every weapon", () => {
+  const { d, given } = deps();
+  runCommand("give all", d);
+  expect(given.length).toBeGreaterThan(3);
+});

@@ -1,9 +1,9 @@
 import * as THREE from "three";
-import { keepAboveGround, stepFly } from "../camera/flyCamera";
-import { type Car, type Surface, newCar, stepCar } from "./car";
+import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
+import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
 import { keepInside } from "../world/interiors";
 import { coast, driveStep } from "./drive";
-import { type Walker, followCamera, stepWalker } from "./walker";
+import { CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, type Walker, followCamera, stepWalker, WALKER_RADIUS } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive" | "pilot";
 export type ControlState = {
@@ -19,17 +19,6 @@ const LOOK_SENSITIVITY = 0.002; // radians per pixel
 const MAX_PITCH = Math.PI / 2 - 0.01;
 const KEY_TURN = 2.2; // radians a second: turning with the arrow keys on foot
 const KEY_TILT = 1.3; // and looking up and down
-const EYE_CLEARANCE = 1.7; // metres the flying camera stays above the floor
-const FOLLOW_DISTANCE = 4.5; // metres the camera trails the walker
-const INDOOR_DISTANCE = 1.6; // metres the camera trails you indoors
-const INDOOR_HEIGHT = 2.2; // metres above the floor the camera stays indoors, under the ceiling
-const SHOULDER = 0.9; // metres to their right, so the crosshair is not hidden behind them
-const CAMERA_CLEARANCE = 0.4; // metres the follow camera stays above the floor
-const CHASE_DISTANCE = 6.5; // metres the camera trails the car
-const REACH = 5; // metres within which the walker can get into the car
-const WALKER_RADIUS = 0.22; // metres
-const CAR_RADIUS = 0.9;
-const CHUTE_FALL = 5; // m/s down under a parachute
 const MPH = 2.23694; // metres per second to miles per hour
 
 /**
@@ -94,6 +83,10 @@ export function attachControls(
   bailOut(x: number, y: number, z: number): void;
   /** Whether you're coming down under a parachute. */
   parachuting(): boolean;
+  /** Cut the parachute away (you fall). */
+  ditchParachute(): void;
+  /** How hard (m/s) you last came down onto the ground on foot, once (then 0). */
+  landing(): number;
   /** Take the controls of an aircraft (no argument), or climb out at (x, z). */
   setPiloting(outAt?: { x: number; z: number }): void;
   /** The flight controls from the keys and the controller: throttle change, pitch, roll and rudder, each -1 to 1. */
@@ -204,8 +197,8 @@ export function attachControls(
     return "right beside you";
   };
   const startWalking = (x: number, y: number, z: number) => {
-    const floor = floorAt(x, z);
-    walker.pos.set(x, Math.max(floor, Math.min(y, floor + 3)), z);
+    // exactly where you're put, even in mid-air (out of flying: where the camera was; you fall from there)
+    walker.pos.set(x, Math.max(floorAt(x, z), y), z);
     walker.vy = 0;
     walker.grounded = false;
     mode = "walk";
@@ -367,6 +360,14 @@ export function attachControls(
       figure.visible = true;
     },
     parachuting: () => parachute,
+    ditchParachute: () => {
+      parachute = false;
+    },
+    landing: () => {
+      const v = walker.landed ?? 0;
+      walker.landed = 0;
+      return v;
+    },
     setPiloting: (outAt?: { x: number; z: number }) => {
       if (outAt) {
         startWalking(outAt.x, floorAt(outAt.x, outAt.z), outAt.z);

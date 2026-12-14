@@ -99,7 +99,7 @@ const PASSAGE = 1.3; // metres either side of a mapped path that stay open throu
 // How far away each kind of detail is still drawn, in metres.
 const ROAD_RANGE = 1200; // roads are draped on fine terrain; beyond this the terrain is too coarse for them
 const BUILDING_RANGE = 3500;
-const TRIM_RANGE = 450; // metres: window frames and doors drawn within this of you (chunk centre)
+export const TRIM_RANGE = 450; // metres: window frames and doors drawn within this of you (chunk centre)
 const TREE_RANGE = 1500;
 const BUSH_RANGE = 700;
 const BARRIER_RANGE = 600;
