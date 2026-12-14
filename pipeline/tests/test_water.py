@@ -73,3 +73,10 @@ def test_a_reservoir_with_four_metre_banks_is_kept(cfg, tmp_path):
     banks = write_geotiff(tmp_path / "banks.tif", 258000, 331350, 1.0, ground)
     w = build_water(snap(way(3, square(-1, -1, 12), natural="water", water="reservoir")), cfg, banks)
     assert [b["level"] for b in w] == [26.2]
+
+
+def test_a_lakes_island_goes_with_it_as_a_hole(cfg, dtm):
+    lake = way(5, square(0, 0, 10), natural="water")
+    lake["holes"] = [[[258100 + x, 331250 - z] for x, z in square(4, 4, 2)]]
+    [body] = build_water(snap(lake), cfg, dtm)
+    assert body["holes"] == [[4.0, 4.0, 6.0, 4.0, 6.0, 6.0, 4.0, 6.0]]

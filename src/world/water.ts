@@ -6,6 +6,8 @@ export type Water = {
   level: number;
   /** Outline in world coordinates, flattened and not closed. */
   points: number[];
+  /** Its islands (a multipolygon's inner rings), each flattened like `points`: dry land, not water. */
+  holes?: number[][];
 };
 
 export function parseWater(json: unknown): Water[] {
@@ -29,7 +31,12 @@ export function parseWater(json: unknown): Water[] {
     ) {
       throw new Error(`${path}.points must be an even list of at least six numbers`);
     }
-    return { id: o.id as number, level: o.level as number, points: pts as number[] };
+    const holes = Array.isArray(o.holes)
+      ? (o.holes as unknown[]).filter(
+          (h): h is number[] => Array.isArray(h) && h.length >= 6 && h.length % 2 === 0 && h.every((v) => typeof v === "number" && Number.isFinite(v)),
+        )
+      : [];
+    return { id: o.id as number, level: o.level as number, points: pts as number[], ...(holes.length ? { holes } : {}) };
   });
 }
 
@@ -38,12 +45,19 @@ export function buildWaterGeometry(water: Water[], lift: number): THREE.BufferGe
   const positions: number[] = [];
   for (const w of water) {
     const y = w.level + lift;
-    const contour: THREE.Vector2[] = [];
-    for (let i = 0; i < w.points.length; i += 2) contour.push(new THREE.Vector2(w.points[i], w.points[i + 1]));
-    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, [])) {
-      const a = contour[i];
-      let b = contour[j];
-      let c = contour[k];
+    const ring = (pts: number[]) => {
+      const out: THREE.Vector2[] = [];
+      for (let i = 0; i < pts.length; i += 2) out.push(new THREE.Vector2(pts[i], pts[i + 1]));
+      return out;
+    };
+    const contour = ring(w.points);
+    const holes = (w.holes ?? []).map(ring);
+    // the triangles' indices run through the outline's points, then each hole's (an island left dry)
+    const all = contour.concat(...holes);
+    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, holes)) {
+      const a = all[i];
+      let b = all[j];
+      let c = all[k];
       // front face up: (b - a) x (c - a) must point along +Y
       if ((b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y) < 0) [b, c] = [c, b];
       positions.push(a.x, y, a.y, b.x, y, b.y, c.x, y, c.y);

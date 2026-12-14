@@ -156,7 +156,7 @@ export function createMinimap(base: {
   extent: { x0: number; z0: number; x1: number; z1: number };
   roads: { kind: string; width: number; points: number[] }[];
   buildings: { points: number[] }[];
-  water: { points: number[] }[];
+  water: { points: number[]; holes?: number[][] }[];
   /** Llanbedr's runways, taxiways, aprons and hangars. */
   airfield?: Parameters<typeof airfieldMap>[0];
   key: KeyEntry[];
@@ -185,6 +185,13 @@ export function createMinimap(base: {
     path(w.points, true);
     b.fill();
   }
+  // its islands, land again
+  b.fillStyle = MAP_STYLE.land;
+  for (const w of base.water)
+    for (const h of w.holes ?? []) {
+      path(h, true);
+      b.fill();
+    }
   b.lineCap = "round";
   b.lineJoin = "round";
   // the airfield: aprons, then the runways and taxiways over them
@@ -480,6 +487,8 @@ export function createMinimap(base: {
         g.fillRect(0, 0, size, size);
         g.fillStyle = "#3d6a8a";
         for (const w of base.water) if (inView(w.points)) (trace(w.points, true), g.fill());
+        g.fillStyle = "#3f5a35"; // (islands: land again)
+        for (const w of base.water) if (inView(w.points)) for (const h of w.holes ?? []) (trace(h, true), g.fill());
         g.lineCap = "round";
         g.lineJoin = "round";
         for (const r of base.roads) {

@@ -104,32 +104,46 @@ def _rings(parts: list[list[tuple[float, float]]]) -> list[list[tuple[float, flo
     return rings
 
 
+def _ring_inside(inner: list, outer: list) -> bool:
+    """Whether a ring lies inside another (its first point does: rings of one multipolygon don't cross)."""
+    x, y = inner[0]
+    c = False
+    for (x1, y1), (x2, y2) in zip(outer, outer[1:]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            c = not c
+    return c
+
+
 def _relation_ways(el: dict, to_bng: Callable[[float, float], tuple[float, float]]) -> list[dict]:
-    """A multipolygon relation's outer rings, each as a way with the relation's tags. (Its inner rings, the
-    holes, are left out: a wood with a clearing is drawn without one.)"""
+    """A multipolygon relation's outer rings, each as a way with the relation's tags and, as `holes`, the inner
+    rings inside it (a wood's clearings, a lake's islands): the stages leave them out of what they plant,
+    paint, carve and draw."""
     tags = el.get("tags", {})
     if tags.get("type") != "multipolygon":
         return []
-    # one with holes (inner rings) can't be drawn without them: a building with a courtyard filled into a solid
-    # box (Harlech Castle's ward), a lake drowning its islands (a wood with a house on it), trees planted in a
-    # wood's clearings and round the houses in a hole. The stages here have no holes, so it's left out
     members = el.get("members", [])
-    if any(m.get("role") == "inner" for m in members):
+    # a building with a courtyard is still left out: drawn as one box it fills the courtyard (Harlech Castle's
+    # ward), and the buildings have no holes
+    if "building" in tags and any(m.get("role") == "inner" for m in members):
         return []
-    outer = [
-        [(p["lon"], p["lat"]) for p in m["geometry"]]
-        for m in el.get("members", [])
-        if m.get("type") == "way" and m.get("role", "outer") in ("outer", "") and m.get("geometry")
-    ]
+    def rings(role_ok) -> list:
+        return _rings([
+            [(p["lon"], p["lat"]) for p in m["geometry"]]
+            for m in members
+            if m.get("type") == "way" and role_ok(m.get("role", "outer")) and m.get("geometry")
+        ])
+    outer = rings(lambda r: r in ("outer", ""))
+    inner = rings(lambda r: r == "inner")
     kept = {k: tags[k] for k in sorted(tags) if k in ALLOWED_TAGS}
-    return [
-        {
-            "id": RELATION_ID_BASE + el["id"] * 100 + k,
-            "tags": kept,
-            "points": [[round(v, 2) for v in to_bng(lon, lat)] for lon, lat in ring],
-        }
-        for k, ring in enumerate(_rings(outer))
-    ]
+    bng = lambda ring: [[round(v, 2) for v in to_bng(lon, lat)] for lon, lat in ring]  # noqa: E731
+    out = []
+    for k, ring in enumerate(outer):
+        way = {"id": RELATION_ID_BASE + el["id"] * 100 + k, "tags": kept, "points": bng(ring)}
+        holes = [bng(h) for h in inner if _ring_inside(h, ring)]
+        if holes:
+            way["holes"] = holes
+        out.append(way)
+    return out
 
 
 def load_snapshot(path: Path) -> dict:

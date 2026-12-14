@@ -110,3 +110,12 @@ def test_an_area_across_a_tile_edge_colours_both_tiles_to_the_edge(cfg):
     assert left[10, 128] == C["field"]  # x 256: the shared edge
     assert right[10, 0] == C["field"]
     assert right[10, 32] == C["grass"]  # x 320: just past its far side
+
+
+def test_a_hole_in_an_area_keeps_what_is_under_it(cfg):
+    # a wood (multipolygon) with a clearing: the clearing stays grass
+    wood = way(1, square(0, 0, 100), natural="wood")
+    wood["holes"] = [[[258100 + x, 331250 - z] for x, z in square(40, 40, 20)]]
+    cover = build_landcover(0, 0, cfg, flat(), [wood])
+    assert cover[10, 10] == C["woodland"]  # x 20, z 20: in the wood
+    assert cover[25, 25] == C["grass"]  # x 50, z 50: in the clearing

@@ -11,7 +11,7 @@ export function rasterMap(o: {
   extent: { x0: number; z0: number; x1: number; z1: number };
   roads: { kind: string; width: number; points: number[] }[];
   buildings: { points: number[] }[];
-  water: { points: number[] }[];
+  water: { points: number[]; holes?: number[][] }[];
   airfield?: Parameters<typeof airfieldMap>[0];
   lines?: { points: number[]; colour: string; width: number }[];
 }) {
@@ -74,6 +74,7 @@ export function rasterMap(o: {
 
   const water = rgb(MAP_STYLE.water);
   for (const wa of o.water) fill(wa.points, water);
+  for (const wa of o.water) for (const h of wa.holes ?? []) fill(h, land); // (islands: land again)
   // the airfield: aprons, then the runways and taxiways over them (as the web game's map)
   const af = airfieldMap(o.airfield);
   const tarmac = rgb(MAP_STYLE.airfield);

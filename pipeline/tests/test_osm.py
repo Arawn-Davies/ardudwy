@@ -180,10 +180,12 @@ def test_normalise_leaves_out_a_building_with_a_courtyard():
     assert len(normalise({"elements": [plain]}, lambda lon, lat: (lon, lat), "2026-12-14")["ways"]) == 1
 
 
-def test_normalise_leaves_out_any_multipolygon_with_holes():
-    # a lake with an island, a wood with a clearing: drawn without the hole, the island drowns, trees fill it
+def test_normalise_keeps_a_multipolygons_holes():
+    # a lake with an island, a wood with a clearing: the inner ring goes with the outer, as a hole
     ring = [{"lat": 0, "lon": 0}, {"lat": 0, "lon": 1}, {"lat": 1, "lon": 1}, {"lat": 1, "lon": 0}, {"lat": 0, "lon": 0}]
     hole = [{"lat": 0.4, "lon": 0.4}, {"lat": 0.6, "lon": 0.4}, {"lat": 0.6, "lon": 0.6}, {"lat": 0.4, "lon": 0.4}]
     lake = {"type": "relation", "id": 5, "tags": {"type": "multipolygon", "natural": "water"},
             "members": [{"type": "way", "role": "outer", "geometry": ring}, {"type": "way", "role": "inner", "geometry": hole}]}  # fmt: skip
-    assert normalise({"elements": [lake]}, lambda lon, lat: (lon, lat), "2026-12-14")["ways"] == []
+    [way] = normalise({"elements": [lake]}, lambda lon, lat: (lon, lat), "2026-12-14")["ways"]
+    assert way["tags"] == {"natural": "water"}
+    assert len(way["holes"]) == 1 and way["holes"][0][0] == [0.4, 0.4]

@@ -110,7 +110,8 @@ def _carve_on_tile(tx: int, tz: int, cfg: WorldConfig, carve: list) -> list:
     e0, n0 = tile_origin_bng(tx, tz, cfg)
     n = cfg.tile_size
     return [
-        (outline, level) for outline, level in carve
+        entry for entry in carve
+        for outline in [entry[0]]
         if not (max(p[0] for p in outline) < e0 or min(p[0] for p in outline) > e0 + n
                 or min(p[1] for p in outline) > n0 or max(p[1] for p in outline) < n0 - n)
     ]
@@ -124,7 +125,11 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     for body in water_bodies:
         pts = body["points"]
         ring = [world_to_bng(pts[k], pts[k + 1], cfg) for k in range(0, len(pts), 2)]
-        carve.append((ring + ring[:1], body["level"]))
+        holes = []
+        for h in body.get("holes", []):
+            hr = [world_to_bng(h[k], h[k + 1], cfg) for k in range(0, len(h), 2)]
+            holes.append(hr + hr[:1])
+        carve.append((ring + ring[:1], body["level"], holes) if holes else (ring + ring[:1], body["level"]))
 
     areas = prepare_areas(snapshot["ways"]) if snapshot is not None else []
     tiles = []

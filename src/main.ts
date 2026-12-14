@@ -300,12 +300,12 @@ async function start(): Promise<void> {
   let gateLeftWarned = false;
   let solidRebuild: (() => void) | undefined;
   let lastDry = { x: 0, z: 0 };
-  let waterBodies: { level: number; points: number[] }[] = [];
+  let waterBodies: { level: number; points: number[]; holes?: number[][] }[] = [];
   /** Water a car can't drive into: a lake or the reservoir, or the sea where the ground is below it. */
   const wet = (x: number, z: number) => {
     if (onDeck(x, z)) return false; // a bridge carries you over
     if (groundAt && groundAt(x, z) < SEA_LEVEL + floodRise - 0.25) return true; // the sea, or a storm surge over the low ground
-    return waterBodies.some((w) => inPoly(w.points, x, z));
+    return waterBodies.some((w) => inPoly(w.points, x, z) && !(w.holes ?? []).some((h) => inPoly(h, x, z))); // (an island's dry)
   };
   let groundAt: ((x: number, z: number) => number) | undefined;
   let floodRise = 0; // metres the sea stands above its usual level in a storm surge

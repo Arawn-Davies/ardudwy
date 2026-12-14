@@ -6,7 +6,7 @@ import numpy as np
 from osgeo import gdal
 
 from .config import WorldConfig
-from .geometry import inside
+from .geometry import inside, inside_area
 from .grid import tile_origin_bng
 
 gdal.UseExceptions()
@@ -122,13 +122,14 @@ def build_tile(
         big = sample_grid(dtm, e0 - m, n0 + m, 1.0, n + 2 * m, n + 2 * m)
         filled = fill_voids(big, sample_grid(fallback, e0 - m, n0 + m, 1.0, n + 2 * m, n + 2 * m), feather=True)
         heights = filled[m : m + n, m : m + n]
-    for outline, level in water or []:
+    for outline, level, *rest in water or []:
+        holes = rest[0] if rest else []  # (islands: not carved)
         es = [p[0] for p in outline]
         ns = [p[1] for p in outline]
         if max(es) < e0 or min(es) > e0 + n - 1 or min(ns) > n0 or max(ns) < n0 - (n - 1):
             continue
         ee, nn = np.meshgrid(e0 + np.arange(n, dtype=np.float64), n0 - np.arange(n, dtype=np.float64))
-        heights = np.where(inside(outline, ee, nn), np.minimum(heights, level - WATER_DEPTH), heights)
+        heights = np.where(inside_area(outline, holes, ee, nn), np.minimum(heights, level - WATER_DEPTH), heights)
     return encode_heights(heights)
 
 
