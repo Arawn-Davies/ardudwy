@@ -499,6 +499,11 @@ int main(int argc, char** argv) {
     // whose touch screen SDL would otherwise pass off as a mouse.
     bool mouseHeld = false, fireDown = false, aimDown = false, captureClick = false;
     bool freeDrag = false;  // the left button held with the pointer free (the large map's drag)
+#ifdef __SWITCH__
+    bool keyboardLast = false;
+#else
+    bool keyboardLast = true;  // (a desktop: the keyboard until a controller's used)
+#endif
     float pointerX = -1, pointerY = -1;  // the pointer while the mouse is free (drawable pixels): the menu's
     auto toDrawable = [win](float x, float y, float& ox, float& oy) {  // (window points to drawable pixels)
       int ww = 1, wh = 1, dw = 1, dh = 1;
@@ -536,6 +541,9 @@ int main(int argc, char** argv) {
           for (int k = 0; k < SDL_NumJoysticks() && !pad; k++)
             if (SDL_IsGameController(k)) pad = SDL_GameControllerOpen(k);
         }
+        // (which was used last, the keyboard and mouse or a controller: the hints name its keys or buttons)
+        if (e.type == SDL_KEYDOWN || e.type == SDL_MOUSEBUTTONDOWN) keyboardLast = true;
+        if (e.type == SDL_CONTROLLERBUTTONDOWN) keyboardLast = false;
         if (e.type == SDL_CONTROLLERBUTTONDOWN) {
           // pressed this frame: + opens and shuts the menu, the D-pad, A and B work it
           switch (labelled(e.cbutton.button)) {
@@ -663,6 +671,7 @@ int main(int argc, char** argv) {
       in.pointerX = pointerX;
       in.pointerY = pointerY;
       in.drag = freeDrag && !mouseHeld;
+      in.keyboard = keyboardLast;
       // the large map, as the menu: the mouse freed to point, drag and zoom on it (the cursor shown)
       if (app.bigMapOpen() && mouseHeld) {
         SDL_SetRelativeMouseMode(SDL_FALSE);

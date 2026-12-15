@@ -162,3 +162,12 @@ test("up on the walls, a taller passage's masonry stops you, walking or jumping,
     }
   }
 });
+
+test("the hints name the keyboard's keys after the keyboard's used, the controller's buttons after it", async () => {
+  const { keyedHint } = await import("./port");
+  expect(keyedHint("Y: fly your aircraft", true)).toBe("E: fly your aircraft");
+  expect(keyedHint("Y: fly your aircraft", false)).toBe("Y: fly your aircraft");
+  expect(keyedHint("Y: get in", true)).toBe("E: get in");
+  expect(keyedHint("RB to choose it, X to take it", true)).toBe("T to choose it, G to take it");
+  expect(keyedHint("Yr Hebog", true)).toBe("Yr Hebog"); // (a name, not a button)
+});

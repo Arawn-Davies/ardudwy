@@ -245,6 +245,7 @@ View Script::step(const PadInput& pad, float dt) {
   JS_SetPropertyStr(ctx, in, "brake", JS_NewFloat64(ctx, pad.brake));
   JS_SetPropertyStr(ctx, in, "use", JS_NewBool(ctx, pad.use));
   JS_SetPropertyStr(ctx, in, "fly", JS_NewBool(ctx, pad.fly));
+  JS_SetPropertyStr(ctx, in, "keyboard", JS_NewBool(ctx, pad.keyboard));
   JS_SetPropertyStr(ctx, in, "lb", JS_NewBool(ctx, pad.lb));
   JS_SetPropertyStr(ctx, in, "summon", JS_NewBool(ctx, pad.summon));
   JS_SetPropertyStr(ctx, in, "sink", JS_NewBool(ctx, pad.sink));

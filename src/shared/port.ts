@@ -137,7 +137,14 @@ export type PadInput = {
   /** The keys and mouse buttons held and pressed this frame, as desktop actions (the native shell's). */
   keysHeld?: string[];
   keysPressed?: string[];
+  /** Whether the keyboard or mouse was used last (not a controller): the hints name the keys (E, not Y). */
+  keyboard?: boolean;
 };
+
+/** A hint's controller buttons as the keys that do the same on a keyboard (gamepad.ts: Y is E, X is G...). */
+const KEY_FOR: Record<string, string> = { Y: "E", X: "G", A: "Space", B: "C", RB: "T", LB: "Q" };
+export const keyedHint = (hint: string, keyboard: boolean) =>
+  keyboard ? hint.replace(/^(RB|LB|[XYAB])(?=[:\s])/, (b) => KEY_FOR[b] ?? b).replace(/ (RB|LB|[XYAB]) to /g, (_, b: string) => ` ${KEY_FOR[b] ?? b} to `) : hint;
 
 export type View = {
   /** Where your feet are. */
@@ -608,6 +615,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   let parachute = false;
   const canopy = buildCanopy();
   let hint = "";
+  let keyboardLast = false; // (the keyboard or mouse used last: the hints name the keys)
   let hintFor = 0;
   const prof = { move: 0, place: 0, coast: 0, walk: 0, n: 0 };
   const say = (text: string) => {
@@ -1205,6 +1213,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   return {
     step(pad: PadInput, dt: number): View {
       dt *= slowTime; // the weapon wheel open: time slows, as the web game's
+      if (pad.keyboard !== undefined) keyboardLast = pad.keyboard;
       const t0 = Date.now();
       burn(); // (a burning car goes up whatever you're doing: flying the free camera, or a plane, too)
       // the desktops' keyboard and mouse (src/input/keymap.ts): the keys held and pressed, as the controller's
@@ -1701,7 +1710,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         vehicle: mode === "pilot" && ownPlane
           ? t(`Your ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - floorAt(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`)
           : mode === "drive" ? `${carYear} ${t(cycling ? "bicycle" : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}` : "",
-        hint,
+        hint: keyedHint(hint, keyboardLast),
         panel: timetable ?? "",
       };
     },
