@@ -1158,8 +1158,9 @@ async function start(): Promise<void> {
           const rz = -Math.sin(p.heading);
           const x = p.x + rx * (off + side * half);
           const z = p.z + rz * (off + side * half);
-          // (on the ground at each edge too: on a slope across the line, its middle's height buried the low edge)
-          return [x, Math.max(ground(p.x, p.z), ground(x, z)) + lift, z];
+          // (at the line's own height across its width, as the sleepers and rails: taken from the ground at each
+          // edge, the ballast rose with the ground by the platforms and covered the track)
+          return [x, ground(p.x, p.z) + lift, z];
         };
         const [a0, a1, b0, b1] = [corner(a, -1), corner(a, 1), corner(b, -1), corner(b, 1)];
         out.push(...a0, ...b0, ...a1, ...a1, ...b0, ...b1);
@@ -1272,12 +1273,8 @@ async function start(): Promise<void> {
         c.width = 512;
         c.height = 256;
         const tex = new THREE.CanvasTexture(c);
-        // standing on the platform, facing the line (as the nameboard)
-        const st = r.stations.find((x) => x.name === spot.name);
-        const tp = trackAt(r, st?.along ?? 0);
-        const brx = Math.cos(tp.heading), brz = -Math.sin(tp.heading);
-        const bside = Math.sign((spot.x - tp.x) * brx + (spot.z - tp.z) * brz) || 1;
-        const board = signBoard(tex, 2.4, 1.2, { facing: Math.atan2(brx * bside, brz * bside), bottom: 1.1 });
+        // standing on the platform, facing the line (as the nameboard; the native game's stands the same way)
+        const board = signBoard(tex, 2.4, 1.2, { facing: spot.facing, bottom: 1.1 });
         board.position.set(spot.x, stand(spot.x, spot.z), spot.z);
         scene.add(board);
         boards.push({ name: spot.name, canvas: c, tex, shown: "" });
