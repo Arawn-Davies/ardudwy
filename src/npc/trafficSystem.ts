@@ -4,6 +4,7 @@ import { CAR_KINDS, carKindFor } from "../player/carKinds";
 import { SEA_LEVEL } from "../shared/look";
 import type { Road } from "../world/roads";
 import { type Vehicle, buildDriveGraph, densityAt, spawnVehicle, stepTraffic, vehiclePose } from "./traffic";
+import { carBodyGeometry, carGlassGeometry } from "../player/carMesh";
 
 /** Cars about at once, at the busiest. */
 export const MAX_TRAFFIC = 36;
@@ -33,13 +34,14 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
   }
   const vehicles: Vehicle[] = [];
   let poses: TrafficPose[] = [];
+  // the player's hatchback's shapes (player/carMesh.ts), a little bigger: the traffic's are family cars
   const body = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1.45, 0.62, 3.3).translate(0, 0.5, 0),
+    carBodyGeometry().scale(1.45 / 1.28, 1.0, 3.3 / 2.93),
     new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.4 }),
     MAX_TRAFFIC,
   );
   const cabin = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1.3, 0.5, 1.75).translate(0, 1.06, 0.15),
+    carGlassGeometry().scale(1.45 / 1.28, 1.0, 3.3 / 2.93),
     new THREE.MeshStandardMaterial({ color: 0x1c2630, roughness: 0.1, metalness: 0.5 }),
     MAX_TRAFFIC,
   );

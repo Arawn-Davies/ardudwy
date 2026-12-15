@@ -17,3 +17,21 @@ test("its wheels are where the car model steers from", () => {
   expect(WHEELBASE).toBeCloseTo(1.9, 1);
   expect(TRACK).toBeCloseTo(1.13, 1);
 });
+
+test("it's modelled, not two boxes: sloped bonnet, lights front and back, plates, mirrors, wheels with rims", () => {
+  const car = buildCarMesh();
+  for (const name of ["headlights", "taillights", "plates", "mirrors", "bumpers", "grille"]) expect(car.getObjectByName(name), name).toBeDefined();
+  let rims = 0;
+  car.traverse((o) => o.name.startsWith("rim") && rims++);
+  expect(rims).toBe(4);
+  // the bonnet slopes down to the nose: the body's top is lower at the front than at the windscreen's foot
+  const body = car.getObjectByName("shell")!.children[0] as THREE.Mesh;
+  body.geometry.computeBoundingBox();
+  const p = body.geometry.getAttribute("position");
+  let noseTop = -Infinity, scuttle = -Infinity;
+  for (let k = 0; k < p.count; k++) {
+    if (p.getZ(k) < -1.3) noseTop = Math.max(noseTop, p.getY(k));
+    if (Math.abs(p.getZ(k) + 0.6) < 0.1) scuttle = Math.max(scuttle, p.getY(k));
+  }
+  expect(noseTop).toBeLessThan(scuttle - 0.1);
+});
