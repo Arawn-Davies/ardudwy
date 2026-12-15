@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { COVER_COLOURS, ROOF_COLOUR, SEA_LEVEL, STRUCTURE_COLOUR, WALL_COLOUR } from "../shared/look";
+import { COVER_COLOURS, SEA_LEVEL, STRUCTURE_COLOUR } from "../shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
 import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, addGates, buildPostAndRail, openAtRoads, parseBarriers, withBarbedWire } from "./barriers";
@@ -14,6 +14,7 @@ import { buildStructureGeometry, fillDropouts } from "./structures";
 import { type CastleGrid, HARLECH, archOver, carveWalks, layStairs, refine } from "./castlePlan";
 import { doorSteps, buildFacadeGeometries, facadeLayout } from "./facades";
 import { buildingOnFloor } from "./storeys";
+import { splitTerraces } from "./terraces";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
@@ -718,7 +719,8 @@ export async function loadWorld(
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.buildings.file));
       // (each measured up from its floor: on a slope, its rooms and its uphill wall keep their height)
-      const all = parseBuildings(JSON.parse(text)).map((b) => buildingOnFloor(b, groundHeight));
+      // (a row of houses mapped as one building split into its houses, terraces.ts)
+      const all = splitTerraces(parseBuildings(JSON.parse(text))).map((b) => buildingOnFloor(b, groundHeight));
       for (const building of all) {
         solid.push(building.points);
         solidBottoms.push(-Infinity);
@@ -734,8 +736,9 @@ export async function loadWorld(
       buildingList = all;
       const buildingGroup = new THREE.Group();
       buildingGroup.name = "buildings";
-      const wallMaterial = new THREE.MeshStandardMaterial({ color: WALL_COLOUR, roughness: 1 });
-      const roofMaterial = new THREE.MeshStandardMaterial({ color: ROOF_COLOUR, roughness: 0.75 });
+      // (each house's own colour by vertex, buildings.ts buildingColours: the stone, painted, the slate)
+      const wallMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1 });
+      const roofMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.75 });
       applyLook(wallMaterial, "wall", photos()); // Harlech's stone walls
       applyLook(roofMaterial, "roof", photos()); // and slate roofs
       // window glass you can see through up close, where the rooms behind are furnished, turning to
@@ -757,7 +760,8 @@ export async function loadWorld(
       for (const [key, list] of byChunk) {
         const build = () => {
         const holesFor = (b: Building) => facadeLayout(b, groundHeight).windows;
-        const { walls, roofs } = buildBuildingGeometries(list, BUILDING_FOOTING, holesFor);
+        const { walls: wallsOnly, roofs, stacks } = buildBuildingGeometries(list, BUILDING_FOOTING, holesFor);
+        const walls = stacks.getAttribute("position").count ? mergeGeometries([wallsOnly, stacks])! : wallsOnly; // (the chimneys, in the walls' stone)
         const wallMesh = new THREE.Mesh(walls, wallMaterial);
         wallMesh.name = `buildings:walls:${key}`;
         const roofMesh = new THREE.Mesh(roofs, roofMaterial);

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ROOF_COLOUR, WALL_COLOUR } from "../shared/look";
 
 export type Building = {
   id: number;
@@ -6,6 +7,8 @@ export type Building = {
   base: number;
   /** Roof height, metres. */
   top: number;
+  /** Which way its roof's ridge runs (a unit x, z), where it's set (a house of a terrace: along the row, terraces.ts). */
+  ridge?: [number, number];
   /** Its floor's level, where that's above its base (storeys.ts buildingOnFloor): its walls are measured up from it. */
   floor?: number;
   /** Footprint corners in world coordinates, flattened and not closed. */
@@ -45,6 +48,8 @@ export function parseBuildings(json: unknown): Building[] {
     }
     const building: Building = { id: o.id as number, base: o.base as number, top: o.top as number, points: pts as number[] };
     if (typeof o.floor === "number" && Number.isFinite(o.floor)) building.floor = o.floor; // (the bake's: measured from its floor)
+    const ridge = o.ridge as unknown;
+    if (Array.isArray(ridge) && ridge.length === 2 && ridge.every((v) => typeof v === "number" && Number.isFinite(v))) building.ridge = [ridge[0], ridge[1]];
     if (typeof o.kind === "string") building.kind = o.kind;
     if (typeof o.name === "string" && o.name) building.name = o.name;
     const d = o.door;
@@ -55,15 +60,42 @@ export function parseBuildings(json: unknown): Building[] {
 
 type V = [number, number, number];
 
-function geometry(positions: number[], normals: number[]): THREE.BufferGeometry {
+function geometry(positions: number[], normals: number[], colours?: number[]): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
   g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(normals), 3));
+  if (colours) g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(colours), 3));
   g.computeBoundingSphere();
   return g;
 }
 
 const PITCH = 0.35; // roof rise per metre of the building's depth: about 35 degrees
+
+/** A number from 0 to 1 for building `id` and `salt`, the same every time (each house's own colour). */
+function hashed(id: number, salt: number): number {
+  let h = (Math.imul(id | 0, 0x9e3779b1) ^ Math.imul(Math.floor(id / 4294967296) | 0, 0x85ebca6b) ^ Math.imul(salt, 0xc2b2ae35)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0;
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+// painted houses (Harlech's are as often painted as bare stone): cream, white, pale grey, and a few pastels
+const PAINTS = [0xeae3d2, 0xf2efe8, 0xdcd8cf, 0xe8dcc0, 0xd9e2e3, 0xe9d7cf, 0xe2e6d3];
+
+/**
+ * A building's walls' colour (multiplying their photo): mostly its stone (WALL_COLOUR) a shade lighter or darker,
+ * a third of them painted; and its roof's, the slate a shade either way. Each house its own, so a row of them
+ * reads as houses, not one block.
+ */
+export function buildingColours(b: Building): { wall: THREE.Color; roof: THREE.Color } {
+  const shade = 0.86 + 0.22 * hashed(b.id, 1);
+  const wall = hashed(b.id, 2) < 0.33 ? new THREE.Color(PAINTS[Math.floor(hashed(b.id, 3) * PAINTS.length)]) : new THREE.Color(WALL_COLOUR).multiplyScalar(shade);
+  const roof = new THREE.Color(ROOF_COLOUR).multiplyScalar(0.85 + 0.3 * hashed(b.id, 4));
+  for (const c of [wall, roof]) (c.r = Math.min(1, c.r)), (c.g = Math.min(1, c.g)), (c.b = Math.min(1, c.b));
+  return { wall, roof };
+}
+
+/** A chimney stack: how far it stands above the ridge, and its size (along the ridge, across it). */
+const STACK = { above: 0.9, along: 0.55, across: 0.8 };
 const MIN_WALL = 2.4; // metres of wall a building keeps below its eaves
 const RECTANGULAR = 0.85; // share of its bounding rectangle a footprint fills to get a gabled roof
 const OVERHANG = 0.25; // metres the roof reaches past the walls
@@ -100,6 +132,14 @@ export function rectangleOf(px: (i: number) => number, pz: (i: number) => number
   return { a0, a1, b0, b1, fill, at, u: [ux, 0, uz] as V, v: [-uz, 0, ux] as V };
 }
 
+/** `rect` turned a quarter, so `u` runs along what was its width. */
+function turned(rect: ReturnType<typeof rectangleOf>): ReturnType<typeof rectangleOf> {
+  const [ux, , uz] = rect.u;
+  const [nx, nz] = [-uz, ux];
+  const at = (a: number, b: number, y: number): V => [a * nx - b * nz, y, a * nz + b * nx];
+  return { ...rect, a0: rect.b0, a1: rect.b1, b0: -rect.a1, b1: -rect.a0, at, u: [nx, 0, nz] as V, v: [-nz, 0, nx] as V };
+}
+
 /** How a building's roof sits: its footprint rectangle, whether it is gabled, the rise, and the eaves height. */
 export function roofOf(b: Building) {
   const n = b.points.length / 2;
@@ -107,7 +147,9 @@ export function roofOf(b: Building) {
   const pz = (i: number) => b.points[(i % n) * 2 + 1];
   let area = 0;
   for (let i = 0; i < n; i++) area += px(i) * pz(i + 1) - px(i + 1) * pz(i);
-  const rect = rectangleOf(px, pz, n, area / 2);
+  let rect = rectangleOf(px, pz, n, area / 2);
+  // (a house of a terrace: its ridge along the row, though it's deeper than it's wide)
+  if (b.ridge && Math.abs(rect.u[0] * b.ridge[0] + rect.u[2] * b.ridge[1]) < 0.5) rect = turned(rect);
   const depth = rect.b1 - rect.b0;
   // (a room's height of wall above its floor, at least: on a slope, its floor's above its base)
   const room = b.top - (b.floor ?? b.base) - MIN_WALL;
@@ -130,11 +172,23 @@ export function buildBuildingGeometries(
   buildings: Building[],
   footing: number,
   holes?: (b: Building) => WallHole[],
-): { walls: THREE.BufferGeometry; roofs: THREE.BufferGeometry } {
+): { walls: THREE.BufferGeometry; roofs: THREE.BufferGeometry; stacks: THREE.BufferGeometry } {
   const wallPos: number[] = [];
   const wallNor: number[] = [];
   const roofPos: number[] = [];
   const roofNor: number[] = [];
+  const wallCol: number[] = [];
+  const roofCol: number[] = [];
+  const stackPos: number[] = [];
+  const stackNor: number[] = [];
+  const stackCol: number[] = [];
+  /** Colour the vertices laid since the last call: the walls and roof of the building just done. */
+  const paint = (c: { wall: THREE.Color; roof: THREE.Color } | undefined) => {
+    if (!c) return;
+    while (wallCol.length < wallPos.length) wallCol.push(c.wall.r, c.wall.g, c.wall.b);
+    while (roofCol.length < roofPos.length) roofCol.push(c.roof.r, c.roof.g, c.roof.b);
+  };
+  let colours: { wall: THREE.Color; roof: THREE.Color } | undefined;
   const tri = (pos: number[], nor: number[], a: V, b: V, c: V, n: V) => {
     // wind the triangle so its front face is on the side the normal points to
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
@@ -146,6 +200,8 @@ export function buildBuildingGeometries(
   };
 
   for (const b of buildings) {
+    paint(colours);
+    colours = buildingColours(b);
     const n = b.points.length / 2;
     const px = (i: number) => b.points[(i % n) * 2];
     const pz = (i: number) => b.points[(i % n) * 2 + 1];
@@ -210,6 +266,23 @@ export function buildBuildingGeometries(
         tri(roofPos, roofNor, e0, e1, r1, normal);
         tri(roofPos, roofNor, e0, r1, r0, normal);
       }
+      // a house's chimney stack, on the ridge at one gable end (a row's houses each with their own)
+      if (Math.abs(area) / 2 < 220) {
+        const c = a1 - STACK.along / 2 - 0.15;
+        const y0 = b.top - rise * 0.5, y1 = b.top + STACK.above;
+        const ha = STACK.along / 2, hb = STACK.across / 2;
+        const p = (a: number, bb: number, y: number) => at(c + a, mid + bb, y);
+        const side = (q0: V, q1: V, q2: V, q3: V, nrm: V) => {
+          tri(stackPos, stackNor, q0, q1, q2, nrm);
+          tri(stackPos, stackNor, q0, q2, q3, nrm);
+        };
+        side(p(-ha, -hb, y0), p(-ha, hb, y0), p(-ha, hb, y1), p(-ha, -hb, y1), back);
+        side(p(ha, -hb, y0), p(ha, hb, y0), p(ha, hb, y1), p(ha, -hb, y1), u);
+        side(p(-ha, -hb, y0), p(ha, -hb, y0), p(ha, -hb, y1), p(-ha, -hb, y1), [-v[0], 0, -v[2]]);
+        side(p(-ha, hb, y0), p(ha, hb, y0), p(ha, hb, y1), p(-ha, hb, y1), v);
+        side(p(-ha, -hb, y1), p(ha, -hb, y1), p(ha, hb, y1), p(-ha, hb, y1), [0, 1, 0]);
+        while (stackCol.length < stackPos.length) stackCol.push(colours.wall.r, colours.wall.g, colours.wall.b);
+      }
       continue;
     }
 
@@ -225,6 +298,7 @@ export function buildBuildingGeometries(
       );
     }
   }
-  return { walls: geometry(wallPos, wallNor), roofs: geometry(roofPos, roofNor) };
+  paint(colours);
+  return { walls: geometry(wallPos, wallNor, wallCol), roofs: geometry(roofPos, roofNor, roofCol), stacks: geometry(stackPos, stackNor, stackCol) };
 }
 

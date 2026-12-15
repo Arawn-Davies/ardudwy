@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { type Building, roofOf } from "./buildings";
+import { splitTerraces } from "./terraces";
+
+const area = (p: number[]) => {
+  let s = 0;
+  for (let i = 0; i < p.length; i += 2) {
+    const j = (i + 2) % p.length;
+    s += p[i] * p[j + 1] - p[j] * p[i + 1];
+  }
+  return s / 2;
+};
+
+// a row 30 m long (x 0 to 30) and 7 m deep (z 0 to 7), its front door on the street side (z 7)
+const row: Building = { id: 500, base: 10, top: 17, points: [0, 0, 30, 0, 30, 7, 0, 7], kind: "residential", door: [15, 7] };
+
+describe("terraces as houses: a row mapped as one building is split into its houses", () => {
+  const houses = splitTerraces([row]);
+  it("splits a 30 m row into houses about 5.5 m wide, filling it exactly", () => {
+    expect(houses.length).toBe(5);
+    const total = houses.reduce((s, h) => s + Math.abs(area(h.points)), 0);
+    expect(total).toBeCloseTo(30 * 7, 3);
+    for (const h of houses) {
+      const xs = h.points.filter((_, i) => i % 2 === 0);
+      expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(6, 3);
+      expect(Math.sign(area(h.points)), "(wound as the row was)").toBe(Math.sign(area(row.points)));
+    }
+  });
+  it("gives each house its own door on the row's street side, each its own id", () => {
+    for (const h of houses) {
+      expect(h.door![1], "on the front").toBeCloseTo(7, 6);
+      const xs = h.points.filter((_, i) => i % 2 === 0);
+      expect(h.door![0]).toBeGreaterThan(Math.min(...xs));
+      expect(h.door![0]).toBeLessThan(Math.max(...xs));
+    }
+    expect(new Set(houses.map((h) => h.id)).size).toBe(5);
+    expect(houses.every((h) => h.id !== row.id)).toBe(true);
+  });
+  it("keeps the row's roof: each house's ridge runs along the street, not front to back", () => {
+    for (const h of houses) {
+      const r = roofOf(h);
+      expect(Math.abs(r.rect.u[0]), "the ridge along x, the row's length").toBeCloseTo(1, 6);
+      expect(r.depth, "the roof spans the house front to back").toBeCloseTo(7, 6);
+    }
+  });
+  it("leaves alone a detached house, a pub or a shop, a named building, and a footprint that isn't a rectangle", () => {
+    const house: Building = { id: 1, base: 0, top: 7, points: [0, 0, 9, 0, 9, 8, 0, 8], kind: "house", door: [4, 8] };
+    const pub: Building = { ...row, id: 2, kind: "pub" };
+    const named: Building = { ...row, id: 3, name: "Plas Newydd" };
+    const ell: Building = { id: 4, base: 0, top: 7, kind: "residential", points: [0, 0, 30, 0, 30, 7, 7, 7, 7, 20, 0, 20], door: [15, 7] };
+    expect(splitTerraces([house, pub, named, ell]).map((b) => b.id)).toEqual([1, 2, 3, 4]);
+  });
+  it("splits a building mapped as a terrace even when it's short", () => {
+    expect(splitTerraces([{ ...row, kind: "terrace", points: [0, 0, 11, 0, 11, 7, 0, 7], door: [5, 7] }]).length).toBe(2);
+  });
+});
