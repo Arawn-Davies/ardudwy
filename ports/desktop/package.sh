@@ -19,6 +19,8 @@ case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*) platform=windows ;;
   *) platform=linux ;;
 esac
+# the Mac game with ANGLE inside it (prebuilt, Firefox's: fetched once, checked, kept)
+if [ "$platform" = macos ]; then ports/desktop/angle.sh; fi
 ports/desktop/native.sh
 # the scenery main.ts builds (platforms, signs, shelters, lamps), captured afresh every time: a stale capture
 # drew last week's platforms over this week's solid ones (you stood waist deep in a slab that wasn't there)

@@ -3,7 +3,7 @@
 cmake_minimum_required(VERSION 3.16)
 # macOS: runs on 11 (Big Sur) and later, whatever the building Mac's version (else it needs that one)
 if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
-  set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING "The oldest macOS the app runs on (ANGLE needs 12)" FORCE)
+  set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0 CACHE STRING "The oldest macOS the app runs on" FORCE)
 endif()
 project(ardudwy_native C CXX)
 set(CMAKE_CXX_STANDARD 17)

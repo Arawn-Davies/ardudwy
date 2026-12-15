@@ -9,8 +9,8 @@ cd "$(dirname "$0")/../.."
 name=package
 gl=ON
 if [ "$1" = "--gles" ]; then name=package-gles; gl=OFF; fi
-# macOS with ANGLE downloaded (ports/desktop/angle.sh): OpenGL ES on Metal, ANGLE inside the app (faster
-# than Apple's OpenGL: docs/desktop-bench.md); without it, OpenGL 4.1
+# macOS with ANGLE fetched (ports/desktop/angle.sh: Firefox's, prebuilt): OpenGL ES on Metal, ANGLE inside the
+# app (faster than Apple's OpenGL: docs/desktop-bench.md); without it, OpenGL 4.1
 angle=""
 if [ "$(uname -s)" = Darwin ] && [ -f ports/build/angle/libEGL.dylib ] && [ -f ports/build/angle/libGLESv2.dylib ]; then
   angle=yes
@@ -34,9 +34,10 @@ if [ -z "$angle" ] && [ -d "$out/Ardudwy.app/Contents/Frameworks" ]; then
 fi
 if [ -n "$angle" ] && [ -d "$out/Ardudwy.app" ]; then
   mkdir -p "$out/Ardudwy.app/Contents/Frameworks"
-  cp ports/build/angle/libEGL.dylib ports/build/angle/libGLESv2.dylib "$out/Ardudwy.app/Contents/Frameworks/"
-  cp ports/build/angle/LICENSE-ANGLE "$out/Ardudwy.app/Contents/Resources/" 2>/dev/null || true
-  echo "with ANGLE $(cut -c1-10 ports/build/angle/commit.txt 2>/dev/null)"
+  cp ports/build/angle/libEGL.dylib ports/build/angle/libGLESv2.dylib ports/build/angle/libmozglue.dylib "$out/Ardudwy.app/Contents/Frameworks/"
+  mkdir -p "$out/Ardudwy.app/Contents/Resources/licences"
+  cp ports/desktop/licences/*.txt "$out/Ardudwy.app/Contents/Resources/licences/"
+  echo "with ANGLE ($(cat ports/build/angle/version.txt 2>/dev/null))"
 fi
 # macOS: sign it ad hoc (Apple Silicon won't run an unsigned program at all)
 if [ -d "$out/Ardudwy.app" ]; then codesign --force --deep -s - "$out/Ardudwy.app"; fi

@@ -63,11 +63,13 @@ ports/desktop/native.sh --gles        # the OpenGL ES flavour, for ANGLE
 ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and zips Ardudwy-<platform>.zip into SHARE_DIR
 ```
 
-- **ANGLE on the Mac** (faster than Apple's OpenGL: `docs/desktop-bench.md`): built in CI with its own
-  toolchain (`.github/workflows/angle.yml`, by hand or when the file changes), downloaded by
-  `ports/desktop/angle.sh` into `ports/build/angle/`. With it there, `native.sh` builds the OpenGL ES app and
-  puts ANGLE in `Ardudwy.app/Contents/Frameworks` (the app points SDL at it); without it, the app uses
-  OpenGL 4.1.
+- **ANGLE on the Mac** (faster than Apple's OpenGL: `docs/desktop-bench.md`): prebuilt, Mozilla's, out of a
+  pinned Firefox release. `ports/desktop/angle.sh` downloads it from Mozilla's archive, checks it against the
+  SHA-256 Mozilla publishes, and takes out libEGL, libGLESv2 and the libmozglue they link against, into
+  `ports/build/angle/`. Building it ourselves took about an hour of CI a time. Electron and Firefox ESR no
+  longer ship it as separate libraries. With it there, `native.sh` builds the OpenGL ES app and puts ANGLE in
+  `Ardudwy.app/Contents/Frameworks`, with its licences (`ports/desktop/licences/`); the app points SDL at it.
+  Without it, the app uses OpenGL 4.1.
 - **Graphics**: desktop OpenGL, core profile (4.1 on macOS, 3.3 or later elsewhere); the Switch, and the
   `--gles` flavour, use OpenGL ES 3.0. One renderer and one copy of each shader for both
   (`core/src/gl.h`, `ARDUDWY_DESKTOP_GL`).
@@ -100,7 +102,7 @@ ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and 
 - **The bench**: `Ardudwy --bench` times the ten reference views in `ports/views.json` (1920×1080, or
   `--size`; `--retina` at the screen's own sharpness) and writes `bench.csv`. On macOS, double-click
   `bench.command` beside the app.
-- **macOS 12 or later** (Apple Silicon; ANGLE, bundled, needs 12). **Unsigned**: the Mac app is signed ad hoc. The first time, macOS says it can't check it: open it from
+- **macOS 11 or later** (Apple Silicon; the bundled ANGLE runs from 10.15). **Unsigned**: the Mac app is signed ad hoc. The first time, macOS says it can't check it: open it from
   System Settings, Privacy & Security, "Open Anyway".
 - **CI** builds the macOS app on every push (the `desktop` job), without the world.
 
