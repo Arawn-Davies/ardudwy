@@ -126,6 +126,8 @@ export const CY: Record<string, string> = {
   "Good as new.": "Cystal â newydd.",
   "A car, as ordered. E to get in.": "Car, fel y gofynnwyd. E i fynd i mewn.",
   "A bicycle. E to ride it.": "Beic. E i'w reidio.",
+  "A motorbike. E to ride it.": "Beic modur. E i'w reidio.",
+  "On the motorbike. E to get off.": "Ar y beic modur. E i ddod oddi arno.",
   "You can't go there.": "Allwch chi ddim mynd yno.",
   "Melee": "Agos",
   "Pistols": "Pistolau",
@@ -264,6 +266,7 @@ export const CY: Record<string, string> = {
   "Never mind": "Dim ots",
   "You haul the driver out and take the car.": "Rydych chi'n llusgo'r gyrrwr allan ac yn cymryd y car.",
   "Get off the bike first (E).": "Dewch oddi ar y beic yn gyntaf (E).",
+  "Get off the motorbike first (E).": "Dewch oddi ar y beic modur yn gyntaf (E).",
   "Hold on: one disaster at a time.": "Arhoswch: un trychineb ar y tro.",
   "Your heart's hammering and the edges are going dark. Any more and you'll overdose.": "Mae'ch calon yn curo'n wyllt ac mae'r ymylon yn tywyllu. Rhagor ac fe gewch chi orddos.",
   "Dewi (even odds: a gift, or a beating)": "Dewi (hanner a hanner: rhodd, neu gweir)",
@@ -279,7 +282,7 @@ const MONTHS: Record<string, string> = {
   Jul: "Gorff", Aug: "Awst", Sep: "Medi", Oct: "Hyd", Nov: "Tach", Dec: "Rhag",
 }; // prettier-ignore
 const AIRCRAFT: Record<string, string> = { "light aircraft": "awyren ysgafn", "twin-jet airliner": "awyren jet ddwy injan", "tri-jet wide-body": "awyren jet dair injan" };
-const CARS: Record<string, string> = { hatchback: "car bach", SUV: "SUV", bicycle: "beic" };
+const CARS: Record<string, string> = { hatchback: "car bach", SUV: "SUV", bicycle: "beic", motorbike: "beic modur" };
 
 // Text with numbers or names in it
 const PATTERNS: [RegExp, (...m: string[]) => string][] = [
@@ -310,8 +313,8 @@ const PATTERNS: [RegExp, (...m: string[]) => string][] = [
   [/^Holding: (.+) ×(\d+) \(T to change, G to take\)$/, (_, s, n) => `Yn eich llaw: ${s} ×${n} (T i newid, G i gymryd)`],
   [/^Drink: ([\d.]+) units(.*)$/, (_, u, how) => `Diod: ${u} uned${how.includes("steaming") ? " (yn chwil)" : how.includes("merry") ? " (yn llon)" : ""}`],
   [/^Your (.+?) · (\d+) kn · (\d+) ft · throttle (\d+)%$/, (_, a, kn, ft, th) => `Eich ${AIRCRAFT[a] ?? a} · ${kn} not · ${ft} tr · sbardun ${th}%`],
-  [/^(\d{4}) (hatchback|SUV|bicycle) · wrecked$/, (_, y, c) => `${CARS[c]} ${y} · yn racs`],
-  [/^(\d{4}) (hatchback|SUV|bicycle) · damage (\d+)%$/, (_, y, c, d) => `${CARS[c]} ${y} · difrod ${d}%`],
+  [/^(\d{4}) (hatchback|SUV|bicycle|motorbike) · wrecked$/, (_, y, c) => `${CARS[c]} ${y} · yn racs`],
+  [/^(\d{4}) (hatchback|SUV|bicycle|motorbike) · damage (\d+)%$/, (_, y, c, d) => `${CARS[c]} ${y} · difrod ${d}%`],
 ];
 
 /** `text` in the chosen language (English as written; Welsh where there's Welsh for it). */

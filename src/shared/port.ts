@@ -74,6 +74,8 @@ import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
 import { type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
 import { SWIM_LIFT, buildHumanFigure, strideAfter } from "../npc/human";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
+import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_POWER, MOTORBIKE_SEED, MOTORBIKE_TOP, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "../items/motorbikes";
+import { buildMotorbikeMesh, turnMotorbike } from "../items/motorbikeMesh";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "../items/bikeMesh";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, newCar, nitrousText, stepCar } from "../player/car";
 import { coast, driveStep } from "../player/drive";
@@ -219,7 +221,7 @@ let you:
       /** The aircraft you're flying, if you are. */
       flying: () => Aircraft | undefined;
       /** God Mode: a car or bicycle beside you (aircraft not yet), and mending your car. */
-      spawn: (kind: "car" | "plane" | "jet" | "widebody" | "bike") => string;
+      spawn: (kind: "car" | "plane" | "jet" | "widebody" | "bike" | "motorbike") => string;
       repairCar: () => void;
       /** Where you are and what you're in, as the web game saves it (indoors: on the doorstep). */
       snapshot: () => Pick<SaveState, "mode" | "camera" | "yaw" | "pitch" | "walker" | "car">;
@@ -233,7 +235,7 @@ let you:
     }
   | undefined;
 /** The bicycles parked about the place (the web game's 90, in its colours), once the town's made. */
-let bikes: { x: number; z: number; heading: number; mesh: THREE.Group }[] = [];
+let bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean }[] = [];
 
 /** The fighting, the police, your health: the web game's own (combat/session.ts), once the town's made. */
 let combat: ReturnType<typeof createCombat> | undefined;
@@ -709,6 +711,14 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     spawn: (what) => {
       const me = walker.pos;
       const ax = me.x - Math.sin(yaw) * 2, az = me.z - Math.cos(yaw) * 2; // ahead of you
+      if (what === "motorbike") {
+        const mesh = buildMotorbikeMesh(motorbikeColourFor({ x: ax, z: az })); // (the paint it'll be ridden in)
+        mesh.position.set(ax, ground(ax, az), az);
+        mesh.rotation.set(0, yaw, STAND_LEAN);
+        movers.add(mesh);
+        bikes.push({ x: ax, z: az, heading: yaw, mesh, motor: true });
+        return "A motorbike. Y to ride it.";
+      }
       if (what === "bike") {
         const mesh = buildBikeMesh(bikeColourFor({ x: ax, z: az })); // (the paint it'll be ridden in)
         mesh.position.set(ax, ground(ax, az), az);
@@ -836,7 +846,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let paint = 0xb4202a;
   // on a bicycle: the car is parked where it was, the bike ridden with the car's handling at a bike's power
   // one ridden bike in each paint a parked bike may have, the one you got on shown (it was always blue)
-  const riderBikes = new Map(BIKE_COLOURS.map((c) => [c, buildBikeMesh(c, true)]));
+  const riderBikes = new Map<number, THREE.Group>(BIKE_COLOURS.map((c) => [c, buildBikeMesh(c, true)]));
+  // the ridden motorbike, in each paint one may have (keyed apart from the bicycles': the paint, negated)
+  for (const c of MOTORBIKE_COLOURS) riderBikes.set(-c - 1, buildMotorbikeMesh(c, true));
+  let leanHeading = 0; // the heading a frame ago: how fast it turns, for the motorbike's lean
   let pedals = 0; // the ridden bike's cranks, and its wheels' turn (radians)
   let spokes = 0;
   for (const r of riderBikes.values()) {
@@ -844,7 +857,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     carMesh.add(r);
   }
   const isRider = (c: THREE.Object3D) => [...riderBikes.values()].includes(c as THREE.Group);
-  let cycling: { carAt: { x: number; z: number; heading: number; damage: number }; colour: number } | undefined;
+  let cycling: { carAt: { x: number; z: number; heading: number; damage: number }; colour: number; motor?: boolean } | undefined;
   const showBikeBody = (on: boolean) => {
     const paint = riderBikes.get(cycling?.colour ?? BIKE_COLOURS[0]) ?? riderBikes.get(BIKE_COLOURS[0]);
     for (const c of carMesh.children) c.visible = isRider(c) ? on && c === paint : c === driver.group ? c.visible : !on;
@@ -857,7 +870,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     if (spot) {
       Object.assign(spot, { x: car.x, z: car.z, heading: car.heading });
       spot.mesh.position.set(car.x, ground(car.x, car.z), car.z);
-      spot.mesh.rotation.set(0, car.heading, 0.25);
+      spot.mesh.rotation.set(0, car.heading, spot.motor ? STAND_LEAN : 0.25);
       spot.mesh.visible = true;
     }
     const { carAt } = cycling;
@@ -970,7 +983,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     if (indoors || mode === "pilot" || mode === "fly" || riding || onBus !== undefined) return;
     // on a bike: off it first (as the web game's), or it's your parked car you'd be put beside
     if (cycling) {
-      say(t("Get off the bike first (E).").replace(/\(E\)/, "(Y)"));
+      say(t(cycling?.motor ? "Get off the motorbike first (E)." : "Get off the bike first (E).").replace(/\(E\)/, "(Y)"));
       return;
     }
     // in the car (a wreck too): out you get first, then it's brought to you, or the garage takes it
@@ -1177,16 +1190,18 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         }
       }
       if (best) {
-        cycling = { carAt: { x: car.x, z: car.z, heading: car.heading, damage: car.damage }, colour: (best.mesh.userData.colour as number | undefined) ?? bikeColourFor(best) };
+        const paint = (best.mesh.userData.colour as number | undefined) ?? bikeColourFor(best);
+        cycling = { carAt: { x: car.x, z: car.z, heading: car.heading, damage: car.damage }, colour: best.motor ? -paint - 1 : paint, motor: best.motor };
         best.mesh.visible = false;
         car = newCar(best.x, best.z, best.heading);
-        car.tune = BIKE_POWER;
-        car.topSpeed = BIKE_TOP;
+        car.tune = best.motor ? MOTORBIKE_POWER : BIKE_POWER;
+        car.topSpeed = best.motor ? MOTORBIKE_TOP : BIKE_TOP;
+        leanHeading = car.heading;
         stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
         showBikeBody(true);
         mode = "drive";
         lookRound = 0;
-        say(t("On your bike. E to get off.").replace(/\bE\b/, "Y"));
+        say(t(best.motor ? "On the motorbike. E to get off." : "On your bike. E to get off.").replace(/\bE\b/, "Y"));
         return;
       }
     }
@@ -1419,7 +1434,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         }
       }
       // the car's pull (a bicycle's pedals), and God Mode's
-      car.tune = (cycling ? BIKE_POWER : CAR_KINDS[kind].power) * (god.on ? god.carPower : 1);
+      car.tune = (cycling ? (cycling.motor ? MOTORBIKE_POWER : BIKE_POWER) : CAR_KINDS[kind].power) * (god.on ? god.carPower : 1);
       if (god.on && god.noCarDamage) car.damage = 0;
       // on foot, ZR fights (as the web game's RT); the D-pad goes through the weapon slots
       you!.attack = mode === "walk" && (pad.throttle ?? 0) > 0.5;
@@ -1681,8 +1696,19 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         pedals = crankAfter(pedals, ridden);
         spokes = wheelAfter(spokes, ridden);
         const shown = riderBikes.get(cycling.colour) ?? riderBikes.get(BIKE_COLOURS[0]);
-        if (shown) turnBike(shown, pedals, spokes);
-        driver.ride(riderTargets(pedals));
+        if (cycling.motor) {
+          // on a motorbike: feet on the pegs, the wheels turning, leaning into the turns (items/motorbikes.ts)
+          if (shown) turnMotorbike(shown, spokes);
+          driver.ride(motorbikeTargets());
+          if (dt > 0) {
+            const turn = Math.atan2(Math.sin(car.heading - leanHeading), Math.cos(car.heading - leanHeading)) / dt;
+            carMesh.rotation.z = leanInto(car.speed, turn);
+          }
+          leanHeading = car.heading;
+        } else {
+          if (shown) turnBike(shown, pedals, spokes);
+          driver.ride(riderTargets(pedals));
+        }
       } else if (mode === "drive") driver.sit();
       driver.group.visible = mode === "drive";
       lastCam = cam;
@@ -1751,7 +1777,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           : talking ? { say: t(talking.tree[talking.node].say), choices: talking.tree[talking.node].choices.map((c) => t(c.text)), pick: talking.pick } : undefined,
         vehicle: mode === "pilot" && ownPlane
           ? t(`Your ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - floorAt(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`) + nitrousText(ownPlane, t)
-          : mode === "drive" ? `${carYear} ${t(cycling ? "bicycle" : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}${nitrousText(car, t)}` : "",
+          : mode === "drive" ? `${carYear} ${t(cycling ? (cycling.motor ? "motorbike" : "bicycle") : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}${nitrousText(car, t)}` : "",
         hint: keyedHint(hint, keyboardLast),
         panel: timetable ?? "",
       };
@@ -2093,6 +2119,14 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
     movers.add(mesh);
     return { ...b, mesh };
   });
+  // and motorbikes, fewer, on their stands (as the web game's: items/motorbikes.ts)
+  for (const b of placeBikes(roads, MOTORBIKES, MOTORBIKE_SEED)) {
+    const mesh = buildMotorbikeMesh(motorbikeColourFor(b));
+    mesh.position.set(b.x, ground(b.x, b.z), b.z);
+    mesh.rotation.set(0, b.heading, STAND_LEAN);
+    movers.add(mesh);
+    bikes.push({ ...b, mesh, motor: true });
+  }
   // packets lie indoors too, a third of the houses with a door (the buildings are read before the town)
   loot = createLoot(people.graph, ground, scatterIndoors(buildings, (b) => floorLevel(b as Building, floorAt), 0.33, 4321));
   airport = createAirport(airfieldData, ground, (o) => movers.add(o), (o) => movers.remove(o), clockNow);

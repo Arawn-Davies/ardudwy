@@ -58,3 +58,10 @@ test("a bare give says how to use it, and gives nothing", () => {
   expect(runCommand("give", d)[0]).toMatch(/^! give/);
   expect(given).toEqual([]);
 });
+
+test("spawn motorbike puts a motorbike beside you", () => {
+  const asked: string[] = [];
+  const out = runCommand("spawn motorbike", { spawn: (k: string) => (asked.push(k), `a ${k}`) } as never);
+  expect(asked).toEqual(["motorbike"]);
+  expect(out).toEqual(["a motorbike"]);
+});

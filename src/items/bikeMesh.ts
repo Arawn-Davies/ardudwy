@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { FIGURE_SCALE } from "../npc/human";
+import { type Parts, painted, tube } from "./parts";
 
 // A bicycle laid out as a real one for the people's figure (npc/human.ts: hips 0.9 high, legs 0.9 long, arms
 // 0.64), in its units, then drawn at the people's own scale (FIGURE_SCALE), so a rider's feet reach the pedals
@@ -41,24 +42,6 @@ export function pedalAt(crank: number, side: -1 | 1): THREE.Vector3 {
   const a = crank + (side > 0 ? 0 : Math.PI);
   return new THREE.Vector3(side * PEDAL_OUT, BB.y - CRANK * Math.cos(a), BB.z + CRANK * Math.sin(a)); // (the bottom pedal going back as you ride)
 }
-
-type Parts = THREE.BufferGeometry[];
-const painted = (parts: Parts, g: THREE.BufferGeometry, hex: number) => {
-  const c = new THREE.Color(hex);
-  const n = g.attributes.position.count;
-  const rgb = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) rgb.set([c.r, c.g, c.b], i * 3);
-  g.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
-  parts.push(g.index ? g.toNonIndexed() : g);
-};
-/** A tube from `a` to `b`, `r` thick. */
-const tube = (parts: Parts, a: THREE.Vector3, b: THREE.Vector3, r: number, hex: number) => {
-  const len = a.distanceTo(b);
-  const g = new THREE.CylinderGeometry(r, r, len, 6, 1);
-  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
-  g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
-  painted(parts, g, hex);
-};
 
 /** A wheel about its own hub (at the origin): its tyre, rim, hub and spokes. */
 function wheelParts(parts: Parts) {

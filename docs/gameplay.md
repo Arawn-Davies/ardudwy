@@ -88,7 +88,27 @@ Cars are hatchbacks (small, about 84 mph flat out) or SUVs (bigger and stronger,
 
 ### Bicycles
 
-Bicycles stand about the towns (blue on the map). E gets on and off; it goes where you leave it.
+Bicycles stand about the towns (blue on the map). E gets on and off; it goes where you leave it. You pedal:
+the cranks turn with the distance you ride, your feet on the pedals.
+
+### Motorbikes
+
+Motorbikes stand on their side stands about the towns, fewer than the bicycles, and show on the map as
+bikes do. E gets on and off. A motorbike pulls a little harder than a car, tops out at about 105 mph, and leans
+into the turns, more the faster and tighter you go.
+
+### Nitrous
+
+Hold Shift (L3 on a controller) in a car, on a bike or motorbike, or in an aircraft for a burst of power. The
+tank lasts six seconds, fills again in fifteen, and run dry it waits for a fifth of a tank before it burns again.
+The vehicle line under the place name shows how much is left.
+
+### Water
+
+The sea, the lakes, the reservoir and the rivers are water. No car or bike drives into them; an aircraft that
+lands on water, or rolls onto it, ditches. On foot you wade the shallows on the bottom and swim out of your
+depth: slowly, your head and shoulders out, no jumping, and a fall into water doesn't hurt. Swim to a low bank and
+you climb out.
 
 ### Trains and coaches
 
@@ -257,7 +277,7 @@ quick actions come first, at the top: the spawns, every weapon, five of everythi
   the time of day.
 - **What it can hand you.** Every weapon, five of every substance (or five of one you choose), full
   health, £1,000, a repaired car, and teleporting to any town, station or pub.
-- **Spawning.** A car, a bicycle, a light aircraft, a twin-jet or a wide-body.
+- **Spawning.** A car, a bicycle, a motorbike, a light aircraft, a twin-jet or a wide-body.
 
 The command console (`` ` ``) does much of the same from the keyboard. See
 [controls.md](controls.md#the-command-console).

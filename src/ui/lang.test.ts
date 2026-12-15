@@ -60,3 +60,9 @@ test("every menu label, page title, map key entry and controller button has Wels
   const missing = wanted.filter((s) => CY[s] === undefined);
   expect(missing).toEqual([]);
 });
+
+test("the motorbike's line under the place name, in Welsh", () => {
+  useLang("cy");
+  expect(t("2019 motorbike · damage 4%")).toBe("beic modur 2019 · difrod 4%");
+  useLang("en");
+});

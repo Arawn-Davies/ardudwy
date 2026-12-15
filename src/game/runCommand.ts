@@ -15,7 +15,7 @@ export type CommandDeps = {
   teleport: (x: number, z: number) => void;
   /** The places you can go by name (towns, villages, stations, the airfield). */
   spots: () => Spot[];
-  spawn?: (kind: "car" | "plane" | "jet" | "widebody" | "bike") => string;
+  spawn?: (kind: "car" | "plane" | "jet" | "widebody" | "bike" | "motorbike") => string;
   combat: {
     give(id: string): boolean;
     equip(id: string): unknown;
@@ -71,7 +71,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
     }
     case "spawn":
       if (!d.spawn) return ["! Nothing to spawn here."];
-      return a0 === "car" || a0 === "plane" || a0 === "jet" || a0 === "widebody" || a0 === "bike" ? [d.spawn(a0)] : ["! spawn car|plane|jet|widebody|bike"];
+      return a0 === "car" || a0 === "plane" || a0 === "jet" || a0 === "widebody" || a0 === "bike" || a0 === "motorbike" ? [d.spawn(a0)] : ["! spawn car|plane|jet|widebody|bike|motorbike"];
     case "give": {
       if (!a0) return ["! give <weapon>|all|ammo|<drug> [n]|drugs"]; // (an empty name matches every weapon)
       // substances: give drugs (five of each), or give <substance> [how many]
