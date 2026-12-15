@@ -218,16 +218,103 @@ export function boardLines(name: string, minutes: number, day: number, rail: Rai
   return boardFor(name, minutes, day, rail, 3).map((r) => ({ due: hhmm(r.due), to: r.to, status: r.status, onTime: r.status === "On time" }));
 }
 
-/** A rail replacement coach: white, with a red band and dark windows; the regular bus: red, a cream band. */
+/**
+ * A rail replacement coach (white, a red band) or the regular bus (red, a cream band), 11.5 m long and 2.5 m
+ * wide, its front along -Z, on six wheels: its body's corners rounded, a deep windscreen and the destination
+ * blind over it, the side windows, the door at the front on the kerb side, lights front and back, mirrors.
+ */
 export function buildCoach(bus = false): THREE.Group {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(2.5, 3.0, 11.5), new THREE.MeshStandardMaterial({ color: bus ? 0xb3202a : 0xf4f4f0, roughness: 0.5 }));
-  body.position.y = 1.9;
-  const band = new THREE.Mesh(new THREE.BoxGeometry(2.52, 0.5, 11.52), new THREE.MeshStandardMaterial({ color: bus ? 0xf1e6c8 : 0xc8102e, roughness: 0.5 }));
-  band.position.y = 1.2;
-  const glass = new THREE.Mesh(new THREE.BoxGeometry(2.54, 0.9, 10.5), new THREE.MeshStandardMaterial({ color: 0x223040, roughness: 0.1, metalness: 0.3 }));
-  glass.position.y = 2.6;
-  g.add(body, band, glass);
+  const L = 11.5, W = 2.5, H = 3.2, FLOOR = 0.45;
+  const paint = new THREE.MeshStandardMaterial({ color: bus ? 0xb3202a : 0xf4f4f0, roughness: 0.45, metalness: 0.15 });
+  const bandM = new THREE.MeshStandardMaterial({ color: bus ? 0xf1e6c8 : 0xc8102e, roughness: 0.5 });
+  const glassM = new THREE.MeshStandardMaterial({ color: 0x1d2a36, roughness: 0.08, metalness: 0.4 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.9 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0xb4b8bc, roughness: 0.3, metalness: 0.7 });
+  const lamp = new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0x605a40 });
+  const tail = new THREE.MeshStandardMaterial({ color: 0xb01010, emissive: 0x400404 });
+  const amber = new THREE.MeshStandardMaterial({ color: 0xffb020, emissive: 0x6a4000 });
+  const named = <T extends THREE.Object3D>(o: T, name: string) => ((o.name = name), o);
+  // the body: a box with its upright edges rounded (its plan a rounded rectangle, extruded up)
+  const plan = new THREE.Shape();
+  const r = 0.35;
+  plan.moveTo(-W / 2 + r, -L / 2);
+  plan.lineTo(W / 2 - r, -L / 2);
+  plan.quadraticCurveTo(W / 2, -L / 2, W / 2, -L / 2 + r);
+  plan.lineTo(W / 2, L / 2 - r);
+  plan.quadraticCurveTo(W / 2, L / 2, W / 2 - r, L / 2);
+  plan.lineTo(-W / 2 + r, L / 2);
+  plan.quadraticCurveTo(-W / 2, L / 2, -W / 2, L / 2 - r);
+  plan.lineTo(-W / 2, -L / 2 + r);
+  plan.quadraticCurveTo(-W / 2, -L / 2, -W / 2 + r, -L / 2);
+  const bodyG = new THREE.ExtrudeGeometry(plan, { depth: H, bevelEnabled: false, curveSegments: 4 });
+  bodyG.rotateX(-Math.PI / 2); // (the plan's y as -z; extruded upwards)
+  bodyG.scale(1, 1, -1);
+  bodyG.translate(0, FLOOR, 0);
+  bodyG.computeVertexNormals();
+  const body = new THREE.Mesh(bodyG, paint);
+  g.add(body);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(W + 0.02, 0.4, L - 0.7), bandM);
+  band.position.y = FLOOR + 0.75;
+  g.add(band);
+  // the side windows, a long dark band each side above the band
+  for (const s of [-1, 1]) {
+    const w = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.05, L - 2.6), glassM);
+    w.position.set(s * (W / 2 + 0.01), FLOOR + 1.85, 0.5);
+    g.add(w);
+  }
+  // the windscreen, deep, and the destination blind over it; the rear window
+  const screen = named(new THREE.Mesh(new THREE.BoxGeometry(W - 0.3, 1.45, 0.03), glassM), "windscreen");
+  screen.position.set(0, FLOOR + 1.7, -L / 2 - 0.01);
+  const blind = named(new THREE.Mesh(new THREE.BoxGeometry(W - 0.6, 0.28, 0.03), amber), "destination");
+  blind.position.set(0, FLOOR + 2.68, -L / 2 - 0.012);
+  const rear = new THREE.Mesh(new THREE.BoxGeometry(W - 0.6, 0.8, 0.03), glassM);
+  rear.position.set(0, FLOOR + 2.1, L / 2 + 0.01);
+  g.add(screen, blind, rear);
+  // the door, at the front on the kerb side (the left: driving on the left)
+  const door = named(new THREE.Mesh(new THREE.BoxGeometry(0.04, 2.2, 1.0), glassM), "door");
+  door.position.set(-W / 2 - 0.015, FLOOR + 1.15, -L / 2 + 1.1);
+  g.add(door);
+  // lights
+  const heads = named(new THREE.Group(), "headlights");
+  const tails = named(new THREE.Group(), "taillights");
+  for (const s of [-1, 1]) {
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.04), lamp);
+    h.position.set(s * 0.85, FLOOR + 0.45, -L / 2 - 0.01);
+    heads.add(h);
+    const t = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.5, 0.04), tail);
+    t.position.set(s * 1.0, FLOOR + 0.6, L / 2 + 0.01);
+    tails.add(t);
+  }
+  g.add(heads, tails);
+  // the mirrors, out on arms at the front corners
+  const mirrors = named(new THREE.Group(), "mirrors");
+  for (const s of [-1, 1]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.35, 0.2), black);
+    m.position.set(s * (W / 2 + 0.18), FLOOR + 2.0, -L / 2 + 0.05);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.04), black);
+    arm.position.set(s * (W / 2 + 0.08), FLOOR + 2.2, -L / 2 + 0.05);
+    mirrors.add(m, arm);
+  }
+  g.add(mirrors);
+  // a bumper at each end
+  for (const z of [-L / 2 + 0.06, L / 2 - 0.06]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.3, 0.14), black);
+    b.position.set(0, FLOOR + 0.1, z);
+    g.add(b);
+  }
+  // six wheels: the front axle, and the two at the back (a tag axle)
+  const tyreG = new THREE.CylinderGeometry(0.5, 0.5, 0.32, 16).rotateZ(Math.PI / 2);
+  const hubG = new THREE.CylinderGeometry(0.28, 0.28, 0.34, 10).rotateZ(Math.PI / 2);
+  for (const z of [-L / 2 + 2.4, L / 2 - 2.8, L / 2 - 1.75]) {
+    for (const s of [-1, 1]) {
+      const w = named(new THREE.Mesh(tyreG, black), "wheel");
+      w.position.set(s * (W / 2 - 0.18), 0.5, z);
+      const h = new THREE.Mesh(hubG, metal);
+      h.position.copy(w.position);
+      g.add(w, h);
+    }
+  }
   g.traverse((o) => (o.castShadow = true));
   return g;
 }
