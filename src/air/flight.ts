@@ -4,6 +4,7 @@
  * wings-level touchdown counts as a landing.
  */
 
+import { burnNitrous } from "../player/car";
 import { AIRCRAFT, type AircraftKind } from "./types";
 
 export type Aircraft = {
@@ -25,6 +26,9 @@ export type Aircraft = {
   wrecked: boolean;
   /** Metres a second, up positive. */
   climb: number;
+  /** The nitrous tank, 0 to 1 (unset full), and whether it's burning (car.ts burnNitrous). */
+  nitrous?: number;
+  boosting?: boolean;
   /** Indestructible (God Mode's "vehicles are indestructible"): it bumps down, stops at a wall, floats. */
   unbreakable?: boolean;
 };
@@ -33,7 +37,8 @@ export type Aircraft = {
 /** A stick this close to the middle is let go (a stick at rest, or controls easing back, are never quite 0). */
 const HANDS_OFF = 0.03;
 
-export type FlightInput = { throttle: number; pitch: number; roll: number; yaw: number };
+/** `nitro`: Shift held (L3 on a controller), burning nitrous (car.ts burnNitrous) for more thrust. */
+export type FlightInput = { throttle: number; pitch: number; roll: number; yaw: number; nitro?: boolean };
 
 // each kind's thrust, drag, take-off and stalling speeds, rates and size: see types.ts
 const G = 9.8;
@@ -69,7 +74,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
     a.climb = 0;
     return undefined;
   }
-  const thrust = a.throttle * THRUST;
+  const thrust = a.throttle * THRUST * burnNitrous(a, !!input.nitro && a.throttle > 0, dt);
   // on the ground with the throttle closed, holding it back (S) is the brakes
   const braking = a.grounded && a.throttle === 0 && input.throttle < 0 ? BRAKE : 0;
   const drag = a.speed * a.speed * DRAG + (a.grounded ? ROLLING + braking : 0);

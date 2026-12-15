@@ -480,3 +480,45 @@ test("however long you hold reverse on a bicycle, it backs up no faster than a w
   expect(bike.speed).toBeLessThan(0);
   expect(Math.abs(bike.speed)).toBeLessThanOrEqual(1.6);
 });
+
+const floorIt = (car: Car, seconds: number, nitro: boolean) => {
+  for (let k = 0; k < seconds * 60; k++) stepCar(car, { throttle: 1, steer: 0, handbrake: false, nitro }, 1 / 60, flat);
+};
+
+test("nitrous (Shift held): more pull and a higher top speed, from a tank that runs dry and fills again", () => {
+  const plain = newCar(0, 0, 0), boosted = newCar(0, 0, 0);
+  floorIt(plain, 4, false);
+  floorIt(boosted, 4, true);
+  expect(boosted.speed, "faster after 4 s on the gas").toBeGreaterThan(plain.speed * 1.15);
+  expect(boosted.nitrous, "the tank down").toBeLessThan(0.5);
+  floorIt(boosted, 2.1, true);
+  expect(boosted.nitrous, "run dry (and only just filling)").toBeLessThan(0.01);
+  const atEmpty = boosted.speed;
+  // run dry, it waits for a fifth of a tank before it burns again (not a sputter of each drop as it fills)
+  let burnt = 0;
+  for (let k = 0; k < 120; k++) {
+    stepCar(boosted, { throttle: 1, steer: 0, handbrake: false, nitro: true }, 1 / 60, flat);
+    if (boosted.boosting) burnt++;
+  }
+  expect(burnt, "nothing burnt for 2 s after running dry").toBe(0);
+  floorIt(boosted, 20, false);
+  expect(boosted.nitrous, "filled again").toBe(1);
+  expect(atEmpty).toBeGreaterThan(0);
+});
+
+test("nitrous only burns with your foot down, and lifts a bicycle's limit too", () => {
+  const car = newCar(0, 0, 0);
+  for (let k = 0; k < 60; k++) stepCar(car, { throttle: 0, steer: 0, handbrake: false, nitro: true }, 1 / 60, flat);
+  expect(car.nitrous ?? 1, "coasting: none burnt").toBe(1);
+  const bike = { ...newCar(0, 0, 0), tune: 0.3, topSpeed: 8 };
+  floorIt(bike, 10, true);
+  expect(bike.speed).toBeGreaterThan(8.5);
+});
+
+test("the nitrous gauge on the vehicle line: how full the tank is", async () => {
+  const { nitrousText } = await import("./car");
+  const same = (s: string) => s;
+  expect(nitrousText({}, same)).toBe(" · nitrous 100%");
+  expect(nitrousText({ nitrous: 0.42 }, same)).toBe(" · nitrous 42%");
+  expect(nitrousText({ nitrous: 0 }, (s) => (s === "nitrous" ? "nitro" : s))).toBe(" · nitro 0%");
+});

@@ -197,3 +197,12 @@ test("touching down on water is ditching (wrecked), unless indestructible", asyn
   const dry = newAircraft(0, 0, 0, flat);
   expect(meetObstacles(dry, "landed", undefined, false)).toBe("landed");
 });
+
+test("nitrous in the air (Shift held): more thrust, so faster, from the same tank as a car's", () => {
+  const plain = newAircraft(0, 300, 0, flat), boosted = newAircraft(0, 300, 0, flat);
+  for (const a of [plain, boosted]) Object.assign(a, { grounded: false, speed: 50, throttle: 1 });
+  run(plain, { ...idle, throttle: 1 }, 4);
+  run(boosted, { ...idle, throttle: 1, nitro: true } as typeof idle, 4);
+  expect(boosted.speed).toBeGreaterThan(plain.speed + 5);
+  expect(boosted.nitrous).toBeLessThan(0.5);
+});

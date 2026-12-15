@@ -99,7 +99,7 @@ export function attachControls(
   /** The flight controls from the keys and the controller: throttle change, pitch, roll and rudder, each -1 to 1. */
   /** What you've taken does to your hands and feet (items/impairment.ts): walking and steering pass through it. */
   setImpairment(imp: { move(x: number, y: number, dt: number): [number, number]; steer(v: number, dt: number): number; reset(): void }): void;
-  flightInput(dt?: number): { throttle: number; pitch: number; roll: number; yaw: number };
+  flightInput(dt?: number): { throttle: number; pitch: number; roll: number; yaw: number; nitro: boolean };
   /** Get behind the wheel of your car, if it's within reach (as E does). */
   enterCar(): void;
   /** Bring the car to you, as V does. */
@@ -469,6 +469,7 @@ export function attachControls(
       pitch: clamp1(keyAxis("ArrowDown", "ArrowUp") - pad.y), // back on the stick (down) lifts the nose
       roll: impairment.steer(clamp1(keyAxis("KeyD", "KeyA") + pad.x), dt),
       yaw: keyAxis("KeyZ", "KeyX"),
+      nitro: shift(), // (Shift held, or L3: nitrous)
     }),
     car: () => car,
     update(dt: number) {
@@ -481,7 +482,7 @@ export function attachControls(
         if (mode === "drive") {
           driveStep(
             car,
-            { throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake), steer: impairment.steer(axis("KeyD", "KeyA"), dt), handbrake: held.has("Space") },
+            { throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake), steer: impairment.steer(axis("KeyD", "KeyA"), dt), handbrake: held.has("Space"), nitro: shift() },
             dt,
             floorAt,
             solidAt,
