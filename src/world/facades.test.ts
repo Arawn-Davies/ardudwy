@@ -140,3 +140,18 @@ describe("doorSteps on a slope: each step on the ground under it, none floating,
     }
   });
 });
+
+test("a flight of steps out through a front garden's wall: the wall has a gate there, as the house's path", async () => {
+  const { doorWays } = await import("./facades");
+  const { openAtRoads } = await import("./barriers");
+  const slope = (_x: number, z: number) => (z < 3 ? 1.37 : 0);
+  const ways = doorWays([house], slope);
+  expect(ways.length).toBe(1);
+  // the garden wall, 1.5 m out from the house's front (z 6), across the flight's line
+  const wall = { id: "w", kind: "wall", points: [-5, 7.5, 15, 7.5] };
+  const opened = openAtRoads([wall], ways);
+  expect(opened.length, "the wall in two, a gate between").toBe(2);
+  const gapAt = (x: number) => !opened.some((b) => Math.min(b.points[0], b.points[2]) <= x && Math.max(b.points[0], b.points[2]) >= x);
+  expect(gapAt(5), "open across the flight (the door at x 5)").toBe(true);
+  expect(doorWays([house], () => 0), "no flight, no path").toEqual([]);
+});

@@ -118,6 +118,24 @@ export function doorSteps(b: Building, groundHeight: (x: number, z: number) => n
   return steps;
 }
 
+/**
+ * The path up to each door with a flight of steps (doorSteps), as a footway from the foot of its flight to the
+ * door, as wide as the flight: what a front garden's wall opens for (barriers.ts openAtRoads), the way a real
+ * one has its gate. (A door at the street's level has its way already.)
+ */
+export function doorWays(buildings: Building[], groundHeight: (x: number, z: number) => number): { kind: string; width: number; points: number[] }[] {
+  const ways: { kind: string; width: number; points: number[] }[] = [];
+  for (const b of buildings) {
+    const steps = doorSteps(b, groundHeight);
+    if (!steps.length) continue;
+    const { door } = facadeLayout(b, groundHeight);
+    if (!door) continue;
+    const out = steps.length * STEP_TREAD + 0.8; // (past the foot of the flight)
+    ways.push({ kind: "footway", width: door.w + 0.6, points: [door.x, door.z, door.x + door.nx * out, door.z + door.nz * out] });
+  }
+  return ways;
+}
+
 export function facadeLayout(
   b: Building,
   groundHeight: (x: number, z: number) => number,

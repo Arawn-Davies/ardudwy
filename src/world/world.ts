@@ -12,7 +12,7 @@ import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry, fillDropouts } from "./structures";
 import { type CastleGrid, HARLECH, archOver, carveWalks, layStairs, refine } from "./castlePlan";
-import { doorSteps, buildFacadeGeometries, facadeLayout } from "./facades";
+import { doorSteps, doorWays, buildFacadeGeometries, facadeLayout } from "./facades";
 import { buildingOnFloor } from "./storeys";
 import { splitTerraces } from "./terraces";
 import { coverColourer, decodeCover } from "./landcover";
@@ -659,62 +659,6 @@ export async function loadWorld(
   } catch {
     airfield = undefined;
   }
-  if (manifest.barriers) {
-    try {
-      const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.barriers.file));
-      // the reservoir's boundary wall has a gateway where the access track meets it (the gate hangs there)
-      // never across a road: a gap wherever one crosses a road you can drive
-      const airLines = airfield ? [...airfield.runways.map((r) => ({ kind: "runway", ...r })), ...airfield.taxiways.map((t) => ({ kind: "taxiway", ...t }))] : [];
-      // never across a road or path (a gap wherever one does), and a gate in every field and yard
-      const all = addGates(openAtRoads(withBarbedWire(parseBarriers(JSON.parse(text))), [...roadList, ...airLines], airfield?.aprons ?? []), roadList).flatMap((b) =>
-        cutGateway(b.points, RESERVOIR_GATE, GATEWAY_HALF).map((points) => ({ ...b, points })),
-      );
-      barrierList = all;
-      const barrierGroup = new THREE.Group();
-      barrierGroup.name = "barriers";
-      for (const [kind, spec] of Object.entries(BARRIER_KINDS)) {
-        if (kind === "fence") continue; // fences are posts and rails, below
-        const material = new THREE.MeshStandardMaterial({ color: spec.colour, roughness: 1 });
-        const some = all.filter((b) => b.kind === kind);
-        for (const [key, list] of byTile(some)) {
-          const build = () => {
-            const mesh = new THREE.Mesh(buildBarrierGeometry(list, kind, groundHeight), material);
-            mesh.name = `barriers:${kind}:${key}`;
-            return shade(mesh);
-          };
-          chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
-        }
-      }
-      // barbed-wire fences: wooden posts and three strands of wire
-      const postMaterial = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95 });
-      const wireMaterial = new THREE.LineBasicMaterial({ color: 0x7d8286 });
-      const barbed = all.filter((b) => b.kind === "barbed");
-      for (const [key, list] of byTile(barbed)) {
-        const build = () => {
-          const { posts, wire } = buildBarbedWire(list, groundHeight);
-          const fence = new THREE.Group();
-          fence.name = `barriers:barbed:${key}`;
-          fence.add(new THREE.Mesh(posts, postMaterial), new THREE.LineSegments(wire, wireMaterial));
-          return shade(fence);
-        };
-        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
-      }
-      // ordinary fences: wooden posts and two rails (see-through, as fences are)
-      const fenceMaterial = new THREE.MeshStandardMaterial({ color: 0x7a6248, roughness: 0.9 });
-      for (const [key, list] of byTile(all.filter((b) => b.kind === "fence"))) {
-        const build = () => {
-          const mesh = new THREE.Mesh(buildPostAndRail(list, groundHeight), fenceMaterial);
-          mesh.name = `barriers:fence:${key}`;
-          return shade(mesh);
-        };
-        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
-      }
-      group.add(barrierGroup);
-    } catch (e) {
-      failed.push({ key: "barriers", reason: reasonOf(e) });
-    }
-  }
-
   if (manifest.buildings) {
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.buildings.file));
@@ -798,6 +742,65 @@ export async function loadWorld(
       failed.push({ key: "buildings", reason: reasonOf(e) });
     }
   }
+
+  if (manifest.barriers) {
+    try {
+      const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.barriers.file));
+      // the reservoir's boundary wall has a gateway where the access track meets it (the gate hangs there)
+      // never across a road: a gap wherever one crosses a road you can drive
+      const airLines = airfield ? [...airfield.runways.map((r) => ({ kind: "runway", ...r })), ...airfield.taxiways.map((t) => ({ kind: "taxiway", ...t }))] : [];
+      // never across a road or path (a gap wherever one does), and a gate in every field and yard
+      // (and a gate where a house's flight of steps goes out through its garden wall: facades.ts doorWays)
+      const ways = doorWays(buildingList, groundHeight);
+      const all = addGates(openAtRoads(withBarbedWire(parseBarriers(JSON.parse(text))), [...roadList, ...airLines, ...ways], airfield?.aprons ?? []), roadList).flatMap((b) =>
+        cutGateway(b.points, RESERVOIR_GATE, GATEWAY_HALF).map((points) => ({ ...b, points })),
+      );
+      barrierList = all;
+      const barrierGroup = new THREE.Group();
+      barrierGroup.name = "barriers";
+      for (const [kind, spec] of Object.entries(BARRIER_KINDS)) {
+        if (kind === "fence") continue; // fences are posts and rails, below
+        const material = new THREE.MeshStandardMaterial({ color: spec.colour, roughness: 1 });
+        const some = all.filter((b) => b.kind === kind);
+        for (const [key, list] of byTile(some)) {
+          const build = () => {
+            const mesh = new THREE.Mesh(buildBarrierGeometry(list, kind, groundHeight), material);
+            mesh.name = `barriers:${kind}:${key}`;
+            return shade(mesh);
+          };
+          chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
+        }
+      }
+      // barbed-wire fences: wooden posts and three strands of wire
+      const postMaterial = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95 });
+      const wireMaterial = new THREE.LineBasicMaterial({ color: 0x7d8286 });
+      const barbed = all.filter((b) => b.kind === "barbed");
+      for (const [key, list] of byTile(barbed)) {
+        const build = () => {
+          const { posts, wire } = buildBarbedWire(list, groundHeight);
+          const fence = new THREE.Group();
+          fence.name = `barriers:barbed:${key}`;
+          fence.add(new THREE.Mesh(posts, postMaterial), new THREE.LineSegments(wire, wireMaterial));
+          return shade(fence);
+        };
+        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
+      }
+      // ordinary fences: wooden posts and two rails (see-through, as fences are)
+      const fenceMaterial = new THREE.MeshStandardMaterial({ color: 0x7a6248, roughness: 0.9 });
+      for (const [key, list] of byTile(all.filter((b) => b.kind === "fence"))) {
+        const build = () => {
+          const mesh = new THREE.Mesh(buildPostAndRail(list, groundHeight), fenceMaterial);
+          mesh.name = `barriers:fence:${key}`;
+          return shade(mesh);
+        };
+        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
+      }
+      group.add(barrierGroup);
+    } catch (e) {
+      failed.push({ key: "barriers", reason: reasonOf(e) });
+    }
+  }
+
 
   const structureMaterial = new THREE.MeshStandardMaterial({ color: STRUCTURE_COLOUR, roughness: 1 });
   applyLook(structureMaterial, "castle", photos()); // the castle's masonry
