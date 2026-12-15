@@ -1,6 +1,6 @@
 import { KEY_TILT, KEY_TURN, MOUSE_LOOK } from "../input/gamepad";
 import * as THREE from "three";
-import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
+import { EYE_CLEARANCE, flyInput, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
 import { keepInside } from "../world/interiors";
 import { coast, driveStep } from "./drive";
@@ -25,7 +25,7 @@ const MPH = 2.23694; // metres per second to miles per hour
  * Keyboard and mouse control of the view.
  *
  * Click captures the pointer and the mouse looks around. In fly mode W/S/A/D
- * move, Space/C go up and down and Shift is fast. In walk mode W/S/A/D walk,
+ * move (only while held), Space goes up, Shift down and C is fast. In walk mode W/S/A/D walk,
  * Shift runs and Space jumps, and the camera follows behind the figure. F
  * switches mode: walking starts on the ground beneath the camera, flying
  * starts from where the follow camera is. V brings the car to you, and E gets
@@ -505,7 +505,7 @@ export function attachControls(
           p,
           yaw,
           pitch,
-          { forward: axis("KeyW", "KeyS"), right: axis("KeyD", "KeyA"), up: axis("Space", "KeyC"), boost: shift() },
+          flyInput(held),
           dt,
           flyVelocity,
         );

@@ -7,7 +7,14 @@ export const EYE_CLEARANCE = 1.7;
 
 const SPEED = 22; // metres per second
 const BOOST = 5; // with Shift
-const EASE = 0.4; // seconds: how quickly the camera gathers speed or drifts to a stop
+const EASE = 0.4; // seconds: how quickly the camera gathers speed (it stops at once)
+
+/** The keys flying free (KeyboardEvent codes held): W A S D move, Space up, Shift down, C faster. */
+export function flyInput(held: Set<string>): FlyInput {
+  const on = (code: string) => (held.has(code) ? 1 : 0);
+  const shift = Math.max(on("ShiftLeft"), on("ShiftRight"));
+  return { forward: on("KeyW") - on("KeyS"), right: on("KeyD") - on("KeyA"), up: on("Space") - shift, boost: held.has("KeyC") };
+}
 
 /** Move `pos` for one frame. Yaw 0 looks north (-Z); positive yaw turns left; positive pitch looks up. */
 export function stepFly(
@@ -16,7 +23,7 @@ export function stepFly(
   pitch: number,
   input: FlyInput,
   dt: number,
-  /** Carried from frame to frame, the camera eases up to speed and drifts to a stop; without it, it moves at once. */
+  /** Carried from frame to frame, the camera eases up to speed (and stops at once); without it, it moves at once. */
   velocity?: THREE.Vector3,
 ): void {
   const speed = SPEED * (input.boost ? BOOST : 1);
@@ -30,10 +37,11 @@ export function stepFly(
     pos.z += tz * dt;
     return;
   }
+  // gathering speed eases up to it; slowing (a key let go, or turned away) is at once: it moves only while a
+  // key's held, never drifting on (each way on its own: let go of W while holding D, and it stops going forward)
   const k = 1 - Math.exp(-dt / EASE);
-  velocity.x += (tx - velocity.x) * k;
-  velocity.y += (ty - velocity.y) * k;
-  velocity.z += (tz - velocity.z) * k;
+  const toward = (v: number, t: number) => (t === 0 || v * t < 0 || Math.abs(t) < Math.abs(v) ? t : v + (t - v) * k);
+  velocity.set(toward(velocity.x, tx), toward(velocity.y, ty), toward(velocity.z, tz));
   pos.addScaledVector(velocity, dt);
 }
 

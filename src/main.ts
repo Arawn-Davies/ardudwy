@@ -1757,8 +1757,8 @@ async function start(): Promise<void> {
   let padHeld = new Set<number>();
   const key = (code: string, down: boolean) => window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code }));
   const KEYBOARD_HELP =
-    "Click to look around · W A S D move · Shift fast · Esc menu\n" +
-    "Flying: Space/C up/down · Walking: Space jumps · F switches between flying and walking\n" +
+    "Click to look around · W A S D move · Shift runs · Esc menu\n" +
+    "Flying: Space up, Shift down, C fast · Walking: Space jumps · F switches between flying and walking\n" +
     "V brings the car · E gets in and out · Driving: W/S go and brake, A/D steer, Space handbrake\n" +
     "On foot: click to punch or shoot · 1–5 weapon slots · hold Q weapon wheel · T choose what to take · G take it\n" +
     "M large map · N corner map · E next to a dealer to buy · C talk to someone (on foot)";

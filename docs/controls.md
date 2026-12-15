@@ -59,7 +59,7 @@ it does. A landing faster than about 11 m/s (a 6 m drop) hurts, and from about 3
 ## The free camera
 
 F (View on a controller) switches between walking and the free camera. Flying free, W A S D move,
-Space and C go up and down, and Shift is fast. Switching back puts you on foot exactly where the camera
+Space goes up, Shift down, and C is fast. It moves only while a key's held, and stops when you let go. Switching back puts you on foot exactly where the camera
 was, even in mid-air (and you fall from there).
 
 ## Maps
