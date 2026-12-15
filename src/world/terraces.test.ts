@@ -74,8 +74,17 @@ describe("a row mapped only as a building (`yes`, as most of Harlech is)", () =>
   });
   it("is left whole when it's low (a range of garages or sheds, under two storeys), or too deep for a house", () => {
     const low: Building = { ...yesRow, top: 13 };
-    const deep: Building = { ...yesRow, points: [0, 0, 30, 0, 30, 11, 0, 11], door: [15, 11] };
+    const deep: Building = { ...yesRow, points: [0, 0, 30, 0, 30, 14, 0, 14], door: [15, 14] };
     expect(splitTerraces([low, ...street]).map((b) => b.id)).toContain(row.id);
     expect(splitTerraces([deep, ...street]).map((b) => b.id)).toContain(row.id);
+  });
+  it("is split on an estate mapped as a few long rows (nothing small round them): each row is the other's street", () => {
+    // (Penyrhwylfa, recovered from LiDAR: a row 60 m by 12.2 m, with extensions, and one 40 m by 9.4 m across the way)
+    const a: Building = { id: -1326, base: 10, top: 17, kind: "yes", points: [0, 0, 60, 0, 60, 12.2, 0, 12.2] };
+    const b: Building = { id: -1329, base: 10, top: 17, kind: "yes", points: [10, 30, 49.6, 30, 49.6, 39.4, 10, 39.4] };
+    const out = splitTerraces([a, b]);
+    expect(out.filter((h) => Math.ceil(h.id / 100) === -1326 || h.id === -1326).length).toBeGreaterThan(5);
+    expect(out.map((h) => h.id)).not.toContain(-1326);
+    expect(out.map((h) => h.id)).not.toContain(-1329);
   });
 });

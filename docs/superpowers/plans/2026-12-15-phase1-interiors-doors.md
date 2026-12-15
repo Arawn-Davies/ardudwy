@@ -99,10 +99,13 @@ the PR.
   and 0.4 m is no longer drivable.
 - **Aircraft judge water at the sea's usual level.** A storm surge over the runway doesn't ditch an aircraft
   rolling through it; landing in, or rolling into, the sea, a lake or a river does.
-- **Terraces split from kinds of home, and from `building=yes` rows in a street.** A `yes` row is split only with
-  six or more buildings within 35 m, two storeys or more and 5 to 10 m deep: out in the fields a long `yes`
-  building is a barn or a range of sheds and stays whole. Cost if wrong: a long two-storey farm range inside a
-  hamlet is drawn as houses.
+- **Terraces split from kinds of home, and from `building=yes` rows in a street.** A `yes` row is split only in a
+  street, two storeys or more and 5 to 12.5 m deep. A street is six houses' worth or more with their middles within
+  35 m of the row's footprint, each building counting as the houses a row of its length holds (a shed or a detached
+  house is one); the row's own houses don't count. So Penyrhwylfa's estate, recovered from LiDAR as a few long rows
+  (one 60 m by 12.2 m, the depth taking in back extensions), is split, and a long range alone in a field is not.
+  Across the map 416 `yes` rows split, 204 more than counting buildings by their middles; 11 of those new ones stand
+  over 800 m from any named place. Cost if wrong: those, if they're farm ranges, are drawn as houses.
 - **E at a door is the door,** not a passing traffic car (a car is taken only if nearer than the door).
 - **The castle's drums are drawing only.** The towers are drawn round (castleDrawing.ts) over the survey's square
   cells, which stay what's solid: the drum's edge and the cells differ by up to half a metre. Cost if wrong: at a
@@ -113,3 +116,9 @@ the PR.
   touch, or there are touch points and a phone's user agent; any screen touched before that gets them then. (It
   was "no fine pointer anywhere", and Chrome on many Android phones reports one.) Cost if wrong: a touchscreen
   laptop whose screen is tapped shows the controls over the game.
+- **The native departure boards stand where they are.** Drawn on a 2.4 by 1.2 m plane facing across the line (the
+  web board's, `boardSpots`' facing), the face toward you each the right way round, not as a flat panel on the
+  screen turned to the camera. They're drawn over the scene, without its depth (as the panel was). Cost if wrong:
+  a board shows through a building in front of it.
+- **The ballast lies at the line's own height across its width.** Taking each edge's own ground lifted it over the
+  rails by the platforms; on a slope across the line its low edge stands a little proud of the ground instead.

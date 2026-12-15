@@ -42,7 +42,9 @@ beyond come from OS Terrain 50.
   and stairs are no trouble.
 - **Terraces.** A row of houses mapped as one long building is split into its houses, each with its own
   door, colours, roof and chimneys. That's a row mapped as homes, or one mapped only as a building that
-  stands two storeys high in a street of others (out in the fields a long building is a barn).
+  stands two storeys high in a street: six houses' worth or more round it, a long row counting as the houses it
+  holds, so an estate mapped as a few long rows (Penyrhwylfa's) is split too. Out in the fields a long building
+  is a barn.
 - **Buildings.** Most have a front door facing the nearest road: E goes in. Inside is a room the
   shape of the building, furnished to suit it: a counter and shelves in a shop, a bar in a pub, pews
   in a chapel, a table and sofa in a house. Taller houses have stairs to each floor. You can see

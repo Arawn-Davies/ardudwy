@@ -1878,7 +1878,7 @@ let trainService: ReturnType<typeof createTrainService> | undefined;
  * boards and the replacement coaches: the web game's own (world/busService.ts). */
 let railway: Railway | undefined;
 let busStops: BusStop[] = [];
-let boardAt: { name: string; x: number; y: number; z: number }[] = [];
+let boardAt: { name: string; x: number; y: number; z: number; facing: number }[] = [];
 let coaches: ReturnType<typeof createCoaches> | undefined;
 
 /** The railway (the bake's railway-built.json): the web game's own trains, to its timetable. */
@@ -2591,7 +2591,7 @@ export function keymap(): string {
 export function boards(x: number, z: number, range = 80): string {
   if (!railway || !skyClock) return "[]";
   const near = boardAt.filter((b) => Math.hypot(b.x - x, b.z - z) < range);
-  return JSON.stringify(near.map((b) => [b.x, b.y, b.z, b.name, boardLines(b.name, skyClock!.minutes, skyClock!.day ?? 0, railway!).map((r) => [r.due, r.to, t(r.status), r.onTime])]));
+  return JSON.stringify(near.map((b) => [b.x, b.y, b.z, b.name, b.facing, boardLines(b.name, skyClock!.minutes, skyClock!.day ?? 0, railway!).map((r) => [r.due, r.to, t(r.status), r.onTime])]));
 }
 
 /**

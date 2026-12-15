@@ -14,6 +14,9 @@ class Text {
   ~Text();
   /** Start a frame's text on a `width` x `height` screen. */
   void begin(int width, int height);
+  /** Or on a plane in the world: what's written is in its own units (x right, y down), `plane` taking them to
+   * clip space (a sign standing where it's put, seen in perspective, not turned to face you). */
+  void beginPlane(const glm::mat4& plane);
   /** Write `utf8` at (x, y) pixels from the top left, `size` px tall; `align` 0 left, 1 right, 0.5 centred. */
   void write(const std::string& utf8, float x, float y, float size, glm::vec3 colour = glm::vec3(1), float align = 0, float alpha = 1);
   /** A filled panel, `w` x `h` pixels from (x, y), drawn in order with the text. */
@@ -33,5 +36,7 @@ class Text {
   std::vector<float> verts_;     // x, y, s, t, r, g, b, a per vertex
   unsigned texture_ = 0, program_ = 0, vao_ = 0, vbo_ = 0;
   int width_ = 1, height_ = 1;
+  glm::mat4 plane_{1};
+  bool onPlane_ = false;
   float bakedSize_ = 40;
 };

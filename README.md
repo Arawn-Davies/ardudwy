@@ -13,8 +13,8 @@ late-running Cambrian Coast line, or just wander about.
 
 | | |
 |---|---|
-| ![Harlech castle floodlit at night, the moon over the bay](docs/screenshots/night.jpg) | ![A street in Harlech, below the castle](docs/screenshots/street.jpg) |
-| ![Airliners and light aircraft on the apron at Llanbedr airfield](docs/screenshots/airfield.jpg) | ![Flying a twin-jet airliner along the coast](docs/screenshots/flying.jpg) |
+| ![Harlech castle floodlit at night, the streets lit below](docs/screenshots/night.jpg) | ![A street in Harlech, below the castle](docs/screenshots/street.jpg) |
+| ![Airliners and light aircraft on the apron at Llanbedr airfield](docs/screenshots/airfield.jpg) | ![Flying a light aircraft over Llanbedr airfield and the coast](docs/screenshots/flying.jpg) |
 | ![The map of Harlech, with pubs, dealers and weapons marked](docs/screenshots/map.jpg) | ![The pause menu](docs/screenshots/menu.jpg) |
 
 ## What's in it

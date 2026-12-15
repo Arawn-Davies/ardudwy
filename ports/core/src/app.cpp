@@ -564,6 +564,7 @@ void App::hud(int width, int height) {
   // the corner map, top right; under it where you are, the date, the time and the weather, as the web game's
   const float s = height / 720.0f;
   const float mapSize = 150 * s;
+  drawBoards(width, height);  // (first: in the world, under the HUD, each in a draw of its own)
   if (cornerShown_) map_->draw(width, height, 8 * s, 56 * s, mapSize, view_.x, view_.z, view_.yaw);
   text_->begin(width, height);
   if (cornerShown_ && map_->ready()) drawMarks(view_.x, view_.z, 400, width - 8 * s - mapSize, 56 * s, mapSize, mapSize, true, false);
@@ -643,7 +644,6 @@ void App::hud(int width, int height) {
     text_->rect(cx - 60 * s, cy - 18 * s, 120 * s, 36 * s, glm::vec3(0.04f), 0.85f);
     text_->write(view_.wheelCurrent, cx, cy + 5 * s, 13 * s, glm::vec3(1), 0.5f);
   }
-  drawBoards(width, height);
   // the console's answer, top left under the HUD, as the web game's console lines (! in red: it went wrong)
   if (consoleFor_ > 0 && !consoleOut_.empty()) {
     std::vector<std::string> lines;
@@ -953,26 +953,35 @@ void App::drawBigMap(int width, int height) {
 
 void App::drawBoards(int width, int height) {
   // the departure boards on the platforms, as the web game's (a navy board, the station in amber, the next
-  // three departures, on time in green, late or replaced in red): drawn where each stands, sized by distance
+  // three departures, on time in green, late or replaced in red): 2.4 m by 1.2 m, standing where each is and
+  // facing across the line (each face the right way round), in the web board's 512 x 256 units
+  (void)width;
+  (void)height;
+  const glm::vec3 eye(view_.camX, view_.camY, view_.camZ);
   for (const auto& b : boards_) {
-    const glm::vec4 c = viewProj_ * glm::vec4(b.x, b.y, b.z, 1);
-    if (c.w < 1) continue;  // behind you
-    const float px = (c.x / c.w * 0.5f + 0.5f) * width, py = (0.5f - c.y / c.w * 0.5f) * height;
-    // the web game's sprite is 4 m by 2 m; its height on screen, from how far off it is
-    const float bh = 2.0f / (c.w * std::tan(glm::radians(30.0f))) * height * 0.5f;
-    if (bh < 14) continue;  // too far to read
-    const float bw = bh * 2, k = bh / 256;  // in the web board's 512 x 256 units
-    if (px + bw / 2 < 0 || px - bw / 2 > width || py + bh / 2 < 0 || py - bh / 2 > height) continue;
-    const float x0 = px - bw / 2, y0 = py - bh / 2;
+    const glm::vec3 at(b.x, b.y, b.z);
+    if (glm::length(eye - at) > 80) continue;  // too far off to read
+    // its face toward you: the other side when you're behind it (both faces carry the board)
+    float f = b.facing;
+    if (glm::dot(eye - at, glm::vec3(std::sin(f), 0, std::cos(f))) < 0) f += glm::pi<float>();
+    const glm::vec3 right(std::cos(f), 0, -std::sin(f)), down(0, -1, 0);
+    const float u = 2.4f / 512;  // metres a unit
+    glm::mat4 m(1);
+    m[0] = glm::vec4(right * u, 0);
+    m[1] = glm::vec4(down * u, 0);
+    m[2] = glm::vec4(glm::vec3(std::sin(f), 0, std::cos(f)), 0);
+    m[3] = glm::vec4(at - right * 1.2f + glm::vec3(0, 0.6f, 0), 1);  // its top left corner
+    text_->beginPlane(viewProj_ * m);
     const glm::vec3 amber = rgb(0xffb000);
-    text_->rect(x0, y0, bw, bh, rgb(0x0b1a2e), 1);
-    text_->write(b.name.substr(0, 24), x0 + 16 * k, y0 + 40 * k, 30 * k, amber, 0);
+    text_->rect(0, 0, 512, 256, rgb(0x0b1a2e), 1);
+    text_->write(b.name.substr(0, 24), 16, 40, 30, amber, 0);
     for (size_t i = 0; i < b.rows.size(); i++) {
       const auto& r = b.rows[i];
-      text_->write(r.due + " " + r.to.substr(0, 16), x0 + 16 * k, y0 + (96 + 56 * float(i)) * k, 24 * k, amber, 0);
-      text_->write(r.status, x0 + 16 * k, y0 + (122 + 56 * float(i)) * k, 24 * k, r.onTime ? rgb(0x7ee07a) : rgb(0xff6b4a), 0);
+      text_->write(r.due + " " + r.to.substr(0, 16), 16, 96 + 56 * float(i), 24, amber, 0);
+      text_->write(r.status, 16, 122 + 56 * float(i), 24, r.onTime ? rgb(0x7ee07a) : rgb(0xff6b4a), 0);
     }
-    if (b.rows.empty()) text_->write("No more trains today", x0 + 16 * k, y0 + 110 * k, 24 * k, amber, 0);
+    if (b.rows.empty()) text_->write("No more trains today", 16, 110, 24, amber, 0);
+    text_->end();
   }
 }
 

@@ -192,6 +192,7 @@ class Script {
   struct Board {
     float x, y, z;
     std::string name;
+    float facing;  // radians, 0 faces +z: across the line, as the web game's board on its posts
     struct Row {
       std::string due, to, status;
       bool onTime;

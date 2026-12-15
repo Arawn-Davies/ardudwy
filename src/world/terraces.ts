@@ -13,12 +13,12 @@ const HOMES = new Set(["terrace", "house", "residential", "semidetached_house"])
 const STREET = 6;
 const NEIGHBOURHOOD = 35;
 const TWO_STOREYS = 5;
-const HOUSE_DEPTH: [number, number] = [5, 10];
+const HOUSE_DEPTH: [number, number] = [5, 12.5]; // (a LiDAR footprint takes in the back extensions: 12 m deep)
 
 /**
  * `buildings` with each row of houses split into its houses: a building mapped as a terrace, or a home whose
  * footprint is a long rectangle (11 m or more, at least 1.8 times as long as it's deep, 4.5 to 12 m deep), or one
- * mapped only as a building that's such a row in a street of others (STREET: 5 to 10 m deep, two storeys), not
+ * mapped only as a building that's such a row in a street of others (STREET: 5 to 12.5 m deep, two storeys), not
  * named (a named one is a single place: Plas Newydd, a hotel). Each house a slice of the row, as wide as the row
  * divides evenly near HOUSE; its door on the row's street side (its mapped door's), off-centre (in mirrored pairs,
  * as terraces are built); its ridge along the row; its id the row's times 100, plus its number.
@@ -34,7 +34,12 @@ export function splitTerraces(buildings: Building[]): Building[] {
   return out;
 }
 
-/** Whether a building stands in a street: STREET others or more with their middles within NEIGHBOURHOOD of its. */
+/**
+ * Whether a building stands in a street: STREET houses or more round it, counted from the buildings with their
+ * middles within NEIGHBOURHOOD of its footprint, each as many houses as a row of its length would hold (an
+ * estate mapped as a few long rows is a street of them; a farmyard's sheds are a house apiece). Its own houses
+ * don't count: a long range alone in a field stays whole.
+ */
 function streetCounter(buildings: Building[]): (b: Building) => boolean {
   const middle = (b: Building) => {
     let x = 0, z = 0;
@@ -44,21 +49,47 @@ function streetCounter(buildings: Building[]): (b: Building) => boolean {
     }
     return [x / (b.points.length / 2), z / (b.points.length / 2)];
   };
-  const cells = new Map<string, number[][]>();
+  // (the houses' worth of each: a row's length over a house's width, if it's no deeper than a house)
+  const worth = (b: Building) => {
+    const p = b.points, n = p.length / 2;
+    let long = 0, short = Infinity;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, e = Math.hypot(p[j * 2] - p[i * 2], p[j * 2 + 1] - p[i * 2 + 1]);
+      long = Math.max(long, e);
+      short = Math.min(short, e);
+    }
+    return n === 4 && short <= HOUSE_DEPTH[1] ? Math.max(1, Math.round(long / HOUSE)) : 1;
+  };
+  const cells = new Map<string, { b: Building; m: number[]; worth: number }[]>();
+  const CELL = 100;
   for (const b of buildings) {
     const m = middle(b);
-    const key = `${Math.floor(m[0] / NEIGHBOURHOOD)},${Math.floor(m[1] / NEIGHBOURHOOD)}`;
-    (cells.get(key) ?? cells.set(key, []).get(key)!).push(m);
+    const key = `${Math.floor(m[0] / CELL)},${Math.floor(m[1] / CELL)}`;
+    (cells.get(key) ?? cells.set(key, []).get(key)!).push({ b, m, worth: worth(b) });
   }
   return (b) => {
     const [x, z] = middle(b);
-    const ci = Math.floor(x / NEIGHBOURHOOD), cj = Math.floor(z / NEIGHBOURHOOD);
-    let n = -1; // (itself)
+    const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
+    let n = 0;
     for (let i = ci - 1; i <= ci + 1; i++)
       for (let j = cj - 1; j <= cj + 1; j++)
-        for (const m of cells.get(`${i},${j}`) ?? []) if (Math.hypot(m[0] - x, m[1] - z) <= NEIGHBOURHOOD) n++;
+        for (const o of cells.get(`${i},${j}`) ?? []) if (o.b !== b && distanceTo(b.points, o.m[0], o.m[1]) <= NEIGHBOURHOOD) n += o.worth;
     return n >= STREET;
   };
+}
+
+/** How far (x, z) is from the footprint `p` (0 inside it). */
+function distanceTo(p: number[], x: number, z: number): number {
+  const n = p.length / 2;
+  let inside = false, best = Infinity;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = p[i * 2], zi = p[i * 2 + 1], xj = p[j * 2], zj = p[j * 2 + 1];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    const dx = xj - xi, dz = zj - zi, l = dx * dx + dz * dz;
+    const t = l ? Math.max(0, Math.min(1, ((x - xi) * dx + (z - zi) * dz) / l)) : 0;
+    best = Math.min(best, Math.hypot(xi + t * dx - x, zi + t * dz - z));
+  }
+  return inside ? 0 : best;
 }
 
 function split(b: Building, inStreet: boolean): Building[] | undefined {
