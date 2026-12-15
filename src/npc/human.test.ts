@@ -22,7 +22,7 @@ test("a figure can sit, knees forward, at the wheel", () => {
   const { group, sit } = buildHumanFigure(0);
   sit();
   group.updateMatrixWorld(true);
-  const legs = box(group.getObjectByName("leftLeg")!);
+  const legs = box(group.getObjectByName("leftLeg")!.parent!); // (the whole leg: thigh and shin)
   expect(legs.min.y).toBeGreaterThan(0.4); // the feet are off the ground, level with the hips
   expect(legs.min.z).toBeLessThan(-0.3); // legs out in front
 });
@@ -36,7 +36,7 @@ test("it has a head, a body, two arms and two legs", () => {
 
 test("walking swings each leg forward in turn, with the opposite arm", () => {
   const { group, animate } = buildHumanFigure(0);
-  const footZ = (name: string) => box(group.getObjectByName(name)!).min.z;
+  const footZ = (name: string) => box(group.getObjectByName(name)!.parent!).min.z; // (the whole leg: thigh and shin)
   animate(Math.PI / 2); // left leg forward
   group.updateMatrixWorld(true);
   expect(footZ("leftLeg")).toBeLessThan(footZ("rightLeg") - 0.15); // forward is -z

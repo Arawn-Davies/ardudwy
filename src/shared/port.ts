@@ -74,7 +74,7 @@ import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
 import { type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
 import { SWIM_LIFT, buildHumanFigure, strideAfter } from "../npc/human";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
-import { BIKE_SEAT, buildBikeMesh } from "../items/bikeMesh";
+import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "../items/bikeMesh";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, newCar, nitrousText, stepCar } from "../player/car";
 import { coast, driveStep } from "../player/drive";
 import { buildCarMesh, setCarPaint, setCarShape } from "../player/carMesh";
@@ -836,7 +836,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let paint = 0xb4202a;
   // on a bicycle: the car is parked where it was, the bike ridden with the car's handling at a bike's power
   // one ridden bike in each paint a parked bike may have, the one you got on shown (it was always blue)
-  const riderBikes = new Map(BIKE_COLOURS.map((c) => [c, buildBikeMesh(c)]));
+  const riderBikes = new Map(BIKE_COLOURS.map((c) => [c, buildBikeMesh(c, true)]));
+  let pedals = 0; // the ridden bike's cranks, and its wheels' turn (radians)
+  let spokes = 0;
   for (const r of riderBikes.values()) {
     r.visible = false;
     carMesh.add(r);
@@ -1673,6 +1675,15 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       carMesh.position.set(car.x, car.y, car.z);
       carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean));
+      // pedalling (as the web game's): the cranks turned by the distance ridden, the rider's feet on them
+      if (cycling && mode === "drive") {
+        const ridden = Math.abs(car.speed) * dt;
+        pedals = crankAfter(pedals, ridden);
+        spokes = wheelAfter(spokes, ridden);
+        const shown = riderBikes.get(cycling.colour) ?? riderBikes.get(BIKE_COLOURS[0]);
+        if (shown) turnBike(shown, pedals, spokes);
+        driver.ride(riderTargets(pedals));
+      } else if (mode === "drive") driver.sit();
       driver.group.visible = mode === "drive";
       lastCam = cam;
       // the shakes, and down on the ground for a moment after a trip

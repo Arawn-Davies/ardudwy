@@ -18,7 +18,7 @@ import { AIRCRAFT } from "./air/types";
 import { setWrecked } from "./world/wreck";
 import { type Aircraft, meetObstacles, stepAircraft } from "./air/flight";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "./items/bikes";
-import { BIKE_SEAT, buildBikeMesh } from "./items/bikeMesh";
+import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "./items/bikeMesh";
 import { alarm, damage } from "./npc/behaviour";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
@@ -918,7 +918,9 @@ async function start(): Promise<void> {
     return { ...b, mesh };
   });
   // one ridden bike in each paint a parked bike may have, the one you got on shown (it was always blue)
-  const riderBikes = new Map(BIKE_COLOURS.map((c) => [c, buildBikeMesh(c)]));
+  const riderBikes = new Map(BIKE_COLOURS.map((c) => [c, buildBikeMesh(c, true)]));
+  let pedals = 0; // the ridden bike's cranks, and its wheels' turn (radians)
+  let spokes = 0;
   for (const r of riderBikes.values()) {
     r.visible = false;
     carMesh.add(r);
@@ -2424,8 +2426,20 @@ async function start(): Promise<void> {
     driver.group.visible = controls.mode() === "drive";
     // on a bicycle you sit on its saddle (in the middle, over the back wheel), not in the car's
     // right-hand-drive seat that the same figure uses when driving
-    if (cycling) driver.group.position.set(0, BIKE_SEAT.y, BIKE_SEAT.z);
-    else driver.group.position.set(0.3, 0.38 + (CAR_KINDS[carKind].scale[1] - 1) * 0.9, 0.25);
+    // (pedalling: the cranks turned by the distance ridden, the rider's feet on them; bikeMesh.ts)
+    if (cycling) {
+      const bike = controls.car();
+      const ridden = Math.abs(bike?.speed ?? 0) * dt;
+      pedals = crankAfter(pedals, ridden);
+      spokes = wheelAfter(spokes, ridden);
+      const shown = riderBikes.get(riderPaint);
+      if (shown) turnBike(shown, pedals, spokes);
+      driver.group.position.set(0, BIKE_SEAT.y, BIKE_SEAT.z);
+      driver.ride(riderTargets(pedals));
+    } else {
+      driver.group.position.set(0.3, 0.38 + (CAR_KINDS[carKind].scale[1] - 1) * 0.9, 0.25);
+      driver.sit();
+    }
     {
       // coming down hard off a crest, a wall or a cliff hurts whoever is driving
       const car = controls.car();
