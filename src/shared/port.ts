@@ -1239,7 +1239,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         walker.pos.z = at.z;
         walker.pos.y = f.plan.floor0;
         walker.vy = 0;
-        say(t(f.arrival).replace(/\bE\b/, "Y").replace(/press C/, "press B"));
+        // (in the keys you're using: written for the keyboard, as the web game's; on a controller, its buttons)
+        say(keyboardLast ? t(f.arrival) : t(f.arrival).replace(/\bE\b/, "Y").replace(/press C/, "press B"));
         return;
       }
     }

@@ -17,6 +17,7 @@ export function pubNamesOf(buildings: Building[]): Map<number, string> {
     const b = buildings.find((x) => x.id === pub.building);
     if (!b) continue;
     b.kind = "pub";
+    b.name = pub.name; // (the game's name for it everywhere: inside, on its sign, on the map)
     names.set(b.id, pub.name);
   }
   return names;
