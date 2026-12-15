@@ -18,7 +18,7 @@ export type GodState = {
   rapidFire: boolean;
   /** The wanted level held at this many stars, or -1 to leave it to the game. */
   wantedLock: number;
-  /** Cars take no damage. */
+  /** Vehicles are indestructible: cars and bikes take no damage, aircraft bump down, stop at walls and float. */
   noCarDamage: boolean;
   /** Game time runs at this many times its usual pace; 0 stops the clock. */
   timeScale: number;

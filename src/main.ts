@@ -16,7 +16,7 @@ import { createMinimap, type MapMarker } from "./ui/minimap";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as planeInReachOf, spawnPlane } from "./air/airport";
 import { AIRCRAFT } from "./air/types";
 import { setWrecked } from "./world/wreck";
-import { type Aircraft, stepAircraft } from "./air/flight";
+import { type Aircraft, meetObstacles, stepAircraft } from "./air/flight";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "./items/bikes";
 import { BIKE_SEAT, buildBikeMesh } from "./items/bikeMesh";
 import { alarm, damage } from "./npc/behaviour";
@@ -2983,27 +2983,13 @@ async function start(): Promise<void> {
     {
       const secs = now / 1000;
       if (controls.mode() === "pilot" && !ownPlane.wrecked) {
+        ownPlane.unbreakable = god.on && god.noCarDamage; // (indestructible: aircraft too)
         let ev = stepAircraft(ownPlane, controls.flightInput(dt), dt, airGround);
         // flying into a building or the castle, below its top, is a crash too; on the ground it stops you (a
         // crash if fast)
-        if (!ownPlane.wrecked && obstacles && airTops && ownPlane.y < topNear(ownPlane.x, ownPlane.z, 2, airTops)) {
-          const c = resolve(ownPlane.x, ownPlane.z, 2, obstacles);
-          {
-            if (ownPlane.grounded && ownPlane.speed < 12) {
-              ownPlane.x = c.x;
-              ownPlane.z = c.z;
-              ownPlane.speed = 0;
-            } else {
-              ownPlane.wrecked = true;
-              ev = "crash";
-            }
-          }
-        }
-        // touching down on water isn't a landing: it's ditching
-        if (ev === "landed" && wet(ownPlane.x, ownPlane.z)) {
-          ownPlane.wrecked = true;
-          ev = "crash";
-        }
+        // (touching down on water isn't a landing: it's ditching; flight.ts meetObstacles, as the ports')
+        const into = !ownPlane.wrecked && obstacles && airTops && ownPlane.y < topNear(ownPlane.x, ownPlane.z, 2, airTops) ? resolve(ownPlane.x, ownPlane.z, 2, obstacles) : undefined;
+        ev = meetObstacles(ownPlane, ev, into, ev === "landed" && wet(ownPlane.x, ownPlane.z));
         if (ev === "takeoff") overlay.say("Airborne.");
         if (ev === "landed") overlay.say("Down safely.");
         if (ev === "crash") {

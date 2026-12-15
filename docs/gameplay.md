@@ -249,7 +249,8 @@ unlocked and you're reminded once.
 God Mode, in the pause menu, bends the rules while it's switched on. It's kept between visits. Its
 quick actions come first, at the top: the spawns, every weapon, five of everything, full health,
 £1,000, sobering up, mending the car and starting a disaster.
-- **Rules you can switch off.** Infinite health, sanity or ammo, rapid fire, no car damage, and the
+- **Rules you can switch off.** Infinite health, sanity or ammo, rapid fire, indestructible vehicles (cars, bikes
+  and aircraft: they bump down, stop at a wall and float, and never wreck), and the
   wanted level held at any number of stars. Infinite health is on to start with, and `god on` in the
   console turns it on: then nothing hurts you at all, not a fall, a train or a burning car.
 - **What you can tune.** The speed of time, walking speed, car power, traffic, fixed weather and

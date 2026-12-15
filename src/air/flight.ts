@@ -25,6 +25,8 @@ export type Aircraft = {
   wrecked: boolean;
   /** Metres a second, up positive. */
   climb: number;
+  /** Indestructible (God Mode's "vehicles are indestructible"): it bumps down, stops at a wall, floats. */
+  unbreakable?: boolean;
 };
 
 /** Each -1 to 1 (throttle: up/down change; the rest held deflections). */
@@ -129,9 +131,42 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
       a.climb = 0;
       return "landed";
     }
+    if (a.unbreakable) {
+      // indestructible: down on its wheels however it came, a good deal slower, and nothing broken
+      a.grounded = true;
+      a.pitch = 0;
+      a.roll = 0;
+      a.climb = 0;
+      a.speed *= 0.3;
+      return undefined;
+    }
     a.wrecked = true;
     a.speed = 0;
     return "crash";
   }
   return undefined;
+}
+
+/**
+ * What a step met besides the ground, the same in both games: `into` where it's pushed clear to, if it was
+ * flown into a building or the castle below its top; `wet` if it's over water. Into a building is a crash,
+ * except slowly on the ground (it stops against it); touching down on water is ditching. An indestructible one
+ * stops against the wall and floats. Returns the step's event, "crash" if this wrecked it.
+ */
+export function meetObstacles(a: Aircraft, ev: ReturnType<typeof stepAircraft>, into: { x: number; z: number } | undefined, wet: boolean): ReturnType<typeof stepAircraft> {
+  if (into && !a.wrecked) {
+    if ((a.grounded && a.speed < 12) || a.unbreakable) {
+      a.x = into.x;
+      a.z = into.z;
+      a.speed = 0;
+    } else {
+      a.wrecked = true;
+      return "crash";
+    }
+  }
+  if (ev === "landed" && wet && !a.unbreakable) {
+    a.wrecked = true;
+    return "crash";
+  }
+  return ev;
 }

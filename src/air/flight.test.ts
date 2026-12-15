@@ -157,3 +157,43 @@ test("backing up and steering turns it the way a car reversing does", () => {
   for (let i = 0; i < 200; i++) stepAircraft(a, { throttle: -1, pitch: 0, roll: 0, yaw: 1 }, 0.05, () => 0);
   expect(a.heading).toBeLessThan(0); // (yaw left forwards turns left, positive; backing, the other way)
 });
+
+test("indestructible (God Mode): diving into the ground, it bumps down on its wheels and isn't wrecked", () => {
+  const hard = newAircraft(0, 60, 0, flat);
+  Object.assign(hard, { grounded: false, speed: 55, throttle: 1, pitch: -0.7, unbreakable: true });
+  const events = run(hard, { ...idle, pitch: -1 }, 5);
+  expect(events).not.toContain("crash");
+  expect(hard.wrecked).toBe(false);
+  expect(hard.grounded).toBe(true);
+  expect(hard.y).toBeGreaterThanOrEqual(0);
+});
+
+test("flown into a building: wrecked; slow on the ground, or indestructible, stopped against it instead", async () => {
+  const { meetObstacles } = await import("./flight");
+  const out = { x: 5, z: -3 };
+  const fast = newAircraft(0, 10, 0, flat);
+  Object.assign(fast, { grounded: false, speed: 60 });
+  expect(meetObstacles(fast, undefined, out, false)).toBe("crash");
+  expect(fast.wrecked).toBe(true);
+  const taxiing = newAircraft(0, 0, 0, flat);
+  taxiing.speed = 5;
+  expect(meetObstacles(taxiing, undefined, out, false)).toBeUndefined();
+  expect([taxiing.x, taxiing.z, taxiing.speed, taxiing.wrecked]).toEqual([5, -3, 0, false]);
+  const god = newAircraft(0, 10, 0, flat);
+  Object.assign(god, { grounded: false, speed: 60, unbreakable: true });
+  expect(meetObstacles(god, undefined, out, false)).toBeUndefined();
+  expect([god.x, god.z, god.speed, god.wrecked]).toEqual([5, -3, 0, false]);
+});
+
+test("touching down on water is ditching (wrecked), unless indestructible", async () => {
+  const { meetObstacles } = await import("./flight");
+  const a = newAircraft(0, 0, 0, flat);
+  expect(meetObstacles(a, "landed", undefined, true)).toBe("crash");
+  expect(a.wrecked).toBe(true);
+  const god = newAircraft(0, 0, 0, flat);
+  god.unbreakable = true;
+  expect(meetObstacles(god, "landed", undefined, true)).toBe("landed");
+  expect(god.wrecked).toBe(false);
+  const dry = newAircraft(0, 0, 0, flat);
+  expect(meetObstacles(dry, "landed", undefined, false)).toBe("landed");
+});

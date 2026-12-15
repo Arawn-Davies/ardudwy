@@ -39,7 +39,7 @@ import { SLOTS, WEAPONS, wheelPick } from "../combat/weapons";
 import { mapMarkers } from "../ui/mapMarkers";
 import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach, spawnPlane } from "../air/airport";
-import { type Aircraft, stepAircraft } from "../air/flight";
+import { type Aircraft, meetObstacles, stepAircraft } from "../air/flight";
 import { AIRCRAFT } from "../air/types";
 import { alarm, damage } from "../npc/behaviour";
 import { createDisasterRun } from "../world/disasters";
@@ -1529,27 +1529,13 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const plane: Aircraft = ownPlane;
         // the web pad's flying: the triggers the throttle, the left stick pitch (back lifts the nose: the
         // stick's raw Y here, down positive, where the web pad's is flipped) and roll
+        plane.unbreakable = god.on && god.noCarDamage; // (indestructible: aircraft too)
         let ev = stepAircraft(plane, { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: -(pad.rudder ?? 0) }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
         // flying into a building or the castle, below its top, is a crash too; on the ground it stops you (a
         // crash if fast)
-        if (!plane.wrecked && obstacles && flownInto(plane.x, plane.y, plane.z, floorAt(plane.x, plane.z))) {
-          const c2 = resolve(plane.x, plane.z, 2, obstacles);
-          {
-            if (plane.grounded && plane.speed < 12) {
-              plane.x = c2.x;
-              plane.z = c2.z;
-              plane.speed = 0;
-            } else {
-              plane.wrecked = true;
-              ev = "crash";
-            }
-          }
-        }
-        // touching down on water isn't a landing: it's ditching (as the web game's)
-        if (ev === "landed" && wetAt(floorAt, plane.x, plane.z)) {
-          plane.wrecked = true;
-          ev = "crash";
-        }
+        // (touching down on water isn't a landing: it's ditching; flight.ts meetObstacles, as the web game's)
+        const into = !plane.wrecked && obstacles && flownInto(plane.x, plane.y, plane.z, floorAt(plane.x, plane.z)) ? resolve(plane.x, plane.z, 2, obstacles) : undefined;
+        ev = meetObstacles(plane, ev, into, ev === "landed" && wetAt(floorAt, plane.x, plane.z));
         if (ev === "takeoff") say(t("Airborne."));
         if (ev === "landed") say(t("Down safely."));
         if (ev === "crash") {

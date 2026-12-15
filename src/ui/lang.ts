@@ -91,7 +91,7 @@ export const CY: Record<string, string> = {
   "Infinite sanity": "Callineb diddiwedd",
   "Infinite ammo": "Bwledi diddiwedd",
   "Rapid fire": "Tanio cyflym",
-  "Cars take no damage": "Dim difrod i geir",
+  "Vehicles are indestructible": "Cerbydau na ellir eu dinistrio",
   "Wanted level": "Lefel yr heddlu",
   "as the game decides": "fel mae'r gêm yn penderfynu",
   "Time speed (x)": "Cyflymder amser (x)",
