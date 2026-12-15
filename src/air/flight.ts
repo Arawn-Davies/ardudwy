@@ -155,7 +155,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
 /**
  * What a step met besides the ground, the same in both games: `into` where it's pushed clear to, if it was
  * flown into a building or the castle below its top; `wet` if it's over water. Into a building is a crash,
- * except slowly on the ground (it stops against it); touching down on water is ditching. An indestructible one
+ * except slowly on the ground (it stops against it); touching down on water, or rolling onto it, is ditching. An indestructible one
  * stops against the wall and floats. Returns the step's event, "crash" if this wrecked it.
  */
 export function meetObstacles(a: Aircraft, ev: ReturnType<typeof stepAircraft>, into: { x: number; z: number } | undefined, wet: boolean): ReturnType<typeof stepAircraft> {
@@ -169,7 +169,8 @@ export function meetObstacles(a: Aircraft, ev: ReturnType<typeof stepAircraft>, 
       return "crash";
     }
   }
-  if (ev === "landed" && wet && !a.unbreakable) {
+  // (down on water, by landing there or rolling onto it: ditched)
+  if ((ev === "landed" || a.grounded) && wet && !a.unbreakable) {
     a.wrecked = true;
     return "crash";
   }

@@ -206,3 +206,17 @@ test("nitrous in the air (Shift held): more thrust, so faster, from the same tan
   expect(boosted.speed).toBeGreaterThan(plain.speed + 5);
   expect(boosted.nitrous).toBeLessThan(0.5);
 });
+
+test("rolling off the runway into the water ditches it too (indestructible, it floats)", async () => {
+  const { meetObstacles } = await import("./flight");
+  const a = newAircraft(0, 0, 0, flat);
+  a.speed = 8;
+  expect(meetObstacles(a, undefined, undefined, true)).toBe("crash");
+  expect(a.wrecked).toBe(true);
+  const god = newAircraft(0, 0, 0, flat);
+  god.unbreakable = true;
+  expect(meetObstacles(god, undefined, undefined, true)).toBeUndefined();
+  const flying = newAircraft(0, 100, 0, flat);
+  Object.assign(flying, { grounded: false, speed: 60 });
+  expect(meetObstacles(flying, undefined, undefined, true), "(over the water in the air: flying)").toBeUndefined();
+});

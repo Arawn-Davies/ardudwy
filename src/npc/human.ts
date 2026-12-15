@@ -75,6 +75,11 @@ function colourFor(look: Part["look"], seed: number, police: boolean, dealer = f
 export const FIGURE_SCALE = 0.6;
 const STRIDE = 1.5 * FIGURE_SCALE; // metres per full cycle of the legs
 
+/** Swimming, how far forward a figure lies (radians from upright): face down, nearly flat in the water. */
+const SWIM_LEAN = 1.3;
+/** Swimming, how far its feet are lifted from where they'd stand: its back at the water's surface (walker.ts SWIM_SINK under it). */
+export const SWIM_LIFT = 1.05;
+
 /** One figure as a scene object, for the player; `animate` poses it at a point in its stride. */
 const POSE: PedestrianPose = { x: 0, z: 0, heading: 0, fallen: 0 };
 export function buildHumanFigure(seed: number): {
@@ -82,6 +87,11 @@ export function buildHumanFigure(seed: number): {
   animate: (phase: number) => void;
   /** Pose as if sitting in a car seat: legs forward, hands out to the wheel. */
   sit: () => void;
+  /**
+   * Swimming at `phase` in its stroke: lying forward, face down, the arms going round in a crawl (one over as the
+   * other pulls) and the legs kicking. Where it is in the water is the caller's (SWIM_LIFT up from its feet).
+   */
+  swim: (phase: number) => void;
   /** Both arms up in the air, or back down. */
   cheer: (up: boolean) => void;
   /** Hold `item` in the right hand (undefined for empty), and raise the arm to aim if `aim`. */
@@ -103,9 +113,11 @@ export function buildHumanFigure(seed: number): {
     group.add(joint);
     joints.push({ joint, part });
   }
+  group.rotation.order = "YXZ"; // (turned to face its way first, then lying forward to swim)
   return {
     group,
     animate(phase: number) {
+      group.rotation.x = 0;
       for (const { joint, part } of joints) joint.rotation.x = part.swing * Math.sin(phase) * part.reach;
       if (held) joints.find((j) => j.part.name === "rightArm")!.joint.rotation.x = Math.PI / 2; // aiming
     },
@@ -126,6 +138,15 @@ export function buildHumanFigure(seed: number): {
           joint.rotation.x = up ? Math.PI * 0.95 : 0;
           joint.rotation.z = up ? (part.name.startsWith("left") ? 0.25 : -0.25) : 0;
         }
+      }
+    },
+    swim(phase: number) {
+      group.rotation.x = -SWIM_LEAN;
+      for (const { joint, part } of joints) {
+        if (part.name === "leftArm") joint.rotation.x = Math.PI + phase; // (straight up past the head, then pulling)
+        else if (part.name === "rightArm") joint.rotation.x = phase;
+        else if (part.name.endsWith("Leg")) joint.rotation.x = part.swing * 0.35 * Math.sin(phase * 3);
+        else joint.rotation.x = 0;
       }
     },
     sit() {

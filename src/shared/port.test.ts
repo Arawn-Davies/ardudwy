@@ -241,3 +241,41 @@ test("indoors the camera stays in the room, whichever way you turn: inside its w
     expect(v.camera.y - v.y, `camera height at step ${k}`).toBeLessThanOrEqual(2.2 + 1e-6);
   }
 });
+
+test("walked into a lake you swim (head and shoulders out, slowly), and climb out on the far bank", async () => {
+  const { setSolids, setWater, setBuildings } = await import("./port");
+  setSolids(blocksBin([]), 64);
+  setBuildings({ buildings: [] });
+  // a lake 10 m across (z -15 to -5) at the ground's own level, as the survey sees one: its surface
+  setWater({ water: [{ id: 9, level: 10, points: [-50, -15, 50, -15, 50, -5, -50, -5] }] });
+  const p = createPlayer(0, 0, flat, places);
+  let v = p.step(still, 1 / 60);
+  let lowest = Infinity, swumAt = 0;
+  for (let k = 0; k < 60 * 30 && v.z > -20; k++) {
+    v = p.step({ ...still, moveY: -1 }, 1 / 60);
+    if (v.z < -7 && v.z > -13) (lowest = Math.min(lowest, v.y)), swumAt++;
+  }
+  expect(lowest, "swimming: feet 1.3 m under the surface").toBeCloseTo(10 - 1.3, 1);
+  expect(swumAt / 60, "slower across the water than walking (6 m at a walk is about 4 s)").toBeGreaterThan(5);
+  expect(v.z, "out on the far bank").toBeLessThan(-16);
+  expect(v.y).toBeCloseTo(10, 1);
+  setWater({ water: [] });
+});
+
+test("a new player starts outdoors, even where the last one was left inside a building", async () => {
+  const { setBuildings, setSolids } = await import("./port");
+  setSolids(blocksBin([]), 64);
+  setBuildings({ buildings: [{ id: 11, kind: "house", base: 10, top: 16, points: [-3, -8, 3, -8, 3, -2, -3, -2], door: [0, -2] }] });
+  const first = createPlayer(0, -0.8, flat, places);
+  let v = first.step({ ...still, keyboard: true } as never, 1 / 60);
+  for (let tries = 0; tries < 2 && !/at the door to leave/.test(v.hint ?? ""); tries++) {
+    v = first.step({ ...still, use: true, keyboard: true } as never, 1 / 60);
+    for (let k = 0; k < 5; k++) v = first.step({ ...still, keyboard: true } as never, 1 / 60);
+  }
+  expect(v.hint).toContain("at the door to leave");
+  const second = createPlayer(0, 20, flat, places);
+  let w = second.step(still, 1 / 60);
+  for (let k = 0; k < 120; k++) w = second.step({ ...still, moveY: -1 }, 1 / 60);
+  expect(w.z, "walking freely outdoors, not held in the first one's room").toBeLessThan(18);
+  setBuildings({ buildings: [] });
+});

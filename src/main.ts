@@ -30,7 +30,7 @@ import { runCommand } from "./game/runCommand";
 import { MAX_POLICE, createCombat } from "./combat/session";
 import { CRIME } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
-import { buildHumanFigure, createCrowd, strideAfter } from "./npc/human";
+import { SWIM_LIFT, buildHumanFigure, createCrowd, strideAfter } from "./npc/human";
 import {
   PEDESTRIANS,
   PEDESTRIAN_RANGE,
@@ -90,10 +90,11 @@ import { buildWeaponMesh } from "./combat/weaponMesh";
 import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { inPoly, publicLand } from "./world/publicLand";
+import { type WaterIndex, indexWater, waterSurface } from "./world/water";
 import { worldSolidParts } from "./world/worldSolids";
 import { createSplashProgress } from "./ui/splash";
 import { mapMarkers } from "./ui/mapMarkers";
-import { fallDamage } from "./player/walker";
+import { fallDamage, swimFloor } from "./player/walker";
 import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "./world/rooms";
 import { PACKET_COLOURS, createLoot } from "./game/loot";
 import { buildGodMode as buildGodModePage } from "./game/godMenu";
@@ -286,6 +287,7 @@ async function start(): Promise<void> {
   scene.add(figure);
   figure.traverse((o) => (o.castShadow = true));
   let stride = 0;
+  let stroke = 0; // swimming: where its arms are in the stroke
   const lastFigure = new THREE.Vector3(NaN, 0, 0);
   const carMesh = buildCarMesh();
   scene.add(carMesh);
@@ -311,13 +313,12 @@ async function start(): Promise<void> {
   let gateLeftWarned = false;
   let solidRebuild: (() => void) | undefined;
   let lastDry = { x: 0, z: 0 };
-  let waterBodies: { level: number; points: number[]; holes?: number[][] }[] = [];
+  let waterIndex: WaterIndex = [];
   /** Water a car can't drive into: a lake or the reservoir, or the sea where the ground is below it. */
-  const wet = (x: number, z: number) => {
-    if (onDeck(x, z)) return false; // a bridge carries you over
-    if (groundAt && groundAt(x, z) < SEA_LEVEL + floodRise - 0.25) return true; // the sea, or a storm surge over the low ground
-    return waterBodies.some((w) => inPoly(w.points, x, z) && !(w.holes ?? []).some((h) => inPoly(h, x, z))); // (an island's dry)
-  };
+  // (water.ts waterSurface, as the ports': the sea, or a storm surge over the low ground; a lake, but not its
+  // island or banks)
+  const surfaceOver = (x: number, z: number) => (onDeck(x, z) || !groundAt ? undefined : waterSurface(x, z, groundAt(x, z), SEA_LEVEL + floodRise, waterIndex));
+  const wet = (x: number, z: number) => surfaceOver(x, z) !== undefined; // (a bridge carries you over)
   let groundAt: ((x: number, z: number) => number) | undefined;
   let floodRise = 0; // metres the sea stands above its usual level in a storm surge
   let onDeck: (x: number, z: number) => boolean = () => false;
@@ -450,7 +451,9 @@ async function start(): Promise<void> {
   scene.add(world.group);
   // everything in range of the start, built before the first frame (shadows are set as each piece is built)
   streamChunks(world.chunks, START.x, START.z, gfx.distance, Infinity);
-  waterBodies = world.water;
+  waterIndex = indexWater(world.water);
+  // (in the water: wading on the bottom in the shallows, swimming out of your depth; walker.ts swimFloor)
+  controls.setSwim((x, z) => (indoors ? { floor: floorAt(x, z), swimming: false } : swimFloor(world.floorHeight(x, z), surfaceOver(x, z), SEA_LEVEL + floodRise)));
   groundAt = world.groundHeight;
   onDeck = world.onBridge;
   floorAt = (x, z) => (indoors ? floorUnder(indoors.plan, x, z, controls.player().y) : Math.max(world.floorHeight(x, z), SEA_LEVEL));
@@ -2990,7 +2993,7 @@ async function start(): Promise<void> {
         // crash if fast)
         // (touching down on water isn't a landing: it's ditching; flight.ts meetObstacles, as the ports')
         const into = !ownPlane.wrecked && obstacles && airTops && ownPlane.y < topNear(ownPlane.x, ownPlane.z, 2, airTops) ? resolve(ownPlane.x, ownPlane.z, 2, obstacles) : undefined;
-        ev = meetObstacles(ownPlane, ev, into, ev === "landed" && wet(ownPlane.x, ownPlane.z));
+        ev = meetObstacles(ownPlane, ev, into, (ev === "landed" || ownPlane.grounded) && wet(ownPlane.x, ownPlane.z));
         if (ev === "takeoff") overlay.say("Airborne.");
         if (ev === "landed") overlay.say("Down safely.");
         if (ev === "crash") {
@@ -3079,7 +3082,14 @@ async function start(): Promise<void> {
     const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(figure.position.x - lastFigure.x, figure.position.z - lastFigure.z);
     lastFigure.copy(figure.position);
     if (moved < 3) stride = strideAfter(stride, moved);
-    player.animate(moved > 1e-4 ? stride : 0);
+    if (controls.swimming()) {
+      // swimming: lying in the water, its back at the surface, the arms going round (slowly, treading water)
+      stroke += dt * (moved > 1e-4 ? 4 : 1.5);
+      figure.position.y += SWIM_LIFT; // (the controls put it at your feet each frame)
+      player.swim(stroke);
+    } else {
+      player.animate(moved > 1e-4 ? stride : 0);
+    }
     const peopleNear = figures.update(
       pedestrians,
       walkGraph,

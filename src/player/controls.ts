@@ -4,7 +4,7 @@ import { EYE_CLEARANCE, flyInput, keepAboveGround, stepFly } from "../camera/fly
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
 import { keepInside } from "../world/interiors";
 import { coast, driveStep } from "./drive";
-import { CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, type Walker, followCamera, stepWalker, HOP_CLEAR, WALKER_RADIUS } from "./walker";
+import { CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, type Walker, followCamera, stepWalker, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive" | "pilot";
 export type ControlState = {
@@ -65,6 +65,10 @@ export function attachControls(
   snapshot(): ControlState;
   /** Multiply walking and running speed. */
   setPace(p: number): void;
+  /** Where the water is, for walking (walker.ts swimFloor): the floor you stand on (or swim at), and whether you swim. */
+  setSwim(fn: (x: number, z: number) => { floor: number; swimming: boolean }): void;
+  /** Swimming now (out of your depth, on foot). */
+  swimming(): boolean;
   /** Called first when E is pressed; returning true means it was used (a door). */
   setUse(fn: () => boolean): void;
   /** The footprint you are inside, which the camera stays within, or undefined outdoors. */
@@ -119,7 +123,9 @@ export function attachControls(
   let lookHeld = false;
   let tell: (text: string) => void = () => {};
   let summonGuard: () => boolean = () => false;
-  const flyVelocity = new THREE.Vector3(); // the free camera eases up to speed and drifts to a stop
+  const flyVelocity = new THREE.Vector3();
+  let swimAt: ((x: number, z: number) => { floor: number; swimming: boolean }) | undefined;
+  let swimNow = false; // the free camera eases up to speed and drifts to a stop
   let pad = { x: 0, y: 0, throttle: 0, brake: 0 };
   let sensitivity = 1;
   let invert = 1;
@@ -354,6 +360,10 @@ export function attachControls(
     setPace: (p: number) => {
       pace = p;
     },
+    setSwim: (fn) => {
+      swimAt = fn;
+    },
+    swimming: () => mode === "walk" && swimNow,
     setUse: (fn: () => boolean) => {
       use = fn;
     },
@@ -519,13 +529,15 @@ export function attachControls(
           yaw -= turnX * KEY_TURN * dt;
           pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch + tiltY * KEY_TILT * dt));
         }
+        swimNow = swimAt ? swimAt(walker.pos.x, walker.pos.z).swimming : false;
         const [right, forward] = impairment.move(axis("KeyD", "KeyA"), axis("KeyW", "KeyS"), dt);
         stepWalker(
           walker,
-          { forward, right, run: shift(), jump: held.has("Space"), pace },
+          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, pace: pace * (swimNow ? SWIM_PACE : 1) },
           yaw,
           dt,
-          (x, z) => Math.max(floorAt(x, z), topAt(x, z, walker.pos.y)), // (up on a wall: the castle's wall-walk)
+          // (up on a wall: the castle's wall-walk; in the water, wading or swimming)
+          (x, z) => Math.max(swimAt ? swimAt(x, z).floor : floorAt(x, z), topAt(x, z, walker.pos.y)),
         );
         // under a parachute: a gentle fall, until you're down
         if (parachute) {

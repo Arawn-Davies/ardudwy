@@ -102,3 +102,18 @@ test("dealers can be told apart by their dark clothes", () => {
   torso.getColorAt(2, c);
   expect(c.getHexString()).toBe(new THREE.Color(0x101010).getHexString());
 });
+
+test("swimming: the figure lies forward in the water, its arms in a crawl (one over as the other pulls), legs kicking", () => {
+  const f = buildHumanFigure(7);
+  const joint = (name: string) => f.group.getObjectByName(name)!.parent!;
+  f.swim(0);
+  expect(f.group.rotation.x, "lying forward, face down").toBeLessThan(-1);
+  const a0 = [joint("leftArm").rotation.x, joint("rightArm").rotation.x];
+  f.swim(Math.PI / 2);
+  const a1 = [joint("leftArm").rotation.x, joint("rightArm").rotation.x];
+  expect(Math.abs(a1[0] - a0[0]), "the arms go round").toBeGreaterThan(1);
+  expect(Math.abs(Math.cos(a1[0]) + Math.cos(a1[1])), "a half turn apart").toBeLessThan(1e-6);
+  expect(f.group.position.y, "(lifted in the water: a swimmer's head and back at the surface)").toBe(0);
+  f.animate(0);
+  expect(f.group.rotation.x, "up on its feet again, walking").toBe(0);
+});

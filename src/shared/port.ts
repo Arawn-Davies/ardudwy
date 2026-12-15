@@ -4,7 +4,7 @@
  * follow camera, the place names, the language, the look), so the two versions can't drift apart.
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
-import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, HOP_CLEAR, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
+import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, HOP_CLEAR, WALKER_RADIUS, followCamera, lookDirection, stepWalker, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "../world/obstacles";
 import { type Decks, deckFloor, decksFromJson } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
@@ -25,8 +25,8 @@ import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem
 import { CAR_LENGTH, besideCar, createTrainService } from "../world/trainService";
 import { avoidPedestrians } from "../npc/pedestrians";
 import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate, zoneTest } from "../world/reservoir";
-import { type Water, parseWater } from "../world/water";
-import { PUBLIC_WAYS, RESERVOIR_WATER, inPoly } from "../world/publicLand";
+import { type Water, type WaterIndex, indexWater, parseWater, waterSurface } from "../world/water";
+import { PUBLIC_WAYS, RESERVOIR_WATER } from "../world/publicLand";
 import { scatterIndoors } from "../items/pickups";
 import { floorLevel } from "../world/storeys";
 import { MAX_POLICE, createCombat } from "../combat/session";
@@ -72,7 +72,7 @@ import { parseRailway, type Railway } from "../world/railway";
 import { applyKeys, digitChoice, keymapJson } from "../input/keymap";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
 import { type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
-import { buildHumanFigure, strideAfter } from "../npc/human";
+import { SWIM_LIFT, buildHumanFigure, strideAfter } from "../npc/human";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
 import { BIKE_SEAT, buildBikeMesh } from "../items/bikeMesh";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, newCar, nitrousText, stepCar } from "../player/car";
@@ -276,16 +276,7 @@ export function setWater(json: unknown): number {
   } catch {
     waterBodies = [];
   }
-  waterBoxes = waterBodies.map((w) => {
-    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    for (let i = 0; i < w.points.length; i += 2) {
-      x0 = Math.min(x0, w.points[i]);
-      x1 = Math.max(x1, w.points[i]);
-      z0 = Math.min(z0, w.points[i + 1]);
-      z1 = Math.max(z1, w.points[i + 1]);
-    }
-    return { w, x0, z0, x1, z1 };
-  });
+  waterBoxes = indexWater(waterBodies);
   buildReservoirZone();
   return waterBodies.length;
 }
@@ -295,14 +286,10 @@ function buildReservoirZone() {
   inReservoir = lake ? zoneTest(lake.points, townRoads.filter((r) => PUBLIC_WAYS.includes(r.kind)), 6) : () => false;
 }
 /** Water a car can't drive into: the sea (or a surge's flood) where the ground's below it, a lake, the reservoir. */
-// (each body's box first, cheap; a bridge's deck stands above the water, so it isn't wet)
-let waterBoxes: { w: Water; x0: number; z0: number; x1: number; z1: number }[] = [];
-const wetAt = (floorAt: FloorAt, x: number, z: number) => {
-  const floor = floorAt(x, z);
-  if (floor < look.SEA_LEVEL + floodRise - 0.25) return true;
-  for (const b of waterBoxes) if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && inPoly(b.w.points, x, z) && !(b.w.holes ?? []).some((h) => inPoly(h, x, z)) && !(floor > b.w.level + 0.5)) return true; // (an island's dry)
-  return false;
-};
+// (water.ts waterSurface, as the web game's; a bridge's deck stands above the water, so it isn't wet)
+let waterBoxes: WaterIndex = [];
+const surfaceOver = (floorAt: FloorAt, x: number, z: number) => waterSurface(x, z, floorAt(x, z), look.SEA_LEVEL + floodRise, waterBoxes);
+const wetAt = (floorAt: FloorAt, x: number, z: number) => surfaceOver(floorAt, x, z) !== undefined;
 
 export function setAirfield(json: unknown): number {
   const a = json as Airfield;
@@ -618,6 +605,7 @@ const deadzone = (v: number) => (Math.abs(v) < settings.deadzone ? 0 : (v - Math
  * driver out of a car in the traffic near you and takes theirs.
  */
 export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJson: unknown, language: Lang = "en") {
+  indoors = undefined; // (a new player starts outdoors, wherever the last was left)
   const floorAt = onDecks(hostFloor);
   useLang(language);
   const places: Places = parsePlaces(placesJson);
@@ -644,6 +632,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   movers.add(figure.group);
   figure.group.add(canopy);
   let stride = 0;
+  let swimming = false; // out of your depth (swimFloor): the figure swims
+  let stroke = 0; // where its arms are in the stroke
   let heldId = "";
   let timetable: string | undefined; // the timetable, while it's up
   let rbChoseAt = -Infinity; // when RB last chose something to take
@@ -1017,7 +1007,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     }
   };
   // (outdoors: the ground, or the top of a wall or building you're up on: the castle's wall-walk)
-  const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : Math.max(floorAt(px, pz), look.SEA_LEVEL, topUnder(px, pz, walker.pos.y, airTops)));
+  // (in the water: wading on the bottom in the shallows, swimming out of your depth; walker.ts swimFloor)
+  const swimHere = (px: number, pz: number) => swimFloor(floorAt(px, pz), surfaceOver(floorAt, px, pz), look.SEA_LEVEL + floodRise);
+  const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : Math.max(swimHere(px, pz).floor, topUnder(px, pz, walker.pos.y, airTops)));
   const leaveIndoors = () => {
     if (!indoors) return;
     movers.remove(indoors.room);
@@ -1535,7 +1527,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // crash if fast)
         // (touching down on water isn't a landing: it's ditching; flight.ts meetObstacles, as the web game's)
         const into = !plane.wrecked && obstacles && flownInto(plane.x, plane.y, plane.z, floorAt(plane.x, plane.z)) ? resolve(plane.x, plane.z, 2, obstacles) : undefined;
-        ev = meetObstacles(plane, ev, into, ev === "landed" && wetAt(floorAt, plane.x, plane.z));
+        ev = meetObstacles(plane, ev, into, (ev === "landed" || plane.grounded) && wetAt(floorAt, plane.x, plane.z));
         if (ev === "takeoff") say(t("Airborne."));
         if (ev === "landed") say(t("Down safely."));
         if (ev === "crash") {
@@ -1596,7 +1588,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // put somewhere (respawned, teleported, out of a car, a save loaded): that's where you are now, not a step
         if (Math.hypot(walker.pos.x - lastWalkerAt.x, walker.pos.z - lastWalkerAt.z) > 1.5) lastWalkerAt = { x: walker.pos.x, z: walker.pos.z };
         const [right, forward] = impairment.move(deadzone(pad.moveX), -deadzone(pad.moveY), dt);
-        stepWalker(walker, { forward, right, run: pad.run, jump: pad.jump, pace: high.pace * (god.on ? god.walkPace : 1) * (wading() ? 0.45 : 1) }, yaw, dt, floorHere);
+        swimming = !indoors && swimHere(walker.pos.x, walker.pos.z).swimming;
+        stepWalker(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere);
         // coming down too hard on your feet hurts, and from high enough it kills
         const hit = fallDamage(walker.landed ?? 0);
         if (hit > 0) combat?.hurt(hit, clockNow, "Fell");
@@ -1668,9 +1661,16 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (moved < 3) stride = strideAfter(stride, moved);
       figure.group.visible = mode === "walk" && !riding && onBus === undefined;
       canopy.visible = parachute;
-      figure.group.position.set(me.x, me.y, me.z);
       figure.group.rotation.y = yaw;
-      figure.animate(moved > 1e-4 ? stride : 0);
+      if (swimming && mode === "walk") {
+        // swimming: lying in the water, its back at the surface, the arms going round (slowly, treading water)
+        stroke += dt * (moved > 1e-4 ? 4 : 1.5);
+        figure.group.position.set(me.x, me.y + SWIM_LIFT, me.z);
+        figure.swim(stroke);
+      } else {
+        figure.group.position.set(me.x, me.y, me.z);
+        figure.animate(moved > 1e-4 ? stride : 0);
+      }
       carMesh.position.set(car.x, car.y, car.z);
       carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean));
       driver.group.visible = mode === "drive";
