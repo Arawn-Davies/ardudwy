@@ -62,7 +62,7 @@ import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "../game/talk";
 import { PRICES, dealerOffer } from "../items/dealers";
 import { type Tree, choose as chooseLine } from "../npc/dialogue";
-import { GOD_DEFAULTS, GOD_KEY, parseGod, type GodState } from "../game/god";
+import { GOD_DEFAULTS, GOD_KEY, keepNitrous, parseGod, type GodState } from "../game/god";
 import { SAVE_KEY, parseSave, serialiseSave, type SaveState } from "../save";
 import { buildGodMode } from "../game/godMenu";
 import { runCommand } from "../game/runCommand";
@@ -1489,6 +1489,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       // the car's pull (a bicycle's pedals), and God Mode's
       car.tune = (cycling ? (cycling.motor ? MOTORBIKE_POWER : BIKE_POWER) : CAR_KINDS[kind].power) * (god.on ? god.carPower : 1);
       if (god.on && god.noCarDamage) car.damage = 0;
+      keepNitrous(god, car);
       // on foot, ZR fights (as the web game's RT); the D-pad goes through the weapon slots
       you!.attack = mode === "walk" && (pad.throttle ?? 0) > 0.5;
       you!.slot = pad.left ? -1 : pad.right ? 1 : 0;
@@ -1592,6 +1593,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // the web pad's flying: the triggers the throttle, the left stick pitch (back lifts the nose: the
         // stick's raw Y here, down positive, where the web pad's is flipped) and roll
         plane.unbreakable = god.on && god.noCarDamage; // (indestructible: aircraft too)
+        keepNitrous(god, plane);
         // on the tug's towbar: where it pulls you, engines idle (as the web game's)
         if (tow) {
           const p = stepTow(tow, dt);

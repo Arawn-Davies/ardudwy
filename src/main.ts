@@ -76,7 +76,7 @@ import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, readPad 
 import { createMenu } from "./ui/menu";
 import { GRAPHICS_KEY, type Graphics, PRESETS, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
 import { BEACH_CAR_PARK, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
-import { GOD_DEFAULTS, type GodState, parseGod, GOD_KEY } from "./game/god";
+import { GOD_DEFAULTS, type GodState, keepNitrous, parseGod, GOD_KEY } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
@@ -2628,6 +2628,7 @@ async function start(): Promise<void> {
       if (car) {
         car.tune = (cycling ? (cycling.motor ? MOTORBIKE_POWER : BIKE_POWER) : CAR_KINDS[carKind].power) * (god.on ? god.carPower : 1); // a bicycle has pedal power
         if (god.on && god.noCarDamage) car.damage = 0;
+        keepNitrous(god, car);
       }
     }
     combat.setModifiers(high);
@@ -3111,6 +3112,7 @@ async function start(): Promise<void> {
       const secs = now / 1000;
       if (controls.mode() === "pilot" && !ownPlane.wrecked) {
         ownPlane.unbreakable = god.on && god.noCarDamage; // (indestructible: aircraft too)
+        keepNitrous(god, ownPlane);
         // on the tug's towbar: where it pulls you, engines idle
         if (tow) {
           const p = stepTow(tow, dt);

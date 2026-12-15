@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { GOD_DEFAULTS, LIMITS, parseGod } from "./god";
+import { GOD_DEFAULTS, LIMITS, keepNitrous, parseGod } from "./god";
 
 test("god mode starts off, with everything at its ordinary value", () => {
   expect(GOD_DEFAULTS.on).toBe(false);
@@ -34,4 +34,17 @@ test("time can be frozen or run very fast; you and the car can be very quick", (
   expect(LIMITS.timeScale[1]).toBeGreaterThanOrEqual(30);
   expect(LIMITS.walkPace[1]).toBeGreaterThanOrEqual(5);
   expect(LIMITS.carPower[1]).toBeGreaterThanOrEqual(5);
+});
+
+test("infinite nitrous: off by default, kept between visits, and keeps the tank full only while God Mode is on", () => {
+  expect(GOD_DEFAULTS.infiniteNitrous).toBe(false);
+  expect(parseGod(JSON.stringify({ infiniteNitrous: true })).infiniteNitrous).toBe(true);
+  const car = { nitrous: 0.1 };
+  keepNitrous({ ...GOD_DEFAULTS, on: false, infiniteNitrous: true }, car);
+  expect(car.nitrous).toBe(0.1);
+  keepNitrous({ ...GOD_DEFAULTS, on: true, infiniteNitrous: false }, car);
+  expect(car.nitrous).toBe(0.1);
+  keepNitrous({ ...GOD_DEFAULTS, on: true, infiniteNitrous: true }, car);
+  expect(car.nitrous).toBe(1);
+  keepNitrous({ ...GOD_DEFAULTS, on: true, infiniteNitrous: true }, undefined); // (on foot: nothing to fill)
 });
