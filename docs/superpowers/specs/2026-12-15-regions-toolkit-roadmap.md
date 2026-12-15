@@ -103,7 +103,7 @@ Gwynedd is about 2,550 km², 30 times today's map. At today's density that is ab
 North Wales' land and life. This phase is the first end goal, before Leicestershire.
 
 - **Named by the owner (2026-12-15), all in scope:**
-  - Llyn Celyn, Llyn Tegid (Bala), Cadair Idris, Cwm Bychan, Cwm Nantcol;
+  - Llyn Celyn, Llyn Tegid (Bala), Cadair Idris, Cwm Bychan, Cwm Nantcol, Maentwrog;
   - Caernarfon, Bangor;
   - Conwy, Llandudno, Old Colwyn.
 - **Boundary note:** Conwy, Llandudno and Old Colwyn are in Conwy County Borough, which lies between Gwynedd and
@@ -112,7 +112,9 @@ North Wales' land and life. This phase is the first end goal, before Leicestersh
   - The area to build is Gwynedd plus Sir Ddinbych plus that strip, not the two counties alone.
   - In Phase 2's sizing that is about 2,535 + 844 km² plus the strip.
 - **Order:**
-  - Cwm Bychan and Cwm Nantcol first: they adjoin today's map, inland of Llanbedr.
+  - First, what adjoins today's map:
+    - Cwm Bychan and Cwm Nantcol, inland of Llanbedr;
+    - Maentwrog, up the Vale of Ffestiniog from Penrhyndeudraeth, along the A487 and A496.
   - Then Llyn Tegid, Llyn Celyn and Cadair Idris.
   - Then the north coast: Caernarfon, Bangor, Conwy, Llandudno, Old Colwyn.
 
