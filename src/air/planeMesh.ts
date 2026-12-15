@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { AircraftKind } from "./types";
+import { AIRCRAFT, type AircraftKind } from "./types";
 
 /** Parts a crash throws clear of the wreck. */
 export const PLANE_THROWN_OFF = ["wing", "tailplane", "propeller", "engine"];
@@ -183,31 +183,81 @@ function buildJetMesh(kind: "twinjet" | "trijet"): THREE.Group {
   add(new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.01, radius * 1.01, body * 0.98, 20, 1, true, Math.PI * 0.42, Math.PI * 0.16).rotateX(Math.PI / 2), livery)).position.set(0, radius * 0.3, -length * 0.04);
   add(new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.01, radius * 1.01, body * 0.98, 20, 1, true, Math.PI * 1.42, Math.PI * 0.16).rotateX(Math.PI / 2), livery)).position.set(0, radius * 0.3, -length * 0.04);
   add(new THREE.Mesh(new THREE.BoxGeometry(radius * 1.2, radius * 0.35, radius * 0.6), glass)).position.set(0, radius * 0.95, -length * 0.04 - body / 2 - radius * 0.6);
-  // swept wings, low on the body
-  const wing = (side: number) => {
-    const w = add(new THREE.Mesh(new THREE.BoxGeometry(span / 2 - radius, 0.5, big ? 9 : 6), white), "wing");
-    w.position.set(side * (span / 4 + radius / 2), -radius * 0.35, -length * 0.02);
-    w.rotation.y = -side * 0.45; // swept back (the tip behind the root)
-    return w;
-  };
-  wing(1);
-  wing(-1);
-  // tail: tailplanes and fin (the fin in the livery colour)
-  for (const side of [1, -1]) {
-    const t = add(new THREE.Mesh(new THREE.BoxGeometry(span * 0.18, 0.35, big ? 5 : 3.5), white), "tailplane");
-    t.position.set(side * span * 0.1, radius * 0.6, length * 0.42);
-    t.rotation.y = -side * 0.5;
+  // swept, tapered wings, low on the body (the tips a third of the root's chord, swept back about 30 degrees)
+  const rootChord = big ? 10 : 6.5, tipChord = rootChord * 0.3;
+  const half = span / 2, sweep = (half - radius) * 0.58;
+  const rootLE = -length * 0.02 - rootChord / 2, wingY = -radius * 0.35;
+  const leAt = (x: number) => rootLE + sweep * ((Math.abs(x) - radius * 0.8) / (half - radius * 0.8));
+  for (const side of [-1, 1]) {
+    const r0 = side * radius * 0.8, tip = side * half;
+    add(new THREE.Mesh(plate([[r0, rootLE], [tip, rootLE + sweep], [tip, rootLE + sweep + tipChord], [r0, rootLE + rootChord]], 0.45, wingY), white), "wing");
+  }
+  // the tailplanes, swept and tapered
+  for (const side of [-1, 1]) {
+    const t0 = length * 0.36, tc = big ? 6 : 4.2, ts = span * 0.17;
+    add(new THREE.Mesh(plate([[side * radius * 0.3, t0], [side * ts, t0 + tc * 0.8], [side * ts, t0 + tc * 1.15], [side * radius * 0.3, t0 + tc]], 0.3, radius * 0.6), white), "tailplane");
   }
   const finHeight = big ? 9 : 6.5;
-  add(new THREE.Mesh(new THREE.BoxGeometry(0.5, finHeight, big ? 8 : 5.5), livery)).position.set(0, radius * 0.6 + finHeight / 2 + (big ? 1.6 : 0), length * 0.42);
-  // engines: one under each wing, and the tri-jet's third at the foot of the fin
+  const fin = add(new THREE.Mesh(new THREE.BoxGeometry(0.5, finHeight, big ? 8 : 5.5), livery));
+  fin.position.set(0, radius * 0.6 + finHeight / 2 + (big ? 1.6 : 0), length * 0.42);
+  fin.rotation.x = -0.35; // (swept back)
+  // engines under the wings, each on a pylon, and the tri-jet's third at the foot of the fin
+  const pylons = new THREE.Group();
+  pylons.name = "pylons";
+  plane.add(pylons);
   const engine = (x: number, y: number, z: number) => {
     const e = add(new THREE.Mesh(new THREE.CylinderGeometry(big ? 1.4 : 1, big ? 1.2 : 0.85, big ? 6 : 4, 14).rotateX(Math.PI / 2), grey), "engine");
     e.position.set(x, y, z);
+    // its intake's lip, dark
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(big ? 1.3 : 0.92, 0.12, 6, 18), glass);
+    lip.position.set(x, y, z - (big ? 3 : 2));
+    plane.add(lip);
   };
   const out = span * (big ? 0.18 : 0.17);
-  engine(out, -radius * 0.35 - (big ? 1.8 : 1.3), -length * 0.04 - out * 0.35);
-  engine(-out, -radius * 0.35 - (big ? 1.8 : 1.3), -length * 0.04 - out * 0.35);
+  const engY = wingY - (big ? 1.8 : 1.3);
+  for (const side of [-1, 1]) {
+    const ez = leAt(out) + (big ? 1 : 0.6);
+    engine(side * out, engY, ez);
+    const py = new THREE.Mesh(new THREE.BoxGeometry(0.35, wingY - engY, big ? 5 : 3.5), white);
+    py.position.set(side * out, (wingY + engY) / 2 + 0.3, ez + 0.6);
+    pylons.add(py);
+  }
   if (big) engine(0, radius * 0.6 + 1, length * 0.4);
+  // the cabin's windows, a dark line down each side, and the doors
+  const windows = new THREE.Group();
+  windows.name = "windows";
+  for (const side of [-1, 1]) {
+    const w = new THREE.Mesh(new THREE.BoxGeometry(0.05, radius * 0.16, body * 0.82), glass);
+    w.position.set(side * radius * 0.94, radius * 0.3 + radius * 0.32, -length * 0.04);
+    windows.add(w);
+    for (const dz of [-body * 0.43, body * 0.4]) {
+      const d = new THREE.Mesh(new THREE.BoxGeometry(0.05, radius * 0.9, 1.0), grey);
+      d.position.set(side * radius * 0.97, radius * 0.3 + radius * 0.1, -length * 0.04 + dz);
+      windows.add(d);
+    }
+  }
+  plane.add(windows);
+  // the gear: two main legs with their bogies under the wings' roots, the nose leg forward; down to the ground
+  const gear = new THREE.Group();
+  gear.name = "gear";
+  const foot = -AIRCRAFT[kind].gear;
+  const belly = radius * 0.3 - radius * 0.85;
+  const tyre = big ? 0.65 : 0.55;
+  const leg = (x: number, z: number, wheels: number) => {
+    const l = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, belly - (foot + tyre), 8), grey);
+    l.position.set(x, (belly + foot + tyre) / 2, z);
+    gear.add(l);
+    for (let k = 0; k < wheels; k++) {
+      for (const s of [-1, 1]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(tyre, tyre, 0.45, 14).rotateZ(Math.PI / 2), glass);
+        w.position.set(x + s * 0.35, foot + tyre, z + (k - (wheels - 1) / 2) * (tyre * 2.2));
+        gear.add(w);
+      }
+    }
+  };
+  leg(-radius * 1.2, rootLE + rootChord * 0.65, big ? 2 : 1);
+  leg(radius * 1.2, rootLE + rootChord * 0.65, big ? 2 : 1);
+  leg(0, -length * 0.38, 1);
+  plane.add(gear);
   return plane;
 }

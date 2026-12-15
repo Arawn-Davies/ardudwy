@@ -27,3 +27,13 @@ test("its parts a crash throws clear are still there to throw", () => {
   for (const name of ["wing", "tailplane", "propeller"]) expect(plane.getObjectByName(name), name).toBeDefined();
   expect(PLANE_THROWN_OFF).toContain("propeller");
 });
+
+test("the airliners are modelled: swept wings, pylons, a window line, and their gear on the ground", () => {
+  for (const kind of ["twinjet", "trijet"] as const) {
+    const plane = buildPlaneMesh(kind);
+    for (const name of ["wing", "tailplane", "engine", "gear", "windows", "pylons"]) expect(plane.getObjectByName(name), `${kind}: ${name}`).toBeDefined();
+    const box = new THREE.Box3().setFromObject(plane);
+    expect(box.min.y, `${kind}: its wheels on the ground`).toBeCloseTo(-AIRCRAFT[kind].gear, 0);
+    expect(box.getSize(new THREE.Vector3()).x, `${kind}: its span`).toBeCloseTo(AIRCRAFT[kind].span, -1);
+  }
+});
