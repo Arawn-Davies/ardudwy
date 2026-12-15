@@ -32,7 +32,10 @@ test("the airliners are modelled: swept wings, pylons, a window line, and their 
   for (const kind of ["twinjet", "trijet"] as const) {
     const plane = buildPlaneMesh(kind);
     for (const name of ["wing", "tailplane", "engine", "gear", "windows", "pylons"]) expect(plane.getObjectByName(name), `${kind}: ${name}`).toBeDefined();
-    const box = new THREE.Box3().setFromObject(plane);
+    // (what's drawn: the nitrous flames are there but hidden till they burn)
+    const box = new THREE.Box3();
+    plane.updateMatrixWorld(true);
+    plane.traverseVisible((o) => (o as THREE.Mesh).isMesh && box.expandByObject(o, false));
     expect(box.min.y, `${kind}: its wheels on the ground`).toBeCloseTo(-AIRCRAFT[kind].gear, 0);
     expect(box.getSize(new THREE.Vector3()).x, `${kind}: its span`).toBeCloseTo(AIRCRAFT[kind].span, -1);
   }
