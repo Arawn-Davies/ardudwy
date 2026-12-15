@@ -248,8 +248,7 @@ export function buildCoach(bus = false): THREE.Group {
   plan.lineTo(-W / 2, -L / 2 + r);
   plan.quadraticCurveTo(-W / 2, -L / 2, -W / 2 + r, -L / 2);
   const bodyG = new THREE.ExtrudeGeometry(plan, { depth: H, bevelEnabled: false, curveSegments: 4 });
-  bodyG.rotateX(-Math.PI / 2); // (the plan's y as -z; extruded upwards)
-  bodyG.scale(1, 1, -1);
+  bodyG.rotateX(-Math.PI / 2); // (the plan's y as -z; extruded upwards; the plan's symmetric)
   bodyG.translate(0, FLOOR, 0);
   bodyG.computeVertexNormals();
   const body = new THREE.Mesh(bodyG, paint);

@@ -6,9 +6,27 @@ import { AIRCRAFT, type AircraftKind } from "./types";
  * on, a blur at full throttle; still with it off. Nothing for a jet.
  */
 export function spinPropeller(plane: THREE.Object3D, throttle: number, dt: number): void {
-  const prop = (plane.userData.prop ??= plane.getObjectByName("propeller") ?? null) as THREE.Object3D | null;
+  if (!("prop" in plane.userData)) plane.userData.prop = plane.getObjectByName("propeller") ?? false; // (looked for once: a jet has none)
+  const prop = plane.userData.prop as THREE.Object3D | false;
   if (!prop || throttle <= 0) return;
   prop.rotation.z = (prop.rotation.z + (12 + 50 * throttle) * dt) % (Math.PI * 2);
+}
+
+/**
+ * Each part a crash throws clear (PLANE_THROWN_OFF) with its geometry centred on its own mesh, the mesh moved to
+ * where the part was: a wreck turns each about its own middle (wreck.ts), not about the aircraft's.
+ */
+function centreThrown(plane: THREE.Object3D): void {
+  for (const o of plane.children) {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !PLANE_THROWN_OFF.includes(m.name)) continue;
+    m.geometry.computeBoundingBox();
+    const c = m.geometry.boundingBox!.getCenter(new THREE.Vector3());
+    if (c.lengthSq() < 1e-6) continue;
+    m.geometry = m.geometry.clone().translate(-c.x, -c.y, -c.z);
+    // (where the centre was, in the plane: through the mesh's own turn)
+    m.position.add(c.applyEuler(m.rotation));
+  }
 }
 
 /** Parts a crash throws clear of the wreck. */
@@ -30,7 +48,7 @@ function loft(sections: [number, number, number, number][], around = 16): THREE.
   for (let s = 0; s + 1 < sections.length; s++) {
     for (let k = 0; k < around; k++) {
       const a = s * around + k, b = s * around + ((k + 1) % around), c = a + around, d = b + around;
-      index.push(a, c, b, b, c, d);
+      index.push(a, b, c, b, d, c); // (wound outwards)
     }
   }
   // the two ends, fanned from their middles
@@ -40,8 +58,8 @@ function loft(sections: [number, number, number, number][], around = 16): THREE.
     pos.push(0, yc, z);
     for (let k = 0; k < around; k++) {
       const a = s * around + k, b = s * around + ((k + 1) % around);
-      if (flip) index.push(mid, a, b);
-      else index.push(mid, b, a);
+      if (flip) index.push(mid, b, a);
+      else index.push(mid, a, b);
     }
   }
   const g = new THREE.BufferGeometry();
@@ -104,12 +122,12 @@ export function buildPlaneMesh(kind: AircraftKind = "light"): THREE.Group {
   const windows = new THREE.Group();
   windows.name = "windows";
   const screen = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.62, 0.04), glass);
-  screen.position.set(0, 0.6, -1.95);
-  screen.rotation.x = -0.75;
+  screen.position.set(0, 0.82, -2.05);
+  screen.rotation.x = 0.75; // (raked back: its top towards the tail)
   windows.add(screen);
   for (const side of [-1, 1]) {
     const w = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 1.3), glass);
-    w.position.set(side * 0.6, 0.48, -1.05);
+    w.position.set(side * 0.63, 0.48, -1.05); // (proud of the skin)
     windows.add(w);
   }
   plane.add(windows);
@@ -134,8 +152,7 @@ export function buildPlaneMesh(kind: AircraftKind = "light"): THREE.Group {
   {
     const fin = new THREE.Shape([new THREE.Vector2(-2.6, 0.2), new THREE.Vector2(-3.85, 0.3), new THREE.Vector2(-3.95, 1.55), new THREE.Vector2(-3.45, 1.55)]);
     const g = new THREE.ExtrudeGeometry(fin, { depth: 0.08, bevelEnabled: false });
-    g.rotateY(Math.PI / 2); // (its x along -z... turned so the shape's x runs back along +z)
-    g.scale(1, 1, -1);
+    g.rotateY(Math.PI / 2); // (the shape's x, -2.6 to -3.95, along z 2.6 to 3.95: at the tail)
     g.translate(-0.04, 0, 0);
     g.computeVertexNormals();
     add(g, red, "fin");
@@ -160,6 +177,7 @@ export function buildPlaneMesh(kind: AircraftKind = "light"): THREE.Group {
   // the spinner and the two blades
   add(new THREE.ConeGeometry(0.2, 0.4, 14).rotateX(-Math.PI / 2).translate(0, 0, -3.95), metal, "spinner");
   add(new THREE.BoxGeometry(2.0, 0.14, 0.05).translate(0, 0, -3.88), black, "propeller");
+  centreThrown(plane);
   return plane;
 }
 
@@ -208,9 +226,9 @@ function buildJetMesh(kind: "twinjet" | "trijet"): THREE.Group {
     add(new THREE.Mesh(plate([[side * radius * 0.3, t0], [side * ts, t0 + tc * 0.8], [side * ts, t0 + tc * 1.15], [side * radius * 0.3, t0 + tc]], 0.3, radius * 0.6), white), "tailplane");
   }
   const finHeight = big ? 9 : 6.5;
-  const fin = add(new THREE.Mesh(new THREE.BoxGeometry(0.5, finHeight, big ? 8 : 5.5), livery));
+  const fin = add(new THREE.Mesh(new THREE.BoxGeometry(0.5, finHeight, big ? 8 : 5.5), livery), "fin");
   fin.position.set(0, radius * 0.6 + finHeight / 2 + (big ? 1.6 : 0), length * 0.42);
-  fin.rotation.x = -0.35; // (swept back)
+  fin.rotation.x = 0.35; // (swept back: its top towards the tail)
   // engines under the wings, each on a pylon, and the tri-jet's third at the foot of the fin
   const pylons = new THREE.Group();
   pylons.name = "pylons";
@@ -220,8 +238,8 @@ function buildJetMesh(kind: "twinjet" | "trijet"): THREE.Group {
     e.position.set(x, y, z);
     // its intake's lip, dark
     const lip = new THREE.Mesh(new THREE.TorusGeometry(big ? 1.3 : 0.92, 0.12, 6, 18), glass);
-    lip.position.set(x, y, z - (big ? 3 : 2));
-    plane.add(lip);
+    lip.position.set(0, 0, -(big ? 3 : 2));
+    e.add(lip); // (its intake's lip goes with it, thrown clear in a crash)
   };
   const out = span * (big ? 0.18 : 0.17);
   const engY = wingY - (big ? 1.8 : 1.3);
@@ -269,5 +287,6 @@ function buildJetMesh(kind: "twinjet" | "trijet"): THREE.Group {
   leg(radius * 1.2, rootLE + rootChord * 0.65, big ? 2 : 1);
   leg(0, -length * 0.38, 1);
   plane.add(gear);
+  centreThrown(plane);
   return plane;
 }

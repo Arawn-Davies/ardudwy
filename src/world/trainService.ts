@@ -39,7 +39,8 @@ export function buildTrainCar(front: boolean): THREE.Group {
   g.add(new THREE.Mesh(bodyG, grey));
   const stripe = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.35, len - noseLen), red);
   stripe.position.set(0, 1.45, noseLen / 2);
-  const windows = named(new THREE.Mesh(new THREE.BoxGeometry(W + 0.06, 0.8, len - 4), glass), "trainWindows");
+  // (its own glass: lit after dark, which the doors' panes and the cab's screen aren't)
+  const windows = named(new THREE.Mesh(new THREE.BoxGeometry(W + 0.06, 0.8, len - 4), glass.clone()), "trainWindows");
   windows.position.set(0, 2.5, noseLen / 2);
   g.add(stripe, windows);
   // two doors a side, a quarter of the way in from each end
@@ -84,9 +85,11 @@ export function buildTrainCar(front: boolean): THREE.Group {
     nose.closePath();
     const noseG = new THREE.ExtrudeGeometry(nose, { depth: W - 0.1, bevelEnabled: false });
     noseG.rotateY(-Math.PI / 2); // (its x along -z, extruded across)
-    noseG.translate((W - 0.1) / 2, 0, -len / 2 + noseLen);
+    noseG.translate((W - 0.1) / 2, 0, -len / 2);
     noseG.computeVertexNormals();
-    g.add(new THREE.Mesh(noseG, yellow));
+    const noseMesh = new THREE.Mesh(noseG, yellow);
+    noseMesh.name = "nose";
+    g.add(noseMesh);
     const screen = named(new THREE.Mesh(new THREE.BoxGeometry(W - 0.5, 0.9, 0.05), glass), "cabScreen");
     screen.position.set(0, 2.65, -len / 2 + 0.28);
     screen.rotation.x = 0.55;

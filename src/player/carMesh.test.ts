@@ -35,3 +35,15 @@ test("it's modelled, not two boxes: sloped bonnet, lights front and back, plates
   }
   expect(noseTop).toBeLessThan(scuttle - 0.1);
 });
+
+test("no gap between the glass and the body: the glass's foot dips below the body's top all along", async () => {
+  const { crossings } = await import("../shared/geometryChecks");
+  const car = buildCarMesh();
+  const glass = (car.getObjectByName("glass") as THREE.Mesh).geometry;
+  const body = (car.getObjectByName("shell")!.children[0] as THREE.Mesh).geometry;
+  for (const z of [-0.5, 0, 0.5, 0.9, 1.1]) {
+    const g = crossings(glass, 0.2, z), b = crossings(body, 0.2, z);
+    expect(g.length && b.length, `both crossed at z ${z}`).toBeTruthy();
+    expect(g[0], `the glass's foot at z ${z}`).toBeLessThanOrEqual(b[b.length - 1] + 1e-6);
+  }
+});

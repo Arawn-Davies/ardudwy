@@ -61,11 +61,15 @@ export function carBodyGeometry(): THREE.BufferGeometry {
 
 /** The hatchback's glass: the windscreen raked back from the scuttle, the roof, the hatch's glass sloping down. */
 export function carGlassGeometry(): THREE.BufferGeometry {
+  // (its foot following the body's waist down at the back, under its top: no gap between them)
   const pts: [number, number][] = [
-    [-0.62, 0.86],
+    [-0.62, 0.84],
     [-0.08, 1.4],
     [0.98, 1.43],
     [1.24, 0.9],
+    [1.2, 0.68],
+    [0.95, 0.76],
+    [0.6, 0.84],
   ];
   return across(profile(pts), WIDTH - 0.12, 0);
 }

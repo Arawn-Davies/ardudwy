@@ -14,3 +14,9 @@ test("the coach and the bus are modelled: on six wheels, a windscreen and a dest
     expect(new THREE.Box3().setFromObject(c).min.y).toBeCloseTo(0, 1);
   }
 });
+
+test("the coach's body is wound outwards", async () => {
+  const { signedVolume } = await import("../shared/geometryChecks");
+  const c = buildCoach(false);
+  expect(signedVolume((c.children[0] as THREE.Mesh).geometry)).toBeGreaterThan(0);
+});

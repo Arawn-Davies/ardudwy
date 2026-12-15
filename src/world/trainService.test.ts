@@ -76,3 +76,12 @@ test("a carriage is modelled: a curved roof, bogies on wheels, doors, its lit wi
     expect(box.getSize(new THREE.Vector3()).z).toBeLessThanOrEqual(CAR_LENGTH + 0.01);
   }
 });
+
+test("the front car's nose is at its front, ahead of the body, and its lit windows don't light the cab", () => {
+  const car = buildTrainCar(true);
+  const nose = car.getObjectByName("nose")!;
+  const box = new THREE.Box3().setFromObject(nose);
+  expect(box.min.z, "out at the front").toBeLessThan(-(CAR_LENGTH / 2) + 0.4);
+  const windows = car.getObjectByName("trainWindows") as THREE.Mesh, screen = car.getObjectByName("cabScreen") as THREE.Mesh;
+  expect(windows.material).not.toBe(screen.material);
+});

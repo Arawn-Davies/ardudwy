@@ -48,3 +48,32 @@ test("the propeller turns with the engine running (fast at full throttle), and s
   expect(Math.abs(prop.rotation.z)).toBeGreaterThan(0.5); // (a blur: well over a turn a second)
   expect(() => spinPropeller(buildPlaneMesh("twinjet"), 1, 1 / 60)).not.toThrow();
 });
+
+test("the light aircraft's closed shapes are wound outwards, and its fin is at the tail", async () => {
+  const { signedVolume } = await import("../shared/geometryChecks");
+  const plane = buildPlaneMesh("light");
+  for (const name of ["fuselage", "fin"]) expect(signedVolume((plane.getObjectByName(name) as THREE.Mesh).geometry), name).toBeGreaterThan(0);
+  const fin = new THREE.Box3().setFromObject(plane.getObjectByName("fin")!);
+  expect(fin.min.z, "behind the cabin, at the tail").toBeGreaterThan(2);
+});
+
+test("a crash throws each part about its own middle (its mesh at its own place, not the aircraft's)", () => {
+  for (const kind of ["light", "twinjet", "trijet"] as const) {
+    const plane = buildPlaneMesh(kind);
+    plane.traverse((o) => {
+      if (!PLANE_THROWN_OFF.includes(o.name)) return;
+      const g = (o as THREE.Mesh).geometry;
+      g.computeBoundingBox();
+      const c = g.boundingBox!.getCenter(new THREE.Vector3());
+      expect(c.length(), `${kind}: ${o.name}'s geometry centred on its mesh`).toBeLessThan(0.5);
+    });
+  }
+});
+
+test("the airliners' fins sweep back, to the tail", () => {
+  const plane = buildPlaneMesh("twinjet");
+  let fin: THREE.Object3D | undefined;
+  plane.traverse((o) => o.name === "fin" && (fin = o));
+  expect(fin).toBeDefined();
+  expect(fin!.rotation.x, "(its top towards +z, the tail)").toBeGreaterThan(0);
+});
