@@ -206,10 +206,14 @@ export function timetableText(rail: Railway, stops: BusStop[], x: number, z: num
 }
 
 /** Where each station's departure board stands: on the platform, beside the track (not on the line). */
-export function boardSpots(rail: Railway): { name: string; x: number; z: number }[] {
+export function boardSpots(rail: Railway): { name: string; x: number; z: number; facing: number }[] {
   return rail.stations.map((st) => {
     const tp = trackAt(rail, st.along);
-    return { name: st.name, x: st.x + Math.cos(tp.heading) * 5, z: st.z - Math.sin(tp.heading) * 5 };
+    const brx = Math.cos(tp.heading), brz = -Math.sin(tp.heading);
+    const x = st.x + brx * 5, z = st.z + brz * 5;
+    // facing across the line, away from it (radians, 0 faces +z): read from the platform and from the train
+    const side = Math.sign((x - tp.x) * brx + (z - tp.z) * brz) || 1;
+    return { name: st.name, x, z, facing: Math.atan2(brx * side, brz * side) };
   });
 }
 

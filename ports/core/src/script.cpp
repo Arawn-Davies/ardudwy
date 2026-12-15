@@ -627,8 +627,8 @@ std::vector<Script::Board> Script::boards(float x, float z) {
   JS_FreeValue(impl_->ctx, r);
   std::vector<Board> out;
   for (const auto& b : j) {
-    Board bd{b[0].get<float>(), b[1].get<float>(), b[2].get<float>(), b[3].get<std::string>(), {}};
-    for (const auto& row : b[4]) bd.rows.push_back({row[0].get<std::string>(), row[1].get<std::string>(), row[2].get<std::string>(), row[3].get<bool>()});
+    Board bd{b[0].get<float>(), b[1].get<float>(), b[2].get<float>(), b[3].get<std::string>(), b[4].get<float>(), {}};
+    for (const auto& row : b[5]) bd.rows.push_back({row[0].get<std::string>(), row[1].get<std::string>(), row[2].get<std::string>(), row[3].get<bool>()});
     out.push_back(std::move(bd));
   }
   return out;

@@ -22,12 +22,14 @@ const char* VS = R"(layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUv;
 layout(location = 2) in vec4 aColour;
 uniform vec2 uScreen;
+uniform mat4 uPlane;     // (on a plane in the world: its units to clip space)
+uniform float uOnPlane;
 out vec2 vUv;
 out vec4 vColour;
 void main() {
   vUv = aUv;
   vColour = aColour;
-  gl_Position = vec4(aPos.x / uScreen.x * 2.0 - 1.0, 1.0 - aPos.y / uScreen.y * 2.0, 0.0, 1.0);
+  gl_Position = uOnPlane > 0.5 ? uPlane * vec4(aPos, 0.0, 1.0) : vec4(aPos.x / uScreen.x * 2.0 - 1.0, 1.0 - aPos.y / uScreen.y * 2.0, 0.0, 1.0);
 }
 )";
 
@@ -121,6 +123,13 @@ const Text::Glyph* Text::glyph(unsigned code) const {
 void Text::begin(int width, int height) {
   width_ = width;
   height_ = height;
+  onPlane_ = false;
+  verts_.clear();
+}
+
+void Text::beginPlane(const glm::mat4& plane) {
+  plane_ = plane;
+  onPlane_ = true;
   verts_.clear();
 }
 
@@ -168,6 +177,8 @@ void Text::end() {
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
   glUseProgram(program_);
   glUniform2f(glGetUniformLocation(program_, "uScreen"), float(width_), float(height_));
+  glUniform1f(glGetUniformLocation(program_, "uOnPlane"), onPlane_ ? 1.0f : 0.0f);
+  glUniformMatrix4fv(glGetUniformLocation(program_, "uPlane"), 1, GL_FALSE, &plane_[0][0]);
   glUniform1i(glGetUniformLocation(program_, "uAtlas"), 0);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, texture_);
