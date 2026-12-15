@@ -4,7 +4,8 @@
 # installed: ports/desktop/native.sh puts them inside the app.
 set -e
 cd "$(dirname "$0")/../.."
-run=$(gh run list --workflow angle.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+# (main's builds only: a branch's trial ANGLE never ends up in the app)
+run=$(gh run list --workflow angle.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
 if [ -z "$run" ]; then
   echo "angle: no successful ANGLE build in CI yet (run the ANGLE workflow); the Mac game uses OpenGL" >&2
   exit 1

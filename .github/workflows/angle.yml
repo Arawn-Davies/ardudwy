@@ -36,7 +36,7 @@ jobs:
       - name: Build libEGL and libGLESv2
         run: |
           cd "$RUNNER_TEMP/angle"
-          gn gen out/Release --args='is_debug=false is_component_build=false target_cpu="arm64" angle_enable_metal=true angle_enable_vulkan=false angle_enable_gl=false angle_enable_swiftshader=false angle_enable_null=false angle_build_tests=false'
+          gn gen out/Release --args='is_debug=false is_component_build=false target_cpu="arm64" angle_enable_metal=true angle_enable_vulkan=false angle_enable_gl=false angle_enable_swiftshader=false angle_enable_null=false angle_build_tests=false mac_deployment_target="11.0"'
           autoninja -C out/Release libEGL libGLESv2
       - name: Collect (named by @rpath, so the app finds them in its Frameworks)
         run: |
@@ -47,6 +47,8 @@ jobs:
           (cd "$RUNNER_TEMP/angle" && git rev-parse HEAD) > angle/commit.txt
           cp "$RUNNER_TEMP/angle/LICENSE" angle/LICENSE-ANGLE
           otool -L angle/libEGL.dylib angle/libGLESv2.dylib
+          # (built for macOS 11 on, as the app: a Big Sur Mac runs it)
+          otool -l angle/libGLESv2.dylib | grep -A4 LC_BUILD_VERSION
       - uses: actions/upload-artifact@v4
         with:
           name: angle-macos-arm64

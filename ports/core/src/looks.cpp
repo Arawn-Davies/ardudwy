@@ -55,7 +55,9 @@ Looks::Looks(const std::string& worldDir) {
     const auto hit = loaded.find(file);
     if (hit != loaded.end()) return hit->second;
     int w = 0, h = 0, n = 0;
-    unsigned char* px = stbi_load(file.c_str(), &w, &h, &n, 4);
+    // (read through files.h, as every file: a folder named in any language opens on Windows too)
+    const std::string bytes = readAll(file);
+    unsigned char* px = bytes.empty() ? nullptr : stbi_load_from_memory(reinterpret_cast<const unsigned char*>(bytes.data()), int(bytes.size()), &w, &h, &n, 4);
     const unsigned t = upload(px, w, h, srgb);
     if (px) stbi_image_free(px);
     if (!t) std::printf("looks: no %s (that look draws plain)\n", file.c_str());

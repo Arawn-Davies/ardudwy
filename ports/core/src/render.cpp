@@ -127,6 +127,7 @@ void main() {
   if (!gl_FrontFacing) n = -n;  // (a two-sided surface seen from behind, lit as three.js lights it)
   vec3 base = vColour;
   float dist = length(vWorld - uEye);
+#ifdef LOOKS
   if (uPhoto > 0) {
     vec3 p = vWorld * uPhotoK.x;
     vec3 w = pow(abs(n), vec3(4.0));
@@ -158,6 +159,7 @@ void main() {
     float far = 1.0 - smoothstep(40.0, 220.0, dist);  // (fades with distance, where it'd only show as a repeat)
     base *= mix(1.0, d * 2.0, uDetailK.y * far);
   }
+#endif
   float sun = max(dot(n, uSun), 0.0) * uLight.x * 0.45;
   float skyLight = (0.5 + 0.5 * n.y) * uLight.y;
   vec3 lit = base * (vec3(1.0, 0.96, 0.88) * sun + uSky * skyLight * 0.9 + vec3(0.03));
@@ -365,6 +367,7 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
   if (!m.count || alpha <= 0) return;
   use(instanced_);
   look(instanced_, lk);
+  plainLook_ = -2;  // (its textures are bound now: the plain program's look, cached, binds its own again)
   glUniformMatrix4fv(instanced_.model, 1, GL_FALSE, glm::value_ptr(model));
   const bool see = alpha < 1;
   if (see || unlit) glUniform2f(instanced_.mat, alpha, unlit ? 1.0f : 0.0f);

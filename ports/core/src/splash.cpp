@@ -1,7 +1,10 @@
 #include "splash.h"
 
 #include <algorithm>
+#include <fstream>
+#include <sstream>
 
+#include "files.h"
 #include "gl.h"
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -38,7 +41,15 @@ unsigned compile(unsigned kind, const char* src) {
 
 Splash::Splash(const std::string& png) {
   int n = 0;
-  unsigned char* px = stbi_load(png.c_str(), &logoW_, &logoH_, &n, 4);
+  // (read through files.h, as every file: a folder named in any language opens on Windows too)
+  std::string bytes;
+  {
+    std::ifstream f(filePath(png), std::ios::binary);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    bytes = ss.str();
+  }
+  unsigned char* px = bytes.empty() ? nullptr : stbi_load_from_memory(reinterpret_cast<const unsigned char*>(bytes.data()), int(bytes.size()), &logoW_, &logoH_, &n, 4);
   if (!px) return;
   glGenTextures(1, &texture_);
   glBindTexture(GL_TEXTURE_2D, texture_);
