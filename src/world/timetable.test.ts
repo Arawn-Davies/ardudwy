@@ -12,6 +12,8 @@ const rail = {
   ],
   platforms: [], platformWidths: [],
   crossings: [],
+  loops: [],
+  sidings: [],
 };
 
 test("services leave each end of the line through the day, the same every time for a given day", () => {

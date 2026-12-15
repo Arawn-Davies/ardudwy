@@ -11,18 +11,65 @@ export const DWELL = 20; // seconds stood at a station
 const LAYOVER = 40; // seconds at the end of the line before turning back
 
 export type Station = { name: string; x: number; z: number; along: number };
-export type Railway = {
-  /** The line as x, z pairs, and the distance along it to each point. */
-  points: number[];
-  at: number[];
-  length: number;
+/** A run of track: x, z pairs, the distance along it to each point, and its length. */
+export type Track = { points: number[]; at: number[]; length: number };
+/**
+ * A passing loop's other road (Harlech's, Porthmadog's): its own track, from the junction `from` metres along
+ * the line to the one at `to` (its points run that way), and which side of the line it's on: `left` is 1 when
+ * it's on the left of a train running with the line (dir 1). Trains keep left, as on the real line.
+ */
+export type Loop = Track & { from: number; to: number; ref: string; left: 1 | -1 };
+export type Railway = Track & {
   stations: Station[];
   /** Each platform's centre line (mapped as an outline, the line down its middle). */
   platforms: number[][];
   /** Each platform's width, metres. */
   platformWidths: number[];
   crossings: [number, number][];
+  /** The passing loops' other roads, in order along the line. */
+  loops: Loop[];
+  /** Sidings: track laid, but no train runs on them. */
+  sidings: Track[];
 };
+
+/** A run of track from its points. */
+export function trackOf(points: number[]): Track {
+  const at = [0];
+  for (let i = 2; i < points.length; i += 2) at.push(at[at.length - 1] + Math.hypot(points[i] - points[i - 2], points[i + 1] - points[i - 1]));
+  return { points, at, length: at[at.length - 1] };
+}
+
+/** The nearest distance from (x, z) to a run of track's points. */
+function distanceTo(points: number[], x: number, z: number): number {
+  let best = Infinity;
+  for (let i = 0; i + 3 < points.length; i += 2) {
+    const ax = points[i], az = points[i + 1], ex = points[i + 2] - ax, ez = points[i + 3] - az;
+    const len2 = ex * ex + ez * ez || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / len2));
+    best = Math.min(best, Math.hypot(x - ax - ex * t, z - az - ez * t));
+  }
+  return best;
+}
+
+/** A loop's other road, read against the line: its junctions' distances along it, and its side. */
+function readLoop(main: Track, points: number[], ref: string): Loop {
+  const n = points.length;
+  let pts = points;
+  let from = nearestAlong(main, pts[0], pts[1]);
+  let to = nearestAlong(main, pts[n - 2], pts[n - 1]);
+  if (from > to) {
+    // (drawn the other way: turned round to run with the line)
+    const back: number[] = [];
+    for (let i = n - 2; i >= 0; i -= 2) back.push(pts[i], pts[i + 1]);
+    pts = back;
+    [from, to] = [to, from];
+  }
+  const track = trackOf(pts);
+  const m = trackAt(main, (from + to) / 2), mid = trackAt(track, track.length / 2);
+  // left of a train running with the line (its forward (fx, fz) = (-sin h, -cos h)): (fz, -fx) = (-cos h, sin h)
+  const side = (mid.x - m.x) * -Math.cos(m.heading) + (mid.z - m.z) * Math.sin(m.heading);
+  return { ...track, from, to, ref, left: side >= 0 ? 1 : -1 };
+}
 
 export function parseRailway(json: unknown): Railway {
   const o = json as { line?: unknown; stations?: unknown; platforms?: unknown; crossings?: unknown };
@@ -33,9 +80,21 @@ export function parseRailway(json: unknown): Railway {
   // (a railway already shaped, re-parsed when trimmed, brings its widths: its lines are kept as they are)
   const given = (o as { platformWidths?: number[] }).platformWidths;
   const shaped = ((o.platforms as number[][]) ?? []).map((pl, k) => (given?.[k] !== undefined ? { points: pl, width: given[k] } : platformShape(pl)));
-  const platforms = shaped.map((p) => clearOfTrack(p.points, points, p.width));
+  const main = { points, at, length: at[at.length - 1] };
+  const loops = ((o as { loops?: { points: number[]; ref?: string }[] }).loops ?? [])
+    .filter((l) => l.points?.length >= 4)
+    .map((l) => readLoop(main, l.points, l.ref ?? ""))
+    .sort((a, b) => a.from - b.from);
+  const sidings = ((o as { sidings?: number[][] }).sidings ?? []).filter((sd) => sd.length >= 4).map(trackOf);
+  // each platform cleared from the road it serves: the line's, or a loop's (whichever its middle is nearer)
+  const roads = [points, ...loops.map((l) => l.points)];
+  const served = (pl: number[]) => {
+    const k = pl.length / 2 - (pl.length / 2) % 2, cx = pl[k] ?? pl[0], cz = pl[k + 1] ?? pl[1];
+    return roads.reduce((best, r) => (distanceTo(r, cx, cz) < distanceTo(best, cx, cz) ? r : best), roads[0]);
+  };
+  const platforms = shaped.map((p) => clearOfTrack(p.points, served(p.points), p.width));
   const platformWidths = shaped.map((p) => p.width);
-  const rail = { points, at, length: at[at.length - 1], stations: [] as Station[], platforms, platformWidths, crossings: (o.crossings as [number, number][]) ?? [] };
+  const rail = { ...main, stations: [] as Station[], platforms, platformWidths, crossings: (o.crossings as [number, number][]) ?? [], loops, sidings };
   rail.stations = (o.stations as { name: string; x: number; z: number }[])
     .map((s) => ({ ...s, along: nearestAlong(rail, s.x, s.z) }))
     .sort((a, b) => a.along - b.along);
@@ -194,7 +253,7 @@ export function nearestAlong(r: { points: number[]; at: number[] }, x: number, z
 }
 
 /** The point `along` metres down the line, and which way the line runs there (0 north, positive turns left). */
-export function trackAt(r: Railway, along: number): { x: number; z: number; heading: number } {
+export function trackAt(r: Track, along: number): { x: number; z: number; heading: number } {
   const s = Math.max(0, Math.min(r.length, along));
   let i = 0;
   while (i < r.at.length - 2 && r.at[i + 1] < s) i++;
@@ -202,6 +261,43 @@ export function trackAt(r: Railway, along: number): { x: number; z: number; head
   const seg = r.at[i + 1] - r.at[i] || 1;
   const t = (s - r.at[i]) / seg;
   return { x: ax + (bx - ax) * t, z: az + (bz - az) * t, heading: Math.atan2(-(bx - ax), -(bz - az)) };
+}
+
+/** The road a train running `dir` takes at `along`: -1 the line's own, else the loop's (keeping left). */
+export function roadOf(r: Railway, along: number, dir: 1 | -1): number {
+  return r.loops.findIndex((l) => along > l.from && along < l.to && l.left === dir);
+}
+
+/** The point `along` metres down the line on road `road` (-1 the line's, else that loop's), and its heading. */
+export function roadAt(r: Railway, along: number, road: number): { x: number; z: number; heading: number } {
+  const l = road >= 0 ? r.loops[road] : undefined;
+  if (!l) return trackAt(r, along);
+  return trackAt(l, ((along - l.from) / (l.to - l.from || 1)) * l.length);
+}
+
+/**
+ * Where a station's things stand (its shelter, nameboard and departure board): on the platform nearest the
+ * station, at the point of its middle line nearest the station; `side` the way from its track to it, as
+ * the line's right (cos h, -sin h) is 1. With no platform, 5.5 m from the line on the station's side.
+ */
+export function stationSpot(r: Railway, st: Station): { x: number; z: number; heading: number; side: 1 | -1 } {
+  let best: { x: number; z: number } | undefined;
+  let bestD = Infinity;
+  for (const pl of r.platforms) {
+    for (let i = 0; i + 3 < pl.length; i += 2) {
+      const ax = pl[i], az = pl[i + 1], ex = pl[i + 2] - ax, ez = pl[i + 3] - az;
+      const len2 = ex * ex + ez * ez || 1;
+      const t = Math.max(0, Math.min(1, ((st.x - ax) * ex + (st.z - az) * ez) / len2));
+      const x = ax + ex * t, z = az + ez * t, d = Math.hypot(st.x - x, st.z - z);
+      if (d < bestD) (bestD = d), (best = { x, z });
+    }
+  }
+  const p = trackAt(r, best ? nearestAlong(r, best.x, best.z) : st.along);
+  const rx = Math.cos(p.heading), rz = -Math.sin(p.heading);
+  const from = best ?? st;
+  const side = (from.x - p.x) * rx + (from.z - p.z) * rz >= 0 ? 1 : -1;
+  if (best && bestD < 40) return { x: best.x, z: best.z, heading: p.heading, side };
+  return { x: p.x + rx * side * 5.5, z: p.z + rz * side * 5.5, heading: p.heading, side };
 }
 
 export type Train = { along: number; dir: 1 | -1; speed: number; waiting: number; waited: number; at?: string };
@@ -251,8 +347,14 @@ export function stepTrain(t: Train, r: Railway, dt: number): { arrived?: string;
 export function trimRailway(r: Railway, keep: (x: number, z: number) => boolean, beyond = 300): Railway {
   const kept = r.stations.filter((s) => keep(s.x, s.z));
   if (kept.length < 2) return r;
-  const from = Math.max(0, kept[0].along - beyond);
-  const to = Math.min(r.length, kept[kept.length - 1].along + beyond);
+  let from = Math.max(0, kept[0].along - beyond);
+  let to = Math.min(r.length, kept[kept.length - 1].along + beyond);
+  // (a loop it reaches into, kept whole: never cut in half)
+  for (const l of r.loops) {
+    if (l.to <= from || l.from >= to) continue;
+    from = Math.max(0, Math.min(from, l.from - 1));
+    to = Math.min(r.length, Math.max(to, l.to + 1));
+  }
   const points: number[] = [];
   const at = (a: number) => {
     const p = trackAt(r, a);
@@ -267,5 +369,10 @@ export function trimRailway(r: Railway, keep: (x: number, z: number) => boolean,
     platforms: r.platforms,
     platformWidths: r.platformWidths,
     crossings: r.crossings,
+    loops: r.loops.filter((l) => l.to > from && l.from < to).map((l) => ({ points: l.points, ref: l.ref })),
+    sidings: r.sidings.filter((sd) => sd.points.some((_v, i) => i % 2 === 0 && distanceTo(r.points, sd.points[i], sd.points[i + 1]) < 50 && (() => {
+      const a = nearestAlong(r, sd.points[i], sd.points[i + 1]);
+      return a >= from && a <= to;
+    })())).map((sd) => sd.points),
   });
 }

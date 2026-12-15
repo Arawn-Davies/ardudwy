@@ -14,6 +14,8 @@ const rail = {
   ],
   platforms: [], platformWidths: [],
   crossings: [],
+  loops: [],
+  sidings: [],
 };
 
 test("a train the timetable has stood at a station when the game begins is stopped there, boardable", () => {
