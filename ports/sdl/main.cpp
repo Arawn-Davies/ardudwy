@@ -626,6 +626,10 @@ int main(int argc, char** argv) {
         in.fly |= p == "fly";
         if (p.rfind("key:", 0) == 0) keyDown(in, scancodeOf(p.substr(4)));  // a key, by its code: key:KeyM
         if (p.rfind("hold:", 0) == 0) scriptedHeld.push_back(scancodeOf(p.substr(5)));  // held from then on
+        if (p.rfind("up:", 0) == 0) {  // a held key let go: up:KeyW
+          const SDL_Scancode k = scancodeOf(p.substr(3));
+          scriptedHeld.erase(std::remove(scriptedHeld.begin(), scriptedHeld.end(), k), scriptedHeld.end());
+        }
         if (p.rfind("point:", 0) == 0) {  // the pointer moved to x by y (window points), as a real move: point:640x338
           SDL_Event m{};
           m.type = SDL_MOUSEMOTION;

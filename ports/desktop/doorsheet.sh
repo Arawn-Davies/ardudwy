@@ -19,20 +19,25 @@ APP="${APP:-$PWD/ports/desktop/out/package/Ardudwy.app/Contents/MacOS/Ardudwy}"
 PORT=5195
 PROFILE="$PWD/ports/build/chrome-profile-doors"
 mkdir -p "$PROFILE"
-# each shot: where you stand, which way you face, and whether you go in first
+# each shot: where you stand, which way you face, and whether you go in first (walking up to the door as you
+# would, from beyond any flight of steps up to it, then E)
 node -e '
   const { doors } = JSON.parse(require("fs").readFileSync("ports/doors.json", "utf8"));
   doors.forEach((d, k) => {
     const [dx, dz] = d.door, [nx, nz] = d.normal, yawIn = Math.atan2(nx, nz);
-    const views = [["outside", dx + nx * 3.5, dz + nz * 3.5, yawIn, 0], ["inside", dx + nx * 1.2, dz + nz * 1.2, yawIn, 1], ["inside-out", dx + nx * 1.2, dz + nz * 1.2, yawIn + Math.PI, 1]];
+    const views = [["outside", dx + nx * 3.5, dz + nz * 3.5, yawIn, 0], ["inside", dx + nx * 2.6, dz + nz * 2.6, yawIn, 1], ["inside-out", dx + nx * 2.6, dz + nz * 2.6, yawIn, 2]];
     for (const [view, x, z, yaw, enter] of views) console.log([k, view, x.toFixed(2), z.toFixed(2), yaw.toFixed(3), enter].join(" "));
   });
 ' > "$out/.shots"
-# the native game: E pressed once the world's in (scripted presses go one every 4 frames, from frame 10)
+# the native game: once the world's in, up to the door (W held 1.6 s: 24 presses of 4 frames) and E (scripted
+# presses go one every 4 frames, from frame 10); looking back out, the left arrow held turns you round
 wait=$(node -e 'console.log(Array(40).fill("wait").join(","))')
+walk="hold:KeyW,$(node -e 'console.log(Array(24).fill("wait").join(","))'),up:KeyW"
+turn="hold:ArrowLeft,$(node -e 'console.log(Array(22).fill("wait").join(","))'),up:ArrowLeft"
 while read -r k view x z yaw enter; do
   press=""
-  [ "$enter" = 1 ] && press="--press $wait,key:KeyE"
+  [ "$enter" = 1 ] && press="--press $wait,$walk,key:KeyE"
+  [ "$enter" = 2 ] && press="--press $wait,$walk,key:KeyE,wait,wait,wait,$turn"
   # shellcheck disable=SC2086
   ARDUDWY_NO_DIALOG=1 "$APP" --at "$x" "$z" --yaw "$yaw" --time 12:00 $press --frames 320 --shot "$out/n$k-$view.ppm" > /dev/null 2>&1 || true
   if command -v sips > /dev/null 2>&1; then sips -s format png "$out/n$k-$view.ppm" --out "$out/n$k-$view.png" > /dev/null 2>&1
@@ -55,7 +60,8 @@ while read -r k view x z yaw enter; do
   const d = window.ardudwyDebug, c = d.controls;
   d.clock().minutes = 720;
   c.respawn($x, $z); await w(800); c.look($yaw, -0.1); await w(1500);
-  if ($enter) { window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyE" })); await w(100); window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyE" })); await w(2500); c.look($yaw, -0.1); await w(1500); }
+  const key = async (code, ms) => { window.dispatchEvent(new KeyboardEvent("keydown", { code })); await w(ms); window.dispatchEvent(new KeyboardEvent("keyup", { code })); };
+  if ($enter) { await key("KeyW", 1600); await w(200); await key("KeyE", 100); await w(2500); c.look($yaw + ($enter === 2 ? Math.PI : 0), -0.1); await w(1500); }
   return document.getElementById("splash") ? "splash" : "ok"; })()
 EOF
   for try in 1 2 3; do
