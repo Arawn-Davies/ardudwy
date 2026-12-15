@@ -100,7 +100,7 @@ ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and 
 - **The bench**: `Ardudwy --bench` times the ten reference views in `ports/views.json` (1920×1080, or
   `--size`; `--retina` at the screen's own sharpness) and writes `bench.csv`. On macOS, double-click
   `bench.command` beside the app.
-- **macOS 11 or later** (Apple Silicon). **Unsigned**: the Mac app is signed ad hoc. The first time, macOS says it can't check it: open it from
+- **macOS 12 or later** (Apple Silicon; ANGLE, bundled, needs 12). **Unsigned**: the Mac app is signed ad hoc. The first time, macOS says it can't check it: open it from
   System Settings, Privacy & Security, "Open Anyway".
 - **CI** builds the macOS app on every push (the `desktop` job), without the world.
 
