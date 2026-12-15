@@ -20,6 +20,8 @@ const DOOR_CLEAR = 1.6;
 
 /** Ground floor level: the highest ground under the building, so no slope shows through. */
 export function floorLevel(b: Building, groundHeight: (x: number, z: number) => number): number {
+  // (decided once, where it's measured from its floor: the same in both games, whatever ground they read)
+  if (b.floor !== undefined) return b.floor + 0.03;
   const n = b.points.length / 2;
   let high = b.base;
   let cx = 0;
@@ -46,7 +48,7 @@ export function buildingOnFloor<B extends Building>(b: B, groundHeight: (x: numb
   const lift = Math.max(0, floor - b.base);
   // (one you go in by is a room's height over its floor at least, however short it's mapped: 2.6 m to its top)
   const top = Math.max(b.top + lift, b.door ? floor + ROOM_HEIGHT : -Infinity);
-  return top > b.top ? { ...b, top, floor } : b;
+  return { ...b, top, floor };
 }
 
 /** How many window rows (storeys) fit below the eaves above floor level `floor0`. */

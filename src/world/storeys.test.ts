@@ -102,3 +102,12 @@ test("a building with a door you go in by is at least a room's height over its f
   const { door: _, ...noDoor } = shed;
   expect(buildingOnFloor(noDoor, level).top, "(no door: as mapped)").toBe(2.1);
 });
+
+test("a building measured from its floor keeps that floor whatever ground it's read with (the ports' coarser floor too)", () => {
+  const house = { id: 4, base: 0, top: 6, points: [0, 0, 8, 0, 8, 6, 0, 6], kind: "house", door: [4, 6] as [number, number] };
+  const fine = (_x: number, z: number) => 2 - z / 3;
+  const b = buildingOnFloor(house, fine);
+  const coarse = () => 1.4; // (another reading of the same slope)
+  expect(floorLevel(b, coarse)).toBeCloseTo(floorLevel(b, fine), 6);
+  expect(planOf(b, coarse).floor0).toBeCloseTo(planOf(b, fine).floor0, 6);
+});

@@ -71,7 +71,8 @@ function landAt(p: ReturnType<typeof createPlayer>, x: number, z: number, high: 
   v = p.step({ ...still, fly: true } as never, 1 / 60);
   const c = (q: number) => Math.max(-1, Math.min(1, q));
   for (let k = 0; k < 600 && v.camera.y < high; k++) v = p.step({ ...still, jump: true } as never, 1 / 60);
-  for (let k = 0; k < 1500; k++) v = p.step({ ...still, moveY: -c((v.camera.z - z) / 2), moveX: c((x - v.camera.x) / 2) } as never, 1 / 60);
+  // (holding its height on the way: the free camera stops when you let go, so it no longer coasts up past it)
+  for (let k = 0; k < 1500; k++) v = p.step({ ...still, moveY: -c((v.camera.z - z) / 2), moveX: c((x - v.camera.x) / 2), jump: v.camera.y < high } as never, 1 / 60);
   v = p.step({ ...still, fly: true } as never, 1 / 60);
   for (let k = 0; k < 180; k++) v = p.step(still, 1 / 60);
   return v;
