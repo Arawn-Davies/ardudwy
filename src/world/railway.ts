@@ -306,8 +306,11 @@ export function newTrain(along: number, dir: 1 | -1): Train {
   return { along, dir, speed: 0, waiting: 0, waited: 0 };
 }
 
-/** Move a train on `dt` seconds; tells you when it pulls in to or out of a station. */
-export function stepTrain(t: Train, r: Railway, dt: number): { arrived?: string; departed?: string } | undefined {
+/**
+ * Move a train on `dt` seconds; tells you when it pulls in to or out of a station. `limit`, a signal's: how
+ * far along the line it may go (in its direction): it brakes to stand there, and goes on once it moves.
+ */
+export function stepTrain(t: Train, r: Railway, dt: number, limit?: number): { arrived?: string; departed?: string } | undefined {
   if (t.waiting > 0) {
     t.waiting -= dt;
     t.waited += dt;
@@ -320,12 +323,23 @@ export function stepTrain(t: Train, r: Railway, dt: number): { arrived?: string;
   // the next place to stop: a station ahead, or the end of the line
   const ahead = r.stations.filter((s) => (s.along - t.along) * t.dir > 0.5);
   const next = t.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
-  const stopAt = next ? next.along : t.dir === 1 ? r.length : 0;
+  const place = next ? next.along : t.dir === 1 ? r.length : 0;
+  // (the signal's limit, where it comes before the next stop: stood at, not stopped at as a station)
+  const signal = limit !== undefined && (limit - place) * t.dir < 0;
+  const stopAt = signal ? limit! : place;
+  if (signal && (stopAt - t.along) * t.dir <= 0.05) {
+    t.speed = 0;
+    return undefined;
+  }
   const togo = Math.abs(stopAt - t.along);
   const canDo = Math.sqrt(2 * BRAKE * Math.max(0, togo - 0.5));
   const target = Math.min(LINE_SPEED, canDo);
   t.speed = target > t.speed ? Math.min(target, t.speed + ACCEL * dt) : Math.max(target, t.speed - BRAKE * 2 * dt);
   t.along += t.dir * Math.min(t.speed * dt, togo);
+  if (signal) {
+    if (Math.abs(stopAt - t.along) < 0.5 && t.speed < 1.5) t.speed = 0; // (stood at the signal: no station, no wait)
+    return undefined;
+  }
   if (Math.abs(stopAt - t.along) < 1 && t.speed < 1.5) {
     t.along = stopAt;
     t.speed = 0;

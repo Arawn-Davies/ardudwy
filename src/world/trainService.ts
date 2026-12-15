@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { SEA_LEVEL } from "../shared/look";
-import { BRAKE, DWELL, LINE_SPEED, type Railway, type Train, newTrain, stepTrain, trackAt } from "./railway";
+import { BRAKE, DWELL, LINE_SPEED, type Railway, type Train, newTrain, roadAt, roadOf, stepTrain } from "./railway";
 import { alongAfter, servicesAround, type servicesFor, timeAt } from "./timetable";
 
 /** Metres: one car of the two-car diesel unit. */
@@ -106,7 +106,8 @@ export function buildTrainCar(front: boolean): THREE.Group {
   return g;
 }
 
-export type RunningTrain = { t: Train; cars: THREE.Group[]; done?: boolean; service?: string };
+/** A train on the line: its state, its cars, its service, and `order`, when that service left (minutes): the later waits. */
+export type RunningTrain = { t: Train; cars: THREE.Group[]; done?: boolean; service?: string; order: number };
 
 /**
  * The trains on the line, sent out by the timetable (a slot reused once its run is done): the web game
@@ -131,7 +132,8 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
     const t = trains[k].t;
     // the front car leads in the direction of travel
     const along = t.along + t.dir * (car === 0 ? CAR_LENGTH / 2 : -CAR_LENGTH / 2);
-    const p = trackAt(rail, along);
+    // on its own road through a passing loop (keeping left), else the line's
+    const p = roadAt(rail, along, roadOf(rail, along, t.dir));
     return { ...p, heading: t.dir === 1 ? p.heading : p.heading + Math.PI };
   };
   return {
@@ -179,11 +181,12 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
             Object.assign(slot.t, placed());
             slot.done = false;
             slot.service = svc.id;
+            slot.order = leaves;
             slot.cars.forEach((c) => (c.visible = true));
           } else {
             const cars = [buildTrainCar(true), buildTrainCar(false)];
             cars.forEach(add);
-            trains.push({ t: placed(), cars, service: svc.id });
+            trains.push({ t: placed(), cars, service: svc.id, order: leaves });
           }
         } else replaced.push({ svc, minutesIn });
       }

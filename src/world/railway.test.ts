@@ -194,3 +194,25 @@ test.skipIf(!realRailway)("the real railway: Harlech's and Porthmadog's loops, a
     expect(l.ref === "Down Loop" ? l.left : -l.left).toBe(-1);
   }
 });
+
+test("a train brakes to a stand at its limit, and goes on when the limit moves", () => {
+  const r = parseRailway({ line: [0, 0, 0, -5000], stations: [{ name: "A", x: 0, z: 0 }, { name: "B", x: 0, z: -5000 }] });
+  const t = newTrain(10, 1);
+  for (let i = 0; i < 4000; i++) stepTrain(t, r, 0.1, 1000);
+  expect(t.along).toBeLessThanOrEqual(1000);
+  expect(t.along).toBeGreaterThan(990);
+  expect(t.speed).toBe(0);
+  expect(t.at).toBeUndefined();
+  expect(t.waiting).toBe(0);
+  for (let i = 0; i < 600; i++) stepTrain(t, r, 0.1, 4000);
+  expect(t.along).toBeGreaterThan(1050);
+});
+
+test("a limit beyond the next station changes nothing; one at the train's own place holds it there", () => {
+  const r = parseRailway({ line: [0, 0, 0, -5000], stations: [{ name: "A", x: 0, z: 0 }, { name: "B", x: 0, z: -5000 }] });
+  const a = newTrain(10, 1), b = newTrain(10, 1), held = newTrain(10, 1);
+  for (let i = 0; i < 600; i++) (stepTrain(a, r, 0.1), stepTrain(b, r, 0.1, 6000), stepTrain(held, r, 0.1, 10));
+  expect(b.along).toBeCloseTo(a.along, 5);
+  expect(held.along).toBe(10);
+  expect(held.speed).toBe(0);
+});
