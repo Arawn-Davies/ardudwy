@@ -101,7 +101,10 @@ ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and 
   down.
 - **The bench**: `Ardudwy --bench` times the ten reference views in `ports/views.json` (1920×1080, or
   `--size`; `--retina` at the screen's own sharpness) and writes `bench.csv`. On macOS, double-click
-  `bench.command` beside the app.
+  `bench.command` beside the app. With `ARDUDWY_HIDDEN=1` its window stays hidden, as a `--shot` run's always
+  does (the frame is read from the GL back buffer, not the screen; on a Mac neither takes the focus or the Dock).
+- **Hitches**: with `ARDUDWY_HITCHES=1` any frame over 10 ms is logged with where its time went (the script, the
+  town, the world and its uploads, the movers).
 - **macOS 11 or later** (Apple Silicon; the bundled ANGLE runs from 10.15). **Unsigned**: the Mac app is signed ad hoc. The first time, macOS says it can't check it: open it from
   System Settings, Privacy & Security, "Open Anyway".
 - **CI** builds the macOS app on every push (the `desktop` job), without the world.

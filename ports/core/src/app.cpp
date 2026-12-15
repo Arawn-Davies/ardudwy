@@ -183,7 +183,12 @@ void App::upload(LoadedUnit& l) {
 void App::stream(float x, float z) {
   // what the loader has read since
   LoadedUnit l;
-  for (int n = 0; n < UPLOADS_PER_FRAME && pack_->take(l); n++) upload(l);
+  const auto t0 = std::chrono::steady_clock::now();
+  for (int n = 0; n < UPLOADS_PER_FRAME && pack_->take(l); n++) {
+    upload(l);
+    uploads_++;
+  }
+  uploadMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   if (const std::string e = pack_->error(); !e.empty()) throw std::runtime_error("world: " + e);
   // the chunks: shown in range, read when they come in range, freed well past it
   const auto& units = pack_->units();
@@ -477,6 +482,8 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     std::vector<Script::MoverDraw> draws;
     std::vector<int> gone;
     script_->moversFrame(added, draws, view_.camX, view_.camZ, &gone);
+    moversScriptMs_ = std::chrono::duration<double, std::milli>(Clock::now() - f4).count();
+    moversAdded_ = int(added.size());
     // shapes no longer in the scene: freed on the GPU
     for (int id : gone) {
       if (auto it = movers_.find(id); it != movers_.end()) {
@@ -512,6 +519,12 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   if (bigOpen_) drawBigMap(width, height);
   if (menu_.open) drawMenu(width, height);
   const auto f6 = Clock::now();
+  // a frame that took long enough to be seen: logged with where the time went (ARDUDWY_HITCHES)
+  if (static const bool hitches = std::getenv("ARDUDWY_HITCHES") != nullptr; hitches && ms(f0, f6) > 10)
+    std::printf("hitch: %.1f ms  script %.1f other %.1f town %.1f world %.1f (uploads %d, %.1f ms) movers %.1f (script %.1f, %d new) hud %.1f\n", ms(f0, f6), ms(f0, f1),
+                ms(f1, f2), ms(f2, f3), ms(f3, f4), uploads_, uploadMs_, ms(f4, f5), moversScriptMs_, moversAdded_, ms(f5, f6));
+  uploads_ = 0;
+  uploadMs_ = 0;
   perf_.step += ms(f0, f1);
   perf_.other += ms(f1, f2);
   perf_.town += ms(f2, f3);

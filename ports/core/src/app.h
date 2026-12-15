@@ -129,6 +129,10 @@ class App {
     int n = 0;
   } perf_;
   std::string perfText_;
+  int uploads_ = 0;        // units uploaded this frame
+  double uploadMs_ = 0;    // and what it cost
+  double moversScriptMs_ = 0;  // the game's movers this frame, read from the script
+  int moversAdded_ = 0;        // and how many shapes were new
   float perfAge_ = 0;  // seconds of lightning's flash left
   std::function<std::string(const std::string&)> askText_;
   std::function<void(const std::string&)> playSound_;

@@ -336,6 +336,8 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
   SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE, "1");
 #endif
+  // a hidden check run (below) on a Mac: a background app, never brought to the front, nor in the Dock
+  if (!shot.empty() || (!bench.empty() && std::getenv("ARDUDWY_HIDDEN") != nullptr)) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
     std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
     return 1;
@@ -371,6 +373,9 @@ int main(int argc, char** argv) {
 #ifndef __SWITCH__
   if (shot.empty() && bench.empty()) windowFlags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_MAXIMIZED;
   if (retina) windowFlags |= SDL_WINDOW_ALLOW_HIGHDPI;
+  // a shot never shows its window (the frame is read from the GL back buffer, not the screen), and the bench
+  // doesn't either with ARDUDWY_HIDDEN: check runs that don't take over the desktop or the keyboard's focus
+  if (!shot.empty() || (!bench.empty() && std::getenv("ARDUDWY_HIDDEN") != nullptr)) windowFlags |= SDL_WINDOW_HIDDEN;
 #endif
   SDL_Window* win = SDL_CreateWindow("Ardudwy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
   if (!win) {

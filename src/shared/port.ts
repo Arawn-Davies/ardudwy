@@ -468,49 +468,56 @@ export function moversFrame(camX = NaN, camZ = NaN) {
   const tints = new Map<number, number[]>();
   const looks = new Map<number, { alpha: number; unlit: boolean }>();
   const one = new THREE.Matrix4(), each = new THREE.Matrix4(), c = new THREE.Color();
-  const walk = (o: THREE.Object3D) => {
-    if (!o.visible) return;
-    const m = o as THREE.Mesh;
-    if (m.isMesh && m.geometry?.getAttribute("position")) {
-      let id = moverIds.get(m);
-      if (id === undefined) {
-        id = moverNext++;
-        moverIds.set(m, id);
-        added.push({ ...meshShape(m), id });
-        const mat0 = m.material as THREE.MeshStandardMaterial;
-        if (mat0?.color) moverBaked.set(id, mat0.color.clone());
-      }
-      // see-through (flames, smoke): its opacity, unlit, and its colour now against the one first sent
-      const mat = m.material as THREE.MeshBasicMaterial;
-      looks.set(id, { alpha: mat?.transparent ? mat.opacity : 1, unlit: !!(mat as { isMeshBasicMaterial?: boolean })?.isMeshBasicMaterial });
-      const list = by.get(id) ?? [];
-      const cols = tints.get(id) ?? [];
-      const inst = m as THREE.InstancedMesh;
-      if (inst.isInstancedMesh) {
-        // each copy: the mesh's place times the copy's own, in its own colour
-        for (let k = 0; k < inst.count; k++) {
-          inst.getMatrixAt(k, one);
-          if (one.elements[0] === 0 && one.elements[5] === 0 && one.elements[10] === 0) continue; // hidden (scaled to nothing)
-          each.multiplyMatrices(m.matrixWorld, one);
-          // too far off to see (the pickups are all over the map): left out
-          if (Number.isFinite(cullX) && Math.hypot(each.elements[12] - cullX, each.elements[14] - cullZ) > 600) continue;
-          list.push(...each.elements);
-          if (inst.instanceColor) {
-            inst.getColorAt(k, c);
-            cols.push(c.r, c.g, c.b);
-          } else cols.push(1, 1, 1);
+  // (a loop, not a closure calling itself: in QuickJS such a closure holds itself, and with it this frame's
+  // maps and matrices, past the call; only the full collector frees that cycle, a 160 ms stop each time)
+  const stack: THREE.Object3D[] = [];
+  const walk = (root: THREE.Object3D) => {
+    stack.push(root);
+    while (stack.length) {
+      const o = stack.pop()!;
+      if (!o.visible) continue;
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.geometry?.getAttribute("position")) {
+        let id = moverIds.get(m);
+        if (id === undefined) {
+          id = moverNext++;
+          moverIds.set(m, id);
+          added.push({ ...meshShape(m), id });
+          const mat0 = m.material as THREE.MeshStandardMaterial;
+          if (mat0?.color) moverBaked.set(id, mat0.color.clone());
         }
-      } else {
-        list.push(...m.matrixWorld.elements);
-        const base = moverBaked.get(id);
-        const now = mat?.color;
-        if (base && now && !base.equals(now)) cols.push(base.r ? now.r / base.r : 1, base.g ? now.g / base.g : 1, base.b ? now.b / base.b : 1);
-        else cols.push(1, 1, 1);
+        // see-through (flames, smoke): its opacity, unlit, and its colour now against the one first sent
+        const mat = m.material as THREE.MeshBasicMaterial;
+        looks.set(id, { alpha: mat?.transparent ? mat.opacity : 1, unlit: !!(mat as { isMeshBasicMaterial?: boolean })?.isMeshBasicMaterial });
+        const list = by.get(id) ?? [];
+        const cols = tints.get(id) ?? [];
+        const inst = m as THREE.InstancedMesh;
+        if (inst.isInstancedMesh) {
+          // each copy: the mesh's place times the copy's own, in its own colour
+          for (let k = 0; k < inst.count; k++) {
+            inst.getMatrixAt(k, one);
+            if (one.elements[0] === 0 && one.elements[5] === 0 && one.elements[10] === 0) continue; // hidden (scaled to nothing)
+            each.multiplyMatrices(m.matrixWorld, one);
+            // too far off to see (the pickups are all over the map): left out
+            if (Number.isFinite(cullX) && Math.hypot(each.elements[12] - cullX, each.elements[14] - cullZ) > 600) continue;
+            list.push(...each.elements);
+            if (inst.instanceColor) {
+              inst.getColorAt(k, c);
+              cols.push(c.r, c.g, c.b);
+            } else cols.push(1, 1, 1);
+          }
+        } else {
+          list.push(...m.matrixWorld.elements);
+          const base = moverBaked.get(id);
+          const now = mat?.color;
+          if (base && now && !base.equals(now)) cols.push(base.r ? now.r / base.r : 1, base.g ? now.g / base.g : 1, base.b ? now.b / base.b : 1);
+          else cols.push(1, 1, 1);
+        }
+        by.set(id, list);
+        tints.set(id, cols);
       }
-      by.set(id, list);
-      tints.set(id, cols);
+      for (let k = o.children.length - 1; k >= 0; k--) stack.push(o.children[k]); // (in the order the tree has them)
     }
-    for (const c of o.children) walk(c);
   };
   // each thing on its own: left out when it's too far off to see (how far grows with its size: a bike
   // goes at 600 m, an airliner or a train at a few km), and only what's drawn has its matrices worked out
