@@ -59,7 +59,8 @@ def build_places(places_snap: dict, osm_snap: dict, cfg) -> dict:
         return (round(float(e - cfg.origin_e), 2), round(float(cfg.origin_n - n), 2))
 
     out_places = []
-    for p in places_snap["places"]:
+    # OSM's place nodes, then the hand-mapped ones carried in the main snapshot (from osm-additions.json)
+    for p in list(places_snap["places"]) + list(osm_snap.get("places", [])):
         x, z = world(*p["point"])
         out_places.append({"name": p["name"], "kind": p["place"], "x": x, "z": z})
     areas = []

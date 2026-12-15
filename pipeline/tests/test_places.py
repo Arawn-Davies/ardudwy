@@ -78,3 +78,11 @@ def test_the_airfield_comes_out_as_a_named_area_and_a_place_on_the_map():
     field = [p for p in out["places"] if p["kind"] == "aerodrome"]
     assert [p["name"] for p in field] == ["Llanbedr Airfield"]
     assert (field[0]["x"], field[0]["z"]) == (256600 + 500 - 258100, 331250 - (336000 + 500))
+
+
+def test_hand_mapped_places_from_the_additions_are_named_too():
+    # (Glan-y-Wern and Tygwyn: on the map, not OSM place nodes)
+    places = {"places": [{"id": 1, "name": "Harlech", "place": "town", "point": [258100, 331250]}]}
+    osm = {"ways": [], "places": [{"id": -1, "name": "Glan-y-Wern", "place": "hamlet", "point": [260760, 334900]}]}
+    out = build_places(places, osm, CFG)
+    assert out["places"][1] == {"name": "Glan-y-Wern", "kind": "hamlet", "x": 2660.0, "z": -3650.0}

@@ -1,5 +1,5 @@
 {
- "about": "Features OpenStreetMap doesn't have yet, mapped by hand for the game, in the snapshot's form (EPSG:27700). load_snapshot adds them to the snapshot's ways; a refresh of the snapshot leaves them be. Negative ids keep clear of OSM's.",
+ "about": "Features OpenStreetMap doesn't have yet, mapped by hand for the game, in the snapshot's form (EPSG:27700). load_snapshot adds them to the snapshot's ways (and its place names, `places`); a refresh of the snapshot leaves them be. Negative ids keep clear of OSM's.",
  "crs": "EPSG:27700",
  "ways": [
   {
@@ -35,6 +35,28 @@
     "name": "Penyrhwylfa",
     "note": "the estate's car park, at the top of the Penyrhwylfa road between the two terraces (OSM has none)"
    }
+  }
+ ],
+ "places": [
+  {
+   "id": -2,
+   "name": "Glan-y-Wern",
+   "place": "hamlet",
+   "point": [
+    260760.0,
+    334900.0
+   ],
+   "note": "where the B4573 from Harlech's upper town meets the A496 (OSM has no place node)"
+  },
+  {
+   "id": -3,
+   "name": "Tygwyn",
+   "place": "hamlet",
+   "point": [
+    260264.0,
+    334944.0
+   ],
+   "note": "by Tygwyn halt on the A496 towards Ynys (OSM has the halt only)"
   }
  ]
 }
