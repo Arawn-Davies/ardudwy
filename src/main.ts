@@ -49,6 +49,7 @@ import {
 } from "./npc/pedestrians";
 import { GROUND_SURFACE, ROAD_SURFACE, nitrousText } from "./player/car";
 import { buildCarMesh, setCarPaint, setCarShape } from "./player/carMesh";
+import { nitroFov, showNitro } from "./player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
 import { PAD_KEY, attachControls } from "./player/controls";
 import { streamChunks } from "./world/chunks";
@@ -292,6 +293,21 @@ async function start(): Promise<void> {
   let stroke = 0; // swimming: where its arms are in the stroke
   const lastFigure = new THREE.Vector3(NaN, 0, 0);
   const carMesh = buildCarMesh();
+  const carBody = carMesh.getObjectByName("shell")!; // (its nitrous flames are on it)
+  let nitroZoom = 1; // the view's widening, burning nitrous
+  // the nitrous bar, bottom right, in a vehicle
+  const nitroBar = document.createElement("div");
+  nitroBar.style.cssText = "position:fixed;right:24px;bottom:64px;width:170px;display:none;pointer-events:none;font:bold 12px system-ui;text-align:right;z-index:5";
+  const nitroLabel = document.createElement("div");
+  nitroLabel.textContent = "NITROUS";
+  nitroLabel.style.cssText = "margin-bottom:3px;letter-spacing:1px;text-shadow:0 1px 2px #000";
+  const nitroTrack = document.createElement("div");
+  nitroTrack.style.cssText = "height:9px;background:rgba(0,0,0,.6);border:2px solid rgba(0,0,0,.7);border-radius:2px";
+  const nitroFill = document.createElement("div");
+  nitroFill.style.cssText = "height:100%;width:100%";
+  nitroTrack.append(nitroFill);
+  nitroBar.append(nitroLabel, nitroTrack);
+  document.body.append(nitroBar);
   scene.add(carMesh);
   // You, at the wheel: right-hand drive, seen through the glass while driving.
   const driver = buildHumanFigure(4242);
@@ -2650,14 +2666,35 @@ async function start(): Promise<void> {
       const down = impairment.now().down;
       if (down > 0 && controls.mode() === "walk") camera.position.y -= Math.min(1, down) * 1.1; // (on foot: the free camera keeps its place frame to frame)
     }
+    // nitrous: flames from the exhaust of whatever you're in, and the view widening as you surge (nitroFx.ts)
+    {
+      const mode = controls.mode();
+      const burning = mode === "drive" ? !!controls.car()?.boosting : mode === "pilot" ? !!ownPlane?.boosting : false;
+      const secs = now / 1000;
+      showNitro(carBody, mode === "drive" && !cycling && burning, secs);
+      if (cycling) {
+        const shown = riderBikes.get(riderPaint);
+        if (shown) showNitro(shown, burning, secs);
+      }
+      nitroZoom = nitroFov(nitroZoom, burning, dt);
+      // the bar, bottom right: blue, glowing orange while it burns (as the ports')
+      const tank = mode === "drive" ? controls.car()?.nitrous ?? 1 : mode === "pilot" && ownPlane ? ownPlane.nitrous ?? 1 : -1;
+      nitroBar.style.display = tank >= 0 ? "block" : "none";
+      if (tank >= 0) {
+        nitroFill.style.width = `${Math.round(Math.max(0, Math.min(1, tank)) * 100)}%`;
+        nitroFill.style.background = burning ? "#ff8c1a" : "#5ab3ff";
+        nitroFill.style.boxShadow = burning ? "0 0 12px #ff7a1a" : "none";
+        nitroLabel.style.color = burning ? "#ffb060" : "#ddd";
+      }
+    }
     const sway = Math.min(1, high.wobble + drunkWobble(drunk));
     if (sway > 0) {
       const t = now / 1000;
       camera.rotation.z += Math.sin(t * 1.1) * 0.035 * sway;
-      camera.fov = baseFov * aimZoom + Math.sin(t * 0.6) * 5 * sway;
+      camera.fov = (baseFov * aimZoom + Math.sin(t * 0.6) * 5 * sway) * nitroZoom;
       camera.updateProjectionMatrix();
-    } else if (camera.fov !== baseFov * aimZoom) {
-      camera.fov = baseFov * aimZoom;
+    } else if (camera.fov !== baseFov * aimZoom * nitroZoom) {
+      camera.fov = baseFov * aimZoom * nitroZoom;
       camera.updateProjectionMatrix();
     }
     if (wheel.isOpen()) wheel.draw(combat.slots(), combat.current().id);

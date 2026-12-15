@@ -709,6 +709,14 @@ void App::hud(int width, int height) {
   }
   // driving: the speed, bottom right; and what you can do here, bottom centre
   if (view_.driving) text_->write(std::to_string(int(std::round(view_.mph))) + " mph", x, height - 30 * s, 28 * s, glm::vec3(1), 1);
+  // in a vehicle, the nitrous bar over the speed: blue, glowing orange while it burns (as the web game's)
+  if (view_.nitroTank >= 0) {
+    const float bw = 170 * s, bh = 9 * s, bx = x - bw, by = height - 66 * s;
+    const glm::vec3 fill = view_.nitroOn ? glm::vec3(1.0f, 0.55f, 0.1f) : glm::vec3(0.35f, 0.7f, 1.0f);
+    text_->write("NITROUS", x, by - 6 * s, 14 * s, view_.nitroOn ? fill : glm::vec3(0.85f), 1);
+    text_->rect(bx - 2 * s, by - 2 * s, bw + 4 * s, bh + 4 * s, glm::vec3(0.05f), 0.7f);
+    text_->rect(bx, by, bw * std::clamp(view_.nitroTank, 0.0f, 1.0f), bh, fill, 1);
+  }
   if (!view_.hint.empty()) text_->write(view_.hint, width / 2.0f, height - 30 * s, 20 * s, glm::vec3(1), 0.5f);
   text_->end();
 }

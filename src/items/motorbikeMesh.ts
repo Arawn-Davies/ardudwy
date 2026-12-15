@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { FIGURE_SCALE } from "../npc/human";
 import { MOTORBIKE_BARS, PEG } from "./motorbikes";
+import { buildNitroFlames } from "../player/nitroFx";
 import { type Parts, painted, tube } from "./parts";
 
 const WHEEL = 0.32;
@@ -84,6 +85,7 @@ export function buildMotorbikeMesh(colour = 0xb02a2a, ridden = false): THREE.Gro
     w.position.copy(hub);
     bike.add(w);
   }
+  bike.add(buildNitroFlames([[0.2, 0.44, 0.8]], 1.4)); // (nitrous, from the exhaust: nitroFx.ts)
   for (const s of [-1, 1]) {
     const peg = new THREE.Object3D();
     peg.name = s > 0 ? "peg:right" : "peg:left";

@@ -4,7 +4,11 @@ import { TRACK, WHEELBASE } from "./car";
 import { buildCarMesh } from "./carMesh";
 
 test("the car is a small city car: about 2.9 m long, 1.3 m wide and 1.45 m tall", () => {
-  const box = new THREE.Box3().setFromObject(buildCarMesh());
+  // (what's drawn: not the nitrous flames, hidden until it burns)
+  const car = buildCarMesh();
+  car.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  car.traverseVisible((o) => (o as THREE.Mesh).isMesh && box.expandByObject(o, false));
   const size = box.getSize(new THREE.Vector3());
   expect(size.z).toBeCloseTo(2.93, 1);
   expect(size.x).toBeGreaterThan(1.2);

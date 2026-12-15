@@ -80,6 +80,8 @@ struct View {
   std::string place;
   bool driving = false;
   float mph = 0;
+  float nitroTank = -1;  // in a vehicle, its nitrous (0 to 1; -1 on foot)
+  bool nitroOn = false;  // burning it
   std::string hint, vehicle, drink;
   // someone talking to you: what they say, your choices, the highlighted one (-1: nobody)
   std::string talkSay;

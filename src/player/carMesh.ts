@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { TRACK, WHEELBASE } from "./car";
+import { buildNitroFlames } from "./nitroFx";
 
 const LENGTH = 2.93;
 const WIDTH = 1.28;
@@ -170,6 +171,8 @@ export function buildCarMesh(): THREE.Group {
   }
   car.add(mirrors);
 
+  // nitrous: flames from the twin exhausts under the back bumper (nitroFx.ts)
+  car.add(buildNitroFlames([[-0.32, 0.24, HALF + 0.02], [0.32, 0.24, HALF + 0.02]]));
   // inside: seats, the dashboard and the wheel (right-hand drive)
   for (const side of [-1, 1]) {
     const seat = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.12, 0.46), trim);

@@ -4,6 +4,7 @@ import { inPoly } from "../world/publicLand";
 import type { Airfield } from "../world/world";
 import { type Aircraft, newAircraft } from "./flight";
 import { PLANE_THROWN_OFF, buildPlaneMesh, spinPropeller } from "./planeMesh";
+import { showNitro } from "../player/nitroFx";
 import { AIRFIELD, type Plane, newFlight, stepPlane } from "./planes";
 import { AIRCRAFT, type AircraftKind } from "./types";
 
@@ -199,6 +200,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
         f.mesh.position.set(a.x, a.y, a.z);
         f.mesh.rotation.set(a.pitch, a.heading, -a.roll);
         spinPropeller(f.mesh, a.throttle > 0 || a.speed > 1 ? Math.max(0.1, a.throttle) : 0, dt);
+        showNitro(f.mesh, !!a.boosting, secs);
       }
     },
     /** The flights: on with their runs, a wreck where one comes down (`onCrash` for the rest), the next sent out. */

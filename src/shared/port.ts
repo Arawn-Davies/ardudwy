@@ -80,6 +80,7 @@ import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfte
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, newCar, nitrousText, stepCar } from "../player/car";
 import { coast, driveStep } from "../player/drive";
 import { buildCarMesh, setCarPaint, setCarShape } from "../player/carMesh";
+import { nitroFov, showNitro } from "../player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor } from "../player/carKinds";
 import { type RoadIndex, buildRoadIndex, onRoad } from "../world/roadIndex";
 
@@ -180,6 +181,9 @@ export type View = {
   /** On foot, at the wheel, flying an aircraft or the free camera; how fast (mph) when driving. */
   mode: "walk" | "drive" | "pilot" | "fly";
   mph: number;
+  /** In a vehicle, its nitrous tank (0 to 1; -1 on foot), and whether it's burning: the bar over the speed. */
+  nitroTank: number;
+  nitroOn: boolean;
   /** A panel of text over the game (the timetable), or "". */
   panel: string;
   /** Aiming with a rifle: how far the scope's dark ring has come in (0 to 1). */
@@ -651,6 +655,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let lastX = x, lastZ = z;
   // your car: parked beside you at the start, as the web game's own car
   const carMesh = buildCarMesh();
+  const carBody = carMesh.getObjectByName("shell")!; // (its nitrous flames are on it)
+  let nitroZoom = 1; // the view's widening, burning nitrous
   movers.add(carMesh);
   const driver = buildHumanFigure(4242);
   driver.sit();
@@ -1714,6 +1720,16 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           driver.ride(riderTargets(pedals));
         }
       } else if (mode === "drive") driver.sit();
+      // nitrous: flames from the exhaust of whatever you're in, and the view widening as you surge (nitroFx.ts)
+      {
+        const burning = mode === "drive" ? !!car.boosting : mode === "pilot" ? !!ownPlane?.boosting : false;
+        showNitro(carBody, mode === "drive" && !cycling && burning, clockNow);
+        if (cycling) {
+          const shown = riderBikes.get(cycling.colour) ?? riderBikes.get(BIKE_COLOURS[0]);
+          if (shown) showNitro(shown, burning, clockNow);
+        }
+        nitroZoom = nitroFov(nitroZoom, burning, dt);
+      }
       driver.group.visible = mode === "drive";
       lastCam = cam;
       // the shakes, and down on the ground for a moment after a trip
@@ -1749,9 +1765,11 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         place,
         mode,
         mph: mode === "drive" ? Math.abs(car.speed) * MPH : 0,
+        nitroTank: mode === "drive" ? (car.nitrous ?? 1) : mode === "pilot" && ownPlane ? (ownPlane.nitrous ?? 1) : -1,
+        nitroOn: mode === "drive" ? !!car.boosting : mode === "pilot" ? !!ownPlane?.boosting : false,
         // what you've taken: the view sways, and its colours change (the web game's canvas filter)
         roll: planeRoll + Math.sin(clockNow * 1.1) * 0.035 * Math.min(1, high.wobble + drunkWobble(drunk)),
-        fovScale: aimZoom + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble + drunkWobble(drunk))) / 60,
+        fovScale: (aimZoom + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble + drunkWobble(drunk))) / 60) * nitroZoom,
         scope,
         wheel: wheelOpen && combat
           ? {

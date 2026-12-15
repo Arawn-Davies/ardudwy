@@ -296,6 +296,11 @@ View Script::step(const PadInput& pad, float dt) {
   JS_FreeValue(ctx, place);
   v.driving = str(ctx, r, "mode") == "drive";
   v.mph = float(num(ctx, r, "mph"));
+  {
+    const double tank = num(ctx, r, "nitroTank");
+    v.nitroTank = std::isnan(tank) ? -1.0f : float(tank);
+    v.nitroOn = num(ctx, r, "nitroOn") > 0.5;
+  }
   v.hint = str(ctx, r, "hint");
   v.vehicle = str(ctx, r, "vehicle");
   v.drink = str(ctx, r, "drink");

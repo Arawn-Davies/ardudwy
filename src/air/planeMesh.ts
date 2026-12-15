@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { buildNitroFlames } from "../player/nitroFx";
 import { AIRCRAFT, type AircraftKind } from "./types";
 
 /**
@@ -177,6 +178,8 @@ export function buildPlaneMesh(kind: AircraftKind = "light"): THREE.Group {
   // the spinner and the two blades
   add(new THREE.ConeGeometry(0.2, 0.4, 14).rotateX(-Math.PI / 2).translate(0, 0, -3.95), metal, "spinner");
   add(new THREE.BoxGeometry(2.0, 0.14, 0.05).translate(0, 0, -3.88), black, "propeller");
+  // nitrous: flames from the exhaust stacks under the cowling (nitroFx.ts)
+  plane.add(buildNitroFlames([[-0.42, -0.4, -2.7], [0.42, -0.4, -2.7]], 1.2));
   centreThrown(plane);
   return plane;
 }
@@ -251,6 +254,11 @@ function buildJetMesh(kind: "twinjet" | "trijet"): THREE.Group {
     pylons.add(py);
   }
   if (big) engine(0, radius * 0.6 + 1, length * 0.4);
+  // nitrous: flames from the engines' tails (nitroFx.ts)
+  const eLen = big ? 6 : 4;
+  const tails: [number, number, number][] = [[out, engY, leAt(out) + (big ? 1 : 0.6) + eLen / 2], [-out, engY, leAt(out) + (big ? 1 : 0.6) + eLen / 2]];
+  if (big) tails.push([0, radius * 0.6 + 1, length * 0.4 + eLen / 2]);
+  plane.add(buildNitroFlames(tails, big ? 9 : 6.5));
   // the cabin's windows, a dark line down each side, and the doors
   const windows = new THREE.Group();
   windows.name = "windows";

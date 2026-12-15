@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { FIGURE_SCALE } from "../npc/human";
+import { buildNitroFlames } from "../player/nitroFx";
 import { type Parts, painted, tube } from "./parts";
 
 // A bicycle laid out as a real one for the people's figure (npc/human.ts: hips 0.9 high, legs 0.9 long, arms
@@ -146,6 +147,7 @@ export function buildBikeMesh(colour = 0x2a6fb0, ridden = false): THREE.Group {
     crank.add(pedal);
   }
   bike.add(crank);
+  bike.add(buildNitroFlames([[0, WHEEL, REAR.z + 0.12]], 1.3)); // (nitrous, from behind the back wheel: nitroFx.ts)
   const bars = new THREE.Object3D();
   bars.name = "bars";
   bars.position.set(0, BARS.y, BARS.z);

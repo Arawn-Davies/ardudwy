@@ -280,3 +280,10 @@ test("a new player starts outdoors, even where the last one was left inside a bu
   expect(w.z, "walking freely outdoors, not held in the first one's room").toBeLessThan(18);
   setBuildings({ buildings: [] });
 });
+
+test("on foot there's no nitrous bar (the tank's -1); it's a vehicle's", () => {
+  const p = createPlayer(0, 0, flat, places);
+  const v = p.step(still, 1 / 60);
+  expect(v.nitroTank).toBe(-1);
+  expect(v.nitroOn).toBe(false);
+});
