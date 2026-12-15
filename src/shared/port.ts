@@ -40,6 +40,8 @@ import { mapMarkers } from "../ui/mapMarkers";
 import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach, spawnPlane } from "../air/airport";
 import { type Aircraft, meetObstacles, stepAircraft } from "../air/flight";
+import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
+import { AIRFIELD } from "../air/planes";
 import { AIRCRAFT } from "../air/types";
 import { alarm, damage } from "../npc/behaviour";
 import { createDisasterRun } from "../world/disasters";
@@ -623,6 +625,11 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const flyAt = new THREE.Vector3(); // the free camera, flying
   const flyVelocity = new THREE.Vector3(); // it eases up to speed and drifts to a stop
   let ownPlane: Aircraft | undefined; // the one you're in, or last climbed into
+  // the airfield's tug (R3, V, in an aircraft stopped on the ground): towing you out to the end of the runway
+  let tow: Tow | undefined;
+  const tug = buildTugMesh();
+  tug.visible = false;
+  movers.add(tug);
   let parachute = false;
   const canopy = buildCanopy();
   let hint = "";
@@ -1005,6 +1012,13 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     return "beside you";
   };
   const summon = () => {
+    // in an aircraft: the airfield's tug, to tow you out to the end of the runway (as the web game's)
+    if (mode === "pilot" && ownPlane && !ownPlane.wrecked) {
+      const call = callTug(ownPlane, AIRFIELD);
+      if (call.tow) tow = call.tow;
+      say(t(call.say));
+      return;
+    }
     if (indoors || mode === "pilot" || mode === "fly" || riding || onBus !== undefined) return;
     // on a bike: off it first (as the web game's), or it's your parked car you'd be put beside
     if (cycling) {
@@ -1293,6 +1307,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (pad.keyboard !== undefined) keyboardLast = pad.keyboard;
       const t0 = Date.now();
       burn(); // (a burning car goes up whatever you're doing: flying the free camera, or a plane, too)
+      if (mode !== "pilot" || !ownPlane || ownPlane.wrecked) {
+        tow = undefined; // (climbed out: the tug goes)
+        tug.visible = false;
+      }
       // the desktops' keyboard and mouse (src/input/keymap.ts): the keys held and pressed, as the controller's
       // input for what you're doing (W walks, accelerates or opens the throttle)
       if (pad.keysHeld || pad.keysPressed) pad = applyKeys(pad, new Set(pad.keysHeld ?? []), new Set(pad.keysPressed ?? []), mode);
@@ -1567,7 +1585,22 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // the web pad's flying: the triggers the throttle, the left stick pitch (back lifts the nose: the
         // stick's raw Y here, down positive, where the web pad's is flipped) and roll
         plane.unbreakable = god.on && god.noCarDamage; // (indestructible: aircraft too)
-        let ev = stepAircraft(plane, { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: -(pad.rudder ?? 0), nitro: pad.run }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
+        // on the tug's towbar: where it pulls you, engines idle (as the web game's)
+        if (tow) {
+          const p = stepTow(tow, dt);
+          Object.assign(plane, { x: p.x, z: p.z, heading: p.heading, speed: 0, throttle: 0 });
+          if (p.done) {
+            tow = undefined;
+            say(t("Lined up on the runway. Throttle up to take off."));
+          }
+        }
+        let ev = stepAircraft(plane, tow ? { throttle: 0, pitch: 0, roll: 0, yaw: 0 } : { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: -(pad.rudder ?? 0), nitro: pad.run }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
+        tug.visible = !!tow;
+        if (tow) {
+          const at = tugAt(plane, AIRCRAFT[plane.kind].length);
+          tug.position.set(at.x, Math.max(floorAt(at.x, at.z), look.SEA_LEVEL), at.z);
+          tug.rotation.set(0, at.heading, 0);
+        }
         // flying into a building or the castle, below its top, is a crash too; on the ground it stops you (a
         // crash if fast)
         // (touching down on water isn't a landing: it's ditching; flight.ts meetObstacles, as the web game's)

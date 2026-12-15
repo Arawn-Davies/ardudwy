@@ -50,6 +50,7 @@ offers the garage's terms for a wrecked one.
 | Rudder | Z / X | |
 | Brakes, then back up slowly once stopped (on the ground, throttle closed) | hold S | hold LT |
 | Climb out (stopped on the ground) / bail out under a parachute (in the air) | E | Y |
+| Call the tug (stopped on the ground at the airfield): towed out to the end of the runway, lined up | V | R3 |
 | Cut away the parachute (and fall) | E | Y |
 
 Take off past the aircraft's lift-off speed (about 55 knots for a light aircraft, 150 for a

@@ -17,6 +17,8 @@ import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as pla
 import { AIRCRAFT } from "./air/types";
 import { setWrecked } from "./world/wreck";
 import { type Aircraft, meetObstacles, stepAircraft } from "./air/flight";
+import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "./air/tug";
+import { AIRFIELD } from "./air/planes";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "./items/bikes";
 import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_POWER, MOTORBIKE_SEED, MOTORBIKE_TOP, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "./items/motorbikes";
 import { buildMotorbikeMesh, turnMotorbike } from "./items/motorbikeMesh";
@@ -821,6 +823,11 @@ async function start(): Promise<void> {
   const wheelOut = airport.wheelOut;
   // Your own aircraft, parked on the apron at Llanbedr: E to climb in, fly it, land it, E to climb out
   let ownPlane: Aircraft = fleet[0].craft; // the one you're in, or last climbed into
+  // the airfield's tug (V in an aircraft stopped on the ground): towing you out to the end of the runway
+  let tow: Tow | undefined;
+  const tug = buildTugMesh();
+  tug.visible = false;
+  scene.add(tug);
   // The airfield drawn over the ground: runways (with their centre lines), taxiways, aprons
   if (field) {
     const tarmac = new THREE.MeshStandardMaterial({ color: 0x34373a, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 });
@@ -2226,6 +2233,12 @@ async function start(): Promise<void> {
   controls.setParking((x, z, reach) => roadSpots(publicRoads, x, z, reach));
   controls.setWet(wet);
   controls.setSummonGuard(() => {
+    if (controls.mode() === "pilot") {
+      const call = callTug(ownPlane, AIRFIELD);
+      if (call.tow) tow = call.tow;
+      overlay.say(call.say);
+      return true;
+    }
     if (ownCarWrecked && !cycling) {
       // calling your own car while it's a write-off: the garage's terms, whatever you're driving now
       recovering = true;
@@ -3078,7 +3091,16 @@ async function start(): Promise<void> {
       const secs = now / 1000;
       if (controls.mode() === "pilot" && !ownPlane.wrecked) {
         ownPlane.unbreakable = god.on && god.noCarDamage; // (indestructible: aircraft too)
-        let ev = stepAircraft(ownPlane, controls.flightInput(dt), dt, airGround);
+        // on the tug's towbar: where it pulls you, engines idle
+        if (tow) {
+          const p = stepTow(tow, dt);
+          Object.assign(ownPlane, { x: p.x, z: p.z, heading: p.heading, speed: 0, throttle: 0 });
+          if (p.done) {
+            tow = undefined;
+            overlay.say("Lined up on the runway. Throttle up to take off.");
+          }
+        }
+        let ev = stepAircraft(ownPlane, tow ? { throttle: 0, pitch: 0, roll: 0, yaw: 0 } : controls.flightInput(dt), dt, airGround);
         // flying into a building or the castle, below its top, is a crash too; on the ground it stops you (a
         // crash if fast)
         // (touching down on water isn't a landing: it's ditching; flight.ts meetObstacles, as the ports')
@@ -3104,6 +3126,13 @@ async function start(): Promise<void> {
           camera.lookAt(ownPlane.x + fx * 30, ownPlane.y + fy * 30 + 1, ownPlane.z + fz * 30);
           camera.up.set(0, 1, 0);
         }
+      }
+      if (controls.mode() !== "pilot" || ownPlane.wrecked) tow = undefined; // (climbed out: the tug goes)
+      tug.visible = !!tow;
+      if (tow) {
+        const at = tugAt(ownPlane, AIRCRAFT[ownPlane.kind].length);
+        tug.position.set(at.x, airGround(at.x, at.z), at.z);
+        tug.rotation.set(0, at.heading, 0);
       }
       // aircraft bailed out of fly on, nose dropping, banking, until they hit something
       for (const a of unpiloted) {
