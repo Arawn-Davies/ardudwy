@@ -61,3 +61,21 @@ test("splitting twice splits nothing more (a house of a row isn't a row, however
   expect(once.length).toBe(5);
   expect(splitTerraces(once).length).toBe(once.length);
 });
+
+describe("a row mapped only as a building (`yes`, as most of Harlech is)", () => {
+  // (a street's worth of houses round it: six more within 35 m, across the road and along it)
+  const street: Building[] = [-12, 34].flatMap((x, k) => [0, 20, -20].map((z, m) => ({ id: 900 + k * 3 + m, base: 10, top: 17, points: [x, z, x + 8, z, x + 8, z + 7, x, z + 7], kind: "yes", door: [x + 4, z + 7] as [number, number] })));
+  const yesRow: Building = { ...row, kind: "yes" };
+  it("is split into houses where it stands in a street of others, two storeys high", () => {
+    expect(splitTerraces([yesRow, ...street]).filter((b) => Math.floor(b.id / 100) === row.id).length).toBe(5);
+  });
+  it("is left whole out in the fields (a barn, a range of sheds): too few buildings round it", () => {
+    expect(splitTerraces([yesRow, ...street.slice(0, 3)]).map((b) => b.id)).toContain(row.id);
+  });
+  it("is left whole when it's low (a range of garages or sheds, under two storeys), or too deep for a house", () => {
+    const low: Building = { ...yesRow, top: 13 };
+    const deep: Building = { ...yesRow, points: [0, 0, 30, 0, 30, 11, 0, 11], door: [15, 11] };
+    expect(splitTerraces([low, ...street]).map((b) => b.id)).toContain(row.id);
+    expect(splitTerraces([deep, ...street]).map((b) => b.id)).toContain(row.id);
+  });
+});
