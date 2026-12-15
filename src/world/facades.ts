@@ -80,6 +80,8 @@ const STEP_COLOUR = new THREE.Color(0x6d6f73);
 /** A step up to a door: its rise and its tread, metres (walker.ts takes a 0.2 m rise as a stair, not a wall). */
 export const STEP_RISE = 0.2;
 export const STEP_TREAD = 0.28;
+/** The most steps a flight has, reaching down a street that falls away from the door. */
+const MAX_STEPS = 20;
 /** One step of a flight: its footprint (four corners), its top, and the ground it stands on. */
 export type Step = { points: number[]; top: number; bottom: number };
 
@@ -99,7 +101,8 @@ export function doorSteps(b: Building, groundHeight: (x: number, z: number) => n
   const rise = h / n;
   const half = (w + 0.4) / 2;
   const steps: Step[] = [];
-  for (let k = 0; k < n; k++) {
+  // (as many as it takes to reach the ground: more where the street falls away from the door, to 20 at most)
+  for (let k = 0; k < MAX_STEPS; k++) {
     const o0 = k * STEP_TREAD, o1 = (k + 1) * STEP_TREAD;
     const c = (a: number, o: number) => [x + ux * a + nx * o, z + uz * a + nz * o];
     const top = y0 - k * rise;
@@ -114,6 +117,7 @@ export function doorSteps(b: Building, groundHeight: (x: number, z: number) => n
     }
     if (k > 0 && top - highest < rise * 0.5) break;
     steps.push({ points: [...c(-half, o0), ...c(half, o0), ...c(half, o1), ...c(-half, o1)], top, bottom: Math.min(below, ground) - 0.1 });
+    if (k >= n - 1 && top - ground <= rise * 1.05) break; // (the foot: one riser off the ground)
   }
   return steps;
 }

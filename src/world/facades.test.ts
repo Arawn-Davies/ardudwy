@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it, test } from "vitest";
-import { buildFacadeGeometries, doorSteps } from "./facades";
+import { STEP_RISE, buildFacadeGeometries, doorSteps } from "./facades";
 
 const RECT = [0, 0, 10, 0, 10, 6, 0, 6];
 const house = { id: 1, base: 0, top: 8, points: RECT, kind: "house", door: [5, 6] as [number, number] };
@@ -154,4 +154,13 @@ test("a flight of steps out through a front garden's wall: the wall has a gate t
   const gapAt = (x: number) => !opened.some((b) => Math.min(b.points[0], b.points[2]) <= x && Math.max(b.points[0], b.points[2]) >= x);
   expect(gapAt(5), "open across the flight (the door at x 5)").toBe(true);
   expect(doorWays([house], () => 0), "no flight, no path").toEqual([]);
+});
+
+test("down a street falling away from the door, the flight goes on down until its last step is one riser off the ground", () => {
+  const fall = (_x: number, z: number) => (z < 3 ? 1.37 : z < 6.2 ? 0 : -(z - 6.2) * 0.5);
+  const steps = doorSteps(house, fall);
+  const last = steps[steps.length - 1];
+  const zs = last.points.filter((_, i) => i % 2 === 1);
+  const lowest = Math.min(fall(5, Math.min(...zs)), fall(5, Math.max(...zs)));
+  expect(last.top - lowest, "the bottom step: a step up from the ground, not a wall").toBeLessThanOrEqual(STEP_RISE + 0.15);
 });
