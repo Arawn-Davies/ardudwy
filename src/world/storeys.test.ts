@@ -93,3 +93,12 @@ test("a low building keeps a room's height of wall above its floor, its roof fla
   const b = buildingOnFloor(bungalow, slope);
   expect(roofOf(b).eaves - planOf(b, slope).floor0).toBeGreaterThanOrEqual(2.3);
 });
+
+test("a building with a door you go in by is at least a room's height over its floor, however short it's mapped", () => {
+  const shed = { id: 3, base: 0, top: 2.1, points: [0, 0, 4, 0, 4, 3, 0, 3], kind: "yes", door: [2, 3] as [number, number] };
+  const level = () => 0;
+  const b = buildingOnFloor(shed, level);
+  expect(roofOf(b).eaves - planOf(b, level).floor0).toBeGreaterThanOrEqual(2.3);
+  const { door: _, ...noDoor } = shed;
+  expect(buildingOnFloor(noDoor, level).top, "(no door: as mapped)").toBe(2.1);
+});

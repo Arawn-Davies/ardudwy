@@ -32,6 +32,9 @@ export function floorLevel(b: Building, groundHeight: (x: number, z: number) => 
   return Math.max(high, groundHeight(cx, cz)) + 0.03;
 }
 
+/** The least a building you go into stands over its floor, to its top: a room's height of wall, and a roof. */
+const ROOM_HEIGHT = 2.6;
+
 /**
  * `b` with its height measured up from its floor, not its lowest ground: on a slope its floor is at its highest
  * ground (floorLevel), and a height measured from its base left its uphill wall half buried and its rooms with no
@@ -40,8 +43,10 @@ export function floorLevel(b: Building, groundHeight: (x: number, z: number) => 
  */
 export function buildingOnFloor<B extends Building>(b: B, groundHeight: (x: number, z: number) => number): B {
   const floor = floorLevel(b, groundHeight) - 0.03;
-  const lift = floor - b.base;
-  return lift > 0 ? { ...b, top: b.top + lift, floor } : b;
+  const lift = Math.max(0, floor - b.base);
+  // (one you go in by is a room's height over its floor at least, however short it's mapped: 2.6 m to its top)
+  const top = Math.max(b.top + lift, b.door ? floor + ROOM_HEIGHT : -Infinity);
+  return top > b.top ? { ...b, top, floor } : b;
 }
 
 /** How many window rows (storeys) fit below the eaves above floor level `floor0`. */

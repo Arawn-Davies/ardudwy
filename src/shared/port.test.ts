@@ -219,3 +219,24 @@ test("going in, you're told the keys you're using: E on a keyboard, Y on a contr
     expect(v.hint, `${keyboard ? "keyboard" : "controller"}: ${v.hint}`).toContain(`${key} at the door to leave`);
   }
 });
+
+test("indoors the camera stays in the room, whichever way you turn: inside its walls, under its ceiling", async () => {
+  const { setBuildings, setSolids } = await import("./port");
+  setSolids(blocksBin([]), 64);
+  // a small room, 3 m by 3 m: a long follow camera would be out through a wall at once
+  setBuildings({ buildings: [{ id: 8, kind: "house", base: 10, top: 16, points: [-1.5, -4.5, 1.5, -4.5, 1.5, -1.5, -1.5, -1.5], door: [0, -1.5] }] });
+  const p = createPlayer(0, -0.8, flat, places);
+  let v = p.step({ ...still, keyboard: true } as never, 1 / 60);
+  for (let tries = 0; tries < 2 && !/at the door to leave/.test(v.hint ?? ""); tries++) {
+    v = p.step({ ...still, use: true, keyboard: true } as never, 1 / 60);
+    for (let k = 0; k < 5; k++) v = p.step({ ...still, keyboard: true } as never, 1 / 60);
+  }
+  expect(v.hint).toContain("at the door to leave");
+  for (let k = 0; k < 240; k++) {
+    v = p.step({ ...still, lookX: 1, lookY: k < 120 ? 1 : -1 }, 1 / 60);
+    expect(Math.abs(v.camera.x), `camera x at step ${k}`).toBeLessThanOrEqual(1.5);
+    expect(v.camera.z, `camera z at step ${k}`).toBeLessThanOrEqual(-1.5);
+    expect(v.camera.z, `camera z at step ${k}`).toBeGreaterThanOrEqual(-4.5);
+    expect(v.camera.y - v.y, `camera height at step ${k}`).toBeLessThanOrEqual(2.2 + 1e-6);
+  }
+});
