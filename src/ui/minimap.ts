@@ -1,3 +1,4 @@
+import { placeRank } from "../world/districts";
 import { t } from "./lang";
 /**
  * A north-up map in the corner of the screen, centred on you, toggled with N;
@@ -550,9 +551,8 @@ export function createMinimap(base: {
         room(at.px - 14 * k, at.py - 14 * k, at.px + 14 * k, at.py + 14 * k);
       }
       // the towns and villages first, biggest first, so they win any argument over space
-      const order = { town: 0, village: 1 } as Record<string, number>;
-      for (const p of [...places].sort((a, b) => (order[a.kind] ?? 2) - (order[b.kind] ?? 2))) {
-        const big = p.kind === "town" || p.kind === "village";
+      for (const p of [...places].sort((a, b) => placeRank(a.kind) - placeRank(b.kind))) {
+        const big = placeRank(p.kind) < 2;
         if (!big && range > 4000) continue;
         const { px, py } = toMap(p.x, p.z, centre, range, size);
         if (px < -60 || py < -20 || px > size + 60 || py > size + 20) continue;

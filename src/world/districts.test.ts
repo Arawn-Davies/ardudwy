@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { districtAt, parsePlaces } from "./districts";
+import { districtAt, parsePlaces, placeRank } from "./districts";
 
 const data = parsePlaces({
   places: [
@@ -35,3 +35,22 @@ test("with no towns or villages at all, it's the open country", () =>
   expect(districtAt({ places: [], areas: [] }, 5000, 5000, 200)).toBe("Open country"));
 
 test("bad data is refused", () => expect(() => parsePlaces({ places: "no" })).toThrow());
+
+test("on Llanbedr airfield the place line says so, not 'Near Llandanwg'; and the airfield names no streets round it", () => {
+  const data = parsePlaces({
+    places: [
+      { name: "Llandanwg", kind: "hamlet", x: 0, z: 0 },
+      { name: "Llanbedr Airfield", kind: "aerodrome", x: 2000, z: 0 },
+    ],
+    areas: [{ name: "Llanbedr Airfield", kind: "aerodrome", points: [1000, -1000, 3000, -1000, 3000, 1000, 1000, 1000] }],
+  });
+  expect(districtAt(data, 2000, 0, 5)).toBe("Llanbedr Airfield");
+  expect(districtAt(data, 2000, 1100, 5)).toBe("Near Llandanwg");
+});
+
+test("the map names the airfield as it does a village: at every zoom, before the hamlets", () => {
+  expect(placeRank("town")).toBe(0);
+  expect(placeRank("village")).toBe(1);
+  expect(placeRank("aerodrome")).toBe(1);
+  expect(placeRank("hamlet")).toBe(2);
+});

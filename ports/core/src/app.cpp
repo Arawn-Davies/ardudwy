@@ -868,7 +868,8 @@ void App::drawPlaceNames(float cx, float cz, float range, float x0, float y0, fl
   const float ax = x0 + w / 2 + (view_.x - cx) * scale, ay = y0 + h / 2 + (view_.z - cz) * scale;
   roomFor(glm::vec4(ax - 9 * s, ay - 10 * s, ax + 9 * s, ay + 10 * s));  // (your arrow kept clear)
   // the towns first, then the villages, then (closer in) the rest: the bigger win any argument over space
-  auto rank = [](const MapPlace& p) { return p.kind == "town" ? 0 : p.kind == "village" ? 1 : 2; };
+  // (src/world/districts.ts placeRank: the airfield named as a village is)
+  auto rank = [](const MapPlace& p) { return p.kind == "town" ? 0 : p.kind == "village" || p.kind == "aerodrome" ? 1 : 2; };
   std::vector<const MapPlace*> order;
   for (const auto& p : places_) order.push_back(&p);
   std::stable_sort(order.begin(), order.end(), [&](const MapPlace* a, const MapPlace* b) { return rank(*a) < rank(*b); });

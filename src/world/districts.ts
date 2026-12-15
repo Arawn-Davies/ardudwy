@@ -55,6 +55,14 @@ function settlement(data: Places, x: number, z: number): Place | undefined {
   return best;
 }
 
+/**
+ * How a place's name ranks on the maps: 0 a town, 1 a village or the airfield (named at every zoom), 2 the rest
+ * (named closer in). The bigger win any argument over space. (ports/core/src/app.cpp drawPlaceNames: the same.)
+ */
+export function placeRank(kind: string): number {
+  return kind === "town" ? 0 : kind === "village" || kind === "aerodrome" ? 1 : 2;
+}
+
 /** The name of where (x, z) is, standing on ground `y` metres above sea level. */
 export function districtAt(data: Places, x: number, z: number, y: number): string {
   const near = settlement(data, x, z);
