@@ -4,7 +4,7 @@
  * follow camera, the place names, the language, the look), so the two versions can't drift apart.
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
-import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, HOP_CLEAR, WALKER_RADIUS, followCamera, lookDirection, stepWalker, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
+import { CHASE_LIFT, CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, stepWalker, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "../world/obstacles";
 import { type Decks, deckFloor, decksFromJson } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
@@ -1653,7 +1653,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         lookRound = lx ? lookRound - lx * speed * dt : lookRound * Math.max(0, 1 - dt * 2);
         pitch = Math.min(0.2, Math.max(-0.7, pitch - ly * speed * dt));
         yaw = car.heading + lookRound;
-        const c = followCamera({ x: car.x, y: car.y, z: car.z } as Walker["pos"], yaw, pitch, CHASE_DISTANCE);
+        const c = chaseCamera(car, yaw, pitch, CHASE_DISTANCE, CHASE_LIFT);
         c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE);
         cam = c;
         const dir = lookDirection(yaw, pitch); // the camera looks where it's turned, as the web game's
@@ -1700,7 +1700,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           c.z = held.z;
           c.y = Math.min(c.y, me.y + INDOOR_HEIGHT);
         } else {
-          c = followCamera(me, yaw, pitch, FOLLOW_DISTANCE, SHOULDER);
+          // (riding a bus or coach: behind and over it, as the web game's; on foot over your shoulder)
+          c = onBus !== undefined ? chaseCamera(me, yaw, pitch, RIDE_DISTANCE, RIDE_LIFT) : followCamera(me, yaw, pitch, FOLLOW_DISTANCE, SHOULDER);
           c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE); // never under the ground
         }
         cam = c;

@@ -153,3 +153,20 @@ export function followCamera(
     feet.z + Math.cos(yaw) * cp * distance - Math.sin(yaw) * shoulder,
   );
 }
+
+/** Driving: how far above the car's own follow height the chase camera rides (with CHASE_DISTANCE, in car.ts). */
+export const CHASE_LIFT = 1.1;
+/** Riding a bus or coach: the camera this far behind its middle and lifted over its roof (it's 12 m long). */
+export const RIDE_DISTANCE = 15;
+export const RIDE_LIFT = 2.4;
+
+/**
+ * The chase camera: behind (x, y, z) along `yaw` and `pitch`, `distance` metres back, and `lift` metres higher
+ * than the follow camera's head height: back and up enough to see the road ahead over the vehicle. The web
+ * game and the ports both use it, driving, cycling and riding a bus or coach.
+ */
+export function chaseCamera(at: { x: number; y: number; z: number }, yaw: number, pitch: number, distance: number, lift: number): THREE.Vector3 {
+  const c = followCamera(new THREE.Vector3(at.x, at.y, at.z), yaw, pitch, distance);
+  c.y += lift;
+  return c;
+}

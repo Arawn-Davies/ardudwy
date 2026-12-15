@@ -3035,6 +3035,7 @@ async function start(): Promise<void> {
           overlay.say(`${stopName ?? "The end of the route"}. You get off the ${c?.bus ? "bus" : "coach"}.`);
         } else controls.respawn(c.mesh.position.x, c.mesh.position.z, true); // carried along in your seat
       }
+      controls.setRideView(onBus !== undefined); // (behind and over the bus or coach, to see the road ahead)
       // the departure boards, redrawn when what they say changes (checked once a second)
       const boardsDue = now >= boardsAt;
       if (boardsDue) boardsAt = now + 1000;

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it, test } from "vitest";
-import { FATAL_LANDING, SAFE_LANDING, type Walker, fallDamage, followCamera, stepWalker } from "./walker";
+import { CHASE_LIFT, FATAL_LANDING, RIDE_DISTANCE, RIDE_LIFT, SAFE_LANDING, type Walker, chaseCamera, fallDamage, followCamera, stepWalker } from "./walker";
+import { CHASE_DISTANCE } from "./car";
 
 const idle = { forward: 0, right: 0, run: false, jump: false };
 const flat = () => 10;
@@ -202,4 +203,16 @@ test("never below the bottom, and out on a lake's bank where it stands above the
   expect(swimFloor(sea - 0.7, sea, sea).floor).toBeCloseTo(Math.max(sea - 0.7, sea - SWIM_SINK), 6);
   // a lake's bank inside its outline, 0.3 m above the water: standing on it, not swimming under it
   expect(swimFloor(50.3, 50, sea)).toEqual({ floor: 50.3, swimming: false });
+});
+
+test("driving, the camera sits well back and up, so you see the road ahead over the car", () => {
+  const cam = chaseCamera(new THREE.Vector3(0, 10, 0), 0, 0, CHASE_DISTANCE, CHASE_LIFT); // facing north
+  expect(cam.z).toBeGreaterThanOrEqual(9); // (it was 6.5: the bonnet filled the view)
+  expect(cam.y - 10).toBeGreaterThanOrEqual(2.3);
+});
+
+test("riding a bus or coach, the camera clears the whole vehicle, behind and above it", () => {
+  const cam = chaseCamera(new THREE.Vector3(0, 10, 0), 0, 0, RIDE_DISTANCE, RIDE_LIFT);
+  expect(cam.z).toBeGreaterThanOrEqual(14); // (a coach is 12 m long: from its middle, well behind its back)
+  expect(cam.y - 10).toBeGreaterThanOrEqual(3.5); // (over its roof)
 });
