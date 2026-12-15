@@ -1,4 +1,4 @@
-import type * as THREE from "three";
+import * as THREE from "three";
 import { streamChunks } from "./chunks";
 import { expect, test } from "vitest";
 import type { WorldManifest } from "./manifest";
@@ -301,11 +301,44 @@ test("each tile is drawn coarser the further away it is", async () => {
   const tile = group.getObjectByName("tile:0_0") as unknown as {
     levels: { distance: number; object: { geometry: { getIndex(): { count: number } } } }[];
   };
-  const coarse = group.getObjectByName("tile:0_0:coarse")!.children[0] as unknown as { geometry: { getIndex(): { count: number } } };
+  const coarse = group.getObjectByName("tile:0_0:coarse")!;
   const triangles = tile.levels.map((l) => l.object.geometry.getIndex().count / 3);
   expect(tile.levels.map((l) => l.distance)).toEqual([0, 600]);
   expect(triangles[0]).toBeGreaterThan(triangles[1]);
-  expect(triangles[1]).toBeGreaterThan(coarse.geometry.getIndex().count / 3);
+  expect(triangles[1]).toBeGreaterThan(coarse.userData.triangles);
+});
+
+test("the coarse ground of every tile is drawn in one go, each tile shown only where its finer ground isn't", async () => {
+  const { group } = await loadNear(manifest, "world/", okFetch, undefined, { batchCoarse: true });
+  // one draw for all of them (the web game's 500 tiles were 500 draws a frame), not a mesh each
+  const batches: THREE.BatchedMesh[] = [];
+  group.traverse((o) => (o as THREE.BatchedMesh).isBatchedMesh && batches.push(o as THREE.BatchedMesh));
+  expect(batches.length).toBe(1);
+  expect(batches[0].instanceCount).toBe(3);
+  const coarse = group.getObjectByName("tile:1_0:coarse")!;
+  expect(coarse.children.length).toBe(0); // (nothing of its own to draw)
+  const id = coarse.userData.instance as number;
+  coarse.visible = false;
+  expect(batches[0].getVisibleAt(id)).toBe(false);
+  coarse.visible = true;
+  expect(batches[0].getVisibleAt(id)).toBe(true);
+  // in its place: the tile's corner at its origin
+  const m = new THREE.Matrix4();
+  batches[0].getMatrixAt(id, m);
+  expect(new THREE.Vector3().setFromMatrixPosition(m).toArray()).toEqual([4, 0, 0]);
+});
+
+test("unbatched (the native bake), each tile's coarse stand-in keeps its own mesh, in its place", async () => {
+  const { group } = await loadNear(manifest, "world/", okFetch);
+  let batched = 0;
+  group.traverse((o) => (o as THREE.BatchedMesh).isBatchedMesh && batched++);
+  expect(batched).toBe(0);
+  const coarse = group.getObjectByName("tile:1_0:coarse")!;
+  expect(coarse.children.length).toBe(1);
+  const mesh = coarse.children[0] as THREE.Mesh;
+  expect(mesh.isMesh).toBe(true);
+  coarse.updateMatrixWorld(true);
+  expect(new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld).toArray()).toEqual([4, 0, 0]);
 });
 
 test("the backdrop is split into pieces so what is behind the viewer is not drawn", async () => {

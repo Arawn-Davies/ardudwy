@@ -39,7 +39,8 @@
       twoSided: mat.side === 2 ? 1 : 0, // (THREE.DoubleSide: seen from either face, as the railway's flat rails)
     };
     if (m.isInstancedMesh) {
-      e.instances = b64(new Float32Array(m.instanceMatrix.array.slice(0, m.count * 16)));
+      // every placement, where only those near are drawn in the web game (the clutter): the ports choose for themselves
+      e.instances = b64(m.userData.allMatrices ? new Float32Array(m.userData.allMatrices) : new Float32Array(m.instanceMatrix.array.slice(0, m.count * 16)));
       if (m.instanceColor) e.tints = b64(new Float32Array(m.instanceColor.array.slice(0, m.count * 3)));
     }
     out.push(e);
