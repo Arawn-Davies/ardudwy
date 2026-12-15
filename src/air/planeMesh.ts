@@ -4,29 +4,152 @@ import type { AircraftKind } from "./types";
 /** Parts a crash throws clear of the wreck. */
 export const PLANE_THROWN_OFF = ["wing", "tailplane", "propeller", "engine"];
 
-/** A small high-wing light aircraft, about 8 m long with an 11 m span, nose along -Z. */
+/**
+ * A tube through elliptical sections along z, each (z, half-width, half-height, centre's y): a fuselage's
+ * shape. Its ends closed. `around` points to each section.
+ */
+function loft(sections: [number, number, number, number][], around = 16): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const index: number[] = [];
+  for (const [z, rx, ry, yc] of sections) {
+    for (let k = 0; k < around; k++) {
+      const a = (k / around) * Math.PI * 2;
+      pos.push(Math.cos(a) * rx, yc + Math.sin(a) * ry, z);
+    }
+  }
+  for (let s = 0; s + 1 < sections.length; s++) {
+    for (let k = 0; k < around; k++) {
+      const a = s * around + k, b = s * around + ((k + 1) % around), c = a + around, d = b + around;
+      index.push(a, c, b, b, c, d);
+    }
+  }
+  // the two ends, fanned from their middles
+  for (const [s, flip] of [[0, true], [sections.length - 1, false]] as const) {
+    const mid = pos.length / 3;
+    const [z, , , yc] = sections[s];
+    pos.push(0, yc, z);
+    for (let k = 0; k < around; k++) {
+      const a = s * around + k, b = s * around + ((k + 1) % around);
+      if (flip) index.push(mid, a, b);
+      else index.push(mid, b, a);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A flat plate of outline `pts` (x, z), `thick` thick, lying level at `y` (a wing, a tailplane). */
+function plate(pts: [number, number][], thick: number, y: number): THREE.BufferGeometry {
+  const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const g = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false });
+  g.rotateX(-Math.PI / 2); // (the shape's x, y as x, -z; extruded upwards)
+  g.translate(0, y - thick / 2, 0);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A small high-wing light aircraft, about 8 m long with an 11 m span, nose along -Z, its wheels 1.2 m below. */
 export function buildPlaneMesh(kind: AircraftKind = "light"): THREE.Group {
   if (kind !== "light") return buildJetMesh(kind);
   const plane = new THREE.Group();
   plane.name = "plane";
   plane.rotation.order = "YXZ";
-  const white = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.5 });
-  const red = new THREE.MeshStandardMaterial({ color: 0xb0222a, roughness: 0.5 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x222a33, roughness: 0.3 });
-  const part = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material, name = "") => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  const white = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.45 });
+  const red = new THREE.MeshStandardMaterial({ color: 0xb0222a, roughness: 0.45 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x1c2733, roughness: 0.1, metalness: 0.4 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x151618, roughness: 0.8 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0xb8bcc0, roughness: 0.35, metalness: 0.7 });
+  const add = (g: THREE.BufferGeometry, m: THREE.Material, name = "") => {
+    const mesh = new THREE.Mesh(g, m);
     mesh.name = name;
-    mesh.position.set(x, y, z);
     mesh.castShadow = true;
     plane.add(mesh);
+    return mesh;
   };
-  part(1.1, 1.2, 7.6, 0, 0, 0, white); // fuselage
-  part(1.12, 0.25, 7.62, 0, -0.2, 0, red); // stripe
-  part(1.0, 0.5, 1.2, 0, 0.45, -1.3, dark); // cabin glass
-  part(11, 0.14, 1.6, 0, 0.75, -0.9, white, "wing"); // wing, above the cabin
-  part(3.6, 0.1, 1.0, 0, 0.2, 3.4, white, "tailplane"); // tailplane
-  part(0.12, 1.5, 1.2, 0, 0.9, 3.4, red); // fin
-  part(2.0, 0.15, 0.08, 0, 0, -3.9, dark, "propeller"); // propeller
+  // the fuselage: the cowling at the nose, deepest at the cabin, tapering to the tail
+  add(
+    loft([
+      [-3.75, 0.3, 0.3, 0.0],
+      [-3.4, 0.5, 0.5, 0.0],
+      [-2.6, 0.56, 0.6, 0.05],
+      [-1.9, 0.6, 0.72, 0.15],
+      [-0.3, 0.58, 0.7, 0.15],
+      [1.0, 0.4, 0.5, 0.18],
+      [2.6, 0.2, 0.3, 0.28],
+      [3.85, 0.07, 0.16, 0.34],
+    ]),
+    white,
+    "fuselage",
+  );
+  // a red stripe down each side
+  for (const side of [-1, 1]) {
+    const st = add(new THREE.BoxGeometry(0.02, 0.12, 5.6), red);
+    st.position.set(side * 0.55, -0.1, -0.4);
+    st.rotation.y = side * 0.05;
+  }
+  // the windows: the screen raked back, the side windows
+  const windows = new THREE.Group();
+  windows.name = "windows";
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.62, 0.04), glass);
+  screen.position.set(0, 0.6, -1.95);
+  screen.rotation.x = -0.75;
+  windows.add(screen);
+  for (const side of [-1, 1]) {
+    const w = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 1.3), glass);
+    w.position.set(side * 0.6, 0.48, -1.05);
+    windows.add(w);
+  }
+  plane.add(windows);
+  // the wing, high on the cabin, tapering to its tips; and its struts down to the fuselage's foot
+  for (const side of [-1, 1]) {
+    const tip = side * 5.5;
+    add(plate([[side * 0.5, -1.75], [tip, -1.55], [tip, -0.45], [side * 0.5, -0.3]], 0.14, 0.92), white, "wing");
+  }
+  const struts = new THREE.Group();
+  struts.name = "struts";
+  for (const side of [-1, 1]) {
+    const a = new THREE.Vector3(side * 0.55, -0.35, -1.1), b = new THREE.Vector3(side * 2.6, 0.85, -1.1);
+    const g = new THREE.CylinderGeometry(0.035, 0.035, a.distanceTo(b), 6);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
+    const m = new THREE.Mesh(g, metal);
+    m.position.copy(a).add(b).multiplyScalar(0.5);
+    struts.add(m);
+  }
+  plane.add(struts);
+  // the tail: a tailplane, and a fin swept back
+  add(plate([[-1.8, 3.0], [1.8, 3.0], [1.6, 3.75], [-1.6, 3.75]], 0.08, 0.3), white, "tailplane");
+  {
+    const fin = new THREE.Shape([new THREE.Vector2(-2.6, 0.2), new THREE.Vector2(-3.85, 0.3), new THREE.Vector2(-3.95, 1.55), new THREE.Vector2(-3.45, 1.55)]);
+    const g = new THREE.ExtrudeGeometry(fin, { depth: 0.08, bevelEnabled: false });
+    g.rotateY(Math.PI / 2); // (its x along -z... turned so the shape's x runs back along +z)
+    g.scale(1, 1, -1);
+    g.translate(-0.04, 0, 0);
+    g.computeVertexNormals();
+    add(g, red, "fin");
+  }
+  // the gear: the main wheels on their legs, the nose wheel; each in a spat
+  const gear = new THREE.Group();
+  gear.name = "gear";
+  const wheel = (x: number, z: number) => {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.12, 14).rotateZ(Math.PI / 2), black);
+    w.position.set(x, -1.0, z);
+    const spat = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8).scale(0.6, 0.9, 1.8), red);
+    spat.position.set(x, -0.95, z);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, Math.hypot(x * 0.8, 0.5), 6), metal);
+    leg.position.set(x * 0.6, -0.75, z);
+    leg.rotation.z = x === 0 ? 0 : Math.atan2(x * 0.8, 0.5) * (x > 0 ? 1 : -1) * (x > 0 ? 1 : -1);
+    gear.add(w, spat, leg);
+  };
+  wheel(-1.1, -0.4);
+  wheel(1.1, -0.4);
+  wheel(0, -3.0);
+  plane.add(gear);
+  // the spinner and the two blades
+  add(new THREE.ConeGeometry(0.2, 0.4, 14).rotateX(-Math.PI / 2).translate(0, 0, -3.95), metal, "spinner");
+  add(new THREE.BoxGeometry(2.0, 0.14, 0.05).translate(0, 0, -3.88), black, "propeller");
   return plane;
 }
 
