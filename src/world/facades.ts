@@ -74,6 +74,9 @@ export type Opening = {
 };
 
 /** Where a building's windows and front door go: shared by the outside and the rooms inside. */
+/** The steps' colour: slate, as Harlech's are. */
+const STEP_COLOUR = new THREE.Color(0x6d6f73);
+
 /** A step up to a door: its rise and its tread, metres (walker.ts takes a 0.2 m rise as a stair, not a wall). */
 export const STEP_RISE = 0.2;
 export const STEP_TREAD = 0.28;
@@ -176,10 +179,11 @@ export function facadeLayout(
 export function buildFacadeGeometries(
   buildings: Building[],
   groundHeight: (x: number, z: number) => number,
-): { glass: THREE.BufferGeometry; frames: THREE.BufferGeometry; doors: THREE.BufferGeometry } {
+): { glass: THREE.BufferGeometry; frames: THREE.BufferGeometry; doors: THREE.BufferGeometry; steps: THREE.BufferGeometry } {
   const glass = empty();
   const frames = empty();
   const doors = empty();
+  const steps = empty(); // (slate grey, by vertex: STEP_COLOUR)
   const colour = new THREE.Color();
   for (const b of buildings) {
     const { windows, door } = facadeLayout(b, groundHeight);
@@ -193,21 +197,22 @@ export function buildFacadeGeometries(
         const a0 = Math.min(along(0), along(1)), a1 = Math.max(along(0), along(1));
         const at = (a: number, o: number) => [a * ux + o * nx, a * uz + o * nz];
         const [fx, fz] = at((a0 + a1) / 2, o1);
-        upright(frames, fx, fz, ux, uz, nx, nz, a1 - a0, st.bottom, st.top); // its front
+        upright(steps, fx, fz, ux, uz, nx, nz, a1 - a0, st.bottom, st.top, STEP_COLOUR); // its front
         const [sx0, sz0] = at(a0, (o0 + o1) / 2);
-        upright(frames, sx0, sz0, nx, nz, -ux, -uz, o1 - o0, st.bottom, st.top); // its sides
+        upright(steps, sx0, sz0, nx, nz, -ux, -uz, o1 - o0, st.bottom, st.top, STEP_COLOUR); // its sides
         const [sx1, sz1] = at(a1, (o0 + o1) / 2);
-        upright(frames, sx1, sz1, nx, nz, ux, uz, o1 - o0, st.bottom, st.top);
+        upright(steps, sx1, sz1, nx, nz, ux, uz, o1 - o0, st.bottom, st.top, STEP_COLOUR);
         // its top
-        const base = frames.pos.length / 3;
+        const base = steps.pos.length / 3;
         for (const [a, o] of [[a0, o0], [a1, o0], [a1, o1], [a0, o1]]) {
           const [px, pz] = at(a, o);
-          frames.pos.push(px, st.top, pz);
-          frames.nor.push(0, 1, 0);
+          steps.pos.push(px, st.top, pz);
+          steps.nor.push(0, 1, 0);
+          steps.col.push(STEP_COLOUR.r, STEP_COLOUR.g, STEP_COLOUR.b);
         }
         const up = (a1 - a0) * (o1 - o0) * (ux * nz - uz * nx); // y of (b - a) x (d - a)
-        if (up < 0) frames.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
-        else frames.index.push(base, base + 2, base + 1, base, base + 3, base + 2);
+        if (up < 0) steps.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        else steps.index.push(base, base + 2, base + 1, base, base + 3, base + 2);
       }
       colour.setHex(DOOR_COLOURS[(b.id >>> 0) % DOOR_COLOURS.length]);
       upright(doors, x + nx * PROUD.door, z + nz * PROUD.door, ux, uz, nx, nz, w, y0, y1, colour);
@@ -224,5 +229,5 @@ export function buildFacadeGeometries(
       upright(glass, x + nx * PROUD.glass, z + nz * PROUD.glass, ux, uz, nx, nz, w, y0, y1);
     }
   }
-  return { glass: geometry(glass, false), frames: geometry(frames, false), doors: geometry(doors, true) };
+  return { glass: geometry(glass, false), frames: geometry(frames, false), doors: geometry(doors, true), steps: geometry(steps, true) };
 }

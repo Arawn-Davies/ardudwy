@@ -1206,13 +1206,16 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
     }
     const own = Math.hypot(car.x - me.x, car.z - me.z);
-    // a car in the traffic, nearer than your own: haul the driver out and take it
+    // a car in the traffic, nearer than your own: haul the driver out and take it (at a front door as the
+    // traffic goes by, E is the door: only a car nearer than the door is taken, as the web game's)
+    const doorAt = mode === "walk" && !indoors ? doorNear(me.x, me.z, buildings) : undefined;
+    const doorD = doorAt?.door ? Math.hypot(doorAt.door[0] - me.x, doorAt.door[1] - me.z) : Infinity;
     const poses = town?.traffic.poses() ?? [];
     let best = -1;
     let bestD = STEAL_REACH;
     poses.forEach((p, k) => {
       const d = Math.hypot(p.x - me.x, p.z - me.z);
-      if (d < bestD && d < own) {
+      if (d < bestD && d < own && d < doorD) {
         bestD = d;
         best = k;
       }

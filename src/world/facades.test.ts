@@ -113,7 +113,7 @@ describe("doorSteps: a flight up to a door above the street, each tread a solid 
     expect(doorSteps(house, flat)).toEqual([]);
   });
   it("draws each tread closed: its top, front, both sides (the slab had a front and a top only)", () => {
-    const g = buildFacadeGeometries([house], slope).frames;
+    const g = buildFacadeGeometries([house], slope).steps;
     const p = g.getAttribute("position"), n = g.getAttribute("normal");
     let sides = 0;
     for (let k = 0; k < p.count; k++) if (Math.abs(n.getX(k)) > 0.9 && p.getZ(k) > 6 - 1e-6) sides++;

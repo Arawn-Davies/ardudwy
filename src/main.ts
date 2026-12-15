@@ -689,11 +689,14 @@ async function start(): Promise<void> {
       const me = controls.player();
       const own = controls.car();
       const ownD = own ? Math.hypot(own.x - me.x, own.z - me.z) : Infinity;
+      // (at a front door as the traffic goes by, E is the door: only a car nearer than the door is taken)
+      const door = doorNear(me.x, me.z, world.buildings);
+      const doorD = door?.door ? Math.hypot(door.door[0] - me.x, door.door[1] - me.z) : Infinity;
       let best = -1;
       let bestD = STEAL_REACH;
       trafficPoses.forEach((p, k) => {
         const d = Math.hypot(p.x - me.x, p.z - me.z);
-        if (d < bestD && d < ownD) {
+        if (d < bestD && d < ownD && d < doorD) {
           bestD = d;
           best = k;
         }

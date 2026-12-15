@@ -776,7 +776,7 @@ export async function loadWorld(
         const rgb = new Float32Array(n * 3);
         for (let i = 0; i < n; i++) rgb.set([FRAME_COLOUR.r, FRAME_COLOUR.g, FRAME_COLOUR.b], i * 3);
         frames.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
-        const trimMesh = new THREE.Mesh(mergeGeometries([frames, facade.doors]) ?? facade.doors, doorMaterial);
+        const trimMesh = new THREE.Mesh(mergeGeometries([frames, facade.doors, facade.steps]) ?? facade.doors, doorMaterial); // (and the steps up to the doors, slate)
         trimMesh.name = `buildings:trim:${key}`;
         frames.dispose();
         trims.push({ mesh: trimMesh, ...chunkCentre(key) }); // (its chunk is added to the scene as soon as it's built)
