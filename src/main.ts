@@ -1652,7 +1652,11 @@ async function start(): Promise<void> {
   })();
   controls.setLook(settings.sensitivity, settings.invertY);
   // a phone or tablet: the controller drawn on the screen (input/touch.ts), read as a controller
-  const touch = wantsTouch() ? createTouchPad() : undefined;
+  let touch = wantsTouch() ? createTouchPad() : undefined;
+  // and any screen that's touched when it wasn't taken for one (a phone the test above misses gets its controls
+  // the moment it's touched, rather than none at all)
+  if (!touch && "ontouchstart" in window)
+    window.addEventListener("touchstart", () => (touch ??= createTouchPad()), { once: true, passive: true });
   const connectedPad = () => (navigator.getGamepads?.() ?? []).find((g) => g && g.connected) ?? touch?.pad() ?? undefined;
   // Edge on Xbox: hand the controller to the game rather than steering a mouse pointer with it
   const nav = navigator as Navigator & { gamepadInputEmulation?: string };

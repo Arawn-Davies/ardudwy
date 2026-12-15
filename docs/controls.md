@@ -129,7 +129,8 @@ screen, and it does everything a controller does:
 
 Turn the phone on its side. Phones start on the ultra low graphics preset and tablets on low; the
 corner map and the clock move to the top left, out of the buttons' way. To try the touch controls
-on a computer, add `?touch=1` to the address.
+on a computer, add `?touch=1` to the address. A phone or tablet the game didn't take for one gets the
+controls the first time the screen is touched.
 
 ## On the Switch
 
