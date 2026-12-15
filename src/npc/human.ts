@@ -82,7 +82,7 @@ const ARM = 0.64;
 /** Swimming, how far forward a figure lies (radians from upright): face down, nearly flat in the water. */
 const SWIM_LEAN = 1.3;
 /** Swimming, how far its feet are lifted from where they'd stand: its back at the water's surface (walker.ts SWIM_SINK under it). */
-export const SWIM_LIFT = 0.68;
+export const SWIM_LIFT = 0.56; // (its feet 0.2 m under: lying in the water, the head and shoulders out)
 
 /** One figure as a scene object, for the player; `animate` poses it at a point in its stride. */
 const POSE: PedestrianPose = { x: 0, z: 0, heading: 0, fallen: 0 };
