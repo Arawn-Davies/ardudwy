@@ -86,6 +86,13 @@ ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and 
 - **The contact sheet**: `ports/desktop/contact.sh OUT_DIR` renders each reference view in the web game
   (headless Chrome, a dev build) and natively, and writes `OUT_DIR/index.html` with web, native and their
   difference side by side: how each phase's look is checked against the web's.
+- **What's solid** is what's drawn (`src/world/obstacles.ts`). Every building and castle column is a block
+  from its bottom (the ground, or an arch) to its top. `solids.bin` carries the footprints, the tops, and the
+  bottoms that aren't the ground. Every deck stood on (bridges, platforms) is baked exactly in `decks.json`,
+  since the floor grid's 2 m is too coarse for a footbridge 1.5 m wide. The castle is laid out from its plan
+  (`src/world/castlePlan.ts`). `ports/core/js/castleSweep.test.ts` walks the baked castle (every top, the
+  ground round it, its passages, stairs and bridge) and fails if a step ends in masonry. It runs with
+  `npm test` once the world's baked.
 - **What the surfaces are made of** (`src/world/materials.ts`): the web game's photographs and surface detail,
   baked beside the world (`looks.json`, `textures/`) and drawn natively the same way (`core/src/looks.*`).
   On by default (`ARDUDWY_LOOKS`); the Switch keeps its plain look until its quality setting can turn them

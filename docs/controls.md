@@ -23,6 +23,7 @@ buttons when one is in use.
 | Choose what to take / take it (on foot, driving or flying) | T / G | RB / X (for five seconds after RB chooses, X takes it even with a gun in hand) |
 | Order at the bar | C | B |
 | Timetable for the nearest station or bus stop | J | |
+| On a train or bus: skip to the next stop (£100) | G | X |
 | Bring your car to the nearest road | V | R3 |
 
 ## Driving and cycling
@@ -68,7 +69,7 @@ was, even in mid-air (and you fall from there).
 | Large map (pauses the game) | M | D-pad up |
 | Corner map on or off | N | D-pad down |
 | Move the large map | drag, or W A S D / arrows | left stick |
-| Zoom | scroll, + / - | |
+| Zoom | scroll, + / - | D-pad left / right (desktop and Switch) |
 | Back to where you are | Space, C or "Back to you" | A |
 | Go somewhere | double-click it | move the crosshair there, X |
 
@@ -132,3 +133,11 @@ on a computer, add `?touch=1` to the address.
 
 The Switch port's buttons are in [ports/switch/README.md](../ports/switch/README.md), and in its pause
 menu under Controls.
+
+## The desktop game (macOS, Windows, Linux)
+
+The native desktop game takes the same keys and mouse as the web game, and a controller as above.
+- **Hints:** they name what you're using. After the keyboard or mouse they show keys (E: get in,
+  G: skip), and after a controller they show buttons (Y, X).
+- **Large map:** the mouse is freed on it. Drag to move it, scroll to zoom.
+- **Window:** it opens maximised. The stats box, top left, shows where you are (x, y, z).

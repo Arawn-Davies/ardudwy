@@ -22,10 +22,19 @@ beyond come from OS Terrain 50.
   Harlech, an estate, the golf course), else the nearest town, village or hamlet. Harlech itself
   splits into its Upper and Lower Town.
 - **What's solid.** Buildings, the castle walls, walls, fences, hedges, tree trunks, lampposts and
-  shelters are solid on foot and in a car. You stop against them and slide along them.
-- **Ways through.** Where a mapped path runs through the castle walls, you can walk through it into
-  the inner ward. Walls and fences always have a gap where a road or path crosses them. Every
+  shelters are solid on foot and in a car. You stop against them and slide along them. What you see
+  is what's solid: a building or the castle is a block from the ground (or an arch) to its top. Below
+  that top you're stopped, from a step under it you stand on it, and under an arch you walk through.
+  Come down onto a wall or a roof (out of the free camera) and you can walk along it, and off its end.
+  A small closed ring of wall (a plinth, a bin store) is one solid block.
+- **Ways through.** Walls and fences always have a gap where a road or path crosses them. Every
   field and yard has at least one gateway.
+- **Harlech castle.** Built to its real plan: G.T. Clark's measured description (1884), the old plans,
+  and photographs (sources in `docs/castle-reference.md`). Its gate passage runs through the gatehouse
+  under an arch, from the inner ward to the bridge over the ditch. There's the hall's screens passage
+  out to the west, and a postern in the north curtain. A stair climbs the gate porch to the gatehouse's
+  first-floor door. Another climbs the inner faces of the east and south curtains, turning at a
+  landing, to the wall-walk behind the parapet.
 - **Slopes.** On foot you can climb a steep street but not a cliff (anything over about 48°). Kerbs
   and stairs are no trouble.
 - **Buildings.** Most have a front door facing the nearest road: E goes in. Inside is a room the
@@ -93,10 +102,12 @@ and you walk up the slope at either end to stand on them.
   quarter run a few minutes late, and one in twenty is a replacement coach instead, by road.
 - **Buses.** A red bus runs the coast road every hour each way, 07:00 to 21:00, calling at every stop.
   A stop is a yellow BWS / BUS sign with its name, and BUS STOP painted on the road. At a stop, E (Y on
-  the Switch) gets you on a standing bus or coach (£2.20, or free if you're broke) to the next stop,
+  a controller) gets you on a standing bus or coach (£20, or free if you're broke) to the next stop,
   where you get off by the kerb. J at a stop shows its times.
-- **Riding.** At a station, E (Y on the Switch) boards a standing train from anywhere along either
-  carriage (£3.50, or free if you're broke), and you get off at the next stop. Don't stand on the line.
+- **Riding.** At a station, E (Y on a controller) boards a standing train from anywhere along either
+  carriage (£20, or free if you're broke), and you get off at the next stop. Don't stand on the line.
+- **Skipping the ride.** On a train or a bus, G (X on a controller) pays £100 to be at the next stop
+  now. The train or bus goes on without you.
 
 ### Aircraft
 
