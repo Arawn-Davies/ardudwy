@@ -559,7 +559,9 @@ export function createMinimap(base: {
         g.font = p.kind === "town" ? `bold ${Math.round(16 * k)}px Georgia, serif` : big ? `bold ${Math.round(13 * k)}px Georgia, serif` : `italic ${Math.round(11 * k)}px Georgia, serif`;
         const w = g.measureText(p.name).width;
         const h = (p.kind === "town" ? 16 : big ? 13 : 11) * k;
-        if (!room(px - w / 2, py - h, px + w / 2, py + 3)) continue;
+        // over its spot, else (a town, a village, the airfield) under it, clear of your arrow (standing on the place)
+        const at = (big ? [py, py + h + 6 * k, py + h + 18 * k] : [py]).find((y) => room(px - w / 2, y - h, px + w / 2, y + 3));
+        if (at === undefined) continue;
         const font = g.font;
         texts.push(() => {
           g.font = font;
@@ -567,8 +569,8 @@ export function createMinimap(base: {
           g.lineWidth = 4;
           g.strokeStyle = "rgba(0,0,0,.8)";
           g.fillStyle = p.kind === "town" ? "#fff4c8" : "#f2f2f2";
-          g.strokeText(p.name, px, py);
-          g.fillText(p.name, px, py);
+          g.strokeText(p.name, px, at);
+          g.fillText(p.name, px, at);
           g.textAlign = "left";
         });
       }

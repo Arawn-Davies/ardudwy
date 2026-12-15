@@ -12,10 +12,13 @@ export const fallDamage = (speed: number): number => (speed <= SAFE_LANDING ? 0 
 /** `swimming`: out of your depth (swimFloor): no jumping, and coming down into the water doesn't hurt. */
 export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number; swimming?: boolean };
 
-/** Swimming, your feet this far under the water's surface: your head and shoulders out. */
-export const SWIM_SINK = 1.3;
-/** Water deeper than this, metres, and you swim; shallower, you wade on the bottom. */
-export const WADE_DEPTH = 1.0;
+/**
+ * Swimming, your feet this far under the water's surface: your head and shoulders out. (The people are drawn at
+ * 0.6 of life size, npc/human.ts FIGURE_SCALE: about 1.07 m tall, so these are theirs.)
+ */
+export const SWIM_SINK = 0.75;
+/** Water deeper than this, metres, and you swim (up to your chest); shallower, you wade on the bottom. */
+export const WADE_DEPTH = 0.6;
 /** Your pace swimming, a share of walking's. */
 export const SWIM_PACE = 0.35;
 

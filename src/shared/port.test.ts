@@ -243,6 +243,7 @@ test("indoors the camera stays in the room, whichever way you turn: inside its w
 });
 
 test("walked into a lake you swim (head and shoulders out, slowly), and climb out on the far bank", async () => {
+  const { SWIM_SINK } = await import("../player/walker");
   const { setSolids, setWater, setBuildings } = await import("./port");
   setSolids(blocksBin([]), 64);
   setBuildings({ buildings: [] });
@@ -255,7 +256,7 @@ test("walked into a lake you swim (head and shoulders out, slowly), and climb ou
     v = p.step({ ...still, moveY: -1 }, 1 / 60);
     if (v.z < -7 && v.z > -13) (lowest = Math.min(lowest, v.y)), swumAt++;
   }
-  expect(lowest, "swimming: feet 1.3 m under the surface").toBeCloseTo(10 - 1.3, 1);
+  expect(lowest, "swimming: feet SWIM_SINK under the surface").toBeCloseTo(10 - SWIM_SINK, 1);
   expect(swumAt / 60, "slower across the water than walking (6 m at a walk is about 4 s)").toBeGreaterThan(5);
   expect(v.z, "out on the far bank").toBeLessThan(-16);
   expect(v.y).toBeCloseTo(10, 1);

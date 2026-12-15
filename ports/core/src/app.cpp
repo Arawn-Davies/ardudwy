@@ -879,8 +879,9 @@ void App::drawPlaceNames(float cx, float cz, float range, float x0, float y0, fl
     const float px = x0 + w / 2 + (p->x - cx) * scale, py = y0 + h / 2 + (p->z - cz) * scale;
     const float size = (k == 0 ? 19 : k == 1 ? 16 : 13) * s;
     const float tw = text_->width(p->name, size);
-    // over its spot, else (a town or village, on your arrow or a bigger name) just under it
-    for (const float y : {py, py + size + 6 * s}) {
+    // over its spot, else (a town or village, on your arrow or a bigger name) just under it, then clear of your
+    // arrow's box below (standing on the place itself: the airfield, a village's middle)
+    for (const float y : {py, py + size + 6 * s, py + size + 14 * s}) {
       if (y - size < y0 || y + 4 > y0 + h || px - tw / 2 < x0 || px + tw / 2 > x0 + w) continue;
       if (!roomFor(glm::vec4(px - tw / 2 - 2, y - size, px + tw / 2 + 2, y + 4))) {
         if (k == 2) break;
