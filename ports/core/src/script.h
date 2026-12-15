@@ -33,6 +33,7 @@ struct PadInput {
   // the pointer while the mouse is free (drawable pixels; -1: none), and a left click this frame (the menu's)
   float pointerX = -1, pointerY = -1;
   bool click = false;
+  bool drag = false;  // the left button held with the pointer free (the large map: dragged round)
   bool cornerMap = false;
 };
 

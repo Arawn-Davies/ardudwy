@@ -48,6 +48,8 @@ class App {
   void frame(const PadInput& pad, float dt, int width, int height);
   /** Whether the pause menu is up (the desktops leave the mouse free while it is). */
   bool menuOpen() const { return menu_.open; }
+  /** The large map's up: the mouse is free on it (its pointer drags it round, its wheel zooms). */
+  bool bigMapOpen() const { return bigOpen_; }
   /** The desktops' keyboard and mouse map, from the rules (JSON). */
   std::string keymap();
   /** Put the view at a reference view (the bench's): there, facing `yaw`, at `time` (HH:MM) in `weather`. */
@@ -77,6 +79,20 @@ class App {
   void hud(int width, int height);
   void drawMenu(int width, int height);
   void drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels);
+  /** The places named on the large map, as the web game's: the towns and villages always, the rest closer in,
+   * none over another, outlined to read over anything. */
+  void drawPlaceNames(float cx, float cz, float range, float x0, float y0, float w, float h);
+  /** The markers' names on the large map, after the places', wherever there's room (none over another). */
+  void drawMarkNames(float cx, float cz, float range, float x0, float y0, float w, float h);
+  std::vector<glm::vec4> taken_;  // (the large map's names: each one's box, so none is drawn over another)
+  bool roomFor(const glm::vec4& box);
+  /** Text with a dark edge round it, to read over the map at any zoom. */
+  void writeOutlined(const std::string& text, float x, float y, float size, glm::vec3 colour, float align);
+  struct MapPlace {
+    std::string name, kind;
+    float x, z;
+  };
+  std::vector<MapPlace> places_;  // (places.json: the map's names)
   void drawBigMap(int width, int height);
   void drawBoards(int width, int height);
   void drawPerf(int width, int height);
@@ -123,6 +139,8 @@ class App {
   int screenH_ = 720;
   // the large map (D-pad up): open, how far across, where it looks (following you until panned)
   bool bigOpen_ = false, bigPanned_ = false;
+  float dragFromX_ = -1, dragFromY_ = -1;  // (where a drag on the large map was last frame)
+  float bigMapWidth_ = 1;  // (the large map's width on screen, pixels: a drag's metres)
   bool cornerShown_ = true;
   // where the menu's buttons were drawn (for a mouse): each one's box, its place among the buttons, and for
   // a slider where its track runs

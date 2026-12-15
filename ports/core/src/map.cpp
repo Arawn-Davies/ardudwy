@@ -36,6 +36,7 @@ uniform float uHeading; // which way you face
 uniform vec2 uYou;      // where you are on it, from the middle, in its units (-1 to 1 across)
 uniform float uRound;   // 1: clipped to a circle; 0: the whole rectangle
 uniform float uAspect;  // its height over its width
+uniform float uArrow;   // the arrow's scale: its units across the map over the arrow's own (it's ~14 px on screen)
 out vec4 outColour;
 float side(vec2 p, vec2 a, vec2 b) { return (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y); }
 bool within(vec2 p, vec2 a, vec2 b, vec2 c) {
@@ -50,7 +51,7 @@ void main() {
   // you: an arrow pointing the way you face (north up), white with a dark edge
   float s = sin(uHeading), co = cos(uHeading);
   vec2 l = vec2(vLocal.x - uYou.x, (vLocal.y - uYou.y) * uAspect);
-  vec2 q = vec2(co * l.x - s * l.y, s * l.x + co * l.y) * 8.0 * (uRound > 0.5 ? 1.0 : 1.8);
+  vec2 q = vec2(co * l.x - s * l.y, s * l.x + co * l.y) * uArrow;
   vec2 a = vec2(0.0, -1.0), b = vec2(0.7, 0.8), d = vec2(-0.7, 0.8);
   bool inside = within(q, a, b, d);
   bool edge = !inside && within(q * 0.8, a, b, d);
@@ -144,6 +145,9 @@ void MapView::drawRect(int width, int height, float x0, float y0, float w, float
   glUniform2f(glGetUniformLocation(program_, "uYou"), (mx - cx) / (range / 2), (mz - cz) / (range / 2 * h / w));
   glUniform1f(glGetUniformLocation(program_, "uRound"), round ? 1.0f : 0.0f);
   glUniform1f(glGetUniformLocation(program_, "uAspect"), h / w);
+  // the arrow the same size on screen whatever the map's size (about 14 px at 720 high): on the large map it
+  // was a fraction of the map, and huge
+  glUniform1f(glGetUniformLocation(program_, "uArrow"), (w / 2) / (14.0f * float(height) / 720.0f));
   glUniform1i(glGetUniformLocation(program_, "uMap"), 0);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, texture_);

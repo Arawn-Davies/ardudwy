@@ -498,6 +498,7 @@ int main(int argc, char** argv) {
     // The click that captures it does nothing else (it isn't a shot) until it's let go. Not on the Switch,
     // whose touch screen SDL would otherwise pass off as a mouse.
     bool mouseHeld = false, fireDown = false, aimDown = false, captureClick = false;
+    bool freeDrag = false;  // the left button held with the pointer free (the large map's drag)
     float pointerX = -1, pointerY = -1;  // the pointer while the mouse is free (drawable pixels): the menu's
     auto toDrawable = [win](float x, float y, float& ox, float& oy) {  // (window points to drawable pixels)
       int ww = 1, wh = 1, dw = 1, dh = 1;
@@ -569,19 +570,20 @@ int main(int argc, char** argv) {
                            : e.type == SDL_MOUSEMOTION ? e.motion.which == SDL_TOUCH_MOUSEID
                            : e.type == SDL_MOUSEWHEEL ? e.wheel.which == SDL_TOUCH_MOUSEID : false;
         if (!touch) {
-          if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && app.menuOpen() && e.button.button == SDL_BUTTON_LEFT) {
+          if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && (app.menuOpen() || app.bigMapOpen()) && e.button.button == SDL_BUTTON_LEFT) {
             toDrawable(float(e.button.x), float(e.button.y), pointerX, pointerY);
             pressed.click = true;  // (the menu's: it's used with the pointer free)
           }
+          if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && e.button.button == SDL_BUTTON_LEFT) freeDrag = true;
           if (e.type == SDL_MOUSEBUTTONDOWN) {
-            if (!mouseHeld && !app.menuOpen()) {  // (not while the menu's up: it's used with the pointer free)
+            if (!mouseHeld && !app.menuOpen() && !app.bigMapOpen()) {  // (not while the menu or map's up: used with the pointer free)
               if (shot.empty()) SDL_SetRelativeMouseMode(SDL_TRUE);
               mouseHeld = captureClick = true;
             } else if (mouseHeld && e.button.button == SDL_BUTTON_LEFT) fireDown = true;
             else if (mouseHeld && e.button.button == SDL_BUTTON_RIGHT) aimDown = true;
           }
           if (e.type == SDL_MOUSEBUTTONUP) {
-            if (e.button.button == SDL_BUTTON_LEFT) fireDown = false;
+            if (e.button.button == SDL_BUTTON_LEFT) fireDown = freeDrag = false;
             if (e.button.button == SDL_BUTTON_RIGHT) aimDown = false;
             captureClick = false;
           }
@@ -660,6 +662,12 @@ int main(int argc, char** argv) {
       in.mouseDY = mouseDY;
       in.pointerX = pointerX;
       in.pointerY = pointerY;
+      in.drag = freeDrag && !mouseHeld;
+      // the large map, as the menu: the mouse freed to point, drag and zoom on it (the cursor shown)
+      if (app.bigMapOpen() && mouseHeld) {
+        SDL_SetRelativeMouseMode(SDL_FALSE);
+        mouseHeld = fireDown = aimDown = captureClick = false;
+      }
       mouseDX = mouseDY = 0;
       if (logInput && (in.pointerX >= 0 || in.click)) std::printf("pointer %d: %.0f,%.0f%s\n", frame, in.pointerX, in.pointerY, in.click ? " click" : "");
       if (logInput && !in.keysHeld.empty()) {

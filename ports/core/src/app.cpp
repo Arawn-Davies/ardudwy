@@ -1,5 +1,6 @@
 #include "app.h"
 #include "files.h"
+#include "json.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -58,6 +59,14 @@ App::App(const AppConfig& cfg) {
   look.sea = uint32_t(script_->look("SEA_COLOUR"));
   setLook(look);
   script_->createPlayer(cfg.startX, cfg.startZ, readText(cfg.worldDir + "places.json"), lang);
+  // the places, for naming on the large map
+  {
+    const nlohmann::json pj = nlohmann::json::parse(readText(cfg.worldDir + "places.json"), nullptr, false);
+    if (pj.is_object() && pj.contains("places") && pj["places"].is_array())
+      for (const auto& p : pj["places"])
+        if (p.is_object() && p.contains("name") && p.contains("x") && p.contains("z"))
+          places_.push_back({p.value("name", std::string()), p.value("kind", std::string()), p.value("x", 0.0f), p.value("z", 0.0f)});
+  }
   if (!std::isnan(cfg.startYaw)) script_->face(cfg.startYaw);
   script_->createSky();
   script_->createMenu(
@@ -279,6 +288,19 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       if (pad.right) bigRange_ = std::max(200.0f, bigRange_ * 0.8f);
       if (pad.zoom || pad.wheel) bigRange_ = std::clamp(bigRange_ * std::pow(0.8f, float(pad.zoom + pad.wheel)), 200.0f, 12000.0f);  // +/−, the wheel
       if (pad.a) bigPanned_ = false;
+      // the mouse: drag the map round (the ground follows the pointer)
+      if (pad.drag && pad.pointerX >= 0 && dragFromX_ >= 0) {
+        const float perPixel = bigRange_ / std::max(1.0f, bigMapWidth_);
+        if (!bigPanned_) {
+          bigX_ = view_.x;
+          bigZ_ = view_.z;
+          bigPanned_ = true;
+        }
+        bigX_ -= (pad.pointerX - dragFromX_) * perPixel;
+        bigZ_ -= (pad.pointerY - dragFromY_) * perPixel;
+      }
+      dragFromX_ = pad.drag ? pad.pointerX : -1;
+      dragFromY_ = pad.drag ? pad.pointerY : -1;
       const float dz = 0.15f;
       const float panX = std::clamp(pad.moveX + heldX, -1.0f, 1.0f), panY = std::clamp(pad.moveY + heldY, -1.0f, 1.0f);  // (the stick, or W A S D / the arrows)
       if (std::fabs(panX) > dz || std::fabs(panY) > dz) {
@@ -787,6 +809,9 @@ void App::drawMarks(float cx, float cz, float range, float x0, float y0, float w
     if (round) {
       if (std::hypot(px - (x0 + w / 2), py - (y0 + h / 2)) > w / 2 - 2) continue;
     } else if (px < x0 || py < y0 || px > x0 + w || py > y0 + h) continue;
+    // (zoomed right out on the large map, the small things would bury the towns: only the big symbols, as the
+    // web game's)
+    if (!round && range > 3000 && m.size < 3.5f && m.shape != "plane") continue;
     const glm::vec3 c = rgb(m.colour);
     const float r = std::max(1.2f, m.size * s * 0.8f);
     if (m.size > 0.5f && m.shape == "footprint") {
@@ -809,7 +834,64 @@ void App::drawMarks(float cx, float cz, float range, float x0, float y0, float w
       } else
         text_->rect(px - r, py - r, 2 * r, 2 * r, c);
     }
-    if (labels && !m.label.empty()) text_->write(m.label, px + r + 3, py + 4, 12 * s, glm::vec3(1), 0);
+    if (labels && !m.label.empty() && round) writeOutlined(m.label, px + r + 3, py + 4, 12 * s, glm::vec3(1), 0);
+  }
+}
+
+void App::writeOutlined(const std::string& text, float x, float y, float size, glm::vec3 colour, float align) {
+  const float o = std::max(1.0f, size * 0.09f);
+  for (int dx = -1; dx <= 1; dx++)
+    for (int dy = -1; dy <= 1; dy++)
+      if (dx || dy) text_->write(text, x + dx * o, y + dy * o, size, glm::vec3(0), align, 0.85f);
+  text_->write(text, x, y, size, colour, align);
+}
+
+bool App::roomFor(const glm::vec4& b) {
+  for (const auto& t : taken_)
+    if (b.x < t.z && b.z > t.x && b.y < t.w && b.w > t.y) return false;
+  taken_.push_back(b);
+  return true;
+}
+
+void App::drawPlaceNames(float cx, float cz, float range, float x0, float y0, float w, float h) {
+  const float s = std::max(0.5f, float(screenH_) / 720.0f), scale = w / range;
+  taken_.clear();
+  const float ax = x0 + w / 2 + (view_.x - cx) * scale, ay = y0 + h / 2 + (view_.z - cz) * scale;
+  roomFor(glm::vec4(ax - 9 * s, ay - 10 * s, ax + 9 * s, ay + 10 * s));  // (your arrow kept clear)
+  // the towns first, then the villages, then (closer in) the rest: the bigger win any argument over space
+  auto rank = [](const MapPlace& p) { return p.kind == "town" ? 0 : p.kind == "village" ? 1 : 2; };
+  std::vector<const MapPlace*> order;
+  for (const auto& p : places_) order.push_back(&p);
+  std::stable_sort(order.begin(), order.end(), [&](const MapPlace* a, const MapPlace* b) { return rank(*a) < rank(*b); });
+  for (const MapPlace* p : order) {
+    const int k = rank(*p);
+    if (k == 2 && range > 4000) continue;
+    const float px = x0 + w / 2 + (p->x - cx) * scale, py = y0 + h / 2 + (p->z - cz) * scale;
+    const float size = (k == 0 ? 19 : k == 1 ? 16 : 13) * s;
+    const float tw = text_->width(p->name, size);
+    // over its spot, else (a town or village, on your arrow or a bigger name) just under it
+    for (const float y : {py, py + size + 6 * s}) {
+      if (y - size < y0 || y + 4 > y0 + h || px - tw / 2 < x0 || px + tw / 2 > x0 + w) continue;
+      if (!roomFor(glm::vec4(px - tw / 2 - 2, y - size, px + tw / 2 + 2, y + 4))) {
+        if (k == 2) break;
+        continue;
+      }
+      writeOutlined(p->name, px, y, size, k == 0 ? rgb(0xfff4c8) : rgb(0xf2f2f2), 0.5f);
+      break;
+    }
+  }
+}
+
+void App::drawMarkNames(float cx, float cz, float range, float x0, float y0, float w, float h) {
+  if (range >= 6000) return;  // (zoomed right out: the symbols alone)
+  const float s = std::max(0.5f, float(screenH_) / 720.0f), scale = w / range;
+  for (const auto& m : marks_) {
+    if (m.label.empty() || m.size <= 0.5f) continue;
+    const float px = x0 + w / 2 + (m.x - cx) * scale, py = y0 + h / 2 + (m.z - cz) * scale;
+    const float r = std::max(1.2f, m.size * s * 0.8f), size = 12 * s, tw = text_->width(m.label, size);
+    if (px + r + 3 + tw > x0 + w || py - size < y0 || py + 4 > y0 + h || px < x0) continue;
+    if (!roomFor(glm::vec4(px + r + 2, py - size + 4, px + r + 5 + tw, py + 6))) continue;
+    writeOutlined(m.label, px + r + 3, py + 4, size, glm::vec3(1), 0);
   }
 }
 
@@ -818,17 +900,22 @@ void App::drawBigMap(int width, int height) {
   const float s = height / 720.0f, pad = 30 * s;
   const float x0 = pad, y0 = pad + 24 * s, w = width - 2 * pad, h = height - 2 * pad - 24 * s;
   const float cx = bigPanned_ ? bigX_ : view_.x, cz = bigPanned_ ? bigZ_ : view_.z;
+  bigMapWidth_ = w;
   text_->begin(width, height);
   text_->rect(0, 0, float(width), float(height), glm::vec3(0), 0.6f);
   text_->end();
   map_->drawRect(width, height, x0, y0, w, h, false, cx, cz, bigRange_, view_.x, view_.z, view_.yaw);
   text_->begin(width, height);
-  drawMarks(cx, cz, bigRange_, x0, y0, w, h, false, bigRange_ < 6000);
+  // the symbols, then the places named over them, then the symbols' own names where there's room
+  drawMarks(cx, cz, bigRange_, x0, y0, w, h, false, false);
+  drawPlaceNames(cx, cz, bigRange_, x0, y0, w, h);
+  drawMarkNames(cx, cz, bigRange_, x0, y0, w, h);
   if (bigPanned_) {
     text_->rect(x0 + w / 2 - 8 * s, y0 + h / 2 - 1, 16 * s, 2, glm::vec3(1));
     text_->rect(x0 + w / 2 - 1, y0 + h / 2 - 8 * s, 2, 16 * s, glm::vec3(1));
   }
-  text_->write("Map · left stick: move · D-pad ←/→: zoom · A: back to you · X: go there · B: close", x0, pad + 12 * s, 15 * s, glm::vec3(1));
+  // (along the foot of the screen, clear of the stats box and the HUD)
+  writeOutlined("Map · drag or left stick: move · wheel or D-pad left/right: zoom · A: back to you · X: go there · B: close", width / 2.0f, height - 10 * s, 15 * s, glm::vec3(1), 0.5f);
   text_->end();
 }
 
