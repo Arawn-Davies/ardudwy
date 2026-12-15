@@ -1,6 +1,16 @@
 import * as THREE from "three";
 import { AIRCRAFT, type AircraftKind } from "./types";
 
+/**
+ * A light aircraft's propeller turned on for `dt` seconds at `throttle` (0 to 1): idling over with the engine
+ * on, a blur at full throttle; still with it off. Nothing for a jet.
+ */
+export function spinPropeller(plane: THREE.Object3D, throttle: number, dt: number): void {
+  const prop = (plane.userData.prop ??= plane.getObjectByName("propeller") ?? null) as THREE.Object3D | null;
+  if (!prop || throttle <= 0) return;
+  prop.rotation.z = (prop.rotation.z + (12 + 50 * throttle) * dt) % (Math.PI * 2);
+}
+
 /** Parts a crash throws clear of the wreck. */
 export const PLANE_THROWN_OFF = ["wing", "tailplane", "propeller", "engine"];
 

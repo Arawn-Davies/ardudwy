@@ -128,6 +128,7 @@ export const CY: Record<string, string> = {
   "A bicycle. E to ride it.": "Beic. E i'w reidio.",
   "A motorbike. E to ride it.": "Beic modur. E i'w reidio.",
   "On the motorbike. E to get off.": "Ar y beic modur. E i ddod oddi arno.",
+  "On your bike. E to get off.": "Ar eich beic. E i ddod oddi arno.",
   "You can't go there.": "Allwch chi ddim mynd yno.",
   "Melee": "Agos",
   "Pistols": "Pistolau",

@@ -37,3 +37,14 @@ test("the airliners are modelled: swept wings, pylons, a window line, and their 
     expect(box.getSize(new THREE.Vector3()).x, `${kind}: its span`).toBeCloseTo(AIRCRAFT[kind].span, -1);
   }
 });
+
+test("the propeller turns with the engine running (fast at full throttle), and stands still with it off", async () => {
+  const { spinPropeller } = await import("./planeMesh");
+  const plane = buildPlaneMesh("light");
+  const prop = plane.getObjectByName("propeller")!;
+  spinPropeller(plane, 0, 1 / 60);
+  expect(prop.rotation.z).toBe(0);
+  spinPropeller(plane, 1, 1 / 60);
+  expect(Math.abs(prop.rotation.z)).toBeGreaterThan(0.5); // (a blur: well over a turn a second)
+  expect(() => spinPropeller(buildPlaneMesh("twinjet"), 1, 1 / 60)).not.toThrow();
+});
