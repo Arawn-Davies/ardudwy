@@ -309,8 +309,9 @@ export function attachControls(
   });
   window.addEventListener("keydown", (e) => {
     if (mode === "pilot") {
-      // at the controls of an aircraft: only E (climbing out, handled by the game) goes through
+      // at the controls of an aircraft: only E (climbing out, handled by the game) and V (the tug) go through
       if (e.code === "KeyE" && !e.repeat) use();
+      if (e.code === "KeyV" && !e.repeat) summonGuard();
       if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
       held.add(e.code);
       return;
