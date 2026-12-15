@@ -145,6 +145,8 @@ class App {
   bool bigOpen_ = false, bigPanned_ = false;
   float dragFromX_ = -1, dragFromY_ = -1;  // (where a drag on the large map was last frame)
   float bigMapWidth_ = 1;  // (the large map's width on screen, pixels: a drag's metres)
+  float bigMapX0_ = 0, bigMapY0_ = 0, bigMapHeight_ = 1;  // (and where it is: a double-click's spot)
+  bool keyboard_ = false;  // (the keyboard and mouse used last: the large map's hint names them)
   bool cornerShown_ = true;
   // where the menu's buttons were drawn (for a mouse): each one's box, its place among the buttons, and for
   // a slider where its track runs
