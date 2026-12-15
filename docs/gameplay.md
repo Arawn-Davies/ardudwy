@@ -40,6 +40,9 @@ beyond come from OS Terrain 50.
   landing, to the wall-walk behind the parapet.
 - **Slopes.** On foot you can climb a steep street but not a cliff (anything over about 48°). Kerbs
   and stairs are no trouble.
+- **Terraces.** A row of houses mapped as one long building is split into its houses, each with its own
+  door, colours, roof and chimneys. That's a row mapped as homes, or one mapped only as a building that
+  stands two storeys high in a street of others (out in the fields a long building is a barn).
 - **Buildings.** Most have a front door facing the nearest road: E goes in. Inside is a room the
   shape of the building, furnished to suit it: a counter and shelves in a shop, a bar in a pub, pews
   in a chapel, a table and sofa in a house. Taller houses have stairs to each floor. You can see
@@ -69,7 +72,8 @@ beyond come from OS Terrain 50.
 
 ### Cars
 
-A new game starts on foot by the health centre in Harlech, your car parked nearby; a saved game carries on
+A new game starts on foot by the health centre in Harlech, your car parked nearby (always on dry ground, never
+in the reservoir); a saved game carries on
 where you were, on your feet if you'd been flying. V brings the car to you on the nearest road.
 Cars are hatchbacks (small, about 84 mph flat out) or SUVs (bigger and stronger, about 98 mph).
 
@@ -104,7 +108,8 @@ into the turns, more the faster and tighter you go.
 
 Hold Shift (L3 on a controller) in a car, on a bike or motorbike, or in an aircraft for a burst of power. The
 tank lasts six seconds, fills again in fifteen, and run dry it waits for a fifth of a tank before it burns again.
-The vehicle line under the place name shows how much is left.
+The vehicle line under the place name, and a NITROUS bar over the speed (blue, orange while it burns), show
+how much is left. While it burns, flames roar from the exhausts and the view widens with the speed.
 
 ### Water
 

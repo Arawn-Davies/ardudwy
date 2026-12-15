@@ -99,7 +99,13 @@ the PR.
   and 0.4 m is no longer drivable.
 - **Aircraft judge water at the sea's usual level.** A storm surge over the runway doesn't ditch an aircraft
   rolling through it; landing in, or rolling into, the sea, a lake or a river does.
-- **Terraces split only from kinds of home.** `building=yes` rows (most of Harlech's) stay as mapped: long `yes`
-  buildings are mostly barns and sheds, and splitting those into houses would be worse. Houses mapped one by one
-  read as houses by their own colours, roofs and chimneys.
+- **Terraces split from kinds of home, and from `building=yes` rows in a street.** A `yes` row is split only with
+  six or more buildings within 35 m, two storeys or more and 5 to 10 m deep: out in the fields a long `yes`
+  building is a barn or a range of sheds and stays whole. Cost if wrong: a long two-storey farm range inside a
+  hamlet is drawn as houses.
 - **E at a door is the door,** not a passing traffic car (a car is taken only if nearer than the door).
+- **The castle's drums are drawing only.** The towers are drawn round (castleDrawing.ts) over the survey's square
+  cells, which stay what's solid: the drum's edge and the cells differ by up to half a metre. Cost if wrong: at a
+  drum's foot you can stand a hand's width inside its drawn wall.
+- **The tug takes the straight way.** It tows to the runway's end in a straight line, past whatever's parked. Cost
+  if wrong: an airliner towed through another one.
