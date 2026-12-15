@@ -8,8 +8,9 @@
 import { existsSync, readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
 import { type Spans, buildObstacleIndex, eachNear } from "../../../src/world/obstacles";
+import { deckFloor, decksFromJson } from "../../../src/world/bridges";
 import { WALKER_RADIUS } from "../../../src/player/walker";
-import { createPlayer, loadGame, setSolids } from "../../../src/shared/port";
+import { createPlayer, loadGame, setDecks, setSolids } from "../../../src/shared/port";
 
 const WORLD = "ports/build/world/";
 const baked = existsSync(WORLD + "solids.bin") && existsSync(WORLD + "floor.bin") && existsSync(WORLD + "pack.json");
@@ -65,6 +66,8 @@ describe.skipIf(!baked)("the castle, swept (the baked world)", () => {
   const still = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, run: false, jump: false };
   const places = { places: [{ name: "Harlech", kind: "town", x: 0, z: 0 }], areas: [] };
   const blocks = baked ? bakedBlocks() : undefined;
+  // (the decks, exactly, as the native game reads them: the bridge to the gate is 1.5 m wide)
+  if (baked && existsSync(WORLD + "decks.json")) setDecks(JSON.parse(readFileSync(WORLD + "decks.json", "utf8")));
   const floor = baked ? bakedFloor() : () => 0;
   // a save to put the walker anywhere, at any height (as loading a game does)
   const saves = new Map<string, string>();
@@ -162,6 +165,19 @@ describe.skipIf(!baked)("the castle, swept (the baked world)", () => {
     const { v, trail } = walkRoute(0, 4.5, [{ mx: 1, my: 0, done: (p) => p.x > 30, seconds: 16 }]); // east, along z 4.5
     expect(trail.slice(0, 3), `${trail.length} steps in masonry`).toEqual([]);
     expect(v.x, "out past the outer portal").toBeGreaterThan(27);
+  });
+
+  it("over the bridge to the gate, on its deck all the way (not sunk into it)", () => {
+    setSolids(blocks!.buffer, 32);
+    // from the gate passage's outer end, east along the footbridge (OSM way 117407486) to its far end
+    const { v, trail } = walkRoute(29, 4.6, [{ mx: 1, my: 0, done: (p) => p.x > 41, seconds: 8 }]);
+    expect(trail.slice(0, 3), `${trail.length} steps in masonry`).toEqual([]);
+    expect(v.x, "across").toBeGreaterThan(40);
+    // (every step of the way on the deck, at its height: the floor grid alone sinks you into its edges)
+    const decks = decksFromJson(JSON.parse(readFileSync(WORLD + "decks.json", "utf8")));
+    const deck = deckFloor(decks, v.x, v.z);
+    expect(deck, "a deck there").toBeDefined();
+    expect(v.y, `on the deck (ended at ${v.x.toFixed(1)}, ${v.y.toFixed(1)}, ${v.z.toFixed(1)}; the deck ${deck?.toFixed(2)})`).toBeCloseTo(Math.max(deck!, floor(v.x, v.z)), 1);
   });
 
   it("through the screens passage, from the ward out west to the outer ward", () => {

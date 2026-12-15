@@ -6,6 +6,7 @@
  */
 import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, HOP_CLEAR, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "../world/obstacles";
+import { type Decks, deckFloor, decksFromJson } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { wastedWord } from "../ui/wasted";
@@ -86,6 +87,20 @@ export { loadingLine } from "../ui/loading";
 
 /** The ground under (x, z), from the C++ side (the same heights the web game uses). */
 export type FloorAt = (x: number, z: number) => number;
+
+/** Every deck stood on (the bake's decks.json: the bridges, the platforms), exactly. */
+let decks: Decks | undefined;
+/** Read the bake's decks.json. */
+export function setDecks(json: unknown): void {
+  decks = json && typeof json === "object" ? decksFromJson(json as Record<string, number[]>) : undefined;
+}
+/** The host's floor (a 2 m grid: too coarse for a footbridge 1.5 m wide, whose edges it let you sink through),
+ * with every deck exactly where there is one. */
+const onDecks = (floor: FloorAt): FloorAt => (x, z) => {
+  const f = floor(x, z);
+  const d = decks ? deckFloor(decks, x, z) : undefined;
+  return d !== undefined && d > f ? d : f;
+};
 
 /** What the controller says this frame: the left stick to move, the right to look. */
 export type PadInput = {
@@ -601,7 +616,8 @@ const deadzone = (v: number) => (Math.abs(v) < settings.deadzone ? 0 : (v - Math
  * camera), drawn as its own figure and car through the movers. Y gets you into your car, or hauls the
  * driver out of a car in the traffic near you and takes theirs.
  */
-export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson: unknown, language: Lang = "en") {
+export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJson: unknown, language: Lang = "en") {
+  const floorAt = onDecks(hostFloor);
   useLang(language);
   const places: Places = parsePlaces(placesJson);
   const walker: Walker = { pos: { x, y: floorAt(x, z), z } as Walker["pos"], vy: 0, grounded: true };
@@ -1734,7 +1750,8 @@ let boardAt: { name: string; x: number; y: number; z: number }[] = [];
 let coaches: ReturnType<typeof createCoaches> | undefined;
 
 /** The railway (the bake's railway-built.json): the web game's own trains, to its timetable. */
-export function createTrains(railJson: unknown, floorAt: FloorAt) {
+export function createTrains(railJson: unknown, hostFloor: FloorAt) {
+  const floorAt = onDecks(hostFloor);
   const rail = parseRailway(railJson);
   // the line's own heights, baked every 2 m (x, z, height): the nearest, by a 10 m grid
   const h = (railJson as { heights?: number[] }).heights ?? [];
@@ -2034,7 +2051,8 @@ const instancesOf = (m: THREE.InstancedMesh) => ({
  * the bake wrote. Only the people near you are walked and drawn, in a fixed number of slots, each
  * dressed as themselves. `shapes()` once, then `step()` each frame: each shape's instances.
  */
-export function createTown(roads: Road[], floorAt: FloorAt) {
+export function createTown(roads: Road[], hostFloor: FloorAt) {
+  const floorAt = onDecks(hostFloor);
   townRoads = roads;
   buildReservoirZone(); // (now the public lanes are known: the zone keeps clear of them, as the web game's)
   const people = createPeople(roads, floorAt);

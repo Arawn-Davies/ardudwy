@@ -5,7 +5,7 @@ import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
 import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, addGates, buildPostAndRail, openAtRoads, parseBarriers, withBarbedWire } from "./barriers";
 import { type Building, buildBuildingGeometries, parseBuildings } from "./buildings";
 import { type Chunk, free, groupByChunk, splitAtTiles } from "./chunks";
-import { type BridgeLine, type Bridges, bridgeGeometry, buildBridges, buildSurface, deckAt } from "./bridges";
+import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildSurface, deckAt } from "./bridges";
 import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
@@ -79,6 +79,9 @@ export type LoadResult = {
   setRailLine: (line: number[]) => void;
   /** The stations' platforms (their centre lines): ground you stand on, 0.9 m up, not slabs you walk through. */
   setPlatforms: (lines: number[][], widths?: number[]) => void;
+  /** Every deck stood on (the bridges, the platforms), exactly: for the ports, whose floor grid is too coarse
+   * for a footbridge 1.5 m wide. */
+  decks: () => Decks;
   /** The top of a station's platform at (x, z), or undefined off every platform. */
   platformAt: (x: number, z: number) => number | undefined;
   /** The height the railway runs at: the terrain, or a railway bridge (never lifted onto a road bridge). */
@@ -922,6 +925,7 @@ export async function loadWorld(
     return manifest.cover.classes[c[j * coverSamples + i]];
   };
   return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, solidTops, solidBottoms, coverAt, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
+    decks: () => ({ road: roadBridges, rail: railBridges, platforms, level: levelWays }),
     setPlatforms: (lines: number[][], widths: number[] = []) => {
       // (each with a slope up at either end: a 0.9 m step was a wall, or a lucky jump)
       const ends = lines.flatMap((pl, k) => platformEnds(pl, widths[k] ?? PLATFORM_WIDTH));

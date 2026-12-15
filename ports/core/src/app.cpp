@@ -58,6 +58,11 @@ App::App(const AppConfig& cfg) {
   Look look;
   look.sea = uint32_t(script_->look("SEA_COLOUR"));
   setLook(look);
+  // every deck stood on, exactly (an older bake has none: the floor grid alone, as before)
+  {
+    const std::string decks = readText(cfg.worldDir + "decks.json");
+    if (!decks.empty()) script_->setDecks(decks);
+  }
   script_->createPlayer(cfg.startX, cfg.startZ, readText(cfg.worldDir + "places.json"), lang);
   // the places, for naming on the large map
   {

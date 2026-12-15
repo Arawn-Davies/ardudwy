@@ -487,6 +487,13 @@ int Script::createTrains(const std::string& railJson) {
   return n;
 }
 
+void Script::setDecks(const std::string& decksJson) {
+  JSContext* ctx = impl_->ctx;
+  JSValue decks = JS_ParseJSON(ctx, decksJson.c_str(), decksJson.size(), "decks.json");
+  check(ctx, decks, "decks.json");
+  JS_FreeValue(ctx, callMethod(ctx, impl_->game, "setDecks", 1, &decks));
+}
+
 void Script::createTown(const std::string& roadsJson) {
   JSContext* ctx = impl_->ctx;
   JSValue roads = JS_ParseJSON(ctx, roadsJson.c_str(), roadsJson.size(), "roads-public.json");

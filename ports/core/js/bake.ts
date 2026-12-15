@@ -19,6 +19,7 @@ import { tileOrigin } from "../../../src/world/tileGrid";
 import { TRIM_RANGE, loadWorld } from "../../../src/world/world";
 import { publicLand } from "../../../src/world/publicLand";
 import { worldSolidParts, worldSolids } from "../../../src/world/worldSolids";
+import { decksToJson } from "../../../src/world/bridges";
 import { parseRailway, trackAt, trimRailway } from "../../../src/world/railway";
 import { rasterMap } from "./mapRaster";
 import type { Chunk } from "../../../src/world/chunks";
@@ -404,6 +405,8 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
     b += 8;
   }
   writeFileSync(out + "solids.bin", new Uint8Array(buf));
+  // the decks, exactly (the bridges, the platforms): the floor grid's 2 m can't hold a footbridge 1.5 m wide
+  writeFileSync(out + "decks.json", JSON.stringify(decksToJson(world.decks())));
   console.log(`solids: ${solids.length} footprints, ${(buf.byteLength / 1048576).toFixed(1)} MB`);
 }
 

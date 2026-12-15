@@ -171,3 +171,21 @@ test("the hints name the keyboard's keys after the keyboard's used, the controll
   expect(keyedHint("RB to choose it, X to take it", true)).toBe("T to choose it, G to take it");
   expect(keyedHint("Yr Hebog", true)).toBe("Yr Hebog"); // (a name, not a button)
 });
+
+test("a footbridge 1.5 m wide (the castle's) is stood on all the way across, however coarse the host's floor", async () => {
+  const { setDecks, setSolids } = await import("./port");
+  const { buildBridges, decksToJson } = await import("../world/bridges");
+  setSolids(blocksBin([]), 64);
+  // a ditch 6 m deep (the host's floor, sampled too coarsely to show the bridge) and a footbridge over it at 10
+  const ditch = (x: number) => (x > 2 && x < 18 ? 4 : 10);
+  const foot = buildBridges([{ points: [0, 0, 20, 0], width: 1.5 }], () => 10, -100);
+  setDecks(JSON.parse(JSON.stringify(decksToJson({ road: foot }))));
+  for (const z of [0, 0.5, -0.5]) {
+    const p = createPlayer(0, z, (x) => ditch(x), places);
+    let v = p.step(still, 1 / 60);
+    for (let k = 0; k < 240; k++) v = p.step({ ...still, moveX: 1 }, 1 / 60); // east, across
+    expect(v.x, `across (z ${z})`).toBeGreaterThan(8);
+    expect(v.y, `on the deck (z ${z})`).toBeCloseTo(10, 1);
+  }
+  setDecks(undefined);
+});

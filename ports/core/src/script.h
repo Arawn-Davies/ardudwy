@@ -149,6 +149,8 @@ class Script {
 
   /** The people and the traffic (roads-public.json's text): their shapes once, then each frame each shape's instances. */
   void createTown(const std::string& roadsJson);
+  /** The bake's decks.json (every deck stood on, exactly: the floor grid's too coarse for a footbridge). */
+  void setDecks(const std::string& decksJson);
   struct Shape {
     Arrays arrays;
     uint32_t hex = 0xffffff;
