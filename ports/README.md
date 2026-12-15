@@ -60,9 +60,16 @@ One script for every desktop:
 ```sh
 ports/desktop/native.sh               # ports/desktop/out/package/  (Ardudwy.app on macOS, Ardudwy/ elsewhere)
 ports/desktop/native.sh --gles        # the OpenGL ES flavour, for ANGLE
-ports/desktop/package.sh SHARE_DIR    # with the world, zipped as Ardudwy-<platform>.zip into SHARE_DIR
+ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and zips Ardudwy-<platform>.zip into SHARE_DIR
 ```
 
+- **ANGLE on the Mac** (faster than Apple's OpenGL: `docs/desktop-bench.md`): prebuilt, Mozilla's, out of a
+  pinned Firefox release. `ports/desktop/angle.sh` downloads it from Mozilla's archive, checks it against the
+  SHA-256 Mozilla publishes, and takes out libEGL, libGLESv2 and the libmozglue they link against, into
+  `ports/build/angle/`. Building it ourselves took about an hour of CI a time. Electron and Firefox ESR no
+  longer ship it as separate libraries. With it there, `native.sh` builds the OpenGL ES app and puts ANGLE in
+  `Ardudwy.app/Contents/Frameworks`, with its licences (`ports/desktop/licences/`); the app points SDL at it.
+  Without it, the app uses OpenGL 4.1.
 - **Graphics**: desktop OpenGL, core profile (4.1 on macOS, 3.3 or later elsewhere); the Switch, and the
   `--gles` flavour, use OpenGL ES 3.0. One renderer and one copy of each shader for both
   (`core/src/gl.h`, `ARDUDWY_DESKTOP_GL`).
@@ -78,10 +85,24 @@ ports/desktop/package.sh SHARE_DIR    # with the world, zipped as Ardudwy-<platf
 - **The console**: `` ` `` or `/`, or the menu's "Command console…", asks for a line at the bottom of the
   screen (Enter runs it, Esc puts it away).
 - **Graphics drivers**: anything with OpenGL 3.3 or later; one without says so in a box and stops.
+- **The contact sheet**: `ports/desktop/contact.sh OUT_DIR` renders each reference view in the web game
+  (headless Chrome, a dev build) and natively, and writes `OUT_DIR/index.html` with web, native and their
+  difference side by side: how each phase's look is checked against the web's.
+- **What's solid** is what's drawn (`src/world/obstacles.ts`). Every building and castle column is a block
+  from its bottom (the ground, or an arch) to its top. `solids.bin` carries the footprints, the tops, and the
+  bottoms that aren't the ground. Every deck stood on (bridges, platforms) is baked exactly in `decks.json`,
+  since the floor grid's 2 m is too coarse for a footbridge 1.5 m wide. The castle is laid out from its plan
+  (`src/world/castlePlan.ts`). `ports/core/js/castleSweep.test.ts` walks the baked castle (every top, the
+  ground round it, its passages, stairs and bridge) and fails if a step ends in masonry. It runs with
+  `npm test` once the world's baked.
+- **What the surfaces are made of** (`src/world/materials.ts`): the web game's photographs and surface detail,
+  baked beside the world (`looks.json`, `textures/`) and drawn natively the same way (`core/src/looks.*`).
+  On by default (`ARDUDWY_LOOKS`); the Switch keeps its plain look until its quality setting can turn them
+  down.
 - **The bench**: `Ardudwy --bench` times the ten reference views in `ports/views.json` (1920×1080, or
   `--size`; `--retina` at the screen's own sharpness) and writes `bench.csv`. On macOS, double-click
   `bench.command` beside the app.
-- **macOS 11 or later** (Apple Silicon). **Unsigned**: the Mac app is signed ad hoc. The first time, macOS says it can't check it: open it from
+- **macOS 11 or later** (Apple Silicon; the bundled ANGLE runs from 10.15). **Unsigned**: the Mac app is signed ad hoc. The first time, macOS says it can't check it: open it from
   System Settings, Privacy & Security, "Open Anyway".
 - **CI** builds the macOS app on every push (the `desktop` job), without the world.
 

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { addDetail, makeDetail } from "./surfaces";
+import { applyLook } from "./applyLook";
 import { graphicsWanted } from "../ui/graphics";
 
 export type PlantKind = "tree" | "bush";
@@ -90,7 +90,7 @@ export function buildVegetationMesh(
 ): THREE.InstancedMesh {
   const geometry = plantGeometry(kind, graphicsWanted().trees === "high");
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
-  addDetail(material, makeDetail("ground"), 1.6, 0.7); // clumps of leaves
+  applyLook(material, "leaves", false); // clumps of leaves (materials.ts)
   const count = plants.length / 3;
   const mesh = new THREE.InstancedMesh(geometry, material, count);
   const { matrices, colours } = plantTransforms(plants, groundHeight, kind);

@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { bridgeGeometry, buildBridges, deckAt } from "./bridges";
+import { describe, expect, it, test } from "vitest";
+import { bridgeGeometry, buildBridges, deckAt, deckFloor, decksFromJson, decksToJson } from "./bridges";
 
 // an estuary: ground 6 m on the west bank (x <= 0) and 10 m on the east bank (x >= 100), 0 between
 const ground = (x: number) => (x <= 0 ? 6 : x >= 100 ? 10 : 0);
@@ -78,4 +78,25 @@ test("a raised surface follows the ground under it, not a straight deck from end
   expect(deckAt(s, 0, -80)).toBeCloseTo(5.9, 5);
   expect(deckAt(s, 1.9, -80)).toBeCloseTo(5.9, 5); // across its width
   expect(deckAt(s, 2.5, -80)).toBeUndefined(); // off its side
+});
+
+describe("the decks you stand on, as one (deckFloor), and carried to the ports (decksToJson, decksFromJson)", () => {
+  const flat = () => 0;
+  // a footbridge 1.5 m wide at 4 m over a ditch, along z 0 from x 0 to 20; a road crossing under its middle
+  const foot = buildBridges([{ points: [0, 0, 20, 0], width: 1.5 }], () => 4, -100);
+  const level = buildBridges([{ points: [10, -10, 10, -2], width: 3 }], flat, -100);
+  it("is the bridge's deck on it, all the way across its width, and nothing off it", () => {
+    expect(deckFloor({ road: foot }, 5, 0)).toBeCloseTo(4, 5);
+    expect(deckFloor({ road: foot }, 5, 0.7)).toBeCloseTo(4, 5); // (by its edge: still on it)
+    expect(deckFloor({ road: foot }, 5, 1.2)).toBeUndefined();
+  });
+  it("leaves a way at ground level under a road bridge at the ground", () => {
+    const over = buildBridges([{ points: [10, -10, 10, 10], width: 3 }], () => 4, -100);
+    expect(deckFloor({ road: over, level }, 10, -5)).toBeUndefined();
+    expect(deckFloor({ road: over, level }, 10, 5)).toBeCloseTo(4, 5);
+  });
+  it("comes back the same from its JSON (to the nearest centimetre)", () => {
+    const back = decksFromJson(JSON.parse(JSON.stringify(decksToJson({ road: foot, level }))));
+    for (const [x, z] of [[5, 0], [5, 0.7], [5, 1.2], [19.9, 0]]) expect(deckFloor(back, x, z)).toEqual(deckFloor({ road: foot, level }, x, z));
+  });
 });

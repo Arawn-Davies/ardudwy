@@ -106,12 +106,63 @@ uniform vec3 uEye;
 uniform vec3 uFog;    // the fog: extinction at sea level, its scale height, the sea level
 uniform vec3 uLight;  // the sun's strength, the ambient, and the night (0 day to 1 night)
 uniform vec2 uMat;    // the material: its opacity, and 1 if unlit (as three.js's MeshBasicMaterial: flames, smoke)
+// what the surface is made of (src/world/materials.ts), laid on by world position as the web game's photo.ts
+// and surfaces.ts do: a photograph (0 none, 1 from above, 2 from all sides), or else a surface detail
+uniform int uPhoto;
+uniform int uPhotoTone;   // 1: its brightness only (the grass), keeping the surface's own colour
+uniform vec4 uPhotoK;     // 1/metres, wash, relief, gain
+uniform sampler2D uPhotoColour;
+uniform sampler2D uPhotoNormal;
+uniform int uDetail;
+uniform vec2 uDetailK;    // 1/metres, strength
+uniform sampler2D uDetailMap;
 out vec4 outColour;
+// a map sampled from above, or blended across the three axes by which way the surface faces
+vec4 laid(sampler2D m, vec3 p, vec3 w, int from) {
+  if (from == 1) return texture(m, p.xz);
+  return texture(m, p.zy) * w.x + texture(m, p.xz) * w.y + texture(m, p.xy) * w.z;
+}
 void main() {
   vec3 n = normalize(vNormal);
+  if (!gl_FrontFacing) n = -n;  // (a two-sided surface seen from behind, lit as three.js lights it)
+  vec3 base = vColour;
+  float dist = length(vWorld - uEye);
+#ifdef LOOKS
+  if (uPhoto > 0) {
+    vec3 p = vWorld * uPhotoK.x;
+    vec3 w = pow(abs(n), vec3(4.0));
+    w /= (w.x + w.y + w.z + 1e-5);
+    float near = 1.0 - smoothstep(60.0, 260.0, dist);
+    vec3 photo = laid(uPhotoColour, p, w, uPhoto).rgb;
+    float b = dot(photo, vec3(0.299, 0.587, 0.114));
+    vec3 tone = uPhotoTone == 1 ? vec3(b * uPhotoK.w * 1.1) : mix(photo, vec3(b), uPhotoK.y) * uPhotoK.w;
+    base *= mix(vec3(1.0), tone, near);
+    // the photo's relief, bending the light as the web game's normal map does
+    float k = uPhotoK.z * near;
+    if (uPhoto == 1) {
+      vec3 t = texture(uPhotoNormal, p.xz).xyz * 2.0 - 1.0;
+      n = normalize(vec3(n.x + t.x * k, n.y, n.z + t.y * k));
+    } else {
+      vec3 tx = texture(uPhotoNormal, p.zy).xyz * 2.0 - 1.0;
+      vec3 ty = texture(uPhotoNormal, p.xz).xyz * 2.0 - 1.0;
+      vec3 tz = texture(uPhotoNormal, p.xy).xyz * 2.0 - 1.0;
+      vec3 nx = vec3(n.x, n.y + tx.y * k, n.z + tx.x * k);
+      vec3 ny = vec3(n.x + ty.x * k, n.y, n.z + ty.y * k);
+      vec3 nz = vec3(n.x + tz.x * k, n.y + tz.y * k, n.z);
+      n = normalize(nx * w.x + ny * w.y + nz * w.z);
+    }
+  } else if (uDetail > 0) {
+    vec3 p = vWorld * uDetailK.x;
+    vec3 w = pow(abs(n), vec3(4.0));
+    w /= (w.x + w.y + w.z + 1e-5);
+    float d = laid(uDetailMap, p, w, uDetail).r;
+    float far = 1.0 - smoothstep(40.0, 220.0, dist);  // (fades with distance, where it'd only show as a repeat)
+    base *= mix(1.0, d * 2.0, uDetailK.y * far);
+  }
+#endif
   float sun = max(dot(n, uSun), 0.0) * uLight.x * 0.45;
   float skyLight = (0.5 + 0.5 * n.y) * uLight.y;
-  vec3 lit = vColour * (vec3(1.0, 0.96, 0.88) * sun + uSky * skyLight * 0.9 + vec3(0.03));
+  vec3 lit = base * (vec3(1.0, 0.96, 0.88) * sun + uSky * skyLight * 0.9 + vec3(0.03));
   // lit windows after dark
   lit += vGlow * uLight.z * vec3(1.0, 0.72, 0.38) * 0.9;
   if (uMat.y > 0.5) lit = vColour;
@@ -158,12 +209,46 @@ Renderer::Renderer(const std::string& fogGlsl) {
     p.fog = glGetUniformLocation(p.id, "uFog");
     p.light = glGetUniformLocation(p.id, "uLight");
     p.mat = glGetUniformLocation(p.id, "uMat");
+    p.photo = glGetUniformLocation(p.id, "uPhoto");
+    p.photoTone = glGetUniformLocation(p.id, "uPhotoTone");
+    p.photoK = glGetUniformLocation(p.id, "uPhotoK");
+    p.detail = glGetUniformLocation(p.id, "uDetail");
+    p.detailK = glGetUniformLocation(p.id, "uDetailK");
     glUseProgram(p.id);
     glUniform2f(p.mat, 1.0f, 0.0f);  // opaque and lit, unless a draw says otherwise
+    // the look's textures on their own units (the colour 1, the relief 2, the detail 3); plain to begin with
+    glUniform1i(glGetUniformLocation(p.id, "uPhotoColour"), 1);
+    glUniform1i(glGetUniformLocation(p.id, "uPhotoNormal"), 2);
+    glUniform1i(glGetUniformLocation(p.id, "uDetailMap"), 3);
+    glUniform1i(p.photo, 0);
+    glUniform1i(p.detail, 0);
     return p;
   };
   plain_ = make(false);
   instanced_ = make(true);
+}
+
+void Renderer::setLooks(const Looks* looks) { looks_ = looks; }
+
+void Renderer::look(const Program& p, int k) {
+  // what a draw's surface is made of: its photo or detail and their textures (plain: neither)
+  const SurfaceLook* l = looks_ && k >= 0 ? &looks_->at(k) : nullptr;
+  glUniform1i(p.photo, l ? l->photo : 0);
+  glUniform1i(p.detail, l ? l->detail : 0);
+  if (!l) return;
+  if (l->photo) {
+    glUniform1i(p.photoTone, l->brightness ? 1 : 0);
+    glUniform4f(p.photoK, l->photoScale, l->wash, l->relief, l->gain);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, l->colour);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, l->normal);
+  } else if (l->detail) {
+    glUniform2f(p.detailK, l->detailScale, l->strength);
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, l->detailMap);
+  }
+  glActiveTexture(GL_TEXTURE0);
 }
 
 void Renderer::use(const Program& p) {
@@ -190,14 +275,21 @@ void Renderer::begin(const Frame& f, int width, int height) {
   glCullFace(GL_BACK);
   glFrontFace(GL_CCW);
   use(plain_);
+  look(plain_, -1);
+  plainLook_ = -1;
 }
 
-void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod) {
+void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod, int lk) {
   if (!m.ready()) return;
+  if (lk != plainLook_) {
+    look(plain_, lk);
+    plainLook_ = lk;
+  }
   if (offset) {
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(4, 4);
   }
+  if (m.twoSided) glDisable(GL_CULL_FACE);
   glUniformMatrix4fv(plain_.model, 1, GL_FALSE, glm::value_ptr(model));
   glBindVertexArray(m.vao);
   const bool coarse = lod > 0 && lod <= int(m.lods.size());
@@ -206,6 +298,7 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod)
   draws++;
   triangles += n / 3;
   if (offset) glDisable(GL_POLYGON_OFFSET_FILL);
+  if (m.twoSided) glEnable(GL_CULL_FACE);
 }
 
 void Instanced::upload(const Mesh& s, const std::vector<float>& matrices, const std::vector<float>& colours) {
@@ -270,9 +363,11 @@ void Instanced::free() {
   count = 0;
 }
 
-void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, bool unlit) {
+void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, bool unlit, int lk) {
   if (!m.count || alpha <= 0) return;
   use(instanced_);
+  look(instanced_, lk);
+  plainLook_ = -2;  // (its textures are bound now: the plain program's look, cached, binds its own again)
   glUniformMatrix4fv(instanced_.model, 1, GL_FALSE, glm::value_ptr(model));
   const bool see = alpha < 1;
   if (see || unlit) glUniform2f(instanced_.mat, alpha, unlit ? 1.0f : 0.0f);
@@ -283,7 +378,9 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
     glDepthMask(GL_FALSE);
   }
   glBindVertexArray(m.vao);
+  if (m.shape.twoSided) glDisable(GL_CULL_FACE);  // (seen from either face, as three.js's DoubleSide)
   glDrawElementsInstanced(GL_TRIANGLES, m.shape.count, GL_UNSIGNED_INT, nullptr, m.count);
+  if (m.shape.twoSided) glEnable(GL_CULL_FACE);
   draws++;
   triangles += long(m.shape.count / 3) * m.count;
   glBindVertexArray(0);

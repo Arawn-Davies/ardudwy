@@ -73,6 +73,8 @@ Pack::Pack(const std::string& dir) : dir_(dir) {
       pm.extent = vec3(m["extent"]);
       pm.hex = m["hex"].get<uint32_t>();
       pm.glow = m.value("glow", 0.0f);
+      pm.look = m.value("look", std::string("plain"));
+      pm.twoSided = m.value("twoSided", false);
       const auto& mat = m["matrix"];
       for (int k = 0; k < 16; k++) pm.matrix[k / 4][k % 4] = mat[k].get<float>();
       pm.lo = vec3(m["lo"]);

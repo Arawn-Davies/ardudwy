@@ -19,10 +19,13 @@ import { tileOrigin } from "../../../src/world/tileGrid";
 import { TRIM_RANGE, loadWorld } from "../../../src/world/world";
 import { publicLand } from "../../../src/world/publicLand";
 import { worldSolidParts, worldSolids } from "../../../src/world/worldSolids";
+import { decksToJson } from "../../../src/world/bridges";
 import { parseRailway, trackAt, trimRailway } from "../../../src/world/railway";
 import { rasterMap } from "./mapRaster";
 import type { Chunk } from "../../../src/world/chunks";
 import { free } from "../../../src/world/chunks";
+import { LOOKS, type Look, lookOf } from "../../../src/world/materials";
+import { makeDetail } from "../../../src/world/surfaces";
 
 const [root, out] = [process.argv[2] ?? "public/", process.argv[3] ?? "ports/build/world/"];
 const FLOOR_STEP = 2; // metres
@@ -45,6 +48,8 @@ type MeshEntry = {
   instances: number; // 0: not instanced
   hex: number;
   glow: number;
+  look: Look;
+  twoSided: boolean;
   matrix: number[]; // world matrix, column-major
   lo: number[]; // bounds in the world (instances included)
   hi: number[];
@@ -150,6 +155,8 @@ function packMesh(m: THREE.Mesh, extra: Partial<MeshEntry>): MeshEntry | undefin
     wide,
     instances,
     hex: mat?.color ? mat.color.getHex() : 0xffffff,
+    look: lookOf(mat?.name), // (what it's made of: materials.ts, drawn alike natively)
+    twoSided: mat?.side === THREE.DoubleSide, // (seen from either face: not culled natively)
     glow: /glass/.test(m.name) ? 1 : 0,
     matrix: Array.from(m.matrixWorld.elements),
     lo: box.min.toArray(),
@@ -270,7 +277,7 @@ const extrasFile = process.argv[4] ?? "ports/build/extras.json";
 let extras = 0;
 try {
   const list = JSON.parse(readFileSync(extrasFile, "utf8")) as {
-    name: string; position: string; normal: string; colour: string; index: string; matrix: number[]; hex: number; glow: number; instances?: string; tints?: string;
+    name: string; position: string; normal: string; colour: string; index: string; matrix: number[]; hex: number; glow: number; instances?: string; tints?: string; twoSided?: number;
   }[];
   const f32 = (b: string) => (b ? new Float32Array(Uint8Array.from(Buffer.from(b, "base64")).buffer) : undefined);
   const u32 = (b: string) => (b ? new Uint32Array(Uint8Array.from(Buffer.from(b, "base64")).buffer) : undefined);
@@ -283,7 +290,7 @@ try {
     if (c) g.setAttribute("color", new THREE.BufferAttribute(c, 3));
     const ix = u32(e.index);
     if (ix) g.setIndex(new THREE.BufferAttribute(ix, 1));
-    const mat = new THREE.MeshStandardMaterial({ color: e.hex, vertexColors: !!c });
+    const mat = new THREE.MeshStandardMaterial({ color: e.hex, vertexColors: !!c, side: e.twoSided ? THREE.DoubleSide : THREE.FrontSide });
     if (e.glow) mat.emissive.setHex(0xffffff);
     const world4 = new THREE.Matrix4().fromArray(e.matrix);
     const inst = f32(e.instances ?? "");
@@ -370,7 +377,10 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
   // (and at the end, how many of them come first as the buildings and the castle: world.solid, for the walk
   // network to keep its paths out of; a reader that doesn't know it stops before it)
   // (then the tops of those buildings and the castle's cells, f32 each: what an aircraft flies into)
-  const buf = new ArrayBuffer(4 + solids.length * 4 + values * 4 + 8 + world.solid.length * 4);
+  // (then where those blocks' masonry starts, for the few that don't start at the ground: a u32 count, then a
+  // u32 index and an f32 bottom each: the castle's passages, walked under their lintels)
+  const raised = world.solidBottoms.flatMap((b, k) => (Number.isFinite(b) ? [[k, b] as const] : []));
+  const buf = new ArrayBuffer(4 + solids.length * 4 + values * 4 + 8 + world.solid.length * 4 + 4 + raised.length * 8);
   const view = new DataView(buf);
   let at = 0;
   view.setUint32(at, solids.length, true);
@@ -386,7 +396,17 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
   view.setUint32(at, world.solid.length, true);
   view.setUint32(at + 4, worldSolidParts(world, manifest.tileSize).fences.length, true); // (the fences, right after: hopped in a jump)
   world.solidTops.forEach((top, k) => view.setFloat32(at + 8 + k * 4, top, true));
+  let b = at + 8 + world.solidTops.length * 4;
+  view.setUint32(b, raised.length, true);
+  b += 4;
+  for (const [k, bottom] of raised) {
+    view.setUint32(b, k, true);
+    view.setFloat32(b + 4, bottom, true);
+    b += 8;
+  }
   writeFileSync(out + "solids.bin", new Uint8Array(buf));
+  // the decks, exactly (the bridges, the platforms): the floor grid's 2 m can't hold a footbridge 1.5 m wide
+  writeFileSync(out + "decks.json", JSON.stringify(decksToJson(world.decks())));
   console.log(`solids: ${solids.length} footprints, ${(buf.byteLength / 1048576).toFixed(1)} MB`);
 }
 
@@ -421,6 +441,27 @@ writeFileSync(out + "roads-public.json", JSON.stringify(publicLand(world).public
 for (const f of ["places.json", "railway.json", "airfield.json", "buildings.json", "water.json"]) {
   const bytes = read("world/" + f);
   if (bytes) writeFileSync(out + f, new Uint8Array(bytes));
+}
+
+// what the meshes are made of (materials.ts): the table, the photographs it names, and the surface details,
+// beside the world, for the native renderer to draw them as the web game does
+{
+  mkdirSync(out + "textures", { recursive: true });
+  writeFileSync(out + "looks.json", JSON.stringify(LOOKS));
+  const sets = new Set(Object.values(LOOKS).flatMap((l) => (l.photo ? [l.photo.set] : [])));
+  for (const set of sets) {
+    mkdirSync(`${out}textures/${set}`, { recursive: true });
+    for (const map of ["color.jpg", "normal.jpg", "roughness.jpg"]) {
+      const bytes = read(`textures/${set}/${map}`);
+      if (bytes) writeFileSync(`${out}textures/${set}/${map}`, new Uint8Array(bytes));
+      else console.log(`bake: no textures/${set}/${map} (that look draws plain)`);
+    }
+  }
+  const kinds = new Set(Object.values(LOOKS).flatMap((l) => (l.detail ? [l.detail.kind] : [])));
+  for (const kind of kinds) {
+    const t = makeDetail(kind);
+    writeFileSync(`${out}textures/detail-${kind}.rgba`, new Uint8Array((t.image.data as Uint8Array).buffer.slice(0)));
+  }
 }
 
 const meshes = units.reduce((s, u) => s + u.meshes.length, 0);

@@ -1,4 +1,5 @@
 import { lineSolids, postSolid } from "./solids";
+import { smallRing } from "./barriers";
 import { buildRoadIndex, onRoad } from "./roadIndex";
 import { placeStreetLights } from "./sky";
 import type { Road } from "./roads";
@@ -38,8 +39,15 @@ export function worldSolidParts(
   // a wall or fence is left open only where it crosses a road you can drive (mapped across the
   // carriageway): its middle on the road, its ends not both on it. One running alongside a road or a
   // path stays solid.
-  for (const b of world.barriers)
+  for (const b of world.barriers) {
+    // (a small closed ring of wall, a plinth: solid right through, as it's drawn)
+    const ring = smallRing(b.points);
+    if (ring) {
+      (HOPPABLE.has(b.kind) ? fences : extra).push(ring);
+      continue;
+    }
     (HOPPABLE.has(b.kind) ? fences : extra).push(...lineSolids(b.points, HALF[b.kind] ?? 0.2, (mx, mz, ax, az, bx, bz) => onRoad(mx, mz, drivable) && !(onRoad(ax, az, drivable) && onRoad(bx, bz, drivable))));
+  }
   for (let i = 0; i < world.trees.length; i += 3) extra.push(postSolid(world.trees[i], world.trees[i + 1], 0.22));
   for (const l of placeStreetLights(world.roads)) extra.push(postSolid(l.x, l.z, 0.12));
   return { buildings: world.solid, fences, rest: extra };

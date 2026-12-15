@@ -52,7 +52,9 @@ doesn't: the castle averages 59.6 fps and its slowest frames drop to 49. ANGLE o
 view (about 10 to 20% on the mean, more on the slowest frames); its slowest 5% of frames stay at 58.7
 fps or better (the castle), against OpenGL's 49. Apple's OpenGL is a deprecated layer over Metal; ANGLE talks to Metal directly.
 
-So the Mac build moves to the OpenGL ES flavour through ANGLE (`ports/desktop/native.sh --gles`), and
+Phase 2 ships it, prebuilt: `ports/desktop/angle.sh` takes Mozilla's ANGLE out of a pinned Firefox release
+(checked against Mozilla's SHA-256), and `native.sh` bundles it into the app. Building ANGLE in CI took
+about an hour a time, so it isn't built. So the Mac build moves to the OpenGL ES flavour through ANGLE (`ports/desktop/native.sh --gles`), and
 **shipping a redistributable ANGLE build** inside the app is the first task of phase 2's plan. The ANGLE
 measured here was Firefox's own (`/Applications/Firefox.app/Contents/MacOS/libEGL.dylib` and
 `libGLESv2.dylib`, run with `DYLD_LIBRARY_PATH` and `SDL_OPENGL_ES_DRIVER=1`), for this measurement only:

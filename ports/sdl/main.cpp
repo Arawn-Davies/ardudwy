@@ -317,6 +317,19 @@ int main(int argc, char** argv) {
     return 1;
   }
 #endif
+#if defined(__APPLE__) && !defined(ARDUDWY_DESKTOP_GL)
+  // OpenGL ES through ANGLE (on Metal), inside the app (Contents/Frameworks: ports/desktop/native.sh puts
+  // it there): SDL told where it is. Without it, an OpenGL ES build can't start on a Mac (it says so)
+  if (char* base = SDL_GetBasePath()) {
+    const std::string frameworks = std::string(base) + "../Frameworks/";
+    SDL_free(base);
+    if (std::filesystem::exists(frameworks + "libEGL.dylib")) {
+      SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, "1");
+      setenv("SDL_VIDEO_EGL_DRIVER", (frameworks + "libEGL.dylib").c_str(), 1);
+      setenv("SDL_VIDEO_GL_DRIVER", (frameworks + "libGLESv2.dylib").c_str(), 1);
+    }
+  }
+#endif
   // Windows: sharp on a scaled screen (not stretched), and mouse look at the pointer speed set there, as a
   // browser's is (no effect elsewhere)
   SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
@@ -352,11 +365,11 @@ int main(int argc, char** argv) {
 #endif
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-  // on a desktop, a window you can resize, maximise or make full screen, at the screen's own sharpness; a
-  // shot keeps the size it asked for
+  // on a desktop, a window you can resize, maximise or make full screen, at the screen's own sharpness,
+  // opening maximised; a shot keeps the size it asked for
   Uint32 windowFlags = SDL_WINDOW_OPENGL;
 #ifndef __SWITCH__
-  if (shot.empty() && bench.empty()) windowFlags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+  if (shot.empty() && bench.empty()) windowFlags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_MAXIMIZED;
   if (retina) windowFlags |= SDL_WINDOW_ALLOW_HIGHDPI;
 #endif
   SDL_Window* win = SDL_CreateWindow("Ardudwy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
@@ -485,6 +498,12 @@ int main(int argc, char** argv) {
     // The click that captures it does nothing else (it isn't a shot) until it's let go. Not on the Switch,
     // whose touch screen SDL would otherwise pass off as a mouse.
     bool mouseHeld = false, fireDown = false, aimDown = false, captureClick = false;
+    bool freeDrag = false;  // the left button held with the pointer free (the large map's drag)
+#ifdef __SWITCH__
+    bool keyboardLast = false;
+#else
+    bool keyboardLast = true;  // (a desktop: the keyboard until a controller's used)
+#endif
     float pointerX = -1, pointerY = -1;  // the pointer while the mouse is free (drawable pixels): the menu's
     auto toDrawable = [win](float x, float y, float& ox, float& oy) {  // (window points to drawable pixels)
       int ww = 1, wh = 1, dw = 1, dh = 1;
@@ -522,6 +541,9 @@ int main(int argc, char** argv) {
           for (int k = 0; k < SDL_NumJoysticks() && !pad; k++)
             if (SDL_IsGameController(k)) pad = SDL_GameControllerOpen(k);
         }
+        // (which was used last, the keyboard and mouse or a controller: the hints name its keys or buttons)
+        if (e.type == SDL_KEYDOWN || e.type == SDL_MOUSEBUTTONDOWN) keyboardLast = true;
+        if (e.type == SDL_CONTROLLERBUTTONDOWN) keyboardLast = false;
         if (e.type == SDL_CONTROLLERBUTTONDOWN) {
           // pressed this frame: + opens and shuts the menu, the D-pad, A and B work it
           switch (labelled(e.cbutton.button)) {
@@ -556,19 +578,20 @@ int main(int argc, char** argv) {
                            : e.type == SDL_MOUSEMOTION ? e.motion.which == SDL_TOUCH_MOUSEID
                            : e.type == SDL_MOUSEWHEEL ? e.wheel.which == SDL_TOUCH_MOUSEID : false;
         if (!touch) {
-          if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && app.menuOpen() && e.button.button == SDL_BUTTON_LEFT) {
+          if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && (app.menuOpen() || app.bigMapOpen()) && e.button.button == SDL_BUTTON_LEFT) {
             toDrawable(float(e.button.x), float(e.button.y), pointerX, pointerY);
             pressed.click = true;  // (the menu's: it's used with the pointer free)
           }
+          if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && e.button.button == SDL_BUTTON_LEFT) freeDrag = true;
           if (e.type == SDL_MOUSEBUTTONDOWN) {
-            if (!mouseHeld && !app.menuOpen()) {  // (not while the menu's up: it's used with the pointer free)
+            if (!mouseHeld && !app.menuOpen() && !app.bigMapOpen()) {  // (not while the menu or map's up: used with the pointer free)
               if (shot.empty()) SDL_SetRelativeMouseMode(SDL_TRUE);
               mouseHeld = captureClick = true;
             } else if (mouseHeld && e.button.button == SDL_BUTTON_LEFT) fireDown = true;
             else if (mouseHeld && e.button.button == SDL_BUTTON_RIGHT) aimDown = true;
           }
           if (e.type == SDL_MOUSEBUTTONUP) {
-            if (e.button.button == SDL_BUTTON_LEFT) fireDown = false;
+            if (e.button.button == SDL_BUTTON_LEFT) fireDown = freeDrag = false;
             if (e.button.button == SDL_BUTTON_RIGHT) aimDown = false;
             captureClick = false;
           }
@@ -647,6 +670,13 @@ int main(int argc, char** argv) {
       in.mouseDY = mouseDY;
       in.pointerX = pointerX;
       in.pointerY = pointerY;
+      in.drag = freeDrag && !mouseHeld;
+      in.keyboard = keyboardLast;
+      // the large map, as the menu: the mouse freed to point, drag and zoom on it (the cursor shown)
+      if (app.bigMapOpen() && mouseHeld) {
+        SDL_SetRelativeMouseMode(SDL_FALSE);
+        mouseHeld = fireDown = aimDown = captureClick = false;
+      }
       mouseDX = mouseDY = 0;
       if (logInput && (in.pointerX >= 0 || in.click)) std::printf("pointer %d: %.0f,%.0f%s\n", frame, in.pointerX, in.pointerY, in.click ? " click" : "");
       if (logInput && !in.keysHeld.empty()) {

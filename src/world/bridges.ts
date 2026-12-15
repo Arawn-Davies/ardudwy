@@ -168,6 +168,43 @@ export function deckAt(b: Bridges, x: number, z: number): number | undefined {
   return best;
 }
 
+/** Every deck that's stood on: the road and railway bridges (not where a way at ground level passes under them:
+ * `level`), and the stations' platforms. */
+export type Decks = { road?: Bridges; rail?: Bridges; platforms?: Bridges; level?: Bridges };
+
+/** The deck you stand on at (x, z), whichever is highest of a bridge's (not over a way at ground level) and a
+ * platform's; undefined off them all. The world's floor and the ports' alike. */
+export function deckFloor(d: Decks, x: number, z: number): number | undefined {
+  const r = d.road ? deckAt(d.road, x, z) : undefined;
+  const t = d.rail ? deckAt(d.rail, x, z) : undefined;
+  let top = r === undefined ? t : t === undefined ? r : Math.max(r, t);
+  if (top !== undefined && d.level && deckAt(d.level, x, z) !== undefined) top = undefined;
+  const pl = d.platforms ? deckAt(d.platforms, x, z) : undefined;
+  return pl === undefined ? top : top === undefined ? pl : Math.max(pl, top);
+}
+
+/** The decks as JSON for the ports' bake: each set its segments, seven numbers each (to the centimetre). */
+export function decksToJson(d: Decks): Record<string, number[]> {
+  const out: Record<string, number[]> = {};
+  const cm = (v: number) => Math.round(v * 100) / 100;
+  for (const [k, b] of Object.entries(d) as [keyof Decks, Bridges | undefined][])
+    if (b) out[k] = b.segments.flatMap((s) => [s.ax, s.az, s.bx, s.bz, s.ya, s.yb, s.half].map(cm));
+  return out;
+}
+
+/** The decks back from decksToJson's JSON. */
+export function decksFromJson(j: Record<string, number[]>): Decks {
+  const out: Decks = {};
+  for (const k of ["road", "rail", "platforms", "level"] as const) {
+    const v = j?.[k];
+    if (!Array.isArray(v)) continue;
+    const segments: Segment[] = [];
+    for (let i = 0; i + 6 < v.length; i += 7) segments.push({ ax: v[i], az: v[i + 1], bx: v[i + 2], bz: v[i + 3], ya: v[i + 4], yb: v[i + 5], half: v[i + 6] });
+    out[k] = indexed(segments);
+  }
+  return out;
+}
+
 const SLAB = 0.9; // metres thick, under the deck
 const PIER_EVERY = 25;
 const PIER = 1.4; // metres square

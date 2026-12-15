@@ -5,19 +5,20 @@ import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
 import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, addGates, buildPostAndRail, openAtRoads, parseBarriers, withBarbedWire } from "./barriers";
 import { type Building, buildBuildingGeometries, parseBuildings } from "./buildings";
 import { type Chunk, free, groupByChunk, splitAtTiles } from "./chunks";
-import { type BridgeLine, type Bridges, bridgeGeometry, buildBridges, buildSurface, deckAt } from "./bridges";
+import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildSurface, deckAt } from "./bridges";
 import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
-import { buildStructureGeometry } from "./structures";
+import { buildStructureGeometry, fillDropouts } from "./structures";
+import { type CastleGrid, HARLECH, archOver, carveWalks, layStairs, refine } from "./castlePlan";
 import { buildFacadeGeometries, facadeLayout } from "./facades";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
 import { type Water, buildWaterGeometry, parseWater } from "./water";
-import { addDetail, detailWanted, makeDetail } from "./surfaces";
-import { addPhoto, loadPhotoSet } from "./photo";
+import { detailWanted } from "./surfaces";
+import { applyLook } from "./applyLook";
 import { graphicsWanted } from "../ui/graphics";
 
 /** Photographed materials where there's a browser to load them and the graphics are set high; made-up detail otherwise. */
@@ -46,10 +47,13 @@ export type LoadResult = {
   detailed: (tx: number, tz: number) => boolean;
   /** Roads, buildings and plants, one piece per tile-sized area, each with its draw distance. */
   chunks: Chunk[];
-  /** Footprints that cannot be walked or driven through (flattened x, z corners). */
+  /** The buildings and the castle's columns, as blocks: footprints (flattened x, z corners)... */
   solid: number[][];
-  /** The height of the top of each of `solid` (a building's roof, the castle's masonry), the same order. */
+  /** ...the height of each one's top (a building's roof, the castle's masonry), the same order... */
   solidTops: number[];
+  /** ...and where each one's masonry starts: -Infinity from the ground, else a passage's lintel. What's drawn
+   * is what's solid (obstacles.ts, inTheWay). */
+  solidBottoms: number[];
   /** The land cover at (x, z) by the coarse grid (8 m): "field", "grass", "woodland"..., or undefined off the map. */
   coverAt: (x: number, z: number) => string | undefined;
   /** Every building that was read, with its kind and door. */
@@ -75,6 +79,9 @@ export type LoadResult = {
   setRailLine: (line: number[]) => void;
   /** The stations' platforms (their centre lines): ground you stand on, 0.9 m up, not slabs you walk through. */
   setPlatforms: (lines: number[][], widths?: number[]) => void;
+  /** Every deck stood on (the bridges, the platforms), exactly: for the ports, whose floor grid is too coarse
+   * for a footbridge 1.5 m wide. */
+  decks: () => Decks;
   /** The top of a station's platform at (x, z), or undefined off every platform. */
   platformAt: (x: number, z: number) => number | undefined;
   /** The height the railway runs at: the terrain, or a railway bridge (never lifted onto a road bridge). */
@@ -107,7 +114,6 @@ const WATER_COLOUR = 0x3f6478;
 const WATER_LIFT = 0.05;
 const STRUCTURE_FOOTING = 0.5; // metres the castle walls continue below ground
 const BUILDING_FOOTING = 2.5; // deeper for buildings, which are also seen on coarser distant terrain
-const PASSAGE = 1.3; // metres either side of a mapped path that stay open through a structure
 
 // How far away each kind of detail is still drawn, in metres.
 const ROAD_RANGE = 1200; // roads are draped on fine terrain; beyond this the terrain is too coarse for them
@@ -181,8 +187,8 @@ export async function loadWorld(
   const trims: { mesh: THREE.Mesh; x: number; z: number }[] = [];
   const solid: number[][] = [];
   const solidTops: number[] = [];
+  const solidBottoms: number[] = [];
   let buildingList: Building[] = [];
-  let paths: number[][] = []; // every road and path, as flattened x, z points
   let roadList: Road[] = [];
   const tileHeights = new Map<string, Float32Array>();
   const { tileSize, samples, height } = manifest;
@@ -190,15 +196,9 @@ export async function loadWorld(
 
   const tileMaterial = new THREE.MeshStandardMaterial({ color: COVER_COLOURS.grass /* (the grass everywhere else: 0x6f8f5a was paler) */, roughness: 1 });
   const coveredMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-  // grass and earth grain on the ground, at two scales so it never looks tiled
-  if (photos()) {
-    const grass = loadPhotoSet("grass004");
-    addPhoto(tileMaterial, grass, { metres: 4, from: "above", colour: "brightness", relief: 0.6 });
-    addPhoto(coveredMaterial, grass, { metres: 4, from: "above", colour: "brightness", relief: 0.6 });
-  } else {
-    addDetail(tileMaterial, makeDetail("ground"), 7, 0.5, "above");
-    addDetail(coveredMaterial, makeDetail("ground"), 7, 0.55, "above");
-  }
+  // grass and earth grain on the ground (materials.ts)
+  applyLook(tileMaterial, "ground", photos());
+  applyLook(coveredMaterial, "ground-covered", photos());
   const COVER_VARIATION = 0.07;
   // the backdrop (OS Terrain 50, past the detailed tiles) coloured by its height, as the land is: the tidal
   // sands and shore just above the sea (Traeth Bach, the Glaslyn), then grass, heath on the hills, rock on
@@ -562,7 +562,6 @@ export async function loadWorld(
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.roads.file));
       const roads = parseRoads(JSON.parse(text));
-      paths = roads.map((r) => r.points);
       roadList = roads;
       levelWays = buildBridges(roads.filter((r) => !r.bridge).map((r) => ({ points: r.points, width: r.width })), () => 0, -100);
       addBridges(roads.filter((r) => r.bridge).map((r) => ({ points: r.points, width: r.width + 1 })));
@@ -577,8 +576,7 @@ export async function loadWorld(
           polygonOffsetFactor: -2,
           polygonOffsetUnits: -2,
         });
-        if (photos() && surface === "paved") addPhoto(material, loadPhotoSet("asphalt031"), { metres: 3, from: "above", wash: 0.6, relief: 0.5 });
-        else addDetail(material, makeDetail(surface === "paved" ? "tarmac" : "ground"), surface === "paved" ? 2.5 : 4, surface === "paved" ? 0.55 : 0.45, "above");
+        applyLook(material, surface === "paved" ? "road-paved" : "road-unpaved", photos());
         for (const [key, list] of byTile(some)) {
           const build = () => {
             const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT), material);
@@ -721,6 +719,7 @@ export async function loadWorld(
       const all = parseBuildings(JSON.parse(text));
       for (const building of all) {
         solid.push(building.points);
+        solidBottoms.push(-Infinity);
         solidTops.push(building.top);
       }
       buildingList = all;
@@ -728,16 +727,12 @@ export async function loadWorld(
       buildingGroup.name = "buildings";
       const wallMaterial = new THREE.MeshStandardMaterial({ color: WALL_COLOUR, roughness: 1 });
       const roofMaterial = new THREE.MeshStandardMaterial({ color: ROOF_COLOUR, roughness: 0.75 });
-      if (photos()) {
-        addPhoto(wallMaterial, loadPhotoSet("tiles130"), { metres: 2.6, wash: 0.85, relief: 0.9 }); // Harlech's stone walls
-        addPhoto(roofMaterial, loadPhotoSet("roofingtiles003"), { metres: 2.2, wash: 0.35, relief: 1, gain: 3.2 }); // and slate roofs
-      } else {
-        addDetail(wallMaterial, makeDetail("stone"), 3.2, 0.55);
-        addDetail(roofMaterial, makeDetail("slate"), 2.4, 0.6);
-      }
+      applyLook(wallMaterial, "wall", photos()); // Harlech's stone walls
+      applyLook(roofMaterial, "roof", photos()); // and slate roofs
       // window glass you can see through up close, where the rooms behind are furnished, turning to
       // dark reflective glass with distance, so a far building is never seen straight through
       const glassMaterial = new THREE.MeshStandardMaterial({ color: 0x2b3946, roughness: 0.08, metalness: 0.4, transparent: true, depthWrite: false });
+      glassMaterial.name = "glass"; // (its look, for the native bake: materials.ts)
       glassMaterial.customProgramCacheKey = () => "glass-fades-with-distance";
       glassMaterial.onBeforeCompile = (shader) => {
         shader.fragmentShader = shader.fragmentShader.replace(
@@ -792,8 +787,7 @@ export async function loadWorld(
   }
 
   const structureMaterial = new THREE.MeshStandardMaterial({ color: STRUCTURE_COLOUR, roughness: 1 });
-  if (photos()) addPhoto(structureMaterial, loadPhotoSet("tiles130"), { metres: 3.5, wash: 0.9, relief: 1 }); // the castle's masonry
-  else addDetail(structureMaterial, makeDetail("stone"), 4, 0.6);
+  applyLook(structureMaterial, "castle", photos()); // the castle's masonry
   // Floodlit at night, as Harlech castle is: warm lamps at the foot of the walls wash the stone brightest at the
   // base, fading with height, on the wall faces rather than the tops
   const floodlit = { value: 0 };
@@ -835,75 +829,71 @@ export async function loadWorld(
   for (const s of manifest.structures) {
     try {
       const heights = decodeGrid(await fetchBuf(baseUrl + s.file), s.cols, s.rows, height);
-      const baseAt = (i: number, j: number) =>
-        groundHeight(s.x + (i + 0.5) * s.cell, s.z + (j + 0.5) * s.cell) - STRUCTURE_FOOTING;
-      const mesh = new THREE.Mesh(
-        buildStructureGeometry(heights, s.cols, s.rows, s.cell, baseAt),
-        structureMaterial,
-      );
-      // Where a mapped path runs through the structure (a gateway), it can be walked through.
-      const reach = PASSAGE + s.cell;
-      const through = paths.filter((p) => {
-        for (let k = 0; k < p.length; k += 2) {
-          if (
-            p[k] >= s.x - reach &&
-            p[k] <= s.x + s.cols * s.cell + reach &&
-            p[k + 1] >= s.z - reach &&
-            p[k + 1] <= s.z + s.rows * s.cell + reach
-          ) {
-            return true;
+      fillDropouts(heights, s.cols, s.rows); // (the survey's one-cell gaps: a wall you'd drop through)
+      // the castle as it's built over the survey's tops (castlePlan.ts): at half the cell, its wall-walks
+      // levelled, its openings arched, its stairs laid. Every cell a block from its bottom to its top
+      let g: CastleGrid = { x: s.x, z: s.z, cols: s.cols, rows: s.rows, cell: s.cell, heights };
+      const plan = s.name === "Castell Harlech" ? HARLECH : undefined;
+      let bottoms: Float32Array = new Float32Array(g.cols * g.rows).fill(-Infinity);
+      if (plan) {
+        g = refine(g);
+        carveWalks(g, plan.walks);
+        bottoms = archOver(g, plan.openings, groundHeight);
+        // (each on its own: one that can't be laid, said so and left out, takes none of the others with it)
+        for (const stair of plan.stairs) {
+          try {
+            layStairs(g, [stair], groundHeight);
+          } catch (e) {
+            console.warn(`castle stairs: ${(e as Error).message}`);
           }
-        }
-        return false;
-      });
-      const onPath = (x: number, z: number) =>
-        through.some((p) => {
-          for (let k = 0; k + 3 < p.length; k += 2) {
-            const ex = p[k + 2] - p[k];
-            const ez = p[k + 3] - p[k + 1];
-            const len2 = ex * ex + ez * ez;
-            const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, ((x - p[k]) * ex + (z - p[k + 1]) * ez) / len2));
-            if (Math.hypot(x - p[k] - ex * t, z - p[k + 1] - ez * t) <= PASSAGE) return true;
-          }
-          return false;
-        });
-      for (let j = 0; j < s.rows; j++) {
-        for (let i = 0; i < s.cols; i++) {
-          if (Number.isNaN(heights[j * s.cols + i])) continue;
-          const x0 = s.x + i * s.cell;
-          const z0 = s.z + j * s.cell;
-          if (onPath(x0 + s.cell / 2, z0 + s.cell / 2)) continue;
-          solid.push([x0, z0, x0 + s.cell, z0, x0 + s.cell, z0 + s.cell, x0, z0 + s.cell]);
-          solidTops.push(heights[j * s.cols + i]);
         }
       }
+      const baseAt = (i: number, j: number) => groundHeight(g.x + (i + 0.5) * g.cell, g.z + (j + 0.5) * g.cell) - STRUCTURE_FOOTING;
+      for (let j = 0; j < g.rows; j++) {
+        for (let i = 0; i < g.cols; i++) {
+          const top = g.heights[j * g.cols + i];
+          if (Number.isNaN(top)) continue;
+          const x0 = g.x + i * g.cell;
+          const z0 = g.z + j * g.cell;
+          solid.push([x0, z0, x0 + g.cell, z0, x0 + g.cell, z0 + g.cell, x0, z0 + g.cell]);
+          solidTops.push(top);
+          solidBottoms.push(bottoms[j * g.cols + i]);
+        }
+      }
+      const mesh = new THREE.Mesh(
+        buildStructureGeometry(g.heights, g.cols, g.rows, g.cell, baseAt, (i, j) => {
+          const b = bottoms[j * g.cols + i];
+          return Number.isFinite(b) ? b : undefined;
+        }),
+        structureMaterial,
+      );
       mesh.name = `structure:${s.name}`;
       shade(mesh);
       // how high each point of the walls stands above the ground there, for the floodlights' fall-off
       {
         const pos = mesh.geometry.getAttribute("position");
         const above = new Float32Array(pos.count);
-        for (let k = 0; k < pos.count; k++) above[k] = pos.getY(k) - groundHeight(s.x + pos.getX(k), s.z + pos.getZ(k));
+        for (let k = 0; k < pos.count; k++) above[k] = pos.getY(k) - groundHeight(g.x + pos.getX(k), g.z + pos.getZ(k));
         mesh.geometry.setAttribute("aboveGround", new THREE.BufferAttribute(above, 1));
       }
       // the floodlights themselves: warm glows on the ground just outside the walls, every 30 degrees round
       {
         let cx = 0, cz = 0, n = 0;
-        for (let j = 0; j < s.rows; j++) for (let i = 0; i < s.cols; i++) if (!Number.isNaN(heights[j * s.cols + i])) { cx += i; cz += j; n++; }
+        for (let j = 0; j < g.rows; j++) for (let i = 0; i < g.cols; i++) if (!Number.isNaN(g.heights[j * g.cols + i])) { cx += i; cz += j; n++; }
         cx /= n || 1;
         cz /= n || 1;
-        floodCentre.value.set(s.x + cx * s.cell, s.z + cz * s.cell);
-        const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < s.cols && j < s.rows && !Number.isNaN(heights[Math.floor(j) * s.cols + Math.floor(i)]);
+        floodCentre.value.set(g.x + cx * g.cell, g.z + cz * g.cell);
+        const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < g.cols && j < g.rows && !Number.isNaN(g.heights[Math.floor(j) * g.cols + Math.floor(i)]);
         const lamps = new THREE.Group();
         lamps.name = `floodlights:${s.name}`;
         const glow = new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffb860, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false });
         for (let a = 0; a < 360; a += 18) {
           const dx = Math.cos((a * Math.PI) / 180), dz = Math.sin((a * Math.PI) / 180);
           // from outside the castle inwards to the outer wall (the middle is an open courtyard)
-          let r = Math.hypot(s.cols, s.rows);
+          let r = Math.hypot(g.cols, g.rows);
           while (r > 0 && !inside(cx + dx * r, cz + dz * r)) r -= 0.5;
           if (r <= 0) continue;
-          const x = s.x + (cx + dx * (r + 1)) * s.cell, z = s.z + (cz + dz * (r + 1)) * s.cell;
+          const x = g.x + (cx + dx * (r + 1)) * g.cell, z = g.z + (cz + dz * (r + 1)) * g.cell;
           const sprite = new THREE.Sprite(glow);
           sprite.position.set(x, groundHeight(x, z) + 1, z);
           sprite.scale.set(10, 3.5, 1);
@@ -934,7 +924,8 @@ export async function loadWorld(
     const i = Math.round((x - tx * tileSize) / step), j = Math.round((z - tz * tileSize) / step);
     return manifest.cover.classes[c[j * coverSamples + i]];
   };
-  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, solidTops, coverAt, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
+  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, solidTops, solidBottoms, coverAt, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
+    decks: () => ({ road: roadBridges, rail: railBridges, platforms, level: levelWays }),
     setPlatforms: (lines: number[][], widths: number[] = []) => {
       // (each with a slope up at either end: a 0.9 m step was a wall, or a lucky jump)
       const ends = lines.flatMap((pl, k) => platformEnds(pl, widths[k] ?? PLATFORM_WIDTH));

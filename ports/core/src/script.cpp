@@ -245,6 +245,7 @@ View Script::step(const PadInput& pad, float dt) {
   JS_SetPropertyStr(ctx, in, "brake", JS_NewFloat64(ctx, pad.brake));
   JS_SetPropertyStr(ctx, in, "use", JS_NewBool(ctx, pad.use));
   JS_SetPropertyStr(ctx, in, "fly", JS_NewBool(ctx, pad.fly));
+  JS_SetPropertyStr(ctx, in, "keyboard", JS_NewBool(ctx, pad.keyboard));
   JS_SetPropertyStr(ctx, in, "lb", JS_NewBool(ctx, pad.lb));
   JS_SetPropertyStr(ctx, in, "summon", JS_NewBool(ctx, pad.summon));
   JS_SetPropertyStr(ctx, in, "sink", JS_NewBool(ctx, pad.sink));
@@ -400,7 +401,7 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
   JSValue a = JS_GetPropertyStr(ctx, r, "added");
   for (int k = 0, n = int(num(ctx, a, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, a, uint32_t(k));
-    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow"))}});
+    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), num(ctx, m, "twoSided") > 0.5}});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, a);
@@ -486,6 +487,13 @@ int Script::createTrains(const std::string& railJson) {
   return n;
 }
 
+void Script::setDecks(const std::string& decksJson) {
+  JSContext* ctx = impl_->ctx;
+  JSValue decks = JS_ParseJSON(ctx, decksJson.c_str(), decksJson.size(), "decks.json");
+  check(ctx, decks, "decks.json");
+  JS_FreeValue(ctx, callMethod(ctx, impl_->game, "setDecks", 1, &decks));
+}
+
 void Script::createTown(const std::string& roadsJson) {
   JSContext* ctx = impl_->ctx;
   JSValue roads = JS_ParseJSON(ctx, roadsJson.c_str(), roadsJson.size(), "roads-public.json");
@@ -502,7 +510,7 @@ std::vector<Script::Shape> Script::townShapes() {
   const int n = int(num(ctx, r, "length"));
   for (int k = 0; k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, r, uint32_t(k));
-    out.push_back({readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow"))});
+    out.push_back({readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), num(ctx, m, "twoSided") > 0.5});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, r);

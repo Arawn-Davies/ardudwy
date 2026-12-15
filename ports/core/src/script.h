@@ -33,6 +33,8 @@ struct PadInput {
   // the pointer while the mouse is free (drawable pixels; -1: none), and a left click this frame (the menu's)
   float pointerX = -1, pointerY = -1;
   bool click = false;
+  bool drag = false;  // the left button held with the pointer free (the large map: dragged round)
+  bool keyboard = false;  // the keyboard or mouse used last, not a controller (the hints name the keys)
   bool cornerMap = false;
 };
 
@@ -147,10 +149,13 @@ class Script {
 
   /** The people and the traffic (roads-public.json's text): their shapes once, then each frame each shape's instances. */
   void createTown(const std::string& roadsJson);
+  /** The bake's decks.json (every deck stood on, exactly: the floor grid's too coarse for a footbridge). */
+  void setDecks(const std::string& decksJson);
   struct Shape {
     Arrays arrays;
     uint32_t hex = 0xffffff;
     float glow = 0;
+    bool twoSided = false;  // seen from either face (three.js's DoubleSide): not culled
   };
   std::vector<Shape> townShapes();
   struct Instances {

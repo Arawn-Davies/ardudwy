@@ -5,7 +5,8 @@
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
 import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, HOP_CLEAR, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
-import { type ObstacleIndex, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, resolve, topNear } from "../world/obstacles";
+import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "../world/obstacles";
+import { type Decks, deckFloor, decksFromJson } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { wastedWord } from "../ui/wasted";
@@ -69,7 +70,8 @@ import { type ColourFilter, cssFilter } from "./cssFilter";
 import { buildWeaponMesh } from "../combat/weaponMesh";
 import { parseRailway, type Railway } from "../world/railway";
 import { applyKeys, digitChoice, keymapJson } from "../input/keymap";
-import { BUS_FARE, type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
+import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
+import { type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
 import { buildHumanFigure, strideAfter } from "../npc/human";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
 import { BIKE_SEAT, buildBikeMesh } from "../items/bikeMesh";
@@ -86,6 +88,20 @@ export { loadingLine } from "../ui/loading";
 
 /** The ground under (x, z), from the C++ side (the same heights the web game uses). */
 export type FloorAt = (x: number, z: number) => number;
+
+/** Every deck stood on (the bake's decks.json: the bridges, the platforms), exactly. */
+let decks: Decks | undefined;
+/** Read the bake's decks.json. */
+export function setDecks(json: unknown): void {
+  decks = json && typeof json === "object" ? decksFromJson(json as Record<string, number[]>) : undefined;
+}
+/** The host's floor (a 2 m grid: too coarse for a footbridge 1.5 m wide, whose edges it let you sink through),
+ * with every deck exactly where there is one. */
+const onDecks = (floor: FloorAt): FloorAt => (x, z) => {
+  const f = floor(x, z);
+  const d = decks ? deckFloor(decks, x, z) : undefined;
+  return d !== undefined && d > f ? d : f;
+};
 
 /** What the controller says this frame: the left stick to move, the right to look. */
 export type PadInput = {
@@ -137,7 +153,14 @@ export type PadInput = {
   /** The keys and mouse buttons held and pressed this frame, as desktop actions (the native shell's). */
   keysHeld?: string[];
   keysPressed?: string[];
+  /** Whether the keyboard or mouse was used last (not a controller): the hints name the keys (E, not Y). */
+  keyboard?: boolean;
 };
+
+/** A hint's controller buttons as the keys that do the same on a keyboard (gamepad.ts: Y is E, X is G...). */
+const KEY_FOR: Record<string, string> = { Y: "E", X: "G", A: "Space", B: "C", RB: "T", LB: "Q" };
+export const keyedHint = (hint: string, keyboard: boolean) =>
+  keyboard ? hint.replace(/^(RB|LB|[XYAB])(?=[:\s])/, (b) => KEY_FOR[b] ?? b).replace(/ (RB|LB|[XYAB]) to /g, (_, b: string) => ` ${KEY_FOR[b] ?? b} to `) : hint;
 
 export type View = {
   /** Where your feet are. */
@@ -533,8 +556,11 @@ let obstacles: ObstacleIndex | undefined;
 let buildingObstacles: ObstacleIndex | undefined;
 /** Everything but the fences: what you meet in a jump, over a fence. */
 let hopObstacles: ObstacleIndex | undefined;
-/** The buildings and the castle with their tops: what an aircraft flies into (an older bake has none). */
+/** The buildings and the castle with their tops: what an aircraft flies into, and what you stand on up there
+ * (an older bake has none). */
 let airTops: TopIndex | undefined;
+/** The buildings' and the castle's blocks: each one's bottom and top (obstacles.ts: what's drawn is solid). */
+let spans: Spans = new Map();
 /** Whether an aircraft at (x, y, z) has flown into something: below a building's or the castle's top, or (an
  * older bake, without tops) low down by anything solid, as before. */
 const flownInto = (x: number, y: number, z: number, ground: number) =>
@@ -558,15 +584,27 @@ export function setSolids(buffer: ArrayBuffer, tileSize: number): number {
   obstacles = buildObstacleIndex(footprints, tileSize);
   // the buildings and the castle, the first so many (a newer bake says how many, after the footprints)
   const built = at + 4 <= buffer.byteLength ? view.getUint32(at, true) : 0;
-  buildingObstacles = built > 0 && built <= n ? buildObstacleIndex(footprints.slice(0, built), tileSize) : undefined;
   // and the fences after them, left out while you're in the air (hopped over)
   const fenced = at + 8 <= buffer.byteLength ? view.getUint32(at + 4, true) : 0;
   hopObstacles = fenced > 0 && built + fenced <= n ? buildObstacleIndex([...footprints.slice(0, built), ...footprints.slice(built + fenced)], tileSize) : undefined;
-  // and the tops of the buildings and the castle, after that: what an aircraft flies into
-  if (built > 0 && at + 8 + built * 4 <= buffer.byteLength) {
-    const tops = Array.from({ length: built }, (_, k) => view.getFloat32(at + 8 + k * 4, true));
-    airTops = buildTopIndex(footprints.slice(0, built), tops, tileSize);
-  } else airTops = undefined;
+  // and the tops of the buildings and the castle, after that; then where the few that don't start at the
+  // ground do (the castle's passages: a count, then an index and a bottom each)
+  const tops = at + 8 + built * 4 <= buffer.byteLength ? Array.from({ length: built }, (_, k) => view.getFloat32(at + 8 + k * 4, true)) : undefined;
+  const bottoms = new Array<number>(built).fill(-Infinity);
+  let b = at + 8 + built * 4;
+  if (tops && b + 4 <= buffer.byteLength) {
+    const m = view.getUint32(b, true);
+    b += 4;
+    for (let k = 0; k < m && b + 8 <= buffer.byteLength; k++, b += 8) {
+      const i = view.getUint32(b, true);
+      if (i < built) bottoms[i] = view.getFloat32(b + 4, true);
+    }
+  }
+  airTops = tops && built > 0 ? buildTopIndex(footprints.slice(0, built), tops, tileSize) : undefined;
+  spans = new Map(tops ? footprints.slice(0, built).map((f, k) => [f, { bottom: bottoms[k], top: tops[k] }]) : []);
+  // the walk network's: the buildings and the castle down to the ground (not its passages: paths go through)
+  const grounded = footprints.slice(0, Math.min(built, n)).filter((_, k) => bottoms[k] === -Infinity);
+  buildingObstacles = built > 0 && built <= n ? buildObstacleIndex(grounded, tileSize) : undefined;
   return n;
 }
 
@@ -579,7 +617,8 @@ const deadzone = (v: number) => (Math.abs(v) < settings.deadzone ? 0 : (v - Math
  * camera), drawn as its own figure and car through the movers. Y gets you into your car, or hauls the
  * driver out of a car in the traffic near you and takes theirs.
  */
-export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson: unknown, language: Lang = "en") {
+export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJson: unknown, language: Lang = "en") {
+  const floorAt = onDecks(hostFloor);
   useLang(language);
   const places: Places = parsePlaces(placesJson);
   const walker: Walker = { pos: { x, y: floorAt(x, z), z } as Walker["pos"], vy: 0, grounded: true };
@@ -593,6 +632,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   let parachute = false;
   const canopy = buildCanopy();
   let hint = "";
+  let keyboardLast = false; // (the keyboard or mouse used last: the hints name the keys)
   let hintFor = 0;
   const prof = { move: 0, place: 0, coast: 0, walk: 0, n: 0 };
   const say = (text: string) => {
@@ -753,7 +793,19 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   let carRef: Car | undefined; // the car lastCarAt and lastDry belong to: a new car (stolen, brought, loaded) starts afresh
   /** Where a mover may be: `probe` only asks (a parking spot), and moves nothing on. */
   const solidAt = (px: number, pz: number, radius: number, probe: boolean | "hop" = false) => {
-    let clear = probe === "hop" && hopObstacles ? resolve(px, pz, radius, hopObstacles) : clearOf(px, pz, radius);
+    // only asking (a parking spot): not a move. A jump ("hop") is a move, over the fences
+    const asking = probe === true;
+    if (radius >= 0.5 && car !== carRef) {
+      carRef = car;
+      lastCarAt = { x: car.x, z: car.z };
+      lastDry = { x: car.x, z: car.z };
+    }
+    // your body against the blocks, as drawn (obstacles.ts): over, under or stood on them, else in your way;
+    // the move judged as one, from where you were
+    const feet = radius < 0.5 ? walker.pos.y : floorAt(px, pz);
+    const index = probe === "hop" && hopObstacles ? hopObstacles : obstacles;
+    const from = asking ? undefined : radius >= 0.5 ? lastCarAt : lastWalkerAt;
+    let clear = index ? moveBody(from, { x: px, z: pz }, radius, index, spans, feet) : { x: px, z: pz };
     // the traffic is solid too: you and your car are pushed clear of it
     for (const p of town?.traffic.poses() ?? []) {
       const dx = clear.x - p.x, dz = clear.z - p.z;
@@ -761,16 +813,11 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       const need = radius + TRAFFIC_RADIUS;
       if (d < need && d > 1e-6) clear = { x: p.x + (dx / d) * need, z: p.z + (dz / d) * need };
     }
-    if (probe) {
+    if (asking) {
       // a parking spot: not in water, and on the same side of the reservoir's fence as whoever asks
       const me = walker.pos;
       if (wetAt(floorAt, clear.x, clear.z) || inReservoir(clear.x, clear.z) !== inReservoir(me.x, me.z)) return { x: Infinity, z: Infinity };
       return clear;
-    }
-    if (radius >= 0.5 && car !== carRef) {
-      carRef = car;
-      lastCarAt = { x: car.x, z: car.z };
-      lastDry = { x: car.x, z: car.z };
     }
     // the private reservoir's land can only be crossed through its open gate (as the web game's), step by step
     const was = radius >= 0.5 ? lastCarAt : lastWalkerAt;
@@ -969,11 +1016,39 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       car.crash = 0;
     }
   };
-  const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : Math.max(floorAt(px, pz), look.SEA_LEVEL));
+  // (outdoors: the ground, or the top of a wall or building you're up on: the castle's wall-walk)
+  const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : Math.max(floorAt(px, pz), look.SEA_LEVEL, topUnder(px, pz, walker.pos.y, airTops)));
   const leaveIndoors = () => {
     if (!indoors) return;
     movers.remove(indoors.room);
     indoors = undefined;
+  };
+  /** The next station train `k` calls at, the way it's going (none past the end of the line). */
+  const nextStation = (k: number) => {
+    const tr = trainService!.trains[k].t;
+    const ahead = trainService!.stations.filter((st) => (st.along - (tr.along + tr.dir * 2)) * tr.dir > 1);
+    return tr.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
+  };
+  /** Aboard, the next stop's name: the train's station, or the bus's stop. */
+  const nextRideStop = (): string | undefined =>
+    riding && trainService ? nextStation(riding.train)?.name : onBus !== undefined && coaches ? coaches.nextStop(onBus) : undefined;
+  /** The hint aboard: where you are, and that X skips the ride to the next stop. */
+  const rideHint = () => {
+    const on = riding ? t("On the train") : t(coaches?.coaches[onBus!]?.bus ? "On the bus" : "On the coach");
+    const next = nextRideStop();
+    return next ? `${on} · ${t(`X: skip to ${next} (£${SKIP_FARE})`)}` : on;
+  };
+  /** Aboard: pay SKIP_FARE to be at the next stop now, the ride skipped (the train or bus goes on without you). */
+  const skipRide = () => {
+    const next = nextRideStop();
+    const at = riding && trainService ? nextStation(riding.train) : next ? busStops.find((st) => st.name === next) : undefined;
+    if (!next || !at) return say(t("There's no stop ahead to skip to."));
+    if (!pay(wallet, SKIP_FARE)) return say(t(`Skipping ahead costs £${SKIP_FARE}: you've £${wallet.cash.toFixed(2)}.`));
+    const vehicle = riding ? "train" : coaches?.coaches[onBus!]?.bus ? "bus" : "coach";
+    riding = undefined;
+    onBus = undefined;
+    you!.controls.respawn(at.x, at.z);
+    say(t(`You skip the ride (£${SKIP_FARE}): ${next}. You get off the ${vehicle}.`));
   };
   const use = () => {
     // under a parachute: cut it away, as in GTA (and fall)
@@ -1011,7 +1086,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       if (p) {
         ownPlane = p.craft;
         mode = "pilot";
-        say(t("ZR/ZL throttle · left stick pitch and roll · Y climbs out (bails out in the air)"));
+        // (the keys you're flying with: the keyboard's, as the web game's, or the controller's)
+        say(keyboardLast ? t("W/S throttle · up/down arrows pitch · A/D roll and steer · Z/X rudder · E climbs out (bails out in the air)") : t("ZR/ZL throttle · left stick pitch and roll · Y climbs out (bails out in the air)"));
         return;
       }
     }
@@ -1069,13 +1145,9 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         return besideCar(p, me.x, me.z);
       }));
       if (k >= 0) {
-        const tr = trainService.trains[k].t;
-        const ahead = trainService.stations.filter((st) => (st.along - (tr.along + tr.dir * 2)) * tr.dir > 1);
-        const to = tr.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
-        if (wallet.cash >= 3.5) {
-          wallet.cash = Math.round((wallet.cash - 3.5) * 100) / 100;
-          say(t(`You buy a ticket (£3.50) and get on. Next stop: ${to?.name ?? "the end of the line"}.`));
-        } else say(t(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`));
+        const to = nextStation(k);
+        if (pay(wallet, TRAIN_FARE)) say(t(`You buy a ticket (£${TRAIN_FARE.toFixed(2)}) and get on. Next stop: ${to?.name ?? "the end of the line"}.`));
+        else say(t(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`));
         riding = { train: k };
         return;
       }
@@ -1085,10 +1157,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       const kb = coaches.standingNear(me.x, me.z, 7);
       if (kb !== undefined) {
         const to = coaches.nextStop(kb) ?? "the end of the route";
-        if (wallet.cash >= BUS_FARE) {
-          wallet.cash = Math.round((wallet.cash - BUS_FARE) * 100) / 100;
-          say(t(`You pay the driver (£${BUS_FARE.toFixed(2)}) and sit down. Next stop: ${to}.`));
-        } else say(t(`The driver waves you on. Next stop: ${to}.`));
+        if (pay(wallet, BUS_FARE)) say(t(`You pay the driver (£${BUS_FARE.toFixed(2)}) and sit down. Next stop: ${to}.`));
+        else say(t(`The driver waves you on. Next stop: ${to}.`));
         onBus = kb;
         return;
       }
@@ -1182,6 +1252,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   return {
     step(pad: PadInput, dt: number): View {
       dt *= slowTime; // the weapon wheel open: time slows, as the web game's
+      if (pad.keyboard !== undefined) keyboardLast = pad.keyboard;
       const t0 = Date.now();
       burn(); // (a burning car goes up whatever you're doing: flying the free camera, or a plane, too)
       // the desktops' keyboard and mouse (src/input/keymap.ts): the keys held and pressed, as the controller's
@@ -1190,6 +1261,11 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       if (pad.console) consoleAsked = true; // (` or / on a keyboard: the console, as the menu's item)
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
       if (riding || onBus !== undefined) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, use: false }; // on the train or the bus: carried
+      // aboard: X pays to skip the ride, there at the next stop now
+      if ((riding || onBus !== undefined) && pad.x) {
+        skipRide();
+        pad = { ...pad, x: false };
+      }
       // talking: the D-pad picks a choice, A takes it, B walks off (as the web game's number keys and C);
       // B on foot otherwise starts talking to whoever's nearest
       // at the bar: the drinks (D-pad and A to order one, B or "That's all" to stop), as the web game's list
@@ -1300,13 +1376,13 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       }
       // the timetable for the nearest station (or the bus stop you're at): D-pad down, as the web game's J
       if (pad.down && !talking && !ordering && !wheelOpen && railway && skyClock) {
-        timetable = timetable ? undefined : `${t(timetableText(railway, busStops, walker.pos.x, walker.pos.z, skyClock.minutes, skyClock.day ?? 0))}\n\n${t("(D-pad down or B to close)")}`;
+        timetable = timetable ? undefined : `${t(timetableText(railway, busStops, walker.pos.x, walker.pos.z, skyClock.minutes, skyClock.day ?? 0))}\n\n${keyboardLast ? t("(J or C to close)") : t("(D-pad down or B to close)")}`;
       }
       // whoever's waiting at the bus stop you've come to may have a word
       if (mode === "walk" && skyClock) {
         const stop = nearestStop(busStops, walker.pos.x, walker.pos.z, 6);
         const said = stop && stopEncounter(stop, skyClock.day ?? 0, skyClock.minutes, wallet, habit);
-        if (said) say(`${t(said)}  ·  ${t("D-pad down: the timetable")}`);
+        if (said) say(`${t(said)}  ·  ${keyboardLast ? t("J: the timetable") : t("D-pad down: the timetable")}`);
       }
       // walked off, or they went down: the talk's over
       if (talking?.indoor) {
@@ -1586,7 +1662,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
           const tr = trainService!.trains[boardable].t;
           const ahead = trainService!.stations.filter((st) => (st.along - (tr.along + tr.dir * 2)) * tr.dir > 1);
           const to = tr.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
-          return t(`E: board the train to ${to?.name ?? "the end of the line"} (£3.50)`).replace(/^E:/, "Y:");
+          return t(`E: board the train to ${to?.name ?? "the end of the line"} (£${TRAIN_FARE.toFixed(2)})`).replace(/^E:/, "Y:");
         })();
         const barLine = indoors?.pub?.bar && !ordering && Math.hypot(me.x - indoors.pub.bar.x, me.z - indoors.pub.bar.z) < 2.6 ? t("C: order at the bar").replace(/^C:/, "B:") : "";
         const busLine = (() => {
@@ -1595,7 +1671,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
           if (k === undefined) return "";
           return t(`E: get on the ${coaches.coaches[k].bus ? "bus" : "coach"} to ${coaches.nextStop(k) ?? "the end of the route"} (£${BUS_FARE.toFixed(2)})`).replace(/^E:/, "Y:");
         })();
-        if (hintFor <= 0) hint = downed ? "" : riding ? t("On the train") : onBus !== undefined ? t(coaches?.coaches[onBus]?.bus ? "On the bus" : "On the coach") : busLine ? busLine : atGate ? t(gateHint(reservoirGate)).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : door ? t("Y: go in") : near ? t("Y: get in") : "";
+        if (hintFor <= 0) hint = downed ? "" : riding || onBus !== undefined ? rideHint() : busLine ? busLine : atGate ? t(gateHint(reservoirGate)).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : door ? t("Y: go in") : near ? t("Y: get in") : "";
       }
       hintFor -= dt;
       // the figure walks with you, and the car sits on its springs, as the web game draws them
@@ -1678,7 +1754,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
         vehicle: mode === "pilot" && ownPlane
           ? t(`Your ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - floorAt(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`)
           : mode === "drive" ? `${carYear} ${t(cycling ? "bicycle" : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}` : "",
-        hint,
+        hint: keyedHint(hint, keyboardLast),
         panel: timetable ?? "",
       };
     },
@@ -1701,7 +1777,8 @@ let boardAt: { name: string; x: number; y: number; z: number }[] = [];
 let coaches: ReturnType<typeof createCoaches> | undefined;
 
 /** The railway (the bake's railway-built.json): the web game's own trains, to its timetable. */
-export function createTrains(railJson: unknown, floorAt: FloorAt) {
+export function createTrains(railJson: unknown, hostFloor: FloorAt) {
+  const floorAt = onDecks(hostFloor);
   const rail = parseRailway(railJson);
   // the line's own heights, baked every 2 m (x, z, height): the nearest, by a 10 m grid
   const h = (railJson as { heights?: number[] }).heights ?? [];
@@ -1973,7 +2050,7 @@ const PEOPLE_SLOTS = 80;
 const PEOPLE_REFRESH = 0.5;
 
 /** A shape to draw many of: its arrays, colour (sRGB hex) and whether it glows after dark. */
-type Shape = { name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array };
+type Shape = { name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array; twoSided?: number };
 const shapeOf = (m: THREE.InstancedMesh, glow = 0): Shape => meshShape(m, glow);
 function meshShape(m: THREE.Mesh, glow = 0): Shape {
   const g = m.geometry.index ? m.geometry : m.geometry;
@@ -1985,6 +2062,8 @@ function meshShape(m: THREE.Mesh, glow = 0): Shape {
     index: g.getIndex() ? new Uint32Array(g.getIndex()!.array) : undefined,
     hex: mat?.color ? mat.color.getHex() : 0xffffff,
     glow: glow || (mat?.emissive && mat.emissive.getHex() !== 0 ? 1 : 0),
+    // seen from either face (three.js's DoubleSide): drawn so natively too, not culled to an open box
+    twoSided: mat?.side === THREE.DoubleSide ? 1 : 0,
     // its vertex colours, where the material uses them (a bike's frame and tyres: without them, all white)
     ...(mat?.vertexColors && g.getAttribute("color")?.itemSize === 3 ? { colour: new Float32Array(g.getAttribute("color").array) } : {}),
   };
@@ -2001,7 +2080,8 @@ const instancesOf = (m: THREE.InstancedMesh) => ({
  * the bake wrote. Only the people near you are walked and drawn, in a fixed number of slots, each
  * dressed as themselves. `shapes()` once, then `step()` each frame: each shape's instances.
  */
-export function createTown(roads: Road[], floorAt: FloorAt) {
+export function createTown(roads: Road[], hostFloor: FloorAt) {
+  const floorAt = onDecks(hostFloor);
   townRoads = roads;
   buildReservoirZone(); // (now the public lanes are known: the zone keeps clear of them, as the web game's)
   const people = createPeople(roads, floorAt);

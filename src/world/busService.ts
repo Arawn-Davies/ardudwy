@@ -32,8 +32,8 @@ export const ENCOUNTERS: { say: string; cash?: number; sanity?: number }[] = [
 export const COACH_SPEED = 12;
 /** Seconds a coach waits at each station. */
 const COACH_WAIT = 20;
-/** The fare on the bus, pounds (or free if you're broke). */
-export const BUS_FARE = 2.2;
+/** The fare on the bus (fares.ts). */
+export { BUS_FARE } from "./fares";
 
 /**
  * The regular bus along the coast road: one from each end of the route every hour, 07:00 to 21:00, calling

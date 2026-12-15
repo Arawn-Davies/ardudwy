@@ -10,11 +10,17 @@
 #endif
 
 /** A shader's first lines for this build's GL: its version, and (on ES) the float precision; INSTANCED
- * defined when asked. Put in front of every shader's source. */
+ * defined when asked, and LOOKS where the world's photos and surface detail are drawn (ARDUDWY_LOOKS: not the
+ * Switch, whose shaders leave that code out). Put in front of every shader's source. */
+#ifdef ARDUDWY_LOOKS
+#define ARDUDWY_LOOKS_LINE "#define LOOKS 1\n"
+#else
+#define ARDUDWY_LOOKS_LINE ""
+#endif
 inline const char* shaderHeader(bool instanced = false) {
 #ifdef ARDUDWY_DESKTOP_GL
-  return instanced ? "#version 330 core\n#define INSTANCED 1\n" : "#version 330 core\n";  // (3.3: all they need)
+  return instanced ? "#version 330 core\n" ARDUDWY_LOOKS_LINE "#define INSTANCED 1\n" : "#version 330 core\n" ARDUDWY_LOOKS_LINE;  // (3.3: all they need)
 #else
-  return instanced ? "#version 300 es\nprecision highp float;\n#define INSTANCED 1\n" : "#version 300 es\nprecision highp float;\n";
+  return instanced ? "#version 300 es\nprecision highp float;\n" ARDUDWY_LOOKS_LINE "#define INSTANCED 1\n" : "#version 300 es\nprecision highp float;\n" ARDUDWY_LOOKS_LINE;
 #endif
 }

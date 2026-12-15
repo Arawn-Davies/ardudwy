@@ -2,7 +2,8 @@
 # Package the native desktop game with its world, for the platform this runs on, and put the zip in
 # SHARE_DIR (the latest only: it replaces the last one).
 #   ports/desktop/package.sh SHARE_DIR
-# Builds the game here (ports/desktop/native.sh), bakes the world if it's changed (ports/bake.sh), puts
+# Builds the game here (ports/desktop/native.sh), captures the scenery afresh (ports/capture.sh: needs Google
+# Chrome, and no other Vite dev server of this project running), bakes the world if it's changed, puts
 # the world inside (macOS: Ardudwy.app/Contents/Resources/world; elsewhere Ardudwy/world), and zips it as
 # Ardudwy-<platform>.zip. The share's path is given each time, never written into the repo.
 set -e
@@ -18,7 +19,12 @@ case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*) platform=windows ;;
   *) platform=linux ;;
 esac
+# the Mac game with ANGLE inside it (prebuilt, Firefox's: fetched once, checked, kept)
+if [ "$platform" = macos ]; then ports/desktop/angle.sh; fi
 ports/desktop/native.sh
+# the scenery main.ts builds (platforms, signs, shelters, lamps), captured afresh every time: a stale capture
+# drew last week's platforms over this week's solid ones (you stood waist deep in a slab that wasn't there)
+ports/capture.sh
 ports/bake.sh
 pkg=ports/desktop/out/package
 if [ -d "$pkg/Ardudwy.app" ]; then data="$pkg/Ardudwy.app/Contents/Resources"; else data="$pkg/Ardudwy"; fi

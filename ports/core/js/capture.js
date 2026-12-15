@@ -35,6 +35,7 @@
       matrix: Array.from(m.matrixWorld.elements),
       hex: mat.color ? mat.color.getHex() : 0xffffff,
       glow: mat.emissive && mat.emissive.getHex() !== 0 ? 1 : 0,
+      twoSided: mat.side === 2 ? 1 : 0, // (THREE.DoubleSide: seen from either face, as the railway's flat rails)
     };
     if (m.isInstancedMesh) {
       e.instances = b64(new Float32Array(m.instanceMatrix.array.slice(0, m.count * 16)));

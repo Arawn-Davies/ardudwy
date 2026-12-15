@@ -50,13 +50,14 @@ import { buildCarMesh, setCarPaint, setCarShape } from "./player/carMesh";
 import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
 import { attachControls } from "./player/controls";
 import { streamChunks } from "./world/chunks";
-import { BUS_FARE, type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "./world/busService";
+import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "./world/fares";
+import { type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "./world/busService";
 import { type Disaster, createDisasterRun } from "./world/disasters";
 import { createExplosions } from "./world/explosions";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
-import { type ObstacleIndex, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, resolve, topNear } from "./world/obstacles";
+import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "./world/obstacles";
 import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import { type Building, isShopName } from "./world/buildings";
@@ -297,6 +298,7 @@ async function start(): Promise<void> {
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
   let airTops: TopIndex | undefined;
+  let spans: Spans = new Map(); // the buildings' and the castle's blocks: each one's bottom and top
   let hopIndex: ObstacleIndex | undefined; // everything but the fences: what's in your way in a jump
   let buildingIndex: ObstacleIndex | undefined; // the buildings alone (the walking camera keeps out of them)
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
@@ -337,13 +339,18 @@ async function start(): Promise<void> {
     carMesh,
     START,
     (x, z) => floorAt(x, z),
-    (x, z, radius, probe) => {
+    (x, z, radius, probe, feet) => {
       if (probe === "buildings") return buildingIndex ? resolve(x, z, radius, buildingIndex) : { x, z };
-      if (probe === "hop" && hopIndex && !indoors) return resolve(x, z, radius, hopIndex); // (in a jump: over the fences)
       if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
-      let clear = obstacles ? resolve(x, z, radius, obstacles) : { x, z };
+      // your body against the blocks, as drawn (obstacles.ts): over, under or stood on them, else in your way;
+      // the move judged as one, from where you were (in a jump: over the fences, nothing else)
+      const index = probe === "hop" && hopIndex ? hopIndex : obstacles;
+      const prior = probe === true ? undefined : radius >= ON_FOOT ? lastCarAt : lastWalkerAt;
+      const from = prior && Math.hypot(x - prior.x, z - prior.z) <= (radius >= ON_FOOT ? 25 : 5) ? prior : undefined; // (put somewhere: no move)
+      let clear = index ? moveBody(from, { x, z }, radius, index, spans, feet ?? floorAt(x, z)) : { x, z };
       // only asking (a parking spot, a place to put you): walls and the traffic, nothing moved on, no boundary
-      if (probe) {
+      // (a jump is a move, not asking)
+      if (probe === true) {
         for (const p of trafficPoses) {
           const d = Math.hypot(clear.x - p.x, clear.z - p.z);
           if (d < radius + TRAFFIC_RADIUS && d > 1e-6) clear = { x: p.x + ((clear.x - p.x) / d) * (radius + TRAFFIC_RADIUS), z: p.z + ((clear.z - p.z) / d) * (radius + TRAFFIC_RADIUS) };
@@ -379,6 +386,7 @@ async function start(): Promise<void> {
       return pedGrid ? avoidInGrid(clear.x, clear.z, radius, pedGrid) : avoidPedestrians(clear.x, clear.z, radius, crowd.pedestrians, crowd.graph);
     },
     (x, z) => (roadIndex && onRoad(x, z, roadIndex) ? ROAD_SURFACE : GROUND_SURFACE),
+    (x, z, feet) => (indoors ? -Infinity : topUnder(x, z, feet, airTops)), // (the castle's wall-walk, a roof)
   );
   const overlay = createOverlay(manifest.attribution);
   controls.setTell((text) => overlay.say(text));
@@ -502,10 +510,12 @@ async function start(): Promise<void> {
     scene.add(sign);
     signs.push(sign);
   }
-  obstacles = buildObstacleIndex(world.solid, manifest.tileSize);
+  obstacles = buildObstacleIndex(world.solid, SOLID_CHUNK);
   // what an aircraft flies into: buildings and the castle, to the height of their tops (not every fence,
   // tree and lamppost under 14 m, as a flat footprint: low over a field was a crash)
-  airTops = buildTopIndex(world.solid, world.solidTops, manifest.tileSize);
+  airTops = buildTopIndex(world.solid, world.solidTops, SOLID_CHUNK);
+  spans = new Map(world.solid.map((f, k) => [f, { bottom: world.solidBottoms[k], top: world.solidTops[k] }]));
+  // every top you can stand on: the castle's cells left open below for its paths too (the wall-walk)
   buildingIndex = obstacles;
 
   // The private reservoir (you hold the key to its gate) and the airfield's airside: no place for walkers or traffic
@@ -548,7 +558,9 @@ async function start(): Promise<void> {
     post(RESERVOIR_GATE.x + ux * (width / 2), RESERVOIR_GATE.z + uz * (width / 2));
   }
   // (no path through a building or the castle's walls: buildings and the castle are what `obstacles` holds now)
-  const walkGraph = buildWalkGraph(publicRoads, (x, z) => (obstacles ? insideAny(x, z, obstacles) : false));
+  // (the buildings and the castle down to the ground: not its passages, the paths go through those)
+  const groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
+  const walkGraph = buildWalkGraph(publicRoads, (x, z) => insideAny(x, z, groundedIndex));
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   // Dewi: one more, after the crowd (and before any police), twice the size, running the whole coast
   const DEWI = pedestrians.length;
@@ -708,10 +720,8 @@ async function start(): Promise<void> {
     if (k !== undefined && k >= 0) {
       const t = trains[k].t;
       const to = nextStation({ ...t, along: t.along + t.dir * 2 });
-      if (wallet.cash >= 3.5) {
-        wallet.cash = Math.round((wallet.cash - 3.5) * 100) / 100;
-        overlay.say(`You buy a ticket (£3.50) and get on. Next stop: ${to?.name ?? "the end of the line"}.`);
-      } else overlay.say(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`);
+      if (pay(wallet, TRAIN_FARE)) overlay.say(`You buy a ticket (£${TRAIN_FARE.toFixed(2)}) and get on. Next stop: ${to?.name ?? "the end of the line"}.`);
+      else overlay.say(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`);
       riding = { train: k, from: t.at ?? "" };
       figure.visible = false;
       return true;
@@ -720,10 +730,8 @@ async function start(): Promise<void> {
     const kb = onBus === undefined && !riding ? coachService.standingNear(me.x, me.z, 7) : undefined;
     if (kb !== undefined) {
       const to = coachService.nextStop(kb) ?? "the end of the route";
-      if (wallet.cash >= BUS_FARE) {
-        wallet.cash = Math.round((wallet.cash - BUS_FARE) * 100) / 100;
-        overlay.say(`You pay the driver (£${BUS_FARE.toFixed(2)}) and sit down. Next stop: ${to}.`);
-      } else overlay.say(`The driver waves you on. Next stop: ${to}.`);
+      if (pay(wallet, BUS_FARE)) overlay.say(`You pay the driver (£${BUS_FARE.toFixed(2)}) and sit down. Next stop: ${to}.`);
+      else overlay.say(`The driver waves you on. Next stop: ${to}.`);
       onBus = kb;
       figure.visible = false;
       return true;
@@ -1238,6 +1246,27 @@ async function start(): Promise<void> {
     const ahead = rail.stations.filter((s) => (s.along - t.along) * t.dir > 1);
     return t.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
   };
+  /** Aboard, the next stop's name: the train's station, or the bus's stop. */
+  const nextRideStop = (): string | undefined => {
+    if (riding) {
+      const t = trains[riding.train]?.t;
+      return t ? nextStation({ ...t, along: t.along + t.dir * 2 })?.name : undefined;
+    }
+    return onBus !== undefined ? coachService.nextStop(onBus) : undefined;
+  };
+  /** Aboard: pay SKIP_FARE (G) to be at the next stop now, the ride skipped (as the ports' X). */
+  const skipRide = () => {
+    const next = nextRideStop();
+    const at = riding ? rail?.stations.find((st) => st.name === next) : busStops.find((st) => st.name === next);
+    if (!next || !at) return overlay.say("There's no stop ahead to skip to.");
+    if (!pay(wallet, SKIP_FARE)) return overlay.say(`Skipping ahead costs £${SKIP_FARE}: you've £${wallet.cash.toFixed(2)}.`);
+    const vehicle = riding ? "train" : coachService.coaches[onBus!]?.bus ? "bus" : "coach";
+    riding = undefined;
+    onBus = undefined;
+    figure.visible = true;
+    controls.respawn(at.x, at.z);
+    overlay.say(`You skip the ride (£${SKIP_FARE}): ${next}. You get off the ${vehicle}.`);
+  };
   const boardableTrain = () => {
     if (!rail || riding || controls.mode() !== "walk") return undefined;
     const me = controls.player();
@@ -1500,6 +1529,7 @@ async function start(): Promise<void> {
   const carried = () => SUBSTANCES.filter((s) => habit.stash[s.id] > 0);
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyT") chosen += 1;
+    if (e.code === "KeyG" && !e.repeat && (riding || onBus !== undefined)) return skipRide(); // (aboard: skip the ride)
     if (e.code === "KeyG" && !e.repeat) {
       const have = carried();
       if (have.length === 0) return;
@@ -2340,8 +2370,8 @@ async function start(): Promise<void> {
   // tree trunks, lampposts, the things outside front doors, and station shelters
   const solidThings = () => {
     const parts = worldSolidParts(world, manifest.tileSize);
-    obstacles = buildObstacleIndex([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids], manifest.tileSize);
-    hopIndex = buildObstacleIndex([...parts.buildings, ...parts.rest, ...clutterSolids, ...shelterSolids], manifest.tileSize);
+    obstacles = buildObstacleIndex([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids], SOLID_CHUNK);
+    hopIndex = buildObstacleIndex([...parts.buildings, ...parts.rest, ...clutterSolids, ...shelterSolids], SOLID_CHUNK);
   };
   solidThings();
   solidRebuild = solidThings;
@@ -2639,12 +2669,16 @@ async function start(): Promise<void> {
         .concat(controls.mode() === "walk" && Math.hypot(controls.player().x - RESERVOIR_GATE.x, controls.player().z - RESERVOIR_GATE.z) < 3.5 ? gateHint(reservoirGate) : "")
         .concat((() => {
           const k = boardableTrain();
-          if (k === undefined || k < 0) return riding ? "On the train" : "";
+          const next = nextRideStop();
+          if (k === undefined || k < 0) return riding ? `On the train${next ? ` · G: skip to ${next} (£${SKIP_FARE})` : ""}` : "";
           const t = trains[k].t;
-          return `E: board the train to ${nextStation({ ...t, along: t.along + t.dir * 2 })?.name ?? "the end of the line"} (£3.50)`;
+          return `E: board the train to ${nextStation({ ...t, along: t.along + t.dir * 2 })?.name ?? "the end of the line"} (£${TRAIN_FARE.toFixed(2)})`;
         })())
         .concat((() => {
-          if (onBus !== undefined) return coachService.coaches[onBus]?.bus ? "On the bus" : "On the coach";
+          if (onBus !== undefined) {
+            const next = nextRideStop();
+            return `${coachService.coaches[onBus]?.bus ? "On the bus" : "On the coach"}${next ? ` · G: skip to ${next} (£${SKIP_FARE})` : ""}`;
+          }
           if (controls.mode() !== "walk" || riding) return "";
           const me = controls.player();
           const k = coachService.standingNear(me.x, me.z, 7);
@@ -3089,7 +3123,7 @@ async function start(): Promise<void> {
       const ms = (now - windowStart) / frames;
       const { e, n } = worldToBng(camera.position.x, camera.position.z, manifest.origin);
       overlay.setCombat({ ...combat.view(), sanity: habit.sanity, cash: wallet.cash });
-      overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles, controls.mph(), peopleNear);
+      overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles, controls.mph(), peopleNear, controls.mode() === "drive" ? controls.car() : controls.player());
       frames = 0;
       windowStart = now;
     }

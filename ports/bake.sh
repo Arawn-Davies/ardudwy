@@ -1,6 +1,7 @@
 #!/bin/sh
 # Bake the web game's world for the native ports (ports/core/js/bake.ts) into ports/build/world/:
-# again only when public/world/ has changed since the last bake (or with --force).
+# again only when public/world/, the bake's code or the captured scenery (ports/build/extras.json) has
+# changed since the last bake (or with --force).
 set -e
 cd "$(dirname "$0")/.."
 OUT=ports/build/world/
@@ -8,7 +9,7 @@ if [ ! -f public/world/manifest.json ]; then
   echo "bake: no world in public/world (run the pipeline first); skipping"
   exit 0
 fi
-if [ "$1" != "--force" ] && [ -f "$OUT/pack.json" ] && [ -z "$(find public/world ports/core/js/bake.ts src/world -newer "$OUT/pack.json" -print -quit)" ]; then
+if [ "$1" != "--force" ] && [ -f "$OUT/pack.json" ] && [ -z "$(find public/world ports/core/js/bake.ts src/world ports/build/extras.json -newer "$OUT/pack.json" -print -quit 2>/dev/null)" ]; then
   echo "bake: up to date"
   exit 0
 fi
