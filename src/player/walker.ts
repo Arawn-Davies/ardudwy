@@ -30,8 +30,11 @@ export const SWIM_PACE = 0.35;
  */
 export function swimFloor(ground: number, surface: number | undefined, sea: number): { floor: number; swimming: boolean } {
   if (surface === undefined) return { floor: ground, swimming: false };
+  // a lake's bank inside its outline, standing above the water: dry (you climb out onto it)
+  if (surface !== sea && ground > surface + 0.05) return { floor: ground, swimming: false };
   const deep = surface !== sea || surface - ground > WADE_DEPTH;
-  return deep ? { floor: surface - SWIM_SINK, swimming: true } : { floor: ground, swimming: false };
+  // (never below the bottom: in the sea just out of your depth, your feet on it)
+  return deep ? { floor: surface !== sea ? surface - SWIM_SINK : Math.max(ground, surface - SWIM_SINK), swimming: true } : { floor: ground, swimming: false };
 }
 
 const WALK_SPEED = 2.5; // metres per second

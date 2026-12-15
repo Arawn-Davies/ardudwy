@@ -87,3 +87,19 @@ rank it with the villages, named at every zoom (`districts.ts placeRank`, mirror
 
 A fresh review of the whole phase, then fixes and review again until clean. Then the gates, screenshots, and
 the PR.
+
+## Rulings during the work (2026-12-15)
+
+- **Steps capped at 12 (2.4 m).** A floor stands at its highest ground, but no more than a flight of 12 steps above
+  the street at its door; on steeper plots the ground behind rises above the floor (a back wall holding the hill).
+  Each step stands on the ground under it, and a flight ends where it meets rising ground. Cost if wrong: on very
+  steep plots the hill shows inside the back of the room.
+- **The sea's edge is the drawn sea's.** Cars stop where the ground's below the sea's surface (it was 0.25 m below
+  it, which let cars sit on the drawn water on beaches). Cost if wrong: some beach and morfa ground between 0.15
+  and 0.4 m is no longer drivable.
+- **Aircraft judge water at the sea's usual level.** A storm surge over the runway doesn't ditch an aircraft
+  rolling through it; landing in, or rolling into, the sea, a lake or a river does.
+- **Terraces split only from kinds of home.** `building=yes` rows (most of Harlech's) stay as mapped: long `yes`
+  buildings are mostly barns and sheds, and splitting those into houses would be worse. Houses mapped one by one
+  read as houses by their own colours, roofs and chimneys.
+- **E at a door is the door,** not a passing traffic car (a car is taken only if nearer than the door).

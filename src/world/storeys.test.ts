@@ -111,3 +111,12 @@ test("a building measured from its floor keeps that floor whatever ground it's r
   expect(floorLevel(b, coarse)).toBeCloseTo(floorLevel(b, fine), 6);
   expect(planOf(b, coarse).floor0).toBeCloseTo(planOf(b, fine).floor0, 6);
 });
+
+test("on a very steep plot the floor's no more than a flight of 12 steps (2.4 m) above the street at its door", () => {
+  // the ground rising 9 m across it, its door on the low side (z 6)
+  const cliff = { id: 5, base: 0, top: 6, points: [0, 0, 8, 0, 8, 6, 0, 6], kind: "house", door: [4, 6] as [number, number] };
+  const steep = (_x: number, z: number) => 9 - z * 1.5;
+  const b = buildingOnFloor(cliff, steep);
+  expect((b as Building).floor! - steep(4, 6)).toBeLessThanOrEqual(2.4 + 1e-6);
+  expect(roofOf(b).eaves - planOf(b, steep).floor0).toBeGreaterThanOrEqual(2.3);
+});

@@ -105,3 +105,11 @@ test("the keys flying free: W A S D move, Space up, Shift down, C faster", async
   expect(flyInput(held("KeyC"))).toEqual({ forward: 0, right: 0, up: 0, boost: true });
   expect(flyInput(held("KeyS", "KeyA", "KeyC", "Space"))).toEqual({ forward: -1, right: -1, up: 1, boost: true });
 });
+
+test("flying free on a controller (the web game's pad, sent as keys): the stick moves, A up, B down, L3 faster", async () => {
+  const { flyInput } = await import("./flyCamera");
+  const fromPad = new Set(["KeyC", "ShiftLeft", "Space"]);
+  expect(flyInput(new Set(["KeyC"]), { x: 0, y: 0 }, fromPad)).toEqual({ forward: 0, right: 0, up: -1, boost: false });
+  expect(flyInput(new Set(["ShiftLeft"]), { x: 0, y: 0 }, fromPad)).toEqual({ forward: 0, right: 0, up: 0, boost: true });
+  expect(flyInput(new Set(), { x: 0.5, y: 1 }, new Set())).toEqual({ forward: 1, right: 0.5, up: 0, boost: false });
+});

@@ -102,7 +102,18 @@ export function doorSteps(b: Building, groundHeight: (x: number, z: number) => n
   for (let k = 0; k < n; k++) {
     const o0 = k * STEP_TREAD, o1 = (k + 1) * STEP_TREAD;
     const c = (a: number, o: number) => [x + ux * a + nx * o, z + uz * a + nz * o];
-    steps.push({ points: [...c(-half, o0), ...c(half, o0), ...c(half, o1), ...c(-half, o1)], top: y0 - k * rise, bottom: below - 0.1 });
+    const top = y0 - k * rise;
+    // each on the ground under it (its lowest point: none floating down a falling street); the flight ends
+    // where it meets the ground (up a rising one)
+    let ground = Infinity, highest = -Infinity;
+    for (const [a, o] of [[-half, o0], [half, o0], [half, o1], [-half, o1], [0, (o0 + o1) / 2]]) {
+      const [px, pz] = c(a, o);
+      const g = groundHeight(px, pz);
+      ground = Math.min(ground, g);
+      highest = Math.max(highest, g);
+    }
+    if (k > 0 && top - highest < rise * 0.5) break;
+    steps.push({ points: [...c(-half, o0), ...c(half, o0), ...c(half, o1), ...c(-half, o1)], top, bottom: Math.min(below, ground) - 0.1 });
   }
   return steps;
 }

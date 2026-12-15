@@ -32,6 +32,9 @@ const MPH = 2.23694; // metres per second to miles per hour
  * in when you are beside it and out again; driving, W/S accelerate and
  * brake/reverse, A/D steer and Space is the handbrake.
  */
+/** The `key` of the keyboard events the web game's pad sends for its buttons (main.ts): told from real keys. */
+export const PAD_KEY = "pad";
+
 export function attachControls(
   camera: THREE.PerspectiveCamera,
   dom: HTMLElement,
@@ -330,10 +333,13 @@ export function attachControls(
     figure.visible = mode === "walk";
     if (e.code === "Space") e.preventDefault();
     held.add(e.code);
+    if (e.key === PAD_KEY) fromPad.add(e.code);
+    else fromPad.delete(e.code);
   });
-  window.addEventListener("keyup", (e) => held.delete(e.code));
+  window.addEventListener("keyup", (e) => (held.delete(e.code), fromPad.delete(e.code)));
   window.addEventListener("blur", () => held.clear());
 
+  const fromPad = new Set<string>(); // the keys held that the pad sent (its buttons, as keys: PAD_KEY)
   const keyAxis = (plus: string, minus: string) => (held.has(plus) ? 1 : 0) - (held.has(minus) ? 1 : 0);
   const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
   // keys and the controller's left stick together
@@ -516,7 +522,7 @@ export function attachControls(
           p,
           yaw,
           pitch,
-          flyInput(held),
+          flyInput(held, pad, fromPad), // (the stick too; the pad's buttons as they were)
           dt,
           flyVelocity,
         );

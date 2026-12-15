@@ -120,3 +120,23 @@ describe("doorSteps: a flight up to a door above the street, each tread a solid 
     expect(sides, "side faces on the steps").toBeGreaterThanOrEqual(7 * 2 * 4);
   });
 });
+
+describe("doorSteps on a slope: each step on the ground under it, none floating, the flight ending where it meets the ground", () => {
+  it("steps down a street falling away from the door stand on it, each its own height", () => {
+    const fall = (_x: number, z: number) => (z < 3 ? 1.37 : z < 6.2 ? 0 : -(z - 6.2) * 0.5);
+    for (const st of doorSteps(house, fall)) {
+      const zs = st.points.filter((_, i) => i % 2 === 1);
+      const zMid = (Math.min(...zs) + Math.max(...zs)) / 2;
+      expect(st.bottom, "down to the ground under it").toBeLessThanOrEqual(fall(5, zMid) + 1e-6);
+    }
+  });
+  it("up a street rising from the door: fewer steps, none buried", () => {
+    const rise = (_x: number, z: number) => (z < 3 ? 1.37 : z < 6.2 ? 0 : (z - 6.2) * 2);
+    const steps = doorSteps(house, rise);
+    expect(steps.length).toBeLessThan(7);
+    for (const st of steps) {
+      const zs = st.points.filter((_, i) => i % 2 === 1);
+      expect(st.top).toBeGreaterThan(rise(5, Math.max(...zs)) - 0.05);
+    }
+  });
+});

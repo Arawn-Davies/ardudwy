@@ -37,7 +37,9 @@ export const PEG = new THREE.Vector3(0.11, 0.42, 0.34); // (under the hips: the 
 export const MOTORBIKE_BARS = new THREE.Vector3(0.3, 1.0, -0.36);
 
 /** The rider's targets on a motorbike, in the figure's own units from its feet: each foot's peg, the bars. */
-export function motorbikeTargets(): { left: THREE.Vector3; right: THREE.Vector3; bars: THREE.Vector3 } {
-  const off = new THREE.Vector3(0, 0, MOTORBIKE_HIPS_Z);
-  return { left: PEG.clone().setX(-PEG.x).sub(off), right: PEG.clone().sub(off), bars: MOTORBIKE_BARS.clone().sub(off) };
+const off = new THREE.Vector3(0, 0, MOTORBIKE_HIPS_Z);
+// (the same every frame: made once, not each frame you ride; read, never changed)
+const TARGETS = { left: PEG.clone().setX(-PEG.x).sub(off), right: PEG.clone().sub(off), bars: MOTORBIKE_BARS.clone().sub(off) };
+export function motorbikeTargets(): { readonly left: THREE.Vector3; readonly right: THREE.Vector3; readonly bars: THREE.Vector3 } {
+  return TARGETS;
 }

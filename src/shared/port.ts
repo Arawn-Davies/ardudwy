@@ -1547,7 +1547,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // crash if fast)
         // (touching down on water isn't a landing: it's ditching; flight.ts meetObstacles, as the web game's)
         const into = !plane.wrecked && obstacles && flownInto(plane.x, plane.y, plane.z, floorAt(plane.x, plane.z)) ? resolve(plane.x, plane.z, 2, obstacles) : undefined;
-        ev = meetObstacles(plane, ev, into, (ev === "landed" || plane.grounded) && wetAt(floorAt, plane.x, plane.z));
+        // (the sea at its usual level: a storm surge over the runway doesn't ditch it, it rolls through the flood)
+        ev = meetObstacles(plane, ev, into, (ev === "landed" || plane.grounded) && waterSurface(plane.x, plane.z, floorAt(plane.x, plane.z), look.SEA_LEVEL, waterBoxes) !== undefined);
         if (ev === "takeoff") say(t("Airborne."));
         if (ev === "landed") say(t("Down safely."));
         if (ev === "crash") {

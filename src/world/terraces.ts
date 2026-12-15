@@ -26,7 +26,7 @@ export function splitTerraces(buildings: Building[]): Building[] {
 }
 
 function split(b: Building): Building[] | undefined {
-  if (!HOMES.has(b.kind ?? "") || b.name) return undefined;
+  if (!HOMES.has(b.kind ?? "") || b.name || b.ridge) return undefined; // (a house of a row already: its ridge is the row's)
   const n = b.points.length / 2;
   if (n < 4 || n > 12) return undefined;
   const px = (i: number) => b.points[(i % n) * 2];

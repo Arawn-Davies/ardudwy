@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { type Building, roofOf } from "./buildings";
 import { splitTerraces } from "./terraces";
 
@@ -53,4 +53,11 @@ describe("terraces as houses: a row mapped as one building is split into its hou
   it("splits a building mapped as a terrace even when it's short", () => {
     expect(splitTerraces([{ ...row, kind: "terrace", points: [0, 0, 11, 0, 11, 7, 0, 7], door: [5, 7] }]).length).toBe(2);
   });
+});
+
+test("splitting twice splits nothing more (a house of a row isn't a row, however deep)", () => {
+  const deep: Building = { ...row, points: [0, 0, 30, 0, 30, 11, 0, 11], door: [15, 11] }; // (houses 6 by 11 m: long rectangles too)
+  const once = splitTerraces([deep]);
+  expect(once.length).toBe(5);
+  expect(splitTerraces(once).length).toBe(once.length);
 });

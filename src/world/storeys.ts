@@ -34,6 +34,9 @@ export function floorLevel(b: Building, groundHeight: (x: number, z: number) => 
   return Math.max(high, groundHeight(cx, cz)) + 0.03;
 }
 
+/** The highest a door stands above the street: a flight of 12 steps (facades.ts doorSteps). */
+export const MAX_FLIGHT = 2.4;
+
 /** The least a building you go into stands over its floor, to its top: a room's height of wall, and a roof. */
 const ROOM_HEIGHT = 2.6;
 
@@ -44,7 +47,10 @@ const ROOM_HEIGHT = 2.6;
  * and so its walls' foot, stays where it is, the downhill side showing the extra storey a house on a slope has.
  */
 export function buildingOnFloor<B extends Building>(b: B, groundHeight: (x: number, z: number) => number): B {
-  const floor = floorLevel(b, groundHeight) - 0.03;
+  // its highest ground, but no more than a flight of steps above the street at its door (on a very steep plot the
+  // ground behind rises above its floor, as a house's back wall holds back the hill)
+  const street = b.door ? Math.max(b.base, groundHeight(b.door[0], b.door[1])) : Infinity;
+  const floor = Math.min(floorLevel(b, groundHeight) - 0.03, street + MAX_FLIGHT);
   const lift = Math.max(0, floor - b.base);
   // (one you go in by is a room's height over its floor at least, however short it's mapped: 2.6 m to its top)
   const top = Math.max(b.top + lift, b.door ? floor + ROOM_HEIGHT : -Infinity);

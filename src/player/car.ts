@@ -179,7 +179,8 @@ export function stepCar(
   if (Math.abs(car.y - yBefore) > 0.5) car.vy = 0; // put down somewhere new, not driven there
   const surface = surfaceAt(car.x, car.z);
   // nitrous: burnt with your foot down and Shift held (burnNitrous)
-  const nitro = burnNitrous(car, !!input.nitro && input.throttle > 0 && !input.handbrake, dt);
+  // (not rolling backwards with your foot on the gas: that's the brake)
+  const nitro = burnNitrous(car, !!input.nitro && input.throttle > 0 && !input.handbrake && car.speed >= -STILL, dt);
   // The tyres can push, brake or hold with no more than their grip on this slope.
   const traction = surface.grip * GRAVITY * Math.cos(car.pitch);
 

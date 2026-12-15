@@ -522,3 +522,10 @@ test("the nitrous gauge on the vehicle line: how full the tank is", async () => 
   expect(nitrousText({ nitrous: 0.42 }, same)).toBe(" · nitrous 42%");
   expect(nitrousText({ nitrous: 0 }, (s) => (s === "nitrous" ? "nitro" : s))).toBe(" · nitro 0%");
 });
+
+test("nitrous doesn't burn rolling backwards with your foot on the gas (that's the brake)", () => {
+  const car = newCar(0, 0, 0);
+  car.speed = -3;
+  stepCar(car, { throttle: 1, steer: 0, handbrake: false, nitro: true }, 1 / 60, flat);
+  expect(car.boosting).toBe(false);
+});

@@ -50,7 +50,7 @@ import {
 import { GROUND_SURFACE, ROAD_SURFACE, nitrousText } from "./player/car";
 import { buildCarMesh, setCarPaint, setCarShape } from "./player/carMesh";
 import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
-import { attachControls } from "./player/controls";
+import { PAD_KEY, attachControls } from "./player/controls";
 import { streamChunks } from "./world/chunks";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "./world/fares";
 import { type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "./world/busService";
@@ -1778,7 +1778,8 @@ async function start(): Promise<void> {
   window.addEventListener("gamepadconnected", (e) => overlay.say(`Controller connected: ${(e as GamepadEvent).gamepad.id}`));
   window.addEventListener("gamepaddisconnected", () => overlay.say("Controller disconnected."));
   let padHeld = new Set<number>();
-  const key = (code: string, down: boolean) => window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code }));
+  // (marked: the pad's, not the keyboard's)
+  const key = (code: string, down: boolean) => window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code, key: PAD_KEY }));
   const KEYBOARD_HELP =
     "Click to look around · W A S D move · Shift runs · Esc menu\n" +
     "Flying: Space up, Shift down, C fast · Walking: Space jumps · F switches between flying and walking\n" +
@@ -2565,7 +2566,7 @@ async function start(): Promise<void> {
     }
     // wading through floodwater is slow going
     const wading = controls.mode() === "walk" && floodRise > 0.2 && (groundAt?.(controls.player().x, controls.player().z) ?? 99) < SEA_LEVEL + floodRise - 0.3;
-    controls.setPace(high.pace * (god.on ? god.walkPace : 1) * (wading ? 0.45 : 1));
+    controls.setPace(high.pace * (god.on ? god.walkPace : 1) * (wading && !controls.swimming() ? 0.45 : 1)); // (swimming has its own pace, as the ports')
     combat.setRapidFire(god.on && god.rapidFire);
     combat.setInfiniteAmmo(god.on && god.infiniteAmmo); combat.setInvincible(god.on && god.infiniteHealth);
     if (god.on) {
@@ -3044,7 +3045,8 @@ async function start(): Promise<void> {
         // crash if fast)
         // (touching down on water isn't a landing: it's ditching; flight.ts meetObstacles, as the ports')
         const into = !ownPlane.wrecked && obstacles && airTops && ownPlane.y < topNear(ownPlane.x, ownPlane.z, 2, airTops) ? resolve(ownPlane.x, ownPlane.z, 2, obstacles) : undefined;
-        ev = meetObstacles(ownPlane, ev, into, (ev === "landed" || ownPlane.grounded) && wet(ownPlane.x, ownPlane.z));
+        // (the sea at its usual level: a storm surge over the runway doesn't ditch it, it rolls through the flood)
+        ev = meetObstacles(ownPlane, ev, into, (ev === "landed" || ownPlane.grounded) && !onDeck(ownPlane.x, ownPlane.z) && !!groundAt && waterSurface(ownPlane.x, ownPlane.z, groundAt(ownPlane.x, ownPlane.z), SEA_LEVEL, waterIndex) !== undefined);
         if (ev === "takeoff") overlay.say("Airborne.");
         if (ev === "landed") overlay.say("Down safely.");
         if (ev === "crash") {

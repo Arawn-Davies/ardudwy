@@ -194,3 +194,12 @@ test("swimming to a bank no higher than the water's surface and a step, you haul
   for (let k = 0; k < 300; k++) stepWalker(q, { ...idle, forward: 1, swimming: true }, 0, 1 / 60, quay);
   expect(q.pos.z).toBeGreaterThan(-1.1);
 });
+
+test("never below the bottom, and out on a lake's bank where it stands above the water", async () => {
+  const { swimFloor, SWIM_SINK } = await import("./walker");
+  const sea = 0.4;
+  // the sea 0.7 m deep: out of your depth (past 0.6), but your feet on the bottom, not 0.05 m under it
+  expect(swimFloor(sea - 0.7, sea, sea).floor).toBeCloseTo(Math.max(sea - 0.7, sea - SWIM_SINK), 6);
+  // a lake's bank inside its outline, 0.3 m above the water: standing on it, not swimming under it
+  expect(swimFloor(50.3, 50, sea)).toEqual({ floor: 50.3, swimming: false });
+});

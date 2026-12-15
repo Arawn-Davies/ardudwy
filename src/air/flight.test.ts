@@ -220,3 +220,4 @@ test("rolling off the runway into the water ditches it too (indestructible, it f
   Object.assign(flying, { grounded: false, speed: 60 });
   expect(meetObstacles(flying, undefined, undefined, true), "(over the water in the air: flying)").toBeUndefined();
 });
+
