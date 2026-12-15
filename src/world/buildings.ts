@@ -6,6 +6,8 @@ export type Building = {
   base: number;
   /** Roof height, metres. */
   top: number;
+  /** Its floor's level, where that's above its base (storeys.ts buildingOnFloor): its walls are measured up from it. */
+  floor?: number;
   /** Footprint corners in world coordinates, flattened and not closed. */
   points: number[];
   /** What OpenStreetMap calls it: house, retail, chapel... */
@@ -42,6 +44,7 @@ export function parseBuildings(json: unknown): Building[] {
       throw new Error(`${path}.points must be an even list of at least six numbers`);
     }
     const building: Building = { id: o.id as number, base: o.base as number, top: o.top as number, points: pts as number[] };
+    if (typeof o.floor === "number" && Number.isFinite(o.floor)) building.floor = o.floor; // (the bake's: measured from its floor)
     if (typeof o.kind === "string") building.kind = o.kind;
     if (typeof o.name === "string" && o.name) building.name = o.name;
     const d = o.door;
@@ -106,7 +109,8 @@ export function roofOf(b: Building) {
   for (let i = 0; i < n; i++) area += px(i) * pz(i + 1) - px(i + 1) * pz(i);
   const rect = rectangleOf(px, pz, n, area / 2);
   const depth = rect.b1 - rect.b0;
-  const room = b.top - b.base - MIN_WALL;
+  // (a room's height of wall above its floor, at least: on a slope, its floor's above its base)
+  const room = b.top - (b.floor ?? b.base) - MIN_WALL;
   const gabled = rect.fill >= RECTANGULAR && n <= 12 && room >= 0.5;
   const rise = room >= 0.5 ? Math.min(PITCH * depth, room) : 0;
   const eaves = gabled ? b.top - rise : b.top - rise / 2;

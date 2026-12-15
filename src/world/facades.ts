@@ -74,6 +74,36 @@ export type Opening = {
 };
 
 /** Where a building's windows and front door go: shared by the outside and the rooms inside. */
+/** A step up to a door: its rise and its tread, metres (walker.ts takes a 0.2 m rise as a stair, not a wall). */
+export const STEP_RISE = 0.2;
+export const STEP_TREAD = 0.28;
+/** One step of a flight: its footprint (four corners), its top, and the ground it stands on. */
+export type Step = { points: number[]; top: number; bottom: number };
+
+/**
+ * The flight of steps up to `b`'s door, where its floor stands above the street outside it: treads out from the
+ * door, the first level with its sill, each a riser lower (no more than STEP_RISE), down to the street. None
+ * where the door's at the street's own level. Drawn (as closed blocks) and solid, the same in both games.
+ */
+export function doorSteps(b: Building, groundHeight: (x: number, z: number) => number): Step[] {
+  const { door } = facadeLayout(b, groundHeight);
+  if (!door) return [];
+  const { x, z, ux, uz, nx, nz, w, y0 } = door;
+  const below = Math.max(b.base, groundHeight(x + nx * 0.5, z + nz * 0.5));
+  const h = y0 - below;
+  if (h <= 0.08) return [];
+  const n = Math.max(1, Math.ceil(h / STEP_RISE - 1e-6));
+  const rise = h / n;
+  const half = (w + 0.4) / 2;
+  const steps: Step[] = [];
+  for (let k = 0; k < n; k++) {
+    const o0 = k * STEP_TREAD, o1 = (k + 1) * STEP_TREAD;
+    const c = (a: number, o: number) => [x + ux * a + nx * o, z + uz * a + nz * o];
+    steps.push({ points: [...c(-half, o0), ...c(half, o0), ...c(half, o1), ...c(-half, o1)], top: y0 - k * rise, bottom: below - 0.1 });
+  }
+  return steps;
+}
+
 export function facadeLayout(
   b: Building,
   groundHeight: (x: number, z: number) => number,
@@ -155,17 +185,27 @@ export function buildFacadeGeometries(
     const { windows, door } = facadeLayout(b, groundHeight);
     if (door) {
       const { x, z, ux, uz, nx, nz, w, y0, y1 } = door;
-      const below = Math.max(b.base, groundHeight(x + nx * 0.5, z + nz * 0.5));
-      if (y0 - below > 0.08) {
-        // a stone step up to the door: its front and its top
-        const out = 0.45;
-        upright(frames, x + nx * out, z + nz * out, ux, uz, nx, nz, w + 0.4, below - 0.1, y0);
+      // a flight of steps up to a door above the street: each tread a closed block (doorSteps)
+      for (const st of doorSteps(b, groundHeight)) {
+        const along = (k: number) => st.points[k * 2] * ux + st.points[k * 2 + 1] * uz;
+        const outOf = (k: number) => st.points[k * 2] * nx + st.points[k * 2 + 1] * nz;
+        const o0 = Math.min(outOf(0), outOf(2)), o1 = Math.max(outOf(0), outOf(2));
+        const a0 = Math.min(along(0), along(1)), a1 = Math.max(along(0), along(1));
+        const at = (a: number, o: number) => [a * ux + o * nx, a * uz + o * nz];
+        const [fx, fz] = at((a0 + a1) / 2, o1);
+        upright(frames, fx, fz, ux, uz, nx, nz, a1 - a0, st.bottom, st.top); // its front
+        const [sx0, sz0] = at(a0, (o0 + o1) / 2);
+        upright(frames, sx0, sz0, nx, nz, -ux, -uz, o1 - o0, st.bottom, st.top); // its sides
+        const [sx1, sz1] = at(a1, (o0 + o1) / 2);
+        upright(frames, sx1, sz1, nx, nz, ux, uz, o1 - o0, st.bottom, st.top);
+        // its top
         const base = frames.pos.length / 3;
-        const hx = (ux * (w + 0.4)) / 2;
-        const hz = (uz * (w + 0.4)) / 2;
-        frames.pos.push(x - hx, y0, z - hz, x + hx, y0, z + hz, x + hx + nx * out, y0, z + hz + nz * out, x - hx + nx * out, y0, z - hz + nz * out);
-        for (let k = 0; k < 4; k++) frames.nor.push(0, 1, 0);
-        const up = (2 * hx) * (nz * out) - (2 * hz) * (nx * out); // y of (b - a) x (d - a)
+        for (const [a, o] of [[a0, o0], [a1, o0], [a1, o1], [a0, o1]]) {
+          const [px, pz] = at(a, o);
+          frames.pos.push(px, st.top, pz);
+          frames.nor.push(0, 1, 0);
+        }
+        const up = (a1 - a0) * (o1 - o0) * (ux * nz - uz * nx); // y of (b - a) x (d - a)
         if (up < 0) frames.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
         else frames.index.push(base, base + 2, base + 1, base, base + 3, base + 2);
       }

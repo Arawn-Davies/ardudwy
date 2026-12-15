@@ -189,3 +189,33 @@ test("a footbridge 1.5 m wide (the castle's) is stood on all the way across, how
   }
   setDecks(undefined);
 });
+
+test("the steps up to a door are walked up, a riser at a time, to the sill", async () => {
+  const { setSolids } = await import("./port");
+  // a flight of 7 (0.2 m risers, 0.28 m treads) climbing north (-z) from the street at 10 to a door sill at 11.4
+  const steps: Block[] = [];
+  for (let k = 0; k < 7; k++) steps.push({ f: square(-0.7, -(7 - k) * 0.28, 0.7, -(6 - k) * 0.28), top: 11.4 - k * 0.2, bottom: 9.9 });
+  steps.push({ f: square(-5, -10, 5, -1.96), top: 11.4 }); // (the house beyond, its floor level with the sill)
+  setSolids(blocksBin(steps), 64);
+  const p = createPlayer(0, 3, flat, places);
+  let v = p.step(still, 1 / 60);
+  let highest = 10;
+  for (let k = 0; k < 240; k++) (v = p.step({ ...still, moveY: -1 }, 1 / 60)), (highest = Math.max(highest, v.y));
+  expect(highest, "up the steps").toBeGreaterThan(11.3);
+});
+
+test("going in, you're told the keys you're using: E on a keyboard, Y on a controller", async () => {
+  const { setBuildings, setSolids } = await import("./port");
+  setSolids(blocksBin([]), 64);
+  setBuildings({ buildings: [{ id: 7, kind: "house", base: 10, top: 18, points: [-4, -10, 4, -10, 4, -2, -4, -2], door: [0, -2] }] });
+  for (const [keyboard, key] of [[true, "E"], [false, "Y"]] as const) {
+    const p = createPlayer(0, -0.8, flat, places);
+    let v = p.step({ ...still, keyboard } as never, 1 / 60);
+    // (in: one E, or two where the last test left someone inside, the indoors being the port's own)
+    for (let tries = 0; tries < 2 && !/at the door to leave/.test(v.hint ?? ""); tries++) {
+      v = p.step({ ...still, use: true, keyboard } as never, 1 / 60);
+      for (let k = 0; k < 5; k++) v = p.step({ ...still, keyboard } as never, 1 / 60);
+    }
+    expect(v.hint, `${keyboard ? "keyboard" : "controller"}: ${v.hint}`).toContain(`${key} at the door to leave`);
+  }
+});

@@ -1,6 +1,6 @@
-import { expect, test } from "vitest";
-import type { Building } from "./buildings";
-import { STOREY, floorLevel, floorUnder, planOf } from "./storeys";
+import { describe, expect, it, test } from "vitest";
+import { type Building, roofOf } from "./buildings";
+import { STOREY, buildingOnFloor, floorLevel, floorUnder, planOf } from "./storeys";
 
 // a 10 m by 6 m house, door in the middle of the south wall (z = 6)
 const house = (top: number, door: [number, number] = [5, 6]): Building => ({
@@ -69,4 +69,27 @@ test("coming down the stairs brings you back to the ground floor", () => {
   let y = p.floor0 + STOREY;
   for (let t = 1; t >= -0.001; t -= 0.05) y = floorUnder(p, s.x + s.ux * s.run * t, s.z + s.uz * s.run * t, y);
   expect(y).toBeCloseTo(p.floor0, 1);
+});
+
+describe("buildingOnFloor: a building's height measured up from its floor (on a slope, its highest ground)", () => {
+  // a house 6 m tall by its map (base 0), on ground rising 3 m across it
+  const house = { id: 1, base: 0, top: 6, points: [0, 0, 8, 0, 8, 6, 0, 6], kind: "house", door: [4, 6] as [number, number] };
+  const slope = (_x: number, z: number) => 3 - z / 2; // (3 at its back, z 0; 0 at its front, z 6)
+  it("is raised by its floor's height over its base, so its rooms keep the height it's mapped with", () => {
+    const b = buildingOnFloor(house, slope);
+    const floor0 = planOf(b, slope).floor0;
+    expect(b.base).toBe(0);
+    expect(b.top).toBeCloseTo(6 + (floor0 - 0.03), 5);
+    expect(roofOf(b).eaves - floor0).toBeCloseTo(roofOf(house).eaves - house.base - 0.03, 5);
+  });
+  it("is left as it is on level ground", () => {
+    expect(buildingOnFloor(house, () => 0).top).toBeCloseTo(6, 5);
+  });
+});
+
+test("a low building keeps a room's height of wall above its floor, its roof flatter (a bungalow on a slope)", () => {
+  const bungalow = { id: 2, base: 0, top: 4.2, points: [0, 0, 8, 0, 8, 6, 0, 6], kind: "yes", door: [4, 6] as [number, number] };
+  const slope = (_x: number, z: number) => 1 - z / 6;
+  const b = buildingOnFloor(bungalow, slope);
+  expect(roofOf(b).eaves - planOf(b, slope).floor0).toBeGreaterThanOrEqual(2.3);
 });

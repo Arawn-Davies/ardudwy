@@ -12,7 +12,8 @@ import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry, fillDropouts } from "./structures";
 import { type CastleGrid, HARLECH, archOver, carveWalks, layStairs, refine } from "./castlePlan";
-import { buildFacadeGeometries, facadeLayout } from "./facades";
+import { doorSteps, buildFacadeGeometries, facadeLayout } from "./facades";
+import { buildingOnFloor } from "./storeys";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
@@ -716,11 +717,19 @@ export async function loadWorld(
   if (manifest.buildings) {
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.buildings.file));
-      const all = parseBuildings(JSON.parse(text));
+      // (each measured up from its floor: on a slope, its rooms and its uphill wall keep their height)
+      const all = parseBuildings(JSON.parse(text)).map((b) => buildingOnFloor(b, groundHeight));
       for (const building of all) {
         solid.push(building.points);
         solidBottoms.push(-Infinity);
         solidTops.push(building.top);
+        // the steps up to its door: solid, walked up (each a riser), standing on the ground below (not down to
+        // the ground's bottom: the walk network's paths go past them)
+        for (const st of doorSteps(building, groundHeight)) {
+          solid.push(st.points);
+          solidBottoms.push(st.bottom);
+          solidTops.push(st.top);
+        }
       }
       buildingList = all;
       const buildingGroup = new THREE.Group();

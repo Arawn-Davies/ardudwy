@@ -437,8 +437,12 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
 // the roads walkers and traffic keep to (not the reservoir's land, nor the airfield's airside)
 writeFileSync(out + "roads-public.json", JSON.stringify(publicLand(world).publicRoads));
 
+// the buildings as the world has them (each measured up from its floor, storeys.ts buildingOnFloor): the ports'
+// rooms and doors from the same heights as the walls they're drawn inside
+writeFileSync(out + "buildings.json", JSON.stringify({ buildings: world.buildings.map((b) => ({ id: b.id, kind: b.kind, name: b.name, base: b.base, top: b.top, floor: b.floor, points: b.points, door: b.door })) }));
+
 // the rest the game reads (place names, the railway, the airfield), as they are
-for (const f of ["places.json", "railway.json", "airfield.json", "buildings.json", "water.json"]) {
+for (const f of ["places.json", "railway.json", "airfield.json", "water.json"]) {
   const bytes = read("world/" + f);
   if (bytes) writeFileSync(out + f, new Uint8Array(bytes));
 }
