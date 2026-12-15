@@ -1158,7 +1158,8 @@ async function start(): Promise<void> {
           const rz = -Math.sin(p.heading);
           const x = p.x + rx * (off + side * half);
           const z = p.z + rz * (off + side * half);
-          return [x, ground(p.x, p.z) + lift, z];
+          // (on the ground at each edge too: on a slope across the line, its middle's height buried the low edge)
+          return [x, Math.max(ground(p.x, p.z), ground(x, z)) + lift, z];
         };
         const [a0, a1, b0, b1] = [corner(a, -1), corner(a, 1), corner(b, -1), corner(b, 1)];
         out.push(...a0, ...b0, ...a1, ...a1, ...b0, ...b1);
