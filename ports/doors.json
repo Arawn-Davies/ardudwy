@@ -1,5 +1,5 @@
 {
- "_": "The door sheet's sample (ports/desktop/doorsheet.sh): doors in Harlech of every sort, each with its wall's outward normal.",
+ "_": "The door sheet's sample (ports/desktop/doorsheet.sh): doors in Harlech of every sort, each with its wall's outward normal. Each normal points out of its building (the pub's was reversed, so every view of it stood inside it); the steep street's is a house 4 m higher at its back than its front (the hand-added cliff building it replaced can't be reached from the street).",
  "doors": [
   {
    "what": "terrace",
@@ -75,8 +75,8 @@
     108.57
    ],
    "normal": [
-    0.4524,
-    -0.8918
+    -0.4524,
+    0.8918
    ]
   },
   {
@@ -94,15 +94,15 @@
   },
   {
    "what": "steep street",
-   "building": -1389,
+   "building": 966852305,
    "name": "",
    "door": [
-    -54.13,
-    -46.21
+    208.1,
+    84.5
    ],
    "normal": [
-    -0.9492,
-    -0.3148
+    -0.273,
+    0.962
    ]
   },
   {
