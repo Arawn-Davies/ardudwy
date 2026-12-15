@@ -1478,7 +1478,9 @@ async function start(): Promise<void> {
   const postGeo = new THREE.CylinderGeometry(0.07, 0.09, 6, 6).translate(0, 3, 0);
   const posts = new THREE.InstancedMesh(postGeo, new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.7 }), lamps.length);
   const headMaterial = new THREE.MeshStandardMaterial({ color: 0x777064, emissive: 0x000000 });
+  headMaterial.userData.glowsAfterDark = true; // (dark by day: the ports' capture marks the heads to light up at night)
   const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.15, 0.25).translate(0, 6, 0), headMaterial, lamps.length);
+  heads.name = "lamps:heads";
   const m4 = new THREE.Matrix4();
   lamps.forEach((l, i) => {
     m4.makeTranslation(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL), l.z);
