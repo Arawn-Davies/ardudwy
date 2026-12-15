@@ -109,3 +109,7 @@ the PR.
   drum's foot you can stand a hand's width inside its drawn wall.
 - **The tug takes the straight way.** It tows to the runway's end in a straight line, past whatever's parked. Cost
   if wrong: an airliner towed through another one.
+- **A phone is told by its main pointer, or its browser.** The touch controls show when the main pointer is
+  touch, or there are touch points and a phone's user agent; any screen touched before that gets them then. (It
+  was "no fine pointer anywhere", and Chrome on many Android phones reports one.) Cost if wrong: a touchscreen
+  laptop whose screen is tapped shows the controls over the game.
