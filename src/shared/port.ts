@@ -1042,7 +1042,8 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       if (p) {
         ownPlane = p.craft;
         mode = "pilot";
-        say(t("ZR/ZL throttle · left stick pitch and roll · Y climbs out (bails out in the air)"));
+        // (the keys you're flying with: the keyboard's, as the web game's, or the controller's)
+        say(keyboardLast ? t("W/S throttle · up/down arrows pitch · A/D roll and steer · Z/X rudder · E climbs out (bails out in the air)") : t("ZR/ZL throttle · left stick pitch and roll · Y climbs out (bails out in the air)"));
         return;
       }
     }
@@ -1332,13 +1333,13 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       }
       // the timetable for the nearest station (or the bus stop you're at): D-pad down, as the web game's J
       if (pad.down && !talking && !ordering && !wheelOpen && railway && skyClock) {
-        timetable = timetable ? undefined : `${t(timetableText(railway, busStops, walker.pos.x, walker.pos.z, skyClock.minutes, skyClock.day ?? 0))}\n\n${t("(D-pad down or B to close)")}`;
+        timetable = timetable ? undefined : `${t(timetableText(railway, busStops, walker.pos.x, walker.pos.z, skyClock.minutes, skyClock.day ?? 0))}\n\n${keyboardLast ? t("(J or C to close)") : t("(D-pad down or B to close)")}`;
       }
       // whoever's waiting at the bus stop you've come to may have a word
       if (mode === "walk" && skyClock) {
         const stop = nearestStop(busStops, walker.pos.x, walker.pos.z, 6);
         const said = stop && stopEncounter(stop, skyClock.day ?? 0, skyClock.minutes, wallet, habit);
-        if (said) say(`${t(said)}  ·  ${t("D-pad down: the timetable")}`);
+        if (said) say(`${t(said)}  ·  ${keyboardLast ? t("J: the timetable") : t("D-pad down: the timetable")}`);
       }
       // walked off, or they went down: the talk's over
       if (talking?.indoor) {
