@@ -1,4 +1,4 @@
-# Roadmap: a region toolkit, all of Gwynedd, then Leicestershire
+# Roadmap: a region toolkit, Gogledd Cymru, then Leicestershire
 
 A future major update, planned now so today's work doesn't close doors. Each phase below gets its own design
 and plan when it starts. This document fixes the direction, the order and the open decisions.
@@ -7,7 +7,9 @@ and plan when it starts. This document fixes the direction, the order and the op
 
 The owner wants three things, in order:
 
-1. **All of Gwynedd.** Its 1 m LiDAR terrain, its towns and landmarks, and the same interaction as Ardudwy.
+1. **Gogledd Cymru (North Wales), the first end goal.** For now, Gwynedd and Sir Ddinbych (Denbighshire),
+   plus the north coast towns named below. 1 m LiDAR terrain, towns and landmarks, and the same interaction
+   as Ardudwy. The owner's reference is the county boundary in `gwynedd.png` (2026-12-15).
 2. **Leicester and Leicestershire.** A second, separate map, reached by flying out east from Gwynedd. It's
    cut off from Wales the way North Yankton is from Los Santos: you leave one map and arrive in the other.
 3. **A toolkit.** The engine scriptable enough that a new city or county is a matter of configuration, data and
@@ -96,9 +98,23 @@ Gwynedd is about 2,550 km², 30 times today's map. At today's density that is ab
     shaking at the far edges;
   - Ardudwy's regression shots are unchanged.
 
-### Phase 3: Gwynedd
+### Phase 3: Gogledd Cymru (Gwynedd and Sir Ddinbych first)
 
-The county's land and life, in the order most visited.
+North Wales' land and life. This phase is the first end goal, before Leicestershire.
+
+- **Named by the owner (2026-12-15), all in scope:**
+  - Llyn Celyn, Llyn Tegid (Bala), Cadair Idris, Cwm Bychan, Cwm Nantcol;
+  - Caernarfon, Bangor;
+  - Conwy, Llandudno, Old Colwyn.
+- **Boundary note:** Conwy, Llandudno and Old Colwyn are in Conwy County Borough, which lies between Gwynedd and
+  Sir Ddinbych. Reaching them means building the north coast strip of Conwy County Borough too, and so the
+  A55 corridor that joins it all.
+  - The area to build is Gwynedd plus Sir Ddinbych plus that strip, not the two counties alone.
+  - In Phase 2's sizing that is about 2,535 + 844 km² plus the strip.
+- **Order:**
+  - Cwm Bychan and Cwm Nantcol first: they adjoin today's map, inland of Llanbedr.
+  - Then Llyn Tegid, Llyn Celyn and Cadair Idris.
+  - Then the north coast: Caernarfon, Bangor, Conwy, Llandudno, Old Colwyn.
 
 - **Terrain:** Welsh Government 1 m LiDAR (DTM and DSM) for the whole county, with the same pipeline.
   - Eryri (Snowdonia) at full detail is the hardest test of the streaming.
@@ -182,7 +198,8 @@ script API addition, versioned and documented.
   - Whether the Switch carries all of Gwynedd at 1 m, or 2 m beyond the towns, to fit its storage and memory.
   - Whether the web game streams the county from one site, or each region from its own path.
 - **Phase 3:**
-  - Which towns come first, after Porthmadog and Caernarfon.
+  - Which towns come next, after the owner's list above.
+  - How much of Conwy County Borough beyond the coast strip.
   - Whether Anglesey (a different county) comes in as its own region later.
 - **Phase 4:**
   - The arrival: East Midlands Airport, or Leicester Airport at Stoughton (small aircraft).
