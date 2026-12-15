@@ -62,7 +62,7 @@ import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "../game/talk";
 import { PRICES, dealerOffer } from "../items/dealers";
 import { type Tree, choose as chooseLine } from "../npc/dialogue";
-import { GOD_DEFAULTS, GOD_KEY, keepNitrous, parseGod, type GodState } from "../game/god";
+import { GOD_DEFAULTS, GOD_KEY, keepIntact, keepNitrous, parseGod, type GodState } from "../game/god";
 import { SAVE_KEY, parseSave, serialiseSave, type SaveState } from "../save";
 import { buildGodMode } from "../game/godMenu";
 import { runCommand } from "../game/runCommand";
@@ -933,6 +933,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let burnt = false; // gone up: a shell (a flag, not -1: the clock can be 0 when a wreck's loaded)
   let carShell = false;
   const burn = () => {
+    keepIntact(god, car); // (indestructible: undone before the fire check, not after it)
     if (carShell && car.damage < 100) {
       setWrecked(carMesh, false); // a fresh car: the shell's gone
       carShell = false;
@@ -1488,7 +1489,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // the car's pull (a bicycle's pedals), and God Mode's
       car.tune = (cycling ? (cycling.motor ? MOTORBIKE_POWER : BIKE_POWER) : CAR_KINDS[kind].power) * (god.on ? god.carPower : 1);
-      if (god.on && god.noCarDamage) car.damage = 0;
+      keepIntact(god, car);
       keepNitrous(god, car);
       // on foot, ZR fights (as the web game's RT); the D-pad goes through the weapon slots
       you!.attack = mode === "walk" && (pad.throttle ?? 0) > 0.5;

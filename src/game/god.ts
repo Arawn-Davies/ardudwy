@@ -98,3 +98,8 @@ export function parseGod(text: string | null): GodState {
 export function keepNitrous(god: GodState, v: { nitrous?: number } | undefined): void {
   if (v && god.on && god.infiniteNitrous) v.nitrous = 1;
 }
+
+/** Indestructible vehicles: the car's damage undone; called before the wreck and fire checks read it. */
+export function keepIntact(god: GodState, v: { damage: number } | undefined): void {
+  if (v && god.on && god.noCarDamage) v.damage = 0;
+}

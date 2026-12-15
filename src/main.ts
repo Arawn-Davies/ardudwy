@@ -76,7 +76,7 @@ import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, readPad 
 import { createMenu } from "./ui/menu";
 import { GRAPHICS_KEY, type Graphics, PRESETS, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
 import { BEACH_CAR_PARK, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
-import { GOD_DEFAULTS, type GodState, keepNitrous, parseGod, GOD_KEY } from "./game/god";
+import { GOD_DEFAULTS, type GodState, keepIntact, keepNitrous, parseGod, GOD_KEY } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
@@ -2546,6 +2546,7 @@ async function start(): Promise<void> {
         car.crash = 0;
       }
       // smoke when it's badly knocked about; on fire when wrecked, then it goes up
+      keepIntact(god, car); // (indestructible: undone before the fire check, not after it)
       if (car && carShell && car.damage < 100) {
         setWrecked(carMesh, false); // a fresh car: the shell's gone
         carShell = false;
@@ -2562,6 +2563,8 @@ async function start(): Promise<void> {
             carShell = true;
           }
         }
+        // repaired (God Mode, the console) before it went up: the fire's out
+        if (car.damage < 100 && burningSince !== undefined && burningSince >= 0) burningSince = undefined;
         if (car.damage >= 100 && burningSince === undefined) {
           burningSince = combatClock; // (game time: no going up behind the pause menu)
           if (controls.mode() === "drive") overlay.say("The engine's caught fire. Get out!");
@@ -2627,7 +2630,7 @@ async function start(): Promise<void> {
       const car = controls.car();
       if (car) {
         car.tune = (cycling ? (cycling.motor ? MOTORBIKE_POWER : BIKE_POWER) : CAR_KINDS[carKind].power) * (god.on ? god.carPower : 1); // a bicycle has pedal power
-        if (god.on && god.noCarDamage) car.damage = 0;
+        keepIntact(god, car);
         keepNitrous(god, car);
       }
     }
