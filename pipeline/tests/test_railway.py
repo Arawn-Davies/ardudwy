@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from ardudwy_pipeline.railway import build_railway, chain, normalise_railway, railway_query
+from ardudwy_pipeline.railway import build_railway, chain, chain_with_loops, normalise_railway, railway_query
 
 CFG = SimpleNamespace(origin_e=1000, origin_n=2000)
 
@@ -74,8 +74,35 @@ def test_stations_off_the_line_are_left_out():
     assert [s["name"] for s in out["stations"]] == ["On the line"]
 
 
-def test_a_passing_loop_doesnt_end_the_line():
+def test_a_passing_loop_doesnt_end_the_line_and_is_kept():
     # Porthmadog's station loop: two tracks between the same two points, then the line carries on west
     a, b, c, d = [0.0, 0.0], [100.0, 0.0], [200.0, 0.0], [300.0, 0.0]
-    line = chain([[d, c], [c, [150.0, 5.0], b], [c, [150.0, -5.0], b], [b, a]])
+    line, loops = chain_with_loops([[d, c], [c, [150.0, 5.0], b], [c, [150.0, -5.0], b], [b, a]])
     assert line[0] == d and line[-1] == a
+    assert chain([[d, c], [c, [150.0, 5.0], b], [c, [150.0, -5.0], b], [b, a]]) == line
+    assert len(loops) == 1 and loops[0][0] in (b, c) and loops[0][-1] in (b, c)
+    assert [150.0, 5.0] in line or [150.0, 5.0] in loops[0]
+    assert [150.0, -5.0] in line or [150.0, -5.0] in loops[0]
+
+
+def test_loops_keep_their_track_ref_and_sidings_stay_off_the_line():
+    def way(i, tags, pts):
+        return {"type": "way", "id": i, "tags": {"railway": "rail", **tags}, "geometry": [{"lat": la, "lon": lo} for la, lo in pts]}
+
+    raw = {
+        "elements": [
+            way(1, {}, [(0, 0), (0, 1)]),
+            way(2, {"railway:track_ref": "Up Loop"}, [(0, 1), (0.0001, 1.5), (0, 2)]),
+            way(3, {"railway:track_ref": "Down Loop"}, [(0, 1), (-0.0001, 1.5), (0, 2)]),
+            way(4, {}, [(0, 2), (0, 3)]),
+            way(5, {"service": "siding"}, [(0, 2.5), (0.001, 3)]),
+            way(6, {"service": "yard"}, [(0, 2.6), (0.002, 3)]),
+        ]
+    }
+    snap = normalise_railway(raw, to_bng, "x")
+    assert [r.get("ref", "") for r in snap["rails"]] == ["", "Up Loop", "Down Loop", ""]
+    out = build_railway(snap, CFG)
+    assert len(out["loops"]) == 1 and out["loops"][0]["ref"] in ("Up Loop", "Down Loop")
+    assert len(out["loops"][0]["points"]) == 6
+    assert len(out["sidings"]) == 1  # (the siding: not the yard)
+    assert len(out["line"]) // 2 == 5  # (the through route: 0, 1, the loop's middle, 2, 3)
