@@ -378,7 +378,9 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
     glDepthMask(GL_FALSE);
   }
   glBindVertexArray(m.vao);
+  if (m.shape.twoSided) glDisable(GL_CULL_FACE);  // (seen from either face, as three.js's DoubleSide)
   glDrawElementsInstanced(GL_TRIANGLES, m.shape.count, GL_UNSIGNED_INT, nullptr, m.count);
+  if (m.shape.twoSided) glEnable(GL_CULL_FACE);
   draws++;
   triangles += long(m.shape.count / 3) * m.count;
   glBindVertexArray(0);

@@ -50,7 +50,8 @@ import { buildCarMesh, setCarPaint, setCarShape } from "./player/carMesh";
 import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
 import { attachControls } from "./player/controls";
 import { streamChunks } from "./world/chunks";
-import { BUS_FARE, type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "./world/busService";
+import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "./world/fares";
+import { type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "./world/busService";
 import { type Disaster, createDisasterRun } from "./world/disasters";
 import { createExplosions } from "./world/explosions";
 import { fogModel } from "./world/fog";
@@ -719,10 +720,8 @@ async function start(): Promise<void> {
     if (k !== undefined && k >= 0) {
       const t = trains[k].t;
       const to = nextStation({ ...t, along: t.along + t.dir * 2 });
-      if (wallet.cash >= 3.5) {
-        wallet.cash = Math.round((wallet.cash - 3.5) * 100) / 100;
-        overlay.say(`You buy a ticket (£3.50) and get on. Next stop: ${to?.name ?? "the end of the line"}.`);
-      } else overlay.say(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`);
+      if (pay(wallet, TRAIN_FARE)) overlay.say(`You buy a ticket (£${TRAIN_FARE.toFixed(2)}) and get on. Next stop: ${to?.name ?? "the end of the line"}.`);
+      else overlay.say(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`);
       riding = { train: k, from: t.at ?? "" };
       figure.visible = false;
       return true;
@@ -731,10 +730,8 @@ async function start(): Promise<void> {
     const kb = onBus === undefined && !riding ? coachService.standingNear(me.x, me.z, 7) : undefined;
     if (kb !== undefined) {
       const to = coachService.nextStop(kb) ?? "the end of the route";
-      if (wallet.cash >= BUS_FARE) {
-        wallet.cash = Math.round((wallet.cash - BUS_FARE) * 100) / 100;
-        overlay.say(`You pay the driver (£${BUS_FARE.toFixed(2)}) and sit down. Next stop: ${to}.`);
-      } else overlay.say(`The driver waves you on. Next stop: ${to}.`);
+      if (pay(wallet, BUS_FARE)) overlay.say(`You pay the driver (£${BUS_FARE.toFixed(2)}) and sit down. Next stop: ${to}.`);
+      else overlay.say(`The driver waves you on. Next stop: ${to}.`);
       onBus = kb;
       figure.visible = false;
       return true;
@@ -1249,6 +1246,27 @@ async function start(): Promise<void> {
     const ahead = rail.stations.filter((s) => (s.along - t.along) * t.dir > 1);
     return t.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
   };
+  /** Aboard, the next stop's name: the train's station, or the bus's stop. */
+  const nextRideStop = (): string | undefined => {
+    if (riding) {
+      const t = trains[riding.train]?.t;
+      return t ? nextStation({ ...t, along: t.along + t.dir * 2 })?.name : undefined;
+    }
+    return onBus !== undefined ? coachService.nextStop(onBus) : undefined;
+  };
+  /** Aboard: pay SKIP_FARE (G) to be at the next stop now, the ride skipped (as the ports' X). */
+  const skipRide = () => {
+    const next = nextRideStop();
+    const at = riding ? rail?.stations.find((st) => st.name === next) : busStops.find((st) => st.name === next);
+    if (!next || !at) return overlay.say("There's no stop ahead to skip to.");
+    if (!pay(wallet, SKIP_FARE)) return overlay.say(`Skipping ahead costs £${SKIP_FARE}: you've £${wallet.cash.toFixed(2)}.`);
+    const vehicle = riding ? "train" : coachService.coaches[onBus!]?.bus ? "bus" : "coach";
+    riding = undefined;
+    onBus = undefined;
+    figure.visible = true;
+    controls.respawn(at.x, at.z);
+    overlay.say(`You skip the ride (£${SKIP_FARE}): ${next}. You get off the ${vehicle}.`);
+  };
   const boardableTrain = () => {
     if (!rail || riding || controls.mode() !== "walk") return undefined;
     const me = controls.player();
@@ -1511,6 +1529,7 @@ async function start(): Promise<void> {
   const carried = () => SUBSTANCES.filter((s) => habit.stash[s.id] > 0);
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyT") chosen += 1;
+    if (e.code === "KeyG" && !e.repeat && (riding || onBus !== undefined)) return skipRide(); // (aboard: skip the ride)
     if (e.code === "KeyG" && !e.repeat) {
       const have = carried();
       if (have.length === 0) return;
@@ -2650,12 +2669,16 @@ async function start(): Promise<void> {
         .concat(controls.mode() === "walk" && Math.hypot(controls.player().x - RESERVOIR_GATE.x, controls.player().z - RESERVOIR_GATE.z) < 3.5 ? gateHint(reservoirGate) : "")
         .concat((() => {
           const k = boardableTrain();
-          if (k === undefined || k < 0) return riding ? "On the train" : "";
+          const next = nextRideStop();
+          if (k === undefined || k < 0) return riding ? `On the train${next ? ` · G: skip to ${next} (£${SKIP_FARE})` : ""}` : "";
           const t = trains[k].t;
-          return `E: board the train to ${nextStation({ ...t, along: t.along + t.dir * 2 })?.name ?? "the end of the line"} (£3.50)`;
+          return `E: board the train to ${nextStation({ ...t, along: t.along + t.dir * 2 })?.name ?? "the end of the line"} (£${TRAIN_FARE.toFixed(2)})`;
         })())
         .concat((() => {
-          if (onBus !== undefined) return coachService.coaches[onBus]?.bus ? "On the bus" : "On the coach";
+          if (onBus !== undefined) {
+            const next = nextRideStop();
+            return `${coachService.coaches[onBus]?.bus ? "On the bus" : "On the coach"}${next ? ` · G: skip to ${next} (£${SKIP_FARE})` : ""}`;
+          }
           if (controls.mode() !== "walk" || riding) return "";
           const me = controls.player();
           const k = coachService.standingNear(me.x, me.z, 7);

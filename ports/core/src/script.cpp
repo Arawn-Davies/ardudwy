@@ -401,7 +401,7 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
   JSValue a = JS_GetPropertyStr(ctx, r, "added");
   for (int k = 0, n = int(num(ctx, a, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, a, uint32_t(k));
-    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow"))}});
+    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), num(ctx, m, "twoSided") > 0.5}});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, a);
@@ -510,7 +510,7 @@ std::vector<Script::Shape> Script::townShapes() {
   const int n = int(num(ctx, r, "length"));
   for (int k = 0; k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, r, uint32_t(k));
-    out.push_back({readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow"))});
+    out.push_back({readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), num(ctx, m, "twoSided") > 0.5});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, r);

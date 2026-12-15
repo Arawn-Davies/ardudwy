@@ -70,7 +70,8 @@ import { type ColourFilter, cssFilter } from "./cssFilter";
 import { buildWeaponMesh } from "../combat/weaponMesh";
 import { parseRailway, type Railway } from "../world/railway";
 import { applyKeys, digitChoice, keymapJson } from "../input/keymap";
-import { BUS_FARE, type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
+import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
+import { type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
 import { buildHumanFigure, strideAfter } from "../npc/human";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
 import { BIKE_SEAT, buildBikeMesh } from "../items/bikeMesh";
@@ -1022,6 +1023,33 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     movers.remove(indoors.room);
     indoors = undefined;
   };
+  /** The next station train `k` calls at, the way it's going (none past the end of the line). */
+  const nextStation = (k: number) => {
+    const tr = trainService!.trains[k].t;
+    const ahead = trainService!.stations.filter((st) => (st.along - (tr.along + tr.dir * 2)) * tr.dir > 1);
+    return tr.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
+  };
+  /** Aboard, the next stop's name: the train's station, or the bus's stop. */
+  const nextRideStop = (): string | undefined =>
+    riding && trainService ? nextStation(riding.train)?.name : onBus !== undefined && coaches ? coaches.nextStop(onBus) : undefined;
+  /** The hint aboard: where you are, and that X skips the ride to the next stop. */
+  const rideHint = () => {
+    const on = riding ? t("On the train") : t(coaches?.coaches[onBus!]?.bus ? "On the bus" : "On the coach");
+    const next = nextRideStop();
+    return next ? `${on} · ${t(`X: skip to ${next} (£${SKIP_FARE})`)}` : on;
+  };
+  /** Aboard: pay SKIP_FARE to be at the next stop now, the ride skipped (the train or bus goes on without you). */
+  const skipRide = () => {
+    const next = nextRideStop();
+    const at = riding && trainService ? nextStation(riding.train) : next ? busStops.find((st) => st.name === next) : undefined;
+    if (!next || !at) return say(t("There's no stop ahead to skip to."));
+    if (!pay(wallet, SKIP_FARE)) return say(t(`Skipping ahead costs £${SKIP_FARE}: you've £${wallet.cash.toFixed(2)}.`));
+    const vehicle = riding ? "train" : coaches?.coaches[onBus!]?.bus ? "bus" : "coach";
+    riding = undefined;
+    onBus = undefined;
+    you!.controls.respawn(at.x, at.z);
+    say(t(`You skip the ride (£${SKIP_FARE}): ${next}. You get off the ${vehicle}.`));
+  };
   const use = () => {
     // under a parachute: cut it away, as in GTA (and fall)
     if (parachute) {
@@ -1117,13 +1145,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         return besideCar(p, me.x, me.z);
       }));
       if (k >= 0) {
-        const tr = trainService.trains[k].t;
-        const ahead = trainService.stations.filter((st) => (st.along - (tr.along + tr.dir * 2)) * tr.dir > 1);
-        const to = tr.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
-        if (wallet.cash >= 3.5) {
-          wallet.cash = Math.round((wallet.cash - 3.5) * 100) / 100;
-          say(t(`You buy a ticket (£3.50) and get on. Next stop: ${to?.name ?? "the end of the line"}.`));
-        } else say(t(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`));
+        const to = nextStation(k);
+        if (pay(wallet, TRAIN_FARE)) say(t(`You buy a ticket (£${TRAIN_FARE.toFixed(2)}) and get on. Next stop: ${to?.name ?? "the end of the line"}.`));
+        else say(t(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`));
         riding = { train: k };
         return;
       }
@@ -1133,10 +1157,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const kb = coaches.standingNear(me.x, me.z, 7);
       if (kb !== undefined) {
         const to = coaches.nextStop(kb) ?? "the end of the route";
-        if (wallet.cash >= BUS_FARE) {
-          wallet.cash = Math.round((wallet.cash - BUS_FARE) * 100) / 100;
-          say(t(`You pay the driver (£${BUS_FARE.toFixed(2)}) and sit down. Next stop: ${to}.`));
-        } else say(t(`The driver waves you on. Next stop: ${to}.`));
+        if (pay(wallet, BUS_FARE)) say(t(`You pay the driver (£${BUS_FARE.toFixed(2)}) and sit down. Next stop: ${to}.`));
+        else say(t(`The driver waves you on. Next stop: ${to}.`));
         onBus = kb;
         return;
       }
@@ -1239,6 +1261,11 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (pad.console) consoleAsked = true; // (` or / on a keyboard: the console, as the menu's item)
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
       if (riding || onBus !== undefined) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, use: false }; // on the train or the bus: carried
+      // aboard: X pays to skip the ride, there at the next stop now
+      if ((riding || onBus !== undefined) && pad.x) {
+        skipRide();
+        pad = { ...pad, x: false };
+      }
       // talking: the D-pad picks a choice, A takes it, B walks off (as the web game's number keys and C);
       // B on foot otherwise starts talking to whoever's nearest
       // at the bar: the drinks (D-pad and A to order one, B or "That's all" to stop), as the web game's list
@@ -1635,7 +1662,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           const tr = trainService!.trains[boardable].t;
           const ahead = trainService!.stations.filter((st) => (st.along - (tr.along + tr.dir * 2)) * tr.dir > 1);
           const to = tr.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
-          return t(`E: board the train to ${to?.name ?? "the end of the line"} (£3.50)`).replace(/^E:/, "Y:");
+          return t(`E: board the train to ${to?.name ?? "the end of the line"} (£${TRAIN_FARE.toFixed(2)})`).replace(/^E:/, "Y:");
         })();
         const barLine = indoors?.pub?.bar && !ordering && Math.hypot(me.x - indoors.pub.bar.x, me.z - indoors.pub.bar.z) < 2.6 ? t("C: order at the bar").replace(/^C:/, "B:") : "";
         const busLine = (() => {
@@ -1644,7 +1671,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           if (k === undefined) return "";
           return t(`E: get on the ${coaches.coaches[k].bus ? "bus" : "coach"} to ${coaches.nextStop(k) ?? "the end of the route"} (£${BUS_FARE.toFixed(2)})`).replace(/^E:/, "Y:");
         })();
-        if (hintFor <= 0) hint = downed ? "" : riding ? t("On the train") : onBus !== undefined ? t(coaches?.coaches[onBus]?.bus ? "On the bus" : "On the coach") : busLine ? busLine : atGate ? t(gateHint(reservoirGate)).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : door ? t("Y: go in") : near ? t("Y: get in") : "";
+        if (hintFor <= 0) hint = downed ? "" : riding || onBus !== undefined ? rideHint() : busLine ? busLine : atGate ? t(gateHint(reservoirGate)).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : door ? t("Y: go in") : near ? t("Y: get in") : "";
       }
       hintFor -= dt;
       // the figure walks with you, and the car sits on its springs, as the web game draws them
@@ -2023,7 +2050,7 @@ const PEOPLE_SLOTS = 80;
 const PEOPLE_REFRESH = 0.5;
 
 /** A shape to draw many of: its arrays, colour (sRGB hex) and whether it glows after dark. */
-type Shape = { name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array };
+type Shape = { name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array; twoSided?: number };
 const shapeOf = (m: THREE.InstancedMesh, glow = 0): Shape => meshShape(m, glow);
 function meshShape(m: THREE.Mesh, glow = 0): Shape {
   const g = m.geometry.index ? m.geometry : m.geometry;
@@ -2035,6 +2062,8 @@ function meshShape(m: THREE.Mesh, glow = 0): Shape {
     index: g.getIndex() ? new Uint32Array(g.getIndex()!.array) : undefined,
     hex: mat?.color ? mat.color.getHex() : 0xffffff,
     glow: glow || (mat?.emissive && mat.emissive.getHex() !== 0 ? 1 : 0),
+    // seen from either face (three.js's DoubleSide): drawn so natively too, not culled to an open box
+    twoSided: mat?.side === THREE.DoubleSide ? 1 : 0,
     // its vertex colours, where the material uses them (a bike's frame and tyres: without them, all white)
     ...(mat?.vertexColors && g.getAttribute("color")?.itemSize === 3 ? { colour: new Float32Array(g.getAttribute("color").array) } : {}),
   };

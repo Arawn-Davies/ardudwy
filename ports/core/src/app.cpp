@@ -101,6 +101,7 @@ App::App(const AppConfig& cfg) {
   for (const Script::Shape& sh : script_->townShapes()) {
     townShapes_.emplace_back();
     townShapes_.back().upload(fromArrays(sh.arrays, sh.hex, sh.glow));
+    townShapes_.back().twoSided = sh.twoSided;
   }
   town_.resize(townShapes_.size());
   stage(0.85f);
@@ -487,7 +488,10 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
         moverShapes_.erase(it);
       }
     }
-    for (const auto& a : added) moverShapes_[a.id].upload(fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow));
+    for (const auto& a : added) {
+      moverShapes_[a.id].upload(fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow));
+      moverShapes_[a.id].twoSided = a.shape.twoSided;
+    }
     for (auto& [id, inst] : movers_) inst.count = 0;
     // the solid ones first, then the see-through (flames, smoke) over them
     for (int pass = 0; pass < 2; pass++)
