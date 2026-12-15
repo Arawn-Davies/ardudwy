@@ -1,0 +1,122 @@
+{
+ "_": "The door sheet's sample (ports/desktop/doorsheet.sh): doors in Harlech of every sort, each with its wall's outward normal.",
+ "doors": [
+  {
+   "what": "terrace",
+   "building": 967061892,
+   "name": "",
+   "door": [
+    112.49,
+    -4.02
+   ],
+   "normal": [
+    -0.9919,
+    -0.1271
+   ]
+  },
+  {
+   "what": "terrace",
+   "building": 967061893,
+   "name": "",
+   "door": [
+    115.62,
+    -15.62
+   ],
+   "normal": [
+    -0.616,
+    -0.7877
+   ]
+  },
+  {
+   "what": "terrace",
+   "building": 967068746,
+   "name": "",
+   "door": [
+    113.3,
+    -10.37
+   ],
+   "normal": [
+    -0.9918,
+    -0.1276
+   ]
+  },
+  {
+   "what": "detached",
+   "building": 294849790,
+   "name": "",
+   "door": [
+    195.0,
+    52.11
+   ],
+   "normal": [
+    -0.8086,
+    -0.5884
+   ]
+  },
+  {
+   "what": "semi",
+   "building": 368078384,
+   "name": "",
+   "door": [
+    -122.71,
+    79.13
+   ],
+   "normal": [
+    0.9841,
+    0.1776
+   ]
+  },
+  {
+   "what": "pub",
+   "building": 967247967,
+   "name": "Lion Hotel",
+   "door": [
+    107.96,
+    108.57
+   ],
+   "normal": [
+    0.4524,
+    -0.8918
+   ]
+  },
+  {
+   "what": "shop",
+   "building": 368078936,
+   "name": "Wilderness",
+   "door": [
+    31.15,
+    87.57
+   ],
+   "normal": [
+    0.369,
+    -0.9294
+   ]
+  },
+  {
+   "what": "steep street",
+   "building": -1389,
+   "name": "",
+   "door": [
+    -54.13,
+    -46.21
+   ],
+   "normal": [
+    -0.9492,
+    -0.3148
+   ]
+  },
+  {
+   "what": "three storeys",
+   "building": 967247965,
+   "name": "Y Copa",
+   "door": [
+    92.28,
+    69.04
+   ],
+   "normal": [
+    -0.9439,
+    -0.3302
+   ]
+  }
+ ]
+}
