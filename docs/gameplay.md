@@ -30,7 +30,10 @@ beyond come from OS Terrain 50.
 - **Ways through.** Walls and fences always have a gap where a road or path crosses them. Every
   field and yard has at least one gateway.
 - **Harlech castle.** Built to its real plan: G.T. Clark's measured description (1884), the old plans,
-  and photographs (sources in `docs/castle-reference.md`). Its gate passage runs through the gatehouse
+  and photographs (sources in `docs/castle-reference.md`). Its corner towers are drums 10.4 m
+  across, with battered feet, string courses and battlements; the gatehouse's towers and stair
+  turrets are round too, and the curtains are battlemented along their outer edges. (That's only
+  how they're drawn: what you walk on and bump into is still the survey's.) Its gate passage runs through the gatehouse
   under an arch, from the inner ward to the bridge over the ditch. There's the hall's screens passage
   out to the west, and a postern in the north curtain. A stair climbs the gate porch to the gatehouse's
   first-floor door. Another climbs the inner faces of the east and south curtains, turning at a
@@ -142,6 +145,9 @@ on the airside except the staff, a fire engine and an ambulance.
 
 - **Parked planes.** The apron has one of each airliner as well as light aircraft, and more stand
   outside the hangars. Take one and another is wheeled out shortly.
+- **The tug.** Stopped on the ground at the airfield, V (R3) calls the tug. It tows you out to the
+  end of the runway and lines you up for take-off. It takes the straight way there, across the
+  grass and past whatever's parked.
 - **Air traffic.** Flights come and go all the time, mostly light aircraft with the odd airliner.
   One in a hundred dives on wherever you are.
 - **Landing and crashing.** Land gently with the wings level. Flying into a building or the castle

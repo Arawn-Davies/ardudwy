@@ -51,3 +51,8 @@ the towers' names.
   footpath runs through it (OSM way 967125981). The hall's screens passage out west along z 6.2 (OSM way
   240116833).
 - Arch heights are estimates (no source gives them): the gate passage springs at 3 m and rises to 4.5 m.
+- How it's drawn (src/world/castleDrawing.ts): each corner tower as a drum 10.4 m across (Clark), centred where its
+  wall best covers the survey's round corner: the Chapel tower (−24.6, −21.1), the Prison tower (19.5, −24.9), the
+  Weathercock tower (−24.8, 30.0), the Garden tower (19.3, 33.4). The gatehouse's front towers (23.6, −2.0) and
+  (23.6, 10.6), 8 m across, and its rear towers, the stair turrets on Pennant's plan, (8.6, −7.7) and (8.6, 14.0),
+  7 m across, are at the survey's own size. What's solid is still the survey's cells.
