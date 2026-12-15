@@ -1,5 +1,6 @@
+import * as THREE from "three";
 import { expect, test } from "vitest";
-import { createTrainService } from "./trainService";
+import { CAR_LENGTH, buildTrainCar, createTrainService } from "./trainService";
 import { alongAfter, servicesFor } from "./timetable";
 
 const rail = {
@@ -60,4 +61,27 @@ test("a train placed just short of a station is slow enough to stop at it, not r
   let arrived = "";
   for (let k = 0; k < 600 && !arrived; k++) arrived = stepTrain(t, rail, 0.1)?.arrived ?? "";
   expect(arrived).toBe("Middle");
+});
+
+test("a carriage is modelled: a curved roof, bogies on wheels, doors, its lit windows; the front one's nose, screen and lights", () => {
+  for (const front of [false, true]) {
+    const car = buildTrainCar(front);
+    let wheels = 0;
+    car.traverse((o) => o.name === "wheel" && wheels++);
+    expect(wheels).toBe(8);
+    for (const name of ["trainWindows", "doors", "bogies"]) expect(car.getObjectByName(name), name).toBeDefined();
+    if (front) for (const name of ["cabScreen", "headlights"]) expect(car.getObjectByName(name), name).toBeDefined();
+    const box = new THREE.Box3().setFromObject(car);
+    expect(box.min.y).toBeCloseTo(0, 1);
+    expect(box.getSize(new THREE.Vector3()).z).toBeLessThanOrEqual(CAR_LENGTH + 0.01);
+  }
+});
+
+test("the front car's nose is at its front, ahead of the body, and its lit windows don't light the cab", () => {
+  const car = buildTrainCar(true);
+  const nose = car.getObjectByName("nose")!;
+  const box = new THREE.Box3().setFromObject(nose);
+  expect(box.min.z, "out at the front").toBeLessThan(-(CAR_LENGTH / 2) + 0.4);
+  const windows = car.getObjectByName("trainWindows") as THREE.Mesh, screen = car.getObjectByName("cabScreen") as THREE.Mesh;
+  expect(windows.material).not.toBe(screen.material);
 });

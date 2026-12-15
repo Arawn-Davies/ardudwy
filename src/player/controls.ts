@@ -1,10 +1,10 @@
 import { KEY_TILT, KEY_TURN, MOUSE_LOOK } from "../input/gamepad";
 import * as THREE from "three";
-import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
+import { EYE_CLEARANCE, flyInput, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
 import { keepInside } from "../world/interiors";
 import { coast, driveStep } from "./drive";
-import { CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, type Walker, followCamera, stepWalker, HOP_CLEAR, WALKER_RADIUS } from "./walker";
+import { CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, type Walker, followCamera, stepWalker, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive" | "pilot";
 export type ControlState = {
@@ -25,13 +25,16 @@ const MPH = 2.23694; // metres per second to miles per hour
  * Keyboard and mouse control of the view.
  *
  * Click captures the pointer and the mouse looks around. In fly mode W/S/A/D
- * move, Space/C go up and down and Shift is fast. In walk mode W/S/A/D walk,
+ * move (only while held), Space goes up, Shift down and C is fast. In walk mode W/S/A/D walk,
  * Shift runs and Space jumps, and the camera follows behind the figure. F
  * switches mode: walking starts on the ground beneath the camera, flying
  * starts from where the follow camera is. V brings the car to you, and E gets
  * in when you are beside it and out again; driving, W/S accelerate and
  * brake/reverse, A/D steer and Space is the handbrake.
  */
+/** The `key` of the keyboard events the web game's pad sends for its buttons (main.ts): told from real keys. */
+export const PAD_KEY = "pad";
+
 export function attachControls(
   camera: THREE.PerspectiveCamera,
   dom: HTMLElement,
@@ -65,6 +68,10 @@ export function attachControls(
   snapshot(): ControlState;
   /** Multiply walking and running speed. */
   setPace(p: number): void;
+  /** Where the water is, for walking (walker.ts swimFloor): the floor you stand on (or swim at), and whether you swim. */
+  setSwim(fn: (x: number, z: number) => { floor: number; swimming: boolean }): void;
+  /** Swimming now (out of your depth, on foot). */
+  swimming(): boolean;
   /** Called first when E is pressed; returning true means it was used (a door). */
   setUse(fn: () => boolean): void;
   /** The footprint you are inside, which the camera stays within, or undefined outdoors. */
@@ -84,6 +91,8 @@ export function attachControls(
   setSummonGuard(fn: () => boolean): void;
   /** Where a called-for car may park near (x, z): spots on the nearest road, best first. */
   setParking(fn: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[]): void;
+  /** Where there's water over the ground (the sea, a lake, the reservoir): no car is parked in it. */
+  setWet(fn: (x: number, z: number) => boolean): void;
   /** Jump out of an aircraft in flight at (x, y, z), under a parachute that lets you down gently. */
   bailOut(x: number, y: number, z: number): void;
   /** Whether you're coming down under a parachute. */
@@ -99,7 +108,7 @@ export function attachControls(
   /** The flight controls from the keys and the controller: throttle change, pitch, roll and rudder, each -1 to 1. */
   /** What you've taken does to your hands and feet (items/impairment.ts): walking and steering pass through it. */
   setImpairment(imp: { move(x: number, y: number, dt: number): [number, number]; steer(v: number, dt: number): number; reset(): void }): void;
-  flightInput(dt?: number): { throttle: number; pitch: number; roll: number; yaw: number };
+  flightInput(dt?: number): { throttle: number; pitch: number; roll: number; yaw: number; nitro: boolean };
   /** Get behind the wheel of your car, if it's within reach (as E does). */
   enterCar(): void;
   /** Bring the car to you, as V does. */
@@ -119,7 +128,9 @@ export function attachControls(
   let lookHeld = false;
   let tell: (text: string) => void = () => {};
   let summonGuard: () => boolean = () => false;
-  const flyVelocity = new THREE.Vector3(); // the free camera eases up to speed and drifts to a stop
+  const flyVelocity = new THREE.Vector3();
+  let swimAt: ((x: number, z: number) => { floor: number; swimming: boolean }) | undefined;
+  let swimNow = false; // the free camera eases up to speed and drifts to a stop
   let pad = { x: 0, y: 0, throttle: 0, brake: 0 };
   let sensitivity = 1;
   let invert = 1;
@@ -179,6 +190,7 @@ export function attachControls(
     tell(fresh ? "Out you get." : `Your car's ${where}.`);
   };
   let parking: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[] = () => [];
+  let wet: (x: number, z: number) => boolean = () => false;
   /**
    * Whether a car fits at (x, z) facing `heading`: its nose and tail clear of walls too (a circle at its middle
    * let the car's ends into a house front), not steeper than a bank along its length (it sat nose up against
@@ -187,6 +199,9 @@ export function attachControls(
   const fits = (x: number, z: number, heading: number, px: number, pz: number) => {
     if (Math.hypot(x - px, z - pz) < 3) return false;
     const fx = -Math.sin(heading), fz = -Math.cos(heading);
+    // on dry ground: its middle, nose, tail and sides (not parked half in the reservoir)
+    const across = { x: Math.cos(heading) * 0.9, z: -Math.sin(heading) * 0.9 };
+    if ([[0, 0], [fx * 1.9, fz * 1.9], [-fx * 1.9, -fz * 1.9], [across.x, across.z], [-across.x, -across.z]].some(([dx, dz]) => wet(x + dx, z + dz))) return false;
     const ends = [1.9, -1.9].map((d) => ({ x: x + fx * d, z: z + fz * d }));
     for (const e of ends) {
       const c = solidAt(e.x, e.z, 0.9, true);
@@ -294,8 +309,9 @@ export function attachControls(
   });
   window.addEventListener("keydown", (e) => {
     if (mode === "pilot") {
-      // at the controls of an aircraft: only E (climbing out, handled by the game) goes through
+      // at the controls of an aircraft: only E (climbing out, handled by the game) and V (the tug) go through
       if (e.code === "KeyE" && !e.repeat) use();
+      if (e.code === "KeyV" && !e.repeat) summonGuard();
       if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
       held.add(e.code);
       return;
@@ -324,10 +340,13 @@ export function attachControls(
     figure.visible = mode === "walk";
     if (e.code === "Space") e.preventDefault();
     held.add(e.code);
+    if (e.key === PAD_KEY) fromPad.add(e.code);
+    else fromPad.delete(e.code);
   });
-  window.addEventListener("keyup", (e) => held.delete(e.code));
+  window.addEventListener("keyup", (e) => (held.delete(e.code), fromPad.delete(e.code)));
   window.addEventListener("blur", () => held.clear());
 
+  const fromPad = new Set<string>(); // the keys held that the pad sent (its buttons, as keys: PAD_KEY)
   const keyAxis = (plus: string, minus: string) => (held.has(plus) ? 1 : 0) - (held.has(minus) ? 1 : 0);
   const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
   // keys and the controller's left stick together
@@ -354,6 +373,10 @@ export function attachControls(
     setPace: (p: number) => {
       pace = p;
     },
+    setSwim: (fn) => {
+      swimAt = fn;
+    },
+    swimming: () => mode === "walk" && swimNow,
     setUse: (fn: () => boolean) => {
       use = fn;
     },
@@ -375,6 +398,9 @@ export function attachControls(
     },
     setParking: (fn: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[]) => {
       parking = fn;
+    },
+    setWet: (fn: (x: number, z: number) => boolean) => {
+      wet = fn;
     },
     setSummonGuard: (fn: () => boolean) => {
       summonGuard = fn;
@@ -469,6 +495,7 @@ export function attachControls(
       pitch: clamp1(keyAxis("ArrowDown", "ArrowUp") - pad.y), // back on the stick (down) lifts the nose
       roll: impairment.steer(clamp1(keyAxis("KeyD", "KeyA") + pad.x), dt),
       yaw: keyAxis("KeyZ", "KeyX"),
+      nitro: shift(), // (Shift held, or L3: nitrous)
     }),
     car: () => car,
     update(dt: number) {
@@ -481,7 +508,7 @@ export function attachControls(
         if (mode === "drive") {
           driveStep(
             car,
-            { throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake), steer: impairment.steer(axis("KeyD", "KeyA"), dt), handbrake: held.has("Space") },
+            { throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake), steer: impairment.steer(axis("KeyD", "KeyA"), dt), handbrake: held.has("Space"), nitro: shift() },
             dt,
             floorAt,
             solidAt,
@@ -505,7 +532,7 @@ export function attachControls(
           p,
           yaw,
           pitch,
-          { forward: axis("KeyW", "KeyS"), right: axis("KeyD", "KeyA"), up: axis("Space", "KeyC"), boost: shift() },
+          flyInput(held, pad, fromPad), // (the stick too; the pad's buttons as they were)
           dt,
           flyVelocity,
         );
@@ -518,13 +545,15 @@ export function attachControls(
           yaw -= turnX * KEY_TURN * dt;
           pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch + tiltY * KEY_TILT * dt));
         }
+        swimNow = swimAt ? swimAt(walker.pos.x, walker.pos.z).swimming : false;
         const [right, forward] = impairment.move(axis("KeyD", "KeyA"), axis("KeyW", "KeyS"), dt);
         stepWalker(
           walker,
-          { forward, right, run: shift(), jump: held.has("Space"), pace },
+          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, pace: pace * (swimNow ? SWIM_PACE : 1) },
           yaw,
           dt,
-          (x, z) => Math.max(floorAt(x, z), topAt(x, z, walker.pos.y)), // (up on a wall: the castle's wall-walk)
+          // (up on a wall: the castle's wall-walk; in the water, wading or swimming)
+          (x, z) => Math.max(swimAt ? swimAt(x, z).floor : floorAt(x, z), topAt(x, z, walker.pos.y)),
         );
         // under a parachute: a gentle fall, until you're down
         if (parachute) {

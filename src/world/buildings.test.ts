@@ -161,3 +161,32 @@ test("a shop's name is kept and read as a shop's; a house's name isn't", async (
   expect(isShopName("Bron Y Garth")).toBe(false);
   expect(isShopName(undefined)).toBe(false);
 });
+
+test("houses side by side don't read as one block: each its own colour, walls and roof, and its chimney", async () => {
+  const { WALL_COLOUR } = await import("../shared/look");
+  const left = { id: 11, base: 0, top: 8, points: [0, 0, 6, 0, 6, 8, 0, 8], kind: "house", ridge: [1, 0] as [number, number] };
+  const right = { ...left, id: 12, points: [6, 0, 12, 0, 12, 8, 6, 8] };
+  const { walls, roofs, stacks } = buildBuildingGeometries([left, right], 0);
+  const colour = walls.getAttribute("color");
+  let pos = walls.getAttribute("position");
+  expect(colour, "walls coloured by vertex").toBeDefined();
+  expect(roofs.getAttribute("color"), "roofs too").toBeDefined();
+  expect(colour.count).toBe(pos.count);
+  const tintAt = (x: number) => {
+    for (let k = 0; k < pos.count; k++) if (Math.abs(pos.getX(k) - x) < 0.01 && pos.getY(k) < 1) return [colour.getX(k), colour.getY(k), colour.getZ(k)].map((c) => c.toFixed(3)).join();
+    return "";
+  };
+  expect(tintAt(0), "the left house's").not.toBe(tintAt(12));
+  for (let k = 0; k < colour.count; k++) for (const c of [colour.getX(k), colour.getY(k), colour.getZ(k)]) expect(c).toBeLessThanOrEqual(1);
+  // a chimney stack above each house's ridge
+  pos = stacks.getAttribute("position");
+  expect(stacks.getAttribute("color").count).toBe(pos.count);
+  let stackCount = 0;
+  for (const [x0, x1] of [[0, 6], [6, 12]]) {
+    let above = false;
+    for (let k = 0; k < pos.count; k++) if (pos.getX(k) > x0 && pos.getX(k) < x1 && pos.getY(k) > 8.3) above = true;
+    if (above) stackCount++;
+  }
+  expect(stackCount).toBe(2);
+  expect(WALL_COLOUR).toBeGreaterThan(0);
+});

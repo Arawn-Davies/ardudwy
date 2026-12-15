@@ -72,3 +72,47 @@ export function buildWaterGeometry(water: Water[], lift: number): THREE.BufferGe
   g.computeBoundingSphere();
   return g;
 }
+
+/** The water bodies, each with its bounding box (checked first: cheap), for waterSurface. */
+export type WaterIndex = { w: Water; x0: number; z0: number; x1: number; z1: number }[];
+
+export function indexWater(water: Water[]): WaterIndex {
+  return water.map((w) => {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (let i = 0; i < w.points.length; i += 2) {
+      x0 = Math.min(x0, w.points[i]);
+      x1 = Math.max(x1, w.points[i]);
+      z0 = Math.min(z0, w.points[i + 1]);
+      z1 = Math.max(z1, w.points[i + 1]);
+    }
+    return { w, x0, z0, x1, z1 };
+  });
+}
+
+function inRing(pts: number[], x: number, z: number): boolean {
+  let c = false;
+  for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2) {
+    const xi = pts[i], zi = pts[i + 1], xj = pts[j], zj = pts[j + 1];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+
+/** Ground more than this above a lake's level, inside its outline, is a bank, not the lake. */
+const BANK = 0.5;
+
+/**
+ * The surface of the water at (x, z), where the ground is `ground`, or undefined where it's dry: the sea at
+ * `sea` (its level, raised in a surge) over ground below it, right to its edge; a lake, the reservoir or a
+ * river at its own level, except on an island or a bank. The same answer in both games: a car stops at it, an
+ * aircraft rolling onto it ditches, and you swim in it.
+ */
+export function waterSurface(x: number, z: number, ground: number, sea: number, index: WaterIndex): number | undefined {
+  if (ground < sea) return sea;
+  for (const b of index) {
+    if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) continue;
+    if (!inRing(b.w.points, x, z) || (b.w.holes ?? []).some((h) => inRing(h, x, z)) || ground > b.w.level + BANK) continue;
+    return b.w.level;
+  }
+  return undefined;
+}

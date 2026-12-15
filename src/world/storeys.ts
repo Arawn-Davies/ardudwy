@@ -20,6 +20,8 @@ const DOOR_CLEAR = 1.6;
 
 /** Ground floor level: the highest ground under the building, so no slope shows through. */
 export function floorLevel(b: Building, groundHeight: (x: number, z: number) => number): number {
+  // (decided once, where it's measured from its floor: the same in both games, whatever ground they read)
+  if (b.floor !== undefined) return b.floor + 0.03;
   const n = b.points.length / 2;
   let high = b.base;
   let cx = 0;
@@ -30,6 +32,29 @@ export function floorLevel(b: Building, groundHeight: (x: number, z: number) => 
     cz += b.points[i * 2 + 1] / n;
   }
   return Math.max(high, groundHeight(cx, cz)) + 0.03;
+}
+
+/** The highest a door stands above the street: a flight of 12 steps (facades.ts doorSteps). */
+export const MAX_FLIGHT = 2.4;
+
+/** The least a building you go into stands over its floor, to its top: a room's height of wall, and a roof. */
+const ROOM_HEIGHT = 2.6;
+
+/**
+ * `b` with its height measured up from its floor, not its lowest ground: on a slope its floor is at its highest
+ * ground (floorLevel), and a height measured from its base left its uphill wall half buried and its rooms with no
+ * headroom (half the buildings with doors had under 2.3 m). Raised by its floor's height over its base; its base,
+ * and so its walls' foot, stays where it is, the downhill side showing the extra storey a house on a slope has.
+ */
+export function buildingOnFloor<B extends Building>(b: B, groundHeight: (x: number, z: number) => number): B {
+  // its highest ground, but no more than a flight of steps above the street at its door (on a very steep plot the
+  // ground behind rises above its floor, as a house's back wall holds back the hill)
+  const street = b.door ? Math.max(b.base, groundHeight(b.door[0], b.door[1])) : Infinity;
+  const floor = Math.min(floorLevel(b, groundHeight) - 0.03, street + MAX_FLIGHT);
+  const lift = Math.max(0, floor - b.base);
+  // (one you go in by is a room's height over its floor at least, however short it's mapped: 2.6 m to its top)
+  const top = Math.max(b.top + lift, b.door ? floor + ROOM_HEIGHT : -Infinity);
+  return { ...b, top, floor };
 }
 
 /** How many window rows (storeys) fit below the eaves above floor level `floor0`. */

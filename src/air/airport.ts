@@ -3,7 +3,8 @@ import { releaseWreck, setWrecked } from "../world/wreck";
 import { inPoly } from "../world/publicLand";
 import type { Airfield } from "../world/world";
 import { type Aircraft, newAircraft } from "./flight";
-import { PLANE_THROWN_OFF, buildPlaneMesh } from "./planeMesh";
+import { PLANE_THROWN_OFF, buildPlaneMesh, spinPropeller } from "./planeMesh";
+import { showNitro } from "../player/nitroFx";
 import { AIRFIELD, type Plane, newFlight, stepPlane } from "./planes";
 import { AIRCRAFT, type AircraftKind } from "./types";
 
@@ -142,6 +143,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
     fires.push({ x, y: airGround(x, z), z, until: at + 45 });
   };
 
+  let fleetSecs = 0;
   return {
     flights,
     fleet,
@@ -158,6 +160,8 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
      * you're in.
      */
     stepFleet(secs: number, me: { x: number; z: number }, flying: Aircraft | undefined) {
+      const dt = Math.min(0.1, Math.max(0, secs - fleetSecs)); // (the time since the last step: the propellers' turn)
+      fleetSecs = secs;
       for (let i = fleet.length - 1; i >= 0; i--) {
         const f = fleet[i];
         if (f.craft.wrecked && f.wreckedAt === undefined) f.wreckedAt = secs;
@@ -195,6 +199,8 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
         }
         f.mesh.position.set(a.x, a.y, a.z);
         f.mesh.rotation.set(a.pitch, a.heading, -a.roll);
+        spinPropeller(f.mesh, a.throttle > 0 || a.speed > 1 ? Math.max(0.1, a.throttle) : 0, dt);
+        showNitro(f.mesh, !!a.boosting, secs);
       }
     },
     /** The flights: on with their runs, a wreck where one comes down (`onCrash` for the rest), the next sent out. */
@@ -205,6 +211,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
         f.mesh.visible = f.plane.phase !== "wreck" && f.plane.phase !== "landed";
         f.mesh.position.set(f.plane.x, f.plane.y + AIRCRAFT[f.plane.kind].gear, f.plane.z);
         f.mesh.rotation.set(f.plane.phase === "dive" ? -0.5 : 0, f.plane.heading, 0);
+        spinPropeller(f.mesh, 1, dt);
         if (ev === "crash") {
           onCrash(f.plane.x, f.plane.y, f.plane.z);
           leaveWreck(f.plane.x, f.plane.z, f.plane.heading, secs, f.plane.kind);

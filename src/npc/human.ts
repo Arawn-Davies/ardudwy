@@ -75,6 +75,15 @@ function colourFor(look: Part["look"], seed: number, police: boolean, dealer = f
 export const FIGURE_SCALE = 0.6;
 const STRIDE = 1.5 * FIGURE_SCALE; // metres per full cycle of the legs
 
+/** A leg's length, hip to sole, and an arm's, shoulder to hand (the figure's own units). */
+const LEG = 0.9;
+const ARM = 0.64;
+
+/** Swimming, how far forward a figure lies (radians from upright): face down, nearly flat in the water. */
+const SWIM_LEAN = 1.3;
+/** Swimming, how far its feet are lifted from where they'd stand: its back at the water's surface (walker.ts SWIM_SINK under it). */
+export const SWIM_LIFT = 0.56; // (its feet 0.2 m under: lying in the water, the head and shoulders out)
+
 /** One figure as a scene object, for the player; `animate` poses it at a point in its stride. */
 const POSE: PedestrianPose = { x: 0, z: 0, heading: 0, fallen: 0 };
 export function buildHumanFigure(seed: number): {
@@ -82,6 +91,17 @@ export function buildHumanFigure(seed: number): {
   animate: (phase: number) => void;
   /** Pose as if sitting in a car seat: legs forward, hands out to the wheel. */
   sit: () => void;
+  /**
+   * Swimming at `phase` in its stroke: lying forward, face down, the arms going round in a crawl (one over as the
+   * other pulls) and the legs kicking. Where it is in the water is the caller's (SWIM_LIFT up from its feet).
+   */
+  swim: (phase: number) => void;
+  /**
+   * Riding a bicycle (items/bikeMesh.ts, the figure where BIKE_SEAT puts it), `targets` its pedals and bars in the
+   * figure's own units (bikeMesh.ts riderTargets): each foot on its pedal (thigh and shin to it, the knee
+   * bending), leaning forward to the bars, the head up.
+   */
+  ride: (targets: { left: THREE.Vector3; right: THREE.Vector3; bars: THREE.Vector3 }) => void;
   /** Both arms up in the air, or back down. */
   cheer: (up: boolean) => void;
   /** Hold `item` in the right hand (undefined for empty), and raise the arm to aim if `aim`. */
@@ -90,23 +110,53 @@ export function buildHumanFigure(seed: number): {
   const group = new THREE.Group();
   group.scale.setScalar(FIGURE_SCALE);
   const joints: { joint: THREE.Object3D; part: Part }[] = [];
+  const knees = new Map<string, THREE.Object3D>(); // each leg's knee: its shin hangs from it
   let held = false;
   for (const part of PARTS) {
     const joint = new THREE.Group();
     joint.position.set(...part.pivot);
-    const mesh = new THREE.Mesh(
-      part.make(),
-      new THREE.MeshStandardMaterial({ color: colourFor(part.look, seed, false), roughness: 0.85 }),
-    );
-    mesh.name = part.name;
-    joint.add(mesh);
+    const material = new THREE.MeshStandardMaterial({ color: colourFor(part.look, seed, false), roughness: 0.85 });
+    if (part.name.endsWith("Leg")) {
+      // a leg in two, thigh and shin, hinged at the knee (straight, it's the one box it was)
+      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.15, LEG / 2, 0.17).translate(0, -LEG / 4, 0), material);
+      thigh.name = part.name;
+      const knee = new THREE.Group();
+      knee.position.y = -LEG / 2;
+      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.15, LEG / 2, 0.17).translate(0, -LEG / 4, 0), material);
+      shin.name = part.name.replace("Leg", "Shin");
+      knee.add(shin);
+      joint.add(thigh, knee);
+      knees.set(part.name, knee);
+    } else {
+      const mesh = new THREE.Mesh(part.make(), material);
+      mesh.name = part.name;
+      joint.add(mesh);
+    }
     group.add(joint);
     joints.push({ joint, part });
   }
+  group.rotation.order = "YXZ"; // (turned to face its way first, then lying forward to swim)
+  /** Back to standing: every joint at its pivot, knees straight, upright (after riding, which moves them). */
+  const stand = () => {
+    group.rotation.x = 0;
+    for (const { joint, part } of joints) {
+      joint.position.set(...part.pivot);
+      joint.rotation.set(0, 0, 0);
+    }
+    for (const k of knees.values()) k.rotation.x = 0;
+  };
+  /** The angle (about x) a limb hanging straight down turns to point from `from` to `to` (y, z), as rotation.x. */
+  const aim = (fy: number, fz: number, ty: number, tz: number) => Math.atan2(-(tz - fz), -(ty - fy));
   return {
     group,
     animate(phase: number) {
+      stand();
       for (const { joint, part } of joints) joint.rotation.x = part.swing * Math.sin(phase) * part.reach;
+      // the knee bends as the leg swings back (the heel coming up), straight as it reaches forward
+      for (const { joint, part } of joints) {
+        const knee = knees.get(part.name);
+        if (knee) knee.rotation.x = Math.min(0, joint.rotation.x) * 1.4;
+      }
       if (held) joints.find((j) => j.part.name === "rightArm")!.joint.rotation.x = Math.PI / 2; // aiming
     },
     hold(item: THREE.Object3D | undefined, aim: boolean) {
@@ -128,7 +178,49 @@ export function buildHumanFigure(seed: number): {
         }
       }
     },
+    swim(phase: number) {
+      group.rotation.x = -SWIM_LEAN;
+      for (const { joint, part } of joints) {
+        if (part.name === "leftArm") joint.rotation.x = Math.PI + phase; // (straight up past the head, then pulling)
+        else if (part.name === "rightArm") joint.rotation.x = phase;
+        else if (part.name.endsWith("Leg")) joint.rotation.x = part.swing * 0.35 * Math.sin(phase * 3);
+        else joint.rotation.x = 0;
+      }
+    },
+    ride({ left, right, bars }) {
+      stand();
+      // each foot on its pedal: the thigh and shin to it (two equal bones), the knee forward
+      for (const [name, pedal] of [["leftLeg", left], ["rightLeg", right]] as const) {
+        const { joint, part } = joints.find((j) => j.part.name === name)!;
+        const [, hy, hz] = part.pivot;
+        const d = Math.min(Math.hypot(pedal.y - hy, pedal.z - hz), LEG * 0.999);
+        const bend = Math.acos(d / LEG); // (each bone half the leg: the triangle's base angle)
+        joint.rotation.x = aim(hy, hz, pedal.y, pedal.z) + bend;
+        knees.get(name)!.rotation.x = -2 * bend;
+      }
+      // leaning forward from the hips until the hands reach the bars (the arms straight to them)
+      const hip = PARTS.find((p) => p.name === "torso")!.pivot;
+      const arm = PARTS.find((p) => p.name === "rightArm")!;
+      const up = arm.pivot[1] - hip[1];
+      const shoulder = (lean: number) => ({ y: hip[1] + up * Math.cos(lean), z: hip[2] - up * Math.sin(lean) });
+      let lo = 0, hi = 1.4;
+      for (let k = 0; k < 30; k++) {
+        const mid = (lo + hi) / 2, s = shoulder(mid);
+        if (Math.hypot(bars.y - s.y, bars.z - s.z) > ARM) lo = mid;
+        else hi = mid;
+      }
+      const lean = (lo + hi) / 2, s = shoulder(lean);
+      for (const { joint, part } of joints) {
+        if (part.name.endsWith("Leg")) continue;
+        const ry = part.pivot[1] - hip[1];
+        joint.position.set(part.pivot[0], hip[1] + ry * Math.cos(lean), hip[2] - ry * Math.sin(lean));
+        if (part.name === "torso") joint.rotation.x = -lean;
+        else if (part.name.endsWith("Arm")) joint.rotation.x = aim(s.y, s.z, bars.y, bars.z);
+        else joint.rotation.x = -lean * 0.4; // (the head up, looking ahead)
+      }
+    },
     sit() {
+      stand();
       for (const { joint, part } of joints) {
         if (part.name.endsWith("Leg")) joint.rotation.x = Math.PI / 2;
         else if (part.name.endsWith("Arm")) joint.rotation.x = 1.1;

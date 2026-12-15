@@ -30,13 +30,19 @@ beyond come from OS Terrain 50.
 - **Ways through.** Walls and fences always have a gap where a road or path crosses them. Every
   field and yard has at least one gateway.
 - **Harlech castle.** Built to its real plan: G.T. Clark's measured description (1884), the old plans,
-  and photographs (sources in `docs/castle-reference.md`). Its gate passage runs through the gatehouse
+  and photographs (sources in `docs/castle-reference.md`). Its corner towers are drums 10.4 m
+  across, with battered feet, string courses and battlements; the gatehouse's towers and stair
+  turrets are round too, and the curtains are battlemented along their outer edges. (That's only
+  how they're drawn: what you walk on and bump into is still the survey's.) Its gate passage runs through the gatehouse
   under an arch, from the inner ward to the bridge over the ditch. There's the hall's screens passage
   out to the west, and a postern in the north curtain. A stair climbs the gate porch to the gatehouse's
   first-floor door. Another climbs the inner faces of the east and south curtains, turning at a
   landing, to the wall-walk behind the parapet.
 - **Slopes.** On foot you can climb a steep street but not a cliff (anything over about 48°). Kerbs
   and stairs are no trouble.
+- **Terraces.** A row of houses mapped as one long building is split into its houses, each with its own
+  door, colours, roof and chimneys. That's a row mapped as homes, or one mapped only as a building that
+  stands two storeys high in a street of others (out in the fields a long building is a barn).
 - **Buildings.** Most have a front door facing the nearest road: E goes in. Inside is a room the
   shape of the building, furnished to suit it: a counter and shelves in a shop, a bar in a pub, pews
   in a chapel, a table and sofa in a house. Taller houses have stairs to each floor. You can see
@@ -66,7 +72,8 @@ beyond come from OS Terrain 50.
 
 ### Cars
 
-A new game starts on foot by the health centre in Harlech, your car parked nearby; a saved game carries on
+A new game starts on foot by the health centre in Harlech, your car parked nearby (always on dry ground, never
+in the reservoir); a saved game carries on
 where you were, on your feet if you'd been flying. V brings the car to you on the nearest road.
 Cars are hatchbacks (small, about 84 mph flat out) or SUVs (bigger and stronger, about 98 mph).
 
@@ -88,7 +95,28 @@ Cars are hatchbacks (small, about 84 mph flat out) or SUVs (bigger and stronger,
 
 ### Bicycles
 
-Bicycles stand about the towns (blue on the map). E gets on and off; it goes where you leave it.
+Bicycles stand about the towns (blue on the map). E gets on and off; it goes where you leave it. You pedal:
+the cranks turn with the distance you ride, your feet on the pedals.
+
+### Motorbikes
+
+Motorbikes stand on their side stands about the towns, fewer than the bicycles, and show on the map as
+bikes do. E gets on and off. A motorbike pulls a little harder than a car, tops out at about 105 mph, and leans
+into the turns, more the faster and tighter you go.
+
+### Nitrous
+
+Hold Shift (L3 on a controller) in a car, on a bike or motorbike, or in an aircraft for a burst of power. The
+tank lasts six seconds, fills again in fifteen, and run dry it waits for a fifth of a tank before it burns again.
+The vehicle line under the place name, and a NITROUS bar over the speed (blue, orange while it burns), show
+how much is left. While it burns, flames roar from the exhausts and the view widens with the speed.
+
+### Water
+
+The sea, the lakes, the reservoir and the rivers are water. No car or bike drives into them; an aircraft that
+lands on water, or rolls onto it, ditches. On foot you wade the shallows on the bottom and swim out of your
+depth: slowly, your head and shoulders out, no jumping, and a fall into water doesn't hurt. Swim to a low bank and
+you climb out.
 
 ### Trains and coaches
 
@@ -122,6 +150,9 @@ on the airside except the staff, a fire engine and an ambulance.
 
 - **Parked planes.** The apron has one of each airliner as well as light aircraft, and more stand
   outside the hangars. Take one and another is wheeled out shortly.
+- **The tug.** Stopped on the ground at the airfield, V (R3) calls the tug. It tows you out to the
+  end of the runway and lines you up for take-off. It takes the straight way there, across the
+  grass and past whatever's parked.
 - **Air traffic.** Flights come and go all the time, mostly light aircraft with the odd airliner.
   One in a hundred dives on wherever you are.
 - **Landing and crashing.** Land gently with the wings level. Flying into a building or the castle
@@ -249,14 +280,15 @@ unlocked and you're reminded once.
 God Mode, in the pause menu, bends the rules while it's switched on. It's kept between visits. Its
 quick actions come first, at the top: the spawns, every weapon, five of everything, full health,
 £1,000, sobering up, mending the car and starting a disaster.
-- **Rules you can switch off.** Infinite health, sanity or ammo, rapid fire, no car damage, and the
+- **Rules you can switch off.** Infinite health, sanity or ammo, rapid fire, indestructible vehicles (cars, bikes
+  and aircraft: they bump down, stop at a wall and float, and never wreck), and the
   wanted level held at any number of stars. Infinite health is on to start with, and `god on` in the
   console turns it on: then nothing hurts you at all, not a fall, a train or a burning car.
 - **What you can tune.** The speed of time, walking speed, car power, traffic, fixed weather and
   the time of day.
 - **What it can hand you.** Every weapon, five of every substance (or five of one you choose), full
   health, £1,000, a repaired car, and teleporting to any town, station or pub.
-- **Spawning.** A car, a bicycle, a light aircraft, a twin-jet or a wide-body.
+- **Spawning.** A car, a bicycle, a motorbike, a light aircraft, a twin-jet or a wide-body.
 
 The command console (`` ` ``) does much of the same from the keyboard. See
 [controls.md](controls.md#the-command-console).

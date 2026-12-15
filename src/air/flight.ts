@@ -4,6 +4,7 @@
  * wings-level touchdown counts as a landing.
  */
 
+import { burnNitrous } from "../player/car";
 import { AIRCRAFT, type AircraftKind } from "./types";
 
 export type Aircraft = {
@@ -25,13 +26,19 @@ export type Aircraft = {
   wrecked: boolean;
   /** Metres a second, up positive. */
   climb: number;
+  /** The nitrous tank, 0 to 1 (unset full), and whether it's burning (car.ts burnNitrous). */
+  nitrous?: number;
+  boosting?: boolean;
+  /** Indestructible (God Mode's "vehicles are indestructible"): it bumps down, stops at a wall, floats. */
+  unbreakable?: boolean;
 };
 
 /** Each -1 to 1 (throttle: up/down change; the rest held deflections). */
 /** A stick this close to the middle is let go (a stick at rest, or controls easing back, are never quite 0). */
 const HANDS_OFF = 0.03;
 
-export type FlightInput = { throttle: number; pitch: number; roll: number; yaw: number };
+/** `nitro`: Shift held (L3 on a controller), burning nitrous (car.ts burnNitrous) for more thrust. */
+export type FlightInput = { throttle: number; pitch: number; roll: number; yaw: number; nitro?: boolean };
 
 // each kind's thrust, drag, take-off and stalling speeds, rates and size: see types.ts
 const G = 9.8;
@@ -67,7 +74,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
     a.climb = 0;
     return undefined;
   }
-  const thrust = a.throttle * THRUST;
+  const thrust = a.throttle * THRUST * burnNitrous(a, !!input.nitro && a.throttle > 0, dt);
   // on the ground with the throttle closed, holding it back (S) is the brakes
   const braking = a.grounded && a.throttle === 0 && input.throttle < 0 ? BRAKE : 0;
   const drag = a.speed * a.speed * DRAG + (a.grounded ? ROLLING + braking : 0);
@@ -129,9 +136,43 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
       a.climb = 0;
       return "landed";
     }
+    if (a.unbreakable) {
+      // indestructible: down on its wheels however it came, a good deal slower, and nothing broken
+      a.grounded = true;
+      a.pitch = 0;
+      a.roll = 0;
+      a.climb = 0;
+      a.speed *= 0.3;
+      return undefined;
+    }
     a.wrecked = true;
     a.speed = 0;
     return "crash";
   }
   return undefined;
+}
+
+/**
+ * What a step met besides the ground, the same in both games: `into` where it's pushed clear to, if it was
+ * flown into a building or the castle below its top; `wet` if it's over water. Into a building is a crash,
+ * except slowly on the ground (it stops against it); touching down on water, or rolling onto it, is ditching. An indestructible one
+ * stops against the wall and floats. Returns the step's event, "crash" if this wrecked it.
+ */
+export function meetObstacles(a: Aircraft, ev: ReturnType<typeof stepAircraft>, into: { x: number; z: number } | undefined, wet: boolean): ReturnType<typeof stepAircraft> {
+  if (into && !a.wrecked) {
+    if ((a.grounded && a.speed < 12) || a.unbreakable) {
+      a.x = into.x;
+      a.z = into.z;
+      a.speed = 0;
+    } else {
+      a.wrecked = true;
+      return "crash";
+    }
+  }
+  // (down on water, by landing there or rolling onto it: ditched)
+  if ((ev === "landed" || a.grounded) && wet && !a.unbreakable) {
+    a.wrecked = true;
+    return "crash";
+  }
+  return ev;
 }

@@ -68,3 +68,13 @@ def test_the_unnamed_health_centre_on_ffordd_morfa_is_named():
     osm = {"ways": [{"id": 1559238425, "tags": {"building": "civic"}, "points": ring(258080, 331710, 258110, 331740)}]}
     out = build_places(places, osm, CFG)
     assert [(a["name"], a["kind"]) for a in out["areas"]] == [("Ardudwy Health Centre", "health_centre")]
+
+
+def test_the_airfield_comes_out_as_a_named_area_and_a_place_on_the_map():
+    places = normalise_places(RAW, fake_to_bng, "2026-12-13")
+    osm = {"ways": [{"id": 273873117, "tags": {"aeroway": "aerodrome", "name": "Llanbedr Airfield"}, "points": ring(256600, 336000, 257600, 337000)}]}
+    out = build_places(places, osm, CFG)
+    assert [(a["name"], a["kind"]) for a in out["areas"]] == [("Llanbedr Airfield", "aerodrome")]
+    field = [p for p in out["places"] if p["kind"] == "aerodrome"]
+    assert [p["name"] for p in field] == ["Llanbedr Airfield"]
+    assert (field[0]["x"], field[0]["z"]) == (256600 + 500 - 258100, 331250 - (336000 + 500))

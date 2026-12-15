@@ -12,27 +12,8 @@ import { deckFloor, decksFromJson } from "../../../src/world/bridges";
 import { WALKER_RADIUS } from "../../../src/player/walker";
 import { createPlayer, loadGame, setDecks, setSolids } from "../../../src/shared/port";
 
-const WORLD = "ports/build/world/";
+import { WORLD, bakedFloor } from "./bakedWorld";
 const baked = existsSync(WORLD + "solids.bin") && existsSync(WORLD + "floor.bin") && existsSync(WORLD + "pack.json");
-
-/** The baked floor (floor.bin), as the native game reads it: the ground under the castle. */
-function bakedFloor() {
-  const f = JSON.parse(readFileSync(WORLD + "pack.json", "utf8")).floor;
-  const raw = readFileSync(WORLD + f.file);
-  const grid = new Uint16Array(raw.buffer, raw.byteOffset, raw.byteLength / 2);
-  const n = f.samples;
-  const index = new Map<string, number>(f.tiles.map(([tx, tz]: [number, number], k: number) => [`${tx},${tz}`, k]));
-  return (x: number, z: number) => {
-    const tx = Math.floor(x / f.tileSize), tz = Math.floor(z / f.tileSize);
-    const k = index.get(`${tx},${tz}`);
-    if (k === undefined) return 0;
-    const fx = (x - tx * f.tileSize) / f.step, fz = (z - tz * f.tileSize) / f.step;
-    const i = Math.min(Math.floor(fx), n - 2), j = Math.min(Math.floor(fz), n - 2);
-    const u = fx - i, v = fz - j;
-    const h = (a: number, b: number) => grid[k * n * n + b * n + a] * f.height.scale + f.height.offset;
-    return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
-  };
-}
 
 /** The baked blocks: footprints, the buildings' and castle's spans, and the castle's 1 m cells. */
 function bakedBlocks() {

@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { expect, test } from "vitest";
-import { buildFacadeGeometries } from "./facades";
+import { describe, expect, it, test } from "vitest";
+import { STEP_RISE, buildFacadeGeometries, doorSteps } from "./facades";
 
 const RECT = [0, 0, 10, 0, 10, 6, 0, 6];
 const house = { id: 1, base: 0, top: 8, points: RECT, kind: "house", door: [5, 6] as [number, number] };
@@ -96,4 +96,71 @@ test("a building too short for a window gets none, and short walls get none", ()
   expect(quads(buildFacadeGeometries([shed], flat).glass)).toHaveLength(0);
   const narrow = { id: 3, base: 0, top: 6, points: [0, 0, 1.2, 0, 1.2, 1.2, 0, 1.2] };
   expect(quads(buildFacadeGeometries([narrow], flat).glass)).toHaveLength(0);
+});
+
+describe("doorSteps: a flight up to a door above the street, each tread a solid block", () => {
+  // the house's floor at 1.4 m (its back on a rise), the street outside the door at 0
+  const slope = (_x: number, z: number) => (z < 3 ? 1.37 : 0);
+  const steps = doorSteps(house, slope);
+  it("climbs 1.4 m in risers no higher than a step (7 of 0.2 m), out from the door", () => {
+    expect(steps.length).toBe(7);
+    const tops = steps.map((s) => s.top);
+    for (let k = 1; k < tops.length; k++) expect(tops[k - 1] - tops[k]).toBeCloseTo(0.2, 2); // (down, away from the door)
+    expect(Math.max(...tops)).toBeCloseTo(1.4, 1);
+    for (const s of steps) expect(Math.min(...s.points.filter((_, i) => i % 2 === 1))).toBeGreaterThanOrEqual(6 - 1e-6); // (outside the wall, z 6)
+  });
+  it("is none for a door at the street's own level", () => {
+    expect(doorSteps(house, flat)).toEqual([]);
+  });
+  it("draws each tread closed: its top, front, both sides (the slab had a front and a top only)", () => {
+    const g = buildFacadeGeometries([house], slope).steps;
+    const p = g.getAttribute("position"), n = g.getAttribute("normal");
+    let sides = 0;
+    for (let k = 0; k < p.count; k++) if (Math.abs(n.getX(k)) > 0.9 && p.getZ(k) > 6 - 1e-6) sides++;
+    expect(sides, "side faces on the steps").toBeGreaterThanOrEqual(7 * 2 * 4);
+  });
+});
+
+describe("doorSteps on a slope: each step on the ground under it, none floating, the flight ending where it meets the ground", () => {
+  it("steps down a street falling away from the door stand on it, each its own height", () => {
+    const fall = (_x: number, z: number) => (z < 3 ? 1.37 : z < 6.2 ? 0 : -(z - 6.2) * 0.5);
+    for (const st of doorSteps(house, fall)) {
+      const zs = st.points.filter((_, i) => i % 2 === 1);
+      const zMid = (Math.min(...zs) + Math.max(...zs)) / 2;
+      expect(st.bottom, "down to the ground under it").toBeLessThanOrEqual(fall(5, zMid) + 1e-6);
+    }
+  });
+  it("up a street rising from the door: fewer steps, none buried", () => {
+    const rise = (_x: number, z: number) => (z < 3 ? 1.37 : z < 6.2 ? 0 : (z - 6.2) * 2);
+    const steps = doorSteps(house, rise);
+    expect(steps.length).toBeLessThan(7);
+    for (const st of steps) {
+      const zs = st.points.filter((_, i) => i % 2 === 1);
+      expect(st.top).toBeGreaterThan(rise(5, Math.max(...zs)) - 0.05);
+    }
+  });
+});
+
+test("a flight of steps out through a front garden's wall: the wall has a gate there, as the house's path", async () => {
+  const { doorWays } = await import("./facades");
+  const { openAtRoads } = await import("./barriers");
+  const slope = (_x: number, z: number) => (z < 3 ? 1.37 : 0);
+  const ways = doorWays([house], slope);
+  expect(ways.length).toBe(1);
+  // the garden wall, 1.5 m out from the house's front (z 6), across the flight's line
+  const wall = { id: "w", kind: "wall", points: [-5, 7.5, 15, 7.5] };
+  const opened = openAtRoads([wall], ways);
+  expect(opened.length, "the wall in two, a gate between").toBe(2);
+  const gapAt = (x: number) => !opened.some((b) => Math.min(b.points[0], b.points[2]) <= x && Math.max(b.points[0], b.points[2]) >= x);
+  expect(gapAt(5), "open across the flight (the door at x 5)").toBe(true);
+  expect(doorWays([house], () => 0), "no flight, no path").toEqual([]);
+});
+
+test("down a street falling away from the door, the flight goes on down until its last step is one riser off the ground", () => {
+  const fall = (_x: number, z: number) => (z < 3 ? 1.37 : z < 6.2 ? 0 : -(z - 6.2) * 0.5);
+  const steps = doorSteps(house, fall);
+  const last = steps[steps.length - 1];
+  const zs = last.points.filter((_, i) => i % 2 === 1);
+  const lowest = Math.min(fall(5, Math.min(...zs)), fall(5, Math.max(...zs)));
+  expect(last.top - lowest, "the bottom step: a step up from the ground, not a wall").toBeLessThanOrEqual(STEP_RISE + 0.15);
 });

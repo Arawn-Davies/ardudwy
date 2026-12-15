@@ -7,13 +7,18 @@
  * it through the same path.
  */
 
-/** A touch screen with no fine pointer (a phone or tablet), or asked for with ?touch=1. */
+/**
+ * A phone or tablet: a touch screen that's the main pointer, or a phone's own browser; or asked for with
+ * ?touch=1. (Not "no fine pointer anywhere": Chrome on many Android phones reports one, and its controls never
+ * showed. A touchscreen laptop's main pointer is its trackpad: fine, so it's left out.)
+ */
 export function wantsTouch(): boolean {
   if (typeof window === "undefined") return false;
   if (/[?&]touch=1/.test(window.location.search)) return true;
+  if ((navigator.maxTouchPoints ?? 0) === 0) return false;
   const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-  const fine = window.matchMedia?.("(any-pointer: fine)").matches ?? false;
-  return (navigator.maxTouchPoints ?? 0) > 0 && coarse && !fine;
+  // (Chrome's desktop-site mode on a phone hides it as Linux, but still says Android)
+  return coarse || /Android|iPhone|iPad|iPod|Mobile/.test(navigator.userAgent ?? "");
 }
 
 type Button = { pressed: boolean; value: number };

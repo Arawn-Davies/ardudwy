@@ -61,7 +61,7 @@ test("keepAboveGround holds the camera exactly at the clearance when resting on 
   expect(p.y).toBe(52);
 });
 
-// --- easing: the free camera builds up speed and drifts to a stop ---
+// --- easing: the free camera builds up speed, and stops when you let go ---
 const fly = (p: THREE.Vector3, v: THREE.Vector3, input: typeof still, seconds: number) => {
   for (let i = 0; i < seconds * 60; i++) stepFly(p, 0, 0, input, 1 / 60, v);
 };
@@ -76,11 +76,40 @@ test("pushing forward, the camera gathers speed over about a second rather than 
   expect(v.length()).toBeLessThanOrEqual(22 + 1e-6);
 });
 
-test("letting go, it drifts to a stop", () => {
+test("letting go, it stops at once: the camera moves only while a key's held", () => {
   const p = new THREE.Vector3();
   const v = new THREE.Vector3(0, 0, -22);
-  fly(p, v, still, 0.1);
-  expect(v.length()).toBeGreaterThan(5);
-  fly(p, v, still, 2);
-  expect(v.length()).toBeLessThan(0.5);
+  fly(p, v, still, 1 / 60);
+  expect(v.length()).toBe(0);
+  const at = p.clone();
+  fly(p, v, still, 1);
+  expect(p.distanceTo(at)).toBe(0);
+});
+
+test("letting go of one key, it stops that way only (still turning right while it stops going forward)", () => {
+  const p = new THREE.Vector3();
+  const v = new THREE.Vector3();
+  fly(p, v, { ...still, forward: 1, right: 1 }, 2);
+  fly(p, v, { ...still, right: 1 }, 1 / 60);
+  expect(Math.abs(v.z), "forward (north, -z): stopped").toBeLessThan(1e-6);
+  expect(v.x, "right (east): still going").toBeGreaterThan(20);
+});
+
+test("the keys flying free: W A S D move, Space up, Shift down, C faster", async () => {
+  const { flyInput } = await import("./flyCamera");
+  const held = (...k: string[]) => new Set(k);
+  expect(flyInput(held("KeyW", "KeyD"))).toEqual({ forward: 1, right: 1, up: 0, boost: false });
+  expect(flyInput(held("Space")).up).toBe(1);
+  expect(flyInput(held("ShiftLeft")).up).toBe(-1);
+  expect(flyInput(held("ShiftRight")).up).toBe(-1);
+  expect(flyInput(held("KeyC"))).toEqual({ forward: 0, right: 0, up: 0, boost: true });
+  expect(flyInput(held("KeyS", "KeyA", "KeyC", "Space"))).toEqual({ forward: -1, right: -1, up: 1, boost: true });
+});
+
+test("flying free on a controller (the web game's pad, sent as keys): the stick moves, A up, B down, L3 faster", async () => {
+  const { flyInput } = await import("./flyCamera");
+  const fromPad = new Set(["KeyC", "ShiftLeft", "Space"]);
+  expect(flyInput(new Set(["KeyC"]), { x: 0, y: 0 }, fromPad)).toEqual({ forward: 0, right: 0, up: -1, boost: false });
+  expect(flyInput(new Set(["ShiftLeft"]), { x: 0, y: 0 }, fromPad)).toEqual({ forward: 0, right: 0, up: 0, boost: true });
+  expect(flyInput(new Set(), { x: 0.5, y: 1 }, new Set())).toEqual({ forward: 1, right: 0.5, up: 0, boost: false });
 });

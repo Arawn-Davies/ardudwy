@@ -4,7 +4,7 @@
  * follow camera, the place names, the language, the look), so the two versions can't drift apart.
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
-import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, HOP_CLEAR, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
+import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, HOP_CLEAR, WALKER_RADIUS, followCamera, lookDirection, stepWalker, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "../world/obstacles";
 import { type Decks, deckFloor, decksFromJson } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
@@ -25,8 +25,8 @@ import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem
 import { CAR_LENGTH, besideCar, createTrainService } from "../world/trainService";
 import { avoidPedestrians } from "../npc/pedestrians";
 import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate, zoneTest } from "../world/reservoir";
-import { type Water, parseWater } from "../world/water";
-import { PUBLIC_WAYS, RESERVOIR_WATER, inPoly } from "../world/publicLand";
+import { type Water, type WaterIndex, indexWater, parseWater, waterSurface } from "../world/water";
+import { PUBLIC_WAYS, RESERVOIR_WATER } from "../world/publicLand";
 import { scatterIndoors } from "../items/pickups";
 import { floorLevel } from "../world/storeys";
 import { MAX_POLICE, createCombat } from "../combat/session";
@@ -39,7 +39,9 @@ import { SLOTS, WEAPONS, wheelPick } from "../combat/weapons";
 import { mapMarkers } from "../ui/mapMarkers";
 import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach, spawnPlane } from "../air/airport";
-import { type Aircraft, stepAircraft } from "../air/flight";
+import { type Aircraft, meetObstacles, stepAircraft } from "../air/flight";
+import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
+import { AIRFIELD } from "../air/planes";
 import { AIRCRAFT } from "../air/types";
 import { alarm, damage } from "../npc/behaviour";
 import { createDisasterRun } from "../world/disasters";
@@ -72,12 +74,15 @@ import { parseRailway, type Railway } from "../world/railway";
 import { applyKeys, digitChoice, keymapJson } from "../input/keymap";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
 import { type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
-import { buildHumanFigure, strideAfter } from "../npc/human";
+import { SWIM_LIFT, buildHumanFigure, strideAfter } from "../npc/human";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
-import { BIKE_SEAT, buildBikeMesh } from "../items/bikeMesh";
-import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, newCar, stepCar } from "../player/car";
+import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_POWER, MOTORBIKE_SEED, MOTORBIKE_TOP, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "../items/motorbikes";
+import { buildMotorbikeMesh, turnMotorbike } from "../items/motorbikeMesh";
+import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "../items/bikeMesh";
+import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, newCar, nitrousText, stepCar } from "../player/car";
 import { coast, driveStep } from "../player/drive";
 import { buildCarMesh, setCarPaint, setCarShape } from "../player/carMesh";
+import { nitroFov, showNitro } from "../player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor } from "../player/carKinds";
 import { type RoadIndex, buildRoadIndex, onRoad } from "../world/roadIndex";
 
@@ -178,6 +183,9 @@ export type View = {
   /** On foot, at the wheel, flying an aircraft or the free camera; how fast (mph) when driving. */
   mode: "walk" | "drive" | "pilot" | "fly";
   mph: number;
+  /** In a vehicle, its nitrous tank (0 to 1; -1 on foot), and whether it's burning: the bar over the speed. */
+  nitroTank: number;
+  nitroOn: boolean;
   /** A panel of text over the game (the timetable), or "". */
   panel: string;
   /** Aiming with a rifle: how far the scope's dark ring has come in (0 to 1). */
@@ -219,7 +227,7 @@ let you:
       /** The aircraft you're flying, if you are. */
       flying: () => Aircraft | undefined;
       /** God Mode: a car or bicycle beside you (aircraft not yet), and mending your car. */
-      spawn: (kind: "car" | "plane" | "jet" | "widebody" | "bike") => string;
+      spawn: (kind: "car" | "plane" | "jet" | "widebody" | "bike" | "motorbike") => string;
       repairCar: () => void;
       /** Where you are and what you're in, as the web game saves it (indoors: on the doorstep). */
       snapshot: () => Pick<SaveState, "mode" | "camera" | "yaw" | "pitch" | "walker" | "car">;
@@ -233,7 +241,7 @@ let you:
     }
   | undefined;
 /** The bicycles parked about the place (the web game's 90, in its colours), once the town's made. */
-let bikes: { x: number; z: number; heading: number; mesh: THREE.Group }[] = [];
+let bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean }[] = [];
 
 /** The fighting, the police, your health: the web game's own (combat/session.ts), once the town's made. */
 let combat: ReturnType<typeof createCombat> | undefined;
@@ -276,16 +284,7 @@ export function setWater(json: unknown): number {
   } catch {
     waterBodies = [];
   }
-  waterBoxes = waterBodies.map((w) => {
-    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    for (let i = 0; i < w.points.length; i += 2) {
-      x0 = Math.min(x0, w.points[i]);
-      x1 = Math.max(x1, w.points[i]);
-      z0 = Math.min(z0, w.points[i + 1]);
-      z1 = Math.max(z1, w.points[i + 1]);
-    }
-    return { w, x0, z0, x1, z1 };
-  });
+  waterBoxes = indexWater(waterBodies);
   buildReservoirZone();
   return waterBodies.length;
 }
@@ -295,14 +294,10 @@ function buildReservoirZone() {
   inReservoir = lake ? zoneTest(lake.points, townRoads.filter((r) => PUBLIC_WAYS.includes(r.kind)), 6) : () => false;
 }
 /** Water a car can't drive into: the sea (or a surge's flood) where the ground's below it, a lake, the reservoir. */
-// (each body's box first, cheap; a bridge's deck stands above the water, so it isn't wet)
-let waterBoxes: { w: Water; x0: number; z0: number; x1: number; z1: number }[] = [];
-const wetAt = (floorAt: FloorAt, x: number, z: number) => {
-  const floor = floorAt(x, z);
-  if (floor < look.SEA_LEVEL + floodRise - 0.25) return true;
-  for (const b of waterBoxes) if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && inPoly(b.w.points, x, z) && !(b.w.holes ?? []).some((h) => inPoly(h, x, z)) && !(floor > b.w.level + 0.5)) return true; // (an island's dry)
-  return false;
-};
+// (water.ts waterSurface, as the web game's; a bridge's deck stands above the water, so it isn't wet)
+let waterBoxes: WaterIndex = [];
+const surfaceOver = (floorAt: FloorAt, x: number, z: number) => waterSurface(x, z, floorAt(x, z), look.SEA_LEVEL + floodRise, waterBoxes);
+const wetAt = (floorAt: FloorAt, x: number, z: number) => surfaceOver(floorAt, x, z) !== undefined;
 
 export function setAirfield(json: unknown): number {
   const a = json as Airfield;
@@ -473,49 +468,56 @@ export function moversFrame(camX = NaN, camZ = NaN) {
   const tints = new Map<number, number[]>();
   const looks = new Map<number, { alpha: number; unlit: boolean }>();
   const one = new THREE.Matrix4(), each = new THREE.Matrix4(), c = new THREE.Color();
-  const walk = (o: THREE.Object3D) => {
-    if (!o.visible) return;
-    const m = o as THREE.Mesh;
-    if (m.isMesh && m.geometry?.getAttribute("position")) {
-      let id = moverIds.get(m);
-      if (id === undefined) {
-        id = moverNext++;
-        moverIds.set(m, id);
-        added.push({ ...meshShape(m), id });
-        const mat0 = m.material as THREE.MeshStandardMaterial;
-        if (mat0?.color) moverBaked.set(id, mat0.color.clone());
-      }
-      // see-through (flames, smoke): its opacity, unlit, and its colour now against the one first sent
-      const mat = m.material as THREE.MeshBasicMaterial;
-      looks.set(id, { alpha: mat?.transparent ? mat.opacity : 1, unlit: !!(mat as { isMeshBasicMaterial?: boolean })?.isMeshBasicMaterial });
-      const list = by.get(id) ?? [];
-      const cols = tints.get(id) ?? [];
-      const inst = m as THREE.InstancedMesh;
-      if (inst.isInstancedMesh) {
-        // each copy: the mesh's place times the copy's own, in its own colour
-        for (let k = 0; k < inst.count; k++) {
-          inst.getMatrixAt(k, one);
-          if (one.elements[0] === 0 && one.elements[5] === 0 && one.elements[10] === 0) continue; // hidden (scaled to nothing)
-          each.multiplyMatrices(m.matrixWorld, one);
-          // too far off to see (the pickups are all over the map): left out
-          if (Number.isFinite(cullX) && Math.hypot(each.elements[12] - cullX, each.elements[14] - cullZ) > 600) continue;
-          list.push(...each.elements);
-          if (inst.instanceColor) {
-            inst.getColorAt(k, c);
-            cols.push(c.r, c.g, c.b);
-          } else cols.push(1, 1, 1);
+  // (a loop, not a closure calling itself: in QuickJS such a closure holds itself, and with it this frame's
+  // maps and matrices, past the call; only the full collector frees that cycle, a 160 ms stop each time)
+  const stack: THREE.Object3D[] = [];
+  const walk = (root: THREE.Object3D) => {
+    stack.push(root);
+    while (stack.length) {
+      const o = stack.pop()!;
+      if (!o.visible) continue;
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.geometry?.getAttribute("position")) {
+        let id = moverIds.get(m);
+        if (id === undefined) {
+          id = moverNext++;
+          moverIds.set(m, id);
+          added.push({ ...meshShape(m), id });
+          const mat0 = m.material as THREE.MeshStandardMaterial;
+          if (mat0?.color) moverBaked.set(id, mat0.color.clone());
         }
-      } else {
-        list.push(...m.matrixWorld.elements);
-        const base = moverBaked.get(id);
-        const now = mat?.color;
-        if (base && now && !base.equals(now)) cols.push(base.r ? now.r / base.r : 1, base.g ? now.g / base.g : 1, base.b ? now.b / base.b : 1);
-        else cols.push(1, 1, 1);
+        // see-through (flames, smoke): its opacity, unlit, and its colour now against the one first sent
+        const mat = m.material as THREE.MeshBasicMaterial;
+        looks.set(id, { alpha: mat?.transparent ? mat.opacity : 1, unlit: !!(mat as { isMeshBasicMaterial?: boolean })?.isMeshBasicMaterial });
+        const list = by.get(id) ?? [];
+        const cols = tints.get(id) ?? [];
+        const inst = m as THREE.InstancedMesh;
+        if (inst.isInstancedMesh) {
+          // each copy: the mesh's place times the copy's own, in its own colour
+          for (let k = 0; k < inst.count; k++) {
+            inst.getMatrixAt(k, one);
+            if (one.elements[0] === 0 && one.elements[5] === 0 && one.elements[10] === 0) continue; // hidden (scaled to nothing)
+            each.multiplyMatrices(m.matrixWorld, one);
+            // too far off to see (the pickups are all over the map): left out
+            if (Number.isFinite(cullX) && Math.hypot(each.elements[12] - cullX, each.elements[14] - cullZ) > 600) continue;
+            list.push(...each.elements);
+            if (inst.instanceColor) {
+              inst.getColorAt(k, c);
+              cols.push(c.r, c.g, c.b);
+            } else cols.push(1, 1, 1);
+          }
+        } else {
+          list.push(...m.matrixWorld.elements);
+          const base = moverBaked.get(id);
+          const now = mat?.color;
+          if (base && now && !base.equals(now)) cols.push(base.r ? now.r / base.r : 1, base.g ? now.g / base.g : 1, base.b ? now.b / base.b : 1);
+          else cols.push(1, 1, 1);
+        }
+        by.set(id, list);
+        tints.set(id, cols);
       }
-      by.set(id, list);
-      tints.set(id, cols);
+      for (let k = o.children.length - 1; k >= 0; k--) stack.push(o.children[k]); // (in the order the tree has them)
     }
-    for (const c of o.children) walk(c);
   };
   // each thing on its own: left out when it's too far off to see (how far grows with its size: a bike
   // goes at 600 m, an airliner or a train at a few km), and only what's drawn has its matrices worked out
@@ -618,6 +620,7 @@ const deadzone = (v: number) => (Math.abs(v) < settings.deadzone ? 0 : (v - Math
  * driver out of a car in the traffic near you and takes theirs.
  */
 export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJson: unknown, language: Lang = "en") {
+  indoors = undefined; // (a new player starts outdoors, wherever the last was left)
   const floorAt = onDecks(hostFloor);
   useLang(language);
   const places: Places = parsePlaces(placesJson);
@@ -629,6 +632,11 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const flyAt = new THREE.Vector3(); // the free camera, flying
   const flyVelocity = new THREE.Vector3(); // it eases up to speed and drifts to a stop
   let ownPlane: Aircraft | undefined; // the one you're in, or last climbed into
+  // the airfield's tug (R3, V, in an aircraft stopped on the ground): towing you out to the end of the runway
+  let tow: Tow | undefined;
+  const tug = buildTugMesh();
+  tug.visible = false;
+  movers.add(tug);
   let parachute = false;
   const canopy = buildCanopy();
   let hint = "";
@@ -644,6 +652,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   movers.add(figure.group);
   figure.group.add(canopy);
   let stride = 0;
+  let swimming = false; // out of your depth (swimFloor): the figure swims
+  let stroke = 0; // where its arms are in the stroke
   let heldId = "";
   let timetable: string | undefined; // the timetable, while it's up
   let rbChoseAt = -Infinity; // when RB last chose something to take
@@ -659,6 +669,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let lastX = x, lastZ = z;
   // your car: parked beside you at the start, as the web game's own car
   const carMesh = buildCarMesh();
+  const carBody = carMesh.getObjectByName("shell")!; // (its nitrous flames are on it)
+  let nitroZoom = 1; // the view's widening, burning nitrous
   movers.add(carMesh);
   const driver = buildHumanFigure(4242);
   driver.sit();
@@ -719,6 +731,14 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     spawn: (what) => {
       const me = walker.pos;
       const ax = me.x - Math.sin(yaw) * 2, az = me.z - Math.cos(yaw) * 2; // ahead of you
+      if (what === "motorbike") {
+        const mesh = buildMotorbikeMesh(motorbikeColourFor({ x: ax, z: az })); // (the paint it'll be ridden in)
+        mesh.position.set(ax, ground(ax, az), az);
+        mesh.rotation.set(0, yaw, STAND_LEAN);
+        movers.add(mesh);
+        bikes.push({ x: ax, z: az, heading: yaw, mesh, motor: true });
+        return "A motorbike. Y to ride it.";
+      }
       if (what === "bike") {
         const mesh = buildBikeMesh(bikeColourFor({ x: ax, z: az })); // (the paint it'll be ridden in)
         mesh.position.set(ax, ground(ax, az), az);
@@ -729,7 +749,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       if (what === "car") {
         if (cycling) getOffBike();
-        const at = clearOf(me.x + Math.cos(yaw) * 3, me.z - Math.sin(yaw) * 3, CAR_RADIUS);
+        const at = carSpot(me.x + Math.cos(yaw) * 3, me.z - Math.sin(yaw) * 3, yaw);
         car = newCar(at.x, at.z, yaw);
         stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
         return "Your car, beside you. Y to get in.";
@@ -837,8 +857,27 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     return clear;
   };
   const surfaceAt = (px: number, pz: number) => (town && onRoad(px, pz, town.roadIndex) ? ROAD_SURFACE : GROUND_SURFACE);
+  /** Whether a car at (cx, cz) facing `heading` stands on dry ground: its middle, nose, tail and both sides (no
+   * car parked half in the reservoir). */
+  const dryFor = (cx: number, cz: number, heading: number) => {
+    const fx = -Math.sin(heading), fz = -Math.cos(heading), sx = Math.cos(heading) * 0.9, sz = -Math.sin(heading) * 0.9;
+    return [[0, 0], [fx * 1.9, fz * 1.9], [-fx * 1.9, -fz * 1.9], [sx, sz], [-sx, -sz]].every(([dx, dz]) => !wetAt(floorAt, cx + dx, cz + dz));
+  };
+  /** Somewhere clear and dry for your car near (px, pz), facing `heading`: there if it is, else the nearest such
+   * ground in rings round it (40 m at most; then there, wet or not). */
+  const carSpot = (px: number, pz: number, heading: number) => {
+    const at = clearOf(px, pz, CAR_RADIUS);
+    if (dryFor(at.x, at.z, heading)) return at;
+    for (let r = 2; r <= 40; r += 2)
+      for (let k = 0; k < 16; k++) {
+        const a = (k * Math.PI) / 8;
+        const c = clearOf(px + Math.cos(a) * r, pz + Math.sin(a) * r, CAR_RADIUS);
+        if (dryFor(c.x, c.z, heading) && Math.hypot(c.x - walker.pos.x, c.z - walker.pos.z) >= 2) return c;
+      }
+    return at;
+  };
   let car: Car = (() => {
-    const at = clearOf(x + 4, z, CAR_RADIUS);
+    const at = carSpot(x + 4, z, 0);
     const c = newCar(at.x, at.z, 0);
     stepCar(c, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
     return c;
@@ -846,13 +885,18 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let paint = 0xb4202a;
   // on a bicycle: the car is parked where it was, the bike ridden with the car's handling at a bike's power
   // one ridden bike in each paint a parked bike may have, the one you got on shown (it was always blue)
-  const riderBikes = new Map(BIKE_COLOURS.map((c) => [c, buildBikeMesh(c)]));
+  const riderBikes = new Map<number, THREE.Group>(BIKE_COLOURS.map((c) => [c, buildBikeMesh(c, true)]));
+  // the ridden motorbike, in each paint one may have (keyed apart from the bicycles': the paint, negated)
+  for (const c of MOTORBIKE_COLOURS) riderBikes.set(-c - 1, buildMotorbikeMesh(c, true));
+  let leanHeading = 0; // the heading a frame ago: how fast it turns, for the motorbike's lean
+  let pedals = 0; // the ridden bike's cranks, and its wheels' turn (radians)
+  let spokes = 0;
   for (const r of riderBikes.values()) {
     r.visible = false;
     carMesh.add(r);
   }
   const isRider = (c: THREE.Object3D) => [...riderBikes.values()].includes(c as THREE.Group);
-  let cycling: { carAt: { x: number; z: number; heading: number; damage: number }; colour: number } | undefined;
+  let cycling: { carAt: { x: number; z: number; heading: number; damage: number }; colour: number; motor?: boolean } | undefined;
   const showBikeBody = (on: boolean) => {
     const paint = riderBikes.get(cycling?.colour ?? BIKE_COLOURS[0]) ?? riderBikes.get(BIKE_COLOURS[0]);
     for (const c of carMesh.children) c.visible = isRider(c) ? on && c === paint : c === driver.group ? c.visible : !on;
@@ -865,7 +909,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     if (spot) {
       Object.assign(spot, { x: car.x, z: car.z, heading: car.heading });
       spot.mesh.position.set(car.x, ground(car.x, car.z), car.z);
-      spot.mesh.rotation.set(0, car.heading, 0.25);
+      spot.mesh.rotation.set(0, car.heading, spot.motor ? STAND_LEAN : 0.25);
       spot.mesh.visible = true;
     }
     const { carAt } = cycling;
@@ -938,7 +982,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     });
   };
   const fits = (x: number, z: number, heading: number, px: number, pz: number) => {
-    if (Math.hypot(x - px, z - pz) < 3 || !endsClear(x, z, heading)) return false;
+    if (Math.hypot(x - px, z - pz) < 3 || !endsClear(x, z, heading) || !dryFor(x, z, heading)) return false;
     const fx = -Math.sin(heading), fz = -Math.cos(heading);
     const ends = [1.9, -1.9].map((d) => ({ x: x + fx * d, z: z + fz * d }));
     const sx = Math.cos(heading) * 0.9, sz = -Math.sin(heading) * 0.9;
@@ -959,7 +1003,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     // the kerb beside you
     for (const spot of roadSpots(townRoads, x0, z0)) {
       const clear = solidAt(spot.x, spot.z, CAR_RADIUS, true);
-      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5 && endsClear(clear.x, clear.z, spot.heading) && Math.hypot(clear.x - x0, clear.z - z0) >= 3) {
+      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5 && endsClear(clear.x, clear.z, spot.heading) && dryFor(clear.x, clear.z, spot.heading) && Math.hypot(clear.x - x0, clear.z - z0) >= 3) {
         const damage = fresh ? 0 : car.damage;
         car = newCar(clear.x, clear.z, spot.heading);
         car.damage = damage;
@@ -967,7 +1011,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         return `${Math.round(Math.hypot(clear.x - x0, clear.z - z0))} m away`;
       }
     }
-    const at = clearOf(x0 + Math.cos(yaw) * 3, z0 - Math.sin(yaw) * 3, CAR_RADIUS);
+    const at = carSpot(x0 + Math.cos(yaw) * 3, z0 - Math.sin(yaw) * 3, yaw);
     const damage = fresh ? 0 : car.damage;
     car = newCar(at.x, at.z, yaw);
     car.damage = damage;
@@ -975,10 +1019,17 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     return "beside you";
   };
   const summon = () => {
+    // in an aircraft: the airfield's tug, to tow you out to the end of the runway (as the web game's)
+    if (mode === "pilot" && ownPlane && !ownPlane.wrecked) {
+      const call = callTug(ownPlane, AIRFIELD);
+      if (call.tow) tow = call.tow;
+      say(t(call.say));
+      return;
+    }
     if (indoors || mode === "pilot" || mode === "fly" || riding || onBus !== undefined) return;
     // on a bike: off it first (as the web game's), or it's your parked car you'd be put beside
     if (cycling) {
-      say(t("Get off the bike first (E).").replace(/\(E\)/, "(Y)"));
+      say(t(cycling?.motor ? "Get off the motorbike first (E)." : "Get off the bike first (E).").replace(/\(E\)/, "(Y)"));
       return;
     }
     // in the car (a wreck too): out you get first, then it's brought to you, or the garage takes it
@@ -1017,7 +1068,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     }
   };
   // (outdoors: the ground, or the top of a wall or building you're up on: the castle's wall-walk)
-  const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : Math.max(floorAt(px, pz), look.SEA_LEVEL, topUnder(px, pz, walker.pos.y, airTops)));
+  // (in the water: wading on the bottom in the shallows, swimming out of your depth; walker.ts swimFloor)
+  const swimHere = (px: number, pz: number) => swimFloor(floorAt(px, pz), surfaceOver(floorAt, px, pz), look.SEA_LEVEL + floodRise);
+  const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : Math.max(swimHere(px, pz).floor, topUnder(px, pz, walker.pos.y, airTops)));
   const leaveIndoors = () => {
     if (!indoors) return;
     movers.remove(indoors.room);
@@ -1183,27 +1236,32 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         }
       }
       if (best) {
-        cycling = { carAt: { x: car.x, z: car.z, heading: car.heading, damage: car.damage }, colour: (best.mesh.userData.colour as number | undefined) ?? bikeColourFor(best) };
+        const paint = (best.mesh.userData.colour as number | undefined) ?? bikeColourFor(best);
+        cycling = { carAt: { x: car.x, z: car.z, heading: car.heading, damage: car.damage }, colour: best.motor ? -paint - 1 : paint, motor: best.motor };
         best.mesh.visible = false;
         car = newCar(best.x, best.z, best.heading);
-        car.tune = BIKE_POWER;
-        car.topSpeed = BIKE_TOP;
+        car.tune = best.motor ? MOTORBIKE_POWER : BIKE_POWER;
+        car.topSpeed = best.motor ? MOTORBIKE_TOP : BIKE_TOP;
+        leanHeading = car.heading;
         stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
         showBikeBody(true);
         mode = "drive";
         lookRound = 0;
-        say(t("On your bike. E to get off.").replace(/\bE\b/, "Y"));
+        say(t(best.motor ? "On the motorbike. E to get off." : "On your bike. E to get off.").replace(/\bE\b/, "Y"));
         return;
       }
     }
     const own = Math.hypot(car.x - me.x, car.z - me.z);
-    // a car in the traffic, nearer than your own: haul the driver out and take it
+    // a car in the traffic, nearer than your own: haul the driver out and take it (at a front door as the
+    // traffic goes by, E is the door: only a car nearer than the door is taken, as the web game's)
+    const doorAt = mode === "walk" && !indoors ? doorNear(me.x, me.z, buildings) : undefined;
+    const doorD = doorAt?.door ? Math.hypot(doorAt.door[0] - me.x, doorAt.door[1] - me.z) : Infinity;
     const poses = town?.traffic.poses() ?? [];
     let best = -1;
     let bestD = STEAL_REACH;
     poses.forEach((p, k) => {
       const d = Math.hypot(p.x - me.x, p.z - me.z);
-      if (d < bestD && d < own) {
+      if (d < bestD && d < own && d < doorD) {
         bestD = d;
         best = k;
       }
@@ -1239,7 +1297,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         walker.pos.z = at.z;
         walker.pos.y = f.plan.floor0;
         walker.vy = 0;
-        say(t(f.arrival).replace(/\bE\b/, "Y").replace(/press C/, "press B"));
+        // (in the keys you're using: written for the keyboard, as the web game's; on a controller, its buttons)
+        say(keyboardLast ? t(f.arrival) : t(f.arrival).replace(/\bE\b/, "Y").replace(/press C/, "press B"));
         return;
       }
     }
@@ -1255,6 +1314,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (pad.keyboard !== undefined) keyboardLast = pad.keyboard;
       const t0 = Date.now();
       burn(); // (a burning car goes up whatever you're doing: flying the free camera, or a plane, too)
+      if (mode !== "pilot" || !ownPlane || ownPlane.wrecked) {
+        tow = undefined; // (climbed out: the tug goes)
+        tug.visible = false;
+      }
       // the desktops' keyboard and mouse (src/input/keymap.ts): the keys held and pressed, as the controller's
       // input for what you're doing (W walks, accelerates or opens the throttle)
       if (pad.keysHeld || pad.keysPressed) pad = applyKeys(pad, new Set(pad.keysHeld ?? []), new Set(pad.keysPressed ?? []), mode);
@@ -1424,7 +1487,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         }
       }
       // the car's pull (a bicycle's pedals), and God Mode's
-      car.tune = (cycling ? BIKE_POWER : CAR_KINDS[kind].power) * (god.on ? god.carPower : 1);
+      car.tune = (cycling ? (cycling.motor ? MOTORBIKE_POWER : BIKE_POWER) : CAR_KINDS[kind].power) * (god.on ? god.carPower : 1);
       if (god.on && god.noCarDamage) car.damage = 0;
       // on foot, ZR fights (as the web game's RT); the D-pad goes through the weapon slots
       you!.attack = mode === "walk" && (pad.throttle ?? 0) > 0.5;
@@ -1528,27 +1591,29 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const plane: Aircraft = ownPlane;
         // the web pad's flying: the triggers the throttle, the left stick pitch (back lifts the nose: the
         // stick's raw Y here, down positive, where the web pad's is flipped) and roll
-        let ev = stepAircraft(plane, { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: -(pad.rudder ?? 0) }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
-        // flying into a building or the castle, below its top, is a crash too; on the ground it stops you (a
-        // crash if fast)
-        if (!plane.wrecked && obstacles && flownInto(plane.x, plane.y, plane.z, floorAt(plane.x, plane.z))) {
-          const c2 = resolve(plane.x, plane.z, 2, obstacles);
-          {
-            if (plane.grounded && plane.speed < 12) {
-              plane.x = c2.x;
-              plane.z = c2.z;
-              plane.speed = 0;
-            } else {
-              plane.wrecked = true;
-              ev = "crash";
-            }
+        plane.unbreakable = god.on && god.noCarDamage; // (indestructible: aircraft too)
+        // on the tug's towbar: where it pulls you, engines idle (as the web game's)
+        if (tow) {
+          const p = stepTow(tow, dt);
+          Object.assign(plane, { x: p.x, z: p.z, heading: p.heading, speed: 0, throttle: 0 });
+          if (p.done) {
+            tow = undefined;
+            say(t("Lined up on the runway. Throttle up to take off."));
           }
         }
-        // touching down on water isn't a landing: it's ditching (as the web game's)
-        if (ev === "landed" && wetAt(floorAt, plane.x, plane.z)) {
-          plane.wrecked = true;
-          ev = "crash";
+        let ev = stepAircraft(plane, tow ? { throttle: 0, pitch: 0, roll: 0, yaw: 0 } : { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: -(pad.rudder ?? 0), nitro: pad.run }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
+        tug.visible = !!tow;
+        if (tow) {
+          const at = tugAt(plane, AIRCRAFT[plane.kind].length);
+          tug.position.set(at.x, Math.max(floorAt(at.x, at.z), look.SEA_LEVEL), at.z);
+          tug.rotation.set(0, at.heading, 0);
         }
+        // flying into a building or the castle, below its top, is a crash too; on the ground it stops you (a
+        // crash if fast)
+        // (touching down on water isn't a landing: it's ditching; flight.ts meetObstacles, as the web game's)
+        const into = !plane.wrecked && obstacles && flownInto(plane.x, plane.y, plane.z, floorAt(plane.x, plane.z)) ? resolve(plane.x, plane.z, 2, obstacles) : undefined;
+        // (the sea at its usual level: a storm surge over the runway doesn't ditch it, it rolls through the flood)
+        ev = meetObstacles(plane, ev, into, (ev === "landed" || plane.grounded) && waterSurface(plane.x, plane.z, floorAt(plane.x, plane.z), look.SEA_LEVEL, waterBoxes) !== undefined);
         if (ev === "takeoff") say(t("Airborne."));
         if (ev === "landed") say(t("Down safely."));
         if (ev === "crash") {
@@ -1576,7 +1641,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       } else if (mode === "drive") {
         driveStep(
           car,
-          { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), steer: impairment.steer(deadzone(pad.moveX), dt), handbrake: pad.jump },
+          { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), steer: impairment.steer(deadzone(pad.moveX), dt), handbrake: pad.jump, nitro: pad.run }, // (Shift or L3: nitrous)
           dt,
           ground,
           solidAt,
@@ -1609,7 +1674,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // put somewhere (respawned, teleported, out of a car, a save loaded): that's where you are now, not a step
         if (Math.hypot(walker.pos.x - lastWalkerAt.x, walker.pos.z - lastWalkerAt.z) > 1.5) lastWalkerAt = { x: walker.pos.x, z: walker.pos.z };
         const [right, forward] = impairment.move(deadzone(pad.moveX), -deadzone(pad.moveY), dt);
-        stepWalker(walker, { forward, right, run: pad.run, jump: pad.jump, pace: high.pace * (god.on ? god.walkPace : 1) * (wading() ? 0.45 : 1) }, yaw, dt, floorHere);
+        swimming = !indoors && swimHere(walker.pos.x, walker.pos.z).swimming;
+        stepWalker(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere);
         // coming down too hard on your feet hurts, and from high enough it kills
         const hit = fallDamage(walker.landed ?? 0);
         if (hit > 0) combat?.hurt(hit, clockNow, "Fell");
@@ -1681,11 +1747,48 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (moved < 3) stride = strideAfter(stride, moved);
       figure.group.visible = mode === "walk" && !riding && onBus === undefined;
       canopy.visible = parachute;
-      figure.group.position.set(me.x, me.y, me.z);
       figure.group.rotation.y = yaw;
-      figure.animate(moved > 1e-4 ? stride : 0);
+      if (swimming && mode === "walk") {
+        // swimming: lying in the water, its back at the surface, the arms going round (slowly, treading water)
+        stroke += dt * (moved > 1e-4 ? 4 : 1.5);
+        figure.group.position.set(me.x, me.y + SWIM_LIFT, me.z);
+        figure.swim(stroke);
+      } else {
+        figure.group.position.set(me.x, me.y, me.z);
+        figure.animate(moved > 1e-4 ? stride : 0);
+      }
       carMesh.position.set(car.x, car.y, car.z);
       carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean));
+      // pedalling (as the web game's): the cranks turned by the distance ridden, the rider's feet on them
+      if (cycling && mode === "drive") {
+        const ridden = Math.abs(car.speed) * dt;
+        pedals = crankAfter(pedals, ridden);
+        spokes = wheelAfter(spokes, ridden);
+        const shown = riderBikes.get(cycling.colour) ?? riderBikes.get(BIKE_COLOURS[0]);
+        if (cycling.motor) {
+          // on a motorbike: feet on the pegs, the wheels turning, leaning into the turns (items/motorbikes.ts)
+          if (shown) turnMotorbike(shown, spokes);
+          driver.ride(motorbikeTargets());
+          if (dt > 0) {
+            const turn = Math.atan2(Math.sin(car.heading - leanHeading), Math.cos(car.heading - leanHeading)) / dt;
+            carMesh.rotation.z = leanInto(car.speed, turn);
+          }
+          leanHeading = car.heading;
+        } else {
+          if (shown) turnBike(shown, pedals, spokes);
+          driver.ride(riderTargets(pedals));
+        }
+      } else if (mode === "drive") driver.sit();
+      // nitrous: flames from the exhaust of whatever you're in, and the view widening as you surge (nitroFx.ts)
+      {
+        const burning = mode === "drive" ? !!car.boosting : mode === "pilot" ? !!ownPlane?.boosting : false;
+        showNitro(carBody, mode === "drive" && !cycling && burning, clockNow);
+        if (cycling) {
+          const shown = riderBikes.get(cycling.colour) ?? riderBikes.get(BIKE_COLOURS[0]);
+          if (shown) showNitro(shown, burning, clockNow);
+        }
+        nitroZoom = nitroFov(nitroZoom, burning, dt);
+      }
       driver.group.visible = mode === "drive";
       lastCam = cam;
       // the shakes, and down on the ground for a moment after a trip
@@ -1721,9 +1824,11 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         place,
         mode,
         mph: mode === "drive" ? Math.abs(car.speed) * MPH : 0,
+        nitroTank: mode === "drive" ? (car.nitrous ?? 1) : mode === "pilot" && ownPlane ? (ownPlane.nitrous ?? 1) : -1,
+        nitroOn: mode === "drive" ? !!car.boosting : mode === "pilot" ? !!ownPlane?.boosting : false,
         // what you've taken: the view sways, and its colours change (the web game's canvas filter)
         roll: planeRoll + Math.sin(clockNow * 1.1) * 0.035 * Math.min(1, high.wobble + drunkWobble(drunk)),
-        fovScale: aimZoom + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble + drunkWobble(drunk))) / 60,
+        fovScale: (aimZoom + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble + drunkWobble(drunk))) / 60) * nitroZoom,
         scope,
         wheel: wheelOpen && combat
           ? {
@@ -1752,8 +1857,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
             }
           : talking ? { say: t(talking.tree[talking.node].say), choices: talking.tree[talking.node].choices.map((c) => t(c.text)), pick: talking.pick } : undefined,
         vehicle: mode === "pilot" && ownPlane
-          ? t(`Your ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - floorAt(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`)
-          : mode === "drive" ? `${carYear} ${t(cycling ? "bicycle" : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}` : "",
+          ? t(`Your ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - floorAt(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`) + nitrousText(ownPlane, t)
+          : mode === "drive" ? `${carYear} ${t(cycling ? (cycling.motor ? "motorbike" : "bicycle") : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}${nitrousText(car, t)}` : "",
         hint: keyedHint(hint, keyboardLast),
         panel: timetable ?? "",
       };
@@ -2095,6 +2200,14 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
     movers.add(mesh);
     return { ...b, mesh };
   });
+  // and motorbikes, fewer, on their stands (as the web game's: items/motorbikes.ts)
+  for (const b of placeBikes(roads, MOTORBIKES, MOTORBIKE_SEED)) {
+    const mesh = buildMotorbikeMesh(motorbikeColourFor(b));
+    mesh.position.set(b.x, ground(b.x, b.z), b.z);
+    mesh.rotation.set(0, b.heading, STAND_LEAN);
+    movers.add(mesh);
+    bikes.push({ ...b, mesh, motor: true });
+  }
   // packets lie indoors too, a third of the houses with a door (the buildings are read before the town)
   loot = createLoot(people.graph, ground, scatterIndoors(buildings, (b) => floorLevel(b as Building, floorAt), 0.33, 4321));
   airport = createAirport(airfieldData, ground, (o) => movers.add(o), (o) => movers.remove(o), clockNow);

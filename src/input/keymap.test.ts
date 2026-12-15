@@ -158,3 +158,18 @@ test("the documented button keys press their controller buttons (Space A, C B, G
   const want: Record<string, number> = { Space: 0, KeyC: 1, KeyG: 2, KeyE: 3, KeyQ: 4, KeyT: 5, ShiftLeft: 10, KeyV: 11, Escape: 9, KeyM: 12, KeyF: 8 };
   for (const [code, button] of Object.entries(want)) expect(KEYMAP.find((k) => k.code === code)).toEqual({ code, button });
 });
+
+test("flying free on the keyboard: Space up, Shift down, C faster (a controller's A, B and L3 as they were)", () => {
+  const pad = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, run: false, jump: false };
+  const none = new Set<string>();
+  const shift = applyKeys({ ...pad, run: true, keyboard: true }, none, none, "fly");
+  expect([shift.sink, shift.run]).toEqual([true, false]);
+  const c = applyKeys({ ...pad, sink: true, keyboard: true }, none, none, "fly");
+  expect([c.sink, c.run]).toEqual([false, true]);
+  const both = applyKeys({ ...pad, sink: true, run: true, keyboard: true }, none, none, "fly");
+  expect([both.sink, both.run]).toEqual([true, true]);
+  const stick = applyKeys({ ...pad, run: true, keyboard: false }, none, none, "fly");
+  expect([stick.sink ?? false, stick.run], "(on a controller, L3 is still faster)").toEqual([false, true]);
+  const walking = applyKeys({ ...pad, run: true, keyboard: true }, none, none, "walk");
+  expect(walking.run, "(on foot Shift still runs)").toBe(true);
+});

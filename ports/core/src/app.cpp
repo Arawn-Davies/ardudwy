@@ -183,7 +183,12 @@ void App::upload(LoadedUnit& l) {
 void App::stream(float x, float z) {
   // what the loader has read since
   LoadedUnit l;
-  for (int n = 0; n < UPLOADS_PER_FRAME && pack_->take(l); n++) upload(l);
+  const auto t0 = std::chrono::steady_clock::now();
+  for (int n = 0; n < UPLOADS_PER_FRAME && pack_->take(l); n++) {
+    upload(l);
+    uploads_++;
+  }
+  uploadMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   if (const std::string e = pack_->error(); !e.empty()) throw std::runtime_error("world: " + e);
   // the chunks: shown in range, read when they come in range, freed well past it
   const auto& units = pack_->units();
@@ -477,6 +482,8 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     std::vector<Script::MoverDraw> draws;
     std::vector<int> gone;
     script_->moversFrame(added, draws, view_.camX, view_.camZ, &gone);
+    moversScriptMs_ = std::chrono::duration<double, std::milli>(Clock::now() - f4).count();
+    moversAdded_ = int(added.size());
     // shapes no longer in the scene: freed on the GPU
     for (int id : gone) {
       if (auto it = movers_.find(id); it != movers_.end()) {
@@ -512,6 +519,12 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   if (bigOpen_) drawBigMap(width, height);
   if (menu_.open) drawMenu(width, height);
   const auto f6 = Clock::now();
+  // a frame that took long enough to be seen: logged with where the time went (ARDUDWY_HITCHES)
+  if (static const bool hitches = std::getenv("ARDUDWY_HITCHES") != nullptr; hitches && ms(f0, f6) > 10)
+    std::printf("hitch: %.1f ms  script %.1f other %.1f town %.1f world %.1f (uploads %d, %.1f ms) movers %.1f (script %.1f, %d new) hud %.1f\n", ms(f0, f6), ms(f0, f1),
+                ms(f1, f2), ms(f2, f3), ms(f3, f4), uploads_, uploadMs_, ms(f4, f5), moversScriptMs_, moversAdded_, ms(f5, f6));
+  uploads_ = 0;
+  uploadMs_ = 0;
   perf_.step += ms(f0, f1);
   perf_.other += ms(f1, f2);
   perf_.town += ms(f2, f3);
@@ -709,6 +722,14 @@ void App::hud(int width, int height) {
   }
   // driving: the speed, bottom right; and what you can do here, bottom centre
   if (view_.driving) text_->write(std::to_string(int(std::round(view_.mph))) + " mph", x, height - 30 * s, 28 * s, glm::vec3(1), 1);
+  // in a vehicle, the nitrous bar over the speed: blue, glowing orange while it burns (as the web game's)
+  if (view_.nitroTank >= 0) {
+    const float bw = 170 * s, bh = 9 * s, bx = x - bw, by = height - 66 * s;
+    const glm::vec3 fill = view_.nitroOn ? glm::vec3(1.0f, 0.55f, 0.1f) : glm::vec3(0.35f, 0.7f, 1.0f);
+    text_->write("NITROUS", x, by - 6 * s, 14 * s, view_.nitroOn ? fill : glm::vec3(0.85f), 1);
+    text_->rect(bx - 2 * s, by - 2 * s, bw + 4 * s, bh + 4 * s, glm::vec3(0.05f), 0.7f);
+    text_->rect(bx, by, bw * std::clamp(view_.nitroTank, 0.0f, 1.0f), bh, fill, 1);
+  }
   if (!view_.hint.empty()) text_->write(view_.hint, width / 2.0f, height - 30 * s, 20 * s, glm::vec3(1), 0.5f);
   text_->end();
 }
@@ -868,7 +889,8 @@ void App::drawPlaceNames(float cx, float cz, float range, float x0, float y0, fl
   const float ax = x0 + w / 2 + (view_.x - cx) * scale, ay = y0 + h / 2 + (view_.z - cz) * scale;
   roomFor(glm::vec4(ax - 9 * s, ay - 10 * s, ax + 9 * s, ay + 10 * s));  // (your arrow kept clear)
   // the towns first, then the villages, then (closer in) the rest: the bigger win any argument over space
-  auto rank = [](const MapPlace& p) { return p.kind == "town" ? 0 : p.kind == "village" ? 1 : 2; };
+  // (src/world/districts.ts placeRank: the airfield named as a village is)
+  auto rank = [](const MapPlace& p) { return p.kind == "town" ? 0 : p.kind == "village" || p.kind == "aerodrome" ? 1 : 2; };
   std::vector<const MapPlace*> order;
   for (const auto& p : places_) order.push_back(&p);
   std::stable_sort(order.begin(), order.end(), [&](const MapPlace* a, const MapPlace* b) { return rank(*a) < rank(*b); });
@@ -878,8 +900,9 @@ void App::drawPlaceNames(float cx, float cz, float range, float x0, float y0, fl
     const float px = x0 + w / 2 + (p->x - cx) * scale, py = y0 + h / 2 + (p->z - cz) * scale;
     const float size = (k == 0 ? 19 : k == 1 ? 16 : 13) * s;
     const float tw = text_->width(p->name, size);
-    // over its spot, else (a town or village, on your arrow or a bigger name) just under it
-    for (const float y : {py, py + size + 6 * s}) {
+    // over its spot, else (a town or village, on your arrow or a bigger name) just under it, then clear of your
+    // arrow's box below (standing on the place itself: the airfield, a village's middle)
+    for (const float y : {py, py + size + 6 * s, py + size + 14 * s}) {
       if (y - size < y0 || y + 4 > y0 + h || px - tw / 2 < x0 || px + tw / 2 > x0 + w) continue;
       if (!roomFor(glm::vec4(px - tw / 2 - 2, y - size, px + tw / 2 + 2, y + 4))) {
         if (k == 2) break;

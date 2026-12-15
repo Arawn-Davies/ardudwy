@@ -6,23 +6,101 @@ import { alongAfter, servicesAround, type servicesFor, timeAt } from "./timetabl
 /** Metres: one car of the two-car diesel unit. */
 export const CAR_LENGTH = 23;
 
-/** One car of a train: grey body, red stripe, window band (lit after dark), underframe, a yellow nose on the front. */
+/**
+ * One car of the two-car diesel unit, its front along -Z: its body's section (straight sides, a curved roof)
+ * along its length, the red stripe, the window band (`trainWindows`: lit after dark), two doors a side, the
+ * underframe and two bogies on their wheels; on the front car, a nose sloping back to the cab's screen, in the
+ * yellow warning paint, with its lights.
+ */
 export function buildTrainCar(front: boolean): THREE.Group {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.0, CAR_LENGTH - 0.6), new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.4, metalness: 0.3 }));
-  body.position.y = 2.0;
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.84, 0.35, CAR_LENGTH - 0.6), new THREE.MeshStandardMaterial({ color: 0xb8202a, roughness: 0.5 }));
-  stripe.position.y = 1.0;
-  const windows = new THREE.Mesh(new THREE.BoxGeometry(2.86, 0.8, CAR_LENGTH - 3), new THREE.MeshStandardMaterial({ color: 0x1b2530, roughness: 0.1, metalness: 0.5, emissive: 0x000000 }));
-  windows.position.y = 2.5;
-  windows.name = "trainWindows";
-  const under = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.7, CAR_LENGTH - 4), new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 }));
-  under.position.y = 0.55;
-  g.add(body, stripe, windows, under);
+  const len = CAR_LENGTH - 0.6, W = 2.8, FLOOR = 1.0, TOP = 3.85;
+  const grey = new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.4, metalness: 0.3 });
+  const red = new THREE.MeshStandardMaterial({ color: 0xb8202a, roughness: 0.5 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x1b2530, roughness: 0.1, metalness: 0.5, emissive: 0x000000 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x6a6e73, roughness: 0.4, metalness: 0.7 });
+  const yellow = new THREE.MeshStandardMaterial({ color: 0xf2c21a, roughness: 0.5 });
+  const lamp = new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0x605a40 });
+  const doorM = new THREE.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.5 });
+  const named = <T extends THREE.Object3D>(o: T, name: string) => ((o.name = name), o);
+  // the body: its section extruded along it (the section's x across, y up)
+  const section = new THREE.Shape();
+  section.moveTo(-W / 2 + 0.05, FLOOR);
+  section.lineTo(W / 2 - 0.05, FLOOR);
+  section.lineTo(W / 2, 3.0);
+  section.quadraticCurveTo(W / 2 - 0.1, TOP - 0.05, 0, TOP);
+  section.quadraticCurveTo(-W / 2 + 0.1, TOP - 0.05, -W / 2, 3.0);
+  section.closePath();
+  const noseLen = front ? 1.6 : 0;
+  const bodyG = new THREE.ExtrudeGeometry(section, { depth: len - noseLen, bevelEnabled: false, curveSegments: 6 });
+  bodyG.translate(0, 0, -(len / 2) + noseLen);
+  bodyG.computeVertexNormals();
+  g.add(new THREE.Mesh(bodyG, grey));
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.35, len - noseLen), red);
+  stripe.position.set(0, 1.45, noseLen / 2);
+  // (its own glass: lit after dark, which the doors' panes and the cab's screen aren't)
+  const windows = named(new THREE.Mesh(new THREE.BoxGeometry(W + 0.06, 0.8, len - 4), glass.clone()), "trainWindows");
+  windows.position.set(0, 2.5, noseLen / 2);
+  g.add(stripe, windows);
+  // two doors a side, a quarter of the way in from each end
+  const doors = named(new THREE.Group(), "doors");
+  for (const s of [-1, 1]) {
+    for (const z of [-len / 4, len / 4]) {
+      const d = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.1, 1.3), doorM);
+      d.position.set(s * (W / 2 + 0.03), FLOOR + 1.1, z + noseLen / 2);
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.7, 0.9), glass);
+      pane.position.set(s * (W / 2 + 0.04), FLOOR + 1.55, z + noseLen / 2);
+      doors.add(d, pane);
+    }
+  }
+  g.add(doors);
+  // the underframe and the bogies, each on four wheels
+  const under = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, len - 6), dark);
+  under.position.y = 0.75;
+  g.add(under);
+  const bogies = named(new THREE.Group(), "bogies");
+  const wheelG = new THREE.CylinderGeometry(0.42, 0.42, 0.14, 14).rotateZ(Math.PI / 2);
+  for (const bz of [-len / 2 + 3.2, len / 2 - 3.2]) {
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.35, 2.9), dark);
+    frame.position.set(0, 0.6, bz);
+    bogies.add(frame);
+    for (const az of [-1.05, 1.05]) {
+      for (const s of [-1, 1]) {
+        const w = named(new THREE.Mesh(wheelG, steel), "wheel");
+        w.position.set(s * 0.72, 0.42, bz + az);
+        bogies.add(w);
+      }
+    }
+  }
+  g.add(bogies);
   if (front) {
-    const nose = new THREE.Mesh(new THREE.BoxGeometry(2.7, 1.6, 0.6), new THREE.MeshStandardMaterial({ color: 0xf2c21a, roughness: 0.5 })); // the yellow warning front
-    nose.position.set(0, 1.6, -(CAR_LENGTH / 2 - 0.2));
-    g.add(nose);
+    // the nose: from the floor sloping back to the roof, yellow; the cab's screen in it, the lights below
+    const nose = new THREE.Shape();
+    nose.moveTo(0, FLOOR);
+    nose.lineTo(noseLen, FLOOR);
+    nose.lineTo(noseLen, TOP - 0.1);
+    nose.lineTo(0.5, 3.1);
+    nose.lineTo(0, 2.0);
+    nose.closePath();
+    const noseG = new THREE.ExtrudeGeometry(nose, { depth: W - 0.1, bevelEnabled: false });
+    noseG.rotateY(-Math.PI / 2); // (its x along -z, extruded across)
+    noseG.translate((W - 0.1) / 2, 0, -len / 2);
+    noseG.computeVertexNormals();
+    const noseMesh = new THREE.Mesh(noseG, yellow);
+    noseMesh.name = "nose";
+    g.add(noseMesh);
+    const screen = named(new THREE.Mesh(new THREE.BoxGeometry(W - 0.5, 0.9, 0.05), glass), "cabScreen");
+    screen.position.set(0, 2.65, -len / 2 + 0.28);
+    screen.rotation.x = 0.55;
+    g.add(screen);
+    const heads = named(new THREE.Group(), "headlights");
+    for (const s of [-1, 1]) {
+      const h = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.2, 0.05), lamp);
+      h.position.set(s * 0.9, 1.55, -len / 2 - 0.01);
+      heads.add(h);
+    }
+    g.add(heads);
   }
   g.traverse((o) => (o.castShadow = true));
   return g;

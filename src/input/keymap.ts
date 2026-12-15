@@ -79,6 +79,12 @@ export function applyKeys(pad: PadInput, held: Set<string>, pressed: Set<string>
       out.brake = Math.max(pad.brake ?? 0, on("aim"));
     }
   }
+  // flying free on the keyboard: Space up, Shift down, C faster (Shift is L3's key, C is B's; on a controller
+  // B sinks and L3 is faster, as they were)
+  if (mode === "fly" && pad.keyboard) {
+    out.sink = pad.run;
+    out.run = pad.sink ?? false;
+  }
   if (pressed.has("timetable")) out.down = true;
   if (pressed.has("reload")) out.reload = true;
   for (let n = 1; n <= 9; n++) if (pressed.has(`digit${n}`)) out.digit = n;

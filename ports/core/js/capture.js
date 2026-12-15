@@ -34,7 +34,8 @@
       index: g.index ? b64(new Uint32Array(g.index.array)) : "",
       matrix: Array.from(m.matrixWorld.elements),
       hex: mat.color ? mat.color.getHex() : 0xffffff,
-      glow: mat.emissive && mat.emissive.getHex() !== 0 ? 1 : 0,
+      // (lit now, or lit after dark: a street lamp's head, dark when this runs by day)
+      glow: (mat.emissive && mat.emissive.getHex() !== 0) || mat.userData?.glowsAfterDark ? 1 : 0,
       twoSided: mat.side === 2 ? 1 : 0, // (THREE.DoubleSide: seen from either face, as the railway's flat rails)
     };
     if (m.isInstancedMesh) {

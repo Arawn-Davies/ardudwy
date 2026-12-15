@@ -71,7 +71,8 @@ function landAt(p: ReturnType<typeof createPlayer>, x: number, z: number, high: 
   v = p.step({ ...still, fly: true } as never, 1 / 60);
   const c = (q: number) => Math.max(-1, Math.min(1, q));
   for (let k = 0; k < 600 && v.camera.y < high; k++) v = p.step({ ...still, jump: true } as never, 1 / 60);
-  for (let k = 0; k < 1500; k++) v = p.step({ ...still, moveY: -c((v.camera.z - z) / 2), moveX: c((x - v.camera.x) / 2) } as never, 1 / 60);
+  // (holding its height on the way: the free camera stops when you let go, so it no longer coasts up past it)
+  for (let k = 0; k < 1500; k++) v = p.step({ ...still, moveY: -c((v.camera.z - z) / 2), moveX: c((x - v.camera.x) / 2), jump: v.camera.y < high } as never, 1 / 60);
   v = p.step({ ...still, fly: true } as never, 1 / 60);
   for (let k = 0; k < 180; k++) v = p.step(still, 1 / 60);
   return v;
@@ -188,4 +189,115 @@ test("a footbridge 1.5 m wide (the castle's) is stood on all the way across, how
     expect(v.y, `on the deck (z ${z})`).toBeCloseTo(10, 1);
   }
   setDecks(undefined);
+});
+
+test("the steps up to a door are walked up, a riser at a time, to the sill", async () => {
+  const { setSolids } = await import("./port");
+  // a flight of 7 (0.2 m risers, 0.28 m treads) climbing north (-z) from the street at 10 to a door sill at 11.4
+  const steps: Block[] = [];
+  for (let k = 0; k < 7; k++) steps.push({ f: square(-0.7, -(7 - k) * 0.28, 0.7, -(6 - k) * 0.28), top: 11.4 - k * 0.2, bottom: 9.9 });
+  steps.push({ f: square(-5, -10, 5, -1.96), top: 11.4 }); // (the house beyond, its floor level with the sill)
+  setSolids(blocksBin(steps), 64);
+  const p = createPlayer(0, 3, flat, places);
+  let v = p.step(still, 1 / 60);
+  let highest = 10;
+  for (let k = 0; k < 240; k++) (v = p.step({ ...still, moveY: -1 }, 1 / 60)), (highest = Math.max(highest, v.y));
+  expect(highest, "up the steps").toBeGreaterThan(11.3);
+});
+
+test("going in, you're told the keys you're using: E on a keyboard, Y on a controller", async () => {
+  const { setBuildings, setSolids } = await import("./port");
+  setSolids(blocksBin([]), 64);
+  setBuildings({ buildings: [{ id: 7, kind: "house", base: 10, top: 18, points: [-4, -10, 4, -10, 4, -2, -4, -2], door: [0, -2] }] });
+  for (const [keyboard, key] of [[true, "E"], [false, "Y"]] as const) {
+    const p = createPlayer(0, -0.8, flat, places);
+    let v = p.step({ ...still, keyboard } as never, 1 / 60);
+    // (in: one E, or two where the last test left someone inside, the indoors being the port's own)
+    for (let tries = 0; tries < 2 && !/at the door to leave/.test(v.hint ?? ""); tries++) {
+      v = p.step({ ...still, use: true, keyboard } as never, 1 / 60);
+      for (let k = 0; k < 5; k++) v = p.step({ ...still, keyboard } as never, 1 / 60);
+    }
+    expect(v.hint, `${keyboard ? "keyboard" : "controller"}: ${v.hint}`).toContain(`${key} at the door to leave`);
+  }
+});
+
+test("indoors the camera stays in the room, whichever way you turn: inside its walls, under its ceiling", async () => {
+  const { setBuildings, setSolids } = await import("./port");
+  setSolids(blocksBin([]), 64);
+  // a small room, 3 m by 3 m: a long follow camera would be out through a wall at once
+  setBuildings({ buildings: [{ id: 8, kind: "house", base: 10, top: 16, points: [-1.5, -4.5, 1.5, -4.5, 1.5, -1.5, -1.5, -1.5], door: [0, -1.5] }] });
+  const p = createPlayer(0, -0.8, flat, places);
+  let v = p.step({ ...still, keyboard: true } as never, 1 / 60);
+  for (let tries = 0; tries < 2 && !/at the door to leave/.test(v.hint ?? ""); tries++) {
+    v = p.step({ ...still, use: true, keyboard: true } as never, 1 / 60);
+    for (let k = 0; k < 5; k++) v = p.step({ ...still, keyboard: true } as never, 1 / 60);
+  }
+  expect(v.hint).toContain("at the door to leave");
+  for (let k = 0; k < 240; k++) {
+    v = p.step({ ...still, lookX: 1, lookY: k < 120 ? 1 : -1 }, 1 / 60);
+    expect(Math.abs(v.camera.x), `camera x at step ${k}`).toBeLessThanOrEqual(1.5);
+    expect(v.camera.z, `camera z at step ${k}`).toBeLessThanOrEqual(-1.5);
+    expect(v.camera.z, `camera z at step ${k}`).toBeGreaterThanOrEqual(-4.5);
+    expect(v.camera.y - v.y, `camera height at step ${k}`).toBeLessThanOrEqual(2.2 + 1e-6);
+  }
+});
+
+test("walked into a lake you swim (head and shoulders out, slowly), and climb out on the far bank", async () => {
+  const { SWIM_SINK } = await import("../player/walker");
+  const { setSolids, setWater, setBuildings } = await import("./port");
+  setSolids(blocksBin([]), 64);
+  setBuildings({ buildings: [] });
+  // a lake 10 m across (z -15 to -5) at the ground's own level, as the survey sees one: its surface
+  setWater({ water: [{ id: 9, level: 10, points: [-50, -15, 50, -15, 50, -5, -50, -5] }] });
+  const p = createPlayer(0, 0, flat, places);
+  let v = p.step(still, 1 / 60);
+  let lowest = Infinity, swumAt = 0;
+  for (let k = 0; k < 60 * 30 && v.z > -20; k++) {
+    v = p.step({ ...still, moveY: -1 }, 1 / 60);
+    if (v.z < -7 && v.z > -13) (lowest = Math.min(lowest, v.y)), swumAt++;
+  }
+  expect(lowest, "swimming: feet SWIM_SINK under the surface").toBeCloseTo(10 - SWIM_SINK, 1);
+  expect(swumAt / 60, "slower across the water than walking (6 m at a walk is about 4 s)").toBeGreaterThan(5);
+  expect(v.z, "out on the far bank").toBeLessThan(-16);
+  expect(v.y).toBeCloseTo(10, 1);
+  setWater({ water: [] });
+});
+
+test("a new player starts outdoors, even where the last one was left inside a building", async () => {
+  const { setBuildings, setSolids } = await import("./port");
+  setSolids(blocksBin([]), 64);
+  setBuildings({ buildings: [{ id: 11, kind: "house", base: 10, top: 16, points: [-3, -8, 3, -8, 3, -2, -3, -2], door: [0, -2] }] });
+  const first = createPlayer(0, -0.8, flat, places);
+  let v = first.step({ ...still, keyboard: true } as never, 1 / 60);
+  for (let tries = 0; tries < 2 && !/at the door to leave/.test(v.hint ?? ""); tries++) {
+    v = first.step({ ...still, use: true, keyboard: true } as never, 1 / 60);
+    for (let k = 0; k < 5; k++) v = first.step({ ...still, keyboard: true } as never, 1 / 60);
+  }
+  expect(v.hint).toContain("at the door to leave");
+  const second = createPlayer(0, 20, flat, places);
+  let w = second.step(still, 1 / 60);
+  for (let k = 0; k < 120; k++) w = second.step({ ...still, moveY: -1 }, 1 / 60);
+  expect(w.z, "walking freely outdoors, not held in the first one's room").toBeLessThan(18);
+  setBuildings({ buildings: [] });
+});
+
+test("on foot there's no nitrous bar (the tank's -1); it's a vehicle's", () => {
+  const p = createPlayer(0, 0, flat, places);
+  const v = p.step(still, 1 / 60);
+  expect(v.nitroTank).toBe(-1);
+  expect(v.nitroOn).toBe(false);
+});
+
+test("your car is parked on dry ground, never in a lake beside you (the reservoir's edge)", async () => {
+  const { setSolids, setWater, setBuildings, mapMarks } = await import("./port");
+  setSolids(blocksBin([]), 64);
+  setBuildings({ buildings: [] });
+  // a lake from 1 m east of you to 60 m on, every way north and south: the spot beside you (4 m east) is in it
+  setWater({ water: [{ id: 9, level: 10, points: [1, -60, 60, -60, 60, 60, 1, 60] }] });
+  const p = createPlayer(0, 0, flat, places);
+  p.step(still, 1 / 60);
+  const car = (JSON.parse(mapMarks()) as [number, number, number, number, string][]).find((m) => m[4] === "square" && m[2] === 0xd02a30);
+  expect(car, "your car's on the map").toBeDefined();
+  expect(car![0], "west of the lake's edge, with room for its length across it").toBeLessThan(1 - 0.9);
+  setWater({ water: [] });
 });

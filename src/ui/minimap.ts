@@ -1,3 +1,4 @@
+import { placeRank } from "../world/districts";
 import { t } from "./lang";
 /**
  * A north-up map in the corner of the screen, centred on you, toggled with N;
@@ -550,16 +551,17 @@ export function createMinimap(base: {
         room(at.px - 14 * k, at.py - 14 * k, at.px + 14 * k, at.py + 14 * k);
       }
       // the towns and villages first, biggest first, so they win any argument over space
-      const order = { town: 0, village: 1 } as Record<string, number>;
-      for (const p of [...places].sort((a, b) => (order[a.kind] ?? 2) - (order[b.kind] ?? 2))) {
-        const big = p.kind === "town" || p.kind === "village";
+      for (const p of [...places].sort((a, b) => placeRank(a.kind) - placeRank(b.kind))) {
+        const big = placeRank(p.kind) < 2;
         if (!big && range > 4000) continue;
         const { px, py } = toMap(p.x, p.z, centre, range, size);
         if (px < -60 || py < -20 || px > size + 60 || py > size + 20) continue;
         g.font = p.kind === "town" ? `bold ${Math.round(16 * k)}px Georgia, serif` : big ? `bold ${Math.round(13 * k)}px Georgia, serif` : `italic ${Math.round(11 * k)}px Georgia, serif`;
         const w = g.measureText(p.name).width;
         const h = (p.kind === "town" ? 16 : big ? 13 : 11) * k;
-        if (!room(px - w / 2, py - h, px + w / 2, py + 3)) continue;
+        // over its spot, else (a town, a village, the airfield) under it, clear of your arrow (standing on the place)
+        const at = (big ? [py, py + h + 6 * k, py + h + 18 * k] : [py]).find((y) => room(px - w / 2, y - h, px + w / 2, y + 3));
+        if (at === undefined) continue;
         const font = g.font;
         texts.push(() => {
           g.font = font;
@@ -567,8 +569,8 @@ export function createMinimap(base: {
           g.lineWidth = 4;
           g.strokeStyle = "rgba(0,0,0,.8)";
           g.fillStyle = p.kind === "town" ? "#fff4c8" : "#f2f2f2";
-          g.strokeText(p.name, px, py);
-          g.fillText(p.name, px, py);
+          g.strokeText(p.name, px, at);
+          g.fillText(p.name, px, at);
           g.textAlign = "left";
         });
       }

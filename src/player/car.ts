@@ -42,6 +42,10 @@ export type Car = {
   tune?: number;
   /** A hard limit on speed (a bicycle's legs), metres a second. */
   topSpeed?: number;
+  /** The nitrous tank, 0 (empty) to 1 (full; unset is full). */
+  nitrous?: number;
+  /** Burning nitrous this step (for the flame at the exhaust and the gauge). */
+  boosting?: boolean;
 };
 
 const SAFE_HIT = 3; // m/s: bumps below this leave no mark
@@ -58,7 +62,33 @@ export function enginePower(damage: number): number {
   if (damage >= WRECKED) return 0;
   return 1 - Math.max(0, damage - 50) / 80;
 }
-export type CarInput = { throttle: number; steer: number; handbrake: boolean };
+/** `nitro`: Shift held (L3 on a controller), burning nitrous for more power while there's any in the tank. */
+export type CarInput = { throttle: number; steer: number; handbrake: boolean; nitro?: boolean };
+
+/**
+ * Nitrous, from a tank (`v.nitrous`, 0 to 1, unset full) the same in every vehicle: burnt while `want`ed (Shift
+ * held, foot down) and there's any, at NITRO_BURN a second; filling again at NITRO_FILL while it isn't; run dry, it
+ * waits for NITRO_RELIGHT of a tank before it burns again (not a sputter of each drop as it fills). Sets
+ * `v.boosting`; returns the power's multiplier (NITRO while it burns, else 1).
+ */
+export function burnNitrous(v: { nitrous?: number; boosting?: boolean }, want: boolean, dt: number): number {
+  const tank = v.nitrous ?? 1;
+  v.boosting = want && tank > 0 && (!!v.boosting || tank >= NITRO_RELIGHT);
+  v.nitrous = v.boosting ? Math.max(0, tank - NITRO_BURN * dt) : Math.min(1, tank + NITRO_FILL * dt);
+  return v.boosting ? NITRO : 1;
+}
+
+/** The nitrous gauge, for the vehicle line under the place name: how full the tank is (`t` translates its word). */
+export function nitrousText(v: { nitrous?: number }, t: (s: string) => string): string {
+  return ` · ${t("nitrous")} ${Math.round((v.nitrous ?? 1) * 100)}%`;
+}
+
+/** Nitrous: the engine's power times this while it burns, and a bicycle's limit times NITRO_TOP. */
+export const NITRO = 2.4;
+const NITRO_TOP = 1.5;
+const NITRO_BURN = 1 / 6; // of a full tank a second: 6 s of it
+const NITRO_FILL = 1 / 15; // a second, while it isn't burning: full again in 15 s
+const NITRO_RELIGHT = 0.2; // of a tank, before it burns again once run dry
 
 /** What the wheels are on: tyre grip (friction coefficient) and rolling resistance in m/s². */
 export type Surface = { grip: number; rolling: number };
@@ -148,6 +178,9 @@ export function stepCar(
   settle(car, ground);
   if (Math.abs(car.y - yBefore) > 0.5) car.vy = 0; // put down somewhere new, not driven there
   const surface = surfaceAt(car.x, car.z);
+  // nitrous: burnt with your foot down and Shift held (burnNitrous)
+  // (not rolling backwards with your foot on the gas: that's the brake)
+  const nitro = burnNitrous(car, !!input.nitro && input.throttle > 0 && !input.handbrake && car.speed >= -STILL, dt);
   // The tyres can push, brake or hold with no more than their grip on this slope.
   const traction = surface.grip * GRAVITY * Math.cos(car.pitch);
 
@@ -159,7 +192,7 @@ export function stepCar(
       if (car.speed < -STILL) {
         braking += BRAKE * input.throttle; // rolling backwards: W is the brake first
       } else {
-        const tune = car.tune ?? 1;
+        const tune = (car.tune ?? 1) * nitro;
         const pull = Math.min(ENGINE * tune, (POWER * tune) / Math.max(Math.abs(car.speed), 1e-6)) * enginePower(car.damage);
         drive = Math.min(pull * input.throttle, traction);
       }
@@ -223,7 +256,8 @@ export function stepCar(
   side = Math.sign(side) * Math.max(0, Math.abs(side) - rearGrip);
   if (sliding) along -= Math.sign(along) * Math.min(Math.abs(along), SCRUB * Math.abs(side) * dt * 10);
   car.speed = Math.abs(along) < STILL && Math.abs(side) < STILL ? 0 : along;
-  if (car.topSpeed !== undefined && Math.abs(car.speed) > car.topSpeed) car.speed = Math.sign(car.speed) * car.topSpeed;
+  const legs = car.topSpeed !== undefined ? car.topSpeed * (car.boosting ? NITRO_TOP : 1) : undefined;
+  if (legs !== undefined && Math.abs(car.speed) > legs) car.speed = Math.sign(car.speed) * legs;
   car.slip = side;
 
   // the body on its springs: leaning out of the turn, nose dipping under braking

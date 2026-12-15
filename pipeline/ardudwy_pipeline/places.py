@@ -13,6 +13,7 @@ PLACE_KINDS = ("town", "village", "hamlet", "locality", "suburb", "neighbourhood
 AREA_KINDS = {
     ("landuse", "residential"), ("leisure", "recreation_ground"), ("leisure", "park"), ("historic", "castle"),
     ("leisure", "golf_course"), ("natural", "beach"), ("leisure", "nature_reserve"), ("amenity", "hospital"),
+    ("aeroway", "aerodrome"),
 }  # fmt: skip
 
 
@@ -75,4 +76,8 @@ def build_places(places_snap: dict, osm_snap: dict, cfg) -> dict:
         for e, n in pts[:-1]:
             flat.extend(world(e, n))
         areas.append({"name": tags["name"], "kind": kind, "points": flat})
+        if kind == "aerodrome":
+            # named on the map too, at the middle of its bounds (no settlement names it: it's out on the morfa)
+            xs, zs = flat[0::2], flat[1::2]
+            out_places.append({"name": tags["name"], "kind": kind, "x": round((min(xs) + max(xs)) / 2, 2), "z": round((min(zs) + max(zs)) / 2, 2)})
     return {"source": "OpenStreetMap", "licence": "ODbL-1.0", "places": out_places, "areas": areas}

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { COVER_COLOURS, ROOF_COLOUR, SEA_LEVEL, STRUCTURE_COLOUR, WALL_COLOUR } from "../shared/look";
+import { COVER_COLOURS, SEA_LEVEL, STRUCTURE_COLOUR } from "../shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
 import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, addGates, buildPostAndRail, openAtRoads, parseBarriers, withBarbedWire } from "./barriers";
@@ -12,7 +12,10 @@ import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry, fillDropouts } from "./structures";
 import { type CastleGrid, HARLECH, archOver, carveWalks, layStairs, refine } from "./castlePlan";
-import { buildFacadeGeometries, facadeLayout } from "./facades";
+import { HARLECH_TOWERS, dressCastle } from "./castleDrawing";
+import { doorSteps, doorWays, buildFacadeGeometries, facadeLayout } from "./facades";
+import { buildingOnFloor } from "./storeys";
+import { splitTerraces } from "./terraces";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
@@ -657,6 +660,90 @@ export async function loadWorld(
   } catch {
     airfield = undefined;
   }
+  if (manifest.buildings) {
+    try {
+      const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.buildings.file));
+      // (each measured up from its floor: on a slope, its rooms and its uphill wall keep their height)
+      // (a row of houses mapped as one building split into its houses, terraces.ts)
+      const all = splitTerraces(parseBuildings(JSON.parse(text))).map((b) => buildingOnFloor(b, groundHeight));
+      for (const building of all) {
+        solid.push(building.points);
+        solidBottoms.push(-Infinity);
+        solidTops.push(building.top);
+        // the steps up to its door: solid, walked up (each a riser), standing on the ground below (not down to
+        // the ground's bottom: the walk network's paths go past them)
+        for (const st of doorSteps(building, groundHeight)) {
+          solid.push(st.points);
+          solidBottoms.push(st.bottom);
+          solidTops.push(st.top);
+        }
+      }
+      buildingList = all;
+      const buildingGroup = new THREE.Group();
+      buildingGroup.name = "buildings";
+      // (each house's own colour by vertex, buildings.ts buildingColours: the stone, painted, the slate)
+      const wallMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1 });
+      const roofMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.75 });
+      applyLook(wallMaterial, "wall", photos()); // Harlech's stone walls
+      applyLook(roofMaterial, "roof", photos()); // and slate roofs
+      // window glass you can see through up close, where the rooms behind are furnished, turning to
+      // dark reflective glass with distance, so a far building is never seen straight through
+      const glassMaterial = new THREE.MeshStandardMaterial({ color: 0x2b3946, roughness: 0.08, metalness: 0.4, transparent: true, depthWrite: false });
+      glassMaterial.name = "glass"; // (its look, for the native bake: materials.ts)
+      glassMaterial.customProgramCacheKey = () => "glass-fades-with-distance";
+      glassMaterial.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <dithering_fragment>",
+          `#include <dithering_fragment>
+          float glassDistance = length(vViewPosition);
+          gl_FragColor.a = mix(${GLASS_NEAR_OPACITY.toFixed(2)}, 1.0, smoothstep(${GLASS_CLEAR.toFixed(1)}, ${GLASS_OPAQUE.toFixed(1)}, glassDistance));`,
+        );
+      };
+      const FRAME_COLOUR = new THREE.Color(0xeeece6);
+      const doorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
+      const byChunk = groupByChunk(all, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
+      for (const [key, list] of byChunk) {
+        const build = () => {
+        const holesFor = (b: Building) => facadeLayout(b, groundHeight).windows;
+        const { walls: wallsOnly, roofs, stacks } = buildBuildingGeometries(list, BUILDING_FOOTING, holesFor);
+        const walls = stacks.getAttribute("position").count ? mergeGeometries([wallsOnly, stacks])! : wallsOnly; // (the chimneys, in the walls' stone)
+        const wallMesh = new THREE.Mesh(walls, wallMaterial);
+        wallMesh.name = `buildings:walls:${key}`;
+        const roofMesh = new THREE.Mesh(roofs, roofMaterial);
+        roofMesh.name = `buildings:roofs:${key}`;
+        const facade = buildFacadeGeometries(list, groundHeight);
+        const glassMesh = new THREE.Mesh(facade.glass, glassMaterial);
+        glassMesh.name = `buildings:glass:${key}`;
+        // window frames and doors in one mesh (the frames painted by vertex colour): one draw, not two;
+        // and only drawn near enough to see (past that they're a pixel or less)
+        const frames = facade.frames;
+        const n = frames.attributes.position.count;
+        const rgb = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) rgb.set([FRAME_COLOUR.r, FRAME_COLOUR.g, FRAME_COLOUR.b], i * 3);
+        frames.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
+        const trimMesh = new THREE.Mesh(mergeGeometries([frames, facade.doors, facade.steps]) ?? facade.doors, doorMaterial); // (and the steps up to the doors, slate)
+        trimMesh.name = `buildings:trim:${key}`;
+        frames.dispose();
+        trims.push({ mesh: trimMesh, ...chunkCentre(key) }); // (its chunk is added to the scene as soon as it's built)
+        const piece = new THREE.Group();
+        piece.name = `buildings:${key}`;
+        piece.add(wallMesh, roofMesh, trimMesh, glassMesh);
+        return shade(piece);
+        };
+        // built as far off as they're seen (on the coarse heights out there), and built again on the detailed
+        // heights when those come, so floors, doors and windows sit where the rooms inside them are
+        // every tile its buildings stand on (one across a tile's edge has its door and windows placed on the
+        // other tile's ground too: rebuilt when that one's detailed heights come, or a door sat up to 1.2 m off)
+        const tiles = new Set<string>();
+        for (const b of list) for (let k = 0; k < b.points.length; k += 2) tiles.add(tileKey(Math.floor(b.points[k] / tileSize), Math.floor(b.points[k + 1] / tileSize)));
+        chunks.push({ build, parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE, tile: key, tiles });
+      }
+      group.add(buildingGroup);
+    } catch (e) {
+      failed.push({ key: "buildings", reason: reasonOf(e) });
+    }
+  }
+
   if (manifest.barriers) {
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.barriers.file));
@@ -664,7 +751,9 @@ export async function loadWorld(
       // never across a road: a gap wherever one crosses a road you can drive
       const airLines = airfield ? [...airfield.runways.map((r) => ({ kind: "runway", ...r })), ...airfield.taxiways.map((t) => ({ kind: "taxiway", ...t }))] : [];
       // never across a road or path (a gap wherever one does), and a gate in every field and yard
-      const all = addGates(openAtRoads(withBarbedWire(parseBarriers(JSON.parse(text))), [...roadList, ...airLines], airfield?.aprons ?? []), roadList).flatMap((b) =>
+      // (and a gate where a house's flight of steps goes out through its garden wall: facades.ts doorWays)
+      const ways = doorWays(buildingList, groundHeight);
+      const all = addGates(openAtRoads(withBarbedWire(parseBarriers(JSON.parse(text))), [...roadList, ...airLines, ...ways], airfield?.aprons ?? []), roadList).flatMap((b) =>
         cutGateway(b.points, RESERVOIR_GATE, GATEWAY_HALF).map((points) => ({ ...b, points })),
       );
       barrierList = all;
@@ -713,78 +802,6 @@ export async function loadWorld(
     }
   }
 
-  if (manifest.buildings) {
-    try {
-      const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.buildings.file));
-      const all = parseBuildings(JSON.parse(text));
-      for (const building of all) {
-        solid.push(building.points);
-        solidBottoms.push(-Infinity);
-        solidTops.push(building.top);
-      }
-      buildingList = all;
-      const buildingGroup = new THREE.Group();
-      buildingGroup.name = "buildings";
-      const wallMaterial = new THREE.MeshStandardMaterial({ color: WALL_COLOUR, roughness: 1 });
-      const roofMaterial = new THREE.MeshStandardMaterial({ color: ROOF_COLOUR, roughness: 0.75 });
-      applyLook(wallMaterial, "wall", photos()); // Harlech's stone walls
-      applyLook(roofMaterial, "roof", photos()); // and slate roofs
-      // window glass you can see through up close, where the rooms behind are furnished, turning to
-      // dark reflective glass with distance, so a far building is never seen straight through
-      const glassMaterial = new THREE.MeshStandardMaterial({ color: 0x2b3946, roughness: 0.08, metalness: 0.4, transparent: true, depthWrite: false });
-      glassMaterial.name = "glass"; // (its look, for the native bake: materials.ts)
-      glassMaterial.customProgramCacheKey = () => "glass-fades-with-distance";
-      glassMaterial.onBeforeCompile = (shader) => {
-        shader.fragmentShader = shader.fragmentShader.replace(
-          "#include <dithering_fragment>",
-          `#include <dithering_fragment>
-          float glassDistance = length(vViewPosition);
-          gl_FragColor.a = mix(${GLASS_NEAR_OPACITY.toFixed(2)}, 1.0, smoothstep(${GLASS_CLEAR.toFixed(1)}, ${GLASS_OPAQUE.toFixed(1)}, glassDistance));`,
-        );
-      };
-      const FRAME_COLOUR = new THREE.Color(0xeeece6);
-      const doorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
-      const byChunk = groupByChunk(all, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
-      for (const [key, list] of byChunk) {
-        const build = () => {
-        const holesFor = (b: Building) => facadeLayout(b, groundHeight).windows;
-        const { walls, roofs } = buildBuildingGeometries(list, BUILDING_FOOTING, holesFor);
-        const wallMesh = new THREE.Mesh(walls, wallMaterial);
-        wallMesh.name = `buildings:walls:${key}`;
-        const roofMesh = new THREE.Mesh(roofs, roofMaterial);
-        roofMesh.name = `buildings:roofs:${key}`;
-        const facade = buildFacadeGeometries(list, groundHeight);
-        const glassMesh = new THREE.Mesh(facade.glass, glassMaterial);
-        glassMesh.name = `buildings:glass:${key}`;
-        // window frames and doors in one mesh (the frames painted by vertex colour): one draw, not two;
-        // and only drawn near enough to see (past that they're a pixel or less)
-        const frames = facade.frames;
-        const n = frames.attributes.position.count;
-        const rgb = new Float32Array(n * 3);
-        for (let i = 0; i < n; i++) rgb.set([FRAME_COLOUR.r, FRAME_COLOUR.g, FRAME_COLOUR.b], i * 3);
-        frames.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
-        const trimMesh = new THREE.Mesh(mergeGeometries([frames, facade.doors]) ?? facade.doors, doorMaterial);
-        trimMesh.name = `buildings:trim:${key}`;
-        frames.dispose();
-        trims.push({ mesh: trimMesh, ...chunkCentre(key) }); // (its chunk is added to the scene as soon as it's built)
-        const piece = new THREE.Group();
-        piece.name = `buildings:${key}`;
-        piece.add(wallMesh, roofMesh, trimMesh, glassMesh);
-        return shade(piece);
-        };
-        // built as far off as they're seen (on the coarse heights out there), and built again on the detailed
-        // heights when those come, so floors, doors and windows sit where the rooms inside them are
-        // every tile its buildings stand on (one across a tile's edge has its door and windows placed on the
-        // other tile's ground too: rebuilt when that one's detailed heights come, or a door sat up to 1.2 m off)
-        const tiles = new Set<string>();
-        for (const b of list) for (let k = 0; k < b.points.length; k += 2) tiles.add(tileKey(Math.floor(b.points[k] / tileSize), Math.floor(b.points[k + 1] / tileSize)));
-        chunks.push({ build, parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE, tile: key, tiles });
-      }
-      group.add(buildingGroup);
-    } catch (e) {
-      failed.push({ key: "buildings", reason: reasonOf(e) });
-    }
-  }
 
   const structureMaterial = new THREE.MeshStandardMaterial({ color: STRUCTURE_COLOUR, roughness: 1 });
   applyLook(structureMaterial, "castle", photos()); // the castle's masonry
@@ -860,8 +877,12 @@ export async function loadWorld(
           solidBottoms.push(bottoms[j * g.cols + i]);
         }
       }
+      // how it's drawn: its towers as drums and its walls battlemented (castleDrawing.ts), the blocks the drums
+      // stand in left undrawn (still solid)
+      const dressing = plan ? dressCastle(g, HARLECH_TOWERS, groundHeight, STRUCTURE_FOOTING) : undefined;
+      const drawn = dressing ? g.heights.map((h, k) => (dressing.hidden[k] ? NaN : h)) : g.heights;
       const mesh = new THREE.Mesh(
-        buildStructureGeometry(g.heights, g.cols, g.rows, g.cell, baseAt, (i, j) => {
+        buildStructureGeometry(drawn, g.cols, g.rows, g.cell, baseAt, (i, j) => {
           const b = bottoms[j * g.cols + i];
           return Number.isFinite(b) ? b : undefined;
         }),
@@ -869,12 +890,20 @@ export async function loadWorld(
       );
       mesh.name = `structure:${s.name}`;
       shade(mesh);
+      const drums = dressing && dressing.positions.length ? new THREE.Mesh(new THREE.BufferGeometry(), structureMaterial) : undefined;
+      if (drums && dressing) {
+        drums.geometry.setAttribute("position", new THREE.BufferAttribute(dressing.positions, 3));
+        drums.geometry.setAttribute("normal", new THREE.BufferAttribute(dressing.normals, 3));
+        drums.geometry.computeBoundingSphere();
+        drums.name = `structure-towers:${s.name}`;
+        shade(drums);
+      }
       // how high each point of the walls stands above the ground there, for the floodlights' fall-off
-      {
-        const pos = mesh.geometry.getAttribute("position");
+      for (const m of drums ? [mesh, drums] : [mesh]) {
+        const pos = m.geometry.getAttribute("position");
         const above = new Float32Array(pos.count);
         for (let k = 0; k < pos.count; k++) above[k] = pos.getY(k) - groundHeight(g.x + pos.getX(k), g.z + pos.getZ(k));
-        mesh.geometry.setAttribute("aboveGround", new THREE.BufferAttribute(above, 1));
+        m.geometry.setAttribute("aboveGround", new THREE.BufferAttribute(above, 1));
       }
       // the floodlights themselves: warm glows on the ground just outside the walls, every 30 degrees round
       {
@@ -904,6 +933,10 @@ export async function loadWorld(
       }
       mesh.position.set(s.x, 0, s.z);
       group.add(mesh);
+      if (drums) {
+        drums.position.set(s.x, 0, s.z);
+        group.add(drums);
+      }
     } catch (e) {
       failed.push({ key: `structure:${s.name}`, reason: reasonOf(e) });
     }

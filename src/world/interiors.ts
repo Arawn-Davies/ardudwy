@@ -401,12 +401,14 @@ export function buildInterior(
       const a = poly[best], c = poly[(best + 1) % poly.length];
       const len = Math.hypot(c.x - a.x, c.z - a.z);
       const ux = (c.x - a.x) / len, uz = (c.z - a.z) / len;
-      let nx = -uz, nz = ux; // pointing into the room
-      if ((centre.x - a.x) * nx + (centre.z - a.z) * nz < 0) {
+      const t = len * 0.3; // along the wall, off-centre
+      // pointing into the room: the side of the wall that's inside the footprint (not towards its centre, which
+      // on a footprint that isn't convex can lie the other way)
+      let nx = -uz, nz = ux;
+      if (!inside(poly, a.x + ux * t + nx * 0.3, a.z + uz * t + nz * 0.3)) {
         nx = -nx;
         nz = -nz;
       }
-      const t = len * 0.3; // along the wall, off-centre
       const mat = doorMaterial();
       for (let k = 0; k < plan.storeys; k++) {
         const y = floorY + k * STOREY;
@@ -503,6 +505,12 @@ function furnish(
   const piece = (name: string, a: number, bb: number, w: number, d: number, h: number, mat: THREE.Material) => {
     const [x, , z] = r.at(a, bb, 0);
     if (!inside(poly, x, z)) return;
+    // all of it in the room, not just its middle: on a footprint that isn't a rectangle a corner went through
+    // the wall (a desk standing half out in the street)
+    for (const [sa, sb] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const [cx, , cz] = r.at(a + (sa * w) / 2, bb + (sb * d) / 2, 0);
+      if (!inside(poly, cx, cz)) return;
+    }
     if (door && Math.hypot(x - door.x, z - door.z) < 1.6) return; // keep the doorway clear
     const half = Math.hypot(w, d) / 2;
     for (const p of poly) if (Math.hypot(p.x - x, p.z - z) < half * 0.5) return;

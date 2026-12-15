@@ -261,3 +261,19 @@ test("there are places for people to stand inside, clear of the walls", () => {
   expect(spots.length).toBeGreaterThan(0);
   for (const s of spots) expect(keepInside(s.x, s.z, 0.5, house.points)).toEqual({ x: s.x, z: s.z });
 });
+
+test("the inner doors stand inside the room on a footprint that isn't convex (a round tower with a tail)", () => {
+  const pts = [28.25, 748.32, 33.6, 749.91, 33.72, 749.28, 33.56, 747.86, 32.95, 746.59, 31.93, 745.59, 30.63, 745, 29.33, 744.88, 28.05, 745.16, 26.93, 745.83, 26.07, 746.81, 25.56, 748.02, 25.45, 749.32, 25.75, 750.58, 26.29, 751.49, 24.83, 756.34, 25.77, 756.63];
+  const tower = { id: 968283034, base: 0, top: 7, kind: "house", door: [0.93, -0.89] as [number, number], points: pts.map((v, i) => v - (i % 2 ? 750 : 30)) };
+  const room = buildInterior(tower);
+  room.updateMatrixWorld(true);
+  const v = new THREE.Vector3();
+  room.traverse((o) => {
+    if (o.name !== "door:inner") return;
+    const p = (o as THREE.Mesh).geometry.getAttribute("position");
+    for (let k = 0; k < p.count; k++) {
+      v.fromBufferAttribute(p, k).applyMatrix4(o.matrixWorld);
+      expect(keepInside(v.x, v.z, 0, tower.points), "a corner of an inner door").toEqual({ x: v.x, z: v.z });
+    }
+  });
+});

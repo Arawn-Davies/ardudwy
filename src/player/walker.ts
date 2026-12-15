@@ -9,7 +9,33 @@ export const SAFE_LANDING = 11;
 export const FATAL_LANDING = 24;
 /** The harm (0 to 100) of landing at `speed` m/s. */
 export const fallDamage = (speed: number): number => (speed <= SAFE_LANDING ? 0 : Math.min(100, ((speed - SAFE_LANDING) / (FATAL_LANDING - SAFE_LANDING)) * 100));
-export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number };
+/** `swimming`: out of your depth (swimFloor): no jumping, and coming down into the water doesn't hurt. */
+export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number; swimming?: boolean };
+
+/**
+ * Swimming, your feet this far under the water's surface: your head and shoulders out. (The people are drawn at
+ * 0.6 of life size, npc/human.ts FIGURE_SCALE: about 1.07 m tall, so these are theirs.)
+ */
+export const SWIM_SINK = 0.75;
+/** Water deeper than this, metres, and you swim (up to your chest); shallower, you wade on the bottom. */
+export const WADE_DEPTH = 0.6;
+/** Your pace swimming, a share of walking's. */
+export const SWIM_PACE = 0.35;
+
+/**
+ * What a walker stands on at a spot: `ground` (the bed under any water), the water's `surface` there
+ * (water.ts waterSurface: undefined where it's dry) and the sea's level now. In the shallows you wade on the
+ * bottom; out of your depth in the sea, or in a lake, the reservoir or a river (whose bed the survey doesn't see:
+ * it measures the water's surface), you swim, your feet SWIM_SINK under it.
+ */
+export function swimFloor(ground: number, surface: number | undefined, sea: number): { floor: number; swimming: boolean } {
+  if (surface === undefined) return { floor: ground, swimming: false };
+  // a lake's bank inside its outline, standing above the water: dry (you climb out onto it)
+  if (surface !== sea && ground > surface + 0.05) return { floor: ground, swimming: false };
+  const deep = surface !== sea || surface - ground > WADE_DEPTH;
+  // (never below the bottom: in the sea just out of your depth, your feet on it)
+  return deep ? { floor: surface !== sea ? surface - SWIM_SINK : Math.max(ground, surface - SWIM_SINK), swimming: true } : { floor: ground, swimming: false };
+}
 
 const WALK_SPEED = 2.5; // metres per second
 const RUN_SPEED = 6;
@@ -72,9 +98,11 @@ export function stepWalker(
     const here = floorAt(w.pos.x, w.pos.z);
     const ahead = floorAt(w.pos.x + (mx / m) * LOOK_AHEAD, w.pos.z + (mz / m) * LOOK_AHEAD);
     const next = floorAt(w.pos.x + mx, w.pos.z + mz);
-    if (next > here + 0.02 && (ahead - here) / LOOK_AHEAD > MAX_CLIMB) {
+    // (swimming, a bank no higher than the water's surface and a step: you haul yourself out onto it)
+    const haul = input.swimming && ahead - here <= SWIM_SINK + 0.5;
+    if (next > here + 0.02 && (ahead - here) / LOOK_AHEAD > MAX_CLIMB && !haul) {
       // too steep: stay put (a jump can still get you up a low ledge)
-      if (input.jump) {
+      if (input.jump && !input.swimming) {
         w.vy = JUMP_SPEED;
         w.grounded = false;
       }
@@ -85,7 +113,7 @@ export function stepWalker(
   w.pos.z += mz;
   const floor = floorAt(w.pos.x, w.pos.z);
 
-  if (w.grounded && input.jump) {
+  if (w.grounded && input.jump && !input.swimming) {
     w.vy = JUMP_SPEED;
     w.grounded = false;
   }
@@ -100,7 +128,7 @@ export function stepWalker(
   w.vy -= GRAVITY * dt;
   w.pos.y += w.vy * dt;
   if (w.pos.y <= floor) {
-    w.landed = -w.vy; // how hard you came down
+    w.landed = input.swimming ? 0 : -w.vy; // how hard you came down (into the water: it doesn't hurt)
     w.pos.y = floor;
     w.vy = 0;
     w.grounded = true;

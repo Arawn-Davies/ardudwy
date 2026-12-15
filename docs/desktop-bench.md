@@ -60,6 +60,19 @@ measured here was Firefox's own (`/Applications/Firefox.app/Contents/MacOS/libEG
 `libGLESv2.dylib`, run with `DYLD_LIBRARY_PATH` and `SDL_OPENGL_ES_DRIVER=1`), for this measurement only:
 nothing of it is in the repo or the app. Until phase 2 ships ANGLE, the packaged app uses OpenGL 4.1.
 
+## Stutter: the script's collector (2026-12-15)
+
+Steady 60 fps with a stop every minute or so: QuickJS's full collector, walking the whole script heap (565 MB,
+2.2 million objects) in one frame, 160-300 ms. It runs when the heap grows half again past its last size. The
+movers' walk (`moversFrame`, `src/shared/port.ts`) was a closure calling itself; in QuickJS that's a cycle, and it
+held each frame's maps and matrices past the call, 172 objects (60 KB) a frame, that only the collector frees. As
+a loop it leaves none, and the bench's 260-310 ms stops are gone. What's left over 100 ms is the first second at a
+new view, as the town fills with people and traffic.
+
+To look for more: `ARDUDWY_HITCHES=1` logs every frame over 10 ms with where its time went, and
+`ARDUDWY_HIDDEN=1` keeps the bench's window hidden (a `--shot` run's always is). Any closure in per-frame script
+code must not refer to itself, or to anything that holds it.
+
 ## Windows
 
 To come: `bench.bat` on the owner's Windows PC, when its build lands.

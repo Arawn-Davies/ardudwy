@@ -13,7 +13,7 @@ buttons when one is in use.
 | Look | mouse (click the view first), or the arrow keys | right stick |
 | Run | Shift | L3 |
 | Jump (over a fence, too: not a wall or a hedge) | Space | A |
-| Use what's in front of you: a door, your car, a bicycle, an aircraft, a train, a car in the traffic | E | Y |
+| Use what's in front of you: a door, your car, a bicycle, a motorbike, an aircraft, a train, a car in the traffic | E | Y |
 | Talk to whoever's next to you (1 to 4 to reply) | C | B |
 | Punch or shoot | click | RT |
 | Aim down the sights (with a gun) | hold right button | hold LT |
@@ -34,6 +34,7 @@ buttons when one is in use.
 | Brake, then reverse | S | LT |
 | Steer | A / D | left stick |
 | Handbrake | Space | A |
+| Nitrous (cars, bikes, motorbikes and aircraft) | hold Shift | hold L3 |
 | Get in or out | E | Y |
 
 A car you jump out of keeps rolling until it stops. A wrecked car catches fire: get out. V (R3)
@@ -49,6 +50,7 @@ offers the garage's terms for a wrecked one.
 | Rudder | Z / X | |
 | Brakes, then back up slowly once stopped (on the ground, throttle closed) | hold S | hold LT |
 | Climb out (stopped on the ground) / bail out under a parachute (in the air) | E | Y |
+| Call the tug (stopped on the ground at the airfield): towed out to the end of the runway, lined up | V | R3 |
 | Cut away the parachute (and fall) | E | Y |
 
 Take off past the aircraft's lift-off speed (about 55 knots for a light aircraft, 150 for a
@@ -59,7 +61,7 @@ it does. A landing faster than about 11 m/s (a 6 m drop) hurts, and from about 3
 ## The free camera
 
 F (View on a controller) switches between walking and the free camera. Flying free, W A S D move,
-Space and C go up and down, and Shift is fast. Switching back puts you on foot exactly where the camera
+Space goes up, Shift down, and C is fast. It moves only while a key's held, and stops when you let go. Switching back puts you on foot exactly where the camera
 was, even in mid-air (and you fall from there).
 
 ## Maps
@@ -127,7 +129,8 @@ screen, and it does everything a controller does:
 
 Turn the phone on its side. Phones start on the ultra low graphics preset and tablets on low; the
 corner map and the clock move to the top left, out of the buttons' way. To try the touch controls
-on a computer, add `?touch=1` to the address.
+on a computer, add `?touch=1` to the address. A phone or tablet the game didn't take for one gets the
+controls the first time the screen is touched.
 
 ## On the Switch
 

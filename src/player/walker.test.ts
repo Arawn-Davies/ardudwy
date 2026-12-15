@@ -154,3 +154,52 @@ describe("coming down hard", () => {
     expect(w.landed).toBe(0);
   });
 });
+
+describe("in the water: wading in the shallows, swimming out of your depth", () => {
+  const sea = 0.4;
+  it("on dry ground you stand on it; in the shallows on the bed, wading", async () => {
+    const { swimFloor } = await import("./walker");
+    expect(swimFloor(5, undefined, sea)).toEqual({ floor: 5, swimming: false });
+    expect(swimFloor(-0.1, sea, sea)).toEqual({ floor: -0.1, swimming: false });
+  });
+  it("out of your depth in the sea, you swim: head and shoulders out, feet SWIM_SINK under the surface", async () => {
+    const { swimFloor, SWIM_SINK } = await import("./walker");
+    expect(swimFloor(-4, sea, sea)).toEqual({ floor: sea - SWIM_SINK, swimming: true });
+  });
+  it("in a lake, the reservoir or a river (whose bed the survey doesn't see), you swim", async () => {
+    const { swimFloor, SWIM_SINK } = await import("./walker");
+    expect(swimFloor(50, 50, sea)).toEqual({ floor: 50 - SWIM_SINK, swimming: true });
+  });
+  it("swimming, you go slowly and can't jump; walked in, you don't drop to the bottom", async () => {
+    const { SWIM_PACE, SWIM_SINK, swimFloor } = await import("./walker");
+    const w: Walker = { pos: new THREE.Vector3(0, -0.9, 0), vy: 0, grounded: true };
+    const floor = (_x: number, z: number) => swimFloor(z < -5 ? -4 : 1, z < -5 ? sea : undefined, sea).floor;
+    for (let k = 0; k < 600; k++) stepWalker(w, { ...idle, forward: 1, jump: true, pace: SWIM_PACE, swimming: w.pos.z < -5 }, 0, 1 / 60, floor);
+    expect(w.pos.y).toBeCloseTo(sea - SWIM_SINK, 1);
+    expect(w.pos.z).toBeLessThan(-6);
+    expect(SWIM_PACE).toBeLessThan(0.5);
+  });
+});
+
+test("swimming to a bank no higher than the water's surface and a step, you haul yourself out", async () => {
+  const { SWIM_SINK } = await import("./walker");
+  const w: Walker = { pos: new THREE.Vector3(0, 10 - SWIM_SINK, 0), vy: 0, grounded: true };
+  const floor = (_x: number, z: number) => (z < -1 ? 10 : 10 - SWIM_SINK);
+  for (let k = 0; k < 300; k++) stepWalker(w, { ...idle, forward: 1, swimming: floor(w.pos.x, w.pos.z) < 10 }, 0, 1 / 60, floor);
+  expect(w.pos.z).toBeLessThan(-2);
+  expect(w.pos.y).toBeCloseTo(10, 1);
+  // a quay wall far above the water: no
+  const q: Walker = { pos: new THREE.Vector3(0, 10 - SWIM_SINK, 0), vy: 0, grounded: true };
+  const quay = (_x: number, z: number) => (z < -1 ? 13 : 10 - SWIM_SINK);
+  for (let k = 0; k < 300; k++) stepWalker(q, { ...idle, forward: 1, swimming: true }, 0, 1 / 60, quay);
+  expect(q.pos.z).toBeGreaterThan(-1.1);
+});
+
+test("never below the bottom, and out on a lake's bank where it stands above the water", async () => {
+  const { swimFloor, SWIM_SINK } = await import("./walker");
+  const sea = 0.4;
+  // the sea 0.7 m deep: out of your depth (past 0.6), but your feet on the bottom, not 0.05 m under it
+  expect(swimFloor(sea - 0.7, sea, sea).floor).toBeCloseTo(Math.max(sea - 0.7, sea - SWIM_SINK), 6);
+  // a lake's bank inside its outline, 0.3 m above the water: standing on it, not swimming under it
+  expect(swimFloor(50.3, 50, sea)).toEqual({ floor: 50.3, swimming: false });
+});

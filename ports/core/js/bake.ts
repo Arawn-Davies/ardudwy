@@ -93,6 +93,33 @@ const put = (bytes: Uint8Array): Block => {
 };
 
 /** A mesh's arrays, each a deflated block (see MeshEntry), and its place in the world. */
+/** `g`'s triangles in a geometry for each tile their middles are in (positions and normals; unindexed). */
+function piecesByTile(g: THREE.BufferGeometry, tileSize: number): THREE.BufferGeometry[] {
+  const flat = g.index ? g.toNonIndexed() : g;
+  const pos = flat.getAttribute("position"), nor = flat.getAttribute("normal");
+  const byTile = new Map<string, number[]>();
+  for (let t = 0; t + 2 < pos.count; t += 3) {
+    const x = (pos.getX(t) + pos.getX(t + 1) + pos.getX(t + 2)) / 3, z = (pos.getZ(t) + pos.getZ(t + 1) + pos.getZ(t + 2)) / 3;
+    const key = `${Math.floor(x / tileSize)}_${Math.floor(z / tileSize)}`;
+    (byTile.get(key) ?? byTile.set(key, []).get(key)!).push(t);
+  }
+  return [...byTile.values()].map((tris) => {
+    const p = new Float32Array(tris.length * 9), n = new Float32Array(tris.length * 9);
+    tris.forEach((t, k) => {
+      for (let v = 0; v < 3; v++)
+        for (let c = 0; c < 3; c++) {
+          p[k * 9 + v * 3 + c] = pos.getComponent(t + v, c);
+          if (nor) n[k * 9 + v * 3 + c] = nor.getComponent(t + v, c);
+        }
+    });
+    const piece = new THREE.BufferGeometry();
+    piece.setAttribute("position", new THREE.BufferAttribute(p, 3));
+    if (nor) piece.setAttribute("normal", new THREE.BufferAttribute(n, 3));
+    else piece.computeVertexNormals();
+    return piece;
+  });
+}
+
 function packMesh(m: THREE.Mesh, extra: Partial<MeshEntry>): MeshEntry | undefined {
   const g = m.geometry as THREE.BufferGeometry;
   const pos = g?.getAttribute("position");
@@ -157,7 +184,7 @@ function packMesh(m: THREE.Mesh, extra: Partial<MeshEntry>): MeshEntry | undefin
     hex: mat?.color ? mat.color.getHex() : 0xffffff,
     look: lookOf(mat?.name), // (what it's made of: materials.ts, drawn alike natively)
     twoSided: mat?.side === THREE.DoubleSide, // (seen from either face: not culled natively)
-    glow: /glass/.test(m.name) ? 1 : 0,
+    glow: /glass/.test(m.name) || m.userData.glow ? 1 : 0, // (window glass; captured scenery lit after dark)
     matrix: Array.from(m.matrixWorld.elements),
     lo: box.min.toArray(),
     hi: box.max.toArray(),
@@ -307,6 +334,7 @@ try {
         const [tx, tz] = key.split("_").map(Number);
         const m = new THREE.InstancedMesh(g, mat, ids.length);
         m.name = e.name;
+        m.userData.glow = e.glow;
         ids.forEach((i, k) => {
           m.setMatrixAt(k, new THREE.Matrix4().fromArray(inst, i * 16));
           if (tints) m.setColorAt(k, new THREE.Color(tints[i * 3], tints[i * 3 + 1], tints[i * 3 + 2]));
@@ -323,12 +351,23 @@ try {
     } else {
       const m = new THREE.Mesh(g, mat);
       m.name = e.name;
+      m.userData.glow = e.glow;
       world4.decompose(m.position, m.quaternion, m.scale);
       m.updateMatrixWorld(true);
       const packedMesh = packMesh(m, {});
       if (!packedMesh) continue;
       const size = Math.max(packedMesh.hi[0] - packedMesh.lo[0], packedMesh.hi[2] - packedMesh.lo[2]);
-      if (size > 2000) always.meshes.push(packedMesh);
+      // (one that runs for miles, the railway, in a tile's pieces: packed as one, its u16 positions came to
+      // 30 cm steps across 20 km, and its 8 cm rails to nothing)
+      if (size > 2000) for (const piece of piecesByTile(g, manifest.tileSize)) {
+        const pm = new THREE.Mesh(piece, mat);
+        pm.name = e.name;
+        pm.userData.glow = e.glow;
+        world4.decompose(pm.position, pm.quaternion, pm.scale);
+        pm.updateMatrixWorld(true);
+        const packedPiece = packMesh(pm, {});
+        if (packedPiece) always.meshes.push(packedPiece);
+      }
       else
         units.push({
           kind: "chunk",
@@ -437,8 +476,12 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
 // the roads walkers and traffic keep to (not the reservoir's land, nor the airfield's airside)
 writeFileSync(out + "roads-public.json", JSON.stringify(publicLand(world).publicRoads));
 
+// the buildings as the world has them (each measured up from its floor, storeys.ts buildingOnFloor): the ports'
+// rooms and doors from the same heights as the walls they're drawn inside
+writeFileSync(out + "buildings.json", JSON.stringify({ buildings: world.buildings.map((b) => ({ id: b.id, kind: b.kind, name: b.name, base: b.base, top: b.top, floor: b.floor, ridge: b.ridge, points: b.points, door: b.door })) }));
+
 // the rest the game reads (place names, the railway, the airfield), as they are
-for (const f of ["places.json", "railway.json", "airfield.json", "buildings.json", "water.json"]) {
+for (const f of ["places.json", "railway.json", "airfield.json", "water.json"]) {
   const bytes = read("world/" + f);
   if (bytes) writeFileSync(out + f, new Uint8Array(bytes));
 }
