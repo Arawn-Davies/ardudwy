@@ -287,3 +287,17 @@ test("on foot there's no nitrous bar (the tank's -1); it's a vehicle's", () => {
   expect(v.nitroTank).toBe(-1);
   expect(v.nitroOn).toBe(false);
 });
+
+test("your car is parked on dry ground, never in a lake beside you (the reservoir's edge)", async () => {
+  const { setSolids, setWater, setBuildings, mapMarks } = await import("./port");
+  setSolids(blocksBin([]), 64);
+  setBuildings({ buildings: [] });
+  // a lake from 1 m east of you to 60 m on, every way north and south: the spot beside you (4 m east) is in it
+  setWater({ water: [{ id: 9, level: 10, points: [1, -60, 60, -60, 60, 60, 1, 60] }] });
+  const p = createPlayer(0, 0, flat, places);
+  p.step(still, 1 / 60);
+  const car = (JSON.parse(mapMarks()) as [number, number, number, number, string][]).find((m) => m[4] === "square" && m[2] === 0xd02a30);
+  expect(car, "your car's on the map").toBeDefined();
+  expect(car![0], "west of the lake's edge, with room for its length across it").toBeLessThan(1 - 0.9);
+  setWater({ water: [] });
+});

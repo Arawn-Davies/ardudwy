@@ -2224,6 +2224,7 @@ async function start(): Promise<void> {
   const showRecovery = () => overlay.setDialogue(recovering ? recoveryLines(wallet.cash).join("\n") : undefined);
   // a car you call for parks on the nearest road you can drive (never on the private reservoir land)
   controls.setParking((x, z, reach) => roadSpots(publicRoads, x, z, reach));
+  controls.setWet(wet);
   controls.setSummonGuard(() => {
     if (ownCarWrecked && !cycling) {
       // calling your own car while it's a write-off: the garage's terms, whatever you're driving now

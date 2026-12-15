@@ -91,6 +91,8 @@ export function attachControls(
   setSummonGuard(fn: () => boolean): void;
   /** Where a called-for car may park near (x, z): spots on the nearest road, best first. */
   setParking(fn: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[]): void;
+  /** Where there's water over the ground (the sea, a lake, the reservoir): no car is parked in it. */
+  setWet(fn: (x: number, z: number) => boolean): void;
   /** Jump out of an aircraft in flight at (x, y, z), under a parachute that lets you down gently. */
   bailOut(x: number, y: number, z: number): void;
   /** Whether you're coming down under a parachute. */
@@ -188,6 +190,7 @@ export function attachControls(
     tell(fresh ? "Out you get." : `Your car's ${where}.`);
   };
   let parking: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[] = () => [];
+  let wet: (x: number, z: number) => boolean = () => false;
   /**
    * Whether a car fits at (x, z) facing `heading`: its nose and tail clear of walls too (a circle at its middle
    * let the car's ends into a house front), not steeper than a bank along its length (it sat nose up against
@@ -196,6 +199,9 @@ export function attachControls(
   const fits = (x: number, z: number, heading: number, px: number, pz: number) => {
     if (Math.hypot(x - px, z - pz) < 3) return false;
     const fx = -Math.sin(heading), fz = -Math.cos(heading);
+    // on dry ground: its middle, nose, tail and sides (not parked half in the reservoir)
+    const across = { x: Math.cos(heading) * 0.9, z: -Math.sin(heading) * 0.9 };
+    if ([[0, 0], [fx * 1.9, fz * 1.9], [-fx * 1.9, -fz * 1.9], [across.x, across.z], [-across.x, -across.z]].some(([dx, dz]) => wet(x + dx, z + dz))) return false;
     const ends = [1.9, -1.9].map((d) => ({ x: x + fx * d, z: z + fz * d }));
     for (const e of ends) {
       const c = solidAt(e.x, e.z, 0.9, true);
@@ -391,6 +397,9 @@ export function attachControls(
     },
     setParking: (fn: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[]) => {
       parking = fn;
+    },
+    setWet: (fn: (x: number, z: number) => boolean) => {
+      wet = fn;
     },
     setSummonGuard: (fn: () => boolean) => {
       summonGuard = fn;

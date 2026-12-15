@@ -735,7 +735,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       if (what === "car") {
         if (cycling) getOffBike();
-        const at = clearOf(me.x + Math.cos(yaw) * 3, me.z - Math.sin(yaw) * 3, CAR_RADIUS);
+        const at = carSpot(me.x + Math.cos(yaw) * 3, me.z - Math.sin(yaw) * 3, yaw);
         car = newCar(at.x, at.z, yaw);
         stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
         return "Your car, beside you. Y to get in.";
@@ -843,8 +843,27 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     return clear;
   };
   const surfaceAt = (px: number, pz: number) => (town && onRoad(px, pz, town.roadIndex) ? ROAD_SURFACE : GROUND_SURFACE);
+  /** Whether a car at (cx, cz) facing `heading` stands on dry ground: its middle, nose, tail and both sides (no
+   * car parked half in the reservoir). */
+  const dryFor = (cx: number, cz: number, heading: number) => {
+    const fx = -Math.sin(heading), fz = -Math.cos(heading), sx = Math.cos(heading) * 0.9, sz = -Math.sin(heading) * 0.9;
+    return [[0, 0], [fx * 1.9, fz * 1.9], [-fx * 1.9, -fz * 1.9], [sx, sz], [-sx, -sz]].every(([dx, dz]) => !wetAt(floorAt, cx + dx, cz + dz));
+  };
+  /** Somewhere clear and dry for your car near (px, pz), facing `heading`: there if it is, else the nearest such
+   * ground in rings round it (40 m at most; then there, wet or not). */
+  const carSpot = (px: number, pz: number, heading: number) => {
+    const at = clearOf(px, pz, CAR_RADIUS);
+    if (dryFor(at.x, at.z, heading)) return at;
+    for (let r = 2; r <= 40; r += 2)
+      for (let k = 0; k < 16; k++) {
+        const a = (k * Math.PI) / 8;
+        const c = clearOf(px + Math.cos(a) * r, pz + Math.sin(a) * r, CAR_RADIUS);
+        if (dryFor(c.x, c.z, heading) && Math.hypot(c.x - walker.pos.x, c.z - walker.pos.z) >= 2) return c;
+      }
+    return at;
+  };
   let car: Car = (() => {
-    const at = clearOf(x + 4, z, CAR_RADIUS);
+    const at = carSpot(x + 4, z, 0);
     const c = newCar(at.x, at.z, 0);
     stepCar(c, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
     return c;
@@ -949,7 +968,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     });
   };
   const fits = (x: number, z: number, heading: number, px: number, pz: number) => {
-    if (Math.hypot(x - px, z - pz) < 3 || !endsClear(x, z, heading)) return false;
+    if (Math.hypot(x - px, z - pz) < 3 || !endsClear(x, z, heading) || !dryFor(x, z, heading)) return false;
     const fx = -Math.sin(heading), fz = -Math.cos(heading);
     const ends = [1.9, -1.9].map((d) => ({ x: x + fx * d, z: z + fz * d }));
     const sx = Math.cos(heading) * 0.9, sz = -Math.sin(heading) * 0.9;
@@ -970,7 +989,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     // the kerb beside you
     for (const spot of roadSpots(townRoads, x0, z0)) {
       const clear = solidAt(spot.x, spot.z, CAR_RADIUS, true);
-      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5 && endsClear(clear.x, clear.z, spot.heading) && Math.hypot(clear.x - x0, clear.z - z0) >= 3) {
+      if (Math.hypot(clear.x - spot.x, clear.z - spot.z) < 1.5 && endsClear(clear.x, clear.z, spot.heading) && dryFor(clear.x, clear.z, spot.heading) && Math.hypot(clear.x - x0, clear.z - z0) >= 3) {
         const damage = fresh ? 0 : car.damage;
         car = newCar(clear.x, clear.z, spot.heading);
         car.damage = damage;
@@ -978,7 +997,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         return `${Math.round(Math.hypot(clear.x - x0, clear.z - z0))} m away`;
       }
     }
-    const at = clearOf(x0 + Math.cos(yaw) * 3, z0 - Math.sin(yaw) * 3, CAR_RADIUS);
+    const at = carSpot(x0 + Math.cos(yaw) * 3, z0 - Math.sin(yaw) * 3, yaw);
     const damage = fresh ? 0 : car.damage;
     car = newCar(at.x, at.z, yaw);
     car.damage = damage;
