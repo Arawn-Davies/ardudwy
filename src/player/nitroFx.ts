@@ -23,9 +23,9 @@ export function buildNitroFlames(at: [number, number, number][], size = 1): THRE
     flame.position.set(x, y, z);
     // (big and bright, as a game's nitrous is: a roaring jet, its blue core and an orange plume round it, and a
     // hot glow at the pipe)
-    const o = new THREE.Mesh(cone(0.2 * size, 1.7 * size), outer);
-    const i = new THREE.Mesh(cone(0.11 * size, 1.0 * size), inner);
-    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.17 * size, 10, 8), inner);
+    const o = new THREE.Mesh(cone(0.32 * size, 1.5 * size), outer);
+    const i = new THREE.Mesh(cone(0.18 * size, 0.95 * size), inner);
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.26 * size, 12, 8), inner);
     flame.add(o, i, glow);
     g.add(flame);
   }
