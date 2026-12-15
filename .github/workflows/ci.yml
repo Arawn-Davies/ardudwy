@@ -1,9 +1,12 @@
 name: CI
 
 on:
+  # (not when only the docs change: nothing they hold is built or tested)
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
   pull_request:
+    paths-ignore: ["docs/**", "**/*.md"]
 
 permissions:
   contents: read
