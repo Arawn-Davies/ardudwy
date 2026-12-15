@@ -363,16 +363,16 @@ test("Harlech is built to its plan: at half-metre cells, its gate passage arched
     tiles: [{ tx: 0, tz: 0, file: "t" }],
     structures: [{ name: "Castell Harlech", file: "structures/castle.bin", cols: 30, rows: 12, cell: 1, x: 0, z: -4 }],
   };
-  // a gatehouse 60 m high across x 0..30, z -4..8 (the plan's gate passage runs along z 2, x 3 to 27)
+  // a gatehouse 60 m high across x 0..30, z -4..8 (the plan's gate passage runs along z 4.5, x -1 to 31)
   const block = new Uint16Array(30 * 12).fill(8000).buffer;
   const { solid, solidBottoms, groundHeight } = await loadNear(gate, "world/", async (url) => (url.includes("castle") ? block : url.includes("backdrop") ? grid(5) : grid(65)));
   expect(solid.length).toBe(60 * 24); // (half-metre cells)
   const at = (x: number, z: number) => solid.findIndex((f) => f[0] <= x && x < f[2] && f[1] <= z && z < f[5]);
-  const crown = solidBottoms[at(15.1, 2.1)];
-  expect(crown).toBeGreaterThan(groundHeight(15, 2) + 4);
-  expect(solidBottoms[at(15.1, 1.1)]).toBeGreaterThan(groundHeight(15, 1.1) + 3); // (towards its side: lower)
-  expect(solidBottoms[at(15.1, 1.1)]).toBeLessThan(crown);
-  expect(solidBottoms[at(15.1, -2)]).toBe(-Infinity); // (beside it: wall)
+  const crown = solidBottoms[at(15.1, 4.6)];
+  expect(crown).toBeGreaterThan(groundHeight(15, 4.6) + 3.3);
+  expect(solidBottoms[at(15.1, 3.6)]).toBeGreaterThan(groundHeight(15, 3.6) + 2.5); // (towards its side: lower)
+  expect(solidBottoms[at(15.1, 3.6)]).toBeLessThan(crown);
+  expect(solidBottoms[at(15.1, 1)]).toBe(-Infinity); // (beside it: wall)
 });
 
 test("loadWorld hands back the roads it read, for whoever walks them", async () => {

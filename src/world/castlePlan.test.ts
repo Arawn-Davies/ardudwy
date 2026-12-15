@@ -66,7 +66,14 @@ describe("layStairs: open stairs against the walls, up to the wall-walk", () => 
     expect(Number.isNaN(g.heights[2 * g.cols + 13])).toBe(true); // (x 6.5..7: beyond its metre)
     expect(g.heights[2 * g.cols + 14]).toBeGreaterThan(0); // (x 7..7.5: in it)
   });
-  it("turns: a second flight carries on from the first's height", () => {
+  it("is the stair where it's laid: the survey's rougher copy of it, inside its footprint, replaced by even treads", () => {
+    const g = court();
+    for (let j = 0; j < 40; j++) g.heights[j * g.cols + 15] = 3; // (a lump the survey shows where the stair is)
+    layStairs(g, [stair], flat);
+    expect(g.heights[Math.floor(0.25 / 0.5) * g.cols + 15]).toBeCloseTo(0.3, 5);
+    expect(g.heights[Math.floor(4.75 / 0.5) * g.cols + 15]).toBeCloseTo(3, 5);
+  });
+  it("turns at a landing: a second flight carries on level from the first, then climbs", () => {
     const g = grid(40, 40, 0.5, () => NaN);
     for (let i = 0; i < 40; i++) g.heights[39 * g.cols + i] = 12; // a wall along the south edge, top 12
     const turning: Stair = {
@@ -80,10 +87,14 @@ describe("layStairs: open stairs against the walls, up to the wall-walk", () => 
       arrives: { x: 5, z: 19.75 },
     };
     layStairs(g, [turning], flat);
+    // 40 treads, the second flight's first a landing (level with the first flight's last): 39 risers to 12 m
+    const rise = 12 / 39;
     const first = g.heights[Math.floor(9.75 / 0.5) * g.cols + 39];
-    const second = g.heights[Math.floor(18.5 / 0.5) * g.cols + Math.floor(18.75 / 0.5)];
-    expect(first).toBeCloseTo(6, 5);
-    expect(second).toBeCloseTo(6.3, 5);
+    const landing = g.heights[Math.floor(18.5 / 0.5) * g.cols + Math.floor(18.75 / 0.5)];
+    const next = g.heights[Math.floor(18.5 / 0.5) * g.cols + Math.floor(18.25 / 0.5)];
+    expect(first).toBeCloseTo(20 * rise, 5);
+    expect(landing, "a landing at the turn").toBeCloseTo(20 * rise, 5);
+    expect(next).toBeCloseTo(21 * rise, 5);
   });
   it("refuses a stair too steep to walk up (more than a step in a tread)", () => {
     const g = court();

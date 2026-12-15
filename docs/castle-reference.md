@@ -47,5 +47,7 @@ the towers' names.
 ## In the game (src/world/castlePlan.ts)
 
 - Inner ward: x −21 to +20, z −21 to +27 (survey). Gatehouse: x 8 to 26, z −11 to 15 (survey); its gate
-  passage along z ≈ 2.
+  passage along z 4.5, between the front towers (the gap the survey shows at z 3 to 6) and where the mapped
+  footpath runs through it (OSM way 967125981). The hall's screens passage out west along z 6.2 (OSM way
+  240116833).
 - Arch heights are estimates (no source gives them): the gate passage springs at 3 m and rises to 4.5 m.

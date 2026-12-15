@@ -159,9 +159,29 @@ describe.skipIf(!baked)("the castle, swept (the baked world)", () => {
 
   it("through the gate passage, from the ward to the outer portal and out", () => {
     setSolids(blocks!.buffer, 32);
-    const { v, trail } = walkRoute(0, 2, [{ mx: 1, my: 0, done: (p) => p.x > 30, seconds: 16 }]); // east, along z 2
+    const { v, trail } = walkRoute(0, 4.5, [{ mx: 1, my: 0, done: (p) => p.x > 30, seconds: 16 }]); // east, along z 4.5
     expect(trail.slice(0, 3), `${trail.length} steps in masonry`).toEqual([]);
     expect(v.x, "out past the outer portal").toBeGreaterThan(27);
+  });
+
+  it("through the screens passage, from the ward out west to the outer ward", () => {
+    setSolids(blocks!.buffer, 32);
+    const { v, trail } = walkRoute(-12, 6.2, [{ mx: -1, my: 0, done: (p) => p.x < -28, seconds: 12 }]); // west, along z 6.2
+    expect(trail.slice(0, 3), `${trail.length} steps in masonry`).toEqual([]);
+    expect(v.x, "out in the outer ward").toBeLessThan(-26);
+  });
+
+  it("up the gate porch's stair to its top, at the gatehouse's first-floor door (castlePlan.ts)", () => {
+    setSolids(blocks!.buffer, 32);
+    // from the ward west of it: east to the stair's foot, south up it, east round the turn, north up to the top
+    const { v, trail } = walkRoute(1, 5.8, [
+      { mx: 1, my: 0, done: (p) => p.x > 4.2 },
+      { mx: 0, my: 1, done: (p) => p.z > 9.7 },
+      { mx: 1, my: 0, done: (p) => p.x > 7.2 },
+      { mx: 0, my: -1, done: (p) => p.z < 5.5 },
+    ]);
+    expect(trail.slice(0, 3), `${trail.length} steps in masonry`).toEqual([]);
+    expect(v.y, `on the porch's top (ended at ${v.x.toFixed(1)}, ${v.y.toFixed(1)}, ${v.z.toFixed(1)})`).toBeGreaterThan(63);
   });
 
   it("up the stair from the ward to the south curtain's walk (castlePlan.ts), and along it", () => {

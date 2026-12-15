@@ -836,10 +836,13 @@ export async function loadWorld(
         g = refine(g);
         carveWalks(g, plan.walks);
         bottoms = archOver(g, plan.openings, groundHeight);
-        try {
-          layStairs(g, plan.stairs, groundHeight);
-        } catch (e) {
-          console.warn(`castle stairs: ${(e as Error).message}`); // (a stair the survey has no walk for: left out)
+        // (each on its own: one that can't be laid, said so and left out, takes none of the others with it)
+        for (const stair of plan.stairs) {
+          try {
+            layStairs(g, [stair], groundHeight);
+          } catch (e) {
+            console.warn(`castle stairs: ${(e as Error).message}`);
+          }
         }
       }
       const baseAt = (i: number, j: number) => groundHeight(g.x + (i + 0.5) * g.cell, g.z + (j + 0.5) * g.cell) - STRUCTURE_FOOTING;
