@@ -376,9 +376,10 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
   // (and at the end, how many of them come first as the buildings and the castle: world.solid, for the walk
   // network to keep its paths out of; a reader that doesn't know it stops before it)
   // (then the tops of those buildings and the castle's cells, f32 each: what an aircraft flies into)
-  // (then the castle's passages, its cells open below for a path: a u32 count, eight f32 corners, the top and
-  // the lintel each: walked under, stood on up top, in your way up on the walls)
-  const buf = new ArrayBuffer(4 + solids.length * 4 + values * 4 + 8 + world.solid.length * 4 + 4 + world.openSolid.length * 10 * 4);
+  // (then where those blocks' masonry starts, for the few that don't start at the ground: a u32 count, then a
+  // u32 index and an f32 bottom each: the castle's passages, walked under their lintels)
+  const raised = world.solidBottoms.flatMap((b, k) => (Number.isFinite(b) ? [[k, b] as const] : []));
+  const buf = new ArrayBuffer(4 + solids.length * 4 + values * 4 + 8 + world.solid.length * 4 + 4 + raised.length * 8);
   const view = new DataView(buf);
   let at = 0;
   view.setUint32(at, solids.length, true);
@@ -394,15 +395,14 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
   view.setUint32(at, world.solid.length, true);
   view.setUint32(at + 4, worldSolidParts(world, manifest.tileSize).fences.length, true); // (the fences, right after: hopped in a jump)
   world.solidTops.forEach((top, k) => view.setFloat32(at + 8 + k * 4, top, true));
-  let open = at + 8 + world.solidTops.length * 4;
-  view.setUint32(open, world.openSolid.length, true);
-  open += 4;
-  world.openSolid.forEach((f, k) => {
-    for (const x of [...f, world.openTops[k], world.openLintels[k]]) {
-      view.setFloat32(open, x, true);
-      open += 4;
-    }
-  });
+  let b = at + 8 + world.solidTops.length * 4;
+  view.setUint32(b, raised.length, true);
+  b += 4;
+  for (const [k, bottom] of raised) {
+    view.setUint32(b, k, true);
+    view.setFloat32(b + 4, bottom, true);
+    b += 8;
+  }
   writeFileSync(out + "solids.bin", new Uint8Array(buf));
   console.log(`solids: ${solids.length} footprints, ${(buf.byteLength / 1048576).toFixed(1)} MB`);
 }

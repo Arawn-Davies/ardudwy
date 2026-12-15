@@ -46,16 +46,13 @@ export type LoadResult = {
   detailed: (tx: number, tz: number) => boolean;
   /** Roads, buildings and plants, one piece per tile-sized area, each with its draw distance. */
   chunks: Chunk[];
-  /** Footprints that cannot be walked or driven through (flattened x, z corners). */
+  /** The buildings and the castle's columns, as blocks: footprints (flattened x, z corners)... */
   solid: number[][];
-  /** The height of the top of each of `solid` (a building's roof, the castle's masonry), the same order. */
+  /** ...the height of each one's top (a building's roof, the castle's masonry), the same order... */
   solidTops: number[];
-  /** The castle's cells left open below (a mapped path through or along them: a gateway, the wall-walk), with
-   * their tops: walked through on the ground, stood on up top. */
-  openSolid: number[][];
-  openTops: number[];
-  /** Where each of `openSolid`'s masonry starts, over the path (its lintel). */
-  openLintels: number[];
+  /** ...and where each one's masonry starts: -Infinity from the ground, else a passage's lintel. What's drawn
+   * is what's solid (obstacles.ts, inTheWay). */
+  solidBottoms: number[];
   /** The land cover at (x, z) by the coarse grid (8 m): "field", "grass", "woodland"..., or undefined off the map. */
   coverAt: (x: number, z: number) => string | undefined;
   /** Every building that was read, with its kind and door. */
@@ -189,9 +186,7 @@ export async function loadWorld(
   const trims: { mesh: THREE.Mesh; x: number; z: number }[] = [];
   const solid: number[][] = [];
   const solidTops: number[] = [];
-  const openSolid: number[][] = [];
-  const openTops: number[] = [];
-  const openLintels: number[] = [];
+  const solidBottoms: number[] = [];
   let buildingList: Building[] = [];
   let paths: number[][] = []; // every road and path, as flattened x, z points
   let roadList: Road[] = [];
@@ -725,6 +720,7 @@ export async function loadWorld(
       const all = parseBuildings(JSON.parse(text));
       for (const building of all) {
         solid.push(building.points);
+        solidBottoms.push(-Infinity);
         solidTops.push(building.top);
       }
       buildingList = all;
@@ -874,15 +870,11 @@ export async function loadWorld(
           const z0 = s.z + j * s.cell;
           const cellFoot = [x0, z0, x0 + s.cell, z0, x0 + s.cell, z0 + s.cell, x0, z0 + s.cell];
           const lintel = groundHeight(x0 + s.cell / 2, z0 + s.cell / 2) + PASSAGE_HEADROOM;
-          if (onPath(x0 + s.cell / 2, z0 + s.cell / 2) && lintel <= top - LINTEL_DEPTH) {
-            lintels.set(j * s.cols + i, lintel);
-            openSolid.push(cellFoot);
-            openTops.push(top);
-            openLintels.push(lintel);
-            continue;
-          }
+          const passage = onPath(x0 + s.cell / 2, z0 + s.cell / 2) && lintel <= top - LINTEL_DEPTH;
+          if (passage) lintels.set(j * s.cols + i, lintel);
           solid.push(cellFoot);
           solidTops.push(top);
+          solidBottoms.push(passage ? lintel : -Infinity);
         }
       }
       const mesh = new THREE.Mesh(
@@ -946,7 +938,7 @@ export async function loadWorld(
     const i = Math.round((x - tx * tileSize) / step), j = Math.round((z - tz * tileSize) / step);
     return manifest.cover.classes[c[j * coverSamples + i]];
   };
-  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, solidTops, openSolid, openTops, openLintels, coverAt, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
+  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, solidTops, solidBottoms, coverAt, roads: roadList, buildings: buildingList, water: waterList, barriers: barrierList, trees: treeList, floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
     setPlatforms: (lines: number[][], widths: number[] = []) => {
       // (each with a slope up at either end: a 0.9 m step was a wall, or a lucky jump)
       const ends = lines.flatMap((pl, k) => platformEnds(pl, widths[k] ?? PLATFORM_WIDTH));

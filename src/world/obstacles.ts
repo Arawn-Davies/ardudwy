@@ -160,26 +160,48 @@ export function topUnder(x: number, z: number, feet: number, tops: TopIndex | un
   return top <= feet + STEP_UP ? top : -Infinity;
 }
 
-/** Each footprint's top, by footprint: for `resolve`'s `below` (what you're up on isn't in your way). */
-export const topsByFootprint = (footprints: number[][], tops: number[]) => new Map(footprints.map((f, k) => [f, tops[k]] as const));
-
-/** For `resolve`: the footprints whose tops are under feet at `feet` (you're up on them). */
-export const underFeet = (topOf: Map<number[], number>, feet: number) => (f: number[]) => (topOf.get(f) ?? Infinity) <= feet + STEP_UP;
-
-/** How tall you are: under a lintel higher than this over your feet, you walk on. */
+/** How tall you are: a lintel higher than this over your feet, you walk under. */
 export const HEADROOM = 1.8;
 
-/** A passage (a cell open below for a path): its top, and its lintel, where its masonry starts. */
-export type Passage = { top: number; lintel: number };
+/**
+ * A solid as a block: where its masonry starts (-Infinity: from the ground; a passage's or an arch's lintel)
+ * and its top. What the world draws is what's solid: a building to its roof, the castle's columns.
+ */
+export type Span = { bottom: number; top: number };
+/** The blocks' spans, by footprint. A footprint with none (a wall, a fence, a tree's trunk) is solid all the way up. */
+export type Spans = Map<number[], Span>;
 
 /**
- * For `resolve`, over the passages: those not in your way with your feet at `feet`, under their lintel or up
- * on their top. In between (up on the walls beside one, its masonry before you) it stops you as a wall would.
+ * Whether a solid is in the way of a body with its feet at `feet`: its block overlaps you from a step over
+ * your feet (lower, you step or stand on it) to your head (higher, you walk under it).
  */
-export const passageClear = (passages: Map<number[], Passage>, feet: number) => (f: number[]) => {
-  const p = passages.get(f);
-  return !p || feet + HEADROOM <= p.lintel || p.top <= feet + STEP_UP;
+export const inTheWay = (spans: Spans, feet: number) => (f: number[]) => {
+  const s = spans.get(f);
+  return !s || (s.bottom < feet + HEADROOM && s.top > feet + STEP_UP);
 };
+
+/** Whether a circle at (x, z) overlaps any footprint `blocks` says is in the way. */
+function overlapsAny(x: number, z: number, radius: number, index: ObstacleIndex, blocks: (f: number[]) => boolean): boolean {
+  for (let cx = Math.floor((x - radius) / index.size); cx <= Math.floor((x + radius) / index.size); cx++)
+    for (let cz = Math.floor((z - radius) / index.size); cz <= Math.floor((z + radius) / index.size); cz++)
+      for (const f of index.chunks.get(tileKey(cx, cz)) ?? []) if (blocks(f) && pushOut(x, z, radius, f)) return true;
+  return false;
+}
+
+/**
+ * A body of `radius` with its feet at `feet`, moving from `from` (where it stood, clear) towards `to`: pushed
+ * clear of what's in its way, and judged as one move: if that still leaves it in a solid (a wall made of many
+ * small blocks pushes it along their seams, not out), it slides along the wall, else stays where it was.
+ */
+export function moveBody(from: { x: number; z: number } | undefined, to: { x: number; z: number }, radius: number, index: ObstacleIndex, spans: Spans, feet: number): { x: number; z: number } {
+  const blocks = inTheWay(spans, feet);
+  const pass = (f: number[]) => !blocks(f);
+  const clear = (p: { x: number; z: number }) => !overlapsAny(p.x, p.z, radius * 0.98, index, blocks);
+  const p = resolve(to.x, to.z, radius, index, pass);
+  if (!from || clear(p)) return p;
+  for (const q of [resolve(to.x, from.z, radius, index, pass), resolve(from.x, to.z, radius, index, pass)]) if (clear(q)) return q;
+  return clear(from) ? { ...from } : p;
+}
 
 export function topNear(x: number, z: number, radius: number, index: TopIndex): number {
   let best = -Infinity;

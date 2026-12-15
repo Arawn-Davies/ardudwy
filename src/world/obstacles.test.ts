@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { buildObstacleIndex, buildTopIndex, resolve, topsByFootprint, topUnder, underFeet } from "./obstacles";
+import { type Spans, buildObstacleIndex, buildTopIndex, inTheWay, moveBody, resolve, topUnder } from "./obstacles";
 
 const house = [0, 0, 10, 0, 10, 8, 0, 8]; // x 0..10, z 0..8
 const index = (...footprints: number[][]) => buildObstacleIndex(footprints, 256);
@@ -72,21 +72,36 @@ test("resolve hands back a position that isn't finite (its cell loop would never
   expect(resolve(Infinity, Infinity, 1, index)).toEqual({ x: Infinity, z: Infinity });
 });
 
-describe("standing on tops (the castle's wall-walk)", () => {
+describe("solids as blocks with a bottom and a top: one rule for your body", () => {
+  const cell = (x: number, z: number) => [x, z, x + 1, z, x + 1, z + 1, x, z + 1];
   const wall = [-2, -40, 2, -40, 2, -10, -2, -10];
-  const tops = buildTopIndex([wall], [11.5], 8);
-  const topOf = topsByFootprint([wall], [11.5]);
-  const index = buildObstacleIndex([wall], 8);
-  it("is your floor once you're up on it, not from the ground below it", () => {
-    expect(topUnder(0, -20, 11.5, tops)).toBe(11.5);
-    expect(topUnder(0, -20, 11.2, tops)).toBe(11.5); // (a step below your feet: still on it)
-    expect(topUnder(0, -20, 10, tops)).toBe(-Infinity); // (on the ground: a wall, not a floor)
-    expect(topUnder(0, -50, 12, tops)).toBe(-Infinity); // (off its end)
+  const passage = [-2, -50, 2, -50, 2, -40, -2, -40];
+  const spans: Spans = new Map([
+    [wall, { bottom: -Infinity, top: 11.5 }],
+    [passage, { bottom: 13, top: 20 }],
+  ]);
+  it("a wall from the ground is in your way on the ground, not up on its top", () => {
+    expect(inTheWay(spans, 10)(wall)).toBe(true);
+    expect(inTheWay(spans, 11.5)(wall)).toBe(false);
+    expect(inTheWay(spans, 11.2)(wall)).toBe(false); // (a step below your feet: you're up on it)
   });
-  it("isn't in your way when you're on it, and is from the ground", () => {
-    expect(resolve(0, -20, 0.3, index, underFeet(topOf, 11.5))).toEqual({ x: 0, z: -20 });
-    const pushed = resolve(0, -20, 0.3, index, underFeet(topOf, 10));
-    expect(Math.abs(pushed.x) > 2 || pushed.z > -10 || pushed.z < -40).toBe(true);
+  it("a passage: walked under on the ground, in your way beside its masonry, not on its top", () => {
+    expect(inTheWay(spans, 10)(passage)).toBe(false); // (your head under its lintel)
+    expect(inTheWay(spans, 11.5)(passage)).toBe(true); // (up on the wall-walk beside it)
+    expect(inTheWay(spans, 20)(passage)).toBe(false);
+  });
+  it("a solid with no span (a wall, a fence, a trunk) is always in your way", () => {
+    expect(inTheWay(spans, 1000)([0, 0, 1, 0, 1, 1, 0, 1])).toBe(true);
+  });
+  it("a move into a block of 1 m cells along the seam between two rows ends clear of them all", () => {
+    const cells: number[][] = [];
+    for (let x = -6; x < 0; x++) for (let z = -2; z < 2; z++) cells.push(cell(x, z));
+    const index = buildObstacleIndex(cells, 8);
+    const tall: Spans = new Map(cells.map((f) => [f, { bottom: -Infinity, top: 30 }]));
+    for (const z of [0, 1, -1, 0.5]) {
+      const to = moveBody({ x: 0.31, z }, { x: -0.2, z }, 0.3, index, tall, 10);
+      expect(to.x, `along z ${z}: clear of the block's face (x 0)`).toBeGreaterThanOrEqual(0.29);
+    }
   });
 });
 

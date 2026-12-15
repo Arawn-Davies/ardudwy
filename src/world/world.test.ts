@@ -338,7 +338,7 @@ test("loadWorld with no buildings or castle has nothing solid", async () => {
   expect(solid).toEqual([]);
 });
 
-test("a castle cell that a mapped path runs through is not solid", async () => {
+test("a castle cell that a mapped path runs through is a passage: solid above its lintel, open below", async () => {
   const gate: WorldManifest = {
     ...manifest,
     roads: { file: "roads.json" },
@@ -347,13 +347,17 @@ test("a castle cell that a mapped path runs through is not solid", async () => {
   // a wall three cells thick across rows 0..2 of column 1, and a path through its middle row
   const wall = new Uint16Array([0, 8000, 0, 0, 8000, 0, 0, 8000, 0]).buffer;
   const path = JSON.stringify({ roads: [{ id: "9:0", kind: "path", width: 1, points: [0.2, 1.5, 2.8, 1.5] }] });
-  const { solid } = await loadNear(gate, "world/", async (url) => {
+  const { solid, solidBottoms, solidTops, groundHeight } = await loadNear(gate, "world/", async (url) => {
     if (url.endsWith("roads.json")) return text(path);
     if (url.includes("castle")) return wall;
     return grid(5);
   });
-  const rowsOfSolidCells = solid.map((f) => Math.min(f[1], f[3], f[5], f[7])).sort();
-  expect(rowsOfSolidCells).toEqual([]); // every cell is within reach of the path here
+  // the wall's three cells, every one within reach of the path: masonry from a lintel 3 m over the ground
+  expect(solid.length).toBe(3);
+  for (let k = 0; k < 3; k++) {
+    expect(solidBottoms[k]).toBeCloseTo(groundHeight(1.5, k + 0.5) + 3, 1);
+    expect(solidTops[k]).toBeGreaterThan(solidBottoms[k]);
+  }
 });
 
 test("castle cells away from any path stay solid", async () => {
@@ -367,13 +371,15 @@ test("castle cells away from any path stay solid", async () => {
   };
   const wall = new Uint16Array(9).fill(8000).buffer; // a wall 9 cells long at x 4..5
   const path = JSON.stringify({ roads: [{ id: "9:0", kind: "path", width: 1, points: [2, 4.5, 8, 4.5] }] });
-  const { solid } = await loadNear(gate, "world/", async (url) => {
+  const { solid, solidBottoms } = await loadNear(gate, "world/", async (url) => {
     if (url.endsWith("roads.json")) return text(path);
     if (url.includes("castle")) return wall;
     return url.includes("backdrop") ? grid(5) : grid(17);
   });
-  const rows = solid.map((f) => Math.min(f[1], f[3], f[5], f[7])).sort((a, b) => a - b);
-  expect(rows).toEqual([0, 1, 2, 6, 7, 8]); // rows 3, 4 and 5 are the gateway
+  // down to the ground but for rows 3, 4 and 5: the gateway, open below its lintel
+  const fromGround = solid.flatMap((f, k) => (solidBottoms[k] === -Infinity ? [Math.min(f[1], f[3], f[5], f[7])] : [])).sort((a, b) => a - b);
+  expect(fromGround).toEqual([0, 1, 2, 6, 7, 8]);
+  expect(solid.length).toBe(9);
 });
 
 test("loadWorld hands back the roads it read, for whoever walks them", async () => {

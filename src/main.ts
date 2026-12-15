@@ -56,7 +56,7 @@ import { createExplosions } from "./world/explosions";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
-import { type ObstacleIndex, type Passage, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, passageClear, resolve, topNear, topsByFootprint, topUnder, underFeet } from "./world/obstacles";
+import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "./world/obstacles";
 import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import { type Building, isShopName } from "./world/buildings";
@@ -297,10 +297,7 @@ async function start(): Promise<void> {
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
   let airTops: TopIndex | undefined;
-  let topOf = new Map<number[], number>(); // each building's and the castle's top, by footprint
-  let standTops: TopIndex | undefined; // every top you can stand on (the castle's passages too)
-  let passageIndex: ObstacleIndex | undefined; // the castle's passages (open below for a path)
-  let passages = new Map<number[], Passage>();
+  let spans: Spans = new Map(); // the buildings' and the castle's blocks: each one's bottom and top
   let hopIndex: ObstacleIndex | undefined; // everything but the fences: what's in your way in a jump
   let buildingIndex: ObstacleIndex | undefined; // the buildings alone (the walking camera keeps out of them)
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
@@ -343,15 +340,16 @@ async function start(): Promise<void> {
     (x, z) => floorAt(x, z),
     (x, z, radius, probe, feet) => {
       if (probe === "buildings") return buildingIndex ? resolve(x, z, radius, buildingIndex) : { x, z };
-      // (on foot, up on a wall or a roof: what's under your feet isn't in your way)
-      const below = feet !== undefined && radius < ON_FOOT ? underFeet(topOf, feet) : undefined;
-      if (probe === "hop" && hopIndex && !indoors) return resolve(x, z, radius, hopIndex, below); // (in a jump: over the fences)
       if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
-      let clear = obstacles ? resolve(x, z, radius, obstacles, below) : { x, z };
-      // on foot: a passage's masonry is in your way where it's level with you (up on the walls beside it)
-      if (feet !== undefined && radius < ON_FOOT && passageIndex) clear = resolve(clear.x, clear.z, radius, passageIndex, passageClear(passages, feet));
+      // your body against the blocks, as drawn (obstacles.ts): over, under or stood on them, else in your way;
+      // the move judged as one, from where you were (in a jump: over the fences, nothing else)
+      const index = probe === "hop" && hopIndex ? hopIndex : obstacles;
+      const prior = probe === true ? undefined : radius >= ON_FOOT ? lastCarAt : lastWalkerAt;
+      const from = prior && Math.hypot(x - prior.x, z - prior.z) <= (radius >= ON_FOOT ? 25 : 5) ? prior : undefined; // (put somewhere: no move)
+      let clear = index ? moveBody(from, { x, z }, radius, index, spans, feet ?? floorAt(x, z)) : { x, z };
       // only asking (a parking spot, a place to put you): walls and the traffic, nothing moved on, no boundary
-      if (probe) {
+      // (a jump is a move, not asking)
+      if (probe === true) {
         for (const p of trafficPoses) {
           const d = Math.hypot(clear.x - p.x, clear.z - p.z);
           if (d < radius + TRAFFIC_RADIUS && d > 1e-6) clear = { x: p.x + ((clear.x - p.x) / d) * (radius + TRAFFIC_RADIUS), z: p.z + ((clear.z - p.z) / d) * (radius + TRAFFIC_RADIUS) };
@@ -387,7 +385,7 @@ async function start(): Promise<void> {
       return pedGrid ? avoidInGrid(clear.x, clear.z, radius, pedGrid) : avoidPedestrians(clear.x, clear.z, radius, crowd.pedestrians, crowd.graph);
     },
     (x, z) => (roadIndex && onRoad(x, z, roadIndex) ? ROAD_SURFACE : GROUND_SURFACE),
-    (x, z, feet) => (indoors ? -Infinity : topUnder(x, z, feet, standTops)), // (the castle's wall-walk, a roof)
+    (x, z, feet) => (indoors ? -Infinity : topUnder(x, z, feet, airTops)), // (the castle's wall-walk, a roof)
   );
   const overlay = createOverlay(manifest.attribution);
   controls.setTell((text) => overlay.say(text));
@@ -515,11 +513,8 @@ async function start(): Promise<void> {
   // what an aircraft flies into: buildings and the castle, to the height of their tops (not every fence,
   // tree and lamppost under 14 m, as a flat footprint: low over a field was a crash)
   airTops = buildTopIndex(world.solid, world.solidTops, manifest.tileSize);
-  topOf = topsByFootprint(world.solid, world.solidTops); // (stood on, once you're up there)
+  spans = new Map(world.solid.map((f, k) => [f, { bottom: world.solidBottoms[k], top: world.solidTops[k] }]));
   // every top you can stand on: the castle's cells left open below for its paths too (the wall-walk)
-  standTops = buildTopIndex([...world.solid, ...world.openSolid], [...world.solidTops, ...world.openTops], manifest.tileSize);
-  passageIndex = world.openSolid.length ? buildObstacleIndex(world.openSolid, manifest.tileSize) : undefined;
-  passages = new Map(world.openSolid.map((f, k) => [f, { top: world.openTops[k], lintel: world.openLintels[k] }]));
   buildingIndex = obstacles;
 
   // The private reservoir (you hold the key to its gate) and the airfield's airside: no place for walkers or traffic
@@ -562,7 +557,9 @@ async function start(): Promise<void> {
     post(RESERVOIR_GATE.x + ux * (width / 2), RESERVOIR_GATE.z + uz * (width / 2));
   }
   // (no path through a building or the castle's walls: buildings and the castle are what `obstacles` holds now)
-  const walkGraph = buildWalkGraph(publicRoads, (x, z) => (obstacles ? insideAny(x, z, obstacles) : false));
+  // (the buildings and the castle down to the ground: not its passages, the paths go through those)
+  const groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), manifest.tileSize);
+  const walkGraph = buildWalkGraph(publicRoads, (x, z) => insideAny(x, z, groundedIndex));
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   // Dewi: one more, after the crowd (and before any police), twice the size, running the whole coast
   const DEWI = pedestrians.length;

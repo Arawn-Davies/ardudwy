@@ -5,7 +5,7 @@
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
 import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, HOP_CLEAR, WALKER_RADIUS, followCamera, lookDirection, stepWalker, type Walker } from "../player/walker";
-import { type ObstacleIndex, type Passage, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, passageClear, resolve, topNear, topsByFootprint, topUnder, underFeet } from "../world/obstacles";
+import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "../world/obstacles";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { wastedWord } from "../ui/wasted";
@@ -533,15 +533,11 @@ let obstacles: ObstacleIndex | undefined;
 let buildingObstacles: ObstacleIndex | undefined;
 /** Everything but the fences: what you meet in a jump, over a fence. */
 let hopObstacles: ObstacleIndex | undefined;
-/** The buildings and the castle with their tops: what an aircraft flies into (an older bake has none). */
+/** The buildings and the castle with their tops: what an aircraft flies into, and what you stand on up there
+ * (an older bake has none). */
 let airTops: TopIndex | undefined;
-/** Each building's and the castle's footprint's top: stood on, once you're up there (out of the free camera). */
-let topOf = new Map<number[], number>();
-/** Every top you can stand on: the buildings', the castle's, and its passages' (the wall-walk). */
-let standTops: TopIndex | undefined;
-/** The castle's passages (cells open below for a path), found by place, and each one's top and lintel. */
-let passageIndex: ObstacleIndex | undefined;
-let passages = new Map<number[], Passage>();
+/** The buildings' and the castle's blocks: each one's bottom and top (obstacles.ts: what's drawn is solid). */
+let spans: Spans = new Map();
 /** Whether an aircraft at (x, y, z) has flown into something: below a building's or the castle's top, or (an
  * older bake, without tops) low down by anything solid, as before. */
 const flownInto = (x: number, y: number, z: number, ground: number) =>
@@ -565,38 +561,27 @@ export function setSolids(buffer: ArrayBuffer, tileSize: number): number {
   obstacles = buildObstacleIndex(footprints, tileSize);
   // the buildings and the castle, the first so many (a newer bake says how many, after the footprints)
   const built = at + 4 <= buffer.byteLength ? view.getUint32(at, true) : 0;
-  buildingObstacles = built > 0 && built <= n ? buildObstacleIndex(footprints.slice(0, built), tileSize) : undefined;
   // and the fences after them, left out while you're in the air (hopped over)
   const fenced = at + 8 <= buffer.byteLength ? view.getUint32(at + 4, true) : 0;
   hopObstacles = fenced > 0 && built + fenced <= n ? buildObstacleIndex([...footprints.slice(0, built), ...footprints.slice(built + fenced)], tileSize) : undefined;
-  // and the tops of the buildings and the castle, after that: what an aircraft flies into
-  if (built > 0 && at + 8 + built * 4 <= buffer.byteLength) {
-    const tops = Array.from({ length: built }, (_, k) => view.getFloat32(at + 8 + k * 4, true));
-    airTops = buildTopIndex(footprints.slice(0, built), tops, tileSize);
-    topOf = topsByFootprint(footprints.slice(0, built), tops);
-    // and the castle's cells left open below, after those (a newer bake): stood on, not in your way
-    const open: number[][] = [], openTops: number[] = [];
-    passages = new Map();
-    let o = at + 8 + built * 4;
-    if (o + 4 <= buffer.byteLength) {
-      const m = view.getUint32(o, true);
-      o += 4;
-      for (let k = 0; k < m && o + 40 <= buffer.byteLength; k++, o += 40) {
-        const f = Array.from({ length: 8 }, (_, i) => view.getFloat32(o + i * 4, true));
-        open.push(f);
-        openTops.push(view.getFloat32(o + 32, true));
-        passages.set(f, { top: view.getFloat32(o + 32, true), lintel: view.getFloat32(o + 36, true) });
-      }
+  // and the tops of the buildings and the castle, after that; then where the few that don't start at the
+  // ground do (the castle's passages: a count, then an index and a bottom each)
+  const tops = at + 8 + built * 4 <= buffer.byteLength ? Array.from({ length: built }, (_, k) => view.getFloat32(at + 8 + k * 4, true)) : undefined;
+  const bottoms = new Array<number>(built).fill(-Infinity);
+  let b = at + 8 + built * 4;
+  if (tops && b + 4 <= buffer.byteLength) {
+    const m = view.getUint32(b, true);
+    b += 4;
+    for (let k = 0; k < m && b + 8 <= buffer.byteLength; k++, b += 8) {
+      const i = view.getUint32(b, true);
+      if (i < built) bottoms[i] = view.getFloat32(b + 4, true);
     }
-    passageIndex = open.length ? buildObstacleIndex(open, tileSize) : undefined;
-    standTops = buildTopIndex([...footprints.slice(0, built), ...open], [...tops, ...openTops], tileSize);
-  } else {
-    airTops = undefined;
-    standTops = undefined;
-    passageIndex = undefined;
-    passages = new Map();
-    topOf = new Map();
   }
+  airTops = tops && built > 0 ? buildTopIndex(footprints.slice(0, built), tops, tileSize) : undefined;
+  spans = new Map(tops ? footprints.slice(0, built).map((f, k) => [f, { bottom: bottoms[k], top: tops[k] }]) : []);
+  // the walk network's: the buildings and the castle down to the ground (not its passages: paths go through)
+  const grounded = footprints.slice(0, Math.min(built, n)).filter((_, k) => bottoms[k] === -Infinity);
+  buildingObstacles = built > 0 && built <= n ? buildObstacleIndex(grounded, tileSize) : undefined;
   return n;
 }
 
@@ -783,11 +768,19 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
   let carRef: Car | undefined; // the car lastCarAt and lastDry belong to: a new car (stolen, brought, loaded) starts afresh
   /** Where a mover may be: `probe` only asks (a parking spot), and moves nothing on. */
   const solidAt = (px: number, pz: number, radius: number, probe: boolean | "hop" = false) => {
-    // (on foot, up on a wall or a roof: what's under your feet isn't in your way)
-    const below = radius < 0.5 && !probe ? underFeet(topOf, walker.pos.y) : undefined;
-    let clear = probe === "hop" && hopObstacles ? resolve(px, pz, radius, hopObstacles, below) : obstacles ? resolve(px, pz, radius, obstacles, below) : { x: px, z: pz };
-    // on foot: a passage's masonry is in your way where it's level with you (up on the walls beside it)
-    if (radius < 0.5 && !probe && passageIndex) clear = resolve(clear.x, clear.z, radius, passageIndex, passageClear(passages, walker.pos.y));
+    // only asking (a parking spot): not a move. A jump ("hop") is a move, over the fences
+    const asking = probe === true;
+    if (radius >= 0.5 && car !== carRef) {
+      carRef = car;
+      lastCarAt = { x: car.x, z: car.z };
+      lastDry = { x: car.x, z: car.z };
+    }
+    // your body against the blocks, as drawn (obstacles.ts): over, under or stood on them, else in your way;
+    // the move judged as one, from where you were
+    const feet = radius < 0.5 ? walker.pos.y : floorAt(px, pz);
+    const index = probe === "hop" && hopObstacles ? hopObstacles : obstacles;
+    const from = asking ? undefined : radius >= 0.5 ? lastCarAt : lastWalkerAt;
+    let clear = index ? moveBody(from, { x: px, z: pz }, radius, index, spans, feet) : { x: px, z: pz };
     // the traffic is solid too: you and your car are pushed clear of it
     for (const p of town?.traffic.poses() ?? []) {
       const dx = clear.x - p.x, dz = clear.z - p.z;
@@ -795,16 +788,11 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
       const need = radius + TRAFFIC_RADIUS;
       if (d < need && d > 1e-6) clear = { x: p.x + (dx / d) * need, z: p.z + (dz / d) * need };
     }
-    if (probe) {
+    if (asking) {
       // a parking spot: not in water, and on the same side of the reservoir's fence as whoever asks
       const me = walker.pos;
       if (wetAt(floorAt, clear.x, clear.z) || inReservoir(clear.x, clear.z) !== inReservoir(me.x, me.z)) return { x: Infinity, z: Infinity };
       return clear;
-    }
-    if (radius >= 0.5 && car !== carRef) {
-      carRef = car;
-      lastCarAt = { x: car.x, z: car.z };
-      lastDry = { x: car.x, z: car.z };
     }
     // the private reservoir's land can only be crossed through its open gate (as the web game's), step by step
     const was = radius >= 0.5 ? lastCarAt : lastWalkerAt;
@@ -1004,7 +992,7 @@ export function createPlayer(x: number, z: number, floorAt: FloorAt, placesJson:
     }
   };
   // (outdoors: the ground, or the top of a wall or building you're up on: the castle's wall-walk)
-  const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : Math.max(floorAt(px, pz), look.SEA_LEVEL, topUnder(px, pz, walker.pos.y, standTops)));
+  const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : Math.max(floorAt(px, pz), look.SEA_LEVEL, topUnder(px, pz, walker.pos.y, airTops)));
   const leaveIndoors = () => {
     if (!indoors) return;
     movers.remove(indoors.room);
