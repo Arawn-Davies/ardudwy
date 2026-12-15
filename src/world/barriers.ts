@@ -27,6 +27,25 @@ export function parseBarriers(json: unknown): Barrier[] {
 }
 
 /** One merged geometry for every barrier of `kind`: two sides and a top, following the ground. */
+/** Rings of wall smaller than this (m²) are solid blocks: a plinth, a bin store, a planter. */
+const SOLID_RING = 12;
+
+/**
+ * A closed ring of wall small enough to be a solid block (its outline, without the closing point), or
+ * undefined: an open run, or a ring round a yard (walls about something, not a block).
+ */
+export function smallRing(points: number[]): number[] | undefined {
+  const last = points.length - 2;
+  if (points.length < 8 || Math.hypot(points[0] - points[last], points[1] - points[last + 1]) > 1e-3) return undefined;
+  const ring = points.slice(0, last);
+  let area = 0;
+  for (let i = 0; i < ring.length; i += 2) {
+    const j = (i + 2) % ring.length;
+    area += ring[i] * ring[j + 1] - ring[j] * ring[i + 1];
+  }
+  return Math.abs(area) / 2 < SOLID_RING ? ring : undefined;
+}
+
 export function buildBarrierGeometry(
   barriers: Barrier[],
   kind: string,
@@ -51,6 +70,35 @@ export function buildBarrierGeometry(
   };
   for (const b of barriers) {
     if (b.kind !== kind || !spec) continue;
+    // a small closed ring (a plinth, a bin store, a planter): one solid block, its outline raised, topped
+    const ring = smallRing(b.points);
+    if (ring) {
+      const n = ring.length / 2;
+      let cx = 0, cz = 0;
+      for (let i = 0; i < n; i++) (cx += ring[i * 2] / n), (cz += ring[i * 2 + 1] / n);
+      const top = (i: number) => groundHeight(ring[i * 2], ring[i * 2 + 1]) + spec.height;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const ax = ring[i * 2], az = ring[i * 2 + 1], bx = ring[j * 2], bz = ring[j * 2 + 1];
+        const len = Math.hypot(bx - ax, bz - az) || 1;
+        let nx = (bz - az) / len, nz = -(bx - ax) / len;
+        if (nx * ((ax + bx) / 2 - cx) + nz * ((az + bz) / 2 - cz) < 0) (nx = -nx), (nz = -nz); // (facing out)
+        quad([ax, groundHeight(ax, az) - SUNK, az], [bx, groundHeight(bx, bz) - SUNK, bz], [bx, top(j), bz], [ax, top(i), az], [nx, 0, nz]);
+      }
+      const tris = THREE.ShapeUtils.triangulateShape(Array.from({ length: n }, (_, i) => new THREE.Vector2(ring[i * 2], ring[i * 2 + 1])), []);
+      for (const [i, j, k] of tris) {
+        const base = pos.length / 3;
+        for (const v of [i, j, k]) {
+          pos.push(ring[v * 2], top(v), ring[v * 2 + 1]);
+          nor.push(0, 1, 0);
+        }
+        // (wound to face up)
+        const ux = ring[j * 2] - ring[i * 2], uz = ring[j * 2 + 1] - ring[i * 2 + 1], wx = ring[k * 2] - ring[i * 2], wz = ring[k * 2 + 1] - ring[i * 2 + 1];
+        if (uz * wx - ux * wz >= 0) index.push(base, base + 1, base + 2);
+        else index.push(base, base + 2, base + 1);
+      }
+      continue;
+    }
     const half = spec.thickness / 2;
     // close both ends of the run: a face across the thickness, facing away along the line
     const cap = (x: number, z: number, dx: number, dz: number) => {

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, it, expect, test } from "vitest";
 import { BARBED_WIRE, buildBarbedWire, buildBarrierGeometry, parseBarriers, withBarbedWire } from "./barriers";
 
 const wall = (points: number[]) => ({ id: "1:0", kind: "wall", points });
@@ -170,4 +170,34 @@ test("short bits of wall are left as they are; long boundaries get two gates", (
   expect(addGates([{ id: "s", kind: "wall", points: [0, 0, 8, 0] }], [])).toHaveLength(1);
   const long = addGates([{ id: "l", kind: "fence", points: [0, 0, 400, 0] }], []);
   expect(long).toHaveLength(3);
+});
+
+describe("a small closed ring of wall (a plinth, a bin store) is one solid block, not four walls overlapping", () => {
+  // the castle courtyard's: 0.6 m by 1.7 m, mapped as a closed wall
+  const ring = [1.09, 16.51, 1.14, 14.84, 0.53, 14.83, 0.46, 16.48, 1.09, 16.51];
+  const g = buildBarrierGeometry([{ id: "967131779", kind: "wall", points: ring }], "wall", () => 0);
+  const pos = g.getAttribute("position"), nor = g.getAttribute("normal");
+  it("is its outline raised: no vertex outside it, the top over it", () => {
+    for (let k = 0; k < pos.count; k++) {
+      expect(pos.getX(k)).toBeGreaterThanOrEqual(0.45);
+      expect(pos.getX(k)).toBeLessThanOrEqual(1.15);
+    }
+    let up = 0;
+    for (let k = 0; k < pos.count; k++) if (nor.getY(k) === 1) up++;
+    expect(up, "a top").toBeGreaterThan(0);
+  });
+  it("is closed: four sides facing out, and a top", () => {
+    const idx = g.getIndex()!;
+    expect(idx.count / 3).toBe(4 * 2 + 2); // (four sides of two triangles, a top of two)
+  });
+});
+
+test("the small ring's solid right through, as it's drawn (not four thin walls with a gap between)", async () => {
+  const { worldSolids } = await import("./worldSolids");
+  const { buildObstacleIndex, insideAny } = await import("./obstacles");
+  const ring = [1.09, 16.51, 1.14, 14.84, 0.53, 14.83, 0.46, 16.48, 1.09, 16.51];
+  const solids = worldSolids({ solid: [], roads: [], barriers: [{ kind: "wall", points: ring }], trees: [] }, 64);
+  const index = buildObstacleIndex(solids, 32);
+  expect(insideAny(0.8, 15.7, index), "its middle").toBe(true);
+  expect(insideAny(0.8, 17.5, index), "beside it").toBe(false);
 });
