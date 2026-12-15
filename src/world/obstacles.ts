@@ -1,10 +1,23 @@
 import { tileKey } from "./tileGrid";
 
-/** Solid footprints (flattened x, z corners, not closed), found by chunk. */
-export type ObstacleIndex = { size: number; chunks: Map<string, number[][]> };
+/**
+ * Solid footprints (flattened x, z corners, not closed), found by chunk: the large in chunks of `size`, the
+ * small (a metre across or less: the castle's cells, tree trunks, lampposts) in FINE ones of their own, so a
+ * step by the castle checks the few cells round it, not the thousands in its chunk.
+ */
+export type ObstacleIndex = { size: number; chunks: Map<string, number[][]>; fine: Map<string, number[][]> };
+
+/** The chunks the solids are found by (the ports pass the same): a step checks the few dozen footprints round
+ * it, not a whole tile's thousands. */
+export const SOLID_CHUNK = 32;
+/** The small footprints' chunks, metres. */
+const FINE = 2;
+/** How far across a footprint may be and still go in the fine chunks. */
+const SMALL = 1.01;
 
 export function buildObstacleIndex(footprints: number[][], size: number): ObstacleIndex {
   const chunks = new Map<string, number[][]>();
+  const fine = new Map<string, number[][]>();
   for (const f of footprints) {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let i = 0; i < f.length; i += 2) {
@@ -13,16 +26,31 @@ export function buildObstacleIndex(footprints: number[][], size: number): Obstac
       z0 = Math.min(z0, f[i + 1]);
       z1 = Math.max(z1, f[i + 1]);
     }
-    for (let cx = Math.floor(x0 / size); cx <= Math.floor(x1 / size); cx++) {
-      for (let cz = Math.floor(z0 / size); cz <= Math.floor(z1 / size); cz++) {
+    const small = x1 - x0 <= SMALL && z1 - z0 <= SMALL;
+    const into = small ? fine : chunks;
+    const s = small ? FINE : size;
+    for (let cx = Math.floor(x0 / s); cx <= Math.floor(x1 / s); cx++) {
+      for (let cz = Math.floor(z0 / s); cz <= Math.floor(z1 / s); cz++) {
         const key = tileKey(cx, cz);
-        const list = chunks.get(key);
+        const list = into.get(key);
         if (list) list.push(f);
-        else chunks.set(key, [f]);
+        else into.set(key, [f]);
       }
     }
   }
-  return { size, chunks };
+  return { size, chunks, fine };
+}
+
+/** Each footprint whose chunk meets the box x0..x1, z0..z1, once (`seen` holds those already given). */
+export function eachNear(index: ObstacleIndex, x0: number, z0: number, x1: number, z1: number, seen: Set<number[]>, each: (f: number[]) => void): void {
+  for (const [map, s] of [[index.chunks, index.size], [index.fine, FINE]] as const)
+    for (let cx = Math.floor(x0 / s); cx <= Math.floor(x1 / s); cx++)
+      for (let cz = Math.floor(z0 / s); cz <= Math.floor(z1 / s); cz++)
+        for (const f of map.get(tileKey(cx, cz)) ?? []) {
+          if (seen.has(f)) continue;
+          seen.add(f);
+          each(f);
+        }
 }
 
 /** Push (x, z) out of one footprint if a circle of `radius` there overlaps it. */
@@ -96,25 +124,15 @@ export function resolve(x: number, z: number, radius: number, index: ObstacleInd
   let p = { x, z };
   for (let pass = 0; pass < 4; pass++) {
     let moved = false;
-    const seen = new Set<number[]>();
-    const c0x = Math.floor((p.x - radius) / index.size);
-    const c1x = Math.floor((p.x + radius) / index.size);
-    const c0z = Math.floor((p.z - radius) / index.size);
-    const c1z = Math.floor((p.z + radius) / index.size);
-    for (let cx = c0x; cx <= c1x; cx++) {
-      for (let cz = c0z; cz <= c1z; cz++) {
-        for (const f of index.chunks.get(tileKey(cx, cz)) ?? []) {
-          if (seen.has(f)) continue;
-          seen.add(f);
-          if (below?.(f)) continue;
-          const out = pushOut(p.x, p.z, radius, f);
-          if (out) {
-            p = out;
-            moved = true;
-          }
-        }
+    const at = p;
+    eachNear(index, at.x - radius, at.z - radius, at.x + radius, at.z + radius, new Set(), (f) => {
+      if (below?.(f)) return;
+      const out = pushOut(p.x, p.z, radius, f);
+      if (out) {
+        p = out;
+        moved = true;
       }
-    }
+    });
     if (!moved) break;
   }
   return p;
@@ -124,10 +142,11 @@ export function resolve(x: number, z: number, radius: number, index: ObstacleInd
  * Footprints with the height of their tops, looked up by place: what an aircraft flies into (a building's
  * roof, the castle's walls), where a footprint alone (a fence, a tree's trunk) says nothing of how high.
  */
-export type TopIndex = { cells: Map<string, { f: number[]; top: number }[]>; size: number };
+export type TopIndex = { cells: Map<string, { f: number[]; top: number }[]>; fine: Map<string, { f: number[]; top: number }[]>; size: number };
 
 export function buildTopIndex(footprints: number[][], tops: number[], size: number): TopIndex {
   const cells = new Map<string, { f: number[]; top: number }[]>();
+  const fine = new Map<string, { f: number[]; top: number }[]>();
   footprints.forEach((f, k) => {
     const top = tops[k];
     if (!Number.isFinite(top)) return;
@@ -138,15 +157,19 @@ export function buildTopIndex(footprints: number[][], tops: number[], size: numb
       z0 = Math.min(z0, f[i + 1]);
       z1 = Math.max(z1, f[i + 1]);
     }
-    for (let cx = Math.floor(x0 / size); cx <= Math.floor(x1 / size); cx++)
-      for (let cz = Math.floor(z0 / size); cz <= Math.floor(z1 / size); cz++) {
+    // (the small, the castle's cells, in fine chunks of their own: as the obstacles')
+    const small = x1 - x0 <= SMALL && z1 - z0 <= SMALL;
+    const into = small ? fine : cells;
+    const s = small ? FINE : size;
+    for (let cx = Math.floor(x0 / s); cx <= Math.floor(x1 / s); cx++)
+      for (let cz = Math.floor(z0 / s); cz <= Math.floor(z1 / s); cz++) {
         const key = tileKey(cx, cz);
-        const list = cells.get(key);
+        const list = into.get(key);
         if (list) list.push({ f, top });
-        else cells.set(key, [{ f, top }]);
+        else into.set(key, [{ f, top }]);
       }
   });
-  return { cells, size };
+  return { cells, fine, size };
 }
 
 /** The highest top of any footprint within `radius` of (x, z), or -Infinity if there's none. */
@@ -182,10 +205,11 @@ export const inTheWay = (spans: Spans, feet: number) => (f: number[]) => {
 
 /** Whether a circle at (x, z) overlaps any footprint `blocks` says is in the way. */
 function overlapsAny(x: number, z: number, radius: number, index: ObstacleIndex, blocks: (f: number[]) => boolean): boolean {
-  for (let cx = Math.floor((x - radius) / index.size); cx <= Math.floor((x + radius) / index.size); cx++)
-    for (let cz = Math.floor((z - radius) / index.size); cz <= Math.floor((z + radius) / index.size); cz++)
-      for (const f of index.chunks.get(tileKey(cx, cz)) ?? []) if (blocks(f) && pushOut(x, z, radius, f)) return true;
-  return false;
+  let hit = false;
+  eachNear(index, x - radius, z - radius, x + radius, z + radius, new Set(), (f) => {
+    if (!hit && blocks(f) && pushOut(x, z, radius, f)) hit = true;
+  });
+  return hit;
 }
 
 /**
@@ -206,13 +230,14 @@ export function moveBody(from: { x: number; z: number } | undefined, to: { x: nu
 export function topNear(x: number, z: number, radius: number, index: TopIndex): number {
   let best = -Infinity;
   const seen = new Set<number[]>();
-  for (let cx = Math.floor((x - radius) / index.size); cx <= Math.floor((x + radius) / index.size); cx++)
-    for (let cz = Math.floor((z - radius) / index.size); cz <= Math.floor((z + radius) / index.size); cz++)
-      for (const { f, top } of index.cells.get(tileKey(cx, cz)) ?? []) {
-        if (top <= best || seen.has(f)) continue;
-        seen.add(f);
-        if (insideOrNear(f, x, z, radius)) best = top;
-      }
+  for (const [map, s] of [[index.cells, index.size], [index.fine, FINE]] as const)
+    for (let cx = Math.floor((x - radius) / s); cx <= Math.floor((x + radius) / s); cx++)
+      for (let cz = Math.floor((z - radius) / s); cz <= Math.floor((z + radius) / s); cz++)
+        for (const { f, top } of map.get(tileKey(cx, cz)) ?? []) {
+          if (top <= best || seen.has(f)) continue;
+          seen.add(f);
+          if (insideOrNear(f, x, z, radius)) best = top;
+        }
   return best;
 }
 

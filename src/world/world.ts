@@ -11,6 +11,7 @@ import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry, fillDropouts } from "./structures";
+import { type CastleGrid, HARLECH, archOver, carveWalks, layStairs, refine } from "./castlePlan";
 import { buildFacadeGeometries, facadeLayout } from "./facades";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
@@ -110,9 +111,6 @@ const WATER_COLOUR = 0x3f6478;
 const WATER_LIFT = 0.05;
 const STRUCTURE_FOOTING = 0.5; // metres the castle walls continue below ground
 const BUILDING_FOOTING = 2.5; // deeper for buildings, which are also seen on coarser distant terrain
-const PASSAGE = 1.3; // metres either side of a mapped path that stay open through a structure
-const PASSAGE_HEADROOM = 3; // metres over the ground a passage's lintel starts
-const LINTEL_DEPTH = 0.5; // metres of masonry a lintel needs over it (a lower wall over a path is just wall)
 
 // How far away each kind of detail is still drawn, in metres.
 const ROAD_RANGE = 1200; // roads are draped on fine terrain; beyond this the terrain is too coarse for them
@@ -188,7 +186,6 @@ export async function loadWorld(
   const solidTops: number[] = [];
   const solidBottoms: number[] = [];
   let buildingList: Building[] = [];
-  let paths: number[][] = []; // every road and path, as flattened x, z points
   let roadList: Road[] = [];
   const tileHeights = new Map<string, Float32Array>();
   const { tileSize, samples, height } = manifest;
@@ -562,7 +559,6 @@ export async function loadWorld(
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.roads.file));
       const roads = parseRoads(JSON.parse(text));
-      paths = roads.map((r) => r.points);
       roadList = roads;
       levelWays = buildBridges(roads.filter((r) => !r.bridge).map((r) => ({ points: r.points, width: r.width })), () => 0, -100);
       addBridges(roads.filter((r) => r.bridge).map((r) => ({ points: r.points, width: r.width + 1 })));
@@ -831,54 +827,38 @@ export async function loadWorld(
     try {
       const heights = decodeGrid(await fetchBuf(baseUrl + s.file), s.cols, s.rows, height);
       fillDropouts(heights, s.cols, s.rows); // (the survey's one-cell gaps: a wall you'd drop through)
-      const baseAt = (i: number, j: number) =>
-        groundHeight(s.x + (i + 0.5) * s.cell, s.z + (j + 0.5) * s.cell) - STRUCTURE_FOOTING;
-      // Where a mapped path runs through the structure (a gateway), it can be walked through.
-      const reach = PASSAGE + s.cell;
-      const through = paths.filter((p) => {
-        for (let k = 0; k < p.length; k += 2) {
-          if (
-            p[k] >= s.x - reach &&
-            p[k] <= s.x + s.cols * s.cell + reach &&
-            p[k + 1] >= s.z - reach &&
-            p[k + 1] <= s.z + s.rows * s.cell + reach
-          ) {
-            return true;
-          }
+      // the castle as it's built over the survey's tops (castlePlan.ts): at half the cell, its wall-walks
+      // levelled, its openings arched, its stairs laid. Every cell a block from its bottom to its top
+      let g: CastleGrid = { x: s.x, z: s.z, cols: s.cols, rows: s.rows, cell: s.cell, heights };
+      const plan = s.name === "Castell Harlech" ? HARLECH : undefined;
+      let bottoms: Float32Array = new Float32Array(g.cols * g.rows).fill(-Infinity);
+      if (plan) {
+        g = refine(g);
+        carveWalks(g, plan.walks);
+        bottoms = archOver(g, plan.openings, groundHeight);
+        try {
+          layStairs(g, plan.stairs, groundHeight);
+        } catch (e) {
+          console.warn(`castle stairs: ${(e as Error).message}`); // (a stair the survey has no walk for: left out)
         }
-        return false;
-      });
-      const onPath = (x: number, z: number) =>
-        through.some((p) => {
-          for (let k = 0; k + 3 < p.length; k += 2) {
-            const ex = p[k + 2] - p[k];
-            const ez = p[k + 3] - p[k + 1];
-            const len2 = ex * ex + ez * ez;
-            const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, ((x - p[k]) * ex + (z - p[k + 1]) * ez) / len2));
-            if (Math.hypot(x - p[k] - ex * t, z - p[k + 1] - ez * t) <= PASSAGE) return true;
-          }
-          return false;
-        });
-      // A path through the structure (a gateway) passes under a lintel PASSAGE_HEADROOM over the ground:
-      // walked under, stood on up top, and in your way up on the walls. A cell too low for that is wall.
-      const lintels = new Map<number, number>();
-      for (let j = 0; j < s.rows; j++) {
-        for (let i = 0; i < s.cols; i++) {
-          const top = heights[j * s.cols + i];
+      }
+      const baseAt = (i: number, j: number) => groundHeight(g.x + (i + 0.5) * g.cell, g.z + (j + 0.5) * g.cell) - STRUCTURE_FOOTING;
+      for (let j = 0; j < g.rows; j++) {
+        for (let i = 0; i < g.cols; i++) {
+          const top = g.heights[j * g.cols + i];
           if (Number.isNaN(top)) continue;
-          const x0 = s.x + i * s.cell;
-          const z0 = s.z + j * s.cell;
-          const cellFoot = [x0, z0, x0 + s.cell, z0, x0 + s.cell, z0 + s.cell, x0, z0 + s.cell];
-          const lintel = groundHeight(x0 + s.cell / 2, z0 + s.cell / 2) + PASSAGE_HEADROOM;
-          const passage = onPath(x0 + s.cell / 2, z0 + s.cell / 2) && lintel <= top - LINTEL_DEPTH;
-          if (passage) lintels.set(j * s.cols + i, lintel);
-          solid.push(cellFoot);
+          const x0 = g.x + i * g.cell;
+          const z0 = g.z + j * g.cell;
+          solid.push([x0, z0, x0 + g.cell, z0, x0 + g.cell, z0 + g.cell, x0, z0 + g.cell]);
           solidTops.push(top);
-          solidBottoms.push(passage ? lintel : -Infinity);
+          solidBottoms.push(bottoms[j * g.cols + i]);
         }
       }
       const mesh = new THREE.Mesh(
-        buildStructureGeometry(heights, s.cols, s.rows, s.cell, baseAt, (i, j) => lintels.get(j * s.cols + i)),
+        buildStructureGeometry(g.heights, g.cols, g.rows, g.cell, baseAt, (i, j) => {
+          const b = bottoms[j * g.cols + i];
+          return Number.isFinite(b) ? b : undefined;
+        }),
         structureMaterial,
       );
       mesh.name = `structure:${s.name}`;
@@ -887,27 +867,27 @@ export async function loadWorld(
       {
         const pos = mesh.geometry.getAttribute("position");
         const above = new Float32Array(pos.count);
-        for (let k = 0; k < pos.count; k++) above[k] = pos.getY(k) - groundHeight(s.x + pos.getX(k), s.z + pos.getZ(k));
+        for (let k = 0; k < pos.count; k++) above[k] = pos.getY(k) - groundHeight(g.x + pos.getX(k), g.z + pos.getZ(k));
         mesh.geometry.setAttribute("aboveGround", new THREE.BufferAttribute(above, 1));
       }
       // the floodlights themselves: warm glows on the ground just outside the walls, every 30 degrees round
       {
         let cx = 0, cz = 0, n = 0;
-        for (let j = 0; j < s.rows; j++) for (let i = 0; i < s.cols; i++) if (!Number.isNaN(heights[j * s.cols + i])) { cx += i; cz += j; n++; }
+        for (let j = 0; j < g.rows; j++) for (let i = 0; i < g.cols; i++) if (!Number.isNaN(g.heights[j * g.cols + i])) { cx += i; cz += j; n++; }
         cx /= n || 1;
         cz /= n || 1;
-        floodCentre.value.set(s.x + cx * s.cell, s.z + cz * s.cell);
-        const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < s.cols && j < s.rows && !Number.isNaN(heights[Math.floor(j) * s.cols + Math.floor(i)]);
+        floodCentre.value.set(g.x + cx * g.cell, g.z + cz * g.cell);
+        const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < g.cols && j < g.rows && !Number.isNaN(g.heights[Math.floor(j) * g.cols + Math.floor(i)]);
         const lamps = new THREE.Group();
         lamps.name = `floodlights:${s.name}`;
         const glow = new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffb860, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false });
         for (let a = 0; a < 360; a += 18) {
           const dx = Math.cos((a * Math.PI) / 180), dz = Math.sin((a * Math.PI) / 180);
           // from outside the castle inwards to the outer wall (the middle is an open courtyard)
-          let r = Math.hypot(s.cols, s.rows);
+          let r = Math.hypot(g.cols, g.rows);
           while (r > 0 && !inside(cx + dx * r, cz + dz * r)) r -= 0.5;
           if (r <= 0) continue;
-          const x = s.x + (cx + dx * (r + 1)) * s.cell, z = s.z + (cz + dz * (r + 1)) * s.cell;
+          const x = g.x + (cx + dx * (r + 1)) * g.cell, z = g.z + (cz + dz * (r + 1)) * g.cell;
           const sprite = new THREE.Sprite(glow);
           sprite.position.set(x, groundHeight(x, z) + 1, z);
           sprite.scale.set(10, 3.5, 1);

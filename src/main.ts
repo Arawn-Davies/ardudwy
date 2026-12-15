@@ -56,7 +56,7 @@ import { createExplosions } from "./world/explosions";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
-import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "./world/obstacles";
+import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "./world/obstacles";
 import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import { type Building, isShopName } from "./world/buildings";
@@ -509,10 +509,10 @@ async function start(): Promise<void> {
     scene.add(sign);
     signs.push(sign);
   }
-  obstacles = buildObstacleIndex(world.solid, manifest.tileSize);
+  obstacles = buildObstacleIndex(world.solid, SOLID_CHUNK);
   // what an aircraft flies into: buildings and the castle, to the height of their tops (not every fence,
   // tree and lamppost under 14 m, as a flat footprint: low over a field was a crash)
-  airTops = buildTopIndex(world.solid, world.solidTops, manifest.tileSize);
+  airTops = buildTopIndex(world.solid, world.solidTops, SOLID_CHUNK);
   spans = new Map(world.solid.map((f, k) => [f, { bottom: world.solidBottoms[k], top: world.solidTops[k] }]));
   // every top you can stand on: the castle's cells left open below for its paths too (the wall-walk)
   buildingIndex = obstacles;
@@ -558,7 +558,7 @@ async function start(): Promise<void> {
   }
   // (no path through a building or the castle's walls: buildings and the castle are what `obstacles` holds now)
   // (the buildings and the castle down to the ground: not its passages, the paths go through those)
-  const groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), manifest.tileSize);
+  const groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
   const walkGraph = buildWalkGraph(publicRoads, (x, z) => insideAny(x, z, groundedIndex));
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   // Dewi: one more, after the crowd (and before any police), twice the size, running the whole coast
@@ -2351,8 +2351,8 @@ async function start(): Promise<void> {
   // tree trunks, lampposts, the things outside front doors, and station shelters
   const solidThings = () => {
     const parts = worldSolidParts(world, manifest.tileSize);
-    obstacles = buildObstacleIndex([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids], manifest.tileSize);
-    hopIndex = buildObstacleIndex([...parts.buildings, ...parts.rest, ...clutterSolids, ...shelterSolids], manifest.tileSize);
+    obstacles = buildObstacleIndex([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids], SOLID_CHUNK);
+    hopIndex = buildObstacleIndex([...parts.buildings, ...parts.rest, ...clutterSolids, ...shelterSolids], SOLID_CHUNK);
   };
   solidThings();
   solidRebuild = solidThings;

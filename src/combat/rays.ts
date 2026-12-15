@@ -1,5 +1,4 @@
-import type { ObstacleIndex } from "../world/obstacles";
-import { tileKey } from "../world/tileGrid";
+import { type ObstacleIndex, eachNear } from "../world/obstacles";
 
 type V3 = { x: number; y: number; z: number };
 export type Hit = { kind: "person" | "wall" | "ground" | "nothing"; index?: number; distance: number };
@@ -16,17 +15,13 @@ function* edgesNear(walls: ObstacleIndex, x0: number, z0: number, x1: number, z1
   for (let s = 0; s <= steps; s++) {
     const x = x0 + ((x1 - x0) * s) / steps;
     const z = z0 + ((z1 - z0) * s) / steps;
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dz = -1; dz <= 1; dz++) {
-        const key = tileKey(Math.floor(x / walls.size) + dx, Math.floor(z / walls.size) + dz);
-        for (const f of walls.chunks.get(key) ?? []) {
-          if (seen.has(f)) continue;
-          seen.add(f);
-          const n = f.length / 2;
-          for (let i = 0; i < n; i++) {
-            yield [f[i * 2], f[i * 2 + 1], f[((i + 1) % n) * 2], f[((i + 1) % n) * 2 + 1]];
-          }
-        }
+    // (the chunks round this point of the line: each footprint once)
+    const near: number[][] = [];
+    eachNear(walls, x - walls.size, z - walls.size, x + walls.size, z + walls.size, seen, (f) => near.push(f));
+    for (const f of near) {
+      const n = f.length / 2;
+      for (let i = 0; i < n; i++) {
+        yield [f[i * 2], f[i * 2 + 1], f[((i + 1) % n) * 2], f[((i + 1) % n) * 2 + 1]];
       }
     }
   }

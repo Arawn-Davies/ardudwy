@@ -7,8 +7,7 @@
  */
 import { existsSync, readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
-import { type Spans, buildObstacleIndex } from "../../../src/world/obstacles";
-import { tileKey } from "../../../src/world/tileGrid";
+import { type Spans, buildObstacleIndex, eachNear } from "../../../src/world/obstacles";
 import { WALKER_RADIUS } from "../../../src/player/walker";
 import { createPlayer, loadGame, setSolids } from "../../../src/shared/port";
 
@@ -55,8 +54,11 @@ function bakedBlocks() {
   o += 4;
   for (let k = 0; k < m; k++, o += 8) bottoms[v.getUint32(o, true)] = v.getFloat32(o + 4, true);
   const spans: Spans = new Map(footprints.slice(0, built).map((f, k) => [f, { bottom: bottoms[k], top: tops[k] }]));
-  const cells = footprints.slice(0, built).flatMap((f, k) => (Math.abs(f[2] - f[0] - 1) < 1e-3 && Math.abs(f[5] - f[3] - 1) < 1e-3 ? [{ x: f[0] + 0.5, z: f[1] + 0.5, top: tops[k] }] : []));
-  return { buffer, footprints, spans, cells, index: buildObstacleIndex(footprints, 32) };
+  // (the castle's cells: the small squares, half a metre at most)
+  const side = (f: number[]) => f[2] - f[0];
+  const cells = footprints.slice(0, built).flatMap((f, k) => (f.length === 8 && side(f) <= 1 + 1e-3 && Math.abs(side(f) - (f[5] - f[3])) < 1e-3 ? [{ x: f[0] + side(f) / 2, z: f[1] + side(f) / 2, top: tops[k] }] : []));
+  // (the sweep's own lookup, in 2 m chunks: a step checks the few blocks round it, not a 32 m chunk's thousands)
+  return { buffer, footprints, spans, cells, index: buildObstacleIndex(footprints.slice(0, built), 32) };
 }
 
 describe.skipIf(!baked)("the castle, swept (the baked world)", () => {
@@ -78,9 +80,8 @@ describe.skipIf(!baked)("the castle, swept (the baked world)", () => {
     };
     const r = WALKER_RADIUS * 0.9;
     const near: number[][] = [];
-    for (let cx = Math.floor((x - r) / 32); cx <= Math.floor((x + r) / 32); cx++)
-      for (let cz = Math.floor((z - r) / 32); cz <= Math.floor((z + r) / 32); cz++) near.push(...(index.chunks.get(tileKey(cx, cz)) ?? []));
-    for (const f of new Set(near)) {
+    eachNear(index, x - r, z - r, x + r, z + r, new Set(), (f) => near.push(f));
+    for (const f of near) {
       if (!solidHere(f)) continue; // (the castle and the buildings; the walls and fences are flat footprints)
       let inside = false;
       for (let i = 0, j = f.length - 2; i < f.length; j = i, i += 2) {
@@ -98,12 +99,15 @@ describe.skipIf(!baked)("the castle, swept (the baked world)", () => {
   };
 
   let started = 0; // (walks that began where they were put: the sweep isn't sweeping nothing)
+  // one walker, put each place by a save (as loading a game does): a new one for each of thousands of walks
+  // ran the worker out of memory
+  let walker: ReturnType<typeof createPlayer> | undefined;
+  const player = () => (walker ??= createPlayer(0, 0, floor, places));
   /** Stand a walker at (x, y, z) (as a save puts you), walk it each way, and list every step in masonry. */
   const sweepFrom = (x: number, y: number, z: number) => {
     const out: string[] = [];
     for (const [mx, my] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const p = createPlayer(x, z, floor, places);
-      p.step(still, 1 / 60);
+      const p = player();
       saves.set("ardudwy.save", JSON.stringify({ version: 1, mode: "walk", camera: { x, y: y + 3, z: z + 5 }, walker: { x, y, z }, yaw: 0, pitch: 0, health: 100, wanted: 0, weapon: 0 }));
       loadGame();
       let v = p.step(still, 1 / 60);
@@ -124,7 +128,7 @@ describe.skipIf(!baked)("the castle, swept (the baked world)", () => {
     setSolids(blocks!.buffer, 32);
     started = 0;
     const bad = blocks!.cells.flatMap((c) => sweepFrom(c.x, c.top, c.z));
-    expect(blocks!.cells.length, "the castle's cells").toBeGreaterThan(1000);
+    expect(blocks!.cells.length, "the castle's cells").toBeGreaterThan(4000);
     expect(started, "walks begun stood on the tops").toBeGreaterThan(blocks!.cells.length * 4 * 0.9);
     expect(bad.slice(0, 10), `${bad.length} of ${blocks!.cells.length * 4} walks went into masonry`).toEqual([]);
   }, 600_000);
@@ -135,4 +139,47 @@ describe.skipIf(!baked)("the castle, swept (the baked world)", () => {
     for (let x = -45; x <= 45; x += 3) for (let z = -45; z <= 50; z += 3) if (!inMasonry(x, z, floor(x, z))) bad.push(...sweepFrom(x, floor(x, z), z));
     expect(bad.slice(0, 10), `${bad.length} walks went into masonry`).toEqual([]);
   }, 600_000);
+
+  /** Walk from (x, z) on the ground along the legs: each a direction, walked until `done` (or `seconds`). */
+  type Leg = { mx: number; my: number; done?: (v: { x: number; y: number; z: number }) => boolean; seconds?: number };
+  const walkRoute = (x: number, z: number, legs: Leg[]) => {
+    const p = player();
+    saves.set("ardudwy.save", JSON.stringify({ version: 1, mode: "walk", camera: { x, y: floor(x, z) + 3, z: z + 5 }, walker: { x, y: floor(x, z), z }, yaw: 0, pitch: 0, health: 100, wanted: 0, weapon: 0 }));
+    loadGame();
+    let v = p.step(still, 1 / 60);
+    const trail: string[] = [];
+    for (const leg of legs) {
+      for (let k = 0; k < (leg.seconds ?? 20) * 60 && !leg.done?.(v); k++) {
+        v = p.step({ ...still, moveX: leg.mx, moveY: leg.my }, 1 / 60);
+        if (inMasonry(v.x, v.z, v.y)) trail.push(`in masonry at ${v.x.toFixed(2)},${v.y.toFixed(2)},${v.z.toFixed(2)}`);
+      }
+    }
+    return { v, trail };
+  };
+
+  it("through the gate passage, from the ward to the outer portal and out", () => {
+    setSolids(blocks!.buffer, 32);
+    const { v, trail } = walkRoute(0, 2, [{ mx: 1, my: 0, done: (p) => p.x > 30, seconds: 16 }]); // east, along z 2
+    expect(trail.slice(0, 3), `${trail.length} steps in masonry`).toEqual([]);
+    expect(v.x, "out past the outer portal").toBeGreaterThan(27);
+  });
+
+  it("up the stair from the ward to the south curtain's walk (castlePlan.ts), and along it", () => {
+    setSolids(blocks!.buffer, 32);
+    // to the stair's foot (15.5, 15.25 from the ward to its west), up its first flight (south), its second (west),
+    // then onto the walk (south) and along it (west)
+    // east onto its foot, south up the first flight to its head, west up the second to its head (x 8.5), south
+    // onto the walk, west along it
+    const { v, trail } = walkRoute(13, 15.3, [
+      { mx: 1, my: 0, seconds: 1.2 },
+      { mx: 0, my: 1, seconds: 5 },
+      { mx: -1, my: 0, done: (p) => p.x < 8.4 },
+      { mx: 0, my: 1, done: (p) => p.z > 29 },
+      { mx: -1, my: 0, done: (p) => p.x < 0 },
+    ]);
+    expect(trail.slice(0, 3), `${trail.length} steps in masonry`).toEqual([]);
+    expect(v.y, `up on the walk (ended at ${v.x.toFixed(1)}, ${v.y.toFixed(1)}, ${v.z.toFixed(1)})`).toBeGreaterThan(floor(v.x, v.z) + 8);
+    expect(v.z, "on the south curtain").toBeGreaterThan(28);
+    expect(v.x, "along it, west").toBeLessThan(2);
+  });
 });
