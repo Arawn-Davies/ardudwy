@@ -12,6 +12,7 @@ import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry, fillDropouts } from "./structures";
 import { type CastleGrid, HARLECH, archOver, carveWalks, layStairs, refine } from "./castlePlan";
+import { HARLECH_TOWERS, dressCastle } from "./castleDrawing";
 import { doorSteps, doorWays, buildFacadeGeometries, facadeLayout } from "./facades";
 import { buildingOnFloor } from "./storeys";
 import { splitTerraces } from "./terraces";
@@ -876,8 +877,12 @@ export async function loadWorld(
           solidBottoms.push(bottoms[j * g.cols + i]);
         }
       }
+      // how it's drawn: its towers as drums and its walls battlemented (castleDrawing.ts), the blocks the drums
+      // stand in left undrawn (still solid)
+      const dressing = plan ? dressCastle(g, HARLECH_TOWERS, groundHeight, STRUCTURE_FOOTING) : undefined;
+      const drawn = dressing ? g.heights.map((h, k) => (dressing.hidden[k] ? NaN : h)) : g.heights;
       const mesh = new THREE.Mesh(
-        buildStructureGeometry(g.heights, g.cols, g.rows, g.cell, baseAt, (i, j) => {
+        buildStructureGeometry(drawn, g.cols, g.rows, g.cell, baseAt, (i, j) => {
           const b = bottoms[j * g.cols + i];
           return Number.isFinite(b) ? b : undefined;
         }),
@@ -885,12 +890,20 @@ export async function loadWorld(
       );
       mesh.name = `structure:${s.name}`;
       shade(mesh);
+      const drums = dressing && dressing.positions.length ? new THREE.Mesh(new THREE.BufferGeometry(), structureMaterial) : undefined;
+      if (drums && dressing) {
+        drums.geometry.setAttribute("position", new THREE.BufferAttribute(dressing.positions, 3));
+        drums.geometry.setAttribute("normal", new THREE.BufferAttribute(dressing.normals, 3));
+        drums.geometry.computeBoundingSphere();
+        drums.name = `structure-towers:${s.name}`;
+        shade(drums);
+      }
       // how high each point of the walls stands above the ground there, for the floodlights' fall-off
-      {
-        const pos = mesh.geometry.getAttribute("position");
+      for (const m of drums ? [mesh, drums] : [mesh]) {
+        const pos = m.geometry.getAttribute("position");
         const above = new Float32Array(pos.count);
         for (let k = 0; k < pos.count; k++) above[k] = pos.getY(k) - groundHeight(g.x + pos.getX(k), g.z + pos.getZ(k));
-        mesh.geometry.setAttribute("aboveGround", new THREE.BufferAttribute(above, 1));
+        m.geometry.setAttribute("aboveGround", new THREE.BufferAttribute(above, 1));
       }
       // the floodlights themselves: warm glows on the ground just outside the walls, every 30 degrees round
       {
@@ -920,6 +933,10 @@ export async function loadWorld(
       }
       mesh.position.set(s.x, 0, s.z);
       group.add(mesh);
+      if (drums) {
+        drums.position.set(s.x, 0, s.z);
+        group.add(drums);
+      }
     } catch (e) {
       failed.push({ key: `structure:${s.name}`, reason: reasonOf(e) });
     }
