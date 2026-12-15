@@ -1803,7 +1803,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       camera.lookAt(target.x, target.y, target.z);
       camera.updateMatrixWorld();
       const t1 = Date.now();
-      const place = t(districtAt(places, me.x, me.z, me.y));
+      // where you are: flying the free camera, the camera (as the web game's controls.player()): the map, the
+      // world streamed in, the town and the place name follow it, not the figure left standing below
+      const at = mode === "fly" ? { x: flyAt.x, y: floorAt(flyAt.x, flyAt.z), z: flyAt.z } : me;
+      const place = t(districtAt(places, at.x, at.z, at.y));
       const t2 = Date.now();
       prof.move += t1 - t0;
       prof.place += t2 - t1;
@@ -1814,9 +1817,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       // you're where your car is while you drive it (so getting out is a step from there, not from where you got in)
       if (mode === "drive") lastWalkerAt = { x: car.x, z: car.z };
       return {
-        x: me.x,
-        y: me.y,
-        z: me.z,
+        x: at.x,
+        y: at.y,
+        z: at.z,
         yaw,
         pitch,
         camera: { x: cam.x, y: cam.y, z: cam.z },
