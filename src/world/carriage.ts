@@ -10,8 +10,8 @@ import { CAR_LENGTH } from "./trainService";
 
 /** The floor's height above the rail (as `buildTrainCar` has it). */
 export const FLOOR = 1.0;
-/** A seat's cushion above the rail. */
-export const SEAT_HEIGHT = FLOOR + 0.45;
+/** A seat's cushion above the rail: a seated figure's feet (half a leg, 0.27 m, under its hips) just reach the floor. */
+export const SEAT_HEIGHT = FLOOR + 0.3;
 /** Half the width inside, wall to wall. */
 export const INNER_HALF_WIDTH = 1.3;
 /** The ceiling above the rail. */

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { buildHumanFigure, createCrowd } from "./human";
+import { SEATED_DROP, buildHumanFigure, createCrowd } from "./human";
 import { buildWalkGraph } from "./pedestrians";
 
 const size = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
@@ -25,6 +25,25 @@ test("a figure can sit, knees forward, at the wheel", () => {
   const legs = box(group.getObjectByName("leftLeg")!.parent!); // (the whole leg: thigh and shin)
   expect(legs.min.y).toBeGreaterThan(0.4); // the feet are off the ground, level with the hips
   expect(legs.min.z).toBeLessThan(-0.3); // legs out in front
+});
+
+test("seated: thighs forward, knees bent 90°, feet down, hands on the lap; walking again stands it up", () => {
+  const f = buildHumanFigure(7);
+  f.seat();
+  const leg = f.group.getObjectByName("leftLeg")!.parent!;
+  expect(leg.rotation.x).toBeCloseTo(Math.PI / 2, 1); // thigh forward
+  expect(f.group.getObjectByName("leftShin")!.parent!.rotation.x).toBeCloseTo(-Math.PI / 2, 1); // shin hangs down
+  const arm = f.group.getObjectByName("rightArm")!.parent!;
+  expect(arm.rotation.x).toBeGreaterThan(0.3); // forearms toward the lap, not out to a wheel
+  expect(arm.rotation.x).toBeLessThan(0.9);
+  f.group.updateMatrixWorld(true);
+  // the hips SEATED_DROP over the figure's origin (on the cushion), the feet half a leg under them
+  const legs = box(f.group.getObjectByName("leftLeg")!.parent!);
+  expect(legs.max.y).toBeCloseTo(SEATED_DROP + 0.05, 1);
+  expect(legs.min.y).toBeGreaterThan(SEATED_DROP * 0.4);
+  expect(legs.min.y).toBeLessThan(SEATED_DROP * 0.6);
+  f.animate(0);
+  expect(leg.rotation.x).toBeCloseTo(0, 1);
 });
 
 test("it has a head, a body, two arms and two legs", () => {
