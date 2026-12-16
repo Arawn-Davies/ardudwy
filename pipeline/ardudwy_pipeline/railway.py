@@ -26,7 +26,7 @@ def normalise_railway(raw: dict, to_bng: Callable[[float, float], tuple[float, f
         e, n = to_bng(lon, lat)
         return [round(e, 2), round(n, 2)]
 
-    rails, platforms, stations, crossings = [], [], [], []
+    rails, sidings, platforms, stations, crossings = [], [], [], [], []
     for el in raw.get("elements", []):
         tags = el.get("tags", {})
         kind = tags.get("railway")
@@ -36,7 +36,11 @@ def normalise_railway(raw: dict, to_bng: Callable[[float, float], tuple[float, f
                 rail = {"id": el["id"], "points": points}
                 if tags.get("bridge", "no") != "no":
                     rail["bridge"] = True  # Pont Briwet, over the Dwyryd
+                if tags.get("railway:track_ref"):
+                    rail["ref"] = tags["railway:track_ref"]  # a passing loop's road: "Up Loop" or "Down Loop"
                 rails.append(rail)
+            elif kind == "rail" and tags.get("service") == "siding":
+                sidings.append({"id": el["id"], "points": points})  # (track only: no train runs on it)
             elif kind == "platform":
                 platforms.append({"id": el["id"], "points": points})
         elif el.get("type") == "node":
@@ -44,7 +48,7 @@ def normalise_railway(raw: dict, to_bng: Callable[[float, float], tuple[float, f
                 stations.append({"id": el["id"], "name": tags["name"], "point": pt(el["lon"], el["lat"])})
             elif kind == "level_crossing":
                 crossings.append(pt(el["lon"], el["lat"]))
-    for group in (rails, platforms, stations):
+    for group in (rails, sidings, platforms, stations):
         group.sort(key=lambda x: x["id"])
     crossings.sort()
     return {
@@ -54,6 +58,7 @@ def normalise_railway(raw: dict, to_bng: Callable[[float, float], tuple[float, f
         "osm_base": raw.get("osm3s", {}).get("timestamp_osm_base", ""),
         "crs": "EPSG:27700",
         "rails": rails,
+        "sidings": sidings,
         "platforms": platforms,
         "stations": stations,
         "crossings": crossings,
@@ -62,9 +67,15 @@ def normalise_railway(raw: dict, to_bng: Callable[[float, float], tuple[float, f
 
 def chain(pieces: list[list[list[float]]]) -> list[list[float]]:
     """Join pieces of line that meet end to end into the longest single run."""
+    return chain_with_loops(pieces)[0]
+
+
+def chain_with_loops(pieces: list[list[list[float]]]) -> tuple[list[list[float]], list[list[list[float]]]]:
+    """`chain`, and the pieces it set aside: each the other road of a passing loop, junction to junction."""
     left = [list(p) for p in pieces if len(p) >= 2]
+    loops: list[list[list[float]]] = []
     if not left:
-        return []
+        return [], loops
     line = left.pop(0)
     grew = True
     while grew and left:
@@ -74,7 +85,7 @@ def chain(pieces: list[list[list[float]]]) -> list[list[float]]:
             # a piece both of whose ends are already on the line is the other track of a loop (Porthmadog's
             # passing loop): joining it would turn the line back on itself and end it there
             if tuple(p[0]) in on_line and tuple(p[-1]) in on_line:
-                left.pop(i)
+                loops.append(left.pop(i))
                 grew = True
                 break
             if p[0] == line[-1]:
@@ -90,7 +101,7 @@ def chain(pieces: list[list[list[float]]]) -> list[list[float]]:
             left.pop(i)
             grew = True
             break
-    return line
+    return line, loops
 
 
 STATION_REACH = 80.0  # metres: stations further than this from the line (another railway's) are left out
@@ -110,8 +121,13 @@ def build_railway(snap: dict, cfg) -> dict:
     def world(e: float, n: float) -> list[float]:
         return [round(float(e - cfg.origin_e), 2), round(float(cfg.origin_n - n), 2)]
 
-    line = chain([r["points"] for r in snap["rails"]])
+    line, loops = chain_with_loops([r["points"] for r in snap["rails"]])
     flat = [v for p in line for v in world(*p)]
+    ref_of = {tuple(map(tuple, r["points"])): r.get("ref", "") for r in snap["rails"]}
+
+    def loop_ref(points: list[list[float]]) -> str:
+        return ref_of.get(tuple(map(tuple, points))) or ref_of.get(tuple(map(tuple, points[::-1]))) or ""
+
     return {
         "source": "OpenStreetMap",
         "licence": "ODbL-1.0",
@@ -124,4 +140,7 @@ def build_railway(snap: dict, cfg) -> dict:
         "platforms": [[v for p in pl["points"] for v in world(*p)] for pl in snap["platforms"]],
         "crossings": [world(*c) for c in snap["crossings"]],
         "bridges": [[v for p in r["points"] for v in world(*p)] for r in snap["rails"] if r.get("bridge")],
+        # the other road of each passing loop (Harlech's, Porthmadog's), junction to junction
+        "loops": [{"points": [v for p in lp for v in world(*p)], "ref": loop_ref(lp)} for lp in loops],
+        "sidings": [[v for p in sd["points"] for v in world(*p)] for sd in snap.get("sidings", [])],
     }

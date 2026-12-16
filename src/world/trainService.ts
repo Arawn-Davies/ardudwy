@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { SEA_LEVEL } from "../shared/look";
-import { BRAKE, DWELL, LINE_SPEED, type Railway, type Train, newTrain, stepTrain, trackAt } from "./railway";
+import { BRAKE, DWELL, LINE_SPEED, type Railway, type Train, newTrain, roadAt, roadOf, stepTrain } from "./railway";
+import { FOLLOW_GAP, crowdsSight, limits, meetingInSight, resolve, sightWindow } from "./signalling";
 import { alongAfter, servicesAround, type servicesFor, timeAt } from "./timetable";
 
 /** Metres: one car of the two-car diesel unit. */
@@ -106,7 +107,16 @@ export function buildTrainCar(front: boolean): THREE.Group {
   return g;
 }
 
-export type RunningTrain = { t: Train; cars: THREE.Group[]; done?: boolean; service?: string };
+/** A train on the line: its state, its cars, its service, and `order`, when that service left (minutes): the later waits. */
+export type RunningTrain = {
+  t: Train;
+  cars: THREE.Group[];
+  done?: boolean;
+  service?: string;
+  order: number;
+  /** Seconds it's stood held at a signal out of sight: at JUMP_AFTER it goes on past what you can see. */
+  held?: number;
+};
 
 /**
  * The trains on the line, sent out by the timetable (a slot reused once its run is done): the web game
@@ -124,6 +134,14 @@ export function besideCar(p: { x: number; z: number; heading: number }, x: numbe
   return Math.abs(ax * fx + az * fz) <= CAR_LENGTH / 2 + 3 && Math.abs(-ax * fz + az * fx) <= 6;
 }
 
+/** Metres a train being sent out is moved back along its run at a time, out of a meeting in sight. */
+const BACK_OFF = 200;
+/** Real seconds a train stands held out of sight before it goes on past what you can see (two minutes: at one,
+ * held trains jumped before the way cleared, and from Harlech you saw one up train a day; trainService.test.ts). */
+export const JUMP_AFTER = 120;
+/** Metres past the edge of sight a train that's gone on is put. */
+const JUMP_CLEAR = 100;
+
 export function createTrainService(rail: Railway, railHeight: (x: number, z: number) => number, add: (car: THREE.Group) => void) {
   const trains: RunningTrain[] = [];
   const sent = new Set<string>(); // services already under way today
@@ -131,7 +149,8 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
     const t = trains[k].t;
     // the front car leads in the direction of travel
     const along = t.along + t.dir * (car === 0 ? CAR_LENGTH / 2 : -CAR_LENGTH / 2);
-    const p = trackAt(rail, along);
+    // on its own road through a passing loop (keeping left), else the line's
+    const p = roadAt(rail, along, roadOf(rail, along, t.dir));
     return { ...p, heading: t.dir === 1 ? p.heading : p.heading + Math.PI };
   };
   return {
@@ -145,17 +164,27 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
      * way if the game began after it left. Returns the services the timetable replaced by coaches, for
      * the caller to run.
      */
-    dispatch(day: number, minutes: number) {
+    dispatch(day: number, minutes: number, viewer?: { x: number; z: number }) {
+      const window = sightWindow(rail, viewer);
       const replaced: { svc: ReturnType<typeof servicesFor>[number]; minutesIn: number }[] = [];
       for (const svc of servicesAround(day, rail)) {
         const leaves = svc.depart + svc.delay;
         const runFor = (timeAt(svc, rail, svc.dir === 1 ? rail.stations[rail.stations.length - 1].name : rail.stations[0].name) ?? svc.depart) - svc.depart;
         if (sent.has(svc.id) || minutes < leaves || minutes > leaves + runFor) continue;
-        sent.add(svc.id);
         const minutesIn = minutes - leaves; // already on its way when the game began
         if (!svc.replaced) {
-          // (where the timetable has it: running, and stood at each station it's passed)
-          const along = Math.min(rail.length, Math.max(0, alongAfter(svc, rail, minutesIn * 2)));
+          // (where the timetable has it: running, and stood at each station it's passed; but further back along
+          // its run, out of a meeting in sight with a train coming the other way; back past its start, it
+          // hasn't left yet, and goes when it's clear)
+          let along = Math.min(rail.length, Math.max(0, alongAfter(svc, rail, minutesIn * 2)));
+          const live = trains.filter((x) => !x.done).map((x) => x.t);
+          const meets = (a: number) => {
+            const c = newTrain(a, svc.dir);
+            return crowdsSight(c, live, window) || live.some((o) => meetingInSight(rail, c, o, window));
+          };
+          while (meets(along) && along >= 0 && along <= rail.length) along -= svc.dir * BACK_OFF;
+          if (along < 0 || along > rail.length) continue;
+          sent.add(svc.id);
           // stood at a station, as the timetable has it: stopped there (boardable, as the board says), not
           // passing through from rest; between stations, at speed (from rest it fell ten minutes behind)
           const placed = (): Train => {
@@ -179,13 +208,17 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
             Object.assign(slot.t, placed());
             slot.done = false;
             slot.service = svc.id;
+            slot.order = leaves;
             slot.cars.forEach((c) => (c.visible = true));
           } else {
             const cars = [buildTrainCar(true), buildTrainCar(false)];
             cars.forEach(add);
-            trains.push({ t: placed(), cars, service: svc.id });
+            trains.push({ t: placed(), cars, service: svc.id, order: leaves });
           }
-        } else replaced.push({ svc, minutesIn });
+        } else {
+          sent.add(svc.id);
+          replaced.push({ svc, minutesIn });
+        }
       }
       return replaced;
     },
@@ -193,11 +226,44 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
      * Run each train on for `dt` seconds and put its cars on the line, windows lit after dark. A run is
      * over at the end of the line (unless `keep(k)`, someone riding it). Returns each train's event.
      */
-    step(dt: number, lampsOn: boolean, keep: (k: number) => boolean = () => false) {
+    step(dt: number, lampsOn: boolean, keep: (k: number) => boolean = () => false, viewer?: { x: number; z: number }) {
+      // the signals (signalling.ts), from where you are: a meeting in sight resolved (the later service moved
+      // back out of sight, or its run over), then how far each may go
+      const window = sightWindow(rail, viewer);
+      const live = trains.map((tr, k) => ({ tr, k })).filter(({ tr }) => !tr.done);
+      for (const g of resolve(rail, live.map(({ tr }) => tr), window)) {
+        const { tr, k } = live[g];
+        if (keep(k)) continue;
+        tr.done = true;
+        tr.cars.forEach((c) => (c.visible = false));
+      }
+      const running = live.filter(({ tr }) => !tr.done);
+      const limit = new Map<number, number | undefined>();
+      limits(rail, running.map(({ tr }) => tr), window).forEach((l, i) => limit.set(running[i].k, l));
       return trains.map((tr, k) => {
         const { t, cars } = tr;
         if (tr.done) return undefined;
-        const ev = stepTrain(t, rail, dt);
+        const ev = stepTrain(t, rail, dt, limit.get(k));
+        // held out of sight a while: it goes on, out of sight the far side of what you can see (the line can't
+        // pass a train each way every hour through two loops; what isn't seen can't be seen to skip)
+        const l = limit.get(k);
+        const out = window && (t.along < window[0] || t.along > window[1]);
+        const heldHere = l !== undefined && t.speed === 0 && t.waiting <= 0 && !t.at && out && !keep(k);
+        tr.held = heldHere ? (tr.held ?? 0) + dt : 0;
+        if (heldHere && tr.held >= JUMP_AFTER && window && (t.dir === 1 ? t.along < window[0] : t.along > window[1])) {
+          tr.held = 0;
+          let to = t.dir === 1 ? window[1] + JUMP_CLEAR : window[0] - JUMP_CLEAR;
+          // (clear of any train already there: a following gap from those going its way, ahead or behind, so it
+          // isn't bunched at the edge and holding up the ones in sight; a train's length from those coming)
+          const crowded = (a: number) => trains.some((o) => o !== tr && !o.done && Math.abs(o.t.along - a) < (o.t.dir === t.dir ? FOLLOW_GAP : 2 * CAR_LENGTH));
+          while (crowded(to) && to >= 0 && to <= rail.length) to += t.dir * 2 * CAR_LENGTH;
+          if (to < 0 || to > rail.length) {
+            tr.done = true;
+            cars.forEach((c) => (c.visible = false));
+            return undefined;
+          }
+          t.along = to;
+        }
         // at the end of the line, its run is over: the slot waits for the next service
         if (!t.at && t.waiting > 0 && (t.along <= 0.5 || t.along >= rail.length - 0.5) && !keep(k) && t.waited > 0) {
           tr.done = true;

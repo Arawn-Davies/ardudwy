@@ -237,7 +237,10 @@ world.group.updateMatrixWorld(true);
       const p = trackAt(r, a);
       heights.push(Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10, Math.round(world.railHeight(p.x, p.z) * 100) / 100);
     }
-    writeFileSync(out + "railway-built.json", JSON.stringify({ ...j, line: r.points, stations: r.stations.map((st) => ({ ...st })), heights }));
+    // (the loops and sidings as trimmed with the line, read back by parseRailway as the source has them)
+    const loops = r.loops.map((l) => ({ points: l.points, ref: l.ref }));
+    const sidings = r.sidings.map((s) => s.points);
+    writeFileSync(out + "railway-built.json", JSON.stringify({ ...j, line: r.points, stations: r.stations.map((st) => ({ ...st })), loops, sidings, heights }));
     console.log(`railway: ${r.stations.length} stations, ${(r.length / 1000).toFixed(1)} km`);
   }
 }

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { boardSpots, buildCoach } from "./busService";
-import { parseRailway } from "./railway";
+import { nearestAlong, parseRailway, trackAt } from "./railway";
 
 test("the coach and the bus are modelled: on six wheels, a windscreen and a destination blind, lights, mirrors and a door", () => {
   for (const bus of [false, true]) {
@@ -22,13 +22,24 @@ test("the coach's body is wound outwards", async () => {
   expect(signedVolume((c.children[0] as THREE.Mesh).geometry)).toBeGreaterThan(0);
 });
 
-test("a departure board stands beside the line and faces across it (it stands still: not turned to the camera)", () => {
-  // a line running north (-z), a station beside it
+test("a departure board stands beside the line, on the station's side, and faces across it towards the track", () => {
+  // a line running north (-z), a station beside it to the east, no platform mapped
   const rail = parseRailway({ line: [0, 0, 0, -200], stations: [{ name: "A", x: 6, z: -100 }] });
   const [spot] = boardSpots(rail);
-  // beside the station, 5 m from it across the line
-  expect(Math.hypot(spot.x - 6, spot.z + 100)).toBeCloseTo(5, 5);
-  // its face across the line: its normal (sin, cos of facing) east-west, square to the track (north-south)
-  expect(Math.abs(Math.sin(spot.facing))).toBeCloseTo(1, 5);
+  expect(spot.x).toBeGreaterThan(2.5); // (off the track, on the station's side)
+  expect(spot.z).toBeCloseTo(-100, 0);
+  // its face across the line, towards the track: its normal (sin, cos of facing) points west
+  expect(Math.sin(spot.facing)).toBeCloseTo(-1, 5);
   expect(Math.cos(spot.facing)).toBeCloseTo(0, 5);
+});
+
+const realRail = Object.values(import.meta.glob("../../public/world/railway.json", { eager: true, import: "default" }))[0];
+test.skipIf(!realRail)("a departure board stands on its platform, not on the track", () => {
+  const r = parseRailway(realRail);
+  for (const b of boardSpots(r)) {
+    for (const road of [r, ...r.loops]) {
+      const a = nearestAlong(road, b.x, b.z), p = trackAt(road, a);
+      expect(Math.hypot(b.x - p.x, b.z - p.z), b.name).toBeGreaterThanOrEqual(2.5);
+    }
+  }
 });
