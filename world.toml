@@ -35,4 +35,10 @@ areas = [
   [287000, 329800, 290600, 333600],  # Llyn Tegid's south-west end and Llanuwchllyn
   [289400, 332400, 293600, 336900],  # Bala (Y Bala) and Llyn Tegid's north-east end
   [260900, 312400, 263300, 314800],  # Barmouth Bridge, Morfa Mawddach and Fairbourne: where the line now ends
+  [262200, 332000, 267600, 337500],  # the northern Rhinogydd: Bryn Cader Faner, Moel Ysgyfarnogod, Diffwys
+  [264900, 327800, 268100, 332100],  # Rhinog Fawr and Bwlch Tyddiad (the Roman Steps)
+  [262500, 327900, 265000, 329400],  # between Cwm Artro and Cwm Bychan
+  [264700, 322400, 268100, 327900],  # Rhinog Fach, Llyn Hywel, Y Llethr and Diffwys
+  [260000, 320800, 264800, 326300],  # Cwm Ysgethin, Llyn Bodlyn and Craig y Dinas, above Dyffryn and Tal-y-bont
+  [260700, 317500, 267000, 320900],  # the ridge south by Llawlech to Bwlch y Llan, above Abermaw
 ]
