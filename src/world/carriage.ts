@@ -27,7 +27,7 @@ export const INNER_HALF_LENGTH = (CAR_LENGTH - 0.6) / 2;
 export type Seat = { x: number; z: number; facing: 1 | -1 };
 type Pose = { x: number; y: number; z: number; heading: number };
 
-/** The seat in the back car you're put in when you board (a passenger never takes it). */
+/** The seat you're put in, in the car you board (a passenger never takes it, in either car). */
 export const PLAYER_SEAT = 0;
 
 const BAY = 1.9; // (a bay: two rows facing, knee to knee)
@@ -110,15 +110,20 @@ export function keepInCarriage(pose: Pose, point: { x: number; y: number; z: num
   return toWorld(pose, x, y, z);
 }
 
-/** Riding, the camera's near plane (m): close enough that the wall beside you is drawn, not cut away. */
-export const RIDING_NEAR = 0.15;
+/**
+ * Riding, the camera's near plane (m): close enough that the wall beside you is drawn, not cut away, and no closer
+ * (the native depth buffer's steps grow as it comes in: roads and water far off would flicker).
+ */
+export const RIDING_NEAR = 0.25;
+const RIDING_CLEAR = 0.4;
 
 /**
  * Riding: the camera, close behind you as indoors (INDOOR_DISTANCE), from your seat's cushion (`at`, so from over
  * the seat backs and out of the windows), and never out of the car's shell.
  */
 export function ridingCamera(pose: Pose, at: { x: number; y: number; z: number }, yaw: number, pitch: number) {
-  return keepInCarriage(pose, followCamera(new THREE.Vector3(at.x, at.y, at.z), yaw, pitch, INDOOR_DISTANCE, 0));
+  // (kept RIDING_CLEAR off the walls, floor and ceiling: the near plane's corners reach that far)
+  return keepInCarriage(pose, followCamera(new THREE.Vector3(at.x, at.y, at.z), yaw, pitch, INDOOR_DISTANCE, 0), RIDING_CLEAR);
 }
 
 /** Where a car's mesh is placed (as trainService puts it: on the rail, turned by its heading), as a pose. */

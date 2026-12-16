@@ -311,3 +311,12 @@ test("your car is parked on dry ground, never in a lake beside you (the reservoi
   expect(car![0], "west of the lake's edge, with room for its length across it").toBeLessThan(1 - 0.9);
   setWater({ water: [] });
 });
+
+test("natively, a carriage's ceiling lights and lit window band glow after dark even if first seen by day", async () => {
+  const THREE = await import("three");
+  const { meshShape } = await import("./port");
+  const { buildTrainCar } = await import("../world/trainService");
+  const car = buildTrainCar(false); // (as built: by day, nothing emissive)
+  for (const name of ["ceilingLights", "trainWindows"]) expect(meshShape(car.getObjectByName(name) as InstanceType<typeof THREE.Mesh>).glow, name).toBe(1);
+  expect(meshShape(car.getObjectByName("trainWindowsInside") as InstanceType<typeof THREE.Mesh>).glow).toBe(0); // (the glass from inside: never)
+});

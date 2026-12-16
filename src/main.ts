@@ -87,7 +87,7 @@ import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./worl
 import { buildReservoirGate, swingGate } from "./world/reservoirGate";
 import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, parseRailway, platformEnds, stationSpot, trimRailway } from "./world/railway";
 import { trackGeometry } from "./world/trackMesh";
-import { CAR_LENGTH, type RunningTrain, besideCar, createTrainService } from "./world/trainService";
+import { CAR_LENGTH, type RunningTrain, besideCar, carBeside, createTrainService } from "./world/trainService";
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "./world/carriage";
 import { createPassengers } from "./world/passengers";
 import { signBoard } from "./world/signBoard";
@@ -735,7 +735,9 @@ async function start(): Promise<void> {
       const to = nextStation({ ...t, along: t.along + t.dir * 2 });
       if (pay(wallet, TRAIN_FARE)) overlay.say(`You buy a ticket (£${TRAIN_FARE.toFixed(2)}) and get on. Next stop: ${to?.name ?? "the end of the line"}.`);
       else overlay.say(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`);
-      riding = { train: k, from: t.at ?? "" }; // (sat in the back car: placed in your seat each frame, below)
+      // (sat in the car you were beside: placed in your seat each frame, below)
+      const me = controls.player();
+      riding = { train: k, from: t.at ?? "", car: Math.max(0, carBeside([0, 1].map((c) => trainPose(k, c)), me.x, me.z)) };
       return true;
     }
     // a bus or coach standing at a stop: on, to the next stop
@@ -1114,7 +1116,7 @@ async function start(): Promise<void> {
     busRoute = stopsInOrder(busStops, rail);
     if (placed.poles && placed.flags) scene.add(placed.poles, placed.flags);
   };
-  let riding: { train: number; from: string } | undefined;
+  let riding: { train: number; from: string; car: number } | undefined;
   let passengers: ReturnType<typeof createPassengers> | undefined; // (made with the first trains)
   let onBus: number | undefined; // the coach or bus you're riding (its index)
   let busRoute: BusStop[] = []; // the stops in the order the coast road passes them
@@ -3055,9 +3057,9 @@ async function start(): Promise<void> {
             controls.respawn(p.x + rx * side * 3.2, p.z + rz * side * 3.2);
             overlay.say(`${ev.arrived}. You get off the train.`);
           } else {
-            // sat in your seat in the back car, carried with it; the camera inside it
-            const car = carPose(tr.cars[1]);
-            const seat = seatInWorld(car, seatsIn(false)[PLAYER_SEAT]);
+            // sat in your seat in the car you boarded, carried with it; the camera inside it
+            const car = carPose(tr.cars[riding.car]);
+            const seat = seatInWorld(car, seatsIn(riding.car === 0)[PLAYER_SEAT]);
             controls.seatAt({ ...seat, y: seat.y - SEATED_DROP }, (_feet, yaw, pitch) => ridingCamera(car, seat, yaw, pitch));
           }
         } else if (controls.mode() === "walk" && t.speed > 2) {

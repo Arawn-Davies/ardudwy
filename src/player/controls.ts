@@ -275,6 +275,8 @@ export function attachControls(
   /** Sat: you, your figure and the camera where the seat is now. */
   const sitNow = () => {
     if (!seated) return;
+    mode = "walk"; // (sat on the train: not flying (F) or driving off (E by your car) from your seat)
+    figure.visible = true;
     walker.pos.set(seated.at.x, seated.at.y, seated.at.z);
     walker.vy = 0;
     walker.grounded = true;

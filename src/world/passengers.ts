@@ -43,8 +43,8 @@ export function createPassengers(parent: THREE.Object3D, poolSize = 32) {
       for (const { k, car, p } of near) {
         const service = trains[k].service ?? `train ${k}`;
         const list = seats[car === 0 ? 0 : 1];
-        // (the back car, which you board, keeps your seat free)
-        for (const s of passengerSeats(service, car, list.length, car === 0 ? undefined : PLAYER_SEAT)) {
+        // (each car keeps your seat free: you sit in whichever you board)
+        for (const s of passengerSeats(service, car, list.length, PLAYER_SEAT)) {
           if (wanted.length < pool.length) wanted.push({ seed: hashOf(`${service}:${car}:${s}`), p, seat: list[s] });
         }
       }

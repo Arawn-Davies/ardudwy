@@ -200,6 +200,16 @@ export function besideCar(p: { x: number; z: number; heading: number }, x: numbe
   return Math.abs(ax * fx + az * fz) <= CAR_LENGTH / 2 + 3 && Math.abs(-ax * fz + az * fx) <= 6;
 }
 
+/** Which car (its index) you're beside, nearest middle first, or -1 if neither: the one you board. */
+export function carBeside(cars: { x: number; z: number; heading: number }[], x: number, z: number): number {
+  let best = -1, d = Infinity;
+  cars.forEach((p, k) => {
+    const dk = Math.hypot(p.x - x, p.z - z);
+    if (besideCar(p, x, z) && dk < d) (best = k), (d = dk);
+  });
+  return best;
+}
+
 /** Metres a train being sent out is moved back along its run at a time, out of a meeting in sight. */
 const BACK_OFF = 200;
 /** Real seconds a train stands held out of sight before it goes on past what you can see (two minutes: at one,

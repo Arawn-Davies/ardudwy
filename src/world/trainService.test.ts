@@ -313,3 +313,12 @@ test("inside: seats, racks and ceiling lights, one mesh each, and the lights com
   service.step(0.1, false, () => true);
   expect(lit()).toEqual([false, false]);
 });
+
+test("boarding, you're in the car you were beside: the front one by the front, the back one by the back", async () => {
+  const { carBeside } = await import("./trainService");
+  const cars = [{ x: 0, z: -11.5, heading: 0 }, { x: 0, z: 11.5, heading: 0 }]; // (front car ahead, at -z)
+  expect(carBeside(cars, 2.5, -14)).toBe(0);
+  expect(carBeside(cars, 2.5, 15)).toBe(1);
+  expect(carBeside(cars, 2.5, 0.5)).toBe(1); // (at the join: the nearer middle)
+  expect(carBeside(cars, 30, 0)).toBe(-1);
+});

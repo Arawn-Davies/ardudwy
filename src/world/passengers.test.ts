@@ -52,3 +52,17 @@ test("walking past, so the nearer car changes, nobody is rebuilt: each figure st
   p.update(trains, pose, { x: 0, z: 60 }); // (the back car nearer now)
   expect(new Set(parent.children)).toEqual(before);
 });
+
+test("whichever car you board, your seat in it is free: nobody sits in PLAYER_SEAT in either car", () => {
+  const parent = new THREE.Group();
+  const p = createPassengers(parent, 64);
+  const seatAt = (car: number) => {
+    const st = seatsIn(car === 0)[PLAYER_SEAT];
+    return `${st.x.toFixed(2)},${(st.z + car * CAR_LENGTH).toFixed(2)}`;
+  };
+  for (const svc of ["1A01", "2B17", "1J99", "1H44", "2C08"]) {
+    for (const c of parent.children) c.visible = false;
+    p.update([{ cars: [0, 0], service: svc }], (_k, car) => ({ x: 0, y: 0, z: car * CAR_LENGTH, heading: 0 }), { x: 0, z: 0 });
+    for (const car of [0, 1]) expect(placed(parent)).not.toContain(seatAt(car));
+  }
+});

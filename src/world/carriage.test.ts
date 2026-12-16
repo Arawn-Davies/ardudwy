@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { CAR_LENGTH, CEILING, FLOOR, INNER_HALF_WIDTH, PLAYER_SEAT, SEAT_HEIGHT, carPose, keepInCarriage, passengerSeats, ridingCamera, seatInWorld, seatsIn } from "./carriage";
+import { CAR_LENGTH, CEILING, FLOOR, INNER_HALF_WIDTH, PLAYER_SEAT, SEAT_HEIGHT, RIDING_NEAR, carPose, keepInCarriage, passengerSeats, ridingCamera, seatInWorld, seatsIn } from "./carriage";
 
 type Pose = { x: number; y: number; z: number; heading: number };
 /** A world point in the car's own frame (as its mesh is placed: at the pose, turned by its heading). */
@@ -72,6 +72,15 @@ test("riding, the camera stays inside the car whichever way you look, and looks 
     }
   const c = ridingCamera(pose, at, 0, 0);
   expect(Math.hypot(c.x - at.x, c.z - at.z)).toBeGreaterThan(0.3); // (behind you, not in your head)
+  // far enough off every wall, floor and ceiling that the near plane's corners (RIDING_NEAR, 60° up, 16:9) don't cut it
+  const halfH = RIDING_NEAR * Math.tan(Math.PI / 6), corner = Math.hypot(RIDING_NEAR, halfH, halfH * (16 / 9));
+  for (let yaw = 0; yaw < 2 * Math.PI; yaw += 0.4)
+    for (const pitch of [-1.4, 0, 1.4]) {
+      const q = ridingCamera(pose, at, yaw, pitch), l = toLocal(pose, q);
+      expect(INNER_HALF_WIDTH - Math.abs(l.x)).toBeGreaterThan(corner);
+      expect(CEILING - l.y).toBeGreaterThan(corner);
+      expect(l.y - FLOOR).toBeGreaterThan(corner);
+    }
 });
 
 test("a car mesh's own placement is its pose: a seat from it lands where the mesh puts that seat", async () => {
