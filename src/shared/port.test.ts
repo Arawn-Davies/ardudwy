@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { createPlayer, goneDown, look } from "./port";
+import { createPlayer, goneDown, look, teleport } from "./port";
 
 const places = { places: [{ name: "Harlech", kind: "town", x: 0, z: 0 }], areas: [] };
 const flat = () => 10;
@@ -329,4 +329,59 @@ test("natively, a building behind you stops the camera this side of its wall, as
   for (let k = 0; k < 30; k++) v = p.step(still, 1 / 60);
   expect(v.camera.z).toBeLessThan(1.5);
   setSolids(blocksBin([]), 64);
+});
+
+test("natively, you get into a boat from the bank, it goes where you steer it, and you get out over the side", async () => {
+  // the sea west of x = -1291 by Harlech beach, its dinghies moored there (boats/moorings.json)
+  const shore = (x: number) => (x < -1291 ? -3 : 2);
+  const p = createPlayer(-1289.5, -174.5, shore, places);
+  for (let k = 0; k < 10; k++) p.step(still, 1 / 60);
+  expect(p.step(still, 1 / 60).hint).toMatch(/boat|dinghy/i);
+  let v = p.step({ ...still, use: true }, 1 / 60);
+  for (let k = 0; k < 5; k++) v = p.step(still, 1 / 60);
+  const at = { x: v.x, z: v.z };
+  expect(Math.hypot(at.x + 1293.5, at.z + 174.5)).toBeLessThan(2.5); // (sat in it)
+  // W, turned out to sea (A/D steers): it goes, and you with it, sat in it, the camera behind it
+  for (let k = 0; k < 60 * 6; k++) v = p.step({ ...still, moveY: -1, moveX: k < 120 ? -1 : 0 }, 1 / 60);
+  expect(Math.hypot(v.x - at.x, v.z - at.z)).toBeGreaterThan(8);
+  expect(v.x).toBeLessThan(-1291);
+  expect(Math.hypot(v.camera.x - v.x, v.camera.z - v.z)).toBeGreaterThan(4);
+  // out: no dry land beside it out there, so over the side, swimming
+  v = p.step({ ...still, use: true }, 1 / 60);
+  for (let k = 0; k < 30; k++) v = p.step(still, 1 / 60);
+  expect(v.x).toBeLessThan(-1291);
+  v = p.step({ ...still, moveY: -1 }, 1 / 60);
+  expect(v.mode).toBe("walk");
+});
+
+test("natively, teleported (the console, the map, the menu, coming round) from a boat, you're out of it and there", () => {
+  const shore = (x: number) => (x < -1291 ? -3 : 2);
+  const p = createPlayer(-1290.5, -180.5, shore, places); // (by the second dinghy: earlier tests left a car by the first)
+  for (let k = 0; k < 10; k++) p.step(still, 1 / 60);
+  let v = p.step({ ...still, use: true }, 1 / 60);
+  for (let k = 0; k < 5; k++) v = p.step(still, 1 / 60);
+  expect(v.hint).toMatch(/go and steer/i); // (sat in it)
+  teleport(-1200, -150);
+  for (let k = 0; k < 10; k++) v = p.step(still, 1 / 60);
+  expect(Math.hypot(v.x + 1200, v.z + 150)).toBeLessThan(1);
+  // and walking off from there on foot, not steering a boat
+  for (let k = 0; k < 60; k++) v = p.step({ ...still, moveY: -1 }, 1 / 60);
+  expect(Math.hypot(v.x + 1200, v.z + 150)).toBeGreaterThan(1);
+  expect(Math.hypot(v.x + 1200, v.z + 150)).toBeLessThan(12);
+});
+
+test("natively, in the yacht A takes the sail down, once a press, and sets it again", () => {
+  // Porthmadog harbour, the yacht moored at (-1215, -7086) (boats/moorings.json); the quay east of x = -1212
+  const harbour = (x: number) => (x < -1212 ? -3 : 2);
+  const p = createPlayer(-1210.5, -7086, harbour, places);
+  for (let k = 0; k < 10; k++) p.step(still, 1 / 60);
+  expect(p.step(still, 1 / 60).hint).toMatch(/yacht/i);
+  let v = p.step({ ...still, use: true }, 1 / 60);
+  for (let k = 0; k < 300; k++) v = p.step(still, 1 / 60); // (the hint of getting in gone)
+  v = p.step({ ...still, jump: true }, 1 / 60);
+  v = p.step({ ...still, jump: true }, 1 / 60); // (held: still only the once)
+  expect(v.hint).toMatch(/sail down/i);
+  v = p.step(still, 1 / 60);
+  v = p.step({ ...still, jump: true }, 1 / 60);
+  expect(v.hint).toMatch(/set the sail/i);
 });

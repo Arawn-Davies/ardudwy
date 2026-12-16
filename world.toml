@@ -1,9 +1,10 @@
 origin_e = 258100
 origin_n = 331250
 tile_size = 256
-# the whole stretch, Tal-y-bont to Porthmadog, Tremadog and Penrhyndeudraeth (British National Grid)
-bounds_e = [255200, 262500]
-bounds_n = [320800, 340900]
+# the whole map, Abermaw to Porthmadog and Maentwrog, and inland to Llyn Celyn, Bala and Llyn Tegid (British
+# National Grid)
+bounds_e = [255200, 293600]
+bounds_n = [312400, 342200]
 backdrop_spacing = 100
 backdrop_samples = 801
 # the detailed tiles cover these areas (e_min, n_min, e_max, n_max): the towns, the A496 and the
@@ -23,4 +24,24 @@ areas = [
   [258200, 336300, 259400, 337500],  # Portmeirion
   [255900, 337400, 259400, 339600],  # Porthmadog, the Cob, Boston Lodge
   [255200, 339400, 257400, 340900],  # Tremadog and Ysbyty Alltwen
+  [258000, 317400, 260800, 320900],  # the A496 and the line south from Tal-y-bont, by Llanddwywe to Llanaber
+  [260000, 314700, 262900, 317600],  # Abermaw (Barmouth): the town, the harbour, the bridge's north end
+  [259200, 326200, 264800, 328000],  # Cwm Nantcol, from Pentre Gwynfryn up to Maes-y-garnedd
+  [259200, 327900, 262600, 330300],  # Cwm Artro, from Pentre Gwynfryn up the lane towards Cwm Bychan
+  [262500, 329300, 265000, 332000],  # Cwm Bychan and Llyn Cwm Bychan
+  [262200, 338300, 267400, 341300],  # the A487 from Penrhyndeudraeth up the Vale of Ffestiniog to Maentwrog
+  [283300, 339000, 288300, 342200],  # Llyn Celyn and the A4212 along it
+  [288200, 336800, 291800, 340200],  # the A4212 from Llyn Celyn by Frongoch to Bala
+  [287000, 329800, 290600, 333600],  # Llyn Tegid's south-west end and Llanuwchllyn
+  [289400, 332400, 293600, 336900],  # Bala (Y Bala) and Llyn Tegid's north-east end
+  [260900, 312400, 263300, 314800],  # Barmouth Bridge, Morfa Mawddach and Fairbourne: where the line now ends
+  [262200, 332000, 267600, 337500],  # the northern Rhinogydd: Bryn Cader Faner, Moel Ysgyfarnogod, Diffwys
+  [264900, 327800, 268100, 332100],  # Rhinog Fawr and Bwlch Tyddiad (the Roman Steps)
+  [262500, 327900, 265000, 329400],  # between Cwm Artro and Cwm Bychan
+  [264700, 322400, 268100, 327900],  # Rhinog Fach, Llyn Hywel, Y Llethr and Diffwys
+  [260000, 320800, 264800, 326300],  # Cwm Ysgethin, Llyn Bodlyn and Craig y Dinas, above Dyffryn and Tal-y-bont
+  [260700, 317500, 267000, 320900],  # the ridge south by Llawlech to Bwlch y Llan, above Abermaw
+  [262200, 337400, 267400, 338400],  # the Dwyryd's south bank, Llandecwyn to below Maentwrog: between the Vale and the Rhinogydd
+  [264700, 320800, 267100, 322500],  # between Diffwys and the Llawlech ridge
+  [258200, 324600, 260100, 326300],  # the hillside east of Llanbedr, between the airfield, Dyffryn and Cwm Nantcol
 ]

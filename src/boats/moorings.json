@@ -1,0 +1,11 @@
+{
+  "moorings": [
+    { "kind": "rowing", "where": "the reservoir", "x": 376, "z": 205, "heading": 0 },
+    { "kind": "motor", "where": "Porthmadog harbour", "x": -1215, "z": -7095, "heading": 0 },
+    { "kind": "yacht", "where": "Porthmadog harbour", "x": -1215, "z": -7086, "heading": 0.79 },
+    { "kind": "jetski", "where": "Porthmadog harbour", "x": -1221, "z": -7097, "heading": 0.79 },
+    { "kind": "dinghy", "where": "Harlech beach", "x": -1293.5, "z": -174.5, "heading": 0 },
+    { "kind": "dinghy", "where": "Harlech beach", "x": -1295.5, "z": -180.5, "heading": 0 },
+    { "kind": "jetski", "where": "Harlech beach", "x": -1299, "z": -194, "heading": 0 }
+  ]
+}

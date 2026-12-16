@@ -1,3 +1,4 @@
+import { boatControl, triggersFight } from "./boats/boatInput";
 import * as THREE from "three";
 import { SEA_LEVEL } from "./shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -26,6 +27,8 @@ import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfte
 import { alarm, damage } from "./npc/behaviour";
 import { vehiclePose } from "./npc/traffic";
 import { createDryKeeper } from "./world/keepDry";
+import { BOATS, stepAshore } from "./boats/boat";
+import { createBoats } from "./boats/boatSystem";
 import { type GroundWindow, WATER, addWaterLook, groundWindow, setGroundWindow, windowStale } from "./world/waterLook";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
@@ -293,6 +296,8 @@ async function start(): Promise<void> {
     new THREE.PlaneGeometry(SEA_HALF * 2, SEA_HALF * 2, 32, 32),
     new THREE.MeshStandardMaterial({ color: 0x4d6f86, roughness: 0.6 }),
   );
+  // the boats at their moorings (boats/moorings.json): the reservoir's, Porthmadog harbour's, Harlech beach's
+  const boats = createBoats((o) => scene.add(o));
   sea.name = "sea";
   sea.material.name = "water";
   addWaterLook(sea.material, WATER); // (waves, the sky reflected, the sun's glint, deeper darker: waterLook.ts, as natively)
@@ -338,6 +343,9 @@ async function start(): Promise<void> {
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
   let waterWindow: GroundWindow | undefined; // the ground heights round the camera, for the water's depth
+  let boating = -1; // the boat you're in (boats/boatSystem.ts), or -1
+  let padBoat = { throttle: 0, steer: 0 }; // a controller's (or touch screen's) drive for it, this frame
+  let boatReach = 1; // how far out its camera is (drawn in by what's behind it)
   let planeReach = 1; // how far out the plane's chase camera is, of its full distance (drawn in by a hangar behind it)
   let airTops: TopIndex | undefined;
   let spans: Spans = new Map(); // the buildings' and the castle's blocks: each one's bottom and top
@@ -360,6 +368,8 @@ async function start(): Promise<void> {
   // island or banks)
   const surfaceOver = (x: number, z: number) => (onDeck(x, z) || !groundAt ? undefined : waterSurface(x, z, groundAt(x, z), SEA_LEVEL + floodRise, waterIndex));
   const wet = (x: number, z: number) => surfaceOver(x, z) !== undefined; // (a bridge carries you over)
+  // (a boat goes under a bridge, as the ports': the water under the deck, not the deck's "dry")
+  const waterUnder = (x: number, z: number) => (groundAt ? waterSurface(x, z, groundAt(x, z), SEA_LEVEL + floodRise, waterIndex) : undefined);
   let groundAt: ((x: number, z: number) => number) | undefined;
   let floodRise = 0; // metres the sea stands above its usual level in a storm surge
   let onDeck: (x: number, z: number) => boolean = () => false;
@@ -648,6 +658,16 @@ async function start(): Promise<void> {
       overlay.say("You cut away the parachute.");
       return true;
     }
+    if (boating >= 0) {
+      // out of the boat: onto dry land beside it, or over the side into the water
+      const b = boats.list[boating].boat;
+      const out = stepAshore(b, (x, z) => waterUnder(x, z) === undefined);
+      boating = -1;
+      controls.seatAt(undefined);
+      controls.respawn(out.x, out.z, true);
+      overlay.say(out.swimming ? "You go over the side." : "You step ashore.");
+      return true;
+    }
     if (controls.mode() === "pilot") {
       // climbing out: once it's stopped on the ground; in the air, bailing out under a parachute
       if (ownPlane.grounded && ownPlane.speed < 3) {
@@ -666,6 +686,18 @@ async function start(): Promise<void> {
       return true;
     }
     if (controls.mode() !== "walk") return false;
+    // a boat within reach (not from indoors, nor riding a train): aboard
+    if (!indoors && !riding) {
+      const me = controls.player();
+      const i = boats.near(me.x, me.z);
+      if (i >= 0) {
+        boating = i;
+        boatReach = 1;
+        const kind = boats.list[i].boat.kind;
+        overlay.say(`In the ${BOATS[kind].name}. W/S: ${kind === "rowing" ? "row" : kind === "yacht" ? "sail" : "throttle"}, A/D: steer, E: get out.`);
+        return true;
+      }
+    }
     if (indoors) {
       // indoors, E is only ever the door
       const me = controls.player();
@@ -1587,6 +1619,14 @@ async function start(): Promise<void> {
     if (saved.minutes !== undefined) clock.minutes = saved.minutes;
     if (saved.day !== undefined) clock.day = saved.day;
     if (saved.weather) weather.kind = weather.next = saved.weather;
+    // saved in a boat: back in it, where it was
+    if (saved.boat && boats.list[saved.boat.mooring]) {
+      const b = boats.list[saved.boat.mooring].boat;
+      b.x = saved.boat.x;
+      b.z = saved.boat.z;
+      b.heading = saved.boat.heading;
+      boating = saved.boat.mooring;
+    }
     // saved while you were down (closed or reloaded on the Wasted screen): come round at a health centre, clean,
     // as the screen would have had you, not where you fell (the health centres come with the place names)
     if (saved.down)
@@ -1662,6 +1702,13 @@ async function start(): Promise<void> {
     if (document.pointerLockElement) document.exitPointerLock();
     menu.open();
   };
+  // in the yacht, Space (A on a controller) takes the sail down, to motor (astern too, or up into the wind), and
+  // sets it again
+  window.addEventListener("keydown", (e) => {
+    if (e.code !== "Space" || e.repeat || boating < 0 || menu.isOpen()) return;
+    const up = boats.toggleSail(boating);
+    if (up !== undefined) overlay.say(up ? "You set the sail." : "You take the sail down: under motor.");
+  });
   window.addEventListener("keydown", (e) => {
     if (e.code !== "Escape" || e.repeat) return;
     if (menu.isOpen()) menu.back();
@@ -1798,6 +1845,7 @@ async function start(): Promise<void> {
   /** Read the controller once a frame: menu navigation when paused, otherwise the game. */
   const pollPad = (_now: number, dt: number) => {
     // the touch screen's controller works whatever the controller setting says (it's the only way to play)
+    padBoat = { throttle: 0, steer: 0 }; // (none this frame unless the pad says so below)
     const gp = settings.controller ? connectedPad() : touch?.pad();
     // what's been dragged on the touch screen, taken every frame (so a drag while something else has the
     // controls doesn't pile up and jerk the view later)
@@ -1874,11 +1922,14 @@ async function start(): Promise<void> {
         }
       }
     }
-    // the triggers are throttle and brake in a car or an aircraft; on foot, LT aims down the sights
+    // the triggers are throttle and brake in a car or an aircraft; on foot, LT aims down the sights; in a boat
+    // the triggers or the stick drive it (boats/boatInput.ts), and you don't fight with them
     const driving = controls.mode() === "drive" || controls.mode() === "pilot";
     controls.setPad({ x: st.move.x, y: st.move.y, throttle: driving ? st.throttle : 0, brake: driving ? st.brake : 0 });
-    padAiming = !driving && st.brake > 0.5;
-    if (!driving && controls.mode() === "walk" && st.throttle > 0.5) combat.attack(combatClock);
+    padBoat = boatControl({ moveX: st.move.x, moveY: st.move.y, throttle: st.throttle, brake: st.brake });
+    const fights = triggersFight(controls.mode(), boating);
+    padAiming = !driving && fights && st.brake > 0.5;
+    if (!driving && fights && st.throttle > 0.5) combat.attack(combatClock);
     if (wheel.isOpen()) wheel.move(st.look.x * 14, st.look.y * 14);
     else controls.lookBy(st.look.x * 900 * dt, st.look.y * 600 * dt);
     // dragging on the right of a touch screen looks about (or points the weapon wheel)
@@ -2159,6 +2210,10 @@ async function start(): Promise<void> {
       snap.walker = { x: out.x, y: Math.max(world.groundHeight(out.x, out.z), SEA_LEVEL), z: out.z };
       snap.mode = "walk";
     }
+    if (boating >= 0) {
+      const b = boats.list[boating].boat; // (saved in a boat: the boat and where it is)
+      return { ...snap, boat: { mooring: boating, x: b.x, z: b.z, heading: b.heading } };
+    }
     return snap;
   };
   leaveIndoors = () => {
@@ -2173,6 +2228,10 @@ async function start(): Promise<void> {
   };
   leaveEverything = () => {
     leaveIndoors();
+    if (boating >= 0) {
+      boating = -1; // (respawned, or come round: out of the boat, which stays where it is)
+      controls.seatAt(undefined);
+    }
     if (recovering) {
       recovering = false; // (the garage's offer goes with you: it was still payable from the Wasted screen)
       overlay.setDialogue(undefined);
@@ -2365,6 +2424,8 @@ async function start(): Promise<void> {
       trains: () => trains,
       rail: () => rail,
       riding: () => riding,
+      boats: () => boats,
+      boating: () => boating,
       traffic: () => traffic,
       trafficPoses: () => trafficPoses,
       bikes: () => bikes,
@@ -2849,7 +2910,7 @@ async function start(): Promise<void> {
     scene.environmentIntensity = (0.01 + 0.05 * (1 - light.night)) * (1 - light.cover * 0.35); // the sky is very bright in HDR: a little goes a long way
     skyLight.intensity = light.ambient * 0.5;
     // the water's light and time, and the ground under it round the camera (for its depth)
-    WATER.uTime.value = now;
+    WATER.uTime.value = now / 1000; // (seconds, as the native clock and the boats)
     WATER.uWaterSun.value.set(SUN_DIR.x, Math.max(SUN_DIR.y, 0.05), SUN_DIR.z).normalize();
     WATER.uWaterSky.value.copy(fogColour);
     WATER.uWaterLight.value.set(sun.intensity, light.ambient);
@@ -3061,6 +3122,25 @@ async function start(): Promise<void> {
     }
 
     // trains
+    // the boats: the one you're in by W/S and A/D (as an aircraft's throttle and roll), the rest at their moorings
+    {
+      const input = boating >= 0 ? controls.flightInput(dt) : undefined;
+      // (the keys, and a controller's triggers or stick or a touch screen's stick: boats/boatInput.ts)
+      const drive = { throttle: Math.max(-1, Math.min(1, (input?.throttle ?? 0) + padBoat.throttle)), steer: Math.max(-1, Math.min(1, (input?.roll ?? 0) + padBoat.steer)) };
+      boats.step(dt, now / 1000, clock.minutes, waterUnder, boating, boating >= 0 ? drive : { throttle: 0, steer: 0 }); // (aground at the shore, it stops)
+      if (boating >= 0) {
+        const i = boating;
+        const seat = boats.seat(i);
+        const b = boats.list[i].boat;
+        controls.seatAt({ ...seat, y: seat.y - SEATED_DROP }, (_feet, yaw, pitch) => {
+          // behind and over it; not through a quay, a wall or a bank behind it (camera/clearView.ts)
+          const c = boats.camera(i, yaw, pitch);
+          const over = { x: b.x, y: b.y + 1.5, z: b.z };
+          boatReach = easeReach(boatReach, clearView(over, c, { solids: obstacles ? { index: obstacles, spans } : undefined, ground: (x, z) => world.groundHeight(x, z) }), dt);
+          return { x: over.x + (c.x - over.x) * boatReach, y: over.y + (c.y - over.y) * boatReach, z: over.z + (c.z - over.z) * boatReach };
+        });
+      }
+    }
     if (rail) {
       const me = controls.player();
       const events = trainService!.step(dt, light.lampsOn, (k) => riding?.train === k, riding ? trainService!.pose(riding.train, 0) : controls.player());
@@ -3240,8 +3320,8 @@ async function start(): Promise<void> {
       stroke += dt * (moved > 1e-4 ? 4 : 1.5);
       figure.position.y += SWIM_LIFT; // (the controls put it at your feet each frame)
       player.swim(stroke);
-    } else if (riding) {
-      player.seat(); // (sat in your seat on the train)
+    } else if (riding || boating >= 0) {
+      player.seat(); // (sat in your seat on the train, or in a boat)
     } else {
       player.animate(moved > 1e-4 ? stride : 0);
     }

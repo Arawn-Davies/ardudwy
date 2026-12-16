@@ -4,11 +4,14 @@
  * follow camera, the place names, the language, the look), so the two versions can't drift apart.
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
+import { boatControl, triggersFight } from "../boats/boatInput";
 import { CHASE_LIFT, CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, stepWalker, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "../world/obstacles";
 import { type Decks, deckFloor, decksFromJson } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
+import { BOATS, stepAshore } from "../boats/boat";
+import { createBoats, type Boats } from "../boats/boatSystem";
 import { wastedWord } from "../ui/wasted";
 import * as look from "./look";
 import { clockText, holdWeather, lightingAt, newWeather, stepClock, stepWeather, sunAt, type Clock } from "../world/sky";
@@ -238,7 +241,7 @@ let you:
       spawn: (kind: "car" | "plane" | "jet" | "widebody" | "bike" | "motorbike") => string;
       repairCar: () => void;
       /** Where you are and what you're in, as the web game saves it (indoors: on the doorstep). */
-      snapshot: () => Pick<SaveState, "mode" | "camera" | "yaw" | "pitch" | "walker" | "car">;
+      snapshot: () => Pick<SaveState, "mode" | "camera" | "yaw" | "pitch" | "walker" | "car" | "boat">;
       restore: (s: SaveState) => void;
       /** Into the free camera, from where the camera is. */
       fly: () => void;
@@ -463,6 +466,13 @@ let town: { traffic: ReturnType<typeof createTraffic>; roadIndex: RoadIndex } | 
 const movers = new THREE.Group();
 /** The fireballs and the smoke off the fires (world/explosions.ts, the web game's), drawn with the movers. */
 const explosions = createExplosions((o) => movers.add(o), (o) => movers.remove(o));
+/** The boats at their moorings (boats/boatSystem.ts, the web game's), drawn with the movers; made the first time asked. */
+let boats: Boats | undefined;
+const theBoats = () => (boats ??= createBoats((o) => movers.add(o)));
+/** The boat you're in (its index), or -1; where you sit in it this frame. */
+let boating = -1;
+let jumpWas = false; // (A, or Space, held last step: the yacht's sail goes down once a press)
+let boatSeat: { x: number; y: number; z: number; heading: number } | undefined;
 const moverIds = new Map<THREE.Mesh, number>();
 let moverNext = 0;
 let moverPrune = 0; // frames since the forgotten meshes were last cleared out
@@ -578,6 +588,7 @@ let airTops: TopIndex | undefined;
 /** The buildings' and the castle's blocks: each one's bottom and top (obstacles.ts: what's drawn is solid). */
 let spans: Spans = new Map();
 let camReach = 1; // how far out the third-person camera is, of its full distance (drawn in by what's behind you)
+let boatReach = 1; // the same, behind your boat
 let planeReach = 1; // and the plane's chase camera
 /** Whether an aircraft at (x, y, z) has flown into something: below a building's or the castle's top, or (an
  * older bake, without tops) low down by anything solid, as before. */
@@ -717,6 +728,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         ordering = undefined;
         timetable = undefined;
         riding = undefined;
+        boating = -1; // (out of the boat, which stays where it is: as the web game's)
+        boatSeat = undefined;
         if (cycling) getOffBike();
         if (mode === "pilot" && ownPlane && !ownPlane.grounded) {
           const e = airport?.fleet.find((f) => f.craft === ownPlane);
@@ -794,6 +807,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         pitch,
         walker: w,
         car: { x: at.x, z: at.z, heading: at.heading, speed: cycling ? 0 : car.speed, damage: at.damage },
+        // in a boat: the boat and where it lies (as the web game's)
+        ...(boating >= 0 ? { boat: { mooring: boating, x: theBoats().list[boating].boat.x, z: theBoats().list[boating].boat.z, heading: theBoats().list[boating].boat.heading } } : {}),
       };
     },
     face: (heading: number) => {
@@ -822,6 +837,17 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       mode = sv.mode === "drive" && sv.car ? "drive" : sv.mode === "fly" ? "fly" : "walk";
       if (mode === "fly") flyAt.set(sv.camera.x, sv.camera.y, sv.camera.z);
       lastCam = { ...sv.camera };
+      // saved in a boat: back in it, where it was
+      boating = -1;
+      boatSeat = undefined;
+      const saved = sv.boat && theBoats().list[sv.boat.mooring];
+      if (saved && sv.boat) {
+        saved.boat.x = sv.boat.x;
+        saved.boat.z = sv.boat.z;
+        saved.boat.heading = sv.boat.heading;
+        boating = sv.boat.mooring;
+        mode = "walk";
+      }
     },
   };
   const keepDry = createDryKeeper();
@@ -1126,6 +1152,28 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       say(t("You cut away the parachute."));
       return;
     }
+    // out of the boat: onto dry land beside it, or over the side into the water (as the web game's)
+    if (boating >= 0) {
+      const out = stepAshore(theBoats().list[boating].boat, (x, z) => !wetAt(floorAt, x, z));
+      boating = -1;
+      boatSeat = undefined;
+      walker.pos.x = out.x;
+      walker.pos.z = out.z;
+      walker.pos.y = swimHere(out.x, out.z).swimming ? (surfaceOver(floorAt, out.x, out.z) ?? floorAt(out.x, out.z)) : floorAt(out.x, out.z);
+      walker.vy = 0;
+      say(t(out.swimming ? "You go over the side." : "You step ashore."));
+      return;
+    }
+    // a boat within reach, from the bank or swimming: aboard
+    if (mode === "walk" && !indoors && !riding && onBus === undefined) {
+      const i = theBoats().near(walker.pos.x, walker.pos.z);
+      if (i >= 0) {
+        boating = i;
+        boatReach = 1;
+        say(keyboardLast ? t("W/S: go and slow · A/D: steer · E: get out") : t("Left stick: go and steer · Y: get out"));
+        return;
+      }
+    }
     // in the air: climbing out once it's stopped on the ground; bailing out under a parachute aloft
     if (mode === "pilot" && ownPlane) {
       if (ownPlane.grounded && ownPlane.speed < 3) {
@@ -1340,6 +1388,15 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (pad.console) consoleAsked = true; // (` or / on a keyboard: the console, as the menu's item)
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
       if (riding || onBus !== undefined) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, use: false }; // on the train or the bus: carried
+      // in a boat: the stick (W/S, A/D) or the triggers drive it, not your feet
+      const boatInput = boating >= 0 ? boatControl({ moveX: deadzone(pad.moveX), moveY: deadzone(pad.moveY), throttle: pad.throttle, brake: pad.brake }) : { throttle: 0, steer: 0 };
+      // (in the yacht, A, or Space, takes the sail down to motor, and sets it again: as the web game's)
+      if (boating >= 0 && pad.jump && !jumpWas) {
+        const up = theBoats().toggleSail(boating);
+        if (up !== undefined) say(t(up ? "You set the sail." : "You take the sail down: under motor."));
+      }
+      jumpWas = !!pad.jump;
+      if (boating >= 0) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false };
       // aboard: X pays to skip the ride, there at the next stop now
       if ((riding || onBus !== undefined) && pad.x) {
         skipRide();
@@ -1487,6 +1544,15 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         }
       }
       if (pad.use) use();
+      // the boats: the one you're in by your input, the rest at their moorings; you sat in yours
+      theBoats().step(dt, clockNow, skyClock?.minutes ?? 12 * 60, (x, z) => surfaceOver(floorAt, x, z), boating, boatInput);
+      boatSeat = boating >= 0 ? theBoats().seat(boating) : undefined;
+      if (boatSeat) {
+        walker.pos.x = boatSeat.x;
+        walker.pos.y = boatSeat.y - SEATED_DROP;
+        walker.pos.z = boatSeat.z;
+        walker.vy = 0;
+      }
       if (riding && trainService) {
         // sat in your seat in the car you boarded, where it's drawn this frame (the trains move after this, so on by
         // its speed now: from where it stood, you'd sit a frame behind your seat)
@@ -1512,7 +1578,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       keepIntact(god, car);
       keepNitrous(god, car);
       // on foot, ZR fights (as the web game's RT); the D-pad goes through the weapon slots
-      you!.attack = mode === "walk" && (pad.throttle ?? 0) > 0.5;
+      you!.attack = triggersFight(mode, boating) && (pad.throttle ?? 0) > 0.5; // (in a boat RT is its throttle)
       you!.slot = pad.left ? -1 : pad.right ? 1 : 0;
       // (a number key on a keyboard: a weapon slot, 1 to 5, when there's no choice on screen to make)
       you!.pick = !talking && !ordering && !recovering && (pad.digit ?? 0) <= 5 ? pad.digit ?? 0 : 0;
@@ -1549,7 +1615,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       // aiming down the sights: LT on foot with a gun in hand; the view closes in (a rifle's scope most)
       {
         const gun = combat?.current();
-        const want = mode === "walk" && (pad.brake ?? 0) > 0.5 && !!gun?.magazine && !wheelOpen;
+        const want = triggersFight(mode, boating) && (pad.brake ?? 0) > 0.5 && !!gun?.magazine && !wheelOpen;
         ads += ((want ? 1 : 0) - ads) * Math.min(1, dt * 10);
         combat?.setAiming(ads > 0.5);
         aimZoom = 1 - ads * (1 - (gun?.slot === "rifle" ? 0.3 : 0.6));
@@ -1721,7 +1787,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         pitch = Math.max(-1.2, Math.min(0.6, pitch - ly * speed * dt));
         // put somewhere (respawned, teleported, out of a car, a save loaded): that's where you are now, not a step
         if (Math.hypot(walker.pos.x - lastWalkerAt.x, walker.pos.z - lastWalkerAt.z) > 1.5) lastWalkerAt = { x: walker.pos.x, z: walker.pos.z };
-        if (riding && ridingSeat) {
+        if ((riding && ridingSeat) || boatSeat) {
           // sat in your seat: carried, not walking, swimming, falling or pushed out of anything (placed above)
           swimming = false;
         } else {
@@ -1755,6 +1821,14 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         } else if (riding && ridingCar && ridingSeat) {
           const rc = ridingCamera(ridingCar, ridingSeat, yaw, pitch); // (in the carriage, never out of it)
           c = new THREE.Vector3(rc.x, rc.y, rc.z);
+        } else if (boatSeat && boating >= 0) {
+          // in a boat: behind and over it, not through a quay, a wall or a bank behind it (as the web game's)
+          const b = theBoats().list[boating].boat;
+          c = theBoats().camera(boating, yaw, pitch);
+          const over = { x: b.x, y: b.y + 1.5, z: b.z };
+          boatReach = easeReach(boatReach, clearView(over, c, cameraProbe(true)), dt);
+          const held = clearOut(over, c, boatReach);
+          c.set(held.x, held.y, held.z);
         } else {
           // (riding a bus or coach: behind and over it, as the web game's; on foot over your shoulder)
           c = onBus !== undefined ? chaseCamera(me, yaw, pitch, RIDE_DISTANCE, RIDE_LIFT) : followCamera(me, yaw, pitch, FOLLOW_DISTANCE, SHOULDER);
@@ -1799,7 +1873,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           if (k === undefined) return "";
           return t(`E: get on the ${coaches.coaches[k].bus ? "bus" : "coach"} to ${coaches.nextStop(k) ?? "the end of the route"} (£${BUS_FARE.toFixed(2)})`).replace(/^E:/, "Y:");
         })();
-        if (hintFor <= 0) hint = downed ? "" : riding || onBus !== undefined ? rideHint() : busLine ? busLine : atGate ? t(gateHint(reservoirGate)).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : door ? t("Y: go in") : near ? t("Y: get in") : "";
+        const boatNear = boating < 0 && mode === "walk" && !indoors && !riding && onBus === undefined ? theBoats().near(me.x, me.z) : -1;
+        if (hintFor <= 0) hint = downed ? "" : boating >= 0 ? t("Y: get out of the boat") : riding || onBus !== undefined ? rideHint() : boatNear >= 0 ? t(`Y: get in the ${BOATS[theBoats().list[boatNear].boat.kind].name}`) : busLine ? busLine : atGate ? t(gateHint(reservoirGate)).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : door ? t("Y: go in") : near ? t("Y: get in") : "";
       }
       hintFor -= dt;
       // the figure walks with you, and the car sits on its springs, as the web game draws them
@@ -1814,6 +1889,11 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // sat in your seat on the train
         figure.group.position.set(ridingSeat.x, ridingSeat.y - SEATED_DROP, ridingSeat.z);
         figure.group.rotation.y = ridingSeat.heading;
+        figure.seat();
+      } else if (boatSeat) {
+        // sat in your boat
+        figure.group.position.set(boatSeat.x, boatSeat.y - SEATED_DROP, boatSeat.z);
+        figure.group.rotation.y = boatSeat.heading;
         figure.seat();
       } else if (swimming && mode === "walk") {
         // swimming: lying in the water, its back at the surface, the arms going round (slowly, treading water)

@@ -1,8 +1,10 @@
+import pytest
 from types import SimpleNamespace
 
 from ardudwy_pipeline.railway import build_railway, chain, chain_with_loops, normalise_railway, railway_query
 
-CFG = SimpleNamespace(origin_e=1000, origin_n=2000)
+# detailed tiles over everything these tests draw (E 900-2200, N 1400-2600)
+CFG = SimpleNamespace(origin_e=1000, origin_n=2000, tile_size=256, areas=((900, 1400, 2200, 2600),), bounds_e=(900, 2200), bounds_n=(1400, 2600))
 
 
 def test_the_query_asks_for_the_line_its_stations_platforms_and_crossings():
@@ -66,8 +68,12 @@ def test_stations_off_the_line_are_left_out():
     raw = {
         "elements": [
             {"type": "way", "id": 1, "tags": {"railway": "rail"}, "geometry": [{"lat": 0, "lon": 0}, {"lat": 0, "lon": 10}]},
-            {"type": "node", "id": 5, "lat": 0.2, "lon": 5, "tags": {"railway": "station", "name": "On the line"}},
+            {"type": "node", "id": 5, "lat": 0.03, "lon": 5, "tags": {"railway": "station", "name": "On the line"}},
             {"type": "node", "id": 6, "lat": 5, "lon": 5, "tags": {"railway": "station", "name": "Narrow gauge, miles off"}},
+            # (another railway's, beside the main line: Fairbourne's miniature railway 59 m off it, the Welsh
+            # Highland Heritage Railway's Porthmadog 11 m; every real stop on the Cambrian line is within 6 m)
+            {"type": "node", "id": 7, "lat": 0.59, "lon": 8, "tags": {"railway": "station", "name": "Fairbourne (FR)"}},
+            {"type": "node", "id": 8, "lat": -0.11, "lon": 2, "tags": {"railway": "station", "name": "Porthmadog (WHHR)"}},
         ]
     }
     out = build_railway(normalise_railway(raw, to_bng, "x"), CFG)
@@ -106,3 +112,37 @@ def test_loops_keep_their_track_ref_and_sidings_stay_off_the_line():
     assert len(out["loops"][0]["points"]) == 6
     assert len(out["sidings"]) == 1  # (the siding: not the yard)
     assert len(out["line"]) // 2 == 5  # (the through route: 0, 1, the loop's middle, 2, 3)
+
+
+def test_stations_beyond_the_detailed_tiles_are_left_out():
+    # the line runs on past the map's end (over Barmouth Bridge, towards Llwyngwril): its stations there aren't
+    # stops in the game, whose trains turn at the last station on the map
+    near = SimpleNamespace(origin_e=1000, origin_n=2000, tile_size=256, areas=((900, 1900, 1500, 2100),), bounds_e=(900, 1500), bounds_n=(1900, 2100))
+    raw = {
+        "elements": [
+            {"type": "way", "id": 1, "tags": {"railway": "rail"}, "geometry": [{"lat": 0, "lon": 0}, {"lat": 0, "lon": 10}]},
+            {"type": "node", "id": 5, "lat": 0.03, "lon": 2, "tags": {"railway": "station", "name": "On the map"}},
+            {"type": "node", "id": 6, "lat": 0.03, "lon": 9, "tags": {"railway": "station", "name": "Off the map"}},
+        ]
+    }
+    out = build_railway(normalise_railway(raw, to_bng, "x"), near)
+    assert [s["name"] for s in out["stations"]] == ["On the map"]
+
+
+def test_the_line_runs_on_a_little_past_its_last_stations_on_the_map_and_no_further():
+    # trains run at the real speed under the game's quick clock, so miles of line off the map (towards Criccieth,
+    # beyond Fairbourne) are hours of a run nobody sees: the line stops RUN_ON past the end stations
+    from ardudwy_pipeline.railway import RUN_ON
+
+    wide = SimpleNamespace(origin_e=1000, origin_n=2000, tile_size=256, areas=((5500, 1400, 26500, 2600),), bounds_e=(5500, 26500), bounds_n=(1400, 2600))
+    raw = {
+        "elements": [
+            # 30 km of line east-west through N 2000 (lon is 100 m: E 1000 to 31000)
+            {"type": "way", "id": 1, "tags": {"railway": "rail"}, "geometry": [{"lat": 0, "lon": k} for k in range(0, 301)]},
+            {"type": "node", "id": 5, "lat": 0, "lon": 50, "tags": {"railway": "station", "name": "West"}},
+            {"type": "node", "id": 6, "lat": 0, "lon": 250, "tags": {"railway": "station", "name": "East"}},
+        ]
+    }
+    out = build_railway(normalise_railway(raw, to_bng, "x"), wide)
+    xs = out["line"][0::2]
+    assert min(xs) == pytest.approx(5000 - RUN_ON, abs=1) and max(xs) == pytest.approx(25000 + RUN_ON, abs=1)

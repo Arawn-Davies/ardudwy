@@ -110,7 +110,7 @@ attribution = "Contains public sector information licensed under the Open Govern
 name = "osm-harlech"
 kind = "osm"
 url = "pipeline/data/osm-harlech.json"
-sha256 = "f28197d3210fac12b58e890b322ddcc32a259765459de300247887a17fb26f22"
+sha256 = "e026f62cffabffa811ffbb337ec4ea7a956325eac4ac25ab0494a7237a87c463"
 licence = "ODbL-1.0"
 attribution = "Map data © OpenStreetMap contributors (openstreetmap.org/copyright), under the Open Database Licence (opendatacommons.org/licenses/odbl/1-0)."
 
@@ -183,5 +183,368 @@ kind = "dsm"
 url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
 window = [256700, 332100, 258400, 335400]
 sha256 = "e7b4ee9dbb0e52b0c044dd4de11715bf43a98da141e56e3b8fe77faf01d63600"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+# The places added on: Llanaber and Abermaw, Cwm Nantcol, Cwm Artro and Cwm Bychan, the Vale of Ffestiniog to
+# Maentwrog, and inland Llyn Celyn, Frongoch, Llanuwchllyn and Bala: the same Welsh Government 1 m LiDAR, as windows.
+
+[[source]]
+name = "wales-dtm-1m-llanaber"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [257900, 317300, 260900, 321000]
+sha256 = "c161b0fa792a4039223772df5b890db011a7f5d4985d4535a61b87be30deea97"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-llanaber"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [257900, 317300, 260900, 321000]
+sha256 = "16f477e2da998fb0d9b1b96ffb709070f591a184ee710a0e8411221332438e70"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-abermaw"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [259900, 314600, 263000, 317700]
+sha256 = "d9b701052244d8efe986384d9a388717fe908fbc42649e1149399b6f50ce4bb5"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-abermaw"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [259900, 314600, 263000, 317700]
+sha256 = "b29cf80928d7838b423df4a5342ad1a61189e3504408231c7d5b56f4f5e97e17"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-cwm-nantcol"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [259100, 326100, 264900, 328100]
+sha256 = "2309f4d6d3578f8a6326c41f765c4391d5c857b600e5660e4bc5c4f95737a2df"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-cwm-nantcol"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [259100, 326100, 264900, 328100]
+sha256 = "fe23d0188afd74836fd082c8f91f8a0982b6c3acb16d79b7cc8352e19dab67c6"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-cwm-artro"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [259100, 327800, 262700, 330400]
+sha256 = "82df68d1eaadd52f3610d30e0f98135e543459bca81cce07f69fc4ba79dff291"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-cwm-artro"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [259100, 327800, 262700, 330400]
+sha256 = "2057c97c8bf21f3f71f062dda65f2f882e920130da72d37783323d1877d95283"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-cwm-bychan"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [262400, 329200, 265100, 332100]
+sha256 = "e03ede1ac09ae58b62681d9c107c66ec36803a21cad69b5f9f911c9e6b78c26f"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-cwm-bychan"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [262400, 329200, 265100, 332100]
+sha256 = "61dc627df9f7b8c8c918dde5d409867c154477f6bb4cb52f3ce90b5635ee9033"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-maentwrog"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [262100, 338200, 267500, 341400]
+sha256 = "fa61fdf40a5d7d4d71f5fcd0942771b9f9adbc1ce178814e5781576dc71f69e6"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-maentwrog"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [262100, 338200, 267500, 341400]
+sha256 = "d59b8a3191444f559cf482747b0bc98e5bdc929dc813f7fd79f691b483ed68d3"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-llyn-celyn"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [283200, 338900, 288400, 342300]
+sha256 = "1d5decee1658e3411030f239c6861896b3438b9e9e5ad8161f0090a20057c05e"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-llyn-celyn"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [283200, 338900, 288400, 342300]
+sha256 = "914c2bac131aee9b37175f9c9a32641d6a411ad68deb7c6b90c0464396d5c91a"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-frongoch"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [288100, 336700, 291900, 340300]
+sha256 = "92d1917dfbf232387754dff5c5ccf6e1e4c9b80064d8950f762735058910c4a7"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-frongoch"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [288100, 336700, 291900, 340300]
+sha256 = "05474a99d3c56f042a56d670e7821d20f61c0ce6be5bd9127c2f69a2bf0d1597"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-llanuwchllyn"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [286900, 329700, 290700, 333700]
+sha256 = "06eb186b283b12a49e370da790a5a0a7dd36a777aeb48f806fe69d55eb0c5c21"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-llanuwchllyn"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [286900, 329700, 290700, 333700]
+sha256 = "bb9aea230dde8ad6550492219419b81dee99501a6e3c4f54f7e7ff30aae07935"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-bala"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [289300, 332300, 293700, 337000]
+sha256 = "8b95c1b5a4c0c7aa3ce9c00415e732f5f403895f706df642e844d4646456552e"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-bala"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [289300, 332300, 293700, 337000]
+sha256 = "5f1b0f5ed6522945ca6a711df382df0275e7dd9a0714f6e7c95ad139340cbc1b"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-fairbourne"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [260800, 312300, 263400, 314900]
+sha256 = "909d6641e7d2088946572d3e9510dfcafe5ae25a67b1cd76ebf342f98d55a064"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-fairbourne"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [260800, 312300, 263400, 314900]
+sha256 = "e3e59a252f4427bc7dcf354a63e9a509e153703fea7837db59c15b8c77c1442a"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-rhinogydd-north"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [262100, 331900, 267700, 337600]
+sha256 = "f7cd236e4e2bcac25233fbc8703778fbf9b3cb8a14d30c990aaa04ec2dc06b7f"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-rhinogydd-north"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [262100, 331900, 267700, 337600]
+sha256 = "4dad739a0fc7bdebad9a64bc16330d563fa4611586d02faedcde3954a8a585b6"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-rhinog-fawr"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [264800, 327700, 268200, 332200]
+sha256 = "4ad11c03ea9bc586a14cf859c4714d2bbfc36e3f337a7fcb063297f5a92b8e8a"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-rhinog-fawr"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [264800, 327700, 268200, 332200]
+sha256 = "caf1c4fc77aa6ac9ce7ef9fdcf00b7b8f402b45e8ceb62f949b084794b08835d"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-artro-bychan"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [262400, 327800, 265100, 329500]
+sha256 = "2ce05cfc770850cd14eae7b55d915573bf4badf67f6adb838ab1c14d52d79130"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-artro-bychan"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [262400, 327800, 265100, 329500]
+sha256 = "6e4bba55ffe95ffd72fafaca51259e288fa7fe9bedadc9811362be1d78bf58fc"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-rhinog-fach"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [264600, 322300, 268200, 328000]
+sha256 = "b09aff02e719c9387b4b01878505c175e3056c142bf5d12ce507ce759a1079d3"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-rhinog-fach"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [264600, 322300, 268200, 328000]
+sha256 = "c7f74715fbfb06a6b0f911e39ef6358976240de0295cf26839fb7b7e7adb19fe"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-cwm-ysgethin"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [259900, 320700, 264900, 326400]
+sha256 = "aca0ab66d34c5361697f728d85fdeb64d9ed3471af23882533bf137e02096e9d"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-cwm-ysgethin"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [259900, 320700, 264900, 326400]
+sha256 = "471d87854f1ca1e4c93f87d02b23ea2add33caba537d06d45eb986344f178a72"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-llawlech"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [260600, 317400, 267100, 321000]
+sha256 = "473ccddf966ba113701e0bc8b7b7d01e6d2a135923e37cdf99e7661d50e31b9a"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-llawlech"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [260600, 317400, 267100, 321000]
+sha256 = "c99a1abf058ff2b3bc888991773363772d585925cd5379b2ed2ac45a5df81468"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-dwyryd-south"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [262100, 337300, 267500, 338500]
+sha256 = "13c296a0664e8f73a4aae5025640380f351eaceaf8c01ec70eb5d93dcaa60207"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-dwyryd-south"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [262100, 337300, 267500, 338500]
+sha256 = "4be2736475998cd817e04becf80999b2ff3207603353a688ae157ce4b9a75f2d"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-diffwys-llawlech"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [264600, 320700, 267200, 322600]
+sha256 = "c56f9533ed9bf503ec9f2b2def2afbf7bca15d148cefb505d6711dba247bcb5b"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-diffwys-llawlech"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [264600, 320700, 267200, 322600]
+sha256 = "e735086eeb3622a7b0c2b686aa577f0350428b0b9e4be439b1fff7dc02b17368"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-llanbedr-east"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [258100, 324500, 260200, 326400]
+sha256 = "add3c9060d99f26461e083a9377334f344301f5bb253887b115d262eb6eb424e"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-llanbedr-east"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [258100, 324500, 260200, 326400]
+sha256 = "86438cecfba5bb3af3601ff45cbfa4276b5545cd4298c7748f552de203ea16d6"
 licence = "OGL-UK-3.0"
 attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."

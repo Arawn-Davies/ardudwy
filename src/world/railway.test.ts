@@ -180,13 +180,13 @@ test("trimRailway keeps a loop whole", () => {
 
 // the built world's railway (public/world is built by the pipeline, not kept in git: checked where it's there)
 const realRailway = Object.values(import.meta.glob("../../public/world/railway.json", { eager: true, import: "default" }))[0];
-test.skipIf(!realRailway)("the real railway: Harlech's and Porthmadog's loops, about 3.4 m apart, down trains on the Down Loop", () => {
+test.skipIf(!realRailway)("the real railway: Porthmadog's, Harlech's and Barmouth's loops, about 3.4 m apart, down trains on the Down Loop", () => {
   const r = parseRailway(realRailway);
-  expect(r.loops).toHaveLength(2);
+  expect(r.loops).toHaveLength(3);
   expect(r.sidings.length).toBeGreaterThanOrEqual(1);
   for (const [k, l] of r.loops.entries()) {
     expect(l.length).toBeGreaterThan(330);
-    expect(l.length).toBeLessThan(420);
+    expect(l.length).toBeLessThan(k === 2 ? 560 : 420); // (Barmouth's is the long one, ≈540 m)
     const mid = roadAt(r, (l.from + l.to) / 2, k), main = trackAt(r, (l.from + l.to) / 2);
     expect(Math.hypot(mid.x - main.x, mid.z - main.z)).toBeGreaterThan(2.5);
     expect(Math.hypot(mid.x - main.x, mid.z - main.z)).toBeLessThan(5);

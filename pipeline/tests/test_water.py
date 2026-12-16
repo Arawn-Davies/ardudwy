@@ -80,3 +80,15 @@ def test_a_lakes_island_goes_with_it_as_a_hole(cfg, dtm):
     lake["holes"] = [[[258100 + x, 331250 - z] for x, z in square(4, 4, 2)]]
     [body] = build_water(snap(lake), cfg, dtm)
     assert body["holes"] == [[4.0, 4.0, 6.0, 4.0, 6.0, 6.0, 4.0, 6.0]]
+
+
+def test_a_reservoir_with_an_islet_or_a_bank_the_outline_takes_in_is_kept(cfg, tmp_path):
+    # Llyn Celyn: 0.3% of the ground inside its outline stands more than MAX_FALL above the water (islets, and
+    # banks the outline overlaps); a whole reservoir mustn't be lost for a few high cells
+    ground = np.full((200, 200), 30.0)
+    ground[100:160, 100:160] = 26.0
+    ground[160:162, 98:162] = 26.2  # the dam
+    ground[130:132, 130:132] = 35.0  # an islet, 8.8 m above the water
+    lake = write_geotiff(tmp_path / "lake.tif", 258000, 331350, 1.0, ground)
+    w = build_water(snap(way(3, square(-1, -1, 62), natural="water", water="reservoir")), cfg, lake)
+    assert [b["level"] for b in w] == [26.2]

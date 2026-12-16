@@ -43,7 +43,9 @@ def _level(polygon, dtm: Path) -> float | None:
 
     ee, nn = np.meshgrid(e_min + 0.5 + np.arange(cols), n_max - 0.5 - np.arange(rows))
     within = _inside(polygon, ee, nn) & ~np.isnan(ground)
-    if within.any() and float(ground[within].max()) - level > MAX_FALL:
+    # (the 99th percentile, not the highest: an islet, or a bank the outline overlaps, is a few cells of a
+    # reservoir; an outline across a slope has a good share of its ground high above its lowest point)
+    if within.any() and float(np.percentile(ground[within], 99)) - level > MAX_FALL:
         return None
     return level
 

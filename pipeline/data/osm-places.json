@@ -1,7 +1,7 @@
 {
  "crs": "EPSG:27700",
  "licence": "ODbL-1.0",
- "osm_base": "2026-12-14T01:12:07Z",
+ "osm_base": "2026-12-16T07:59:32Z",
  "places": [
   {
    "id": 25581138,
@@ -10,6 +10,15 @@
    "point": [
     256179.07,
     340159.24
+   ]
+  },
+  {
+   "id": 26108893,
+   "name": "Dolgellau",
+   "place": "town",
+   "point": [
+    272807.81,
+    317784.05
    ]
   },
   {
@@ -76,6 +85,33 @@
    ]
   },
   {
+   "id": 29209529,
+   "name": "Tyddyn mawr",
+   "place": "hamlet",
+   "point": [
+    255352.01,
+    344279.17
+   ]
+  },
+  {
+   "id": 29216646,
+   "name": "Nantmor",
+   "place": "village",
+   "point": [
+    259897.4,
+    346057.3
+   ]
+  },
+  {
+   "id": 29216751,
+   "name": "Croesor",
+   "place": "village",
+   "point": [
+    263054.69,
+    344719.5
+   ]
+  },
+  {
    "id": 29216942,
    "name": "Tan-lan",
    "place": "hamlet",
@@ -112,6 +148,15 @@
    ]
   },
   {
+   "id": 29217003,
+   "name": "Bwlchgwernog",
+   "place": "hamlet",
+   "point": [
+    261125.96,
+    345283.02
+   ]
+  },
+  {
    "id": 29217067,
    "name": "Tan-y-bwlch",
    "place": "hamlet",
@@ -127,6 +172,15 @@
    "point": [
     261169.28,
     338957.81
+   ]
+  },
+  {
+   "id": 29217420,
+   "name": "Maentwrog",
+   "place": "village",
+   "point": [
+    266564.49,
+    340556.69
    ]
   },
   {
@@ -220,12 +274,282 @@
    ]
   },
   {
+   "id": 29227183,
+   "name": "Barmouth",
+   "place": "town",
+   "point": [
+    261399.01,
+    315686.61
+   ]
+  },
+  {
+   "id": 29227187,
+   "name": "Fairbourne",
+   "place": "village",
+   "point": [
+    261488.53,
+    313013.99
+   ]
+  },
+  {
+   "id": 29227189,
+   "name": "Ynysgyffylog",
+   "place": "hamlet",
+   "point": [
+    262960.55,
+    313782.0
+   ]
+  },
+  {
+   "id": 29227191,
+   "name": "Llwyngwril",
+   "place": "village",
+   "point": [
+    259264.64,
+    309558.28
+   ]
+  },
+  {
+   "id": 29739593,
+   "name": "Aberangell",
+   "place": "village",
+   "point": [
+    284535.13,
+    310091.52
+   ]
+  },
+  {
+   "id": 29739645,
+   "name": "Aberllefenni",
+   "place": "village",
+   "point": [
+    277107.22,
+    309784.71
+   ]
+  },
+  {
+   "id": 29739678,
+   "name": "Corris Uchaf",
+   "place": "village",
+   "point": [
+    274437.4,
+    308867.58
+   ]
+  },
+  {
+   "id": 29739681,
+   "name": "Llanfihangel-y-pennant",
+   "place": "village",
+   "point": [
+    267205.43,
+    308883.56
+   ]
+  },
+  {
+   "id": 29747304,
+   "name": "Mallwyd",
+   "place": "village",
+   "point": [
+    286307.83,
+    312412.24
+   ]
+  },
+  {
+   "id": 29747466,
+   "name": "Cwm Cewydd",
+   "place": "hamlet",
+   "point": [
+    287202.62,
+    313273.96
+   ]
+  },
+  {
+   "id": 29748266,
+   "name": "Llanymawddwy",
+   "place": "village",
+   "point": [
+    290346.57,
+    319225.97
+   ]
+  },
+  {
+   "id": 29748267,
+   "name": "Abercywarch",
+   "place": "hamlet",
+   "point": [
+    286812.52,
+    315805.2
+   ]
+  },
+  {
+   "id": 29748273,
+   "name": "Brynllys",
+   "place": "hamlet",
+   "point": [
+    284986.62,
+    315393.95
+   ]
+  },
+  {
+   "id": 29748370,
+   "name": "Penmaenpool",
+   "place": "village",
+   "point": [
+    269489.06,
+    318444.22
+   ]
+  },
+  {
+   "id": 29748371,
+   "name": "Llanelltyd",
+   "place": "village",
+   "point": [
+    271656.1,
+    319633.05
+   ]
+  },
+  {
    "id": 29748406,
    "name": "Llanaber",
    "place": "village",
    "point": [
     260137.14,
     317762.31
+   ]
+  },
+  {
+   "id": 29750016,
+   "name": "Llanfachreth",
+   "place": "village",
+   "point": [
+    275400.19,
+    322496.15
+   ]
+  },
+  {
+   "id": 29750064,
+   "name": "Rhydymain",
+   "place": "village",
+   "point": [
+    280416.77,
+    322063.76
+   ]
+  },
+  {
+   "id": 29750065,
+   "name": "Pont Llanrhaiadr",
+   "place": "village",
+   "point": [
+    279393.16,
+    321128.12
+   ]
+  },
+  {
+   "id": 29751106,
+   "name": "Ganllwyd",
+   "place": "village",
+   "point": [
+    272720.43,
+    324306.51
+   ]
+  },
+  {
+   "id": 29761109,
+   "name": "Llangywer",
+   "place": "village",
+   "point": [
+    290493.8,
+    332229.37
+   ]
+  },
+  {
+   "id": 29761584,
+   "name": "Y Bala",
+   "place": "town",
+   "point": [
+    292537.0,
+    336062.36
+   ]
+  },
+  {
+   "id": 29761660,
+   "name": "Llanuwchllyn",
+   "place": "village",
+   "point": [
+    287395.47,
+    330339.14
+   ]
+  },
+  {
+   "id": 29761909,
+   "name": "Trawsfynydd",
+   "place": "village",
+   "point": [
+    270698.28,
+    335466.83
+   ]
+  },
+  {
+   "id": 29763202,
+   "name": "Y Frongoch",
+   "place": "village",
+   "point": [
+    290521.01,
+    339358.34
+   ]
+  },
+  {
+   "id": 29763587,
+   "name": "Bont Newydd",
+   "place": "village",
+   "point": [
+    271453.43,
+    340918.01
+   ]
+  },
+  {
+   "id": 29778706,
+   "name": "Llan Ffestiniog",
+   "place": "village",
+   "point": [
+    270354.54,
+    342017.98
+   ]
+  },
+  {
+   "id": 29778731,
+   "name": "Tan-y-grisiau",
+   "place": "village",
+   "point": [
+    268730.75,
+    345145.53
+   ]
+  },
+  {
+   "id": 29778733,
+   "name": "Bethania",
+   "place": "neighbourhood",
+   "point": [
+    270795.46,
+    345224.11
+   ]
+  },
+  {
+   "id": 29779053,
+   "name": "Llangwm",
+   "place": "hamlet",
+   "point": [
+    296633.9,
+    344647.47
+   ]
+  },
+  {
+   "id": 29783642,
+   "name": "Dinas Mawddwy",
+   "place": "village",
+   "point": [
+    285979.4,
+    314778.16
    ]
   },
   {
@@ -238,12 +562,57 @@
    ]
   },
   {
+   "id": 299594824,
+   "name": "Brithdir",
+   "place": "village",
+   "point": [
+    277071.73,
+    318941.17
+   ]
+  },
+  {
+   "id": 318133578,
+   "name": "Rhos-wen",
+   "place": "hamlet",
+   "point": [
+    269336.12,
+    341084.95
+   ]
+  },
+  {
    "id": 344923479,
    "name": "Pen-y-Dinas Hillfort",
    "place": "locality",
    "point": [
     260663.08,
     320908.35
+   ]
+  },
+  {
+   "id": 371788026,
+   "name": "Sarnau",
+   "place": "village",
+   "point": [
+    297163.48,
+    339376.95
+   ]
+  },
+  {
+   "id": 412275274,
+   "name": "Llanfor",
+   "place": "village",
+   "point": [
+    293707.32,
+    336638.68
+   ]
+  },
+  {
+   "id": 790763381,
+   "name": "Dolfeili",
+   "place": "hamlet",
+   "point": [
+    282688.72,
+    323689.61
    ]
   },
   {
@@ -265,12 +634,57 @@
    ]
   },
   {
+   "id": 1461616424,
+   "name": "Arthog",
+   "place": "village",
+   "point": [
+    264462.27,
+    314555.54
+   ]
+  },
+  {
    "id": 1506145208,
    "name": "Portmeirion",
    "place": "village",
    "point": [
     258932.03,
     337176.38
+   ]
+  },
+  {
+   "id": 1515453524,
+   "name": "Rhos-y-gwaliau",
+   "place": "hamlet",
+   "point": [
+    294246.04,
+    334834.67
+   ]
+  },
+  {
+   "id": 1520893152,
+   "name": "Ty'n-y-ddôl",
+   "place": "hamlet",
+   "point": [
+    267428.13,
+    309507.33
+   ]
+  },
+  {
+   "id": 1675928971,
+   "name": "Cefn-yr-Owen uchaf",
+   "place": "locality",
+   "point": [
+    268279.72,
+    315059.27
+   ]
+  },
+  {
+   "id": 1710559719,
+   "name": "Capel Celyn",
+   "place": "locality",
+   "point": [
+    284997.59,
+    340887.76
    ]
   },
   {
@@ -298,6 +712,24 @@
    "point": [
     262684.53,
     340521.56
+   ]
+  },
+  {
+   "id": 2822852093,
+   "name": "Manod",
+   "place": "village",
+   "point": [
+    270584.62,
+    344841.19
+   ]
+  },
+  {
+   "id": 2822852094,
+   "name": "Congl-y-wal",
+   "place": "neighbourhood",
+   "point": [
+    270535.58,
+    344172.47
    ]
   },
   {
@@ -400,6 +832,15 @@
    ]
   },
   {
+   "id": 2927386465,
+   "name": "Cutiau",
+   "place": "hamlet",
+   "point": [
+    263290.95,
+    317347.17
+   ]
+  },
+  {
    "id": 2928125789,
    "name": "Bwlch Cwmmaria",
    "place": "locality",
@@ -445,6 +886,33 @@
    ]
   },
   {
+   "id": 2939372378,
+   "name": "Pont y Grible",
+   "place": "locality",
+   "point": [
+    270860.76,
+    330491.9
+   ]
+  },
+  {
+   "id": 3070012501,
+   "name": "Y Friog",
+   "place": "village",
+   "point": [
+    261967.26,
+    312677.47
+   ]
+  },
+  {
+   "id": 3074122080,
+   "name": "Bontddu",
+   "place": "village",
+   "point": [
+    267251.88,
+    318826.9
+   ]
+  },
+  {
    "id": 3074747653,
    "name": "Craig y Dinas Hillfort",
    "place": "locality",
@@ -460,6 +928,42 @@
    "point": [
     263224.24,
     337555.62
+   ]
+  },
+  {
+   "id": 3190602986,
+   "name": "Diffwys",
+   "place": "locality",
+   "point": [
+    266472.14,
+    335152.71
+   ]
+  },
+  {
+   "id": 3197778348,
+   "name": "Pont y Brenhin",
+   "place": "locality",
+   "point": [
+    267765.58,
+    324857.3
+   ]
+  },
+  {
+   "id": 3199166584,
+   "name": "Bwlch Pen-y-feidiog",
+   "place": "locality",
+   "point": [
+    278396.89,
+    333252.99
+   ]
+  },
+  {
+   "id": 3199183622,
+   "name": "Pont Dol-y-mynach",
+   "place": "locality",
+   "point": [
+    273421.11,
+    331136.77
    ]
   },
   {
@@ -490,12 +994,174 @@
    ]
   },
   {
+   "id": 3200586931,
+   "name": "Rhyd yr Helen",
+   "place": "locality",
+   "point": [
+    272958.05,
+    343297.13
+   ]
+  },
+  {
+   "id": 3201370524,
+   "name": "Pont y Llyn-du",
+   "place": "locality",
+   "point": [
+    273134.11,
+    330514.62
+   ]
+  },
+  {
+   "id": 3201911565,
+   "name": "Llanycil",
+   "place": "village",
+   "point": [
+    291528.53,
+    334954.68
+   ]
+  },
+  {
+   "id": 3235180866,
+   "name": "Bron Goronwy",
+   "place": "hamlet",
+   "point": [
+    271887.45,
+    341180.87
+   ]
+  },
+  {
+   "id": 3253863981,
+   "name": "Bronaber",
+   "place": "village",
+   "point": [
+    271271.51,
+    331885.19
+   ]
+  },
+  {
+   "id": 3259079013,
+   "name": "Moel-y-Gwartheg",
+   "place": "locality",
+   "point": [
+    268262.49,
+    331574.56
+   ]
+  },
+  {
+   "id": 3259098236,
+   "name": "Wnion Gold Mine",
+   "place": "locality",
+   "point": [
+    270794.03,
+    321654.69
+   ]
+  },
+  {
+   "id": 3315401058,
+   "name": "Lôn",
+   "place": "hamlet",
+   "point": [
+    288300.88,
+    331725.74
+   ]
+  },
+  {
+   "id": 3319858698,
+   "name": "Pont Aber-Geirw",
+   "place": "locality",
+   "point": [
+    276871.82,
+    329089.01
+   ]
+  },
+  {
+   "id": 3319955668,
+   "name": "Rhyd y Re (ford)",
+   "place": "locality",
+   "point": [
+    280947.35,
+    329190.8
+   ]
+  },
+  {
+   "id": 3319971956,
+   "name": "Dolhendre",
+   "place": "hamlet",
+   "point": [
+    285231.46,
+    331104.19
+   ]
+  },
+  {
+   "id": 3323138031,
+   "name": "Parc",
+   "place": "village",
+   "point": [
+    287671.96,
+    333898.93
+   ]
+  },
+  {
+   "id": 3325205473,
+   "name": "Foel Faner Hillfort",
+   "place": "locality",
+   "point": [
+    273298.36,
+    320406.45
+   ]
+  },
+  {
+   "id": 3330042355,
+   "name": "Cefn Llwyn-Y-Bugail",
+   "place": "locality",
+   "point": [
+    285808.65,
+    337480.61
+   ]
+  },
+  {
+   "id": 3389058936,
+   "name": "Pont Fronwydd",
+   "place": "locality",
+   "point": [
+    283203.37,
+    324568.19
+   ]
+  },
+  {
+   "id": 3398296110,
+   "name": "Foel Offrwm Hillfort",
+   "place": "locality",
+   "point": [
+    274932.28,
+    321035.3
+   ]
+  },
+  {
+   "id": 3498202600,
+   "name": "Ffridd Harri Howel",
+   "place": "locality",
+   "point": [
+    276734.63,
+    331869.74
+   ]
+  },
+  {
    "id": 3503123663,
    "name": "Ynys Ceiliog",
    "place": "locality",
    "point": [
     259652.59,
     340290.43
+   ]
+  },
+  {
+   "id": 3522583806,
+   "name": "Ffridd Graig-Fach",
+   "place": "locality",
+   "point": [
+    279601.45,
+    325233.11
    ]
   },
   {
@@ -553,6 +1219,51 @@
    ]
   },
   {
+   "id": 3654838006,
+   "name": "Cefn-ddwysarn",
+   "place": "village",
+   "point": [
+    296659.2,
+    338509.94
+   ]
+  },
+  {
+   "id": 3729556981,
+   "name": "Cefn-y-clawdd Farm (ruin)",
+   "place": "locality",
+   "point": [
+    267693.75,
+    333973.85
+   ]
+  },
+  {
+   "id": 3751513455,
+   "name": "Gellilydan",
+   "place": "village",
+   "point": [
+    268319.29,
+    339609.73
+   ]
+  },
+  {
+   "id": 3752147649,
+   "name": "Clogau Gold Mine, Llechfraith Adit",
+   "place": "locality",
+   "point": [
+    266742.08,
+    319532.3
+   ]
+  },
+  {
+   "id": 3752148217,
+   "name": "Figra Bridge",
+   "place": "locality",
+   "point": [
+    266816.57,
+    319113.66
+   ]
+  },
+  {
    "id": 3756512372,
    "name": "Penlan",
    "place": "neighbourhood",
@@ -571,12 +1282,75 @@
    ]
   },
   {
+   "id": 3762726828,
+   "name": "Pant-mawr Slate Mines",
+   "place": "neighbourhood",
+   "point": [
+    265407.18,
+    344628.85
+   ]
+  },
+  {
    "id": 3762985023,
    "name": "Old Levels",
    "place": "locality",
    "point": [
     265387.17,
     343729.01
+   ]
+  },
+  {
+   "id": 3764422407,
+   "name": "Glanypwll",
+   "place": "neighbourhood",
+   "point": [
+    269370.09,
+    345887.4
+   ]
+  },
+  {
+   "id": 3764422408,
+   "name": "Maen-offeren",
+   "place": "neighbourhood",
+   "point": [
+    270118.33,
+    345530.27
+   ]
+  },
+  {
+   "id": 3769770599,
+   "name": "Cwm Bowydd",
+   "place": "neighbourhood",
+   "point": [
+    269757.74,
+    344690.24
+   ]
+  },
+  {
+   "id": 3770333651,
+   "name": "Rhyd-y-sarn",
+   "place": "hamlet",
+   "point": [
+    269097.31,
+    342185.53
+   ]
+  },
+  {
+   "id": 3775714839,
+   "name": "Uwch-Mynydd",
+   "place": "locality",
+   "point": [
+    282080.78,
+    339426.6
+   ]
+  },
+  {
+   "id": 3775714840,
+   "name": "Y Gopsiel",
+   "place": "locality",
+   "point": [
+    280704.27,
+    338897.7
    ]
   },
   {
@@ -652,6 +1426,249 @@
    ]
   },
   {
+   "id": 3866973337,
+   "name": "Castell Gwyn",
+   "place": "locality",
+   "point": [
+    280554.48,
+    335070.96
+   ]
+  },
+  {
+   "id": 3869769035,
+   "name": "Gwynfynydd Gold Mine",
+   "place": "locality",
+   "point": [
+    273801.3,
+    328082.48
+   ]
+  },
+  {
+   "id": 3890374574,
+   "name": "Cefn Coch Gold Mine",
+   "place": "locality",
+   "point": [
+    271829.56,
+    323116.61
+   ]
+  },
+  {
+   "id": 3955930314,
+   "name": "Tabor",
+   "place": "hamlet",
+   "point": [
+    275383.79,
+    317386.44
+   ]
+  },
+  {
+   "id": 3983188369,
+   "name": "Pont Sion-goch",
+   "place": "locality",
+   "point": [
+    263397.89,
+    344818.4
+   ]
+  },
+  {
+   "id": 3998094992,
+   "name": "Daearcenawon",
+   "place": "locality",
+   "point": [
+    285903.31,
+    324352.86
+   ]
+  },
+  {
+   "id": 3998094993,
+   "name": "Cerig Gwynion",
+   "place": "locality",
+   "point": [
+    286412.7,
+    324968.83
+   ]
+  },
+  {
+   "id": 3998094994,
+   "name": "Creigiau Llwydion",
+   "place": "locality",
+   "point": [
+    286699.51,
+    324858.19
+   ]
+  },
+  {
+   "id": 3998094995,
+   "name": "Gwaun Gafn",
+   "place": "locality",
+   "point": [
+    287448.87,
+    324787.31
+   ]
+  },
+  {
+   "id": 4078148695,
+   "name": "Waun Hir",
+   "place": "locality",
+   "point": [
+    275642.77,
+    331361.03
+   ]
+  },
+  {
+   "id": 4078148738,
+   "name": "Mynydd Bach",
+   "place": "locality",
+   "point": [
+    274407.79,
+    331426.57
+   ]
+  },
+  {
+   "id": 4078239019,
+   "name": "Dol-y-moch-isaf",
+   "place": "locality",
+   "point": [
+    276170.2,
+    333769.12
+   ]
+  },
+  {
+   "id": 4078239020,
+   "name": "Dol-y-moch-uchaf",
+   "place": "locality",
+   "point": [
+    276106.67,
+    333671.68
+   ]
+  },
+  {
+   "id": 4078239021,
+   "name": "Buarth-brwynog",
+   "place": "locality",
+   "point": [
+    275991.01,
+    334831.82
+   ]
+  },
+  {
+   "id": 4079656864,
+   "name": "Cefn-cam",
+   "place": "locality",
+   "point": [
+    269276.58,
+    325316.38
+   ]
+  },
+  {
+   "id": 4080722826,
+   "name": "Mynydd Maentwrog",
+   "place": "locality",
+   "point": [
+    271812.18,
+    339294.76
+   ]
+  },
+  {
+   "id": 4081440335,
+   "name": "Michnant Hill",
+   "place": "locality",
+   "point": [
+    272350.67,
+    342573.55
+   ]
+  },
+  {
+   "id": 4083530738,
+   "name": "Bwlch Llyn Bach",
+   "place": "locality",
+   "point": [
+    274380.85,
+    312585.42
+   ]
+  },
+  {
+   "id": 4083530739,
+   "name": "Cwm Rhwyddfor",
+   "place": "locality",
+   "point": [
+    274510.67,
+    312977.9
+   ]
+  },
+  {
+   "id": 4087254922,
+   "name": "Tomen-y-castell",
+   "place": "locality",
+   "point": [
+    295094.24,
+    337170.83
+   ]
+  },
+  {
+   "id": 4192430230,
+   "name": "Pont Pwll-Arthog",
+   "place": "locality",
+   "point": [
+    264618.31,
+    314622.04
+   ]
+  },
+  {
+   "id": 4211508516,
+   "name": "Pont Helygog",
+   "place": "locality",
+   "point": [
+    279074.03,
+    319621.02
+   ]
+  },
+  {
+   "id": 4274516037,
+   "name": "Pont Elen",
+   "place": "locality",
+   "point": [
+    276546.86,
+    345716.48
+   ]
+  },
+  {
+   "id": 4279000933,
+   "name": "Carreg yr Ogef",
+   "place": "locality",
+   "point": [
+    270350.24,
+    335798.79
+   ]
+  },
+  {
+   "id": 4279190700,
+   "name": "Pont Dolydd-Prysor",
+   "place": "locality",
+   "point": [
+    274545.27,
+    336212.21
+   ]
+  },
+  {
+   "id": 4549644664,
+   "name": "Cwm Teigl",
+   "place": "locality",
+   "point": [
+    272865.9,
+    344017.59
+   ]
+  },
+  {
+   "id": 4560734318,
+   "name": "Moelwyn No.2 Mine - Gwaith Mango",
+   "place": "locality",
+   "point": [
+    267554.81,
+    343718.1
+   ]
+  },
+  {
    "id": 4562357731,
    "name": "Moelwyn Slate Mine",
    "place": "locality",
@@ -661,12 +1678,201 @@
    ]
   },
   {
+   "id": 4567069206,
+   "name": "Cae Clyd",
+   "place": "neighbourhood",
+   "point": [
+    270960.34,
+    344131.03
+   ]
+  },
+  {
+   "id": 4568679851,
+   "name": "Pont y Pandy",
+   "place": "locality",
+   "point": [
+    270795.0,
+    342928.63
+   ]
+  },
+  {
+   "id": 4571275789,
+   "name": "Treforys Miners Village",
+   "place": "locality",
+   "point": [
+    256058.71,
+    345350.56
+   ]
+  },
+  {
+   "id": 4582616988,
+   "name": "Cwm yr Hengae",
+   "place": "locality",
+   "point": [
+    275950.34,
+    311151.6
+   ]
+  },
+  {
+   "id": 4583771173,
+   "name": "Pont Cefn-coch",
+   "place": "locality",
+   "point": [
+    276497.31,
+    317443.6
+   ]
+  },
+  {
+   "id": 4584017514,
+   "name": "Bwlch Oerddrws",
+   "place": "locality",
+   "point": [
+    279570.63,
+    317274.57
+   ]
+  },
+  {
+   "id": 4594066995,
+   "name": "Crow's Ford",
+   "place": "locality",
+   "point": [
+    284494.78,
+    327303.93
+   ]
+  },
+  {
+   "id": 4978302722,
+   "name": "Ynys y Brawd",
+   "place": "locality",
+   "point": [
+    261333.89,
+    315309.9
+   ]
+  },
+  {
+   "id": 5126416343,
+   "name": "Ffridd Bryn-Pierce",
+   "place": "locality",
+   "point": [
+    275863.04,
+    333235.38
+   ]
+  },
+  {
+   "id": 5126416351,
+   "name": "Ffridd Dalcen",
+   "place": "locality",
+   "point": [
+    277715.99,
+    333495.79
+   ]
+  },
+  {
+   "id": 5139456879,
+   "name": "Pont-y-Gain",
+   "place": "locality",
+   "point": [
+    275159.47,
+    332740.83
+   ]
+  },
+  {
+   "id": 5139941289,
+   "name": "Mynydd Cae'n-y-coed",
+   "place": "locality",
+   "point": [
+    273841.12,
+    325577.55
+   ]
+  },
+  {
+   "id": 5139941294,
+   "name": "Ffridd Graig-wen",
+   "place": "locality",
+   "point": [
+    278918.93,
+    325372.1
+   ]
+  },
+  {
+   "id": 5139956191,
+   "name": "Cwm Blaen-y-glyn",
+   "place": "locality",
+   "point": [
+    276051.21,
+    326488.54
+   ]
+  },
+  {
    "id": 5231651997,
    "name": "Caerdeon",
    "place": "village",
    "point": [
     264840.54,
     318142.88
+   ]
+  },
+  {
+   "id": 5236347031,
+   "name": "Gallt-yr-Heddwch",
+   "place": "hamlet",
+   "point": [
+    270220.14,
+    319551.02
+   ]
+  },
+  {
+   "id": 5236347588,
+   "name": "Borthwnog",
+   "place": "village",
+   "point": [
+    268915.2,
+    319140.07
+   ]
+  },
+  {
+   "id": 5237650382,
+   "name": "Foel Ispri Gold Mine",
+   "place": "locality",
+   "point": [
+    270452.51,
+    320156.17
+   ]
+  },
+  {
+   "id": 5237692595,
+   "name": "Prince of Wales Gold Mine",
+   "place": "locality",
+   "point": [
+    270097.22,
+    319595.49
+   ]
+  },
+  {
+   "id": 5238624499,
+   "name": "Clogau St. David's Gold Mine",
+   "place": "locality",
+   "point": [
+    267643.7,
+    320274.27
+   ]
+  },
+  {
+   "id": 5431920633,
+   "name": "Minllyn",
+   "place": "hamlet",
+   "point": [
+    285895.66,
+    314086.28
+   ]
+  },
+  {
+   "id": 5718564205,
+   "name": "Ffridd Cwmhesgyn",
+   "place": "locality",
+   "point": [
+    287648.49,
+    342130.09
    ]
   },
   {
@@ -715,6 +1921,24 @@
    ]
   },
   {
+   "id": 8919346275,
+   "name": "Rhyd-uchaf",
+   "place": "hamlet",
+   "point": [
+    290054.53,
+    337971.09
+   ]
+  },
+  {
+   "id": 8919346276,
+   "name": "Llidiardau",
+   "place": "hamlet",
+   "point": [
+    287451.14,
+    338184.47
+   ]
+  },
+  {
    "id": 9004870562,
    "name": "Pont Dolorgan",
    "place": "locality",
@@ -751,6 +1975,15 @@
    ]
   },
   {
+   "id": 9222351373,
+   "name": "Clogau Gold Mine",
+   "place": "locality",
+   "point": [
+    267579.46,
+    320058.74
+   ]
+  },
+  {
    "id": 9370483489,
    "name": "Waun Hir",
    "place": "locality",
@@ -766,6 +1999,42 @@
    "point": [
     263331.18,
     325969.96
+   ]
+  },
+  {
+   "id": 9559050181,
+   "name": "Bwlch Carreg-y-Fran",
+   "place": "locality",
+   "point": [
+    273523.3,
+    345579.33
+   ]
+  },
+  {
+   "id": 10572457264,
+   "name": "Hafotty Gwastadfryn",
+   "place": "locality",
+   "point": [
+    267712.12,
+    312224.54
+   ]
+  },
+  {
+   "id": 10729734082,
+   "name": "Croesor-fawr",
+   "place": "locality",
+   "point": [
+    263915.12,
+    345142.42
+   ]
+  },
+  {
+   "id": 10729734083,
+   "name": "Croesor Uchaf",
+   "place": "locality",
+   "point": [
+    263946.29,
+    345181.43
    ]
   },
   {
@@ -787,6 +2056,42 @@
    ]
   },
   {
+   "id": 11478662767,
+   "name": "Troed-y-rhiw",
+   "place": "locality",
+   "point": [
+    288410.07,
+    315999.46
+   ]
+  },
+  {
+   "id": 11954518441,
+   "name": "Twr Du",
+   "place": "locality",
+   "point": [
+    271919.71,
+    313436.99
+   ]
+  },
+  {
+   "id": 13680628192,
+   "name": "Bryn Melyn",
+   "place": "locality",
+   "point": [
+    279666.78,
+    338856.2
+   ]
+  },
+  {
+   "id": 13680628295,
+   "name": "Craig Henllan",
+   "place": "locality",
+   "point": [
+    280453.52,
+    338867.3
+   ]
+  },
+  {
    "id": 14046354649,
    "name": "Fronhill",
    "place": "hamlet",
@@ -794,8 +2099,98 @@
     258069.95,
     329675.02
    ]
+  },
+  {
+   "id": 14465436364,
+   "name": "Waedog Bach",
+   "place": "locality",
+   "point": [
+    294798.75,
+    334795.53
+   ]
+  },
+  {
+   "id": 14465449553,
+   "name": "Pit (dis)",
+   "place": "locality",
+   "point": [
+    294761.49,
+    334600.71
+   ]
+  },
+  {
+   "id": 14465449554,
+   "name": "Bryncut",
+   "place": "locality",
+   "point": [
+    294993.05,
+    334384.69
+   ]
+  },
+  {
+   "id": 14465449555,
+   "name": "Coed Rhiwaedog",
+   "place": "locality",
+   "point": [
+    294842.41,
+    334510.57
+   ]
+  },
+  {
+   "id": 14465449556,
+   "name": "Rhos-y-gwaliau",
+   "place": "locality",
+   "point": [
+    294438.69,
+    334607.76
+   ]
+  },
+  {
+   "id": 14465449557,
+   "name": "Ty'n-y-wern",
+   "place": "locality",
+   "point": [
+    294453.38,
+    335004.44
+   ]
+  },
+  {
+   "id": 14465449558,
+   "name": "Pen-y-garth",
+   "place": "locality",
+   "point": [
+    294226.74,
+    334776.06
+   ]
+  },
+  {
+   "id": 14465449559,
+   "name": "Coed Pen-y-garth",
+   "place": "locality",
+   "point": [
+    294095.1,
+    334962.6
+   ]
+  },
+  {
+   "id": 14465449569,
+   "name": "Coed yr Efail",
+   "place": "locality",
+   "point": [
+    294177.83,
+    334520.74
+   ]
+  },
+  {
+   "id": 14465449570,
+   "name": "Allt Ddu",
+   "place": "locality",
+   "point": [
+    294081.13,
+    334358.64
+   ]
   }
  ],
- "retrieved": "2026-12-14",
+ "retrieved": "2026-12-16",
  "source": "OpenStreetMap, via the Overpass API"
 }
