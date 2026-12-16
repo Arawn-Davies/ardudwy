@@ -8,7 +8,9 @@ PROJ's OSTN15 grid. `refresh` rewrites it from live OpenStreetMap.
 import json
 import os
 import urllib.parse
+import urllib.error
 import urllib.request
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -36,11 +38,21 @@ def overpass_query(south: float, west: float, north: float, east: float) -> str:
     )
 
 
-def fetch_overpass(south: float, west: float, north: float, east: float) -> dict:
+BUSY = (429, 502, 503, 504)  # Overpass too busy for us just now: worth asking again after a pause
+
+
+def fetch_overpass(south: float, west: float, north: float, east: float, tries: int = 5) -> dict:
     data = urllib.parse.urlencode({"data": overpass_query(south, west, north, east)}).encode()
-    req = urllib.request.Request(OVERPASS_URL, data=data, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=180) as resp:
-        return json.load(resp)
+    for attempt in range(tries):
+        req = urllib.request.Request(OVERPASS_URL, data=data, headers={"User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                return json.load(resp)
+        except urllib.error.HTTPError as e:
+            if e.code not in BUSY or attempt == tries - 1:
+                raise
+            time.sleep(30 * (attempt + 1))
+    raise AssertionError("unreachable")
 
 
 def normalise(
@@ -237,6 +249,28 @@ def coverage_for(cfg, margin: int = 50) -> tuple[int, int, int, int]:
         int(cfg.origin_e + x_max + margin),
         int(cfg.origin_n - z_min + margin),
     )
+
+
+def area_coverages(cfg, margin: int = 50) -> list[tuple[int, int, int, int]]:
+    """Each detailed area's own box plus a margin, in BNG: the map's places asked of OpenStreetMap one at a time,
+    not as one box over all the open hill between them (Harlech to Bala); no areas, the tiles' box."""
+    if not cfg.areas:
+        return [coverage_for(cfg, margin)]
+    return [(int(e0 - margin), int(n0 - margin), int(e1 + margin), int(n1 + margin)) for e0, n0, e1, n1 in cfg.areas]
+
+
+def merge_responses(responses: list[dict]) -> dict:
+    """Overpass responses as one: each element once (a way crossing two areas comes back from both), in order."""
+    seen: set[tuple[str, int]] = set()
+    elements = []
+    for r in responses:
+        for el in r.get("elements", []):
+            key = (el.get("type"), el.get("id"))
+            if key in seen:
+                continue
+            seen.add(key)
+            elements.append(el)
+    return {"elements": elements}
 
 
 def bbox_lonlat(coverage: tuple[int, int, int, int]) -> tuple[float, float, float, float]:

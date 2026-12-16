@@ -74,7 +74,9 @@ def cmd_refresh_osm() -> None:
     cfg = load_config(CONFIG)
     source = next(s for s in load_sources(SOURCES) if s.kind == "osm")
     coverage = osm.coverage_for(cfg)
-    raw = osm.fetch_overpass(*osm.bbox_lonlat(coverage))
+    # each detailed area asked for in turn (one box over them all would take in miles of hill and whole towns
+    # the map doesn't reach), the answers merged
+    raw = osm.merge_responses([osm.fetch_overpass(*osm.bbox_lonlat(c)) for c in osm.area_coverages(cfg)])
     snap = osm.refresh(Path(source.url), raw, datetime.date.today().isoformat(), coverage)
     sha = hashlib.sha256(Path(source.url).read_bytes()).hexdigest()
     osm.update_source_sha(SOURCES, source.name, sha)

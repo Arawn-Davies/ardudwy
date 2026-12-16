@@ -230,3 +230,52 @@ def test_the_repo_additions_hold_penyrhwylfas_car_park():
     e = sum(p[0] for p in park[0]["points"]) / len(park[0]["points"])
     n = sum(p[1] for p in park[0]["points"]) / len(park[0]["points"])
     assert abs(e - 258248) < 30 and abs(n - 331900) < 30
+
+
+def test_area_coverages_are_each_detailed_areas_own_box_plus_a_margin(cfg):
+    # the map's places far apart (Harlech and Bala): asked of the map one at a time, not as one box over the miles
+    # of open hill between them
+    from dataclasses import replace
+
+    from ardudwy_pipeline.osm import area_coverages
+
+    two = replace(cfg, areas=((256800, 330200, 257300, 332400), (291000, 335000, 292000, 336000)))
+    assert area_coverages(two, margin=50) == [(256750, 330150, 257350, 332450), (290950, 334950, 292050, 336050)]
+    # no areas: the bounds' tiles, as before
+    assert area_coverages(replace(cfg, areas=()), margin=50) == [coverage_for_all(cfg)]
+
+
+def coverage_for_all(cfg):
+    from ardudwy_pipeline.osm import coverage_for
+
+    return coverage_for(cfg, margin=50)
+
+
+def test_merging_responses_keeps_each_element_once():
+    from ardudwy_pipeline.osm import merge_responses
+
+    a = {"elements": [{"type": "way", "id": 1}, {"type": "way", "id": 2}, {"type": "relation", "id": 2}]}
+    b = {"elements": [{"type": "way", "id": 2}, {"type": "way", "id": 3}]}
+    merged = merge_responses([a, b])
+    assert [(e["type"], e["id"]) for e in merged["elements"]] == [("way", 1), ("way", 2), ("relation", 2), ("way", 3)]
+
+
+def test_fetching_from_overpass_tries_again_when_it_is_busy(monkeypatch):
+    # asked for one area after another, Overpass sometimes answers 502 or 429 (busy): try again after a pause
+    import io
+    import urllib.error
+
+    from ardudwy_pipeline import osm
+
+    calls = []
+
+    def urlopen(req, timeout):
+        calls.append(1)
+        if len(calls) < 3:
+            raise urllib.error.HTTPError(req.full_url, 502 if len(calls) == 1 else 429, "busy", {}, io.BytesIO(b""))
+        return io.BytesIO(b'{"elements": [{"type": "way", "id": 7}]}')
+
+    monkeypatch.setattr(osm.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(osm.time, "sleep", lambda s: None)
+    assert osm.fetch_overpass(52.0, -4.0, 52.1, -3.9) == {"elements": [{"type": "way", "id": 7}]}
+    assert len(calls) == 3
