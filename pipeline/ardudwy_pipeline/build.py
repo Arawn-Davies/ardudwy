@@ -14,7 +14,7 @@ from .fetch import Source
 from .grid import slice_tiles, tile_origin_bng, world_to_bng
 from .landcover import CLASSES, STEP, areas_on_tile, build_landcover, prepare_areas
 from .osm import load_snapshot
-from .roads import build_roads
+from .roads import build_roads, fit_roads
 from .structures import CELL, build_structure, castle_polygon, structure_window
 from .vegetation import build_vegetation, pack
 from .water import build_water
@@ -190,11 +190,13 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
             "file": COARSE_COVER_FILE,
             "samples": (cfg.tile_size // STEP) // COARSE_COVER_STRIDE + 1,
         }
+    # the buildings first: the roads are fitted between them (roads.py fit_roads)
+    built = build_buildings(snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50) if snapshot is not None and dsm is not None else None
     if snapshot is not None:
         roads = {
             "licence": OSM_LICENCE,
             "source": OSM_SOURCE,
-            "roads": build_roads(snapshot, cfg),
+            "roads": fit_roads(build_roads(snapshot, cfg), built or []),
         }
         (out_dir / ROADS_FILE).write_text(
             json.dumps(roads, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
@@ -226,7 +228,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
             "licence": OSM_LICENCE,
             "source": OSM_SOURCE
             + "; buildings marked origin=lidar and all heights are from Welsh Government LiDAR (OGL v3)",
-            "buildings": build_buildings(snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50),
+            "buildings": built,
         }
         (out_dir / BUILDINGS_FILE).write_text(
             json.dumps(buildings, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
