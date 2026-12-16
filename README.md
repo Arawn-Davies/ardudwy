@@ -4,10 +4,12 @@
 
 **An open-world sandbox game set on the real coast of north-west Wales, playable in your browser.**
 
-Twenty kilometres of the Gwynedd coast: from Tal-y-bont and Dyffryn Ardudwy, past Llanbedr and its
-airfield, through Harlech and its castle, over Pont Briwet to Portmeirion, Porthmadog and Tremadog. Built from 1 m LiDAR terrain and OpenStreetMap, with
+Thirty kilometres of the Gwynedd coast: from Fairbourne over Barmouth Bridge to Abermaw, up through
+Tal-y-bont, Dyffryn Ardudwy and Llanbedr and its airfield, into Cwm Nantcol and Cwm Bychan, through
+Harlech and its castle, over Pont Briwet to Portmeirion, Porthmadog and Tremadog, and up the Vale of
+Ffestiniog to Maentwrog. Inland, on their own, Bala, Llyn Tegid and Llyn Celyn. Built from 1 m LiDAR terrain and OpenStreetMap, with
 every road, building, wall, railway line and wood where it really is. Drive it, fly it, ride the
-late-running Cambrian Coast line, or just wander about.
+late-running Cambrian Coast line, take a boat out, or just wander about.
 
 ![Harlech castle and Tremadog Bay in the afternoon](docs/screenshots/hero.jpg)
 
@@ -19,12 +21,13 @@ late-running Cambrian Coast line, or just wander about.
 
 ## What's in it
 
-- **The real place.** Tal-y-bont, Dyffryn Ardudwy, Llanbedr, Llandanwg, Llanfair, Harlech, Ynys,
-  Talsarnau, Penrhyndeudraeth, Portmeirion, Porthmadog and Tremadog, streamed as you travel. Real terrain, roads, buildings, rail and water, with a day and
+- **The real place.** Fairbourne, Abermaw, Llanaber, Tal-y-bont, Dyffryn Ardudwy, Llanbedr, Cwm Nantcol,
+  Cwm Bychan, Llandanwg, Llanfair, Harlech, Ynys, Talsarnau, Penrhyndeudraeth, Portmeirion, Porthmadog,
+  Tremadog and Maentwrog; and Bala, Llyn Tegid, Llanuwchllyn, Frongoch and Llyn Celyn, streamed as you travel. Real terrain, roads, buildings, rail and water, with a day and
   night, weather, haze and fog that lie as real ones do (in the valleys and over the bay, the hilltops
   standing clear), and the moon's real phase.
-- **Drive, ride and fly.** Hatchbacks and SUVs, bicycles, the trains and their replacement coaches,
-  and aircraft from Llanbedr: light aircraft, twin-jet airliners and tri-jet wide-bodies.
+- **Drive, ride, sail and fly.** Hatchbacks and SUVs, bicycles, the trains and their replacement coaches,
+  boats (a rowing boat, dinghies, a motor launch, a yacht and jet skis), and aircraft from Llanbedr: light aircraft, twin-jet airliners and tri-jet wide-bodies.
 - **A living town.** 1,400 people on the streets, traffic that follows the rush hour, pubs with
   regulars, people indoors to talk to, and rooms you can walk into.
 - **Trouble.** Weapons from a pistol to a frozen leek, a wanted level and the Heddlu, cars to take,

@@ -4,11 +4,15 @@ Everything the game does, by subject. The keys and buttons are in [controls.md](
 
 ## The world
 
-The world runs along the A496 and the Cambrian Coast line: from Tal-y-bont and Dyffryn Ardudwy, past
-Llanbedr and its airfield (with the dunes of Morfa Dyffryn on the shore), through Llandanwg, Llanfair and
+The world runs along the A496 and the Cambrian Coast line: from Fairbourne and Morfa Mawddach over
+Barmouth Bridge to Abermaw (Barmouth), through Llanaber, Tal-y-bont and Dyffryn Ardudwy, past
+Llanbedr and its airfield (with the dunes of Morfa Dyffryn on the shore, and the lanes up Cwm Nantcol and
+Cwm Artro to Cwm Bychan and its lake), through Llandanwg, Llanfair and
 Harlech (Morfa Harlech's dunes out to the point), past Ynys and Talsarnau, over Pont
-Briwet to Penrhyndeudraeth, Minffordd and Portmeirion, and along the Cob (the A487) to Porthmadog and
-up to Tremadog (the A487 has its traffic and street lights like the A496). The terrain is the real
+Briwet to Penrhyndeudraeth, Minffordd and Portmeirion, along the Cob (the A487) to Porthmadog and
+up to Tremadog, and up the Vale of Ffestiniog to Maentwrog (the A487 has its traffic and street lights
+like the A496). Inland, and not joined to the coast, the A4212 runs from Llyn Celyn by Frongoch to Bala,
+with Llyn Tegid and Llanuwchllyn at its south-west end: go there by the map, or fly. The terrain is the real
 ground from 1 m LiDAR. Roads,
 the railway, buildings, walls, fences, hedges, woods and water come from OpenStreetMap. The hills
 beyond come from OS Terrain 50.
@@ -120,6 +124,23 @@ lands on water, or rolls onto it, ditches. On foot you wade the shallows on the 
 depth: slowly, your head and shoulders out, no jumping, and a fall into water doesn't hurt. Swim to a low bank and
 you climb out.
 
+### Boats
+
+Boats lie at their moorings: a rowing boat on the reservoir, a motor launch, a yacht and a jet ski in
+Porthmadog harbour, and two dinghies and a jet ski on Harlech beach. Stand on the bank or in the
+shallows beside one and E (Y on a controller) gets you in; E again gets you out onto the bank if it's
+in reach, or over the side to swim if it isn't. W and S (RT and LT) are the oars or the throttle, A and
+D (the left stick) steer, and a boat runs aground at the shore. They ride the waves, the yacht's sail
+trims to the wind, and the yacht can't sail within about 40° of it (the wind is from the south-west).
+
+| Boat | Where | Top speed |
+|---|---|---|
+| Rowing boat | the reservoir | about 2 m/s |
+| Dinghy | Harlech beach | about 4 m/s |
+| Motor launch | Porthmadog harbour | about 9 m/s |
+| Yacht | Porthmadog harbour | about 4.5 m/s, sailing across the wind |
+| Jet ski | Porthmadog harbour, Harlech beach | about 14 m/s |
+
 ### Trains and coaches
 
 The Cambrian Coast line runs through, with real stations, platforms, shelters and signs. The
@@ -174,7 +195,7 @@ aircraft, bicycles, bus stops, trains, your car, the traffic and Dewi (a big bro
 water and railway, and Llanbedr airfield's runways, taxiways, aprons and hangars. Islands in the
 lakes are drawn as land.
 
-- **Moving it.** Drag it anywhere from Tal-y-bont to Tremadog, and zoom from a single street out to
+- **Moving it.** Drag it anywhere from Fairbourne to Maentwrog and out to Bala, and zoom from a single street out to
   the whole coast.
 - **Travelling by map.** Double-click a spot to go straight there: in your car if you're driving,
   or to the nearest road if you pick the sea.

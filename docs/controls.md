@@ -13,7 +13,7 @@ buttons when one is in use.
 | Look | mouse (click the view first), or the arrow keys | right stick |
 | Run | Shift | L3 |
 | Jump (over a fence, too: not a wall or a hedge) | Space | A |
-| Use what's in front of you: a door, your car, a bicycle, a motorbike, an aircraft, a train, a car in the traffic | E | Y |
+| Use what's in front of you: a door, your car, a bicycle, a motorbike, a boat, an aircraft, a train, a car in the traffic | E | Y |
 | Talk to whoever's next to you (1 to 4 to reply) | C | B |
 | Punch or shoot | click | RT |
 | Aim down the sights (with a gun) | hold right button | hold LT |
@@ -39,6 +39,14 @@ buttons when one is in use.
 
 A car you jump out of keeps rolling until it stops. A wrecked car catches fire: get out. V (R3)
 offers the garage's terms for a wrecked one.
+
+## Boats
+
+| | Keyboard | Controller |
+|---|---|---|
+| Oars or throttle ahead / astern (the yacht only sails ahead) | W / S | RT / LT |
+| Steer | A / D | left stick |
+| Get in or out (onto the bank, or over the side) | E | Y |
 
 ## Flying
 

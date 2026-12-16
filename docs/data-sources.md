@@ -14,7 +14,7 @@ its URL, checksum, licence and attribution. Downloads are cached in
   A matching surface model (`wales_dsm_32bit_cog.tif`) is published alongside it.
 - Format: one 191007 × 233000 pixel Float32 GeoTIFF for all of Wales,
   EPSG:27700, nodata -9999. The pipeline reads only windows over the detailed
-  areas (nine, from Tal-y-bont to Tremadog, listed in `sources.toml`) over HTTP
+  areas (twenty, from Fairbourne to Maentwrog and inland round Bala, listed in `sources.toml`) over HTTP
   range requests; each checksum is of its window's pixel values.
 - Licence: Open Government Licence v3.0,
   <https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/>.
