@@ -16,6 +16,10 @@ from .terrain import sample_grid
 DEFAULT_HEIGHT = 5.0  # metres, where the surface model has no data at all
 MIN_HEIGHT = 2.2
 MAX_HEIGHT = 25.0
+# metres the ground under an outline may fall from its typical level to its lowest: a building is drawn as one
+# block from its lowest ground, so one running far down a hillside (Maentwrog's hydro pipes, mapped as buildings,
+# 350 m down the hill) stood as a slab 100 m tall
+MAX_FALL = 25.0
 STANDING = 1.0  # a cell counts as building if the surface is this far above ground
 HEIGHT_PERCENTILE = 80
 
@@ -218,6 +222,8 @@ def build_buildings(
         if not all(lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg) for x, z in world):
             continue
         base, typical, height = _measure(pts, dsm, dtm, coarse)
+        if typical - base > MAX_FALL:
+            continue  # (a pipe or a wall mapped as a building down a hillside: no block stands on that)
         if height is None:
             if way["tags"]["building"] == "ruins":
                 continue  # a ruin with nothing left standing is an outline on the ground

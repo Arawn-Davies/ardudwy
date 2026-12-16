@@ -207,3 +207,18 @@ def test_a_roof_the_lidar_shows_across_the_middle_of_a_road_is_not_a_building_ho
     # a quarter of it on the lane, but no house stands across the middle of a road
     lane = way(20, [(-30, 1.5), (40, 1.5)], highway="service")
     assert [b["id"] for b in build_buildings(snap(lane), cfg, *rasters, recover=True)] == []
+
+
+def test_an_outline_running_far_down_a_hillside_isnt_drawn_as_one_block(cfg, tmp_path):
+    # the hydro station's pipes at Maentwrog, mapped as building=yes: 350 m down the hill, drawn from the
+    # bottom of it to the middle as one slab 100 m tall. Ground rising 0.5 m a metre to -z here; a pipe 2 m wide
+    # running 150 m up it (75 m of fall), and a house beside it
+    rows = cols = 200  # X -100..100, Z -100..100
+    z_centres = -100 + np.arange(rows) + 0.5
+    ground = np.tile((80.0 - 0.5 * (z_centres + 100))[:, None], (1, cols))
+    surface = ground + 3.0
+    dtm = write_geotiff(tmp_path / "dtm.tif", 258000, 331350, 1.0, ground)
+    dsm = write_geotiff(tmp_path / "dsm.tif", 258000, 331350, 1.0, surface)
+    pipe = way(1, [(0, -80), (2, -80), (2, 70), (0, 70), (0, -80)], building="yes")
+    house = way(2, square(20, 0), building="house")
+    assert [b["id"] for b in build_buildings(snap(pipe, house), cfg, dsm, dtm)] == [2]
