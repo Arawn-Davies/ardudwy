@@ -35,7 +35,7 @@ struct PadInput {
   bool click = false;
   bool drag = false;  // the left button held with the pointer free (the large map: dragged round)
   bool doubleClick = false;  // a left double-click with the pointer free, this frame (the large map: go there)
-  bool keyboard = false;  // the keyboard or mouse used last, not a controller (the hints name the keys)
+  bool keyboard = false;  // a desktop with no controller connected (the hints name the keys, not the buttons)
   bool cornerMap = false;
 };
 

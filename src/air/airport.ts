@@ -303,13 +303,15 @@ export function spawnPlane(
   z: number,
   heading: number,
   what: string,
+  buttons = false, // (a controller connected: its buttons named, Y and RB and X, not the keys)
 ): string | undefined {
   const kind = PLANE_SPAWNS[what];
   if (!kind) return undefined;
   const type = AIRCRAFT[kind];
   const d = Math.round(10 + Math.max(type.length, type.span) / 2);
   wheelOut({ x: x - Math.sin(heading) * d, z: z - Math.cos(heading) * d, heading, kind });
-  if (type.hover) return `A ${type.name}, ${d} m ahead. Walk up and press E. (Hover mode: full throttle lifts it straight up, nose down to move off. T switches to jet mode, G the gear.)`;
+  const use = buttons ? "Y" : "E";
+  if (type.hover) return `A ${type.name}, ${d} m ahead. Walk up and press ${use}. (Hover mode: full throttle lifts it straight up, nose down to move off. ${buttons ? "RB" : "T"} switches to jet mode, ${buttons ? "X" : "G"} the gear.)`;
   const runway = kind === "light" ? "somewhere open" : `about ${Math.round(type.liftOff ** 2 / (2 * type.thrust * 0.85) / 100) * 100} m of runway`;
-  return `A ${type.name}, ${d} m ahead. Walk up and press E. (It needs ${runway} to take off.)`;
+  return `A ${type.name}, ${d} m ahead. Walk up and press ${use}. (It needs ${runway} to take off.)`;
 }

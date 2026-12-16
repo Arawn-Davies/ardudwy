@@ -160,7 +160,7 @@ export type PadInput = {
   /** The keys and mouse buttons held and pressed this frame, as desktop actions (the native shell's). */
   keysHeld?: string[];
   keysPressed?: string[];
-  /** Whether the keyboard or mouse was used last (not a controller): the hints name the keys (E, not Y). */
+  /** No controller connected, on a desktop (the keyboard and mouse): the hints name the keys (E, not Y). */
   keyboard?: boolean;
 };
 
@@ -275,6 +275,8 @@ const endTalking = () => {
 /** Llanbedr airfield (the bake's airfield.json) and its aircraft, once the town's made. */
 let airfieldData: Airfield | undefined;
 let airport: ReturnType<typeof createAirport> | undefined;
+/** Named in the console's lines: the keys (no controller connected, on a desktop) or the controller's buttons. */
+let consoleKeys = false;
 /** Planes you've bailed out of, flying on till they come down. */
 const unpiloted = new Set<Aircraft>();
 /** The lakes and the reservoir (water.json), and the reservoir's private land and gate (world/reservoir.ts). */
@@ -646,7 +648,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let parachute = false;
   const canopy = buildCanopy();
   let hint = "";
-  let keyboardLast = false; // (the keyboard or mouse used last: the hints name the keys)
+  let keyboardLast = false; // (no controller connected, on a desktop: the hints name the keys, not the buttons)
   let hintFor = 0;
   const prof = { move: 0, place: 0, coast: 0, walk: 0, n: 0 };
   const say = (text: string) => {
@@ -744,7 +746,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         mesh.rotation.set(0, yaw, STAND_LEAN);
         movers.add(mesh);
         bikes.push({ x: ax, z: az, heading: yaw, mesh, motor: true });
-        return "A motorbike. Y to ride it.";
+        return `A motorbike. ${keyboardLast ? "E" : "Y"} to ride it.`;
       }
       if (what === "bike") {
         const mesh = buildBikeMesh(bikeColourFor({ x: ax, z: az })); // (the paint it'll be ridden in)
@@ -752,17 +754,17 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         mesh.rotation.set(0, yaw, 0.25);
         movers.add(mesh);
         bikes.push({ x: ax, z: az, heading: yaw, mesh });
-        return "A bicycle. Y to ride it.";
+        return `A bicycle. ${keyboardLast ? "E" : "Y"} to ride it.`;
       }
       if (what === "car") {
         if (cycling) getOffBike();
         const at = carSpot(me.x + Math.cos(yaw) * 3, me.z - Math.sin(yaw) * 3, yaw);
         car = newCar(at.x, at.z, yaw);
         stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
-        return "Your car, beside you. Y to get in.";
+        return `Your car, beside you. ${keyboardLast ? "E" : "Y"} to get in.`;
       }
       // an aircraft wheeled out ahead of you, as the web game's (the airport's own fleet, so it flies the same)
-      if (airport) return (spawnPlane(airport.wheelOut, me.x, me.z, yaw, what) ?? "").replace("press E", "press Y");
+      if (airport) return spawnPlane(airport.wheelOut, me.x, me.z, yaw, what, !keyboardLast) ?? "";
       return "There's no airfield in this world to send an aircraft from.";
     },
     repairCar: () => {
@@ -1265,7 +1267,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         showBikeBody(true);
         mode = "drive";
         lookRound = 0;
-        say(t(best.motor ? "On the motorbike. E to get off." : "On your bike. E to get off.").replace(/\bE\b/, "Y"));
+        const off = t(best.motor ? "On the motorbike. E to get off." : "On your bike. E to get off.");
+        say(keyboardLast ? off : off.replace(/\bE\b/, "Y"));
         return;
       }
     }
@@ -1329,7 +1332,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   return {
     step(pad: PadInput, dt: number): View {
       dt *= slowTime; // the weapon wheel open: time slows, as the web game's
-      if (pad.keyboard !== undefined) keyboardLast = pad.keyboard;
+      if (pad.keyboard !== undefined) keyboardLast = consoleKeys = pad.keyboard;
       const t0 = Date.now();
       burn(); // (a burning car goes up whatever you're doing: flying the free camera, or a plane, too)
       if (mode !== "pilot" || !ownPlane || ownPlane.wrecked) {
@@ -1563,7 +1566,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         chosenSubstance += 1;
         rbChoseAt = clockNow;
         const sub = carried[chosenSubstance % carried.length];
-        say(`${t(sub.name)} (${habit.stash[sub.id]}). X to take it.`);
+        say(`${t(sub.name)} (${habit.stash[sub.id]}). ${keyboardLast ? "G" : "X"} to take it.`);
       }
       if (pad.x && mode !== "fly" && mode !== "pilot") {
         // X: take what RB has just chosen; else reload a gun in hand (on foot); else take what you're holding.
@@ -2043,7 +2046,7 @@ export function command(line: string): string {
     disaster: startDisaster,
     god: { on: () => god.on, set: (on) => (on && setGod("infiniteHealth")(true), setGod("on")(on)) }, // (as the web's: nothing hurts you)
     fly: () => me.fly(),
-    keys: { take: "RB to choose it, X to take it", walk: "− to walk again" },
+    keys: consoleKeys ? { take: "T to choose it, G to take it", walk: "F to walk again" } : { take: "RB to choose it, X to take it", walk: "− to walk again" },
   })
     .map((l) => t(l))
     .join("\n");
