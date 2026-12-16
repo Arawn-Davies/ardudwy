@@ -24,6 +24,7 @@ import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_POWER, MOTORBIKE_SEED, MOTORBI
 import { buildMotorbikeMesh, turnMotorbike } from "./items/motorbikeMesh";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "./items/bikeMesh";
 import { alarm, damage } from "./npc/behaviour";
+import { vehiclePose } from "./npc/traffic";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
@@ -88,6 +89,7 @@ import { buildReservoirGate, swingGate } from "./world/reservoirGate";
 import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, parseRailway, platformEnds, stationSpot, trimRailway } from "./world/railway";
 import { trackGeometry } from "./world/trackMesh";
 import { CAR_LENGTH, type RunningTrain, besideCar, carBeside, createTrainService } from "./world/trainService";
+import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, clearView, easeReach } from "./camera/clearView";
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "./world/carriage";
 import { createPassengers } from "./world/passengers";
 import { signBoard } from "./world/signBoard";
@@ -331,6 +333,7 @@ async function start(): Promise<void> {
   carMesh.add(driver.group);
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
+  let planeReach = 1; // how far out the plane's chase camera is, of its full distance (drawn in by a hangar behind it)
   let airTops: TopIndex | undefined;
   let spans: Spans = new Map(); // the buildings' and the castle's blocks: each one's bottom and top
   let hopIndex: ObstacleIndex | undefined; // everything but the fences: what's in your way in a jump
@@ -2412,6 +2415,22 @@ async function start(): Promise<void> {
   };
   solidThings();
   solidRebuild = solidThings;
+  // what the third-person camera stops short of: the solids, with their heights, and the vehicles near you
+  controls.setCameraProbe(() => {
+    const me = controls.player(), near = (x: number, z: number) => Math.abs(x - me.x) < CAMERA_NEAR && Math.abs(z - me.z) < CAMERA_NEAR;
+    const boxes: Box[] = [];
+    for (const v of traffic) {
+      const at = vehiclePose(v, driveGraph);
+      if (near(at.x, at.z)) boxes.push({ ...at, y: world.groundHeight(at.x, at.z), ...CAR_BOX });
+    }
+    const mine = controls.car();
+    if (mine && near(mine.x, mine.z)) boxes.push({ x: mine.x, y: mine.y, z: mine.z, heading: mine.heading, ...CAR_BOX });
+    for (const c of coachService.coaches)
+      if (near(c.mesh.position.x, c.mesh.position.z)) boxes.push({ ...carPose(c.mesh), ...COACH_BOX });
+    for (const tr of trains)
+      for (const car of tr.cars) if (near(car.position.x, car.position.z)) boxes.push({ ...carPose(car), ...TRAIN_BOX });
+    return { solids: obstacles ? { index: obstacles, spans } : undefined, boxes };
+  });
   // compile an interior's shaders now, on a sample room, so the first door you go through doesn't stall
   {
     const sample = world.buildings.find((b) => b.door && occupantKind(b.kind) === "resident");
@@ -3116,6 +3135,10 @@ async function start(): Promise<void> {
           const back = Math.max(16, AIRCRAFT[ownPlane.kind].length * 1.4), up = Math.max(4.5, AIRCRAFT[ownPlane.kind].length * 0.25);
           camera.position.set(ownPlane.x - fx * back, ownPlane.y + up - fy * back, ownPlane.z - fz * back);
           camera.position.y = Math.max(camera.position.y, airGround(camera.position.x, camera.position.z) + 1.5);
+          // (not through a hangar or a hill behind it: in from over the plane as far as the first, eased back out)
+          const over = { x: ownPlane.x, y: ownPlane.y + 2, z: ownPlane.z };
+          planeReach = easeReach(planeReach, clearView(over, camera.position, { solids: obstacles ? { index: obstacles, spans } : undefined, ground: airGround }), dt);
+          camera.position.set(over.x + (camera.position.x - over.x) * planeReach, over.y + (camera.position.y - over.y) * planeReach, over.z + (camera.position.z - over.z) * planeReach);
           camera.up.set(Math.sin(ownPlane.roll) * 0.25 * Math.cos(h), 1, -Math.sin(ownPlane.roll) * 0.25 * Math.sin(h)).normalize();
           camera.lookAt(ownPlane.x + fx * 30, ownPlane.y + fy * 30 + 1, ownPlane.z + fz * 30);
           camera.up.set(0, 1, 0);

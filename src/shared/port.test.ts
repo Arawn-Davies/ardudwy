@@ -320,3 +320,13 @@ test("natively, a carriage's ceiling lights and lit window band glow after dark 
   for (const name of ["ceilingLights", "trainWindows"]) expect(meshShape(car.getObjectByName(name) as InstanceType<typeof THREE.Mesh>).glow, name).toBe(1);
   expect(meshShape(car.getObjectByName("trainWindowsInside") as InstanceType<typeof THREE.Mesh>).glow).toBe(0); // (the glass from inside: never)
 });
+
+test("natively, a building behind you stops the camera this side of its wall, as the web game's", async () => {
+  const { setSolids } = await import("./port");
+  setSolids(blocksBin([{ f: square(-10, 1.5, 10, 12), top: 30 }]), 64);
+  const p = createPlayer(0, 0, flat, places);
+  let v = p.step(still, 1 / 60);
+  for (let k = 0; k < 30; k++) v = p.step(still, 1 / 60);
+  expect(v.camera.z).toBeLessThan(1.5);
+  setSolids(blocksBin([]), 64);
+});

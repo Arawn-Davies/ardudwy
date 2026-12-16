@@ -83,3 +83,11 @@ test("easing: in at once, out over a while", () => {
   expect(out).toBeCloseTo(0.3 + EASE_OUT * 0.1);
   expect(easeReach(0.95, 1, 1)).toBe(1);
 });
+
+test("a wall, fence or hedge (no span) is as high as a hedge over its ground: seen over above that, stops below", () => {
+  const wall = square(-5, 4, 5, 4.5);
+  const s = solids([wall]);
+  const ground = () => 10;
+  expect(clearView({ x: 0, y: 11.6, z: 0 }, { x: 0, y: 13, z: 8 }, { solids: s, ground })).toBe(1); // (over it: 12.3 m > 11.6 m)
+  expect(clearView({ x: 0, y: 11, z: 0 }, { x: 0, y: 11.2, z: 8 }, { solids: s, ground })).toBeLessThan(1);
+});

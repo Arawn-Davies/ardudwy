@@ -23,6 +23,7 @@ import { chooseDealers, dealerCorners } from "../items/dealers";
 import { makeDewi, steerDewi } from "../npc/dewi";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
 import { CAR_LENGTH, besideCar, carBeside, createTrainService } from "../world/trainService";
+import { type Box, type Probe, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, clearView, easeReach } from "../camera/clearView";
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "../world/carriage";
 import { createPassengers } from "../world/passengers";
 import { avoidPedestrians } from "../npc/pedestrians";
@@ -574,6 +575,8 @@ let hopObstacles: ObstacleIndex | undefined;
 let airTops: TopIndex | undefined;
 /** The buildings' and the castle's blocks: each one's bottom and top (obstacles.ts: what's drawn is solid). */
 let spans: Spans = new Map();
+let camReach = 1; // how far out the third-person camera is, of its full distance (drawn in by what's behind you)
+let planeReach = 1; // and the plane's chase camera
 /** Whether an aircraft at (x, y, z) has flown into something: below a building's or the castle's top, or (an
  * older bake, without tops) low down by anything solid, as before. */
 const flownInto = (x: number, y: number, z: number, ground: number) =>
@@ -1594,6 +1597,24 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       let cam: { x: number; y: number; z: number };
       let target: { x: number; y: number; z: number };
       const me = walker.pos;
+      // what the third-person camera stops short of, as the web game's: the solids, and the vehicles near you
+      const cameraProbe = (withBoxes: boolean): Probe => {
+        const boxes: Box[] = [];
+        const near = (x: number, z: number) => Math.abs(x - me.x) < CAMERA_NEAR && Math.abs(z - me.z) < CAMERA_NEAR;
+        if (withBoxes) {
+          for (const v of town?.traffic.poses() ?? []) if (near(v.x, v.z)) boxes.push({ x: v.x, y: ground(v.x, v.z), z: v.z, heading: v.heading, ...CAR_BOX });
+          if (near(car.x, car.z)) boxes.push({ x: car.x, y: car.y, z: car.z, heading: car.heading, ...CAR_BOX });
+          for (const c of coaches?.coaches ?? []) if (near(c.mesh.position.x, c.mesh.position.z)) boxes.push({ ...carPose(c.mesh), ...COACH_BOX });
+          for (const tr of trainService?.trains ?? []) for (const k of tr.cars) if (near(k.position.x, k.position.z)) boxes.push({ ...carPose(k), ...TRAIN_BOX });
+        }
+        return { solids: obstacles ? { index: obstacles, spans } : undefined, ground: floorAt, boxes };
+      };
+      /** `c` drawn in towards `pivot` as far as the first thing in the way, eased (in at once, out over a while). */
+      const clearOut = (pivot: { x: number; y: number; z: number }, c: { x: number; y: number; z: number }, reach: number) => ({
+        x: pivot.x + (c.x - pivot.x) * reach,
+        y: pivot.y + (c.y - pivot.y) * reach,
+        z: pivot.z + (c.z - pivot.z) * reach,
+      });
       if (mode === "fly") {
         // the free camera, as the web game's: the left stick moves, A rises and B sinks, L3 is fast
         yaw -= lx * speed * dt;
@@ -1650,6 +1671,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const back = Math.max(16, AIRCRAFT[plane.kind].length * 1.4), up = Math.max(4.5, AIRCRAFT[plane.kind].length * 0.25);
         cam = { x: plane.x - fx * back, y: plane.y + up - fy * back, z: plane.z - fz * back };
         cam.y = Math.max(cam.y, floorAt(cam.x, cam.z) + 1.5);
+        // (not through a hangar or a hill behind it, as the web game's)
+        const over = { x: plane.x, y: plane.y + 2, z: plane.z };
+        planeReach = easeReach(planeReach, clearView(over, cam, cameraProbe(false)), dt);
+        cam = clearOut(over, cam, planeReach);
         target = { x: plane.x + fx * 30, y: plane.y + fy * 30 + 1, z: plane.z + fz * 30 };
         planeRoll = plane.roll * 0.25;
         me.x = plane.x;
@@ -1672,8 +1697,11 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         lookRound = lx ? lookRound - lx * speed * dt : lookRound * Math.max(0, 1 - dt * 2);
         pitch = Math.min(0.2, Math.max(-0.7, pitch - ly * speed * dt));
         yaw = car.heading + lookRound;
-        const c = chaseCamera(car, yaw, pitch, CHASE_DISTANCE, CHASE_LIFT);
-        c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE);
+        const c0 = chaseCamera(car, yaw, pitch, CHASE_DISTANCE, CHASE_LIFT);
+        c0.y = Math.max(c0.y, floorAt(c0.x, c0.z) + CAMERA_CLEARANCE);
+        const pivot = { x: car.x, y: car.y + 1.2, z: car.z }; // (not through a wall, a bank or a bus behind)
+        camReach = easeReach(camReach, clearView(pivot, c0, cameraProbe(true)), dt);
+        const c = clearOut(pivot, c0, camReach);
         cam = c;
         const dir = lookDirection(yaw, pitch); // the camera looks where it's turned, as the web game's
         target = { x: c.x + dir.x, y: c.y + dir.y, z: c.z + dir.z };
@@ -1730,6 +1758,11 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           // (riding a bus or coach: behind and over it, as the web game's; on foot over your shoulder)
           c = onBus !== undefined ? chaseCamera(me, yaw, pitch, RIDE_DISTANCE, RIDE_LIFT) : followCamera(me, yaw, pitch, FOLLOW_DISTANCE, SHOULDER);
           c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE); // never under the ground
+          // not through what's behind you, as the web game's (not under a parachute: what's far below isn't behind you)
+          const head = { x: me.x, y: me.y + 1.6, z: me.z };
+          camReach = parachute ? 1 : easeReach(camReach, clearView(head, c, cameraProbe(true)), dt);
+          const held = clearOut(head, c, camReach);
+          c.set(held.x, held.y, held.z);
         }
         cam = c;
         const dir = lookDirection(yaw, pitch);

@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { EYE_CLEARANCE, flyInput, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
 import { keepInside } from "../world/interiors";
+import { type Probe, clearView, easeReach } from "../camera/clearView";
 import { coast, driveStep } from "./drive";
 import { CHASE_LIFT, CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, stepWalker, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
 
@@ -87,6 +88,8 @@ export function attachControls(
   setUse(fn: () => boolean): void;
   /** The footprint you are inside, which the camera stays within, or undefined outdoors. */
   setIndoors(points: number[] | undefined): void;
+  /** What can be in the camera's way about here (the world's solids and the vehicles near you), for it to stop short of. */
+  setCameraProbe(probe: () => Probe): void;
   /** While true the mouse does not turn the view (something else, such as the weapon wheel, has it). */
   holdLook(held: boolean): void;
   /** Analogue input from a controller: stick movement (-1 to 1) and triggers (0 to 1), added to the keys. */
@@ -136,6 +139,15 @@ export function attachControls(
   let use: () => boolean = () => false;
   let pace = 1;
   let indoors: number[] | undefined;
+  let cameraProbe: () => Probe = () => ({});
+  /** The camera out from `pivot` towards where it is (`p`), as far as the first thing in the way allows, eased. */
+  const clearOut = (pivot: { x: number; y: number; z: number }, p: THREE.Vector3, dt: number) => {
+    const reach = clearView(pivot, p, { ...cameraProbe(), ground: floorAt });
+    camReach = easeReach(camReach, reach, dt);
+    p.x = pivot.x + (p.x - pivot.x) * camReach;
+    p.y = pivot.y + (p.y - pivot.y) * camReach;
+    p.z = pivot.z + (p.z - pivot.z) * camReach;
+  };
   let lookHeld = false;
   let tell: (text: string) => void = () => {};
   let summonGuard: () => boolean = () => false;
@@ -446,6 +458,9 @@ export function attachControls(
     holdLook: (h: boolean) => {
       lookHeld = h;
     },
+    setCameraProbe: (probe: () => Probe) => {
+      cameraProbe = probe;
+    },
     setIndoors: (points: number[] | undefined) => {
       indoors = points;
     },
@@ -564,6 +579,7 @@ export function attachControls(
         pitch = Math.min(0.2, Math.max(-0.7, pitch));
         p.copy(chaseCamera(car, yaw, pitch, CHASE_DISTANCE, CHASE_LIFT));
         keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
+        clearOut({ x: car.x, y: car.y + 1.2, z: car.z }, p, dt); // (not through a wall, a bank or a bus behind)
       } else if (mode === "fly") {
         stepFly(
           p,
@@ -618,34 +634,13 @@ export function attachControls(
         } else {
           // (riding a bus or coach: behind and over it, as the chase camera; on foot over your shoulder)
           p.copy(rideView ? chaseCamera(walker.pos, yaw, pitch, RIDE_DISTANCE, RIDE_LIFT) : followCamera(walker.pos, yaw, pitch, FOLLOW_DISTANCE, SHOULDER));
-          // not inside a building behind you (it swung in through the wall, and showed the room within): out from
-          // your head along the line to it, as far as the first building, and its height drawn in with it. Only
-          // buildings (a tree, a lamp or a car behind you made it jump in and out); eased back out, not snapped;
-          // not under a parachute (whatever's far below isn't behind you)
+          // not through what's behind you (a building, a wall or a fence higher than the line, the ground, a car):
+          // out from your head as far as the first of them, 0.3 m short; in at once, eased back out; not under a
+          // parachute (whatever's far below isn't behind you)
           const head = { x: walker.pos.x, y: walker.pos.y + 1.6, z: walker.pos.z };
-          let reach = 1;
-          const blocked = (t: number) => {
-            const qx = head.x + (p.x - head.x) * t, qz = head.z + (p.z - head.z) * t;
-            const c = solidAt(qx, qz, 0.12, "buildings"); // (narrower than you: hugging a wall isn't "blocked")
-            return Math.hypot(c.x - qx, c.z - qz) > 0.01;
-          };
-          if (!parachute)
-            for (let k = 1; k <= 20; k++) {
-              if (!blocked(k / 20)) continue; // (in twentieths: a corner cut short could fall between tenths)
-              // the last clear point before it, to a centimetre or so (a floor here put the camera past the wall)
-              let lo = (k - 1) / 20, hi = k / 20;
-              for (let i = 0; i < 6; i++) {
-                const mid = (lo + hi) / 2;
-                if (blocked(mid)) hi = mid;
-                else lo = mid;
-              }
-              reach = lo;
-              break;
-            }
-          camReach = reach < camReach ? reach : Math.min(reach, camReach + 2.4 * dt); // in at once, out over half a second
-          p.x = head.x + (p.x - head.x) * camReach;
-          p.y = head.y + (p.y - head.y) * camReach;
-          p.z = head.z + (p.z - head.z) * camReach;
+          keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE); // (where it wants to be: never under the ground)
+          if (!parachute) clearOut(head, p, dt);
+          else camReach = 1;
           // and held off any wall it's come up against (right up to one, its near edge cut into the room)
           if (!parachute && camReach < 1) {
             const off = solidAt(p.x, p.z, 0.4, "buildings");

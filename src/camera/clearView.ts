@@ -6,10 +6,22 @@ export const CLEAR_GAP = 0.3;
 export const EASE_OUT = 2.4;
 /** A footprint no wider than this both ways (a trunk, a lamp post) doesn't stop the camera: you see past it. */
 const THIN = 0.7;
+/**
+ * A footprint with no span (a wall, a fence, a hedge: the bake has no heights for them) is taken as high as the
+ * tallest of them, a hedge, over its ground, so the camera sees over them; with no ground to go by, all the way up.
+ */
+const BARRIER_TOP = 1.6;
 /** The ground is sampled along the line this often, metres. */
 const GROUND_STEP = 0.5;
 
 type V3 = { x: number; y: number; z: number };
+
+/** Vehicles nearer you than this, across and along, are looked for in the camera's way, metres. */
+export const CAMERA_NEAR = 60;
+/** The vehicles' blocks, as drawn (a car; a coach or bus, 11.5 by 2.5 by 3.2; a train's car, 23 m and its roof at 3.7). */
+export const CAR_BOX = { halfW: 0.9, halfL: 2.1, height: 1.5 };
+export const COACH_BOX = { halfW: 1.25, halfL: 5.75, height: 3.2 };
+export const TRAIN_BOX = { halfW: 1.4, halfL: 11.5, height: 3.7 };
 
 /**
  * A block standing on the ground at (x, y, z), turned to `heading` as a mesh's rotation.y: `halfW` across
@@ -122,7 +134,8 @@ export function clearView(pivot: V3, wanted: V3, probe: Probe): number {
       }
       if (x1 - x0 <= THIN && z1 - z0 <= THIN) return;
       const s = spans.get(f);
-      first = Math.min(first, hitFootprint(pivot, wanted, f, s ? s.bottom : -Infinity, s ? s.top : Infinity));
+      const top = s ? s.top : probe.ground ? probe.ground((x0 + x1) / 2, (z0 + z1) / 2) + BARRIER_TOP : Infinity;
+      first = Math.min(first, hitFootprint(pivot, wanted, f, s ? s.bottom : -Infinity, top));
     });
   }
 
