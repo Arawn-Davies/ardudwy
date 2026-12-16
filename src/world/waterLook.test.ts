@@ -46,7 +46,7 @@ test("the port hands the native renderer the same GLSL and window", async () => 
 
 test("the boats bob on the waves the shader draws: its slopes are the gradient of waveHeight, from one table", async () => {
   const { WAVES, waveHeight } = await import("./waterLook");
-  for (const { k, a, w } of WAVES) expect(WATER_GLSL).toContain(`s += ${a} * k * cos(dot(k, p) + t * ${w.toFixed(1)});`);
+  for (const { a, w } of WAVES) expect(WATER_GLSL).toContain(`s += ${a} * k * cos(dot(k, p) + t * ${w.toFixed(1)});`);
   // the shader's slope formula (sum a k cos) against waveHeight's numerical gradient
   const x = 12.3, z = -45.6, t = 7.8, e = 1e-4;
   const slope = WAVES.reduce((s, { k, a, w }) => [s[0] + a * k[0] * Math.cos(k[0] * x + k[1] * z + t * w), s[1] + a * k[1] * Math.cos(k[0] * x + k[1] * z + t * w)], [0, 0]);
