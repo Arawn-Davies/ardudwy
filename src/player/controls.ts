@@ -4,7 +4,7 @@ import { EYE_CLEARANCE, flyInput, keepAboveGround, stepFly } from "../camera/fly
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
 import { keepInside } from "../world/interiors";
 import { coast, driveStep } from "./drive";
-import { CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, type Walker, followCamera, stepWalker, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
+import { CHASE_LIFT, CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, stepWalker, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive" | "pilot";
 export type ControlState = {
@@ -62,6 +62,8 @@ export function attachControls(
   /** Put you on foot at (x, z), out of the car. */
   /** Put you on foot at (x, z), out of whatever you were in; `exact`, just there (carried on a train). */
   respawn(x: number, z: number, exact?: boolean): void;
+  /** Riding a bus or coach (or not): the camera behind and over it, not over your shoulder. */
+  setRideView(on: boolean): void;
   /** Turn to look along `yaw` and `pitch`. */
   look(yaw: number, pitch: number): void;
   /** Everything needed to put you back where you were. */
@@ -259,6 +261,7 @@ export function attachControls(
     placeCar(spots[0].x, spots[0].z, heading);
     return "right beside you";
   };
+  let rideView = false; // (riding a bus or coach: the chase camera)
   let camReach = 1; // how far out the walking camera is, of its full distance (drawn in by a building behind you)
   let startView = true; // still on the view the game starts on (no save, not yet walked)
   const startWalking = (x: number, y: number, z: number, exact = false) => {
@@ -448,6 +451,9 @@ export function attachControls(
       yaw = y;
       pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, p));
     },
+    setRideView: (on: boolean) => {
+      rideView = on;
+    },
     respawn: (x: number, z: number, exact = false) => {
       if (car) car.speed = 0;
       startWalking(x, floorAt(x, z), z, exact);
@@ -525,7 +531,7 @@ export function attachControls(
       if (mode === "drive" && car) {
         yaw = car.heading + look;
         pitch = Math.min(0.2, Math.max(-0.7, pitch));
-        p.copy(followCamera(new THREE.Vector3(car.x, car.y, car.z), yaw, pitch, CHASE_DISTANCE));
+        p.copy(chaseCamera(car, yaw, pitch, CHASE_DISTANCE, CHASE_LIFT));
         keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
       } else if (mode === "fly") {
         stepFly(
@@ -575,7 +581,8 @@ export function attachControls(
           p.z = held.z;
           p.y = Math.min(p.y, walker.pos.y + INDOOR_HEIGHT);
         } else {
-          p.copy(followCamera(walker.pos, yaw, pitch, FOLLOW_DISTANCE, SHOULDER));
+          // (riding a bus or coach: behind and over it, as the chase camera; on foot over your shoulder)
+          p.copy(rideView ? chaseCamera(walker.pos, yaw, pitch, RIDE_DISTANCE, RIDE_LIFT) : followCamera(walker.pos, yaw, pitch, FOLLOW_DISTANCE, SHOULDER));
           // not inside a building behind you (it swung in through the wall, and showed the room within): out from
           // your head along the line to it, as far as the first building, and its height drawn in with it. Only
           // buildings (a tree, a lamp or a car behind you made it jump in and out); eased back out, not snapped;

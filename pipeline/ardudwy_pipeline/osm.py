@@ -168,6 +168,8 @@ def load_snapshot(path: Path) -> dict:
         if more.get("crs") != "EPSG:27700":
             raise ValueError(f"{extra}: additions must be in EPSG:27700, got {more.get('crs')}")
         snap["ways"] = list(snap.get("ways", [])) + list(more.get("ways", []))
+        # (and place names OSM hasn't got as place nodes: Glan-y-Wern, Tygwyn)
+        snap["places"] = list(snap.get("places", [])) + list(more.get("places", []))
     return snap
 
 

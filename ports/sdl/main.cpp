@@ -586,6 +586,7 @@ int main(int argc, char** argv) {
           if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && (app.menuOpen() || app.bigMapOpen()) && e.button.button == SDL_BUTTON_LEFT) {
             toDrawable(float(e.button.x), float(e.button.y), pointerX, pointerY);
             pressed.click = true;  // (the menu's: it's used with the pointer free)
+            if (e.button.clicks >= 2) pressed.doubleClick = true;  // (the large map's "go there", as the web game's)
           }
           if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && e.button.button == SDL_BUTTON_LEFT) freeDrag = true;
           if (e.type == SDL_MOUSEBUTTONDOWN) {
@@ -642,9 +643,10 @@ int main(int argc, char** argv) {
           scriptedPoint = {m.motion.x, m.motion.y};
           SDL_PushEvent(&m);
         }
-        if (p == "click" || p == "release") {  // the left mouse button, through the same events as a real one
+        if (p == "click" || p == "dblclick" || p == "release") {  // the left mouse button, through the same events as a real one
           SDL_Event m{};
-          m.type = p == "click" ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+          m.type = p == "release" ? SDL_MOUSEBUTTONUP : SDL_MOUSEBUTTONDOWN;
+          m.button.clicks = p == "dblclick" ? 2 : 1;  // (the second press of a double-click)
           m.button.button = SDL_BUTTON_LEFT;
           m.button.which = 0;
           m.button.x = scriptedPoint.first;  // (where the scripted pointer last went)

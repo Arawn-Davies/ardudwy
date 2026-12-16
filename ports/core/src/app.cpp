@@ -271,6 +271,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   }
   pointerX_ = pad.pointerX;
   pointerY_ = pad.pointerY;
+  keyboard_ = pad.keyboard;
   // the menu: + opens and shuts it; while it's open the game stands still
   const bool mUp = pad.up || kUp, mDown = pad.down || kDown, mLeft = pad.left || kLeft, mRight = pad.right || kRight;
   const char* cmd = escBack ? "back" : pad.plus && !escDialog ? "toggle" : !menu_.open ? nullptr : pad.b ? "back" : pad.a ? "choose" : mUp ? "up" : mDown ? "down" : mLeft ? "left" : mRight ? "right" : nullptr;
@@ -323,7 +324,13 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
         bigX_ += panX * dt * bigRange_ * 0.6f;
         bigZ_ += panY * dt * bigRange_ * 0.6f;
       }
-      if (pad.x) {
+      // a double-click on the map: you, at the spot under the pointer (the web game's)
+      if (pad.doubleClick && pad.pointerX >= bigMapX0_ && pad.pointerX <= bigMapX0_ + bigMapWidth_ && pad.pointerY >= bigMapY0_ && pad.pointerY <= bigMapY0_ + bigMapHeight_) {
+        const float perPixel = bigRange_ / std::max(1.0f, bigMapWidth_);
+        const float cx = bigPanned_ ? bigX_ : view_.x, cz = bigPanned_ ? bigZ_ : view_.z;
+        script_->teleport(cx + (pad.pointerX - (bigMapX0_ + bigMapWidth_ / 2)) * perPixel, cz + (pad.pointerY - (bigMapY0_ + bigMapHeight_ / 2)) * perPixel);
+        bigOpen_ = false;
+      } else if (pad.x) {
         script_->teleport(bigPanned_ ? bigX_ : view_.x, bigPanned_ ? bigZ_ : view_.z);
         bigOpen_ = false;
       }
@@ -933,6 +940,9 @@ void App::drawBigMap(int width, int height) {
   const float x0 = pad, y0 = pad + 24 * s, w = width - 2 * pad, h = height - 2 * pad - 24 * s;
   const float cx = bigPanned_ ? bigX_ : view_.x, cz = bigPanned_ ? bigZ_ : view_.z;
   bigMapWidth_ = w;
+  bigMapX0_ = x0;
+  bigMapY0_ = y0;
+  bigMapHeight_ = h;
   text_->begin(width, height);
   text_->rect(0, 0, float(width), float(height), glm::vec3(0), 0.6f);
   text_->end();
@@ -947,7 +957,10 @@ void App::drawBigMap(int width, int height) {
     text_->rect(x0 + w / 2 - 1, y0 + h / 2 - 8 * s, 2, 16 * s, glm::vec3(1));
   }
   // (along the foot of the screen, clear of the stats box and the HUD)
-  writeOutlined("Map · drag or left stick: move · wheel or D-pad left/right: zoom · A: back to you · X: go there · B: close", width / 2.0f, height - 10 * s, 15 * s, glm::vec3(1), 0.5f);
+  // (the keys and mouse named when they were used last, as the web game's; the controller's buttons otherwise)
+  writeOutlined(keyboard_ ? "Map · drag to move · scroll to zoom · double-click to go there · Space: back to you · G: go to the middle · M: close"
+                          : "Map · drag or left stick: move · wheel or D-pad left/right: zoom · A: back to you · X: go there · B: close",
+                width / 2.0f, height - 10 * s, 15 * s, glm::vec3(1), 0.5f);
   text_->end();
 }
 
