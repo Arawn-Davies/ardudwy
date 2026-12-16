@@ -167,3 +167,25 @@ def test_a_sliver_of_a_building_gets_no_door(cfg, rasters):
     sliver = [(0, 0), (10, 0), (10, 0.6), (0, 0.6), (0, 0)]
     b = build_buildings(snap(way(9, sliver, building="yes")), cfg, *rasters)[0]
     assert "door" not in b
+
+
+def test_recovery_searches_each_detailed_area_not_the_box_round_them_all(cfg, rasters, monkeypatch):
+    # areas miles apart (the coast and Bala): one window round them all is a billion 1 m cells; each area's own
+    # window (within the tiles) is searched instead, and a roof in two areas' overlap is found once
+    from dataclasses import replace
+
+    from ardudwy_pipeline import buildings
+
+    windows = []
+    real = buildings.find_unmapped_buildings
+
+    def spy(dsm, dtm, window, mapped, avoid=()):
+        windows.append(window)
+        return real(dsm, dtm, window, mapped, avoid)
+
+    monkeypatch.setattr(buildings, "find_unmapped_buildings", spy)
+    e0, n0 = cfg.origin_e, cfg.origin_n
+    split = replace(cfg, areas=((e0 - 300, n0 - 300, e0 + 8, n0 + 300), (e0 - 2, n0 - 300, e0 + 300, n0 + 300)))
+    out = build_buildings(snap(way(8, square(40, 40), building="yes")), split, *rasters, recover=True)
+    assert len(windows) == 2 and all(w[2] - w[0] < 400 for w in windows)
+    assert [b["id"] for b in out] == [8, -1]  # the fixture's block, across both areas' overlap: once

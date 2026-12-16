@@ -8,6 +8,8 @@ one and writes it, in world metres, to public/world/railway.json.
 
 from typing import Callable
 
+from .grid import on_tiles
+
 
 def railway_query(south: float, west: float, north: float, east: float) -> str:
     bbox = f"{south:.5f},{west:.5f},{north:.5f},{east:.5f}"
@@ -117,11 +119,58 @@ def _distance_to_line(p: list[float], line: list[list[float]]) -> float:
     return best
 
 
+RUN_ON = 3000.0  # metres of line kept past the last station on the map at each end: out of sight from it (signalling.ts SIGHT, 2 km, and its edge), so trains there come and go unseen
+
+
+def _along(p: list[float], line: list[list[float]], acc: list[float]) -> float:
+    """Metres along `line` (cumulative lengths `acc`) of the point on it nearest `p`."""
+    best, at = float("inf"), 0.0
+    for i, (a, b) in enumerate(zip(line, line[1:])):
+        dx, dz = b[0] - a[0], b[1] - a[1]
+        l2 = dx * dx + dz * dz or 1.0
+        t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2))
+        d = (a[0] + dx * t - p[0]) ** 2 + (a[1] + dz * t - p[1]) ** 2
+        if d < best:
+            best, at = d, acc[i] + t * (acc[i + 1] - acc[i])
+    return at
+
+
+def _cut(line: list[list[float]], lo: float, hi: float) -> list[list[float]]:
+    """The stretch of `line` from `lo` to `hi` metres along it."""
+    acc = [0.0]
+    for a, b in zip(line, line[1:]):
+        acc.append(acc[-1] + ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5)
+
+    def at(m: float) -> list[float]:
+        for i in range(len(line) - 1):
+            if acc[i + 1] >= m:
+                t = (m - acc[i]) / ((acc[i + 1] - acc[i]) or 1.0)
+                return [line[i][0] + (line[i + 1][0] - line[i][0]) * t, line[i][1] + (line[i + 1][1] - line[i][1]) * t]
+        return line[-1]
+
+    lo, hi = max(lo, 0.0), min(hi, acc[-1])
+    return [at(lo), *(p for p, a in zip(line, acc) if lo < a < hi), at(hi)]
+
+
 def build_railway(snap: dict, cfg) -> dict:
     def world(e: float, n: float) -> list[float]:
         return [round(float(e - cfg.origin_e), 2), round(float(cfg.origin_n - n), 2)]
 
     line, loops = chain_with_loops([r["points"] for r in snap["rails"]])
+    stops = [
+        s for s in snap["stations"]
+        if _distance_to_line(s["point"], line) <= STATION_REACH
+        and on_tiles(*world(*s["point"]), cfg)  # (the line runs on off the map; its stations there aren't stops)
+    ]
+    # trains run at the real speed under the game's quick clock: miles of line off the map are hours of a run
+    # nobody sees, holding up the signalling for the trains that are; the line stops a little past its end stations
+    if stops and len(line) > 1:
+        acc = [0.0]
+        for a, b in zip(line, line[1:]):
+            acc.append(acc[-1] + ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5)
+        al = [_along(s["point"], line, acc) for s in stops]
+        line = _cut(line, min(al) - RUN_ON, max(al) + RUN_ON)
+        loops = [lp for lp in loops if _distance_to_line(lp[0], line) <= 1 and _distance_to_line(lp[-1], line) <= 1]
     flat = [v for p in line for v in world(*p)]
     ref_of = {tuple(map(tuple, r["points"])): r.get("ref", "") for r in snap["rails"]}
 
@@ -134,8 +183,7 @@ def build_railway(snap: dict, cfg) -> dict:
         "line": flat,
         "stations": [
             {"name": s["name"], **dict(zip(("x", "z"), world(*s["point"])))}
-            for s in snap["stations"]
-            if _distance_to_line(s["point"], line) <= STATION_REACH
+            for s in stops
         ],
         "platforms": [[v for p in pl["points"] for v in world(*p)] for pl in snap["platforms"]],
         "crossings": [world(*c) for c in snap["crossings"]],

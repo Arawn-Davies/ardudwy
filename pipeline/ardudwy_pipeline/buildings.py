@@ -7,7 +7,7 @@ import numpy as np
 
 from .config import WorldConfig
 from .geometry import area as _area
-from .grid import bng_to_world, on_tiles
+from .grid import _areas, bng_to_world, on_tiles
 from .roads import EDGE_MARGIN, road_kind, tile_extent
 from .roofs import find_unmapped_buildings
 from .geometry import inside as _inside
@@ -147,7 +147,17 @@ def build_buildings(
             and len(w["points"]) >= 4
             and w["points"][0] == w["points"][-1]
         ]
-        for k, outline in enumerate(find_unmapped_buildings(dsm, dtm, window, mapped, woodland)):
+        # each detailed area's own window (within the tiles), not one box round them all (the coast to Bala is a
+        # billion 1 m cells); what one area finds counts as mapped for the next, so a roof in two areas' overlap is
+        # found once; then north to south and west to east over them all, as one window would have them
+        found: list = []
+        for a_e0, a_n0, a_e1, a_n1 in _areas(cfg):
+            w = (max(window[0], a_e0), max(window[1], a_n0), min(window[2], a_e1), min(window[3], a_n1))
+            if w[2] - w[0] < 1 or w[3] - w[1] < 1:
+                continue
+            found += find_unmapped_buildings(dsm, dtm, w, mapped + found, woodland)
+        found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
+        for k, outline in enumerate(found):
             ways.append({"id": -(k + 1), "tags": {"building": "yes"}, "points": outline, "lidar": True})
     for way in ways:
         if "building" not in way["tags"]:
