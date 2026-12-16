@@ -23,6 +23,7 @@ import { chooseDealers, dealerCorners } from "../items/dealers";
 import { makeDewi, steerDewi } from "../npc/dewi";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
 import { CAR_LENGTH, besideCar, carBeside, createTrainService } from "../world/trainService";
+import { createDryKeeper } from "../world/keepDry";
 import { type Box, type Probe, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, clearView, easeReach } from "../camera/clearView";
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "../world/carriage";
 import { createPassengers } from "../world/passengers";
@@ -822,9 +823,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       lastCam = { ...sv.camera };
     },
   };
-  let lastDry = { x, z };
+  const keepDry = createDryKeeper();
   let lastCarAt = { x, z }, lastWalkerAt = { x, z };
-  let carRef: Car | undefined; // the car lastCarAt and lastDry belong to: a new car (stolen, brought, loaded) starts afresh
+  let carRef: Car | undefined; // the car lastCarAt belongs to: a new car (stolen, brought, loaded) starts afresh (its last dry spot too: keepDry)
   /** Where a mover may be: `probe` only asks (a parking spot), and moves nothing on. */
   const solidAt = (px: number, pz: number, radius: number, probe: boolean | "hop" = false) => {
     // only asking (a parking spot): not a move. A jump ("hop") is a move, over the fences
@@ -832,7 +833,6 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     if (radius >= 0.5 && car !== carRef) {
       carRef = car;
       lastCarAt = { x: car.x, z: car.z };
-      lastDry = { x: car.x, z: car.z };
     }
     // your body against the blocks, as drawn (obstacles.ts): over, under or stood on them, else in your way;
     // the move judged as one, from where you were
@@ -863,8 +863,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     // there) may drive out of it
     if (radius >= 0.5) {
       // (stranded in water, by a surge or a save: only out, never deeper; no driving off to sea)
-      if (wetAt(floorAt, clear.x, clear.z) && (!wetAt(floorAt, lastDry.x, lastDry.z) || floorAt(clear.x, clear.z) < floorAt(lastDry.x, lastDry.z) - 0.01)) return { ...lastDry };
-      lastDry = clear;
+      const kept = keepDry(car, clear, (x, z) => wetAt(floorAt, x, z), floorAt); // (keepDry.ts, as the web game's)
+      if (kept !== clear) return kept;
     }
     // on foot, the people in the street too: you walk round them, not through them (as the web game's)
     if (radius < 0.5 && townPeople && !indoors) clear = avoidPedestrians(clear.x, clear.z, radius, nearPeople, townPeople.graph);

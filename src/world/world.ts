@@ -19,7 +19,7 @@ import { splitTerraces } from "./terraces";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
-import { type Water, buildWaterGeometry, parseWater } from "./water";
+import { type Water, WATER_LIFT, buildWaterGeometry, parseWater } from "./water";
 import { detailWanted } from "./surfaces";
 import { applyLook } from "./applyLook";
 import { graphicsWanted } from "../ui/graphics";
@@ -114,7 +114,6 @@ const BACKDROP_STRIDE = 1;
 const ROAD_LIFT = 0.15; // metres above the terrain
 const ROAD_COLOURS: Record<Surface, number> = { paved: 0x3c3f42, track: 0x8a7a5e, path: 0xb5a98c };
 const WATER_COLOUR = 0x3f6478;
-const WATER_LIFT = 0.05;
 const STRUCTURE_FOOTING = 0.5; // metres the castle walls continue below ground
 const BUILDING_FOOTING = 2.5; // deeper for buildings, which are also seen on coarser distant terrain
 

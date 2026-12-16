@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { type Water, buildWaterGeometry, indexWater, parseWater, waterSurface } from "./water";
+import { type Water, buildWaterGeometry, indexWater, WATER_LIFT, parseWater, waterSurface } from "./water";
 
 const pond = { id: 3, level: 27.4, points: [0, 0, 10, 0, 10, 10, 0, 10] };
 
@@ -58,6 +58,11 @@ describe("waterSurface: where the water is, the same answer in both games", () =
     expect(waterSurface(50, 50, 50, sea, index), "the island").toBeUndefined();
     expect(waterSurface(10, 10, 51, sea, index), "(a bank inside its outline)").toBeUndefined();
     expect(waterSurface(150, 10, 50, sea, index)).toBeUndefined();
+  });
+  it("a lake is wet only where it's drawn: ground standing above its sheet (WATER_LIFT over its level) is bank, drawn over it", () => {
+    expect(waterSurface(10, 10, 50 + WATER_LIFT - 0.01, sea, index), "(just under the sheet: water)").toBe(50);
+    expect(waterSurface(10, 10, 50 + WATER_LIFT + 0.05, sea, index), "(ground over the sheet hides it: bank)").toBeUndefined();
+    expect(waterSurface(10, 10, 50.3, sea, index), "(the reservoir's 35 such samples)").toBeUndefined();
   });
   it("a surge: the sea higher, over the low ground", () => {
     expect(waterSurface(500, 500, 1.2, sea + 1.5, index)).toBe(sea + 1.5);

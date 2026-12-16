@@ -25,6 +25,7 @@ import { buildMotorbikeMesh, turnMotorbike } from "./items/motorbikeMesh";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "./items/bikeMesh";
 import { alarm, damage } from "./npc/behaviour";
 import { vehiclePose } from "./npc/traffic";
+import { createDryKeeper } from "./world/keepDry";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
@@ -348,7 +349,7 @@ async function start(): Promise<void> {
   let lastCarAt: { x: number; z: number } | undefined;
   let gateLeftWarned = false;
   let solidRebuild: (() => void) | undefined;
-  let lastDry = { x: 0, z: 0 };
+  const keepDry = createDryKeeper();
   let waterIndex: WaterIndex = [];
   /** Water a car can't drive into: a lake or the reservoir, or the sea where the ground is below it. */
   // (water.ts waterSurface, as the ports': the sea, or a storm surge over the low ground; a lake, but not its
@@ -408,8 +409,9 @@ async function start(): Promise<void> {
       // no driving into water: the car stops at the bank of a lake, the reservoir or the sea
       if (radius >= ON_FOOT) {
         // (stranded in water by a surge: only out, never deeper, as the Switch's; it was frozen till it went down)
-        if (wet(clear.x, clear.z) && (!wet(lastDry.x, lastDry.z) || world.groundHeight(clear.x, clear.z) < world.groundHeight(lastDry.x, lastDry.z) - 0.01)) clear = { ...lastDry };
-        else lastDry = { x: clear.x, z: clear.z };
+        // (a new, stolen or summoned car starts its last dry spot where it is: keepDry.ts, as the port's)
+        const mine = controls.car();
+        if (mine) clear = keepDry(mine, clear, wet, (x, z) => world.groundHeight(x, z));
       }
       // the traffic is solid: you and your car are pushed clear of it
       for (const p of trafficPoses) {
