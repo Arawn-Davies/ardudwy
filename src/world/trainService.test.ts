@@ -283,10 +283,14 @@ test("a carriage is hollow: from a seat you see out through the window band, not
     // (from a window seat at a sitter's camera height, straight out of the side)
     lit.set(new THREE.Vector3(seat.x, SEAT_HEIGHT + 1.2, seat.z), new THREE.Vector3(Math.sign(seat.x), 0, 0));
     const hit = lit.intersectObject(car, true)[0];
-    expect(hit.object.name).toBe("trainWindows");
+    expect(hit.object.name).toBe("trainWindowsInside"); // (the glass's inside face: see-through, never lit)
     const m = (hit.object as THREE.Mesh).material as THREE.MeshStandardMaterial;
     expect(m.transparent).toBe(true);
     expect(m.opacity).toBeLessThan(0.6);
+    expect(m.emissive.getHex()).toBe(0);
+    // from outside, looking in at the same seat, it's the lit band you see
+    lit.set(new THREE.Vector3(seat.x + Math.sign(seat.x) * 3, SEAT_HEIGHT + 1.2, seat.z), new THREE.Vector3(-Math.sign(seat.x), 0, 0));
+    expect(lit.intersectObject(car, true)[0].object.name).toBe("trainWindows");
   }
   // and nothing across the aisle at that height: no slab through the middle of the car
   lit.set(new THREE.Vector3(0, SEAT_HEIGHT + 1.2, 0), new THREE.Vector3(0, -1, 0));

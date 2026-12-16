@@ -79,9 +79,16 @@ export function buildTrainCar(front: boolean): THREE.Group {
   g.add(named(new THREE.Mesh(bodyG, grey), "body"));
   const stripe = new THREE.Mesh(mergeGeometries([-1, 1].map((s) => box(0.04, 0.35, bodyLen, s * (SIDE + 0.05), 1.45, zMid)))!, red);
   // (its own glass, see-through: lit after dark, which the doors' panes and the cab's screen aren't)
-  const windowGlass = new THREE.MeshStandardMaterial({ color: 0x2a3a48, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.35, depthWrite: false });
-  const windows = named(new THREE.Mesh(mergeGeometries([-1, 1].map((s) => box(0.03, BAND_HI - BAND_LO, glassLen, s * SIDE, (BAND_LO + BAND_HI) / 2, noseLen / 2)))!, windowGlass), "trainWindows");
-  g.add(stripe, windows);
+  // (each pane one-sided, twice: its outside face lit after dark, as the whole band was; its inside one plain glass,
+  // so from your seat you see out, not into a lit amber sheet)
+  const pane = (s: number, out: boolean) =>
+    new THREE.PlaneGeometry(glassLen, BAND_HI - BAND_LO)
+      .rotateY(s * (out ? 1 : -1) * (Math.PI / 2))
+      .translate(s * (SIDE + (out ? 0.015 : -0.015)), (BAND_LO + BAND_HI) / 2, noseLen / 2);
+  const glassLook = { color: 0x2a3a48, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.35, depthWrite: false };
+  const windows = named(new THREE.Mesh(mergeGeometries([-1, 1].map((s) => pane(s, true)))!, new THREE.MeshStandardMaterial(glassLook)), "trainWindows");
+  const inside = named(new THREE.Mesh(mergeGeometries([-1, 1].map((s) => pane(s, false)))!, new THREE.MeshStandardMaterial(glassLook)), "trainWindowsInside");
+  g.add(stripe, windows, inside);
   // inside: the floor, the lining, the seats in their bays, the racks over the windows, the lights down the middle
   const interior = named(new THREE.Group(), "interior");
   const lining = new THREE.MeshStandardMaterial({ color: 0xe8e2d0, roughness: 0.8 });
@@ -335,7 +342,7 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
           g.rotation.y = p.heading;
           const w = g.getObjectByName("trainWindows") as THREE.Mesh;
           (w.material as THREE.MeshStandardMaterial).emissive.setHex(lampsOn ? 0xffe0a0 : 0x000000);
-          (w.material as THREE.MeshStandardMaterial).emissiveIntensity = lampsOn ? 0.2 : 0; // (a warm tint you still see through)
+          (w.material as THREE.MeshStandardMaterial).emissiveIntensity = lampsOn ? 0.6 : 0;
           // (the lights inside: on with the street lamps; their colour too, which the native renderer draws)
           const l = (g.getObjectByName("ceilingLights") as THREE.Mesh | undefined)?.material as THREE.MeshStandardMaterial | undefined;
           l?.emissive.setHex(lampsOn ? 0xfff2d0 : 0x000000);
