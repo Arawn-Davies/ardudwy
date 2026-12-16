@@ -25,6 +25,7 @@ import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem
 import { CAR_LENGTH, besideCar, createTrainService } from "../world/trainService";
 import { avoidPedestrians } from "../npc/pedestrians";
 import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate, zoneTest } from "../world/reservoir";
+import { type ReservoirGate, buildReservoirGate, swingGate } from "../world/reservoirGate";
 import { type Water, type WaterIndex, indexWater, parseWater, waterSurface } from "../world/water";
 import { PUBLIC_WAYS, RESERVOIR_WATER } from "../world/publicLand";
 import { scatterIndoors } from "../items/pickups";
@@ -277,6 +278,7 @@ const unpiloted = new Set<Aircraft>();
 let waterBodies: Water[] = [];
 let inReservoir: (x: number, z: number) => boolean = () => false;
 const reservoirGate = newGate();
+let gateMesh: ReservoirGate | undefined;
 let gateLeftWarned = false;
 export function setWater(json: unknown): number {
   try {
@@ -2218,6 +2220,9 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
   // packets lie indoors too, a third of the houses with a door (the buildings are read before the town)
   loot = createLoot(people.graph, ground, scatterIndoors(buildings, (b) => floorLevel(b as Building, floorAt), 0.33, 4321));
   airport = createAirport(airfieldData, ground, (o) => movers.add(o), (o) => movers.remove(o), clockNow);
+  // the reservoir's gate, drawn (it was only ever its lock and its gap in the wall here), swung below
+  gateMesh = buildReservoirGate(ground);
+  movers.add(gateMesh.group);
   for (const m of loot.meshes) movers.add(m);
   let dropSeed = 1;
   if (you) {
@@ -2297,6 +2302,7 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
           const me = you.controls.player();
           loot.collect(me.x, me.z, !!indoors, wallet, (id) => combat!.give(id), (id) => (habit.stash[id] += 1), (text) => you!.say(t(text)));
         }
+        if (gateMesh) swingGate(gateMesh, reservoirGate.open, dt); // (to where it's set, as the web game's)
         // walked off and left the reservoir gate open or unlocked: a reminder, once (as the web game's)
         {
           const me = you.controls.player();
