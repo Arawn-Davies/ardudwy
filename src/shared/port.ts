@@ -231,7 +231,7 @@ let you:
       /** The aircraft you're flying, if you are. */
       flying: () => Aircraft | undefined;
       /** God Mode: a car or bicycle beside you (aircraft not yet), and mending your car. */
-      spawn: (kind: "car" | "plane" | "jet" | "widebody" | "bike" | "motorbike") => string;
+      spawn: (kind: "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "bike" | "motorbike") => string;
       repairCar: () => void;
       /** Where you are and what you're in, as the web game saves it (indoors: on the doorstep). */
       snapshot: () => Pick<SaveState, "mode" | "camera" | "yaw" | "pitch" | "walker" | "car">;

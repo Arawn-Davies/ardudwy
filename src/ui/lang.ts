@@ -115,6 +115,8 @@ export const CY: Record<string, string> = {
   "Spawn a light aircraft in front of you": "Awyren ysgafn o'ch blaen",
   "Spawn a twin-jet airliner in front of you": "Awyren jet ddwy injan o'ch blaen",
   "Spawn a tri-jet wide-body in front of you": "Awyren jet fawr dair injan o'ch blaen",
+  "Spawn a fighter jet in front of you": "Jet ymladd o'ch blaen",
+  "Spawn a jump jet in front of you": "Jet naid o'ch blaen",
   "Spawn a bicycle beside you": "Beic wrth eich ochr",
   "Start a natural disaster": "Dechrau trychineb naturiol",
   "Sober up": "Sobri",

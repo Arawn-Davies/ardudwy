@@ -13,6 +13,12 @@ export function spinPropeller(plane: THREE.Object3D, throttle: number, dt: numbe
   prop.rotation.z = (prop.rotation.z + (12 + 50 * throttle) * dt) % (Math.PI * 2);
 }
 
+/** A jump jet's nozzles turned `down` (0 aft, 1 straight down); nothing for any other aircraft. */
+export function swivelNozzles(plane: THREE.Object3D, down: number): void {
+  if (!("nozzles" in plane.userData)) plane.userData.nozzles = plane.children.filter((o) => o.name === "nozzle");
+  for (const n of plane.userData.nozzles as THREE.Object3D[]) n.rotation.x = -down * Math.PI / 2;
+}
+
 /**
  * Each part a crash throws clear (PLANE_THROWN_OFF) with its geometry centred on its own mesh, the mesh moved to
  * where the part was: a wreck turns each about its own middle (wreck.ts), not about the aircraft's.
@@ -82,6 +88,7 @@ function plate(pts: [number, number][], thick: number, y: number): THREE.BufferG
 
 /** A small high-wing light aircraft, about 8 m long with an 11 m span, nose along -Z, its wheels 1.2 m below. */
 export function buildPlaneMesh(kind: AircraftKind = "light"): THREE.Group {
+  if (kind === "fighter" || kind === "jumpjet") return buildFastJetMesh(kind);
   if (kind !== "light") return buildJetMesh(kind);
   const plane = new THREE.Group();
   plane.name = "plane";
@@ -295,6 +302,105 @@ function buildJetMesh(kind: "twinjet" | "trijet"): THREE.Group {
   leg(radius * 1.2, rootLE + rootChord * 0.65, big ? 2 : 1);
   leg(0, -length * 0.38, 1);
   plane.add(gear);
+  centreThrown(plane);
+  return plane;
+}
+
+/**
+ * A fast jet, grey, of no particular air force, nose along -Z, its wheels `gear` below its middle:
+ * - the fighter: a slim body, one engine, swept wings mid-body, one fin and a bubble canopy;
+ * - the jump jet: stubbier, a shoulder wing drooping to its tips, intakes either side of the cockpit and
+ *   four swivelling nozzles on its flanks (the ones that hold it up in the hover).
+ */
+function buildFastJetMesh(kind: "fighter" | "jumpjet"): THREE.Group {
+  const jump = kind === "jumpjet";
+  const { length, span, gear: GEAR } = AIRCRAFT[kind];
+  const plane = new THREE.Group();
+  plane.name = "plane";
+  plane.rotation.order = "YXZ";
+  const paint = new THREE.MeshStandardMaterial({ color: jump ? 0x6e7a6a : 0x8c949c, roughness: 0.55, metalness: 0.2 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x3a3f44, roughness: 0.5, metalness: 0.4 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x2a3a40, roughness: 0.1, metalness: 0.6, transparent: true, opacity: 0.85 });
+  const tyreMat = new THREE.MeshStandardMaterial({ color: 0x18181a, roughness: 0.9 });
+  const add = (mesh: THREE.Mesh, name = "") => {
+    mesh.name = name;
+    mesh.castShadow = true;
+    plane.add(mesh);
+    return mesh;
+  };
+  const half = length / 2;
+  const r = jump ? 0.95 : 0.75; // the body's half-width
+  // the body: a pointed nose, the cockpit, the full body, tapering to the jet pipe
+  add(new THREE.Mesh(loft([
+    [-half, 0.02, 0.02, 0.1],
+    [-half + length * 0.12, r * 0.45, r * 0.5, 0.1],
+    [-half + length * 0.3, r * 0.85, r * 0.85, 0.15],
+    [-half + length * 0.5, r, r * 0.95, 0.1],
+    [half - length * 0.12, r * 0.9, r * 0.85, 0.1],
+    [half, r * 0.6, r * 0.6, 0.15],
+  ]), paint), "fuselage");
+  // the canopy, a stretched bubble over the cockpit
+  const canopy = add(new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10).scale(r * 0.55, r * 0.55, length * 0.11), glass), "canopy");
+  canopy.position.set(0, r * 0.7, -half + length * 0.27);
+  // intakes: a pair either side of the cockpit
+  for (const side of [-1, 1]) {
+    const intake = add(new THREE.Mesh(new THREE.BoxGeometry(r * 0.55, r * 0.8, length * 0.22), dark));
+    intake.position.set(side * r * 0.95, jump ? 0.15 : -0.2, -half + length * 0.45);
+  }
+  // swept wings: the fighter's mid-body, the jump jet's high and drooping to its tips
+  const rootLE = jump ? -length * 0.05 : -length * 0.08, rootChord = length * (jump ? 0.36 : 0.42), tipChord = rootChord * 0.25;
+  const sweep = (span / 2) * (jump ? 0.55 : 0.75);
+  const wingY = jump ? r * 0.75 : 0;
+  for (const side of [-1, 1]) {
+    const w = add(new THREE.Mesh(plate([[side * r * 0.7, rootLE], [side * span / 2, rootLE + sweep], [side * span / 2, rootLE + sweep + tipChord], [side * r * 0.7, rootLE + rootChord]], 0.18, 0), paint), "wing");
+    w.position.y = wingY;
+    w.rotation.z = jump ? -side * 0.12 : 0; // (anhedral: the jump jet's tips droop)
+  }
+  // the tail: a swept fin, and swept tailplanes
+  const finH = jump ? 2.4 : 3.2, finC = length * 0.2;
+  const fin = add(new THREE.Mesh(plate([[0, 0], [finH, finC * 0.7], [finH, finC * 1.05], [0, finC]], 0.15, 0).rotateZ(Math.PI / 2), paint), "fin");
+  fin.position.set(0, r * 0.8, half - finC - length * 0.03);
+  for (const side of [-1, 1]) {
+    const ts = span * 0.32, t0 = half - length * 0.2;
+    add(new THREE.Mesh(plate([[side * r * 0.6, t0], [side * ts, t0 + length * 0.12], [side * ts, t0 + length * 0.17], [side * r * 0.6, t0 + length * 0.17]], 0.12, jump ? r * 0.35 : 0), paint), "tailplane");
+  }
+  // the engine: the fighter's one jet pipe at the tail; the jump jet's four nozzles on its flanks
+  const tails: [number, number, number][] = [];
+  if (jump) {
+    for (const side of [-1, 1]) {
+      for (const z of [-length * 0.08, length * 0.12]) {
+        const n = add(new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.9, 10).rotateX(Math.PI / 2), dark), "engine");
+        n.position.set(side * (r + 0.25), -0.25, z);
+        n.name = "nozzle";
+        tails.push([side * (r + 0.25), -0.25, z + 0.5]);
+      }
+    }
+  } else {
+    const pipe = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.5, 1.2, 14).rotateX(Math.PI / 2), dark), "engine");
+    pipe.position.set(0, 0.15, half + 0.3);
+    tails.push([0, 0.15, half + 0.9]);
+  }
+  plane.add(buildNitroFlames(tails, jump ? 2.5 : 5));
+  // the gear: a nose leg and two mains (the jump jet's mains under its body, outriggers at its wingtips)
+  const g = new THREE.Group();
+  g.name = "gear";
+  const foot = -GEAR, tyre = 0.35;
+  const leg = (x: number, z: number, top: number) => {
+    const l = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, top - (foot + tyre), 6), dark);
+    l.position.set(x, (top + foot + tyre) / 2, z);
+    g.add(l);
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(tyre, tyre, 0.25, 12).rotateZ(Math.PI / 2), tyreMat);
+    w.position.set(x, foot + tyre, z);
+    g.add(w);
+  };
+  leg(0, -half + length * 0.2, -r * 0.6);
+  if (jump) {
+    leg(0, length * 0.08, -r * 0.6);
+    for (const side of [-1, 1]) leg(side * span * 0.42, rootLE + sweep * 0.85 + tipChord, wingY - span * 0.42 * 0.12);
+  } else {
+    for (const side of [-1, 1]) leg(side * r * 1.4, rootLE + rootChord * 0.6, -r * 0.2);
+  }
+  plane.add(g);
   centreThrown(plane);
   return plane;
 }

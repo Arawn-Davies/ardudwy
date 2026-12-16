@@ -17,7 +17,7 @@ export type GodDeps = {
   say: (text: string) => void;
   close: () => void;
   drunk?: { units: number };
-  spawn?: (kind: "car" | "plane" | "jet" | "widebody" | "bike") => string;
+  spawn?: (kind: "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "bike") => string;
   disaster?: () => void;
   repairCar?: () => void;
   teleport?: { targets: () => { name: string; x: number; z: number }[]; go: (t: { name: string; x: number; z: number }) => void };
@@ -40,6 +40,8 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
     ui.action("Spawn a light aircraft in front of you", () => (d.close(), d.say(spawn("plane"))));
     ui.action("Spawn a twin-jet airliner in front of you", () => (d.close(), d.say(spawn("jet"))));
     ui.action("Spawn a tri-jet wide-body in front of you", () => (d.close(), d.say(spawn("widebody"))));
+    ui.action("Spawn a fighter jet in front of you", () => (d.close(), d.say(spawn("fighter"))));
+    ui.action("Spawn a jump jet in front of you", () => (d.close(), d.say(spawn("jumpjet"))));
     ui.action("Spawn a bicycle beside you", () => (d.close(), d.say(spawn("bike"))));
   }
   ui.action("Give every weapon (and its ammo)", () => {
