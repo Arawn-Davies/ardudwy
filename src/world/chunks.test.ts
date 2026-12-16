@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { type Chunk, groupByChunk, streamChunks, updateVisibility } from "./chunks";
+import { type Chunk, freeze, groupByChunk, streamChunks, updateVisibility } from "./chunks";
 
 test("items are grouped by the 256 m chunk their point falls in", () => {
   const items = [{ x: 10, z: 10 }, { x: 300, z: 10 }, { x: -1, z: -1 }, { x: 200, z: 255 }];
@@ -106,4 +106,33 @@ test("a long line is cut where it crosses from one tile to the next, each piece 
 
 test("a line within one tile stays whole", () => {
   expect(splitAtTiles([10, 10, 50, 60, 100, 20], 256)).toEqual([{ key: "0_0", points: [10, 10, 50, 60, 100, 20] }]);
+});
+
+test("a chunk built is placed once, in its parent's place, and not worked out again every frame", () => {
+  const parent = new THREE.Group();
+  parent.position.set(0, 5, 0);
+  freeze(parent);
+  const piece = new THREE.Object3D();
+  piece.position.set(100, 0, 0);
+  const inside = new THREE.Object3D();
+  inside.position.set(0, 0, 3);
+  piece.add(inside);
+  const chunks: Chunk[] = [{ build: () => piece, parent, x: 100, z: 0, range: 500 }];
+  streamChunks(chunks, 0, 0, 1, Infinity);
+  expect(new THREE.Vector3().setFromMatrixPosition(inside.matrixWorld).toArray()).toEqual([100, 5, 3]);
+  expect(piece.matrixAutoUpdate || inside.matrixAutoUpdate).toBe(false);
+});
+
+test("frozen scenery is skipped by the scene's matrix update each frame", () => {
+  const scene = new THREE.Scene();
+  const world = new THREE.Group();
+  world.add(new THREE.Object3D());
+  scene.add(world);
+  freeze(world);
+  expect(world.matrixWorldAutoUpdate).toBe(false);
+  const child = world.children[0];
+  const before = child.matrixWorld.clone();
+  child.position.x = 50; // (nothing moves it, but if it did, it would stay where it was placed)
+  scene.updateMatrixWorld();
+  expect(child.matrixWorld.equals(before)).toBe(true);
 });

@@ -250,14 +250,18 @@ export function createCrowd(capacity: number) {
     return mesh;
   });
   const colour = new THREE.Color();
+  // everyone's clothes, a colour per part: only those drawn are packed into the meshes, at the front, so
+  // each figure's colours go with them into whichever place they're drawn in
+  const clothes = new Float32Array(cap * PARTS.length * 3);
   /** Dress figure `i`: as police, a dealer, Dewi (`hairy`), or in clothes chosen by `seed` (by default its number). */
   const dress = (i: number, police: boolean, dealer = false, seed = i, hairy = false) => {
     PARTS.forEach((part, k) => {
-      meshes[k].setColorAt(i, colour.setHex(colourFor(part.look, seed, police, dealer, hairy)));
-      if (meshes[k].instanceColor) meshes[k].instanceColor.needsUpdate = true;
+      colour.setHex(colourFor(part.look, seed, police, dealer, hairy));
+      clothes.set([colour.r, colour.g, colour.b], (i * PARTS.length + k) * 3);
     });
   };
   for (let i = 0; i < cap; i++) dress(i, false);
+  for (const m of meshes) m.setColorAt(0, colour); // (makes the meshes' colour arrays)
 
   const phase = new Float32Array(cap);
   const lastX = new Float32Array(cap).fill(NaN);
@@ -272,7 +276,6 @@ export function createCrowd(capacity: number) {
   const tip = new THREE.Quaternion();
   const one = new THREE.Vector3(FIGURE_SCALE, FIGURE_SCALE, FIGURE_SCALE);
   const sized = new THREE.Vector3(); // one figure's own size (Dewi's twice the rest)
-  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   const up = new THREE.Vector3(0, 1, 0);
   const across = new THREE.Vector3(1, 0, 0);
   const forward = new THREE.Vector3(0, 0, 1);
@@ -297,16 +300,19 @@ export function createCrowd(capacity: number) {
     ): number {
       const count = Math.min(peds.length, cap);
       let drawn = 0;
-      for (const m of meshes) m.count = count;
       for (let i = 0; i < count; i++) {
         const pose = pedestrianPoseInto(peds[i], graph, POSE);
         const near = Math.hypot(pose.x - viewerX, pose.z - viewerZ) <= range;
         if (!near) {
-          for (const m of meshes) m.setMatrixAt(i, zero);
           lastX[i] = NaN;
           continue;
         }
-        drawn++;
+        // drawn in the next place: their clothes go there with them
+        const slot = drawn++;
+        for (let k = 0; k < PARTS.length; k++) {
+          const from = (i * PARTS.length + k) * 3;
+          (meshes[k].instanceColor!.array as Float32Array).set(clothes.subarray(from, from + 3), slot * 3);
+        }
         const moved = Number.isNaN(lastX[i]) ? 0 : Math.hypot(pose.x - lastX[i], pose.z - lastZ[i]);
         if (moved < 3 && pose.fallen === 0) phase[i] = strideAfter(phase[i], moved);
         lastX[i] = pose.x;
@@ -328,7 +334,7 @@ export function createCrowd(capacity: number) {
             joint.makeTranslation(part.pivot[0], part.pivot[1], part.pivot[2]);
             swing.makeRotationX(rag.limbs[k % rag.limbs.length].angle).multiply(flail.makeRotationZ(rag.limbs[(k + 3) % rag.limbs.length].angle * 0.5));
             out.multiplyMatrices(body, joint).multiply(swing);
-            meshes[k].setMatrixAt(i, out);
+            meshes[k].setMatrixAt(slot, out);
           });
         } else {
           // on their feet: each part is the body, moved to its pivot, swung about x. Written straight into the
@@ -342,7 +348,7 @@ export function createCrowd(capacity: number) {
             const a = part.swing * sw * part.reach;
             const c = Math.cos(a), sn = Math.sin(a);
             const e = meshes[k].instanceMatrix.array as Float32Array;
-            const o = i * 16;
+            const o = slot * 16;
             e[o] = b[0]; e[o + 1] = b[1]; e[o + 2] = b[2]; e[o + 3] = b[3];
             e[o + 4] = c * b[4] + sn * b[8]; e[o + 5] = c * b[5] + sn * b[9]; e[o + 6] = c * b[6] + sn * b[10]; e[o + 7] = c * b[7] + sn * b[11];
             e[o + 8] = c * b[8] - sn * b[4]; e[o + 9] = c * b[9] - sn * b[5]; e[o + 10] = c * b[10] - sn * b[6]; e[o + 11] = c * b[11] - sn * b[7];
@@ -353,7 +359,11 @@ export function createCrowd(capacity: number) {
           }
         }
       }
-      for (const m of meshes) m.instanceMatrix.needsUpdate = true;
+      for (const m of meshes) {
+        m.count = drawn;
+        m.instanceMatrix.needsUpdate = true;
+        m.instanceColor!.needsUpdate = true;
+      }
       return drawn;
     },
   };

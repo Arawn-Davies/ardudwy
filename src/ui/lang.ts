@@ -81,6 +81,7 @@ export const CY: Record<string, string> = {
   "Tree detail (after a reload)": "Manylder coed (ar ôl ail-lwytho)",
   standard: "safonol",
   "Rendering: direct (compatibility)": "Rendro: uniongyrchol (cydnawsedd)",
+  "Frame rate limit": "Terfyn cyfradd fframiau",
   // god mode
   "God Mode": "Modd Duw",
   "God Mode…": "Modd Duw…",
@@ -298,6 +299,7 @@ const PATTERNS: [RegExp, (...m: string[]) => string][] = [
   [/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (\d+) (\w{3}) (\d+)$/, (_, d, n, m, y) => `${DAYS[d]} ${n} ${MONTHS[m] ?? m} ${y}`],
   [/^Controller connected: (.+)$/, (_, n) => `Rheolydd wedi'i gysylltu: ${n}`],
   [/^nearest (\d+) buildings$/, (_, n) => `yr ${n} adeilad agosaf`],
+  [/^(\d+) a second$/, (_, n) => `${n} yr eiliad`],
   [/^held at (\d) ★$/, (_, n) => `wedi'i dal ar ${n} ★`],
   [/^held: (\w+)$/, (_, w) => `wedi'i ddal: ${CY[w[0].toUpperCase() + w.slice(1)]?.toLowerCase() ?? w}`],
   [/^(.+) \(packet\)$/, (_, s) => `${s} (pecyn)`],
