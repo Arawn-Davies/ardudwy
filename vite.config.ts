@@ -6,9 +6,15 @@ import { defineConfig } from "vitest/config";
 const certs = process.env.ARDUDWY_CERTS;
 const https = certs ? { key: fs.readFileSync(`${certs}/key.pem`), cert: fs.readFileSync(`${certs}/cert.pem`) } : undefined;
 
+// Vite polls every file it watches: the built world, the pipeline's caches, the ports' builds and the scratch
+// under .superpowers are data, 200,000 files with the whole map built, and watching them took four cores and
+// served the world at 100 KB/s. (A function: the watcher takes no globs.)
+const UNWATCHED = ["/public/world/", "/data/", "/pipeline/", "/ports/", "/.superpowers/"];
+const unwatched = (p: string) => UNWATCHED.some((d) => `${p.replaceAll("\\", "/")}/`.includes(d));
+
 export default defineConfig({
   base: "./",
-  server: { https },
+  server: { https, watch: { ignored: unwatched } },
   preview: { https },
   test: { environment: "node" },
   plugins: [

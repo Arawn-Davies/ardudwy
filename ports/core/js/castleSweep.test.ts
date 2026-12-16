@@ -36,9 +36,10 @@ function bakedBlocks() {
   o += 4;
   for (let k = 0; k < m; k++, o += 8) bottoms[v.getUint32(o, true)] = v.getFloat32(o + 4, true);
   const spans: Spans = new Map(footprints.slice(0, built).map((f, k) => [f, { bottom: bottoms[k], top: tops[k] }]));
-  // (the castle's cells: the small squares, half a metre at most)
+  // (the castle's cells: the small squares, a metre at most; not a building whose outline happens to start up
+  // its side, whose first edge has no width: Barmouth's, on the wider map)
   const side = (f: number[]) => f[2] - f[0];
-  const cells = footprints.slice(0, built).flatMap((f, k) => (f.length === 8 && side(f) <= 1 + 1e-3 && Math.abs(side(f) - (f[5] - f[3])) < 1e-3 ? [{ x: f[0] + side(f) / 2, z: f[1] + side(f) / 2, top: tops[k] }] : []));
+  const cells = footprints.slice(0, built).flatMap((f, k) => (f.length === 8 && side(f) > 0.1 && side(f) <= 1 + 1e-3 && Math.abs(side(f) - (f[5] - f[3])) < 1e-3 ? [{ x: f[0] + side(f) / 2, z: f[1] + side(f) / 2, top: tops[k] }] : []));
   // (the sweep's own lookup, in 2 m chunks: a step checks the few blocks round it, not a 32 m chunk's thousands)
   return { buffer, footprints, spans, cells, index: buildObstacleIndex(footprints.slice(0, built), 32) };
 }
