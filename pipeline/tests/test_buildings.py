@@ -200,3 +200,10 @@ def test_a_roof_the_lidar_shows_standing_on_a_road_is_not_a_building(cfg, raster
     assert [b["id"] for b in build_buildings(snap(beside), cfg, *rasters, recover=True)] == [-1]
     path = way(20, [(-30, 5), (40, 5)], highway="footway")  # (a path through a building is mapped under it)
     assert [b["id"] for b in build_buildings(snap(path), cfg, *rasters, recover=True)] == [-1]
+
+
+def test_a_roof_the_lidar_shows_across_the_middle_of_a_road_is_not_a_building_however_little_of_it_is_on_it(cfg, rasters):
+    # a lane's middle half a metre inside the roof recovered from the fixture's block (found as X 1..9, Z 1..9):
+    # a quarter of it on the lane, but no house stands across the middle of a road
+    lane = way(20, [(-30, 1.5), (40, 1.5)], highway="service")
+    assert [b["id"] for b in build_buildings(snap(lane), cfg, *rasters, recover=True)] == []

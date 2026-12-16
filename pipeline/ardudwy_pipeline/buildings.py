@@ -108,7 +108,8 @@ ON_ROAD_SHARE = 1 / 3  # a recovered roof this much of which stands on a carriag
 
 
 def _on_carriageway(outline, carriageways) -> bool:
-    """Whether a third or more of the outline (BNG), or its middle, stands on a carriageway (e0, n0, e1, n1, half)."""
+    """Whether a third or more of the outline (a closed ring, BNG), or its middle, stands on a carriageway
+    (e0, n0, e1, n1, half), or a carriageway's middle runs through it."""
     es, ns = [p[0] for p in outline], [p[1] for p in outline]
     lo_e, hi_e, lo_n, hi_n = min(es), max(es), min(ns), max(ns)
     near = [c for c in carriageways if min(c[0], c[2]) - c[4] <= hi_e and max(c[0], c[2]) + c[4] >= lo_e and min(c[1], c[3]) - c[4] <= hi_n and max(c[1], c[3]) + c[4] >= lo_n]
@@ -132,7 +133,16 @@ def _on_carriageway(outline, carriageways) -> bool:
                 middle_on |= bool(within[0])
             else:
                 on |= within
-    return middle_on or on.mean() >= ON_ROAD_SHARE
+    if middle_on or on.mean() >= ON_ROAD_SHARE:
+        return True
+    # (or a road's middle runs through it: however little of it that puts on the road, no house stands there)
+    ring = [tuple(p) for p in outline]
+    for e0, n0, e1, n1, _ in near:
+        steps = max(1, int(math.hypot(e1 - e0, n1 - n0) / 0.5))
+        t = np.linspace(0, 1, steps + 1)
+        if _inside(ring, e0 + (e1 - e0) * t, n0 + (n1 - n0) * t).any():
+            return True
+    return False
 
 
 def build_buildings(
