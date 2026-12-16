@@ -8,7 +8,7 @@ and plan when it starts. This document fixes the direction, the order and the op
 The owner wants three things, in order:
 
 1. **Gogledd Cymru (North Wales), the first end goal.** For now, Gwynedd and Sir Ddinbych (Denbighshire),
-   plus the north coast towns named below. 1 m LiDAR terrain, towns and landmarks, and the same interaction
+   plus the north coast towns named below, and Ynys Môn (Anglesey). 1 m LiDAR terrain, towns and landmarks, and the same interaction
    as Ardudwy. The owner's reference is the county boundary in `gwynedd.png` (2026-12-15).
 2. **Leicester and Leicestershire.** A second, separate map, reached by flying out east from Gwynedd. It's
    cut off from Wales the way North Yankton is from Los Santos: you leave one map and arrive in the other.
@@ -106,6 +106,12 @@ North Wales' land and life. This phase is the first end goal, before Leicestersh
   - Llyn Celyn, Llyn Tegid (Bala), Cadair Idris, Cwm Bychan, Cwm Nantcol, Maentwrog;
   - Caernarfon, Bangor;
   - Conwy, Llandudno, Old Colwyn.
+- **Added by the owner (2026-12-16): Ynys Môn (Anglesey), in scope.**
+  - RAF Valley, a working military airfield: the home for the fast jets.
+  - Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch, with its station and its long sign.
+  - Caergybi (Holyhead), with its port and breakwater.
+  - Ynys Môn is its own county, about 714 km², across the Menai Strait from Bangor. It joins over the two
+    bridges (Pont y Borth and Pont Britannia), the A55 and the North Wales main line to Holyhead.
 - **Boundary note:** Conwy, Llandudno and Old Colwyn are in Conwy County Borough, which lies between Gwynedd and
   Sir Ddinbych. Reaching them means building the north coast strip of Conwy County Borough too, and so the
   A55 corridor that joins it all.
@@ -117,6 +123,7 @@ North Wales' land and life. This phase is the first end goal, before Leicestersh
     - Maentwrog, up the Vale of Ffestiniog from Penrhyndeudraeth, along the A487 and A496.
   - Then Llyn Tegid, Llyn Celyn and Cadair Idris.
   - Then the north coast: Caernarfon, Bangor, Conwy, Llandudno, Old Colwyn.
+  - Then Ynys Môn, over the Menai bridges from Bangor: Llanfair PG, RAF Valley, Holyhead.
 
 - **Terrain:** Welsh Government 1 m LiDAR (DTM and DSM) for the whole county, with the same pipeline.
   - Eryri (Snowdonia) at full detail is the hardest test of the streaming.
@@ -134,7 +141,8 @@ North Wales' land and life. This phase is the first end goal, before Leicestersh
     - Dinorwig's slate quarries and Electric Mountain;
     - Llyn Tegid, Llyn Padarn and the reservoirs;
     - Barmouth Bridge;
-    - the Menai Strait's shore, with the two bridges to Anglesey's edge.
+    - the Menai Strait, with both bridges, Pont y Borth and Pont Britannia;
+    - on Ynys Môn: RAF Valley, Holyhead's breakwater and South Stack, Beaumaris castle.
 - **Networks:**
   - the whole Cambrian Coast line to Pwllheli and Machynlleth, with every real loop, using the signalling from
     the current work;
@@ -202,7 +210,7 @@ script API addition, versioned and documented.
 - **Phase 3:**
   - Which towns come next, after the owner's list above.
   - How much of Conwy County Borough beyond the coast strip.
-  - Whether Anglesey (a different county) comes in as its own region later.
+  - Ynys Môn's order inside the phase: after the north coast (as above), or sooner for RAF Valley.
 - **Phase 4:**
   - The arrival: East Midlands Airport, or Leicester Airport at Stoughton (small aircraft).
   - Whether to support a car journey too (a "drive east" fade on the A5/A458), or flight only.
