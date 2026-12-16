@@ -122,7 +122,7 @@ export const CY: Record<string, string> = {
   "This one's gear is fixed.": "Mae olwynion hon yn sefydlog.",
   "The gear stays down on the ground.": "Mae'r olwynion yn aros i lawr ar y ddaear.",
   "Hover mode: nozzles down. Throttle to rise and sink, nose down to move off.": "Modd hofran: ffroenellau i lawr. Sbardun i godi a suddo, trwyn i lawr i symud.",
-  "Jet mode: nozzles aft. It flies like a jet now, and stalls if slow.": "Modd jet: ffroenellau yn ôl. Mae'n hedfan fel jet nawr, ac yn stolio os yn araf.",
+  "Jet mode: the nozzles swing aft as it gathers speed. Then it flies like a jet, and stalls if slow.": "Modd jet: mae'r ffroenellau'n troi yn ôl wrth iddo gyflymu. Wedyn mae'n hedfan fel jet, ac yn stolio os yn araf.",
   "Spawn a bicycle beside you": "Beic wrth eich ochr",
   "Start a natural disaster": "Dechrau trychineb naturiol",
   "Sober up": "Sobri",

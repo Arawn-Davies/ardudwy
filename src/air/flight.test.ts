@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { AIRCRAFT } from "./types";
 import { type Aircraft, attitude, chaseUp, newAircraft, nozzlesDown, stepAircraft, toggleGear, toggleVtol } from "./flight";
 
 const flat = () => 0;
@@ -419,6 +420,25 @@ test("switched to jet mode at speed it flies on as a jet; switched slow, it drop
   Object.assign(s, { grounded: false, y: 300, speed: 0, throttle: 0.7, vtol: "jet" });
   run(s, idle, 3);
   expect(s.y).toBeLessThan(280);
+});
+
+test("switched to jet mode in the hover, it goes on into forward flight: the nozzles swing aft as it gathers speed", () => {
+  const j = newAircraft(0, 0, 0, flat, 0, "jumpjet");
+  Object.assign(j, { grounded: false, y: 15, speed: 0, throttle: 1, jetborne: 0 });
+  expect(toggleVtol(j)).toBe("jet");
+  expect(nozzlesDown(j)).toBeGreaterThan(0.5); // (still mostly down at a standstill)
+  let lowest = j.y;
+  const events: string[] = [];
+  for (let k = 0; k < 20 * 60; k++) {
+    const e = stepAircraft(j, { ...idle, throttle: 1 }, 1 / 60, flat);
+    if (e) events.push(e);
+    lowest = Math.min(lowest, j.y);
+  }
+  expect(events).not.toContain("crash");
+  expect(j.wrecked).toBe(false);
+  expect(lowest).toBeGreaterThan(8); // (never dropped onto the ground)
+  expect(j.speed).toBeGreaterThan(AIRCRAFT.jumpjet.liftOff); // (flying on its wings)
+  expect(nozzlesDown(j)).toBe(0); // (fully aft: a jet now, that stalls if slow)
 });
 
 test("God Mode's vehicle power drives aircraft too: more thrust, a higher top speed", () => {

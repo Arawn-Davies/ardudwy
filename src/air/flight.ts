@@ -46,6 +46,11 @@ export type Aircraft = {
    * its nozzles aft, flying (and stalling, and needing a runway) like any jet.
    */
   vtol?: "hover" | "jet";
+  /**
+   * A jump jet switched to jet mode in the air too slow to fly on its wings: going over, its nozzles swinging
+   * aft only as it gathers speed (a Harrier's transition), until it's fast enough to lift off. Cleared then.
+   */
+  converting?: boolean;
   /** Its engines' power, times (God Mode's "vehicle power"): unset 1. */
   power?: number;
 };
@@ -69,13 +74,15 @@ export const GEAR_SAID: Record<ReturnType<typeof toggleGear>, string> = {
 /** What's said when a jump jet's mode is switched (both games). */
 export const VTOL_SAID: Record<"hover" | "jet", string> = {
   hover: "Hover mode: nozzles down. Throttle to rise and sink, nose down to move off.",
-  jet: "Jet mode: nozzles aft. It flies like a jet now, and stalls if slow.",
+  jet: "Jet mode: the nozzles swing aft as it gathers speed. Then it flies like a jet, and stalls if slow.",
 };
 
 /** A jump jet's mode switched (T, or RB on a controller): the new mode, or undefined for any other aircraft. */
 export function toggleVtol(a: Aircraft): "hover" | "jet" | undefined {
   if (!AIRCRAFT[a.kind ?? "light"].hover) return undefined;
   a.vtol = a.vtol === "jet" ? "hover" : "jet";
+  // (switched in the hover, or anything short of flying speed: it goes over rather than dropping out of the sky)
+  a.converting = a.vtol === "jet" && !a.grounded && a.speed < AIRCRAFT[a.kind ?? "light"].liftOff;
   return a.vtol;
 }
 
@@ -113,6 +120,7 @@ const NOZZLES_DOWN = 0.6; // a jump jet's throttle, on the ground, past which it
 const JETBORNE_DAMP = 0.8; // per second: the air holding back its climb or fall on its nozzles
 const GEAR_UP_DRAG = 0.8; // the drag with the gear tucked away, of what it is with it down
 const HOVER_DRAG = 0.3; // per second: the air slowing a hovering jump jet (its top speed tipped over, about 25 m/s)
+const CONVERT_DOWN = 0.8; // going over to jet mode, the nozzles' share at a standstill (the rest pushes it off)
 const HOVER_TILT = 0.5; // radians: as far as the stick tips a hovering jump jet
 
 export function newAircraft(x: number, y: number, z: number, ground: (x: number, z: number) => number, heading = 0, kind: AircraftKind = "light"): Aircraft {
@@ -124,7 +132,9 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 /** How far a jump jet's nozzles are turned down, 0 (aft) to 1 (straight down); 0 for any other kind. */
 export function nozzlesDown(a: Aircraft): number {
   const t = AIRCRAFT[a.kind ?? "light"];
-  if (!t.hover || a.vtol === "jet" || (a.grounded && a.throttle < NOZZLES_DOWN)) return 0;
+  if (!t.hover || (a.grounded && (a.vtol === "jet" || a.throttle < NOZZLES_DOWN))) return 0;
+  // going over to jet mode: most of the way down at a standstill, aft by flying speed
+  if (a.vtol === "jet") return a.converting ? clamp(CONVERT_DOWN * (1 - a.speed / t.liftOff), 0, 1) : 0;
   return 1;
 }
 
@@ -151,6 +161,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   }
   // a jump jet's nozzles turn down as it slows (on the ground only once it's opened up to lift off: below
   // that it taxis on them as any jet): `down` is the share of its thrust pushing up, not along
+  if (a.converting && (a.grounded || a.speed >= LIFT_OFF)) a.converting = undefined; // (over: a jet now)
   const down = nozzlesDown(a);
   const boost = burnNitrous(a, !!input.nitro && a.throttle > 0, dt);
   // (tipped nose down in the hover, its nozzles' push leans forwards: that's how it gets going)
@@ -158,7 +169,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   // on the ground with the throttle closed, holding it back (S) is the brakes
   const braking = a.grounded && a.throttle === 0 && input.throttle < 0 ? BRAKE : 0;
   // (the gear tucked away: cleaner through the air; hovering, the air holds it back as it would a helicopter)
-  const drag = a.speed * a.speed * DRAG * (a.gearUp ? GEAR_UP_DRAG : 1) + (a.grounded ? ROLLING + braking : 0) + (!a.grounded && down > 0 ? HOVER_DRAG * a.speed : 0);
+  const drag = a.speed * a.speed * DRAG * (a.gearUp ? GEAR_UP_DRAG : 1) + (a.grounded ? ROLLING + braking : 0) + (!a.grounded && down > 0 ? HOVER_DRAG * down * a.speed : 0);
   // gravity along the flight path: climbing costs speed, diving gains it
   const slope = a.grounded ? 0 : -G * Math.sin(a.pitch);
   a.speed = Math.max(0, a.speed + (thrust - drag + slope) * dt);
