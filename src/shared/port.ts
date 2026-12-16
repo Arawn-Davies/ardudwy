@@ -22,6 +22,7 @@ import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { makeDewi, steerDewi } from "../npc/dewi";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
+import { ramTraffic } from "../npc/traffic";
 import { CAR_LENGTH, besideCar, createTrainService } from "../world/trainService";
 import { avoidPedestrians } from "../npc/pedestrians";
 import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate, zoneTest } from "../world/reservoir";
@@ -446,6 +447,7 @@ let townRoads: Road[] = [];
 
 /** The traffic and the roads, once the town's made (for taking cars, and the car's grip on the road). */
 let town: { traffic: ReturnType<typeof createTraffic>; roadIndex: RoadIndex } | undefined;
+let ramming = false; // driving an indestructible car (God Mode): it rams the traffic (ramTraffic), the traffic isn't solid to it
 
 /** Things that move, drawn by the port: built from the web game's own models (your figure, your car). */
 const movers = new THREE.Group();
@@ -828,8 +830,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     const index = probe === "hop" && hopObstacles ? hopObstacles : obstacles;
     const from = asking ? undefined : radius >= 0.5 ? lastCarAt : lastWalkerAt;
     let clear = index ? moveBody(from, { x: px, z: pz }, radius, index, spans, feet) : { x: px, z: pz };
-    // the traffic is solid too: you and your car are pushed clear of it
-    for (const p of town?.traffic.poses() ?? []) {
+    // the traffic is solid too: you and your car are pushed clear of it (not an indestructible car: it rams them)
+    for (const p of ramming && radius >= 0.5 ? [] : (town?.traffic.poses() ?? [])) {
       const dx = clear.x - p.x, dz = clear.z - p.z;
       const d = Math.hypot(dx, dz);
       const need = radius + TRAFFIC_RADIUS;
@@ -1053,6 +1055,15 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     say(t(fresh ? "Out you get." : `Your car's ${parkNear(walker.pos.x, walker.pos.z, false)}.`));
   };
   const knocks = (driving: boolean) => {
+    // indestructible (God Mode): the traffic shoved aside slowly, blown up fast, and you drive on (as the web game's)
+    ramming = driving && god.on && god.noCarDamage && !!town;
+    if (ramming && town) {
+      for (const i of ramTraffic(town.traffic.vehicles, town.traffic.driveGraph, car, CAR_RADIUS)) {
+        const p = town.traffic.poses()[i] ?? { x: car.x, z: car.z };
+        explosions.explode(p.x, floorAt(p.x, p.z) + 1, p.z, clockNow);
+        town.traffic.remove(i);
+      }
+    }
     if (car.impact > 0) {
       if (driving && car.impact > 10) {
         combat?.hurt((car.impact - 10) * 6, clockNow, "A hard landing");

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Road } from "../world/roads";
-import { buildDriveGraph, densityAt, laneOffset, spawnVehicle, stepTraffic, vehiclePose } from "./traffic";
+import { RAM_FAST, buildDriveGraph, densityAt, laneOffset, ramTraffic, spawnVehicle, stepTraffic, vehiclePose } from "./traffic";
 
 // a long main road west to east, a side street north from its middle, and a footpath
 const roads: Road[] = [
@@ -71,4 +71,45 @@ test("a car stops for someone in the road ahead", () => {
   const p = vehiclePose(v, g);
   expect(p.x).toBeLessThan(40 - 3);
   expect(v.speed).toBeLessThan(0.5);
+});
+
+// an indestructible car (God Mode) ploughing through the traffic
+const sitting = () => {
+  const v = spawnVehicle(g, g.find(0, 0)!, g.find(200, 0)!, rand);
+  v.along = 100;
+  return v;
+};
+
+test("rammed slowly by an indestructible car, a car is shoved clear of it and stops there", () => {
+  const vs = [sitting()];
+  const at = vehiclePose(vs[0], g);
+  const wrecked = ramTraffic(vs, g, { x: at.x, z: at.z + 1, speed: 5 }, 0.9);
+  expect(wrecked).toEqual([]);
+  const now = vehiclePose(vs[0], g);
+  expect(Math.hypot(now.x - at.x, now.z - (at.z + 1))).toBeGreaterThanOrEqual(0.9 + 1.3 - 1e-6); // (clear of you)
+  expect(vs[0].parked).toBeGreaterThan(0);
+});
+
+test("rammed fast, it's wrecked (for the game to blow up and take off the road)", () => {
+  const vs = [sitting(), sitting()];
+  vs[1].along = 150; // (far off: untouched)
+  const at = vehiclePose(vs[0], g);
+  expect(ramTraffic(vs, g, { x: at.x + 1, z: at.z, speed: -RAM_FAST - 1 }, 0.9)).toEqual([0]);
+});
+
+test("a car not touched is left alone", () => {
+  const vs = [sitting()];
+  const at = vehiclePose(vs[0], g);
+  expect(ramTraffic(vs, g, { x: at.x + 10, z: at.z, speed: 40 }, 0.9)).toEqual([]);
+  expect(vs[0].parked).toBe(0);
+  expect(vehiclePose(vs[0], g)).toEqual(at);
+});
+
+test("a shoved car, when it drives on, eases back into its lane", () => {
+  const vs = [sitting()];
+  const at = vehiclePose(vs[0], g);
+  ramTraffic(vs, g, { x: at.x, z: at.z + 1, speed: 5 }, 0.9);
+  expect(vs[0].off).toBeDefined();
+  for (let i = 0; i < 60 * 20; i++) stepTraffic(vs, g, 1 / 60, rand, []);
+  expect(vs[0].off).toBeUndefined();
 });

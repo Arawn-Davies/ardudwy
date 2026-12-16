@@ -49,7 +49,8 @@ import {
   avoidInGrid,
   poseGrid,
 } from "./npc/pedestrians";
-import { GROUND_SURFACE, ROAD_SURFACE, nitrousText } from "./player/car";
+import { CAR_RADIUS, GROUND_SURFACE, ROAD_SURFACE, nitrousText } from "./player/car";
+import { ramTraffic } from "./npc/traffic";
 import { buildCarMesh, setCarPaint, setCarShape } from "./player/carMesh";
 import { nitroFov, showNitro } from "./player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
@@ -333,6 +334,7 @@ async function start(): Promise<void> {
   let hopIndex: ObstacleIndex | undefined; // everything but the fences: what's in your way in a jump
   let buildingIndex: ObstacleIndex | undefined; // the buildings alone (the walking camera keeps out of them)
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
+  let ramming = false; // driving an indestructible car (God Mode): it ploughs through the traffic (ramTraffic), the traffic isn't solid to it
   const clutterSolids: number[][] = [];
   const clutterNear: ReturnType<typeof nearInstances>[] = []; // each kind of clutter, drawn near you only
   const shelterSolids: number[][] = [];
@@ -405,8 +407,8 @@ async function start(): Promise<void> {
         if (wet(clear.x, clear.z) && (!wet(lastDry.x, lastDry.z) || world.groundHeight(clear.x, clear.z) < world.groundHeight(lastDry.x, lastDry.z) - 0.01)) clear = { ...lastDry };
         else lastDry = { x: clear.x, z: clear.z };
       }
-      // the traffic is solid: you and your car are pushed clear of it
-      for (const p of trafficPoses) {
+      // the traffic is solid: you and your car are pushed clear of it (not an indestructible car: it rams them)
+      for (const p of ramming && radius >= ON_FOOT ? [] : trafficPoses) {
         const dx = clear.x - p.x;
         const dz = clear.z - p.z;
         const d = Math.hypot(dx, dz);
@@ -2505,6 +2507,16 @@ async function start(): Promise<void> {
           if (car.impact > 14) overlay.say(car.impact > 22 ? "That landing nearly killed you." : "Oof. That was a hard landing.");
         }
         car.impact = 0;
+      }
+      // indestructible (God Mode): the traffic shoved aside slowly, blown up fast, and you drive on
+      ramming = !!car && controls.mode() === "drive" && god.on && god.noCarDamage;
+      if (ramming && car) {
+        for (const i of ramTraffic(traffic, trafficSystem.driveGraph, car, CAR_RADIUS)) {
+          const p = trafficPoses[i] ?? { x: car.x, z: car.z };
+          explode(p.x, world.groundHeight(p.x, p.z) + 1, p.z, now / 1000);
+          trafficSystem.remove(i);
+        }
+        trafficPoses = trafficSystem.poses();
       }
       // hitting things: hurts in a big crash, and a car you hit in traffic stops
       if (car && car.crash > 0) {
