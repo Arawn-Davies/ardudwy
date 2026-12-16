@@ -116,6 +116,11 @@ uniform sampler2D uPhotoNormal;
 uniform int uDetail;
 uniform vec2 uDetailK;    // 1/metres, strength
 uniform sampler2D uDetailMap;
+// the water (world/waterLook.ts): 1 for the sea and the lakes; the time; the ground under it round the camera
+uniform int uWater;
+uniform float uTime;
+uniform highp sampler2D uGround;
+uniform vec4 uGroundK;
 out vec4 outColour;
 // a map sampled from above, or blended across the three axes by which way the surface faces
 vec4 laid(sampler2D m, vec3 p, vec3 w, int from) {
@@ -165,6 +170,7 @@ void main() {
   vec3 lit = base * (vec3(1.0, 0.96, 0.88) * sun + uSky * skyLight * 0.9 + vec3(0.03));
   // lit windows after dark
   lit += vGlow * uLight.z * vec3(1.0, 0.72, 0.38) * 0.9;
+  if (uWater == 1) lit = waterShade(vColour, vWorld, uEye, uSun, uSky, uLight.x, uLight.y, uTime, vWorld.y - groundUnder(uGround, uGroundK, vWorld.xz));
   if (uMat.y > 0.5) lit = vColour;
   // haze and fog as the air makes them (world/fog.ts): thicker low down, exponential with distance
   float fog = fogAmount(uFog.x, uFog.y, length(vWorld - uEye), uEye.y - uFog.z, vWorld.y - uFog.z);
@@ -190,8 +196,8 @@ unsigned compile(unsigned kind, const char* src, bool instanced = false) {
 
 }  // namespace
 
-Renderer::Renderer(const std::string& fogGlsl) {
-  const std::string fs = fogGlsl + FS;
+Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl) {
+  const std::string fs = fogGlsl + waterGlsl + FS;
   auto make = [&fs](bool instanced) {
     Program p;
     p.id = glCreateProgram();
@@ -214,12 +220,17 @@ Renderer::Renderer(const std::string& fogGlsl) {
     p.photoK = glGetUniformLocation(p.id, "uPhotoK");
     p.detail = glGetUniformLocation(p.id, "uDetail");
     p.detailK = glGetUniformLocation(p.id, "uDetailK");
+    p.water = glGetUniformLocation(p.id, "uWater");
+    p.time = glGetUniformLocation(p.id, "uTime");
+    p.groundK = glGetUniformLocation(p.id, "uGroundK");
     glUseProgram(p.id);
     glUniform2f(p.mat, 1.0f, 0.0f);  // opaque and lit, unless a draw says otherwise
     // the look's textures on their own units (the colour 1, the relief 2, the detail 3); plain to begin with
     glUniform1i(glGetUniformLocation(p.id, "uPhotoColour"), 1);
     glUniform1i(glGetUniformLocation(p.id, "uPhotoNormal"), 2);
     glUniform1i(glGetUniformLocation(p.id, "uDetailMap"), 3);
+    glUniform1i(glGetUniformLocation(p.id, "uGround"), 4);
+    glUniform1i(p.water, 0);
     glUniform1i(p.photo, 0);
     glUniform1i(p.detail, 0);
     return p;
@@ -235,6 +246,7 @@ void Renderer::look(const Program& p, int k) {
   const SurfaceLook* l = looks_ && k >= 0 ? &looks_->at(k) : nullptr;
   glUniform1i(p.photo, l ? l->photo : 0);
   glUniform1i(p.detail, l ? l->detail : 0);
+  glUniform1i(p.water, l && l->water ? 1 : 0);
   if (!l) return;
   if (l->photo) {
     glUniform1i(p.photoTone, l->brightness ? 1 : 0);
@@ -259,6 +271,28 @@ void Renderer::use(const Program& p) {
   glUniform3fv(p.eye, 1, glm::value_ptr(frame_.eye));
   glUniform3f(p.fog, frame_.fogBeta, frame_.fogHeight, frame_.seaLevel);
   glUniform3f(p.light, frame_.sun, frame_.ambient, frame_.night);
+  glUniform1f(p.time, frame_.time);
+  glUniform4fv(p.groundK, 1, groundK_);
+  glActiveTexture(GL_TEXTURE4);
+  glBindTexture(GL_TEXTURE_2D, ground_);
+  glActiveTexture(GL_TEXTURE0);
+}
+
+void Renderer::setGround(const std::vector<float>& heights, int size, float x0, float z0, float step) {
+  if (!ground_) glGenTextures(1, &ground_);
+  glActiveTexture(GL_TEXTURE4);
+  glBindTexture(GL_TEXTURE_2D, ground_);
+  // (one float a texel, read with texelFetch and blended in the shader: no float filtering needed)
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, size, size, 0, GL_RED, GL_FLOAT, heights.data());
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glActiveTexture(GL_TEXTURE0);
+  groundK_[0] = x0;
+  groundK_[1] = z0;
+  groundK_[2] = 1.0f / step;
+  groundK_[3] = float(size);
 }
 
 void Renderer::begin(const Frame& f, int width, int height) {

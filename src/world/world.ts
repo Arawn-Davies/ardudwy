@@ -20,6 +20,7 @@ import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
 import { type Water, WATER_LIFT, buildWaterGeometry, parseWater } from "./water";
+import { WATER, addWaterLook } from "./waterLook";
 import { detailWanted } from "./surfaces";
 import { applyLook } from "./applyLook";
 import { graphicsWanted } from "../ui/graphics";
@@ -672,6 +673,8 @@ export async function loadWorld(
         }),
       );
       mesh.name = "water";
+      (mesh.material as THREE.MeshStandardMaterial).name = "water"; // (its look: the bake tags the lakes with it, drawn as water natively too)
+      addWaterLook(mesh.material as THREE.MeshStandardMaterial, WATER);
       shade(mesh);
       group.add(mesh);
     } catch (e) {

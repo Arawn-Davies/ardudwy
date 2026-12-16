@@ -48,6 +48,7 @@ struct Frame {
   float fogBeta = 0, fogHeight = 1000;  // the fog (world/fog.ts): extinction at sea level, how fast it thins with height
   float seaLevel = 0;
   float sun = 1, ambient = 0.6f, night = 0;  // from the shared sky (lightingAt)
+  float time = 0;                            // seconds, for the water's waves
 };
 
 /** Many copies of one shape (plants): a matrix and a colour each. */
@@ -64,8 +65,12 @@ struct Instanced {
 
 class Renderer {
  public:
-  /** `fogGlsl`: the fog's function (world/fog.ts's FOG_GLSL, from the bundle). */
-  explicit Renderer(const std::string& fogGlsl);
+  /** `fogGlsl`: the fog's function (world/fog.ts's FOG_GLSL, from the bundle); `waterGlsl`: the water's look
+   * (world/waterLook.ts's WATER_GLSL), the same both renderers. */
+  Renderer(const std::string& fogGlsl, const std::string& waterGlsl);
+  /** The ground heights round the camera, for the water's depth (waterLook.ts groundWindow): `size` by `size`,
+   * `step` metres apart from (x0, z0). */
+  void setGround(const std::vector<float>& heights, int size, float x0, float z0, float step);
   void begin(const Frame& f, int width, int height);
   /** Draw calls and triangles since begin(): the stats box. */
   int draws = 0;
@@ -86,7 +91,10 @@ class Renderer {
     unsigned id = 0;
     int viewProj = -1, model = -1, sun = -1, sky = -1, eye = -1, fog = -1, light = -1, mat = -1;
     int photo = -1, photoTone = -1, photoK = -1, detail = -1, detailK = -1;
+    int water = -1, time = -1, groundK = -1;
   };
+  unsigned ground_ = 0;          // the ground window's texture (unit 4)
+  float groundK_[4] = {0, 0, 1, 1};  // its west and north edges, 1/step, size
   const Looks* looks_ = nullptr;
   int plainLook_ = -1;  // the look the plain program has set
   void look(const Program& p, int k);

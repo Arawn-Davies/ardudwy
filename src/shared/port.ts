@@ -94,6 +94,7 @@ import { type RoadIndex, buildRoadIndex, onRoad } from "../world/roadIndex";
 export { look };
 /** The fog's GLSL (world/fog.ts): the native shader uses the very same function. */
 export { FOG_GLSL } from "../world/fog";
+export { WATER_GLSL } from "../world/waterLook";
 export { loadingLine } from "../ui/loading";
 
 /** The ground under (x, z), from the C++ side (the same heights the web game uses). */

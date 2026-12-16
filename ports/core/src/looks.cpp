@@ -100,6 +100,7 @@ Looks::Looks(const std::string& worldDir) {
         l.strength = d.value("strength", 0.5f);
       }
     }
+    l.water = spec.value("water", false);
     byName_[name] = int(looks_.size());
     looks_.push_back(l);
   }

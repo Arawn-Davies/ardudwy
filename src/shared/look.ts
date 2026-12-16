@@ -5,6 +5,10 @@
 
 /** Metres above ordnance datum: the sea's surface. */
 export const SEA_LEVEL = 0.4;
+/** The water's depth is read from a window of ground heights round the camera (world/waterLook.ts): this many
+ * on a side, this many metres apart (4 km across). */
+export const WATER_WINDOW_SIZE = 128;
+export const WATER_WINDOW_STEP = 32;
 
 /** Ground colours by land-cover class name (sRGB). Unknown classes are drawn as grass. */
 export const COVER_COLOURS: Record<string, number> = {
