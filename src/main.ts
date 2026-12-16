@@ -25,6 +25,8 @@ import { buildMotorbikeMesh, turnMotorbike } from "./items/motorbikeMesh";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "./items/bikeMesh";
 import { alarm, damage } from "./npc/behaviour";
 import { vehiclePose } from "./npc/traffic";
+import { createDryKeeper } from "./world/keepDry";
+import { type GroundWindow, WATER, addWaterLook, groundWindow, setGroundWindow, windowStale } from "./world/waterLook";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
@@ -292,6 +294,8 @@ async function start(): Promise<void> {
     new THREE.MeshStandardMaterial({ color: 0x4d6f86, roughness: 0.6 }),
   );
   sea.name = "sea";
+  sea.material.name = "water";
+  addWaterLook(sea.material, WATER); // (waves, the sky reflected, the sun's glint, deeper darker: waterLook.ts, as natively)
   sea.rotation.x = -Math.PI / 2;
   sea.position.y = SEA_LEVEL;
   scene.add(sea);
@@ -333,6 +337,7 @@ async function start(): Promise<void> {
   carMesh.add(driver.group);
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
+  let waterWindow: GroundWindow | undefined; // the ground heights round the camera, for the water's depth
   let planeReach = 1; // how far out the plane's chase camera is, of its full distance (drawn in by a hangar behind it)
   let airTops: TopIndex | undefined;
   let spans: Spans = new Map(); // the buildings' and the castle's blocks: each one's bottom and top
@@ -348,7 +353,7 @@ async function start(): Promise<void> {
   let lastCarAt: { x: number; z: number } | undefined;
   let gateLeftWarned = false;
   let solidRebuild: (() => void) | undefined;
-  let lastDry = { x: 0, z: 0 };
+  const keepDry = createDryKeeper();
   let waterIndex: WaterIndex = [];
   /** Water a car can't drive into: a lake or the reservoir, or the sea where the ground is below it. */
   // (water.ts waterSurface, as the ports': the sea, or a storm surge over the low ground; a lake, but not its
@@ -408,8 +413,9 @@ async function start(): Promise<void> {
       // no driving into water: the car stops at the bank of a lake, the reservoir or the sea
       if (radius >= ON_FOOT) {
         // (stranded in water by a surge: only out, never deeper, as the Switch's; it was frozen till it went down)
-        if (wet(clear.x, clear.z) && (!wet(lastDry.x, lastDry.z) || world.groundHeight(clear.x, clear.z) < world.groundHeight(lastDry.x, lastDry.z) - 0.01)) clear = { ...lastDry };
-        else lastDry = { x: clear.x, z: clear.z };
+        // (a new, stolen or summoned car starts its last dry spot where it is: keepDry.ts, as the port's)
+        const mine = controls.car();
+        if (mine) clear = keepDry(mine, clear, wet, (x, z) => world.groundHeight(x, z));
       }
       // the traffic is solid: you and your car are pushed clear of it
       for (const p of trafficPoses) {
@@ -2842,6 +2848,15 @@ async function start(): Promise<void> {
     bloom.enabled = gfx.bloom && light.night > 0.55; // by day the bright sky would bloom the whole screen; glows are for the dark
     scene.environmentIntensity = (0.01 + 0.05 * (1 - light.night)) * (1 - light.cover * 0.35); // the sky is very bright in HDR: a little goes a long way
     skyLight.intensity = light.ambient * 0.5;
+    // the water's light and time, and the ground under it round the camera (for its depth)
+    WATER.uTime.value = now;
+    WATER.uWaterSun.value.set(SUN_DIR.x, Math.max(SUN_DIR.y, 0.05), SUN_DIR.z).normalize();
+    WATER.uWaterSky.value.copy(fogColour);
+    WATER.uWaterLight.value.set(sun.intensity, light.ambient);
+    if (windowStale(waterWindow, camera.position.x, camera.position.z)) {
+      waterWindow = groundWindow(camera.position.x, camera.position.z, (x, z) => world.groundHeight(x, z));
+      setGroundWindow(WATER, waterWindow);
+    }
     fogColour.copy(daySky).lerp(greySky, Math.min(1, light.fog * 900)).lerp(nightSky, light.night);
     setFog(scene.fog as THREE.Fog, fogModel(light.fog, light.night), fogColour);
     renderer.toneMappingExposure = (0.9 + 0.2 * light.night) * (now < lightningUntil ? 3.5 : 1); // let the eye adjust a little at night; lightning lights everything

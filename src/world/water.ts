@@ -98,8 +98,8 @@ function inRing(pts: number[], x: number, z: number): boolean {
   return c;
 }
 
-/** Ground more than this above a lake's level, inside its outline, is a bank, not the lake. */
-const BANK = 0.5;
+/** How far over its level a lake's sheet is drawn: ground standing above that hides it, a bank, not the lake. */
+export const WATER_LIFT = 0.05;
 
 /**
  * The surface of the water at (x, z), where the ground is `ground`, or undefined where it's dry: the sea at
@@ -111,7 +111,7 @@ export function waterSurface(x: number, z: number, ground: number, sea: number, 
   if (ground < sea) return sea;
   for (const b of index) {
     if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) continue;
-    if (!inRing(b.w.points, x, z) || (b.w.holes ?? []).some((h) => inRing(h, x, z)) || ground > b.w.level + BANK) continue;
+    if (!inRing(b.w.points, x, z) || (b.w.holes ?? []).some((h) => inRing(h, x, z)) || ground > b.w.level + WATER_LIFT) continue; // (wet only where it's drawn)
     return b.w.level;
   }
   return undefined;

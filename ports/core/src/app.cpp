@@ -113,7 +113,7 @@ App::App(const AppConfig& cfg) {
   if (script_->loadGame(startX, startZ)) std::printf("save: carrying on at %.0f, %.0f\n", startX, startZ);
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
-  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"));
+  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL"));
 #ifdef ARDUDWY_LOOKS
   // what the surfaces are made of (the web game's photos and details), where this build draws them
   looks_ = std::make_unique<Looks>(cfg.worldDir);
@@ -428,11 +428,31 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   f.fogBeta = sky_.fogBeta;
   f.fogHeight = std::max(sky_.fogHeight, 1.0f);
   f.seaLevel = seaLevel_;
+  f.time = float(std::chrono::duration<double>(std::chrono::steady_clock::now() - started_).count());
+  // the ground round the camera, for the water's depth (waterLook.ts groundWindow and windowStale, the same
+  // numbers): filled again once the camera's a quarter of it from its middle
+  {
+    const int n = int(script_->look("WATER_WINDOW_SIZE"));
+    const float step = float(script_->look("WATER_WINDOW_STEP"));
+    if (n > 0 && step > 0 && (!groundFilled_ || std::max(std::abs(eye.x - groundAt_.x), std::abs(eye.z - groundAt_.y)) > n * step / 4)) {
+      const float x0 = std::floor(eye.x / step) * step - n / 2 * step, z0 = std::floor(eye.z / step) * step - n / 2 * step;
+      std::vector<float> h(size_t(n) * size_t(n));
+      for (int j = 0; j < n; j++)
+        for (int i = 0; i < n; i++) {
+          const float g = pack_->floorAt(x0 + (i + 0.5f) * step, z0 + (j + 0.5f) * step);
+          h[size_t(j) * size_t(n) + size_t(i)] = std::isnan(g) ? -10000.0f : g;  // (off the map: the open sea, deep)
+        }
+      renderer_->setGround(h, n, x0, z0, step);
+      groundAt_ = glm::vec2(eye.x, eye.z);
+      groundFilled_ = true;
+    }
+  }
   const bool filtered = view_.filtered();
   if (filtered) post_.begin(width, height);  // the scene into a texture, to colour it on the way to the screen
   renderer_->begin(f, width, height);
 
-  renderer_->draw(sea_, glm::translate(glm::mat4(1), glm::vec3(eye.x, sky_.floodRise, eye.z)));  // up in a surge
+  // up in a surge; shaded as water (the lakes are too, by their baked look)
+  renderer_->draw(sea_, glm::translate(glm::mat4(1), glm::vec3(eye.x, sky_.floodRise, eye.z)), false, 0, looks_ ? looks_->index("water") : -1);
   const auto& units = pack_->units();
   for (size_t k = 0; k < units.size(); k++) {
     const Unit& u = units_[k];

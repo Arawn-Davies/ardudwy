@@ -4,6 +4,7 @@
 // A port's shell (ports/sdl/) gives it a GL context, the controller and the time, and calls frame().
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -112,6 +113,9 @@ class App {
   std::vector<Mesh> townShapes_;  // the people's body parts and the cars' pieces
   std::vector<Instanced> town_;   // and everyone and everything near, a shape at a time
   float seaLevel_ = 0;
+  std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();  // the water's clock
+  bool groundFilled_ = false;  // the water's ground window, and where it was filled round
+  glm::vec2 groundAt_{0};
   View view_;
   Sky sky_;
   MenuView menu_;

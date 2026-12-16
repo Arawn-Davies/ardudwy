@@ -8,11 +8,12 @@
 import type { PhotoOptions } from "./photo";
 import type { Detail } from "./surfaces";
 
-export type Look = "ground" | "ground-covered" | "road-paved" | "road-unpaved" | "wall" | "roof" | "castle" | "leaves" | "glass" | "plain";
+export type Look = "ground" | "ground-covered" | "road-paved" | "road-unpaved" | "wall" | "roof" | "castle" | "leaves" | "glass" | "water" | "plain";
 
 export type PhotoSpec = { set: string; metres: number; from: "above" | "all sides"; colour: "photo" | "brightness"; wash: number; relief: number; gain: number };
 export type DetailSpec = { kind: Detail; metres: number; strength: number; from: "above" | "all sides" };
-export type LookSpec = { photo?: PhotoSpec; detail?: DetailSpec };
+/** water: shaded as water (waterLook.ts), the sea and the lakes. */
+export type LookSpec = { photo?: PhotoSpec; detail?: DetailSpec; water?: boolean };
 
 const photo = (set: string, metres: number, o: Partial<Omit<PhotoSpec, "set" | "metres">> = {}): PhotoSpec => ({
   set,
@@ -39,6 +40,8 @@ export const LOOKS: Record<Look, LookSpec> = {
   // clumps of leaves
   leaves: { detail: detail("ground", 1.6, 0.7) },
   glass: {},
+  // the sea and the lakes: waves, the sky reflected, the sun's glint, deeper darker (waterLook.ts)
+  water: { water: true },
   plain: {},
 };
 

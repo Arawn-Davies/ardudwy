@@ -16,6 +16,8 @@ struct SurfaceLook {
   int detail = 0;
   float detailScale = 1, strength = 0;
   unsigned detailMap = 0;
+  // shaded as water (world/waterLook.ts): the sea and the lakes
+  bool water = false;
 };
 
 class Looks {
