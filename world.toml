@@ -41,4 +41,7 @@ areas = [
   [264700, 322400, 268100, 327900],  # Rhinog Fach, Llyn Hywel, Y Llethr and Diffwys
   [260000, 320800, 264800, 326300],  # Cwm Ysgethin, Llyn Bodlyn and Craig y Dinas, above Dyffryn and Tal-y-bont
   [260700, 317500, 267000, 320900],  # the ridge south by Llawlech to Bwlch y Llan, above Abermaw
+  [262200, 337400, 267400, 338400],  # the Dwyryd's south bank, Llandecwyn to below Maentwrog: between the Vale and the Rhinogydd
+  [264700, 320800, 267100, 322500],  # between Diffwys and the Llawlech ridge
+  [258200, 324600, 260100, 326300],  # the hillside east of Llanbedr, between the airfield, Dyffryn and Cwm Nantcol
 ]
