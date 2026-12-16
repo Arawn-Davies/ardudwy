@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { createPlayer, goneDown, look } from "./port";
+import { createPlayer, goneDown, look, teleport } from "./port";
 
 const places = { places: [{ name: "Harlech", kind: "town", x: 0, z: 0 }], areas: [] };
 const flat = () => 10;
@@ -352,4 +352,20 @@ test("natively, you get into a boat from the bank, it goes where you steer it, a
   expect(v.x).toBeLessThan(-1291);
   v = p.step({ ...still, moveY: -1 }, 1 / 60);
   expect(v.mode).toBe("walk");
+});
+
+test("natively, teleported (the console, the map, the menu, coming round) from a boat, you're out of it and there", () => {
+  const shore = (x: number) => (x < -1291 ? -3 : 2);
+  const p = createPlayer(-1290.5, -180.5, shore, places); // (by the second dinghy: earlier tests left a car by the first)
+  for (let k = 0; k < 10; k++) p.step(still, 1 / 60);
+  let v = p.step({ ...still, use: true }, 1 / 60);
+  for (let k = 0; k < 5; k++) v = p.step(still, 1 / 60);
+  expect(v.hint).toMatch(/go and steer/i); // (sat in it)
+  teleport(-1200, -150);
+  for (let k = 0; k < 10; k++) v = p.step(still, 1 / 60);
+  expect(Math.hypot(v.x + 1200, v.z + 150)).toBeLessThan(1);
+  // and walking off from there on foot, not steering a boat
+  for (let k = 0; k < 60; k++) v = p.step({ ...still, moveY: -1 }, 1 / 60);
+  expect(Math.hypot(v.x + 1200, v.z + 150)).toBeGreaterThan(1);
+  expect(Math.hypot(v.x + 1200, v.z + 150)).toBeLessThan(12);
 });

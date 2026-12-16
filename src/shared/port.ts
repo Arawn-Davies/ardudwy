@@ -4,6 +4,7 @@
  * follow camera, the place names, the language, the look), so the two versions can't drift apart.
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
+import { boatControl, triggersFight } from "../boats/boatInput";
 import { CHASE_LIFT, CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, stepWalker, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "../world/obstacles";
 import { type Decks, deckFloor, decksFromJson } from "../world/bridges";
@@ -726,6 +727,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         ordering = undefined;
         timetable = undefined;
         riding = undefined;
+        boating = -1; // (out of the boat, which stays where it is: as the web game's)
+        boatSeat = undefined;
         if (cycling) getOffBike();
         if (mode === "pilot" && ownPlane && !ownPlane.grounded) {
           const e = airport?.fleet.find((f) => f.craft === ownPlane);
@@ -1385,7 +1388,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
       if (riding || onBus !== undefined) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, use: false }; // on the train or the bus: carried
       // in a boat: the stick (W/S, A/D) or the triggers drive it, not your feet
-      const boatInput = boating >= 0 ? { throttle: Math.max(-1, Math.min(1, -deadzone(pad.moveY) + (pad.throttle ?? 0) - (pad.brake ?? 0))), steer: deadzone(pad.moveX) } : { throttle: 0, steer: 0 };
+      const boatInput = boating >= 0 ? boatControl({ moveX: deadzone(pad.moveX), moveY: deadzone(pad.moveY), throttle: pad.throttle, brake: pad.brake }) : { throttle: 0, steer: 0 };
       if (boating >= 0) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false };
       // aboard: X pays to skip the ride, there at the next stop now
       if ((riding || onBus !== undefined) && pad.x) {
@@ -1568,7 +1571,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       keepIntact(god, car);
       keepNitrous(god, car);
       // on foot, ZR fights (as the web game's RT); the D-pad goes through the weapon slots
-      you!.attack = mode === "walk" && (pad.throttle ?? 0) > 0.5;
+      you!.attack = triggersFight(mode, boating) && (pad.throttle ?? 0) > 0.5; // (in a boat RT is its throttle)
       you!.slot = pad.left ? -1 : pad.right ? 1 : 0;
       // (a number key on a keyboard: a weapon slot, 1 to 5, when there's no choice on screen to make)
       you!.pick = !talking && !ordering && !recovering && (pad.digit ?? 0) <= 5 ? pad.digit ?? 0 : 0;
@@ -1605,7 +1608,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       // aiming down the sights: LT on foot with a gun in hand; the view closes in (a rifle's scope most)
       {
         const gun = combat?.current();
-        const want = mode === "walk" && (pad.brake ?? 0) > 0.5 && !!gun?.magazine && !wheelOpen;
+        const want = triggersFight(mode, boating) && (pad.brake ?? 0) > 0.5 && !!gun?.magazine && !wheelOpen;
         ads += ((want ? 1 : 0) - ads) * Math.min(1, dt * 10);
         combat?.setAiming(ads > 0.5);
         aimZoom = 1 - ads * (1 - (gun?.slot === "rifle" ? 0.3 : 0.6));

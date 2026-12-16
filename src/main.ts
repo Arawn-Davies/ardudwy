@@ -1,3 +1,4 @@
+import { boatControl, triggersFight } from "./boats/boatInput";
 import * as THREE from "three";
 import { SEA_LEVEL } from "./shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -343,6 +344,7 @@ async function start(): Promise<void> {
   let obstacles: ObstacleIndex | undefined;
   let waterWindow: GroundWindow | undefined; // the ground heights round the camera, for the water's depth
   let boating = -1; // the boat you're in (boats/boatSystem.ts), or -1
+  let padBoat = { throttle: 0, steer: 0 }; // a controller's (or touch screen's) drive for it, this frame
   let boatReach = 1; // how far out its camera is (drawn in by what's behind it)
   let planeReach = 1; // how far out the plane's chase camera is, of its full distance (drawn in by a hangar behind it)
   let airTops: TopIndex | undefined;
@@ -1834,6 +1836,7 @@ async function start(): Promise<void> {
   /** Read the controller once a frame: menu navigation when paused, otherwise the game. */
   const pollPad = (_now: number, dt: number) => {
     // the touch screen's controller works whatever the controller setting says (it's the only way to play)
+    padBoat = { throttle: 0, steer: 0 }; // (none this frame unless the pad says so below)
     const gp = settings.controller ? connectedPad() : touch?.pad();
     // what's been dragged on the touch screen, taken every frame (so a drag while something else has the
     // controls doesn't pile up and jerk the view later)
@@ -1910,11 +1913,14 @@ async function start(): Promise<void> {
         }
       }
     }
-    // the triggers are throttle and brake in a car or an aircraft; on foot, LT aims down the sights
+    // the triggers are throttle and brake in a car or an aircraft; on foot, LT aims down the sights; in a boat
+    // the triggers or the stick drive it (boats/boatInput.ts), and you don't fight with them
     const driving = controls.mode() === "drive" || controls.mode() === "pilot";
     controls.setPad({ x: st.move.x, y: st.move.y, throttle: driving ? st.throttle : 0, brake: driving ? st.brake : 0 });
-    padAiming = !driving && st.brake > 0.5;
-    if (!driving && controls.mode() === "walk" && st.throttle > 0.5) combat.attack(combatClock);
+    padBoat = boatControl({ moveX: st.move.x, moveY: st.move.y, throttle: st.throttle, brake: st.brake });
+    const fights = triggersFight(controls.mode(), boating);
+    padAiming = !driving && fights && st.brake > 0.5;
+    if (!driving && fights && st.throttle > 0.5) combat.attack(combatClock);
     if (wheel.isOpen()) wheel.move(st.look.x * 14, st.look.y * 14);
     else controls.lookBy(st.look.x * 900 * dt, st.look.y * 600 * dt);
     // dragging on the right of a touch screen looks about (or points the weapon wheel)
@@ -3110,7 +3116,9 @@ async function start(): Promise<void> {
     // the boats: the one you're in by W/S and A/D (as an aircraft's throttle and roll), the rest at their moorings
     {
       const input = boating >= 0 ? controls.flightInput(dt) : undefined;
-      boats.step(dt, now / 1000, clock.minutes, surfaceOver, boating, { throttle: input?.throttle ?? 0, steer: input?.roll ?? 0 }); // (aground at the shore, it stops)
+      // (the keys, and a controller's triggers or stick or a touch screen's stick: boats/boatInput.ts)
+      const drive = { throttle: Math.max(-1, Math.min(1, (input?.throttle ?? 0) + padBoat.throttle)), steer: Math.max(-1, Math.min(1, (input?.roll ?? 0) + padBoat.steer)) };
+      boats.step(dt, now / 1000, clock.minutes, surfaceOver, boating, boating >= 0 ? drive : { throttle: 0, steer: 0 }); // (aground at the shore, it stops)
       if (boating >= 0) {
         const i = boating;
         const seat = boats.seat(i);
