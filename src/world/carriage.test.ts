@@ -1,0 +1,60 @@
+import { expect, test } from "vitest";
+import { CEILING, FLOOR, INNER_HALF_WIDTH, PLAYER_SEAT, SEAT_HEIGHT, keepInCarriage, passengerSeats, seatInWorld, seatsIn } from "./carriage";
+import { CAR_LENGTH } from "./trainService";
+
+type Pose = { x: number; y: number; z: number; heading: number };
+/** A world point in the car's own frame (as its mesh is placed: at the pose, turned by its heading). */
+export function toLocal(pose: Pose, p: { x: number; y: number; z: number }) {
+  const dx = p.x - pose.x, dz = p.z - pose.z, c = Math.cos(pose.heading), s = Math.sin(pose.heading);
+  return { x: dx * c - dz * s, y: p.y - pose.y, z: dx * s + dz * c };
+}
+
+test("seats come in bays of 2+2 facing each other, with an aisle down the middle", () => {
+  const seats = seatsIn(false);
+  expect(seats.length).toBeGreaterThanOrEqual(32);
+  for (const s of seats) expect(Math.abs(s.x)).toBeGreaterThan(0.35); // (the aisle clear)
+  expect(new Set(seats.map((s) => s.facing))).toEqual(new Set([1, -1]));
+  for (const s of seats) expect(Math.abs(Math.abs(s.z) - (CAR_LENGTH - 0.6) / 4)).toBeGreaterThan(0.9); // (the doorways clear)
+  expect(seatsIn(true).length).toBeLessThan(seats.length); // (the cab takes the front car's nose)
+});
+
+test("each car carries 3 to 14 passengers, the same people every time for a service, never in the player's seat", () => {
+  const n = seatsIn(false).length;
+  for (const svc of ["1A01", "2B17", "1J99"])
+    for (const car of [0, 1]) {
+      const a = passengerSeats(svc, car, n, PLAYER_SEAT);
+      expect(a.length).toBeGreaterThanOrEqual(3);
+      expect(a.length).toBeLessThanOrEqual(14);
+      expect(new Set(a).size).toBe(a.length);
+      expect(a).not.toContain(PLAYER_SEAT);
+      expect(passengerSeats(svc, car, n, PLAYER_SEAT)).toEqual(a);
+    }
+  expect(passengerSeats("1A01", 0, n)).not.toEqual(passengerSeats("2B17", 0, n));
+});
+
+test("a seat is carried with the car: turned with its heading, at seat height", () => {
+  const seat = { x: 1, z: 2, facing: 1 as const };
+  const p = seatInWorld({ x: 100, y: 5, z: 200, heading: Math.PI / 2 }, seat);
+  expect(p.y).toBeCloseTo(5 + SEAT_HEIGHT);
+  expect(Math.hypot(p.x - 100, p.z - 200)).toBeCloseTo(Math.hypot(1, 2));
+  const back = toLocal({ x: 100, y: 5, z: 200, heading: Math.PI / 2 }, p);
+  expect(back.x).toBeCloseTo(1);
+  expect(back.z).toBeCloseTo(2);
+  const q = seatInWorld({ x: 100, y: 5, z: 200, heading: 0 }, seat);
+  expect(p.heading - q.heading).toBeCloseTo(Math.PI / 2);
+});
+
+test("a camera is kept inside the carriage: not through the side, the end, the roof or the floor", () => {
+  const pose = { x: 0, y: 0, z: 0, heading: 0.7 };
+  const far = keepInCarriage(pose, { x: 40, y: 20, z: -40 });
+  const local = toLocal(pose, far);
+  expect(Math.abs(local.x)).toBeLessThanOrEqual(INNER_HALF_WIDTH - 0.25 + 1e-6);
+  expect(Math.abs(local.z)).toBeLessThanOrEqual((CAR_LENGTH - 0.6) / 2 - 0.25 + 1e-6);
+  expect(far.y).toBeLessThanOrEqual(pose.y + CEILING - 0.25 + 1e-6);
+  expect(keepInCarriage(pose, { x: 0, y: -10, z: 0 }).y).toBeGreaterThanOrEqual(pose.y + FLOOR + 0.25 - 1e-6);
+  const inside = { x: 0.2, y: 2, z: 1 };
+  const kept = keepInCarriage(pose, inside);
+  expect(kept.x).toBeCloseTo(inside.x);
+  expect(kept.y).toBeCloseTo(inside.y);
+  expect(kept.z).toBeCloseTo(inside.z); // (inside already: untouched)
+});
