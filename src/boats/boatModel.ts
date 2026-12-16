@@ -13,7 +13,7 @@ const HULL_COLOURS: Record<BoatKind, number> = { rowing: 0x6b4a2e, dinghy: 0xe8e
 
 /** Hull depth below the waterline and freeboard above it, metres. */
 const DRAFT: Record<BoatKind, number> = { rowing: 0.2, dinghy: 0.25, motor: 0.5, yacht: 1.2, jetski: 0.2 };
-const FREEBOARD: Record<BoatKind, number> = { rowing: 0.4, dinghy: 0.45, motor: 0.8, yacht: 0.9, jetski: 0.35 };
+const FREEBOARD: Record<BoatKind, number> = { rowing: 0.4, dinghy: 0.45, motor: 0.8, yacht: 0.9, jetski: 0.5 };
 
 function hullGeometry(kind: BoatKind): THREE.BufferGeometry {
   const { length, width } = BOATS[kind];
@@ -86,7 +86,9 @@ export function buildBoat(kind: BoatKind): THREE.Group {
   const g = new THREE.Group();
   g.name = `boat-${kind}`;
   if (kind === "jetski") {
-    g.add(mesh("hull", hullGeometry(kind), HULL_COLOURS.jetski, { roughness: 0.35 }));
+    g.add(mesh("hull", hullGeometry(kind), HULL_COLOURS.jetski, { roughness: 0.35, side: THREE.DoubleSide }));
+    // closed over: a jet ski's a sealed hull, its deck just under the sheer
+    g.add(mesh("deck", box(width * 0.85, 0.08, length * 0.8, 0, free - 0.04, 0.08 * length), 0xf2f2ee, { roughness: 0.35 }));
     g.add(mesh("seat", box(0.45, 0.2, 1.1, 0, free + 0.1, 0.35), 0x1a1a1a));
     const bars = mergeGeometries([box(0.12, 0.45, 0.12, 0, free + 0.22, -0.45), rod(0.025, 0.7).rotateZ(Math.PI / 2).translate(0, free + 0.45, -0.5)])!;
     g.add(mesh("handlebars", bars, 0x2b2b2b));
@@ -108,7 +110,7 @@ export function buildBoat(kind: BoatKind): THREE.Group {
       const blade = box(0.5, 0.02, 0.14, side * 2.45, 0, 0);
       oar.add(mesh("oarShaft", mergeGeometries([shaft, blade])!, 0xc8a26b));
       oar.position.set(side * (width / 2), free, -0.05 * length);
-      oar.rotation.z = side * 0.25; // (dipping to the water)
+      oar.rotation.z = -side * 0.25; // (dipping to the water, the blades outboard and down)
       g.add(oar);
     }
   }

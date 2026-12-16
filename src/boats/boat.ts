@@ -28,6 +28,11 @@ export const BOATS: Record<BoatKind, BoatSpec> = {
   yacht: { name: "yacht", top: 4.5, accel: 0.8, turn: 0.45, drag: 0.15, length: 8.5, width: 2.8 },
   jetski: { name: "jet ski", top: 14, accel: 5, turn: 1.8, drag: 0.5, length: 3, width: 1.1 },
 };
+/**
+ * How much of the waves' height a boat rides: the water's drawn as a flat sheet (the waves only shade it), so a
+ * boat riding their whole height (±0.75 m) sinks through it; a tenth of it bobs it without that.
+ */
+export const BOB = 0.1;
 /** The yacht under motor, its sail down, m/s. */
 export const YACHT_MOTOR = 1.8;
 /** How far astern a boat goes, of its top speed. */
@@ -42,11 +47,13 @@ export type Boat = {
   speed: number;
   /** Its waterline, bobbing. */
   y: number;
+  /** The water's level under it (its last afloat). */
+  level: number;
   /** The yacht's sail up (else it motors). */
   sail: boolean;
 };
 
-export const newBoat = (kind: BoatKind, x: number, z: number, heading: number): Boat => ({ kind, x, z, heading, speed: 0, y: 0, sail: true });
+export const newBoat = (kind: BoatKind, x: number, z: number, heading: number): Boat => ({ kind, x, z, heading, speed: 0, y: 0, level: 0, sail: true });
 
 /** The wind: where it comes from (a heading that points into it) and its strength, 0..1. */
 export type Wind = { from: number; strength: number };
@@ -96,7 +103,9 @@ export function stepBoat(b: Boat, input: { throttle: number; steer: number }, dt
     b.x = nx;
     b.z = nz;
   }
-  b.y = (surface(b.x, b.z) ?? b.y) + waveHeight(b.x, b.z, t);
+  const level = surface(b.x, b.z);
+  if (level !== undefined) b.level = level;
+  b.y = b.level + BOB * waveHeight(b.x, b.z, t);
   return grounded;
 }
 

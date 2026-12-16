@@ -6,7 +6,7 @@ const surface = (x: number, _z: number) => (x < 0 ? 0.4 : undefined);
 const calm = { from: (3 * Math.PI) / 4, strength: 0.7 }; // (from the south-west: a heading of 3π/4 points into it)
 const KINDS: BoatKind[] = ["rowing", "dinghy", "motor", "yacht", "jetski"];
 
-test("each boat floats: on the water's surface, bobbing on its waves, never far off it", () => {
+test("each boat floats on the drawn water, bobbing a little on its waves, never sinking through it", () => {
   for (const kind of KINDS) {
     const b = newBoat(kind, -50, 0, 0);
     let lo = Infinity, hi = -Infinity;
@@ -16,7 +16,10 @@ test("each boat floats: on the water's surface, bobbing on its waves, never far 
       hi = Math.max(hi, b.y);
     }
     expect(hi - lo, kind).toBeGreaterThan(0.02); // (it bobs)
-    expect(Math.abs((hi + lo) / 2 - 0.4), kind).toBeLessThan(0.5);
+    // the water's drawn as a flat sheet (its waves only shade it): a boat rides it, bobbing a little, never
+    // sinking through it nor lifting clear
+    expect(lo, kind).toBeGreaterThan(0.4 - 0.12);
+    expect(hi, kind).toBeLessThan(0.4 + 0.12);
   }
 });
 

@@ -1,11 +1,11 @@
 {
   "moorings": [
-    { "kind": "rowing", "where": "the reservoir", "x": 378, "z": 205, "heading": 0 },
-    { "kind": "motor", "where": "Porthmadog harbour", "x": -1165, "z": -7095, "heading": 1.57 },
-    { "kind": "yacht", "where": "Porthmadog harbour", "x": -1125, "z": -7105, "heading": 1.57 },
-    { "kind": "jetski", "where": "Porthmadog harbour", "x": -1090, "z": -7115, "heading": 0 },
-    { "kind": "dinghy", "where": "Harlech beach", "x": -1345, "z": -170, "heading": 1.57 },
-    { "kind": "dinghy", "where": "Harlech beach", "x": -1345, "z": -130, "heading": 1.57 },
-    { "kind": "jetski", "where": "Harlech beach", "x": -1350, "z": -215, "heading": 1.57 }
+    { "kind": "rowing", "where": "the reservoir", "x": 376, "z": 205, "heading": 0 },
+    { "kind": "motor", "where": "Porthmadog harbour", "x": -1215, "z": -7095, "heading": 0 },
+    { "kind": "yacht", "where": "Porthmadog harbour", "x": -1215, "z": -7086, "heading": 0.79 },
+    { "kind": "jetski", "where": "Porthmadog harbour", "x": -1221, "z": -7097, "heading": 0.79 },
+    { "kind": "dinghy", "where": "Harlech beach", "x": -1293.5, "z": -174.5, "heading": 0 },
+    { "kind": "dinghy", "where": "Harlech beach", "x": -1295.5, "z": -180.5, "heading": 0 },
+    { "kind": "jetski", "where": "Harlech beach", "x": -1299, "z": -194, "heading": 0 }
   ]
 }

@@ -4,6 +4,7 @@ import { decodeHeights, sampleSurface } from "../world/heightmap";
 import { tileKey, tileOf, tileOrigin } from "../world/tileGrid";
 import { indexWater, parseWater, waterSurface } from "../world/water";
 import { BOATS, type BoatKind } from "./boat";
+import { BOARD_REACH } from "./boatSystem";
 import { moorings } from "./moorings";
 
 test("the moorings: the five kinds, where the spec puts them", () => {
@@ -44,5 +45,13 @@ test.skipIf(!existsSync(dir + "manifest.json") || !existsSync(dir + "coarse.bin"
       const x = b.x + fx * s, z = b.z + fz * s;
       expect(waterSurface(x, z, ground(x, z), SEA_LEVEL, water), `${b.kind} at ${b.where} (${x.toFixed(0)}, ${z.toFixed(0)})`).toBeDefined();
     }
+    // and lying by the bank: dry land within boarding reach of its middle (you step aboard from the shore)
+    const reach = half + BOARD_REACH - 0.3;
+    let dry = false;
+    for (let a = 0; a < 32 && !dry; a++) {
+      const x = b.x + Math.cos((a * Math.PI) / 16) * reach, z = b.z + Math.sin((a * Math.PI) / 16) * reach;
+      dry = waterSurface(x, z, ground(x, z), SEA_LEVEL, water) === undefined;
+    }
+    expect(dry, `${b.kind} at ${b.where}: by the bank`).toBe(true);
   }
 });
