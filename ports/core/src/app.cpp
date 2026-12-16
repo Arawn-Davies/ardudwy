@@ -412,7 +412,10 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   // what you've taken: the view sways (a roll, a breathing field of view), as the web game's camera
   const glm::mat4 proj = glm::perspective(glm::radians(60.0f * view_.fovScale), float(width) / float(std::max(height, 1)), 0.5f, 30000.0f);
   const glm::vec3 look(view_.lookX, view_.lookY, view_.lookZ);
-  const glm::vec3 up = glm::vec3(glm::rotate(glm::mat4(1), roll, glm::normalize(look - eye)) * glm::vec4(0, 1, 0, 0));
+  // (the rules' own up when they give one: the aircraft's chase camera, never along the view in a loop)
+  const glm::vec3 given(view_.upX, view_.upY, view_.upZ);
+  const glm::vec4 sky = glm::length(given) > 0.5f ? glm::vec4(glm::normalize(given), 0) : glm::vec4(0, 1, 0, 0);
+  const glm::vec3 up = glm::vec3(glm::rotate(glm::mat4(1), roll, glm::normalize(look - eye)) * sky);
   f.viewProj = proj * glm::lookAt(eye, look, up);
   viewProj_ = f.viewProj;
   f.eye = eye;

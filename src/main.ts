@@ -16,7 +16,7 @@ import { createMinimap, type MapMarker } from "./ui/minimap";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as planeInReachOf, spawnPlane } from "./air/airport";
 import { AIRCRAFT } from "./air/types";
 import { setWrecked } from "./world/wreck";
-import { type Aircraft, meetObstacles, stepAircraft } from "./air/flight";
+import { type Aircraft, chaseUp, meetObstacles, stepAircraft } from "./air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "./air/tug";
 import { AIRFIELD } from "./air/planes";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "./items/bikes";
@@ -3127,7 +3127,7 @@ async function start(): Promise<void> {
           const back = Math.max(16, AIRCRAFT[ownPlane.kind].length * 1.4), up = Math.max(4.5, AIRCRAFT[ownPlane.kind].length * 0.25);
           camera.position.set(ownPlane.x - fx * back, ownPlane.y + up - fy * back, ownPlane.z - fz * back);
           camera.position.y = Math.max(camera.position.y, airGround(camera.position.x, camera.position.z) + 1.5);
-          camera.up.set(Math.sin(ownPlane.roll) * 0.25 * Math.cos(h), 1, -Math.sin(ownPlane.roll) * 0.25 * Math.sin(h)).normalize();
+          camera.up.copy(chaseUp(ownPlane)); // (banked a quarter as far; its own roof near the vertical, in a loop)
           camera.lookAt(ownPlane.x + fx * 30, ownPlane.y + fy * 30 + 1, ownPlane.z + fz * 30);
           camera.up.set(0, 1, 0);
         }

@@ -198,7 +198,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
           continue;
         }
         f.mesh.position.set(a.x, a.y, a.z);
-        f.mesh.rotation.set(a.pitch, a.heading, -a.roll);
+        f.mesh.rotation.set(a.pitch, a.heading, -a.roll, "YXZ"); // (heading, then pitch, then roll: as flight.ts reads them back from its attitude)
         spinPropeller(f.mesh, a.throttle > 0 || a.speed > 1 ? Math.max(0.1, a.throttle) : 0, dt);
         showNitro(f.mesh, !!a.boosting, secs);
       }

@@ -4,6 +4,7 @@
  * wings-level touchdown counts as a landing.
  */
 
+import * as THREE from "three";
 import { burnNitrous } from "../player/car";
 import { AIRCRAFT, type AircraftKind } from "./types";
 
@@ -31,7 +32,27 @@ export type Aircraft = {
   boosting?: boolean;
   /** Indestructible (God Mode's "vehicles are indestructible"): it bumps down, stops at a wall, floats. */
   unbreakable?: boolean;
+  /**
+   * Its attitude in the air, whole (x, y, z, w): nothing stops it looping or rolling right round. Heading,
+   * pitch and roll are read back from it each step (Euler YXZ), for everything else. Unset on the ground.
+   */
+  q?: [number, number, number, number];
 };
+
+const Q = new THREE.Quaternion(), R = new THREE.Quaternion(), E = new THREE.Euler(0, 0, 0, "YXZ"), V = new THREE.Vector3();
+const X_AXIS = new THREE.Vector3(1, 0, 0), Y_AXIS = new THREE.Vector3(0, 1, 0), Z_AXIS = new THREE.Vector3(0, 0, 1);
+
+/** Its attitude as a quaternion: the one it holds in the air, else made from its heading, pitch and roll. */
+function orientation(a: Aircraft, out = new THREE.Quaternion()): THREE.Quaternion {
+  if (a.q) return out.set(a.q[0], a.q[1], a.q[2], a.q[3]);
+  return out.setFromEuler(E.set(a.pitch, a.heading, -a.roll, "YXZ"));
+}
+
+/** Which way its nose and its roof point (unit vectors, y up): for the camera, and for checking. */
+export function attitude(a: Aircraft): { forward: THREE.Vector3; up: THREE.Vector3 } {
+  const q = orientation(a);
+  return { forward: new THREE.Vector3(0, 0, -1).applyQuaternion(q), up: new THREE.Vector3(0, 1, 0).applyQuaternion(q) };
+}
 
 /** Each -1 to 1 (throttle: up/down change; the rest held deflections). */
 /** A stick this close to the middle is let go (a stick at rest, or controls easing back, are never quite 0). */
@@ -68,6 +89,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
     a.heading += (input.yaw - (Math.abs(input.roll) > HANDS_OFF ? input.roll : 0) * 0.5) * 0.5 * dt * (a.speed / 10);
     a.roll = 0;
     a.pitch = 0;
+    a.q = undefined;
     a.x += -Math.sin(a.heading) * a.speed * dt;
     a.z += -Math.cos(a.heading) * a.speed * dt;
     a.y = ground(a.x, a.z) + GEAR;
@@ -88,6 +110,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
     // D (roll right) steers right on the ground, as it banks right in the air (heading: positive is left)
     a.heading += (input.yaw - (Math.abs(input.roll) > HANDS_OFF ? input.roll : 0) * 0.5) * 0.5 * dt * Math.min(1, a.speed / 10);
     a.roll = 0;
+    a.q = undefined;
     const canFly = a.speed >= LIFT_OFF;
     a.pitch = canFly ? clamp(a.pitch + input.pitch * PITCH_RATE * dt, 0, MAX_PITCH) : 0;
     a.x += -Math.sin(a.heading) * a.speed * dt;
@@ -103,22 +126,41 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
     return undefined;
   }
 
-  // in the air: roll and pitch from the stick, the wings level themselves gently when let go
-  a.roll = clamp(a.roll + (Math.abs(input.roll) > HANDS_OFF ? input.roll * ROLL_RATE * dt : -a.roll * 0.6 * dt), -MAX_ROLL, MAX_ROLL);
-  // let go of the stick and the nose eases back to a gentle climb, as a trimmed aircraft does
-  a.pitch = clamp(a.pitch + (Math.abs(input.pitch) > HANDS_OFF ? input.pitch * PITCH_RATE * dt : (TRIM - a.pitch) * 0.5 * dt), -MAX_PITCH, MAX_PITCH);
-  // a banked aircraft turns (a coordinated turn), plus a little rudder
-  const turn = (G * Math.tan(a.roll)) / Math.max(a.speed, 10);
-  a.heading += (-turn + input.yaw * YAW_RATE) * dt;
-  // too slow to fly: the nose drops and it sinks
+  // in the air: the stick turns it about its own axes, all the way round if held (loops, rolls). Let go
+  // about level and it settles, as a trimmed aircraft does (wings level, a gentle climb); let go upside
+  // down, or nose high, and it holds where it is
+  const q = orientation(a, Q);
+  const rolling = Math.abs(input.roll) > HANDS_OFF, pitching = Math.abs(input.pitch) > HANDS_OFF;
+  const upright = Math.abs(a.roll) < MAX_ROLL && Math.abs(a.pitch) < MAX_PITCH + 0.3;
+  if (!rolling && !pitching && upright) {
+    // (the old easing, about level: on the angles, then made whole again)
+    a.roll += -a.roll * 0.6 * dt;
+    a.pitch += (TRIM - a.pitch) * 0.5 * dt;
+    q.setFromEuler(E.set(a.pitch, a.heading, -a.roll, "YXZ"));
+  } else {
+    if (pitching) q.multiply(R.setFromAxisAngle(X_AXIS, input.pitch * PITCH_RATE * dt));
+    if (rolling) q.multiply(R.setFromAxisAngle(Z_AXIS, -input.roll * ROLL_RATE * dt));
+    if (!rolling && upright) q.multiply(R.setFromAxisAngle(Z_AXIS, a.roll * 0.6 * dt)); // (wings levelling, nose held)
+  }
+  // a little rudder about its own vertical, and a banked aircraft turns (a coordinated turn: the lift tilted)
+  q.multiply(R.setFromAxisAngle(Y_AXIS, input.yaw * YAW_RATE * dt));
+  const turn = (G * Math.sin(a.roll) * Math.cos(a.pitch)) / Math.max(a.speed, 10);
+  q.premultiply(R.setFromAxisAngle(Y_AXIS, -turn * dt));
+  // too slow to fly: the nose drops (about its own wings) and it sinks
   const stalled = a.speed < STALL;
-  if (stalled) a.pitch = Math.max(-MAX_PITCH, a.pitch - 0.5 * dt);
+  if (stalled) q.multiply(R.setFromAxisAngle(X_AXIS, -0.5 * dt));
+  q.normalize();
+  a.q = [q.x, q.y, q.z, q.w];
+  E.setFromQuaternion(q, "YXZ");
+  a.heading = E.y;
+  a.pitch = E.x;
+  a.roll = -E.z;
   const sink = stalled ? (STALL - a.speed) * 1.2 : 0;
-  a.climb = a.speed * Math.sin(a.pitch) * Math.cos(a.roll) - sink;
-  const along = a.speed * Math.cos(a.pitch);
+  const f = V.set(0, 0, -1).applyQuaternion(q);
+  a.climb = a.speed * f.y - sink;
   const groundBefore = ground(a.x, a.z) + GEAR;
-  a.x += -Math.sin(a.heading) * along * dt;
-  a.z += -Math.cos(a.heading) * along * dt;
+  a.x += f.x * a.speed * dt;
+  a.z += f.z * a.speed * dt;
   a.y += a.climb * dt;
 
   const g = ground(a.x, a.z) + GEAR;
@@ -133,6 +175,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
       a.grounded = true;
       a.pitch = 0;
       a.roll = 0;
+      a.q = undefined;
       a.climb = 0;
       return "landed";
     }
@@ -141,6 +184,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
       a.grounded = true;
       a.pitch = 0;
       a.roll = 0;
+      a.q = undefined;
       a.climb = 0;
       a.speed *= 0.3;
       return undefined;
@@ -175,4 +219,19 @@ export function meetObstacles(a: Aircraft, ev: ReturnType<typeof stepAircraft>, 
     return "crash";
   }
   return ev;
+}
+
+/**
+ * The chase camera's up: the sky's (square to the nose), tilted a quarter of the way to the aircraft's roof
+ * with the bank (as it always was), and wholly the roof as the nose nears the vertical (a loop), where the
+ * sky's up would lie along the line the camera looks: no flip at the top of a loop. Always square to the nose.
+ */
+export function chaseUp(a: Aircraft): THREE.Vector3 {
+  const { forward, up } = attitude(a);
+  const sky = new THREE.Vector3(0, 1, 0).addScaledVector(forward, -forward.y); // (the sky's up, square to the nose)
+  const level = sky.length();
+  const k = 0.25 + 0.75 * Math.min(1, Math.max(0, (0.45 - level) / 0.3));
+  if (level > 1e-6) sky.divideScalar(level);
+  const out = sky.multiplyScalar(1 - k).addScaledVector(up, k);
+  return out.lengthSq() > 1e-6 ? out.normalize() : up;
 }

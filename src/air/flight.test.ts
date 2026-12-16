@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type Aircraft, newAircraft, stepAircraft } from "./flight";
+import { type Aircraft, attitude, chaseUp, newAircraft, stepAircraft } from "./flight";
 
 const flat = () => 0;
 const idle = { throttle: 0, pitch: 0, roll: 0, yaw: 0 };
@@ -23,7 +23,9 @@ test("full throttle rolls it down the runway, and pulling back past flying speed
   const a = newAircraft(0, 0, 0, flat);
   run(a, { ...idle, throttle: 1 }, 3);
   expect(a.throttle).toBeCloseTo(1, 2);
-  const events = run(a, { ...idle, pitch: 0.6 }, 20);
+  // pull back to lift off, then let go: it settles into its climb (held back, it would loop: nothing stops it now)
+  const events = run(a, { ...idle, pitch: 0.6 }, 4);
+  events.push(...run(a, idle, 16));
   expect(events).toContain("takeoff");
   expect(a.grounded).toBe(false);
   expect(a.y).toBeGreaterThan(10);
@@ -221,3 +223,60 @@ test("rolling off the runway into the water ditches it too (indestructible, it f
   expect(meetObstacles(flying, undefined, undefined, true), "(over the water in the air: flying)").toBeUndefined();
 });
 
+
+// --- aerobatics: nothing stops it going all the way round ---
+const aloft = () => {
+  const a = newAircraft(0, 1000, 0, flat);
+  a.grounded = false;
+  a.speed = 60;
+  a.throttle = 1;
+  return a;
+};
+
+test("held back on the stick at speed it loops: up through the vertical, over the top upside down, and round", () => {
+  const a = aloft();
+  let up = 0, inverted = 0;
+  for (let i = 0; i < 60 * 12; i++) {
+    stepAircraft(a, { throttle: 1, pitch: 1, roll: 0, yaw: 0 }, 1 / 60, flat);
+    const at = attitude(a);
+    up = Math.max(up, at.forward.y);
+    inverted = Math.min(inverted, at.up.y);
+  }
+  expect(up).toBeGreaterThan(0.95);
+  expect(inverted).toBeLessThan(-0.9);
+  expect(a.wrecked).toBe(false);
+});
+
+test("held over on the stick it rolls right round, through upside down, and back the right way up", () => {
+  const a = aloft();
+  let inverted = 0;
+  for (let i = 0; i < 60 * 3; i++) {
+    stepAircraft(a, { throttle: 1, pitch: 0, roll: 1, yaw: 0 }, 1 / 60, flat);
+    inverted = Math.min(inverted, attitude(a).up.y);
+  }
+  expect(inverted).toBeLessThan(-0.9);
+  for (let i = 0; i < 60 * 1.5; i++) stepAircraft(a, { throttle: 1, pitch: 0, roll: 1, yaw: 0 }, 1 / 60, flat);
+  expect(attitude(a).up.y).toBeGreaterThan(0.5);
+});
+
+test("upside down, hands off, it stays upside down (only a plane about level rights itself)", () => {
+  const a = aloft();
+  for (let i = 0; i < 60 * 2.25; i++) stepAircraft(a, { throttle: 1, pitch: 0, roll: 1, yaw: 0 }, 1 / 60, flat); // (half a roll at 1.4 rad/s)
+  expect(attitude(a).up.y).toBeLessThan(-0.5);
+  for (let i = 0; i < 60; i++) stepAircraft(a, { throttle: 1, pitch: 0, roll: 0, yaw: 0 }, 1 / 60, flat);
+  expect(attitude(a).up.y).toBeLessThan(-0.5);
+});
+
+test("the chase camera's up is never along the nose, even pointing straight up in a loop", () => {
+  const a = aloft();
+  for (let i = 0; i < 60 * 12; i++) {
+    stepAircraft(a, { throttle: 1, pitch: 1, roll: 0, yaw: 0 }, 1 / 60, flat);
+    const along = Math.abs(chaseUp(a).dot(attitude(a).forward));
+    expect(along).toBeLessThan(0.9);
+  }
+});
+
+test("flying level, the chase camera's up is the sky's, banked a quarter as far as the aircraft", () => {
+  const a = aloft();
+  expect(chaseUp(a).y).toBeCloseTo(1, 5);
+});

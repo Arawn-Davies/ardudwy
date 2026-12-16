@@ -41,7 +41,7 @@ import { SLOTS, WEAPONS, wheelPick } from "../combat/weapons";
 import { mapMarkers } from "../ui/mapMarkers";
 import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach, spawnPlane } from "../air/airport";
-import { type Aircraft, meetObstacles, stepAircraft } from "../air/flight";
+import { type Aircraft, chaseUp, meetObstacles, stepAircraft } from "../air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
 import { AIRFIELD } from "../air/planes";
 import { AIRCRAFT } from "../air/types";
@@ -196,6 +196,8 @@ export type View = {
   wheel?: { slots: { label: string; weapon: string; more: string; empty: boolean }[]; hover: number; current: string };
   /** What you've taken does to the view: a roll (radians), the field of view's scale, and a colour filter. */
   roll: number;
+  /** The camera's up, when it isn't the sky's (flying: the chase camera through a loop, flight.ts chaseUp). */
+  up?: { x: number; y: number; z: number };
   fovScale: number;
   filter: ColourFilter;
   /** How much you've had to drink, when it's anything. */
@@ -665,6 +667,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let aimZoom = 1; // the field of view's scale, aiming
   let scope = 0;
   let planeRoll = 0; // the chase camera banks with the aircraft
+  let planeUp: { x: number; y: number; z: number } | undefined; // its up, flying (flight.ts chaseUp)
   // the weapon wheel (LB) and aiming down the sights (LT on foot), as the web game's
   let wheelOpen = false;
   let wheelX = 0, wheelY = 0;
@@ -1600,7 +1603,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         cam = { x: flyAt.x, y: flyAt.y, z: flyAt.z };
         const dir = lookDirection(yaw, pitch);
         target = { x: flyAt.x + dir.x, y: flyAt.y + dir.y, z: flyAt.z + dir.z };
-        planeRoll = 0;
+        planeRoll = 0; planeUp = undefined;
         if (hintFor <= 0) hint = "";
       } else if (mode === "pilot" && ownPlane && !ownPlane.wrecked) {
         const plane: Aircraft = ownPlane;
@@ -1648,7 +1651,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         cam = { x: plane.x - fx * back, y: plane.y + up - fy * back, z: plane.z - fz * back };
         cam.y = Math.max(cam.y, floorAt(cam.x, cam.z) + 1.5);
         target = { x: plane.x + fx * 30, y: plane.y + fy * 30 + 1, z: plane.z + fz * 30 };
-        planeRoll = plane.roll * 0.25;
+        planeRoll = 0; // (the bank is in planeUp: a quarter as far, the roof near the vertical, as the web game's)
+        planeUp = chaseUp(plane);
         me.x = plane.x;
         me.z = plane.z;
         me.y = plane.y;
@@ -1679,7 +1683,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         me.y = car.y;
         if (hintFor <= 0) hint = "";
       } else {
-        planeRoll = 0;
+        planeRoll = 0; planeUp = undefined;
         const c0 = Date.now();
         coast(car, dt, ground, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
         knocks(false);
@@ -1847,6 +1851,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         nitroTank: mode === "drive" ? (car.nitrous ?? 1) : mode === "pilot" && ownPlane ? (ownPlane.nitrous ?? 1) : -1,
         nitroOn: mode === "drive" ? !!car.boosting : mode === "pilot" ? !!ownPlane?.boosting : false,
         // what you've taken: the view sways, and its colours change (the web game's canvas filter)
+        up: planeUp,
         roll: planeRoll + Math.sin(clockNow * 1.1) * 0.035 * Math.min(1, high.wobble + drunkWobble(drunk)),
         fovScale: (aimZoom + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble + drunkWobble(drunk))) / 60) * nitroZoom,
         scope,
