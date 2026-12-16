@@ -8,7 +8,7 @@ import numpy as np
 from .config import WorldConfig
 from .geometry import area as _area
 from .grid import _areas, bng_to_world, on_tiles
-from .roads import EDGE_MARGIN, road_kind, tile_extent
+from .roads import CARRIAGEWAYS, EDGE_MARGIN, road_kind, tile_extent
 from .roofs import find_unmapped_buildings
 from .geometry import inside as _inside
 from .terrain import sample_grid
@@ -104,6 +104,37 @@ def _door(world: list[tuple[float, float]], roads: np.ndarray) -> list[float] | 
     return [round(best[0], 2) + 0.0, round(best[1], 2) + 0.0]
 
 
+ON_ROAD_SHARE = 1 / 3  # a recovered roof this much of which stands on a carriageway is no building
+
+
+def _on_carriageway(outline, carriageways) -> bool:
+    """Whether a third or more of the outline (BNG), or its middle, stands on a carriageway (e0, n0, e1, n1, half)."""
+    es, ns = [p[0] for p in outline], [p[1] for p in outline]
+    lo_e, hi_e, lo_n, hi_n = min(es), max(es), min(ns), max(ns)
+    near = [c for c in carriageways if min(c[0], c[2]) - c[4] <= hi_e and max(c[0], c[2]) + c[4] >= lo_e and min(c[1], c[3]) - c[4] <= hi_n and max(c[1], c[3]) + c[4] >= lo_n]
+    if not near:
+        return False
+    ee, nn = np.meshgrid(np.arange(lo_e + 0.25, hi_e, 0.5), np.arange(lo_n + 0.25, hi_n, 0.5))
+    pts = np.c_[ee.ravel(), nn.ravel()]
+    pts = pts[_inside([tuple(p) for p in outline], pts[:, 0], pts[:, 1])]
+    if not len(pts):
+        return False
+    middle = pts.mean(axis=0)
+    on = np.zeros(len(pts), bool)
+    middle_on = False
+    for e0, n0, e1, n1, half in near:
+        d = np.array([e1 - e0, n1 - n0])
+        length2 = float(d @ d) or 1e-9
+        for q, store in ((pts, None), (middle[None, :], "m")):
+            t = np.clip(((q - [e0, n0]) @ d) / length2, 0, 1)
+            within = np.hypot(*(q - ([e0, n0] + np.outer(t, d))).T) < half
+            if store:
+                middle_on |= bool(within[0])
+            else:
+                on |= within
+    return middle_on or on.mean() >= ON_ROAD_SHARE
+
+
 def build_buildings(
     snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path, recover: bool = False, coarse: Path | None = None
 ) -> list[dict]:
@@ -156,6 +187,14 @@ def build_buildings(
             if w[2] - w[0] < 1 or w[3] - w[1] < 1:
                 continue
             found += find_unmapped_buildings(dsm, dtm, w, mapped + found, woodland)
+        # (not one standing on a road: a lorry, a van, a tree over it)
+        carriageways = [
+            (*a, *b, drawn[1] / 2)
+            for w in ways
+            if (drawn := road_kind(w["tags"].get("highway"))) is not None and drawn[0] in CARRIAGEWAYS
+            for a, b in zip(w["points"], w["points"][1:])
+        ]
+        found = [o for o in found if not _on_carriageway(o, carriageways)]
         found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
         for k, outline in enumerate(found):
             ways.append({"id": -(k + 1), "tags": {"building": "yes"}, "points": outline, "lidar": True})

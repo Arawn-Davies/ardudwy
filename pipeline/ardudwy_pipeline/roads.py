@@ -21,6 +21,9 @@ ROAD_WIDTHS = {
     "steps": 1.5,
     "path": 1.0,
 }
+# what cars drive on (not tracks, paths or steps): a roof the LiDAR shows standing on one is a vehicle or a tree
+# over the road, never a house (buildings.py), and the ground across one is level (terrain.py)
+CARRIAGEWAYS = {"trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "pedestrian", "service"}
 LINK_WIDTH = 0.7  # a slip road (trunk_link, primary_link...) is its road's kind, this much as wide
 EDGE_MARGIN = 4.0  # metres kept clear inside the tile extent, so road edges stay on tiles
 

@@ -189,3 +189,14 @@ def test_recovery_searches_each_detailed_area_not_the_box_round_them_all(cfg, ra
     out = build_buildings(snap(way(8, square(40, 40), building="yes")), split, *rasters, recover=True)
     assert len(windows) == 2 and all(w[2] - w[0] < 400 for w in windows)
     assert [b["id"] for b in out] == [8, -1]  # the fixture's block, across both areas' overlap: once
+
+
+def test_a_roof_the_lidar_shows_standing_on_a_road_is_not_a_building(cfg, rasters):
+    # the fixture's 8 m block on X 0..10, Z 0..10, a road straight through it: a van, a lorry, a tree over the
+    # road, not a house (a building beside the road, its edge 3 m off, is still recovered)
+    through = way(20, [(-30, 5), (40, 5)], highway="primary")
+    assert [b["id"] for b in build_buildings(snap(through), cfg, *rasters, recover=True)] == []
+    beside = way(20, [(-30, 16), (40, 16)], highway="primary")  # (6.5 m wide: its edge at Z 12.75)
+    assert [b["id"] for b in build_buildings(snap(beside), cfg, *rasters, recover=True)] == [-1]
+    path = way(20, [(-30, 5), (40, 5)], highway="footway")  # (a path through a building is mapped under it)
+    assert [b["id"] for b in build_buildings(snap(path), cfg, *rasters, recover=True)] == [-1]
