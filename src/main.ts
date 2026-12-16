@@ -368,6 +368,8 @@ async function start(): Promise<void> {
   // island or banks)
   const surfaceOver = (x: number, z: number) => (onDeck(x, z) || !groundAt ? undefined : waterSurface(x, z, groundAt(x, z), SEA_LEVEL + floodRise, waterIndex));
   const wet = (x: number, z: number) => surfaceOver(x, z) !== undefined; // (a bridge carries you over)
+  // (a boat goes under a bridge, as the ports': the water under the deck, not the deck's "dry")
+  const waterUnder = (x: number, z: number) => (groundAt ? waterSurface(x, z, groundAt(x, z), SEA_LEVEL + floodRise, waterIndex) : undefined);
   let groundAt: ((x: number, z: number) => number) | undefined;
   let floodRise = 0; // metres the sea stands above its usual level in a storm surge
   let onDeck: (x: number, z: number) => boolean = () => false;
@@ -659,7 +661,7 @@ async function start(): Promise<void> {
     if (boating >= 0) {
       // out of the boat: onto dry land beside it, or over the side into the water
       const b = boats.list[boating].boat;
-      const out = stepAshore(b, (x, z) => !wet(x, z));
+      const out = stepAshore(b, (x, z) => waterUnder(x, z) === undefined);
       boating = -1;
       controls.seatAt(undefined);
       controls.respawn(out.x, out.z, true);
@@ -1700,6 +1702,13 @@ async function start(): Promise<void> {
     if (document.pointerLockElement) document.exitPointerLock();
     menu.open();
   };
+  // in the yacht, Space (A on a controller) takes the sail down, to motor (astern too, or up into the wind), and
+  // sets it again
+  window.addEventListener("keydown", (e) => {
+    if (e.code !== "Space" || e.repeat || boating < 0 || menu.isOpen()) return;
+    const up = boats.toggleSail(boating);
+    if (up !== undefined) overlay.say(up ? "You set the sail." : "You take the sail down: under motor.");
+  });
   window.addEventListener("keydown", (e) => {
     if (e.code !== "Escape" || e.repeat) return;
     if (menu.isOpen()) menu.back();
@@ -3118,7 +3127,7 @@ async function start(): Promise<void> {
       const input = boating >= 0 ? controls.flightInput(dt) : undefined;
       // (the keys, and a controller's triggers or stick or a touch screen's stick: boats/boatInput.ts)
       const drive = { throttle: Math.max(-1, Math.min(1, (input?.throttle ?? 0) + padBoat.throttle)), steer: Math.max(-1, Math.min(1, (input?.roll ?? 0) + padBoat.steer)) };
-      boats.step(dt, now / 1000, clock.minutes, surfaceOver, boating, boating >= 0 ? drive : { throttle: 0, steer: 0 }); // (aground at the shore, it stops)
+      boats.step(dt, now / 1000, clock.minutes, waterUnder, boating, boating >= 0 ? drive : { throttle: 0, steer: 0 }); // (aground at the shore, it stops)
       if (boating >= 0) {
         const i = boating;
         const seat = boats.seat(i);

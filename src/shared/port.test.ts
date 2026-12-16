@@ -369,3 +369,19 @@ test("natively, teleported (the console, the map, the menu, coming round) from a
   expect(Math.hypot(v.x + 1200, v.z + 150)).toBeGreaterThan(1);
   expect(Math.hypot(v.x + 1200, v.z + 150)).toBeLessThan(12);
 });
+
+test("natively, in the yacht A takes the sail down, once a press, and sets it again", () => {
+  // Porthmadog harbour, the yacht moored at (-1215, -7086) (boats/moorings.json); the quay east of x = -1212
+  const harbour = (x: number) => (x < -1212 ? -3 : 2);
+  const p = createPlayer(-1210.5, -7086, harbour, places);
+  for (let k = 0; k < 10; k++) p.step(still, 1 / 60);
+  expect(p.step(still, 1 / 60).hint).toMatch(/yacht/i);
+  let v = p.step({ ...still, use: true }, 1 / 60);
+  for (let k = 0; k < 300; k++) v = p.step(still, 1 / 60); // (the hint of getting in gone)
+  v = p.step({ ...still, jump: true }, 1 / 60);
+  v = p.step({ ...still, jump: true }, 1 / 60); // (held: still only the once)
+  expect(v.hint).toMatch(/sail down/i);
+  v = p.step(still, 1 / 60);
+  v = p.step({ ...still, jump: true }, 1 / 60);
+  expect(v.hint).toMatch(/set the sail/i);
+});

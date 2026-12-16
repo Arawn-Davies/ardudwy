@@ -471,6 +471,7 @@ let boats: Boats | undefined;
 const theBoats = () => (boats ??= createBoats((o) => movers.add(o)));
 /** The boat you're in (its index), or -1; where you sit in it this frame. */
 let boating = -1;
+let jumpWas = false; // (A, or Space, held last step: the yacht's sail goes down once a press)
 let boatSeat: { x: number; y: number; z: number; heading: number } | undefined;
 const moverIds = new Map<THREE.Mesh, number>();
 let moverNext = 0;
@@ -1389,6 +1390,12 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (riding || onBus !== undefined) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, use: false }; // on the train or the bus: carried
       // in a boat: the stick (W/S, A/D) or the triggers drive it, not your feet
       const boatInput = boating >= 0 ? boatControl({ moveX: deadzone(pad.moveX), moveY: deadzone(pad.moveY), throttle: pad.throttle, brake: pad.brake }) : { throttle: 0, steer: 0 };
+      // (in the yacht, A, or Space, takes the sail down to motor, and sets it again: as the web game's)
+      if (boating >= 0 && pad.jump && !jumpWas) {
+        const up = theBoats().toggleSail(boating);
+        if (up !== undefined) say(t(up ? "You set the sail." : "You take the sail down: under motor."));
+      }
+      jumpWas = !!pad.jump;
       if (boating >= 0) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false };
       // aboard: X pays to skip the ride, there at the next stop now
       if ((riding || onBus !== undefined) && pad.x) {

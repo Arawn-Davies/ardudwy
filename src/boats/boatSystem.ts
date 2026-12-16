@@ -52,13 +52,25 @@ export function createBoats(add: (o: THREE.Object3D) => void) {
         if (i === boarded) out = r;
         mesh.position.set(boat.x, boat.y, boat.z);
         mesh.rotation.y = boat.heading;
-        if (boat.kind === "yacht") trimToWind(mesh, boat.heading, wind.from);
+        if (boat.kind === "yacht") {
+          trimToWind(mesh, boat.heading, wind.from);
+          mesh.traverse((o) => {
+            if (o.name === "sail") o.visible = boat.sail; // (down: furled, it motors)
+          });
+        }
         if (boat.kind === "rowing")
           mesh.traverse((o) => {
             if (o.name === "oar") o.rotation.y = i === boarded ? Math.sin(stroke) * 0.5 * Math.sign(o.position.x) : 0; // (the oars sweep as you row)
           });
       }
       return out;
+    },
+    /** The yacht's sail down or up again (Space, or A); its new state, or undefined if boat `i` has none. */
+    toggleSail(i: number): boolean | undefined {
+      const { boat } = list[i];
+      if (boat.kind !== "yacht") return undefined;
+      boat.sail = !boat.sail;
+      return boat.sail;
     },
     /** Where you sit in boat `i`, in the world, facing its way. */
     seat(i: number): { x: number; y: number; z: number; heading: number } {

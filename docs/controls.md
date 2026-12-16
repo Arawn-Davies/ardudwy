@@ -44,8 +44,9 @@ offers the garage's terms for a wrecked one.
 
 | | Keyboard | Controller |
 |---|---|---|
-| Oars or throttle ahead / astern (the yacht only sails ahead) | W / S | RT / LT |
+| Oars or throttle ahead / astern (the yacht only sails ahead, under sail) | W / S | RT / LT, or the left stick |
 | Steer | A / D | left stick |
+| The yacht's sail down, to motor (astern too), or up again | Space | A |
 | Get in or out (onto the bank, or over the side) | E | Y |
 
 ## Flying

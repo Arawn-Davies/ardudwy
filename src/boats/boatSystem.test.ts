@@ -35,3 +35,19 @@ test("near a boat you can board it; the one you're in goes where you steer it, t
   expect(Math.hypot(c.x - b.x, c.z - b.z)).toBeGreaterThan(4);
   expect(c.y).toBeGreaterThan(b.y + 1);
 });
+
+test("the yacht's sail comes down and goes up again (Space, or A on a controller): down, it motors, astern too", () => {
+  const boats = createBoats(() => {});
+  const y = moorings.findIndex((m) => m.kind === "yacht");
+  const other = moorings.findIndex((m) => m.kind !== "yacht");
+  expect(boats.toggleSail(other)).toBeUndefined();
+  expect(boats.toggleSail(y)).toBe(false);
+  for (let k = 0; k < 120; k++) boats.step(1 / 60, k / 60, 12 * 60, everywhereWet, y, { throttle: -1, steer: 0 });
+  expect(boats.list[y].boat.speed).toBeLessThan(0);
+  let sail: THREE.Object3D | undefined;
+  boats.list[y].mesh.traverse((o) => (o.name === "sail" ? (sail = o) : undefined));
+  expect(sail!.visible).toBe(false);
+  expect(boats.toggleSail(y)).toBe(true);
+  boats.step(1 / 60, 3, 12 * 60, everywhereWet, y, { throttle: 0, steer: 0 });
+  expect(sail!.visible).toBe(true);
+});
