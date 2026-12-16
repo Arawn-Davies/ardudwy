@@ -64,6 +64,15 @@ export function attachControls(
   respawn(x: number, z: number, exact?: boolean): void;
   /** Riding a bus or coach (or not): the camera behind and over it, not over your shoulder. */
   setRideView(on: boolean): void;
+  /**
+   * Sat in a seat (riding a train): put at `at` each frame (its heading the way you face), carried, not walking
+   * (the movement keys and jump do nothing; the look keys and the mouse still look round), the camera where
+   * `camera` puts it from your feet, the yaw and the pitch. `undefined`: up again, on your feet.
+   */
+  seatAt(
+    at: { x: number; y: number; z: number; heading: number } | undefined,
+    camera?: (feet: THREE.Vector3, yaw: number, pitch: number) => { x: number; y: number; z: number },
+  ): void;
   /** Turn to look along `yaw` and `pitch`. */
   look(yaw: number, pitch: number): void;
   /** Everything needed to put you back where you were. */
@@ -262,6 +271,23 @@ export function attachControls(
     return "right beside you";
   };
   let rideView = false; // (riding a bus or coach: the chase camera)
+  // (riding a train: sat in your seat, carried)
+  /** Sat: you, your figure and the camera where the seat is now. */
+  const sitNow = () => {
+    if (!seated) return;
+    mode = "walk"; // (sat on the train: not flying (F) or driving off (E by your car) from your seat)
+    figure.visible = true;
+    walker.pos.set(seated.at.x, seated.at.y, seated.at.z);
+    walker.vy = 0;
+    walker.grounded = true;
+    swimNow = false;
+    figure.position.copy(walker.pos);
+    figure.rotation.y = seated.at.heading;
+    const c = seated.camera(walker.pos, yaw, pitch);
+    camera.position.set(c.x, c.y, c.z);
+    camera.rotation.set(pitch, yaw, 0);
+  };
+  let seated: { at: { x: number; y: number; z: number; heading: number }; camera: (feet: THREE.Vector3, yaw: number, pitch: number) => { x: number; y: number; z: number } } | undefined;
   let camReach = 1; // how far out the walking camera is, of its full distance (drawn in by a building behind you)
   let startView = true; // still on the view the game starts on (no save, not yet walked)
   const startWalking = (x: number, y: number, z: number, exact = false) => {
@@ -454,6 +480,11 @@ export function attachControls(
     setRideView: (on: boolean) => {
       rideView = on;
     },
+    seatAt: (at, cam) => {
+      seated = at ? { at, camera: cam ?? ((feet, y, pt) => followCamera(feet, y, pt, INDOOR_DISTANCE, 0)) } : undefined;
+      walker.vy = 0;
+      if (seated) sitNow(); // (now, not next frame: the train has moved on since this frame's update)
+    },
     respawn: (x: number, z: number, exact = false) => {
       if (car) car.speed = 0;
       startWalking(x, floorAt(x, z), z, exact);
@@ -550,6 +581,10 @@ export function attachControls(
         if (turnX || tiltY) {
           yaw -= turnX * KEY_TURN * dt;
           pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch + tiltY * KEY_TILT * dt));
+        }
+        if (seated) {
+          sitNow(); // (sat in your seat: carried there, the camera from it; nothing you press moves you)
+          return;
         }
         swimNow = swimAt ? swimAt(walker.pos.x, walker.pos.z).swimming : false;
         const [right, forward] = impairment.move(axis("KeyD", "KeyA"), axis("KeyW", "KeyS"), dt);

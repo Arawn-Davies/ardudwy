@@ -343,6 +343,10 @@ View Script::step(const PadInput& pad, float dt) {
   v.roll = float(num(ctx, r, "roll"));
   v.fovScale = float(num(ctx, r, "fovScale"));
   {
+    const double n = num(ctx, r, "near");
+    v.nearPlane = n > 0 ? float(n) : 0.5f;  // (an older logic bundle without it: as before)
+  }
+  {
     JSValue f = JS_GetPropertyStr(ctx, r, "filter");
     auto read = [&](const char* name, float* out, int n) {
       JSValue a = JS_GetPropertyStr(ctx, f, name);

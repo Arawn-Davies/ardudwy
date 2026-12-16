@@ -22,7 +22,9 @@ import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { makeDewi, steerDewi } from "../npc/dewi";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
-import { CAR_LENGTH, besideCar, createTrainService } from "../world/trainService";
+import { CAR_LENGTH, besideCar, carBeside, createTrainService } from "../world/trainService";
+import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "../world/carriage";
+import { createPassengers } from "../world/passengers";
 import { avoidPedestrians } from "../npc/pedestrians";
 import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate, zoneTest } from "../world/reservoir";
 import { type ReservoirGate, buildReservoirGate, swingGate } from "../world/reservoirGate";
@@ -75,7 +77,7 @@ import { parseRailway, type Railway } from "../world/railway";
 import { applyKeys, digitChoice, keymapJson } from "../input/keymap";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
 import { type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
-import { SWIM_LIFT, buildHumanFigure, strideAfter } from "../npc/human";
+import { SEATED_DROP, SWIM_LIFT, buildHumanFigure, strideAfter } from "../npc/human";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
 import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_POWER, MOTORBIKE_SEED, MOTORBIKE_TOP, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "../items/motorbikes";
 import { buildMotorbikeMesh, turnMotorbike } from "../items/motorbikeMesh";
@@ -196,6 +198,8 @@ export type View = {
   /** What you've taken does to the view: a roll (radians), the field of view's scale, and a colour filter. */
   roll: number;
   fovScale: number;
+  /** The camera's near plane (m): in close while riding in a carriage, so the wall beside you is drawn. */
+  near: number;
   filter: ColourFilter;
   /** How much you've had to drink, when it's anything. */
   drink: string;
@@ -308,7 +312,12 @@ export function setAirfield(json: unknown): number {
 }
 
 /** Riding a train: which, and you're carried in its back car till the next stop. */
-let riding: { train: number } | undefined;
+let riding: { train: number; car: number } | undefined;
+/** Riding: where your car is drawn this frame, and your seat in it (set each step). */
+let ridingCar: { x: number; y: number; z: number; heading: number } | undefined;
+let ridingSeat: { x: number; y: number; z: number; heading: number } | undefined;
+/** The passengers sat in the trains near you (made with the trains). */
+let passengers: ReturnType<typeof createPassengers> | undefined;
 /** The coach or bus you're riding (its index), as the web game's. */
 let onBus: number | undefined;
 /** The bus stops in the order the coast road passes them; minutes into the day the buses are sent out up to. */
@@ -1204,7 +1213,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const to = nextStation(k);
         if (pay(wallet, TRAIN_FARE)) say(t(`You buy a ticket (£${TRAIN_FARE.toFixed(2)}) and get on. Next stop: ${to?.name ?? "the end of the line"}.`));
         else say(t(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`));
-        riding = { train: k };
+        riding = { train: k, car: Math.max(0, carBeside([0, 1].map((c) => trainService!.pose(k, c)), me.x, me.z)) }; // (in the car you were beside)
         return;
       }
     }
@@ -1475,10 +1484,15 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       if (pad.use) use();
       if (riding && trainService) {
-        const p = trainService.pose(riding.train, 1); // you ride in the back car
-        walker.pos.x = p.x;
-        walker.pos.z = p.z;
-        walker.pos.y = floorAt(p.x, p.z) + 1.2;
+        // sat in your seat in the car you boarded, where it's drawn this frame (the trains move after this, so on by
+        // its speed now: from where it stood, you'd sit a frame behind your seat)
+        const tr = trainService.trains[riding.train];
+        const now = carPose(tr.cars[riding.car]), on = tr.t.speed * dt;
+        ridingCar = { ...now, x: now.x - Math.sin(now.heading) * on, z: now.z - Math.cos(now.heading) * on };
+        ridingSeat = seatInWorld(ridingCar, seatsIn(riding.car === 0)[PLAYER_SEAT]);
+        walker.pos.x = ridingSeat.x; // (the walker's place is a plain point here, not a three.js vector)
+        walker.pos.y = ridingSeat.y - SEATED_DROP;
+        walker.pos.z = ridingSeat.z;
         walker.vy = 0;
       } else if (onBus !== undefined && coaches) {
         const c = coaches.coaches[onBus];
@@ -1678,22 +1692,27 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         pitch = Math.max(-1.2, Math.min(0.6, pitch - ly * speed * dt));
         // put somewhere (respawned, teleported, out of a car, a save loaded): that's where you are now, not a step
         if (Math.hypot(walker.pos.x - lastWalkerAt.x, walker.pos.z - lastWalkerAt.z) > 1.5) lastWalkerAt = { x: walker.pos.x, z: walker.pos.z };
-        const [right, forward] = impairment.move(deadzone(pad.moveX), -deadzone(pad.moveY), dt);
-        swimming = !indoors && swimHere(walker.pos.x, walker.pos.z).swimming;
-        stepWalker(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere);
-        // coming down too hard on your feet hurts, and from high enough it kills
-        const hit = fallDamage(walker.landed ?? 0);
-        if (hit > 0) combat?.hurt(hit, clockNow, "Fell");
-        // under a parachute: a gentle fall, until you're down
-        if (parachute) {
-          if (walker.grounded) parachute = false;
-          else if (walker.vy < -CHUTE_FALL) walker.vy = -CHUTE_FALL;
+        if (riding && ridingSeat) {
+          // sat in your seat: carried, not walking, swimming, falling or pushed out of anything (placed above)
+          swimming = false;
+        } else {
+          const [right, forward] = impairment.move(deadzone(pad.moveX), -deadzone(pad.moveY), dt);
+          swimming = !indoors && swimHere(walker.pos.x, walker.pos.z).swimming;
+          stepWalker(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere);
+          // coming down too hard on your feet hurts, and from high enough it kills
+          const hit = fallDamage(walker.landed ?? 0);
+          if (hit > 0) combat?.hurt(hit, clockNow, "Fell");
+          // under a parachute: a gentle fall, until you're down
+          if (parachute) {
+            if (walker.grounded) parachute = false;
+            else if (walker.vy < -CHUTE_FALL) walker.vy = -CHUTE_FALL;
+          }
+          // (in the air from a jump, over a fence: fences aren't in your way)
+          const hopping = !walker.grounded && walker.pos.y - floorHere(me.x, me.z) > HOP_CLEAR;
+          const clear = indoors ? keepInside(me.x, me.z, WALKER_RADIUS, indoors.building.points) : solidAt(me.x, me.z, WALKER_RADIUS, hopping ? "hop" : false);
+          me.x = clear.x;
+          me.z = clear.z;
         }
-        // (in the air from a jump, over a fence: fences aren't in your way)
-        const hopping = !walker.grounded && walker.pos.y - floorHere(me.x, me.z) > HOP_CLEAR;
-        const clear = indoors ? keepInside(me.x, me.z, WALKER_RADIUS, indoors.building.points) : solidAt(me.x, me.z, WALKER_RADIUS, hopping ? "hop" : false);
-        me.x = clear.x;
-        me.z = clear.z;
         prof.walk += Date.now() - w0;
         // over your right shoulder, looking where you aim, as the web game's follow camera; indoors, close
         // in over the shoulder and never through the walls or the ceiling
@@ -1704,6 +1723,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           c.x = held.x;
           c.z = held.z;
           c.y = Math.min(c.y, me.y + INDOOR_HEIGHT);
+        } else if (riding && ridingCar && ridingSeat) {
+          const rc = ridingCamera(ridingCar, ridingSeat, yaw, pitch); // (in the carriage, never out of it)
+          c = new THREE.Vector3(rc.x, rc.y, rc.z);
         } else {
           // (riding a bus or coach: behind and over it, as the web game's; on foot over your shoulder)
           c = onBus !== undefined ? chaseCamera(me, yaw, pitch, RIDE_DISTANCE, RIDE_LIFT) : followCamera(me, yaw, pitch, FOLLOW_DISTANCE, SHOULDER);
@@ -1751,10 +1773,15 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       lastX = me.x;
       lastZ = me.z;
       if (moved < 3) stride = strideAfter(stride, moved);
-      figure.group.visible = mode === "walk" && !riding && onBus === undefined;
+      figure.group.visible = mode === "walk" && onBus === undefined; // (on the train, sat in your seat)
       canopy.visible = parachute;
       figure.group.rotation.y = yaw;
-      if (swimming && mode === "walk") {
+      if (riding && ridingSeat) {
+        // sat in your seat on the train
+        figure.group.position.set(ridingSeat.x, ridingSeat.y - SEATED_DROP, ridingSeat.z);
+        figure.group.rotation.y = ridingSeat.heading;
+        figure.seat();
+      } else if (swimming && mode === "walk") {
         // swimming: lying in the water, its back at the surface, the arms going round (slowly, treading water)
         stroke += dt * (moved > 1e-4 ? 4 : 1.5);
         figure.group.position.set(me.x, me.y + SWIM_LIFT, me.z);
@@ -1838,6 +1865,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // what you've taken: the view sways, and its colours change (the web game's canvas filter)
         roll: planeRoll + Math.sin(clockNow * 1.1) * 0.035 * Math.min(1, high.wobble + drunkWobble(drunk)),
         fovScale: (aimZoom + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble + drunkWobble(drunk))) / 60) * nitroZoom,
+        near: riding ? RIDING_NEAR : 0.5,
         scope,
         wheel: wheelOpen && combat
           ? {
@@ -2163,10 +2191,12 @@ const PEOPLE_SLOTS = 80;
 /** How often (seconds) who's near is worked out again. */
 const PEOPLE_REFRESH = 0.5;
 
+/** Meshes lit after dark by the web game's own clock (trainService), which natively glow by the shader's night. */
+const GLOWS_AFTER_DARK = new Set(["ceilingLights", "trainWindows"]);
 /** A shape to draw many of: its arrays, colour (sRGB hex) and whether it glows after dark. */
 type Shape = { name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array; twoSided?: number };
 const shapeOf = (m: THREE.InstancedMesh, glow = 0): Shape => meshShape(m, glow);
-function meshShape(m: THREE.Mesh, glow = 0): Shape {
+export function meshShape(m: THREE.Mesh, glow = 0): Shape {
   const g = m.geometry.index ? m.geometry : m.geometry;
   const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
   return {
@@ -2175,7 +2205,8 @@ function meshShape(m: THREE.Mesh, glow = 0): Shape {
     normal: g.getAttribute("normal").array as Float32Array,
     index: g.getIndex() ? new Uint32Array(g.getIndex()!.array) : undefined,
     hex: mat?.color ? mat.color.getHex() : 0xffffff,
-    glow: glow || (mat?.emissive && mat.emissive.getHex() !== 0 ? 1 : 0),
+    // (a carriage's ceiling lights and its lit window band: glowing after dark, even sent by day, when they weren't lit yet)
+    glow: glow || (mat?.emissive && mat.emissive.getHex() !== 0) || GLOWS_AFTER_DARK.has(m.name) ? 1 : 0,
     // seen from either face (three.js's DoubleSide): drawn so natively too, not culled to an open box
     twoSided: mat?.side === THREE.DoubleSide ? 1 : 0,
     // its vertex colours, where the material uses them (a bike's frame and tyres: without them, all white)
@@ -2378,6 +2409,9 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
           }
         }
         const events = trainService.step(dt, lampsOn, (k) => riding?.train === k, viewer);
+        // the passengers sat in the cars near the view (drawn with the movers, as the cars are)
+        passengers ??= createPassengers(movers, 32);
+        passengers.update(trainService.trains, (k, c) => carPose(trainService!.trains[k].cars[c]), { x: camX, z: camZ });
         // standing on the line in front of a moving train is the end of you (as the web game's)
         if (you && !riding && you.controls.mode() === "walk") {
           const me = you.controls.player();

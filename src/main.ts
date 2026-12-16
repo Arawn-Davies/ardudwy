@@ -34,7 +34,7 @@ import { runCommand } from "./game/runCommand";
 import { MAX_POLICE, createCombat } from "./combat/session";
 import { CRIME } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
-import { SWIM_LIFT, buildHumanFigure, createCrowd, strideAfter } from "./npc/human";
+import { SEATED_DROP, SWIM_LIFT, buildHumanFigure, createCrowd, strideAfter } from "./npc/human";
 import {
   PEDESTRIANS,
   PEDESTRIAN_RANGE,
@@ -87,7 +87,9 @@ import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./worl
 import { buildReservoirGate, swingGate } from "./world/reservoirGate";
 import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, parseRailway, platformEnds, stationSpot, trimRailway } from "./world/railway";
 import { trackGeometry } from "./world/trackMesh";
-import { CAR_LENGTH, type RunningTrain, besideCar, createTrainService } from "./world/trainService";
+import { CAR_LENGTH, type RunningTrain, besideCar, carBeside, createTrainService } from "./world/trainService";
+import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "./world/carriage";
+import { createPassengers } from "./world/passengers";
 import { signBoard } from "./world/signBoard";
 import { makeDewi, steerDewi } from "./npc/dewi";
 import { type Sheep, createFlockMesh, placeSheep, sheepNear, stepSheep } from "./world/sheep";
@@ -733,8 +735,9 @@ async function start(): Promise<void> {
       const to = nextStation({ ...t, along: t.along + t.dir * 2 });
       if (pay(wallet, TRAIN_FARE)) overlay.say(`You buy a ticket (£${TRAIN_FARE.toFixed(2)}) and get on. Next stop: ${to?.name ?? "the end of the line"}.`);
       else overlay.say(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`);
-      riding = { train: k, from: t.at ?? "" };
-      figure.visible = false;
+      // (sat in the car you were beside: placed in your seat each frame, below)
+      const me = controls.player();
+      riding = { train: k, from: t.at ?? "", car: Math.max(0, carBeside([0, 1].map((c) => trainPose(k, c)), me.x, me.z)) };
       return true;
     }
     // a bus or coach standing at a stop: on, to the next stop
@@ -1113,7 +1116,8 @@ async function start(): Promise<void> {
     busRoute = stopsInOrder(busStops, rail);
     if (placed.poles && placed.flags) scene.add(placed.poles, placed.flags);
   };
-  let riding: { train: number; from: string } | undefined;
+  let riding: { train: number; from: string; car: number } | undefined;
+  let passengers: ReturnType<typeof createPassengers> | undefined; // (made with the first trains)
   let onBus: number | undefined; // the coach or bus you're riding (its index)
   let busRoute: BusStop[] = []; // the stops in the order the coast road passes them
   let busesSentTo = -1; // minutes into the day the bus timetable has been sent out up to
@@ -1271,6 +1275,7 @@ async function start(): Promise<void> {
     const vehicle = riding ? "train" : coachService.coaches[onBus!]?.bus ? "bus" : "coach";
     riding = undefined;
     onBus = undefined;
+    controls.seatAt(undefined);
     figure.visible = true;
     controls.respawn(at.x, at.z);
     overlay.say(`You skip the ride (£${SKIP_FARE}): ${next}. You get off the ${vehicle}.`);
@@ -2170,6 +2175,7 @@ async function start(): Promise<void> {
     }
     if (riding) {
       riding = undefined;
+      controls.seatAt(undefined);
       figure.visible = true;
     }
     if (cycling) getOffBike();
@@ -3024,6 +3030,15 @@ async function start(): Promise<void> {
     if (rail) {
       const me = controls.player();
       const events = trainService!.step(dt, light.lampsOn, (k) => riding?.train === k, riding ? trainService!.pose(riding.train, 0) : controls.player());
+      // riding, the camera close in a carriage: its near plane in too (at a metre, the wall beside you vanished)
+      const near = riding ? RIDING_NEAR : 1;
+      if (camera.near !== near) {
+        camera.near = near;
+        camera.updateProjectionMatrix();
+      }
+      // the passengers sat in the cars near the view (placed as the cars are now)
+      passengers ??= createPassengers(scene, 32);
+      passengers.update(trains, (k, c) => carPose(trains[k].cars[c]), camera.position);
       trains.forEach((tr, k) => {
         const { t } = tr;
         if (tr.done) return;
@@ -3037,12 +3052,15 @@ async function start(): Promise<void> {
             const rz = -Math.sin(p.heading);
             const side = Math.sign((st.x - p.x) * rx + (st.z - p.z) * rz) || 1;
             riding = undefined;
+            controls.seatAt(undefined);
             figure.visible = true;
             controls.respawn(p.x + rx * side * 3.2, p.z + rz * side * 3.2);
             overlay.say(`${ev.arrived}. You get off the train.`);
           } else {
-            const p = trainPose(k, 1);
-            controls.respawn(p.x, p.z, true); // you ride in the back car (exactly there: no push-out each frame)
+            // sat in your seat in the car you boarded, carried with it; the camera inside it
+            const car = carPose(tr.cars[riding.car]);
+            const seat = seatInWorld(car, seatsIn(riding.car === 0)[PLAYER_SEAT]);
+            controls.seatAt({ ...seat, y: seat.y - SEATED_DROP }, (_feet, yaw, pitch) => ridingCamera(car, seat, yaw, pitch));
           }
         } else if (controls.mode() === "walk" && t.speed > 2) {
           // standing on the line in front of a moving train is the end of you
@@ -3184,6 +3202,8 @@ async function start(): Promise<void> {
       stroke += dt * (moved > 1e-4 ? 4 : 1.5);
       figure.position.y += SWIM_LIFT; // (the controls put it at your feet each frame)
       player.swim(stroke);
+    } else if (riding) {
+      player.seat(); // (sat in your seat on the train)
     } else {
       player.animate(moved > 1e-4 ? stride : 0);
     }

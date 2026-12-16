@@ -1,11 +1,13 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { CAR_LENGTH, CEILING, INNER_HALF_WIDTH, SEAT_HEIGHT, seatsIn } from "./carriage";
 import { SEA_LEVEL } from "../shared/look";
 import { BRAKE, DWELL, LINE_SPEED, type Railway, type Train, newTrain, roadAt, roadOf, stepTrain } from "./railway";
 import { FOLLOW_GAP, crowdsSight, limits, meetingInSight, resolve, sightWindow } from "./signalling";
 import { alongAfter, servicesAround, type servicesFor, timeAt } from "./timetable";
 
-/** Metres: one car of the two-car diesel unit. */
-export const CAR_LENGTH = 23;
+/** Metres: one car of the two-car diesel unit (defined with the carriage's layout). */
+export { CAR_LENGTH };
 
 /**
  * One car of the two-car diesel unit, its front along -Z: its body's section (straight sides, a curved roof)
@@ -25,7 +27,7 @@ export function buildTrainCar(front: boolean): THREE.Group {
   const lamp = new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0x605a40 });
   const doorM = new THREE.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.5 });
   const named = <T extends THREE.Object3D>(o: T, name: string) => ((o.name = name), o);
-  // the body: its section extruded along it (the section's x across, y up)
+  // the body's section (x across, y up): its outline at each end
   const section = new THREE.Shape();
   section.moveTo(-W / 2 + 0.05, FLOOR);
   section.lineTo(W / 2 - 0.05, FLOOR);
@@ -34,16 +36,80 @@ export function buildTrainCar(front: boolean): THREE.Group {
   section.quadraticCurveTo(-W / 2 + 0.1, TOP - 0.05, -W / 2, 3.0);
   section.closePath();
   const noseLen = front ? 1.6 : 0;
-  const bodyG = new THREE.ExtrudeGeometry(section, { depth: len - noseLen, bevelEnabled: false, curveSegments: 6 });
-  bodyG.translate(0, 0, -(len / 2) + noseLen);
+  // the body, hollow (you ride inside it): the sides below the windows, the roof over them, the pillars between,
+  // and an end wall at each end with a doorway through; the stripe and the window band on each side
+  const zA = -len / 2 + noseLen, zB = len / 2, bodyLen = zB - zA, zMid = (zA + zB) / 2;
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+  const shell: THREE.BufferGeometry[] = [];
+  const BAND_LO = 2.1, BAND_HI = 2.9, SIDE = W / 2 - 0.05;
+  for (const s of [-1, 1]) shell.push(box(0.08, BAND_LO - FLOOR, bodyLen, s * SIDE, (FLOOR + BAND_LO) / 2, zMid));
+  // (the roof: the section's top as a thin shell, its outer curve out and its inner one back)
+  const T = 0.08;
+  const roof = new THREE.Shape();
+  roof.moveTo(W / 2 - 0.05, BAND_HI);
+  roof.lineTo(W / 2, 3.0);
+  roof.quadraticCurveTo(W / 2 - 0.1, TOP - 0.05, 0, TOP);
+  roof.quadraticCurveTo(-W / 2 + 0.1, TOP - 0.05, -W / 2, 3.0);
+  roof.lineTo(-W / 2 + 0.05, BAND_HI);
+  roof.lineTo(-W / 2 + 0.05 + T, BAND_HI);
+  roof.lineTo(-W / 2 + T, 3.0);
+  roof.quadraticCurveTo(-W / 2 + 0.1 + T, TOP - 0.05 - T, 0, TOP - T);
+  roof.quadraticCurveTo(W / 2 - 0.1 - T, TOP - 0.05 - T, W / 2 - T, 3.0);
+  roof.lineTo(W / 2 - 0.05 - T, BAND_HI);
+  roof.closePath();
+  shell.push(new THREE.ExtrudeGeometry(roof, { depth: bodyLen, bevelEnabled: false, curveSegments: 6 }).translate(0, 0, zA));
+  // (the pillars between the windows, at the ends of each bay, and solid where the glass stops short of the ends)
+  const glassLen = len - 4;
+  const pillarZ = new Set<number>();
+  for (const st of seatsIn(front)) pillarZ.add(Math.round((st.z - st.facing * 0.45) * 100) / 100);
+  for (const z of pillarZ) for (const s of [-1, 1]) shell.push(box(0.08, BAND_HI - BAND_LO, 0.12, s * SIDE, (BAND_LO + BAND_HI) / 2, z));
+  for (const [a, b] of [[zA, noseLen / 2 - glassLen / 2], [noseLen / 2 + glassLen / 2, zB]])
+    if (b > a) for (const s of [-1, 1]) shell.push(box(0.08, BAND_HI - BAND_LO, b - a, s * SIDE, (BAND_LO + BAND_HI) / 2, (a + b) / 2));
+  // (each end: the section, with a doorway through it)
+  const end = new THREE.Shape(section.getPoints(6));
+  const doorway = new THREE.Path();
+  doorway.moveTo(-0.45, FLOOR);
+  doorway.lineTo(-0.45, FLOOR + 2.0);
+  doorway.lineTo(0.45, FLOOR + 2.0);
+  doorway.lineTo(0.45, FLOOR);
+  end.holes.push(doorway);
+  for (const z of [zA + 0.03, zB - 0.03]) shell.push(new THREE.ExtrudeGeometry(end, { depth: 0.06, bevelEnabled: false }).translate(0, 0, z - 0.03));
+  const bodyG = mergeGeometries(shell.map((g) => (g.index ? g.toNonIndexed() : g)).map((g) => { g.deleteAttribute("uv"); return g; }))!;
   bodyG.computeVertexNormals();
-  g.add(new THREE.Mesh(bodyG, grey));
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.35, len - noseLen), red);
-  stripe.position.set(0, 1.45, noseLen / 2);
-  // (its own glass: lit after dark, which the doors' panes and the cab's screen aren't)
-  const windows = named(new THREE.Mesh(new THREE.BoxGeometry(W + 0.06, 0.8, len - 4), glass.clone()), "trainWindows");
-  windows.position.set(0, 2.5, noseLen / 2);
-  g.add(stripe, windows);
+  g.add(named(new THREE.Mesh(bodyG, grey), "body"));
+  const stripe = new THREE.Mesh(mergeGeometries([-1, 1].map((s) => box(0.04, 0.35, bodyLen, s * (SIDE + 0.05), 1.45, zMid)))!, red);
+  // (its own glass, see-through: lit after dark, which the doors' panes and the cab's screen aren't)
+  // (each pane one-sided, twice: its outside face lit after dark, as the whole band was; its inside one plain glass,
+  // so from your seat you see out, not into a lit amber sheet)
+  const pane = (s: number, out: boolean) =>
+    new THREE.PlaneGeometry(glassLen, BAND_HI - BAND_LO)
+      .rotateY(s * (out ? 1 : -1) * (Math.PI / 2))
+      .translate(s * (SIDE + (out ? 0.015 : -0.015)), (BAND_LO + BAND_HI) / 2, noseLen / 2);
+  const glassLook = { color: 0x2a3a48, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.35, depthWrite: false };
+  const windows = named(new THREE.Mesh(mergeGeometries([-1, 1].map((s) => pane(s, true)))!, new THREE.MeshStandardMaterial(glassLook)), "trainWindows");
+  const inside = named(new THREE.Mesh(mergeGeometries([-1, 1].map((s) => pane(s, false)))!, new THREE.MeshStandardMaterial(glassLook)), "trainWindowsInside");
+  g.add(stripe, windows, inside);
+  // inside: the floor, the lining, the seats in their bays, the racks over the windows, the lights down the middle
+  const interior = named(new THREE.Group(), "interior");
+  const lining = new THREE.MeshStandardMaterial({ color: 0xe8e2d0, roughness: 0.8 });
+  const floorM = new THREE.MeshStandardMaterial({ color: 0x3c4652, roughness: 0.9 });
+  const moquette = new THREE.MeshStandardMaterial({ color: 0x2e4a7a, roughness: 0.95 });
+  const inLen = bodyLen - 0.12, inZ = zMid;
+  interior.add(named(new THREE.Mesh(box(INNER_HALF_WIDTH * 2, 0.05, inLen, 0, FLOOR + 0.025, inZ), floorM), "carFloor"));
+  const liningG = [box(INNER_HALF_WIDTH * 2, 0.03, inLen, 0, CEILING + 0.015, inZ)];
+  for (const s of [-1, 1]) liningG.push(box(0.02, BAND_LO - FLOOR, inLen, s * (INNER_HALF_WIDTH + 0.01), (FLOOR + BAND_LO) / 2, inZ));
+  interior.add(named(new THREE.Mesh(mergeGeometries(liningG)!, lining), "lining"));
+  const seatG: THREE.BufferGeometry[] = [];
+  for (const st of seatsIn(front)) {
+    seatG.push(box(0.42, SEAT_HEIGHT - FLOOR, 0.45, st.x, (FLOOR + SEAT_HEIGHT) / 2, st.z));
+    seatG.push(box(0.42, 0.65, 0.1, st.x, SEAT_HEIGHT + 0.325, st.z - st.facing * 0.25));
+  }
+  interior.add(named(new THREE.Mesh(mergeGeometries(seatG)!, moquette), "seats"));
+  const racks = mergeGeometries([-1, 1].map((s) => box(0.3, 0.03, glassLen, s * (INNER_HALF_WIDTH - 0.15), BAND_HI + 0.05, noseLen / 2)))!;
+  interior.add(named(new THREE.Mesh(racks, steel), "racks"));
+  const ceilingLights = named(new THREE.Mesh(box(0.25, 0.02, inLen - 1, 0, CEILING - 0.01, inZ), new THREE.MeshStandardMaterial({ color: 0xd8d4c8, emissive: 0x000000 })), "ceilingLights");
+  interior.add(ceilingLights);
+  g.add(interior);
   // two doors a side, a quarter of the way in from each end
   const doors = named(new THREE.Group(), "doors");
   for (const s of [-1, 1]) {
@@ -132,6 +198,16 @@ export function besideCar(p: { x: number; z: number; heading: number }, x: numbe
   const fx = -Math.sin(p.heading), fz = -Math.cos(p.heading);
   const ax = x - p.x, az = z - p.z;
   return Math.abs(ax * fx + az * fz) <= CAR_LENGTH / 2 + 3 && Math.abs(-ax * fz + az * fx) <= 6;
+}
+
+/** Which car (its index) you're beside, nearest middle first, or -1 if neither: the one you board. */
+export function carBeside(cars: { x: number; z: number; heading: number }[], x: number, z: number): number {
+  let best = -1, d = Infinity;
+  cars.forEach((p, k) => {
+    const dk = Math.hypot(p.x - x, p.z - z);
+    if (besideCar(p, x, z) && dk < d) (best = k), (d = dk);
+  });
+  return best;
 }
 
 /** Metres a train being sent out is moved back along its run at a time, out of a meeting in sight. */
@@ -277,6 +353,10 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
           const w = g.getObjectByName("trainWindows") as THREE.Mesh;
           (w.material as THREE.MeshStandardMaterial).emissive.setHex(lampsOn ? 0xffe0a0 : 0x000000);
           (w.material as THREE.MeshStandardMaterial).emissiveIntensity = lampsOn ? 0.6 : 0;
+          // (the lights inside: on with the street lamps; their colour too, which the native renderer draws)
+          const l = (g.getObjectByName("ceilingLights") as THREE.Mesh | undefined)?.material as THREE.MeshStandardMaterial | undefined;
+          l?.emissive.setHex(lampsOn ? 0xfff2d0 : 0x000000);
+          l?.color.setHex(lampsOn ? 0xfffaf0 : 0xd8d4c8);
         });
         return ev;
       });

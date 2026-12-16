@@ -82,6 +82,8 @@ const ARM = 0.64;
 /** Swimming, how far forward a figure lies (radians from upright): face down, nearly flat in the water. */
 const SWIM_LEAN = 1.3;
 /** Swimming, how far its feet are lifted from where they'd stand: its back at the water's surface (walker.ts SWIM_SINK under it). */
+/** Seated (`seat()`), how far the hips (the cushion) are over the figure's origin: put it that far under a seat. */
+export const SEATED_DROP = 0.9 * FIGURE_SCALE;
 export const SWIM_LIFT = 0.56; // (its feet 0.2 m under: lying in the water, the head and shoulders out)
 
 /** One figure as a scene object, for the player; `animate` poses it at a point in its stride. */
@@ -91,6 +93,8 @@ export function buildHumanFigure(seed: number): {
   animate: (phase: number) => void;
   /** Pose as if sitting in a car seat: legs forward, hands out to the wheel. */
   sit: () => void;
+  /** Sat as a passenger: thighs forward, knees bent square, the shins down to the floor, the hands on the lap. */
+  seat: () => void;
   /**
    * Swimming at `phase` in its stroke: lying forward, face down, the arms going round in a crawl (one over as the
    * other pulls) and the legs kicking. Where it is in the water is the caller's (SWIM_LIFT up from its feet).
@@ -224,6 +228,16 @@ export function buildHumanFigure(seed: number): {
       for (const { joint, part } of joints) {
         if (part.name.endsWith("Leg")) joint.rotation.x = Math.PI / 2;
         else if (part.name.endsWith("Arm")) joint.rotation.x = 1.1;
+        else joint.rotation.x = 0;
+      }
+    },
+    seat() {
+      stand();
+      for (const { joint, part } of joints) {
+        if (part.name.endsWith("Leg")) {
+          joint.rotation.x = Math.PI / 2;
+          knees.get(part.name)!.rotation.x = -Math.PI / 2;
+        } else if (part.name.endsWith("Arm")) joint.rotation.x = 0.6;
         else joint.rotation.x = 0;
       }
     },
