@@ -330,3 +330,26 @@ test("natively, a building behind you stops the camera this side of its wall, as
   expect(v.camera.z).toBeLessThan(1.5);
   setSolids(blocksBin([]), 64);
 });
+
+test("natively, you get into a boat from the bank, it goes where you steer it, and you get out over the side", async () => {
+  // the sea west of x = -1291 by Harlech beach, its dinghies moored there (boats/moorings.json)
+  const shore = (x: number) => (x < -1291 ? -3 : 2);
+  const p = createPlayer(-1289.5, -174.5, shore, places);
+  for (let k = 0; k < 10; k++) p.step(still, 1 / 60);
+  expect(p.step(still, 1 / 60).hint).toMatch(/boat|dinghy/i);
+  let v = p.step({ ...still, use: true }, 1 / 60);
+  for (let k = 0; k < 5; k++) v = p.step(still, 1 / 60);
+  const at = { x: v.x, z: v.z };
+  expect(Math.hypot(at.x + 1293.5, at.z + 174.5)).toBeLessThan(2.5); // (sat in it)
+  // W, turned out to sea (A/D steers): it goes, and you with it, sat in it, the camera behind it
+  for (let k = 0; k < 60 * 6; k++) v = p.step({ ...still, moveY: -1, moveX: k < 120 ? -1 : 0 }, 1 / 60);
+  expect(Math.hypot(v.x - at.x, v.z - at.z)).toBeGreaterThan(8);
+  expect(v.x).toBeLessThan(-1291);
+  expect(Math.hypot(v.camera.x - v.x, v.camera.z - v.z)).toBeGreaterThan(4);
+  // out: no dry land beside it out there, so over the side, swimming
+  v = p.step({ ...still, use: true }, 1 / 60);
+  for (let k = 0; k < 30; k++) v = p.step(still, 1 / 60);
+  expect(v.x).toBeLessThan(-1291);
+  v = p.step({ ...still, moveY: -1 }, 1 / 60);
+  expect(v.mode).toBe("walk");
+});
