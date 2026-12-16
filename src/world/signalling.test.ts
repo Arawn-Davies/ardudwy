@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { newTrain, parseRailway, type Train } from "./railway";
-import { FOLLOW_GAP, LOOP_MARGIN, type Running, limits, resolve, sightWindow } from "./signalling";
+import { FOLLOW_GAP, LOOP_MARGIN, type Running, SIGHT_EDGE, crowdsSight, limits, resolve, sightWindow } from "./signalling";
 
 // a straight line 20 km long, north to south (along = z), with one passing loop at 9800..10200
 const line = parseRailway({
@@ -88,4 +88,45 @@ test("resolve after a jump: both in sight on single track, the later is moved ba
 test("resolve: moved back past the line's end, it's returned for retiring", () => {
   const ts = [train(300, 1, 90), train(1500, -1, 30)];
   expect(resolve(line, ts, [0, 3000])).toEqual([0]);
+});
+
+test("one train each way in sight: a second going the same way is stood at the edge of sight", () => {
+  const ls = limits(line, [train(9000, 1), train(6000, 1), train(15000, -1)], [8000, 12000]);
+  expect(ls[1]).toBeLessThanOrEqual(8000 - SIGHT_EDGE);
+  // the down train is the only one its way in sight-to-be: not stood at the edge for that
+  expect(ls[2] === undefined || ls[2] <= 12000).toBe(true);
+  // already at the edge: held where it is
+  const at = limits(line, [train(9000, 1), train(7990, 1)], [8000, 12000]);
+  expect(at[1]).toBe(7990);
+});
+
+test("crowding sight: a train placed in sight with another its way already there", () => {
+  const others = [train(9000, 1).t];
+  expect(crowdsSight(train(10000, 1).t, others, [8000, 12000])).toBe(true);
+  expect(crowdsSight(train(10000, -1).t, others, [8000, 12000])).toBe(false);
+  expect(crowdsSight(train(7000, 1).t, others, [8000, 12000])).toBe(false);
+});
+
+test("in a loop, a train waits only for an oncoming train in sight; one out of sight comes on to meet it there", () => {
+  const ls = limits(line, [train(9900, 1), train(15000, -1)], [8000, 12000]);
+  expect(ls[0]).toBeUndefined(); // (the down train at 15 km is out of sight: nothing to wait for yet)
+  expect(ls[1]).toBeUndefined(); // (and the loop's between them: it comes on)
+  // once it's in sight, the up train waits in the loop
+  expect(limits(line, [train(9900, 1), train(11500, -1)], [8000, 12000])[0]).toBe(10200 - LOOP_MARGIN);
+});
+
+test("a loop the up train has gone past its waiting point in is no loop between them: the oncoming one is held", () => {
+  const ls = limits(line, [train(10185, 1), train(13000, -1)], [8000, 12000]);
+  expect(ls[1]).toBe(13000);
+});
+
+test("resolve: two passing through each other on single track, caught in sight (you moved), the later is moved out of sight", () => {
+  const ts = [train(4020, 1, 30), train(4000, -1, 90)]; // (passed, but still overlapping: 20 m apart)
+  resolve(line, ts, [3990, 7990]);
+  expect(ts[1].t.along).toBeGreaterThan(7990);
+  expect(ts[0].t.along).toBe(4020);
+  // in a loop they're on their own roads: left alone
+  const inLoop = [train(10020, 1, 30), train(10000, -1, 90)];
+  resolve(line, inLoop, [8000, 12000]);
+  expect(inLoop[1].t.along).toBe(10000);
 });

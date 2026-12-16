@@ -4,7 +4,7 @@ import { buildHumanFigure } from "../npc/human";
 import { nearestNode, routeBetween } from "../npc/busroute";
 import { type DriveGraph, laneOffset } from "../npc/traffic";
 import type { Places } from "./districts";
-import { type Railway, type Station, nearestAlong, trackAt } from "./railway";
+import { nearestAlong, PLATFORM_WIDTH, type Railway, type Station, stationSpot } from "./railway";
 import { signBoard } from "./signBoard";
 import { boardFor, hhmm } from "./timetable";
 
@@ -208,12 +208,12 @@ export function timetableText(rail: Railway, stops: BusStop[], x: number, z: num
 /** Where each station's departure board stands: on the platform, beside the track (not on the line). */
 export function boardSpots(rail: Railway): { name: string; x: number; z: number; facing: number }[] {
   return rail.stations.map((st) => {
-    const tp = trackAt(rail, st.along);
-    const brx = Math.cos(tp.heading), brz = -Math.sin(tp.heading);
-    const x = st.x + brx * 5, z = st.z + brz * 5;
-    // facing across the line, away from it (radians, 0 faces +z): read from the platform and from the train
-    const side = Math.sign((x - tp.x) * brx + (z - tp.z) * brz) || 1;
-    return { name: st.name, x, z, facing: Math.atan2(brx * side, brz * side) };
+    // on the station's platform (railway.ts stationSpot), 1 m in from its back edge, facing across the line
+    // towards the track (radians, 0 faces +z): read from the platform, and from a train pulling in
+    const sp = stationSpot(rail, st);
+    const rx = Math.cos(sp.heading), rz = -Math.sin(sp.heading);
+    const back = PLATFORM_WIDTH / 2 - 1;
+    return { name: st.name, x: sp.x + rx * sp.side * back, z: sp.z + rz * sp.side * back, facing: Math.atan2(-rx * sp.side, -rz * sp.side) };
   });
 }
 

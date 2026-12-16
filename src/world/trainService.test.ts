@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import { CAR_LENGTH, buildTrainCar, createTrainService } from "./trainService";
 import { alongAfter, servicesFor } from "./timetable";
-import { parseRailway } from "./railway";
+import { type Train, parseRailway, trackAt } from "./railway";
+import { sightWindow } from "./signalling";
 
 const rail = {
   points: [0, 0, 10000, 0],
@@ -118,4 +119,116 @@ test("a train stopping at a station inside a loop stands on its own road there",
   expect(service.trains[0].t.at).toBe("Loop");
   const p = service.pose(0, 0);
   expect(p.x).toBeGreaterThan(2.5); // (on the loop road, east of the line)
+});
+
+// --- the signals, given where you are (signalling.ts) ---
+const realRail = Object.values(import.meta.glob("../../public/world/railway.json", { eager: true, import: "default" }))[0];
+
+/** Oncoming pairs both in sight on single track, no loop between them: what must never be seen. */
+const conflicts = (r: ReturnType<typeof parseRailway>, s: ReturnType<typeof createTrainService>, window: [number, number] | undefined) => {
+  if (!window) return [];
+  const live = s.trains.filter((x) => !x.done).map((x) => x.t);
+  const bad: [number, number][] = [];
+  for (const a of live) for (const b of live) {
+    if (a.dir !== 1 || b.dir !== -1) continue;
+    const lo = Math.min(a.along, b.along), hi = Math.max(a.along, b.along);
+    const inSight = (v: number) => v >= window[0] && v <= window[1];
+    if (!inSight(a.along) || !inSight(b.along) || r.loops.some((l) => l.to >= lo && l.from <= hi)) continue;
+    if (a.along < b.along || hi - lo < 2 * CAR_LENGTH) bad.push([a.along, b.along]);
+  }
+  return bad;
+};
+
+test.skipIf(!realRail)("dispatch doesn't put a train where it would meet an oncoming one in sight", () => {
+  const r = parseRailway(realRail);
+  const harlech = r.stations.find((s) => s.name === "Harlech")!;
+  for (const minutes of [8 * 60, 11 * 60 + 30, 14 * 60, 17 * 60 + 15]) {
+    const s = createTrainService(r, () => 0, () => {});
+    s.dispatch(3, minutes, harlech);
+    const live = s.trains.filter((x) => !x.done).map((x) => x.t);
+    const window = sightWindow(r, harlech)!;
+    for (const a of live) for (const b of live) {
+      if (a.dir !== 1 || b.dir !== -1 || a.along > b.along) continue;
+      const inSight = (v: number) => v >= window[0] && v <= window[1];
+      const between = r.loops.some((l) => l.to >= a.along && l.from <= b.along);
+      expect(between || !(Math.max(a.along, b.along) >= window[0] && Math.min(a.along, b.along) <= window[1]) || !(inSight(a.along) || inSight(b.along)), `${minutes}: ${a.along} / ${b.along}`).toBe(true);
+    }
+  }
+});
+
+test.skipIf(!realRail)("a whole day on the real line: never seen meeting outside a loop, nobody stuck", () => {
+  const r = parseRailway(realRail);
+  const harlech = r.stations.find((s) => s.name === "Harlech")!, llanbedr = r.stations.find((s) => s.name.startsWith("Llanbedr"))!;
+  const views: [string, (s: ReturnType<typeof createTrainService>, secs: number) => { x: number; z: number } | undefined][] = [
+    ["at Harlech", () => harlech],
+    ["at Llanbedr", () => llanbedr],
+    ["along the line at 30 m/s", (_, secs) => {
+      const span = 2 * r.length, d = (secs * 30) % span;
+      const p = trackAt(r, d < r.length ? d : span - d);
+      return { x: p.x + 20, z: p.z };
+    }],
+    ["riding the first train", (s) => (s.trains[0] && !s.trains[0].done ? s.pose(0, 0) : harlech)],
+  ];
+  for (const [name, viewer] of views) {
+    const s = createTrainService(r, () => 0, () => {});
+    const dt = 0.25, start = 6 * 60, end = 22 * 60;
+    const stood = new Map<Train, number>();
+    let worst = 0, lastMinute = -1;
+    const ran = new Set<string>();
+    for (let secs = 0; start + secs / 2 < end; secs += dt) {
+      const minutes = start + secs / 2;
+      const v = viewer(s, secs);
+      if (Math.floor(minutes) !== lastMinute) {
+        lastMinute = Math.floor(minutes);
+        s.dispatch(3, minutes, v);
+      }
+      s.step(dt, false, name.startsWith("riding") ? (k) => k === 0 : () => false, v);
+      for (const tr of s.trains) {
+        if (tr.service && !tr.done) ran.add(`${tr.t.dir} ${tr.service}`);
+        const standing = !tr.done && tr.t.speed === 0 && tr.t.waiting <= 0 && !tr.t.at;
+        const was = standing ? (stood.get(tr.t) ?? 0) + dt : 0;
+        stood.set(tr.t, was);
+        worst = Math.max(worst, was);
+      }
+      expect(conflicts(r, s, sightWindow(r, v)), `${name} at ${Math.floor(minutes / 60)}:${String(Math.floor(minutes % 60)).padStart(2, "0")}`).toEqual([]);
+    }
+    expect(worst, name).toBeLessThan(20 * 60);
+    expect([...ran].filter((x) => x.startsWith("1 ")).length, name).toBeGreaterThanOrEqual(12);
+    expect([...ran].filter((x) => x.startsWith("-1 ")).length, name).toBeGreaterThanOrEqual(12);
+  }
+}, 120_000);
+
+test("a train held out of sight for a minute goes on past what you can see, out of sight the far side", () => {
+  // a straight 20 km line, one loop; you stand at 10 km: the window is 8..12 km
+  const line = parseRailway({
+    line: [0, 0, 0, 20000],
+    stations: [{ name: "S", x: 5, z: 100 }, { name: "N", x: 5, z: 19900 }],
+    loops: [{ points: [0, 15000, 3.4, 15020, 3.4, 15380, 0, 15400], ref: "Up Loop" }],
+  });
+  const s = createTrainService(line, () => 0, () => {});
+  s.trains.length = 0;
+  const car = () => buildTrainCar(false);
+  // an up train in sight at 9 km, and a down train out of sight at 13 km heading at it: the down one's held
+  s.trains.push({ t: { along: 9000, dir: 1, speed: 0, waiting: 0, waited: 0 }, cars: [car(), car()], order: 0 });
+  s.trains.push({ t: { along: 13000, dir: -1, speed: 0, waiting: 0, waited: 0 }, cars: [car(), car()], order: 60 });
+  const viewer = { x: 0, z: 10000 };
+  s.step(1, false, () => false, viewer);
+  const at = s.trains[1].t.along;
+  for (let i = 0; i < 30; i++) s.step(1, false, () => false, viewer);
+  expect(s.trains[1].t.along).toBe(at); // (held: half a minute on, still standing)
+  for (let i = 0; i < 40; i++) s.step(1, false, () => false, viewer);
+  expect(s.trains[1].t.along).toBeLessThanOrEqual(8000 - 100 + 1); // (gone on, out of sight past the window)
+  expect(s.trains[1].done).toBeFalsy();
+});
+
+test("a held train jumped past the line's end has finished its run", () => {
+  const line = parseRailway({ line: [0, 0, 0, 5000], stations: [{ name: "S", x: 5, z: 100 }, { name: "N", x: 5, z: 4900 }] });
+  const s = createTrainService(line, () => 0, () => {});
+  s.trains.length = 0;
+  const car = () => buildTrainCar(false);
+  s.trains.push({ t: { along: 2500, dir: 1, speed: 0, waiting: 0, waited: 0 }, cars: [car(), car()], order: 0 });
+  s.trains.push({ t: { along: 4900, dir: -1, speed: 0, waiting: 0, waited: 0 }, cars: [car(), car()], order: 60 });
+  const viewer = { x: 0, z: 1500 }; // (window 0..3500: the down train, out of sight, can only go on past 0)
+  for (let i = 0; i < 70; i++) s.step(1, false, () => false, viewer);
+  expect(s.trains[1].done).toBe(true);
 });

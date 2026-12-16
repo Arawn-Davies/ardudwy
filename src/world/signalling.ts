@@ -2,8 +2,9 @@
  * The signalling: how far each train may run this step, so that two trains are never seen meeting outside a
  * passing loop. The line is single track but for its loops (Harlech's, Porthmadog's). The rules:
  * - **Follow.** A train keeps FOLLOW_GAP behind the one ahead going its way, seen or not.
- * - **Wait in a loop.** A train in (or coming up to) a loop, with an oncoming train on the single line beyond
- *   it, waits at the loop's far junction until that train is in the loop, when the meeting is in sight.
+ * - **Wait in a loop.** A train in (or coming up to) a loop, with an oncoming train in sight on the single line
+ *   beyond it, waits at the loop's far junction until that train is in the loop.
+ * - **One each way in sight.** A second train going the same way waits short of the edge of sight.
  * - **Hold.** Two trains heading at each other with no loop between them, the stretch between them in sight:
  *   the one out of sight stands where it is (both out of sight: the later service).
  * - **Resolve.** Both in sight already (a jump, a teleport): the later service is moved back out of sight.
@@ -18,6 +19,8 @@ export const FOLLOW_GAP = 600;
 export const SIGHT = 2000;
 /** Metres short of a loop's far junction that a train waiting in it stands. */
 export const LOOP_MARGIN = 30;
+/** Metres short of the edge of sight that a second train going the same way is stood (one each way in sight). */
+export const SIGHT_EDGE = 50;
 /** Metres past the edge of sight that a train moved out of it is put. */
 const OUT_OF_SIGHT = 100;
 
@@ -43,8 +46,26 @@ const tighter = (dir: 1 | -1, a: number | undefined, b: number) => (a === undefi
 /** An oncoming pair heading at each other (not yet passed): the up train (dir 1) below the down train. */
 const approaching = (a: Train, b: Train) => a.dir !== b.dir && (a.dir === 1 ? a.along < b.along : b.along < a.along);
 
-/** Whether a loop lies (at least partly) between `lo` and `hi`: where two trains could pass. */
-const loopBetween = (r: Railway, lo: number, hi: number) => r.loops.some((l) => l.to >= lo && l.from <= hi);
+/** Whether a train placed at `t` would be a second going its way in sight (one each way in sight). */
+export function crowdsSight(t: Train, others: Train[], window: [number, number] | undefined): boolean {
+  return inside(t.along, window) && others.some((o) => o !== t && o.dir === t.dir && inside(o.along, window));
+}
+
+/**
+ * Whether two trains are a meeting in sight: heading at each other on single track (no loop between them),
+ * the stretch between them in sight. A train being placed mustn't make one.
+ */
+export function meetingInSight(r: Railway, a: Train, b: Train, window: [number, number] | undefined): boolean {
+  if (!approaching(a, b)) return false;
+  const lo = Math.min(a.along, b.along), hi = Math.max(a.along, b.along);
+  return !loopBetween(r, lo, hi) && overlaps(lo, hi, window);
+}
+
+/**
+ * Whether a loop lies between the up train at `lo` and the down train at `hi` that they can still meet in:
+ * neither has gone past where it would wait in it.
+ */
+const loopBetween = (r: Railway, lo: number, hi: number) => r.loops.some((l) => lo <= l.to - LOOP_MARGIN && hi >= l.from + LOOP_MARGIN);
 
 /**
  * For each train, the `along` it may run to (its signal), or undefined for none. A train held where it
@@ -74,9 +95,21 @@ export function limits(r: Railway, trains: Running[], window: [number, number] |
     // train coming in isn't yet wholly inside it
     const beyond = t.dir === 1 ? (loops[k + 1]?.from ?? r.length) : (loops[k - 1]?.to ?? 0);
     const lo = Math.min(far - t.dir * CAR_LENGTH, beyond), hi = Math.max(far - t.dir * CAR_LENGTH, beyond);
-    const meets = trains.some(({ t: o }) => o.dir !== t.dir && o.along >= lo && o.along <= hi && overlaps(t.along, o.along, window));
+    // (only one in sight: one out of sight is held by rule 3, and goes on past when it's stood a while)
+    const meets = trains.some(({ t: o }) => o.dir !== t.dir && o.along >= lo && o.along <= hi && inside(o.along, window));
     if (meets) out[i] = tighter(t.dir, out[i], wait);
   });
+
+  // 4. one each way in sight: a second train going the same way waits short of the edge of sight (so the
+  // two in sight always meet in a loop, never locked in it; the service caller jumps a held one on past)
+  if (window) {
+    trains.forEach(({ t }, i) => {
+      const coming = t.dir === 1 ? t.along < window[0] : t.along > window[1];
+      if (!coming || !trains.some(({ t: o }) => o !== t && o.dir === t.dir && inside(o.along, window))) return;
+      const edge = t.dir === 1 ? window[0] - SIGHT_EDGE : window[1] + SIGHT_EDGE;
+      out[i] = tighter(t.dir, out[i], (edge - t.along) * t.dir <= 0 ? t.along : edge);
+    });
+  }
 
   // 3. hold: an oncoming pair with no loop between them, the stretch between them in sight
   if (window) {
@@ -97,8 +130,9 @@ export function limits(r: Railway, trains: Running[], window: [number, number] |
 }
 
 /**
- * Both trains of an oncoming pair in sight on single track, no loop between (after a jump): the later
- * service is moved back along its run to just out of sight and stood still. Returns those that would be
+ * Both trains of an oncoming pair in sight on single track, no loop between (after a jump), or two passing
+ * through each other caught in sight (you moved fast): the later service is moved back along its run to just
+ * out of sight and stood still. Returns those that would be
  * moved back past the line's end, for the caller to retire.
  */
 export function resolve(r: Railway, trains: Running[], window: [number, number] | undefined): number[] {
@@ -107,8 +141,11 @@ export function resolve(r: Railway, trains: Running[], window: [number, number] 
   for (let i = 0; i < trains.length; i++) {
     for (let j = i + 1; j < trains.length; j++) {
       const a = trains[i], b = trains[j];
-      if (!approaching(a.t, b.t) || !inside(a.t.along, window) || !inside(b.t.along, window)) continue;
-      if (loopBetween(r, Math.min(a.t.along, b.t.along), Math.max(a.t.along, b.t.along))) continue;
+      if (a.t.dir === b.t.dir || !inside(a.t.along, window) || !inside(b.t.along, window)) continue;
+      const lo = Math.min(a.t.along, b.t.along), hi = Math.max(a.t.along, b.t.along);
+      if (approaching(a.t, b.t)) {
+        if (loopBetween(r, lo, hi)) continue;
+      } else if (hi - lo >= 2 * CAR_LENGTH || r.loops.some((l) => l.from <= lo && l.to >= hi)) continue; // (passed and clear, or each on its own road in a loop)
       const k = a.order >= b.order ? i : j;
       const t = trains[k].t;
       const back = t.dir === 1 ? window[0] - OUT_OF_SIGHT : window[1] + OUT_OF_SIGHT;
