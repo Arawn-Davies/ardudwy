@@ -14,12 +14,13 @@ from .fetch import Source
 from .grid import slice_tiles, tile_origin_bng, world_to_bng
 from .landcover import CLASSES, STEP, areas_on_tile, build_landcover, prepare_areas
 from .osm import load_snapshot
+from .levelling import level_tile, road_corridors, smooth_centres
 from .roads import build_roads, fit_roads
 from .structures import CELL, build_structure, castle_polygon, structure_window
 from .vegetation import build_vegetation, pack
 from .water import build_water
 from .tilecache import TileCache, key as cache_key
-from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, build_tile, decode_heights
+from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, build_tile, decode_heights, encode_heights
 
 MANIFEST_VERSION = 1
 BACKDROP_FILE = "backdrop/height.bin"
@@ -38,6 +39,17 @@ COARSE_STRIDE = 4
 # all the distant stand-ins use; without it they were one flat green, paler than the grass beside them
 COARSE_COVER_STRIDE = 4
 COARSE_COVER_FILE = "coarse_cover.bin"
+
+
+def _bilinear(metres, x: float, z: float) -> float:
+    """A tile's height (metres, (j, i) at (i, j) from its corner) between its samples at (x, z) from its corner."""
+    n = metres.shape[0] - 1
+    x, z = min(max(x, 0.0), float(n)), min(max(z, 0.0), float(n))
+    i, j = min(int(x), n - 1), min(int(z), n - 1)
+    fx, fz = x - i, z - j
+    top = metres[j, i] * (1 - fx) + metres[j, i + 1] * fx
+    bottom = metres[j + 1, i] * (1 - fx) + metres[j + 1, i + 1] * fx
+    return float(top * (1 - fz) + bottom * fz)
 
 
 def _write_heights(path: Path, values) -> None:
@@ -132,6 +144,17 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
         carve.append((ring + ring[:1], body["level"], holes) if holes else (ring + ring[:1], body["level"]))
 
     areas = prepare_areas(snapshot["ways"]) if snapshot is not None else []
+    # the buildings, then the roads fitted between them (roads.py fit_roads), then the ground levelled across
+    # the roads (levelling.py): first the tiles as the LiDAR has them, each road's middle measured on them;
+    # then each tile levelled across the roads that reach it
+    built = build_buildings(snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50) if snapshot is not None and dsm is not None else None
+    fitted = fit_roads(build_roads(snapshot, cfg), built or []) if snapshot is not None else []
+    corridors = road_corridors(fitted)
+    on_tile: dict[tuple[int, int], list[tuple[dict, int]]] = {}
+    for c in corridors:
+        for k, (x, z) in enumerate(c["points"]):
+            on_tile.setdefault((int(x // cfg.tile_size), int(z // cfg.tile_size)), []).append((c, k))
+    height_keys = {}
     tiles = []
     coarse = []  # every tile on a 4 m grid, in one file: the game's heights everywhere from the start
     coarse_cover = []  # and its land cover, coarser still
@@ -147,7 +170,13 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
             encoded = build_tile(tx, tz, cfg, dtm, terrain50, water=carved)
             cache.put(height_key, np.ascontiguousarray(encoded, dtype="<u2").tobytes())
         _write_heights(out_dir / rel, encoded)
-        coarse.append(encoded[::COARSE_STRIDE, ::COARSE_STRIDE].astype("<u2").tobytes())
+        height_keys[(tx, tz)] = height_key
+        if (tx, tz) in on_tile:
+            metres = decode_heights(encoded)
+            x0, z0 = tx * cfg.tile_size, tz * cfg.tile_size
+            for c, k in on_tile[(tx, tz)]:
+                x, z = c["points"][k]
+                c["raw"][k] = _bilinear(metres, x - x0, z - z0)
         entry = {"file": rel, "tx": tx, "tz": tz}
         if snapshot is not None:
             cover_rel = f"tiles/{tx}_{tz}/cover.bin"
@@ -161,6 +190,30 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
             coarse_cover.append(np.frombuffer(cover_bytes, np.uint8).reshape(n, n)[::COARSE_COVER_STRIDE, ::COARSE_COVER_STRIDE].tobytes())
             entry["cover"] = cover_rel
         tiles.append(entry)
+
+    smooth_centres(corridors)
+    levelled = 0
+    for tx, tz in slice_tiles(cfg):
+        rel = f"tiles/{tx}_{tz}/height.bin"
+        x0, z0 = tx * cfg.tile_size, tz * cfg.tile_size
+        x1, z1 = x0 + cfg.tile_size, z0 + cfg.tile_size
+        near = [c for c in corridors if c["box"][2] >= x0 and c["box"][0] <= x1 and c["box"][3] >= z0 and c["box"][1] <= z1]
+        encoded = np.fromfile(out_dir / rel, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
+        if near:
+            level_key = cache_key("level", height_keys[(tx, tz)], [
+                [[round(v, 2) for p in c["points"] for v in p], [round(v, 2) for e in c["sides"] for v in e], [round(v, 2) for v in c["heights"]]]
+                for c in near
+            ])
+            hit = cache.get(level_key)
+            if hit is not None:
+                encoded = np.frombuffer(hit, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
+            else:
+                encoded = encode_heights(level_tile(decode_heights(encoded), x0, z0, near))
+                cache.put(level_key, np.ascontiguousarray(encoded, dtype="<u2").tobytes())
+            _write_heights(out_dir / rel, encoded)
+            levelled += 1
+        coarse.append(encoded[::COARSE_STRIDE, ::COARSE_STRIDE].astype("<u2").tobytes())
+    print(f"the ground levelled across {len(corridors)} roads on {levelled} tiles")
 
     if cache.root is not None:
         print(f"tiles: {cache.hits} from the cache, {cache.misses} built")
@@ -190,13 +243,11 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
             "file": COARSE_COVER_FILE,
             "samples": (cfg.tile_size // STEP) // COARSE_COVER_STRIDE + 1,
         }
-    # the buildings first: the roads are fitted between them (roads.py fit_roads)
-    built = build_buildings(snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50) if snapshot is not None and dsm is not None else None
     if snapshot is not None:
         roads = {
             "licence": OSM_LICENCE,
             "source": OSM_SOURCE,
-            "roads": fit_roads(build_roads(snapshot, cfg), built or []),
+            "roads": fitted,
         }
         (out_dir / ROADS_FILE).write_text(
             json.dumps(roads, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
