@@ -211,6 +211,7 @@ def test_the_repo_additions_name_glan_y_wern_and_tygwyn_by_the_a496():
     at = {p["name"]: p["point"] for p in more["places"]}
     assert abs(at["Glan-y-Wern"][0] - 260760) < 100 and abs(at["Glan-y-Wern"][1] - 334900) < 100  # (the B4573's junction with the A496)
     assert abs(at["Tygwyn"][0] - 260264) < 100 and abs(at["Tygwyn"][1] - 334944) < 100  # (by its halt)
+    assert abs(at["Glyn-Cywarch"][0] - 260863) < 100 and abs(at["Glyn-Cywarch"][1] - 334285) < 100  # (the estate's middle, on the B4573)
     assert all(p["id"] < 0 for p in more["places"])
 
 

@@ -57,6 +57,16 @@
     334944.0
    ],
    "note": "by Tygwyn halt on the A496 towards Ynys (OSM has the halt only)"
+  },
+  {
+   "id": -4,
+   "name": "Glyn-Cywarch",
+   "place": "hamlet",
+   "point": [
+    260863.0,
+    334285.0
+   ],
+   "note": "the estate on the B4573 between Harlech and Glan-y-Wern (OSM has its outline, as residential land, but no place node)"
   }
  ]
 }
