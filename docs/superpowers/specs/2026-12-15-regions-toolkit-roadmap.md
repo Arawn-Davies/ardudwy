@@ -104,6 +104,7 @@ North Wales' land and life. This phase is the first end goal, before Leicestersh
 
 - **Named by the owner (2026-12-15), all in scope:**
   - Llyn Celyn, Llyn Tegid (Bala), Cadair Idris, Cwm Bychan, Cwm Nantcol, Maentwrog;
+  - Abermaw (Barmouth), with its bridge over the Mawddach (added 2026-12-16);
   - Caernarfon, Bangor;
   - Conwy, Llandudno, Old Colwyn.
 - **Added by the owner (2026-12-16): Ynys Môn (Anglesey), in scope.**
@@ -120,7 +121,9 @@ North Wales' land and life. This phase is the first end goal, before Leicestersh
 - **Order:**
   - First, what adjoins today's map:
     - Cwm Bychan and Cwm Nantcol, inland of Llanbedr;
-    - Maentwrog, up the Vale of Ffestiniog from Penrhyndeudraeth, along the A487 and A496.
+    - Maentwrog, up the Vale of Ffestiniog from Penrhyndeudraeth, along the A487 and A496;
+    - Abermaw (Barmouth), south down the A496 and the Cambrian line past Dyffryn Ardudwy, with Barmouth
+      Bridge across the Mawddach.
   - Then Llyn Tegid, Llyn Celyn and Cadair Idris.
   - Then the north coast: Caernarfon, Bangor, Conwy, Llandudno, Old Colwyn.
   - Then Ynys Môn, over the Menai bridges from Bangor: Llanfair PG, RAF Valley, Holyhead.
