@@ -410,7 +410,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     roll += jitter() * sky_.quake * 0.05f;
   }
   // what you've taken: the view sways (a roll, a breathing field of view), as the web game's camera
-  const glm::mat4 proj = glm::perspective(glm::radians(60.0f * view_.fovScale), float(width) / float(std::max(height, 1)), 0.5f, 30000.0f);
+  const glm::mat4 proj = glm::perspective(glm::radians(60.0f * view_.fovScale), float(width) / float(std::max(height, 1)), view_.nearPlane, 30000.0f);
   const glm::vec3 look(view_.lookX, view_.lookY, view_.lookZ);
   const glm::vec3 up = glm::vec3(glm::rotate(glm::mat4(1), roll, glm::normalize(look - eye)) * glm::vec4(0, 1, 0, 0));
   f.viewProj = proj * glm::lookAt(eye, look, up);

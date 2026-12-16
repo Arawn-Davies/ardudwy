@@ -57,7 +57,7 @@ export function buildTrainCar(front: boolean): THREE.Group {
   roof.quadraticCurveTo(W / 2 - 0.1 - T, TOP - 0.05 - T, W / 2 - T, 3.0);
   roof.lineTo(W / 2 - 0.05 - T, BAND_HI);
   roof.closePath();
-  shell.push(new THREE.ExtrudeGeometry(roof, { depth: bodyLen, bevelEnabled: false, curveSegments: 6 }).translate(0, 0, zA).toNonIndexed());
+  shell.push(new THREE.ExtrudeGeometry(roof, { depth: bodyLen, bevelEnabled: false, curveSegments: 6 }).translate(0, 0, zA));
   // (the pillars between the windows, at the ends of each bay, and solid where the glass stops short of the ends)
   const glassLen = len - 4;
   const pillarZ = new Set<number>();
@@ -73,7 +73,7 @@ export function buildTrainCar(front: boolean): THREE.Group {
   doorway.lineTo(0.45, FLOOR + 2.0);
   doorway.lineTo(0.45, FLOOR);
   end.holes.push(doorway);
-  for (const z of [zA + 0.03, zB - 0.03]) shell.push(new THREE.ExtrudeGeometry(end, { depth: 0.06, bevelEnabled: false }).translate(0, 0, z - 0.03).toNonIndexed());
+  for (const z of [zA + 0.03, zB - 0.03]) shell.push(new THREE.ExtrudeGeometry(end, { depth: 0.06, bevelEnabled: false }).translate(0, 0, z - 0.03));
   const bodyG = mergeGeometries(shell.map((g) => (g.index ? g.toNonIndexed() : g)).map((g) => { g.deleteAttribute("uv"); return g; }))!;
   bodyG.computeVertexNormals();
   g.add(named(new THREE.Mesh(bodyG, grey), "body"));
