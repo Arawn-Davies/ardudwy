@@ -6,6 +6,9 @@
  * Car-local coordinates are the car's mesh's own (`buildTrainCar`): x across, y up from the rail, z along with the
  * front car's nose at -z. The mesh is placed at a pose (`trainService.pose`) and turned by its heading about y.
  */
+import * as THREE from "three";
+import { INDOOR_DISTANCE, followCamera } from "../player/walker";
+
 /** A carriage's length, coupling to coupling (m). (Here, not in trainService, which builds from this layout.) */
 export const CAR_LENGTH = 23;
 
@@ -105,4 +108,20 @@ export function keepInCarriage(pose: Pose, point: { x: number; y: number; z: num
   const z = clamp(dx * s + dz * c, -(INNER_HALF_LENGTH - margin), INNER_HALF_LENGTH - margin);
   const y = clamp(point.y - pose.y, FLOOR + margin, CEILING - margin);
   return toWorld(pose, x, y, z);
+}
+
+/** Riding, the camera's near plane (m): close enough that the wall beside you is drawn, not cut away. */
+export const RIDING_NEAR = 0.15;
+
+/**
+ * Riding: the camera, close behind you as indoors (INDOOR_DISTANCE), from your seat's cushion (`at`, so from over
+ * the seat backs and out of the windows), and never out of the car's shell.
+ */
+export function ridingCamera(pose: Pose, at: { x: number; y: number; z: number }, yaw: number, pitch: number) {
+  return keepInCarriage(pose, followCamera(new THREE.Vector3(at.x, at.y, at.z), yaw, pitch, INDOOR_DISTANCE, 0));
+}
+
+/** Where a car's mesh is placed (as trainService puts it: on the rail, turned by its heading), as a pose. */
+export function carPose(car: THREE.Object3D): Pose {
+  return { x: car.position.x, y: car.position.y, z: car.position.z, heading: car.rotation.y };
 }

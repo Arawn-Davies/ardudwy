@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
-import { CEILING, FLOOR, INNER_HALF_WIDTH, PLAYER_SEAT, SEAT_HEIGHT, keepInCarriage, passengerSeats, seatInWorld, seatsIn } from "./carriage";
-import { CAR_LENGTH } from "./trainService";
+import { CAR_LENGTH, CEILING, FLOOR, INNER_HALF_WIDTH, PLAYER_SEAT, SEAT_HEIGHT, carPose, keepInCarriage, passengerSeats, ridingCamera, seatInWorld, seatsIn } from "./carriage";
 
 type Pose = { x: number; y: number; z: number; heading: number };
 /** A world point in the car's own frame (as its mesh is placed: at the pose, turned by its heading). */
@@ -57,4 +56,34 @@ test("a camera is kept inside the carriage: not through the side, the end, the r
   expect(kept.x).toBeCloseTo(inside.x);
   expect(kept.y).toBeCloseTo(inside.y);
   expect(kept.z).toBeCloseTo(inside.z); // (inside already: untouched)
+});
+
+test("riding, the camera stays inside the car whichever way you look, and looks the way you turn", () => {
+  const pose = { x: 50, y: 4, z: -30, heading: 1.2 };
+  const at = seatInWorld(pose, seatsIn(false)[PLAYER_SEAT]);
+  for (let yaw = 0; yaw < 2 * Math.PI; yaw += 0.4)
+    for (const pitch of [-1.4, -0.5, 0, 0.5, 1.4]) {
+      const c = ridingCamera(pose, at, yaw, pitch);
+      const l = toLocal(pose, c);
+      expect(Math.abs(l.x)).toBeLessThan(INNER_HALF_WIDTH);
+      expect(Math.abs(l.z)).toBeLessThan((CAR_LENGTH - 0.6) / 2);
+      expect(c.y).toBeGreaterThan(pose.y + FLOOR);
+      expect(c.y).toBeLessThan(pose.y + CEILING);
+    }
+  const c = ridingCamera(pose, at, 0, 0);
+  expect(Math.hypot(c.x - at.x, c.z - at.z)).toBeGreaterThan(0.3); // (behind you, not in your head)
+});
+
+test("a car mesh's own placement is its pose: a seat from it lands where the mesh puts that seat", async () => {
+  const THREE = await import("three");
+  const g = new THREE.Group();
+  g.position.set(12, 4.3, -7);
+  g.rotation.y = 2.2;
+  g.updateMatrixWorld(true);
+  const seat = seatsIn(false)[5];
+  const want = g.localToWorld(new THREE.Vector3(seat.x, SEAT_HEIGHT, seat.z));
+  const got = seatInWorld(carPose(g), seat);
+  expect(got.x).toBeCloseTo(want.x);
+  expect(got.y).toBeCloseTo(want.y);
+  expect(got.z).toBeCloseTo(want.z);
 });
