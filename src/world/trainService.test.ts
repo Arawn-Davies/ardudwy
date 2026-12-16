@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { CAR_LENGTH, JUMP_AFTER, buildTrainCar, createTrainService } from "./trainService";
 import { alongAfter, servicesFor } from "./timetable";
 import { type Train, parseRailway, trackAt } from "./railway";
-import { sightWindow } from "./signalling";
+import { SIGHT, SIGHT_EDGE, sightWindow } from "./signalling";
 import { SEAT_HEIGHT, seatsIn } from "./carriage";
 
 const rail = {
@@ -321,4 +321,14 @@ test("boarding, you're in the car you were beside: the front one by the front, t
   expect(carBeside(cars, 2.5, 15)).toBe(1);
   expect(carBeside(cars, 2.5, 0.5)).toBe(1); // (at the join: the nearer middle)
   expect(carBeside(cars, 30, 0)).toBe(-1);
+});
+
+test.skipIf(!realRail)("the line the game runs (trimmed to the built world) runs on out of sight past its end stations, as the pipeline cut it", async () => {
+  const { RUN_ON, trimRailway } = await import("./railway");
+  const r = parseRailway(realRail);
+  const t = trimRailway(r, () => true);
+  // (the pipeline's RUN_ON, 3 km: past SIGHT and its edge, so trains come and go unseen; and the whole day's
+  // signalling above holds on the line the game runs, not just the one in the file)
+  expect(RUN_ON).toBeGreaterThan(SIGHT + SIGHT_EDGE);
+  expect(t.length).toBeGreaterThan(r.length - 1);
 });
