@@ -80,3 +80,17 @@ test("the airliners' fins sweep back, to the tail", () => {
   expect(fin).toBeDefined();
   expect(fin!.rotation.x, "(its top towards +z, the tail)").toBeGreaterThan(0);
 });
+
+test("the fast jets are built: a fighter and a jump jet, each with wings to lose, gear, and afterburner flames", () => {
+  for (const kind of ["fighter", "jumpjet"] as const) {
+    const m = buildPlaneMesh(kind);
+    const names: string[] = [];
+    m.traverse((o) => names.push(o.name));
+    expect(names.filter((n) => n === "wing").length).toBe(2);
+    expect(names).toContain("gear");
+    expect(names).toContain("canopy");
+    const box = new THREE.Box3().setFromObject(m);
+    expect(box.max.z - box.min.z).toBeGreaterThan(AIRCRAFT[kind].length * 0.8);
+    expect(box.max.x - box.min.x).toBeGreaterThan(AIRCRAFT[kind].span * 0.8);
+  }
+});

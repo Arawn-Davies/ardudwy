@@ -35,7 +35,7 @@ struct PadInput {
   bool click = false;
   bool drag = false;  // the left button held with the pointer free (the large map: dragged round)
   bool doubleClick = false;  // a left double-click with the pointer free, this frame (the large map: go there)
-  bool keyboard = false;  // the keyboard or mouse used last, not a controller (the hints name the keys)
+  bool keyboard = false;  // a desktop with no controller connected (the hints name the keys, not the buttons)
   bool cornerMap = false;
 };
 
@@ -90,6 +90,8 @@ struct View {
   int talkPick = -1;
   // what you've taken does to the view: a roll, the field of view's scale, a colour matrix and a blur
   float roll = 0, fovScale = 1, blur = 0, scope = 0;
+  // the camera's up, when the rules give one (flying: the aircraft's chase camera through a loop); else the sky's
+  float upX = 0, upY = 0, upZ = 0;
   std::string panel;  // text over the game (the timetable), or empty
   // the weapon wheel while LB's held: each slot's name, weapon and "n of m", empty or not; which is pointed at
   struct WheelSlot {
