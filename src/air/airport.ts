@@ -3,7 +3,7 @@ import { releaseWreck, setWrecked } from "../world/wreck";
 import { inPoly } from "../world/publicLand";
 import type { Airfield } from "../world/world";
 import { type Aircraft, newAircraft, nozzlesDown } from "./flight";
-import { PLANE_THROWN_OFF, buildPlaneMesh, spinPropeller, swivelNozzles } from "./planeMesh";
+import { PLANE_THROWN_OFF, buildPlaneMesh, showGear, spinPropeller, swivelNozzles } from "./planeMesh";
 import { showNitro } from "../player/nitroFx";
 import { AIRFIELD, type Plane, newFlight, stepPlane } from "./planes";
 import { AIRCRAFT, type AircraftKind } from "./types";
@@ -201,6 +201,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
         f.mesh.rotation.set(a.pitch, a.heading, -a.roll, "YXZ"); // (heading, then pitch, then roll: as flight.ts reads them back from its attitude)
         spinPropeller(f.mesh, a.throttle > 0 || a.speed > 1 ? Math.max(0.1, a.throttle) : 0, dt);
         swivelNozzles(f.mesh, nozzlesDown(a));
+        showGear(f.mesh, !a.gearUp);
         showNitro(f.mesh, !!a.boosting, secs);
       }
     },
@@ -290,7 +291,7 @@ export function buildCanopy(): THREE.Group {
 }
 
 /** God Mode's (and the console's) aircraft, by what you ask for. */
-export const PLANE_SPAWNS: Record<string, AircraftKind> = { plane: "light", jet: "twinjet", widebody: "trijet", fighter: "fighter", jumpjet: "jumpjet" };
+export const PLANE_SPAWNS: Record<string, AircraftKind> = { plane: "light", jet: "twinjet", widebody: "trijet", fighter: "fighter", jumpjet: "jumpjet", vtol: "jumpjet" };
 
 /**
  * An aircraft wheeled out ahead of you (at x, z, facing `heading`), far enough off for its size: what to
@@ -308,7 +309,7 @@ export function spawnPlane(
   const type = AIRCRAFT[kind];
   const d = Math.round(10 + Math.max(type.length, type.span) / 2);
   wheelOut({ x: x - Math.sin(heading) * d, z: z - Math.cos(heading) * d, heading, kind });
-  if (type.hover) return `A ${type.name}, ${d} m ahead. Walk up and press E. (Full throttle lifts it straight up; push the nose down to fly off.)`;
+  if (type.hover) return `A ${type.name}, ${d} m ahead. Walk up and press E. (Hover mode: full throttle lifts it straight up, nose down to move off. T switches to jet mode, G the gear.)`;
   const runway = kind === "light" ? "somewhere open" : `about ${Math.round(type.liftOff ** 2 / (2 * type.thrust * 0.85) / 100) * 100} m of runway`;
   return `A ${type.name}, ${d} m ahead. Walk up and press E. (It needs ${runway} to take off.)`;
 }

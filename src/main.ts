@@ -16,7 +16,7 @@ import { createMinimap, type MapMarker } from "./ui/minimap";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as planeInReachOf, spawnPlane } from "./air/airport";
 import { AIRCRAFT } from "./air/types";
 import { setWrecked } from "./world/wreck";
-import { type Aircraft, chaseUp, meetObstacles, stepAircraft } from "./air/flight";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, meetObstacles, stepAircraft, toggleGear, toggleVtol } from "./air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "./air/tug";
 import { AIRFIELD } from "./air/planes";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "./items/bikes";
@@ -719,7 +719,7 @@ async function start(): Promise<void> {
     if (nearOwnPlane()) {
       ownPlane = planeInReach()!.craft;
       controls.setPiloting();
-      overlay.say("W/S throttle · ↑/↓ pitch · A/D roll and steer · Z/X rudder · E climbs out (bails out in the air)");
+      overlay.say(`W/S throttle · ↑/↓ pitch · A/D roll and steer · Z/X rudder · G gear${AIRCRAFT[ownPlane.kind].hover ? " · T hover/jet mode" : ""} · E climbs out (bails out in the air)`);
       return true;
     }
     const me = controls.player();
@@ -1561,6 +1561,14 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyT") chosen += 1;
     if (e.code === "KeyG" && !e.repeat && (riding || onBus !== undefined)) return skipRide(); // (aboard: skip the ride)
+    // at the controls: G (X) the gear, T (RB) a jump jet's mode; nothing taken while flying
+    if (controls.mode() === "pilot") {
+      if (e.repeat) return;
+      if (e.code === "KeyG") overlay.say(GEAR_SAID[toggleGear(ownPlane)]);
+      const m = e.code === "KeyT" ? toggleVtol(ownPlane) : undefined;
+      if (m) overlay.say(VTOL_SAID[m]);
+      return;
+    }
     if (e.code === "KeyG" && !e.repeat) {
       const have = carried();
       if (have.length === 0) return;
@@ -1970,7 +1978,7 @@ async function start(): Promise<void> {
     ui.cycle<0 | 30 | 60>("Frame rate limit", [0, 60, 30], (v) => (v ? `${v} a second` : "off"), () => gfx.frameCap, set("frameCap"));
   }, { under: "options", label: "Video Settings…" });
   /** A vehicle beside you, there and then (God Mode, and the console's spawn). */
-  const spawn = (kind: "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "bike" | "motorbike"): string => {
+  const spawn = (kind: "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "vtol" | "bike" | "motorbike"): string => {
     const me = controls.player();
     const h = controls.heading();
     const ahead = (d: number) => ({ x: me.x - Math.sin(h) * d, z: me.z - Math.cos(h) * d, heading: h });

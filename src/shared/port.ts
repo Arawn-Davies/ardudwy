@@ -41,7 +41,7 @@ import { SLOTS, WEAPONS, wheelPick } from "../combat/weapons";
 import { mapMarkers } from "../ui/mapMarkers";
 import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach, spawnPlane } from "../air/airport";
-import { type Aircraft, chaseUp, meetObstacles, stepAircraft } from "../air/flight";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, meetObstacles, stepAircraft, toggleGear, toggleVtol } from "../air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
 import { AIRFIELD } from "../air/planes";
 import { AIRCRAFT } from "../air/types";
@@ -231,7 +231,7 @@ let you:
       /** The aircraft you're flying, if you are. */
       flying: () => Aircraft | undefined;
       /** God Mode: a car or bicycle beside you (aircraft not yet), and mending your car. */
-      spawn: (kind: "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "bike" | "motorbike") => string;
+      spawn: (kind: "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "vtol" | "bike" | "motorbike") => string;
       repairCar: () => void;
       /** Where you are and what you're in, as the web game saves it (indoors: on the doorstep). */
       snapshot: () => Pick<SaveState, "mode" | "camera" | "yaw" | "pitch" | "walker" | "car">;
@@ -1157,7 +1157,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         ownPlane = p.craft;
         mode = "pilot";
         // (the keys you're flying with: the keyboard's, as the web game's, or the controller's)
-        say(keyboardLast ? t("W/S throttle · up/down arrows pitch · A/D roll and steer · Z/X rudder · E climbs out (bails out in the air)") : t("ZR/ZL throttle · left stick pitch and roll · Y climbs out (bails out in the air)"));
+        const vt = ownPlane && AIRCRAFT[ownPlane.kind].hover;
+        say(keyboardLast ? t(`W/S throttle · up/down arrows pitch · A/D roll and steer · Z/X rudder · G gear${vt ? " · T hover/jet mode" : ""} · E climbs out (bails out in the air)`) : t(`ZR/ZL throttle · left stick pitch and roll · X gear${vt ? " · RB hover/jet mode" : ""} · Y climbs out (bails out in the air)`));
         return;
       }
     }
@@ -1553,13 +1554,18 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // what you carry: RB chooses, X takes it (a gun in hand: X reloads, unless RB has just chosen), as the web game's pad
       const carried = SUBSTANCES.filter((sub) => habit.stash[sub.id] > 0);
-      if (pad.rb && carried.length) {
+      // at the controls: X the gear, RB a jump jet's mode (hover or jet); nothing taken while flying
+      if (mode === "pilot" && ownPlane) {
+        if (pad.x) say(t(GEAR_SAID[toggleGear(ownPlane)]));
+        const m = pad.rb ? toggleVtol(ownPlane) : undefined;
+        if (m) say(t(VTOL_SAID[m]));
+      } else if (pad.rb && carried.length) {
         chosenSubstance += 1;
         rbChoseAt = clockNow;
         const sub = carried[chosenSubstance % carried.length];
         say(`${t(sub.name)} (${habit.stash[sub.id]}). X to take it.`);
       }
-      if (pad.x && mode !== "fly") {
+      if (pad.x && mode !== "fly" && mode !== "pilot") {
         // X: take what RB has just chosen; else reload a gun in hand (on foot); else take what you're holding.
         // Driving or flying too: X has no other job there
         const does = padX(clockNow - rbChoseAt, mode === "walk" && !!combat?.current().magazine, carried.length > 0);

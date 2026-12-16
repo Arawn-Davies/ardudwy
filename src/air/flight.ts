@@ -39,7 +39,43 @@ export type Aircraft = {
   q?: [number, number, number, number];
   /** A jump jet's climb on its nozzles, m/s up (the rest of its climb is its wings'): see AircraftType.hover. */
   jetborne?: number;
+  /** Its gear tucked away (less drag; touching down without it is a belly landing). Never the light aircraft's. */
+  gearUp?: boolean;
+  /**
+   * A jump jet's mode: "hover" (unset), its nozzles down, hanging and moving off like a helicopter; or "jet",
+   * its nozzles aft, flying (and stalling, and needing a runway) like any jet.
+   */
+  vtol?: "hover" | "jet";
 };
+
+/** The gear up or down (G, or X on a controller): what happened, for saying so. */
+export function toggleGear(a: Aircraft): "up" | "down" | "fixed" | "grounded" {
+  if ((a.kind ?? "light") === "light") return "fixed";
+  if (a.grounded) return "grounded";
+  a.gearUp = !a.gearUp;
+  return a.gearUp ? "up" : "down";
+}
+
+/** What's said when the gear's switched (both games). */
+export const GEAR_SAID: Record<ReturnType<typeof toggleGear>, string> = {
+  up: "Gear up.",
+  down: "Gear down.",
+  fixed: "This one's gear is fixed.",
+  grounded: "The gear stays down on the ground.",
+};
+
+/** What's said when a jump jet's mode is switched (both games). */
+export const VTOL_SAID: Record<"hover" | "jet", string> = {
+  hover: "Hover mode: nozzles down. Throttle to rise and sink, nose down to move off.",
+  jet: "Jet mode: nozzles aft. It flies like a jet now, and stalls if slow.",
+};
+
+/** A jump jet's mode switched (T, or RB on a controller): the new mode, or undefined for any other aircraft. */
+export function toggleVtol(a: Aircraft): "hover" | "jet" | undefined {
+  if (!AIRCRAFT[a.kind ?? "light"].hover) return undefined;
+  a.vtol = a.vtol === "jet" ? "hover" : "jet";
+  return a.vtol;
+}
 
 const Q = new THREE.Quaternion(), R = new THREE.Quaternion(), E = new THREE.Euler(0, 0, 0, "YXZ"), V = new THREE.Vector3();
 const X_AXIS = new THREE.Vector3(1, 0, 0), Y_AXIS = new THREE.Vector3(0, 1, 0), Z_AXIS = new THREE.Vector3(0, 0, 1);
@@ -73,6 +109,9 @@ const REVERSE = 3; // m/s at most backing up on the ground (stopped, throttle cl
 const REVERSE_ACCEL = 1; // m/s²
 const NOZZLES_DOWN = 0.6; // a jump jet's throttle, on the ground, past which its nozzles turn down to lift it
 const JETBORNE_DAMP = 0.8; // per second: the air holding back its climb or fall on its nozzles
+const GEAR_UP_DRAG = 0.8; // the drag with the gear tucked away, of what it is with it down
+const HOVER_DRAG = 0.3; // per second: the air slowing a hovering jump jet (its top speed tipped over, about 25 m/s)
+const HOVER_TILT = 0.5; // radians: as far as the stick tips a hovering jump jet
 
 export function newAircraft(x: number, y: number, z: number, ground: (x: number, z: number) => number, heading = 0, kind: AircraftKind = "light"): Aircraft {
   return { kind, x, y: Math.max(y, ground(x, z) + AIRCRAFT[kind].gear), z, heading, pitch: 0, roll: 0, speed: 0, throttle: 0, grounded: true, wrecked: false, climb: 0 };
@@ -83,8 +122,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 /** How far a jump jet's nozzles are turned down, 0 (aft) to 1 (straight down); 0 for any other kind. */
 export function nozzlesDown(a: Aircraft): number {
   const t = AIRCRAFT[a.kind ?? "light"];
-  if (!t.hover || (a.grounded && a.throttle < NOZZLES_DOWN)) return 0;
-  return clamp(1 - a.speed / t.stall, 0, 1);
+  if (!t.hover || a.vtol === "jet" || (a.grounded && a.throttle < NOZZLES_DOWN)) return 0;
+  return 1;
 }
 
 /** Advance `dt` seconds. Returns "takeoff", "landed" or "crash" when one happens. */
@@ -116,7 +155,8 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   const thrust = a.throttle * (THRUST * (1 - down) + HOVER * down * Math.max(0, -Math.sin(a.pitch))) * boost;
   // on the ground with the throttle closed, holding it back (S) is the brakes
   const braking = a.grounded && a.throttle === 0 && input.throttle < 0 ? BRAKE : 0;
-  const drag = a.speed * a.speed * DRAG + (a.grounded ? ROLLING + braking : 0);
+  // (the gear tucked away: cleaner through the air; hovering, the air holds it back as it would a helicopter)
+  const drag = a.speed * a.speed * DRAG * (a.gearUp ? GEAR_UP_DRAG : 1) + (a.grounded ? ROLLING + braking : 0) + (!a.grounded && down > 0 ? HOVER_DRAG * a.speed : 0);
   // gravity along the flight path: climbing costs speed, diving gains it
   const slope = a.grounded ? 0 : -G * Math.sin(a.pitch);
   a.speed = Math.max(0, a.speed + (thrust - drag + slope) * dt);
@@ -171,7 +211,12 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   const turn = (G * Math.sin(a.roll) * Math.cos(a.pitch)) / Math.max(a.speed, 10);
   q.premultiply(R.setFromAxisAngle(Y_AXIS, -turn * dt));
   // too slow to fly: the nose drops (about its own wings) and it sinks
-  const stalled = a.speed < STALL && !HOVER; // (a jump jet holds itself up on its nozzles instead)
+  const stalled = a.speed < STALL && down === 0; // (a jump jet in the hover holds itself up on its nozzles instead)
+  if (down > 0) {
+    // the hover: tipped no further than HOVER_TILT either way, so it never flips
+    E.setFromQuaternion(q, "YXZ");
+    if (Math.abs(E.x) > HOVER_TILT || Math.abs(E.z) > HOVER_TILT) q.setFromEuler(E.set(clamp(E.x, -HOVER_TILT, HOVER_TILT), E.y, clamp(E.z, -HOVER_TILT, HOVER_TILT), "YXZ"));
+  }
   if (stalled) q.multiply(R.setFromAxisAngle(X_AXIS, -0.5 * dt));
   q.normalize();
   a.q = [q.x, q.y, q.z, q.w];
@@ -183,6 +228,8 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   const f = V.set(0, 0, -1).applyQuaternion(q);
   // a jump jet: its nozzles bear the share of its weight its wings don't (all of it, stopped), damped
   if (HOVER) a.jetborne = (a.jetborne ?? 0) + (down * (a.throttle * HOVER * Math.cos(a.pitch) * Math.cos(a.roll) - G) - JETBORNE_DAMP * (a.jetborne ?? 0)) * dt;
+  // (hovering, it moves level along its heading, up and down on its nozzles alone, as a helicopter does)
+  if (down > 0) f.set(-Math.sin(a.heading), 0, -Math.cos(a.heading));
   a.climb = a.speed * f.y - sink + (a.jetborne ?? 0);
   const groundBefore = ground(a.x, a.z) + GEAR;
   a.x += f.x * a.speed * dt;
@@ -197,7 +244,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
     const closing = a.climb - (g - groundBefore) / Math.max(dt, 1e-6);
     a.y = g;
     // a landing: gently down, wings level, nose not buried; anything else is a crash
-    if (closing >= -LAND_SINK && Math.abs(a.roll) < LAND_ROLL && a.pitch > -0.15) {
+    if (closing >= -LAND_SINK && Math.abs(a.roll) < LAND_ROLL && a.pitch > -0.15 && !a.gearUp) {
       a.grounded = true;
       a.pitch = 0;
       a.roll = 0;
@@ -214,6 +261,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
       a.q = undefined;
       a.climb = 0;
       a.jetborne = undefined;
+      a.gearUp = false; // (on its wheels: the gear's down again)
       a.speed *= 0.3;
       return undefined;
     }

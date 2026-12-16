@@ -13,6 +13,13 @@ export function spinPropeller(plane: THREE.Object3D, throttle: number, dt: numbe
   prop.rotation.z = (prop.rotation.z + (12 + 50 * throttle) * dt) % (Math.PI * 2);
 }
 
+/** Its gear shown down, or tucked away (`down` false). */
+export function showGear(plane: THREE.Object3D, down: boolean): void {
+  if (!("gearGroup" in plane.userData)) plane.userData.gearGroup = plane.getObjectByName("gear") ?? false;
+  const g = plane.userData.gearGroup as THREE.Object3D | false;
+  if (g) g.visible = down;
+}
+
 /** A jump jet's nozzles turned `down` (0 aft, 1 straight down); nothing for any other aircraft. */
 export function swivelNozzles(plane: THREE.Object3D, down: number): void {
   if (!("nozzles" in plane.userData)) plane.userData.nozzles = plane.children.filter((o) => o.name === "nozzle");
