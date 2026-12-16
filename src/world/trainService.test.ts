@@ -4,6 +4,7 @@ import { CAR_LENGTH, JUMP_AFTER, buildTrainCar, createTrainService } from "./tra
 import { alongAfter, servicesFor } from "./timetable";
 import { type Train, parseRailway, trackAt } from "./railway";
 import { sightWindow } from "./signalling";
+import { SEAT_HEIGHT, seatsIn } from "./carriage";
 
 const rail = {
   points: [0, 0, 10000, 0],
@@ -272,4 +273,39 @@ test.skipIf(!realRail)("standing at Harlech all day you see trains both ways, an
   expect(seen.up.size).toBeGreaterThanOrEqual(4);
   expect(seen.down.size).toBeGreaterThanOrEqual(4);
   expect(crossings).toBeGreaterThanOrEqual(1);
+});
+
+test("a carriage is hollow: from a seat you see out through the window band, not into the body", () => {
+  const car = buildTrainCar(false);
+  car.updateMatrixWorld(true);
+  const lit = new THREE.Raycaster();
+  for (const seat of seatsIn(false).filter((s) => Math.abs(s.x) > 0.9)) {
+    // (from a window seat at a sitter's camera height, straight out of the side)
+    lit.set(new THREE.Vector3(seat.x, SEAT_HEIGHT + 1.2, seat.z), new THREE.Vector3(Math.sign(seat.x), 0, 0));
+    const hit = lit.intersectObject(car, true)[0];
+    expect(hit.object.name).toBe("trainWindows");
+    const m = (hit.object as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    expect(m.transparent).toBe(true);
+    expect(m.opacity).toBeLessThan(0.6);
+  }
+  // and nothing across the aisle at that height: no slab through the middle of the car
+  lit.set(new THREE.Vector3(0, SEAT_HEIGHT + 1.2, 0), new THREE.Vector3(0, -1, 0));
+  expect(lit.intersectObject(car, true)[0]?.object.name).toBe("carFloor");
+});
+
+test("inside: seats, racks and ceiling lights, one mesh each, and the lights come on with the street lamps", () => {
+  const car = buildTrainCar(false);
+  for (const n of ["seats", "racks", "ceilingLights"]) expect(car.getObjectByName(n)).toBeInstanceOf(THREE.Mesh);
+  const day = 3;
+  const svc = servicesFor(day, rail).find((s) => !s.replaced && s.dir === 1)!;
+  const service = createTrainService(rail, () => 0, () => {});
+  service.dispatch(day, svc.depart + svc.delay + 1);
+  const cars = service.trains[0].cars;
+  const lit = () => cars.map((c) => ((c.getObjectByName("ceilingLights") as THREE.Mesh).material as THREE.MeshStandardMaterial).emissive.getHex() !== 0);
+  service.step(0.1, false, () => true);
+  expect(lit()).toEqual([false, false]);
+  service.step(0.1, true, () => true);
+  expect(lit()).toEqual([true, true]);
+  service.step(0.1, false, () => true);
+  expect(lit()).toEqual([false, false]);
 });

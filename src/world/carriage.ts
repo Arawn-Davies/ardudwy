@@ -6,7 +6,8 @@
  * Car-local coordinates are the car's mesh's own (`buildTrainCar`): x across, y up from the rail, z along with the
  * front car's nose at -z. The mesh is placed at a pose (`trainService.pose`) and turned by its heading about y.
  */
-import { CAR_LENGTH } from "./trainService";
+/** A carriage's length, coupling to coupling (m). (Here, not in trainService, which builds from this layout.) */
+export const CAR_LENGTH = 23;
 
 /** The floor's height above the rail (as `buildTrainCar` has it). */
 export const FLOOR = 1.0;
