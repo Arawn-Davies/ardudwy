@@ -3103,6 +3103,7 @@ async function start(): Promise<void> {
       const secs = now / 1000;
       if (controls.mode() === "pilot" && !ownPlane.wrecked) {
         ownPlane.unbreakable = god.on && god.noCarDamage; // (indestructible: aircraft too)
+        ownPlane.power = god.on ? god.carPower : 1; // (vehicle power: aircraft too)
         keepNitrous(god, ownPlane);
         // on the tug's towbar: where it pulls you, engines idle
         if (tow) {

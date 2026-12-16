@@ -1616,6 +1616,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // the web pad's flying: the triggers the throttle, the left stick pitch (back lifts the nose: the
         // stick's raw Y here, down positive, where the web pad's is flipped) and roll
         plane.unbreakable = god.on && god.noCarDamage; // (indestructible: aircraft too)
+        plane.power = god.on ? god.carPower : 1; // (vehicle power: aircraft too)
         keepNitrous(god, plane);
         // on the tug's towbar: where it pulls you, engines idle (as the web game's)
         if (tow) {

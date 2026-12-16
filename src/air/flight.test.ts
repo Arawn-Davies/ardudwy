@@ -420,3 +420,12 @@ test("switched to jet mode at speed it flies on as a jet; switched slow, it drop
   run(s, idle, 3);
   expect(s.y).toBeLessThan(280);
 });
+
+test("God Mode's vehicle power drives aircraft too: more thrust, a higher top speed", () => {
+  const plain = aloft(), strong = { ...aloft(), power: 3 };
+  for (let i = 0; i < 60 * 30; i++) {
+    stepAircraft(plain, { throttle: 1, pitch: 0, roll: 0, yaw: 0 }, 1 / 60, flat);
+    stepAircraft(strong, { throttle: 1, pitch: 0, roll: 0, yaw: 0 }, 1 / 60, flat);
+  }
+  expect(strong.speed).toBeGreaterThan(plain.speed * 1.4);
+});

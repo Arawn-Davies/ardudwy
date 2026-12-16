@@ -46,6 +46,8 @@ export type Aircraft = {
    * its nozzles aft, flying (and stalling, and needing a runway) like any jet.
    */
   vtol?: "hover" | "jet";
+  /** Its engines' power, times (God Mode's "vehicle power"): unset 1. */
+  power?: number;
 };
 
 /** The gear up or down (G, or X on a controller): what happened, for saying so. */
@@ -131,7 +133,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   if (a.wrecked || dt <= 0) return undefined;
   const { thrust: THRUST, drag: DRAG, rolling: ROLLING, brake: BRAKE, liftOff: LIFT_OFF, stall: STALL, rollRate: ROLL_RATE, maxRoll: MAX_ROLL, pitchRate: PITCH_RATE, maxPitch: MAX_PITCH, yawRate: YAW_RATE, gear: GEAR } =
     AIRCRAFT[a.kind ?? "light"];
-  const HOVER = AIRCRAFT[a.kind ?? "light"].hover ?? 0;
+  const HOVER = (AIRCRAFT[a.kind ?? "light"].hover ?? 0) * (a.power ?? 1);
   a.throttle = clamp(a.throttle + input.throttle * THROTTLE_RATE * dt, 0, 1);
   // on the ground, stopped with the throttle closed, holding it back backs you up (out of a stand, or
   // round to face the runway); let go and it stops
@@ -152,7 +154,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   const down = nozzlesDown(a);
   const boost = burnNitrous(a, !!input.nitro && a.throttle > 0, dt);
   // (tipped nose down in the hover, its nozzles' push leans forwards: that's how it gets going)
-  const thrust = a.throttle * (THRUST * (1 - down) + HOVER * down * Math.max(0, -Math.sin(a.pitch))) * boost;
+  const thrust = a.throttle * (THRUST * (a.power ?? 1) * (1 - down) + HOVER * down * Math.max(0, -Math.sin(a.pitch))) * boost;
   // on the ground with the throttle closed, holding it back (S) is the brakes
   const braking = a.grounded && a.throttle === 0 && input.throttle < 0 ? BRAKE : 0;
   // (the gear tucked away: cleaner through the air; hovering, the air holds it back as it would a helicopter)
