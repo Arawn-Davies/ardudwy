@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { SEA_LEVEL } from "../shared/look";
 import { BRAKE, DWELL, LINE_SPEED, type Railway, type Train, newTrain, roadAt, roadOf, stepTrain } from "./railway";
-import { crowdsSight, limits, meetingInSight, resolve, sightWindow } from "./signalling";
+import { FOLLOW_GAP, crowdsSight, limits, meetingInSight, resolve, sightWindow } from "./signalling";
 import { alongAfter, servicesAround, type servicesFor, timeAt } from "./timetable";
 
 /** Metres: one car of the two-car diesel unit. */
@@ -136,8 +136,9 @@ export function besideCar(p: { x: number; z: number; heading: number }, x: numbe
 
 /** Metres a train being sent out is moved back along its run at a time, out of a meeting in sight. */
 const BACK_OFF = 200;
-/** Real seconds a train stands held out of sight before it goes on past what you can see. */
-export const JUMP_AFTER = 60;
+/** Real seconds a train stands held out of sight before it goes on past what you can see (two minutes: at one,
+ * held trains jumped before the way cleared, and from Harlech you saw one up train a day; trainService.test.ts). */
+export const JUMP_AFTER = 120;
 /** Metres past the edge of sight a train that's gone on is put. */
 const JUMP_CLEAR = 100;
 
@@ -252,8 +253,10 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
         if (heldHere && tr.held >= JUMP_AFTER && window && (t.dir === 1 ? t.along < window[0] : t.along > window[1])) {
           tr.held = 0;
           let to = t.dir === 1 ? window[1] + JUMP_CLEAR : window[0] - JUMP_CLEAR;
-          // (clear of any train already there)
-          while (trains.some((o) => o !== tr && !o.done && Math.abs(o.t.along - to) < 2 * CAR_LENGTH) && to >= 0 && to <= rail.length) to += t.dir * 2 * CAR_LENGTH;
+          // (clear of any train already there: a following gap from those going its way, ahead or behind, so it
+          // isn't bunched at the edge and holding up the ones in sight; a train's length from those coming)
+          const crowded = (a: number) => trains.some((o) => o !== tr && !o.done && Math.abs(o.t.along - a) < (o.t.dir === t.dir ? FOLLOW_GAP : 2 * CAR_LENGTH));
+          while (crowded(to) && to >= 0 && to <= rail.length) to += t.dir * 2 * CAR_LENGTH;
           if (to < 0 || to > rail.length) {
             tr.done = true;
             cars.forEach((c) => (c.visible = false));
