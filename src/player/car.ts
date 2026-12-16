@@ -27,6 +27,11 @@ export type Car = {
   vy: number;
   /** In the air: off a crest, a cliff or a wall. */
   airborne: boolean;
+  /**
+   * The ground's vertical acceleration under the car (m/s², smoothed over LIFT_TIME): when it's below -g
+   * the ground is curving away faster than the car can fall, and it leaves the ground. Unset: just put down.
+   */
+  lift?: number;
   /** How hard it last came down, metres per second; the game reads it and sets it back to 0. */
   impact: number;
   /** Metres per second sideways (positive to the right): how far it is sliding rather than rolling. */
@@ -118,7 +123,7 @@ const STEER_FADE = 12; // metres per second at which the lock has halved
 const STEER_RATE = 2.5; // radians per second the wheels can turn
 const STILL = 1e-3;
 const CLIFF = 0.87; // radians (50 degrees): a face this steep stops the car like a wall
-const LEAVE = 0.04; // metres the ground must drop below the car's fall before it counts as airborne
+const LIFT_TIME = 0.1; // seconds the ground's curve is smoothed over (the springs: a kink between two of its triangles doesn't throw the car)
 const LAND_LOSS = 0.04; // share of speed lost per m/s of landing impact, up to half
 const LOOSE = 0.6; // grip below this is loose ground: grass, mud, gravel
 const REAR_HANDBRAKE = 0.3; // share of the rear tyres' sideways grip left with the handbrake on
@@ -176,7 +181,7 @@ export function stepCar(
   const speedAtStart = car.speed;
   const yBefore = car.y;
   settle(car, ground);
-  if (Math.abs(car.y - yBefore) > 0.5) car.vy = 0; // put down somewhere new, not driven there
+  if (Math.abs(car.y - yBefore) > 0.5) (car.vy = 0), (car.lift = undefined); // put down somewhere new, not driven there
   const surface = surfaceAt(car.x, car.z);
   // nitrous: burnt with your foot down and Shift held (burnNitrous)
   // (not rolling backwards with your foot on the gas: that's the brake)
@@ -282,18 +287,24 @@ export function stepCar(
     return;
   }
 
-  // Where would the car be if it were simply falling? If the ground has dropped
-  // away below that, it has left the ground: over a crest, or off an edge.
-  const falling = fromY + car.vy * dt - 0.5 * GRAVITY * dt * dt;
-  if (car.y < falling - LEAVE && Math.abs(car.speed) > 1) {
+  // How fast is the ground under it falling away? Over a crest taken fast (the ground curving away faster
+  // than the car falls: v²κ > g), or off an edge, its vertical acceleration is below -g: the car can't
+  // follow it, and leaves the ground. Smoothed (the springs), so a kink between two of the ground's
+  // triangles doesn't throw it; an edge or a real crest does.
+  const vyGround = (car.y - fromY) / dt;
+  const fresh = car.lift === undefined;
+  const lift = fresh ? 0 : (car.lift! + ((vyGround - car.vy) / dt - car.lift!) * Math.min(1, dt / LIFT_TIME));
+  if (!fresh && lift < -GRAVITY && Math.abs(car.speed) > 1) {
     car.airborne = true;
-    car.y = falling;
+    car.lift = undefined;
+    car.y = fromY + car.vy * dt - 0.5 * GRAVITY * dt * dt; // (where it would be, simply falling)
     car.vy -= GRAVITY * dt;
     car.pitch = fromPitch;
     car.speed *= Math.cos(fromPitch); // from here on, speed is across the ground
     return;
   }
-  car.vy = (car.y - fromY) / dt;
+  car.lift = lift;
+  car.vy = vyGround;
 }
 
 /** In the air: no grip, so no engine, brakes or steering; gravity and a little air drag. */
@@ -312,6 +323,7 @@ function fly(car: Car, dt: number, ground: (x: number, z: number) => number): vo
   car.damage = Math.min(WRECKED, car.damage + crashDamage(-car.vy * 0.7));
   car.airborne = false;
   car.vy = 0;
+  car.lift = undefined;
   car.speed *= 1 - Math.min(0.5, LAND_LOSS * Math.max(0, car.impact - 2)); // a soft touchdown costs nothing
   settle(car, ground);
 }

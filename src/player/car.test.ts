@@ -297,6 +297,24 @@ test("over a sharp crest at speed it leaves the ground for a moment", () => {
   expect(air).toBeGreaterThan(10);
 });
 
+// a smooth, rounded hump 3 m high and 40 m long, its top at z = -60 (no kink anywhere: a real small hill)
+const hump = (_x: number, z: number) => (Math.abs(z + 60) < 20 ? 1.5 * (1 + Math.cos((Math.PI * (z + 60)) / 20)) : 0);
+const airtime = (speed: number, input = full) => {
+  const car = newCar(0, 0, 0);
+  car.speed = speed;
+  let air = 0;
+  for (let i = 0; i < 120 * 8; i++) step(car, input, hump, (c) => (air += c.airborne ? 1 : 0));
+  return air / 120;
+};
+
+test("fast over a small rounded hill, it's thrown into the air (the ground curves away faster than it falls)", () => {
+  expect(airtime(30)).toBeGreaterThan(0.3); // (about 67 mph: v²κ is three times g at the top)
+});
+
+test("slowly over the same hill it keeps its wheels on the ground", () => {
+  expect(airtime(10, coast)).toBe(0); // (coasting at about 22 mph: v²κ well under g)
+});
+
 test("on an ordinary hill it stays planted on its wheels", () => {
   const hill = (_x: number, z: number) => z * 0.12; // going north is downhill
   const car = newCar(0, 0, 0);
