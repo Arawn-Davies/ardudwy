@@ -2355,7 +2355,9 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
       const tTrains = Date.now();
       if (trainService && skyClock) {
         // what's due goes out; a coach by road for each one cancelled
-        for (const { svc, minutesIn } of trainService.dispatch(skyClock.day ?? 0, skyClock.minutes)) if (minutesIn < 30 && railway) coaches?.send(railway.stations, svc.dir, svc.id);
+        // (the signals work from where you are: the train you're riding, else you; signalling.ts, as the web game's)
+        const viewer = riding ? trainService.pose(riding.train, 0) : you?.controls.player();
+        for (const { svc, minutesIn } of trainService.dispatch(skyClock.day ?? 0, skyClock.minutes, viewer)) if (minutesIn < 30 && railway) coaches?.send(railway.stations, svc.dir, svc.id);
         // the regular bus, both ways every hour (only what's just due, as the web game's)
         if (coaches && busRoute.length > 1) {
           if (busesSentTo < 0 || skyClock.minutes < busesSentTo || skyClock.minutes - busesSentTo > 30) busesSentTo = skyClock.minutes;
@@ -2375,7 +2377,7 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
             you.say(t(`${stopName ?? "The end of the route"}. You get off the ${c?.bus ? "bus" : "coach"}.`));
           }
         }
-        const events = trainService.step(dt, lampsOn, (k) => riding?.train === k);
+        const events = trainService.step(dt, lampsOn, (k) => riding?.train === k, viewer);
         // standing on the line in front of a moving train is the end of you (as the web game's)
         if (you && !riding && you.controls.mode() === "walk") {
           const me = you.controls.player();
