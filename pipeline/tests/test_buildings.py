@@ -189,3 +189,36 @@ def test_recovery_searches_each_detailed_area_not_the_box_round_them_all(cfg, ra
     out = build_buildings(snap(way(8, square(40, 40), building="yes")), split, *rasters, recover=True)
     assert len(windows) == 2 and all(w[2] - w[0] < 400 for w in windows)
     assert [b["id"] for b in out] == [8, -1]  # the fixture's block, across both areas' overlap: once
+
+
+def test_a_roof_the_lidar_shows_standing_on_a_road_is_not_a_building(cfg, rasters):
+    # the fixture's 8 m block on X 0..10, Z 0..10, a road straight through it: a van, a lorry, a tree over the
+    # road, not a house (a building beside the road, its edge 3 m off, is still recovered)
+    through = way(20, [(-30, 5), (40, 5)], highway="primary")
+    assert [b["id"] for b in build_buildings(snap(through), cfg, *rasters, recover=True)] == []
+    beside = way(20, [(-30, 16), (40, 16)], highway="primary")  # (6.5 m wide: its edge at Z 12.75)
+    assert [b["id"] for b in build_buildings(snap(beside), cfg, *rasters, recover=True)] == [-1]
+    path = way(20, [(-30, 5), (40, 5)], highway="footway")  # (a path through a building is mapped under it)
+    assert [b["id"] for b in build_buildings(snap(path), cfg, *rasters, recover=True)] == [-1]
+
+
+def test_a_roof_the_lidar_shows_across_the_middle_of_a_road_is_not_a_building_however_little_of_it_is_on_it(cfg, rasters):
+    # a lane's middle half a metre inside the roof recovered from the fixture's block (found as X 1..9, Z 1..9):
+    # a quarter of it on the lane, but no house stands across the middle of a road
+    lane = way(20, [(-30, 1.5), (40, 1.5)], highway="service")
+    assert [b["id"] for b in build_buildings(snap(lane), cfg, *rasters, recover=True)] == []
+
+
+def test_an_outline_running_far_down_a_hillside_isnt_drawn_as_one_block(cfg, tmp_path):
+    # the hydro station's pipes at Maentwrog, mapped as building=yes: 350 m down the hill, drawn from the
+    # bottom of it to the middle as one slab 100 m tall. Ground rising 0.5 m a metre to -z here; a pipe 2 m wide
+    # running 150 m up it (75 m of fall), and a house beside it
+    rows = cols = 200  # X -100..100, Z -100..100
+    z_centres = -100 + np.arange(rows) + 0.5
+    ground = np.tile((80.0 - 0.5 * (z_centres + 100))[:, None], (1, cols))
+    surface = ground + 3.0
+    dtm = write_geotiff(tmp_path / "dtm.tif", 258000, 331350, 1.0, ground)
+    dsm = write_geotiff(tmp_path / "dsm.tif", 258000, 331350, 1.0, surface)
+    pipe = way(1, [(0, -80), (2, -80), (2, 70), (0, 70), (0, -80)], building="yes")
+    house = way(2, square(20, 0), building="house")
+    assert [b["id"] for b in build_buildings(snap(pipe, house), cfg, dsm, dtm)] == [2]
