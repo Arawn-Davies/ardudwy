@@ -106,7 +106,7 @@ def chain_with_loops(pieces: list[list[list[float]]]) -> tuple[list[list[float]]
     return line, loops
 
 
-STATION_REACH = 80.0  # metres: stations further than this from the line (another railway's) are left out
+STATION_REACH = 8.0  # metres: stations further than this from the line are left out: another railway's, even one beside it (every Cambrian stop is within 6 m; Fairbourne's miniature railway is 59 m off, the WHHR's Porthmadog 11 m)
 
 
 def _distance_to_line(p: list[float], line: list[list[float]]) -> float:

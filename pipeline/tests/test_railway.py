@@ -68,8 +68,12 @@ def test_stations_off_the_line_are_left_out():
     raw = {
         "elements": [
             {"type": "way", "id": 1, "tags": {"railway": "rail"}, "geometry": [{"lat": 0, "lon": 0}, {"lat": 0, "lon": 10}]},
-            {"type": "node", "id": 5, "lat": 0.2, "lon": 5, "tags": {"railway": "station", "name": "On the line"}},
+            {"type": "node", "id": 5, "lat": 0.03, "lon": 5, "tags": {"railway": "station", "name": "On the line"}},
             {"type": "node", "id": 6, "lat": 5, "lon": 5, "tags": {"railway": "station", "name": "Narrow gauge, miles off"}},
+            # (another railway's, beside the main line: Fairbourne's miniature railway 59 m off it, the Welsh
+            # Highland Heritage Railway's Porthmadog 11 m; every real stop on the Cambrian line is within 6 m)
+            {"type": "node", "id": 7, "lat": 0.59, "lon": 8, "tags": {"railway": "station", "name": "Fairbourne (FR)"}},
+            {"type": "node", "id": 8, "lat": -0.11, "lon": 2, "tags": {"railway": "station", "name": "Porthmadog (WHHR)"}},
         ]
     }
     out = build_railway(normalise_railway(raw, to_bng, "x"), CFG)
@@ -117,8 +121,8 @@ def test_stations_beyond_the_detailed_tiles_are_left_out():
     raw = {
         "elements": [
             {"type": "way", "id": 1, "tags": {"railway": "rail"}, "geometry": [{"lat": 0, "lon": 0}, {"lat": 0, "lon": 10}]},
-            {"type": "node", "id": 5, "lat": 0.1, "lon": 2, "tags": {"railway": "station", "name": "On the map"}},
-            {"type": "node", "id": 6, "lat": 0.1, "lon": 9, "tags": {"railway": "station", "name": "Off the map"}},
+            {"type": "node", "id": 5, "lat": 0.03, "lon": 2, "tags": {"railway": "station", "name": "On the map"}},
+            {"type": "node", "id": 6, "lat": 0.03, "lon": 9, "tags": {"railway": "station", "name": "Off the map"}},
         ]
     }
     out = build_railway(normalise_railway(raw, to_bng, "x"), near)
