@@ -1,14 +1,20 @@
 import { expect, test } from "vitest";
-import { DEWI_SCALE, dewiAttacks, makeDewi, talkToDewi } from "./dewi";
-import type { Actor } from "./behaviour";
+import { dewi as DEWI } from "../../regions/gogledd-cymru/content/dewi";
+import type { Actor } from "../npc/behaviour";
 import { mapMarkers } from "../ui/mapMarkers";
+import { characterAttacks, makeCharacter, steerCharacter } from "./characters";
+
+// Dewi, Gogledd Cymru's: the character the engine was first written for
+const makeDewi = (from: Actor, graph?: Parameters<typeof makeCharacter>[2]) => makeCharacter(DEWI, from, graph);
+const talkToDewi = (rand: () => number) => DEWI.talk(rand);
+const dewiAttacks = (p: Actor, at: { x: number; z: number; heading: number }) => characterAttacks(DEWI, p, at);
 
 const someone = (): Actor => ({ from: 0, to: 1, t: 0.5, speed: 1.2, seed: 5, health: 100 });
 
 test("Dewi is twice the size of anyone else and runs", () => {
   const d = makeDewi(someone());
-  expect(d.scale).toBe(DEWI_SCALE);
-  expect(DEWI_SCALE).toBe(2);
+  expect(d.scale).toBe(DEWI.scale);
+  expect(DEWI.scale).toBe(2);
   expect(d.speed).toBeGreaterThan(3);
 });
 
@@ -37,12 +43,12 @@ test("when he attacks he's angry and off the path, coming for you", () => {
 });
 
 test("he's on the maps as a big labelled footprint", () => {
-  const m = mapMarkers({ dewi: { x: 10, z: 20 } });
+  const m = mapMarkers({ named: [{ at: { x: 10, z: 20 }, name: DEWI.name, colour: DEWI.map.colour }] });
   expect(m).toEqual([{ x: 10, z: 20, colour: "#8a5228", size: 6, shape: "footprint", label: "Dewi" }]);
 });
 
 test("talking to Dewi in the street: a gift goes in your stash, or he comes for you (no conversation either way)", async () => {
-  const { buildWalkGraph } = await import("./pedestrians");
+  const { buildWalkGraph } = await import("../npc/pedestrians");
   const { startStreetTalk } = await import("../game/talk");
   const { newHabit, SUBSTANCE_IDS } = await import("../items/substances");
   const g = buildWalkGraph([{ id: "1:0", kind: "footway", width: 1, points: [0, 0, 0, -100] }]);
@@ -53,7 +59,7 @@ test("talking to Dewi in the street: a gift goes in your stash, or he comes for 
     const d = {
       people: [dewi], graph: g, dealers: new Set<number>(), corners: new Map(), wallet: { cash: 0 }, habit,
       combat: { offend() {}, view: () => ({ wanted: 0 }) }, say: (t: string) => said.push(t),
-      mind: () => ({ drunk: 0, on: [] }), now: () => 0, books: new Map(), dewi: 0, rand: () => roll,
+      mind: () => ({ drunk: 0, on: [] }), now: () => 0, books: new Map(), named: new Map([[0, DEWI]]), rand: () => roll,
     };
     return { out: startStreetTalk(d, 0, 0), dewi, said, habit };
   };
@@ -69,7 +75,7 @@ test("talking to Dewi in the street: a gift goes in your stash, or he comes for 
 });
 
 test("someone with a home keeps mostly to it, however far off they start", async () => {
-  const { buildWalkGraph, nearestNode, pedestrianPose, stepPedestrians } = await import("./pedestrians");
+  const { buildWalkGraph, nearestNode, pedestrianPose, stepPedestrians } = await import("../npc/pedestrians");
   const roads = [];
   let id = 1; // (a grid of 100 m blocks: every crossing a junction)
   for (let i = 0; i <= 10; i++)
@@ -97,7 +103,7 @@ test("someone with a home keeps mostly to it, however far off they start", async
 });
 
 test("Dewi keeps to the castle, then the beach, and back", async () => {
-  const { DEWI_HAUNTS, DEWI_STAY, steerDewi } = await import("./dewi");
+  const [DEWI_HAUNTS, DEWI_STAY, steerDewi] = [DEWI.haunts, DEWI.stay, (p: Actor, t: number) => steerCharacter(DEWI, p, t)];
   const d = makeDewi(someone());
   expect(d.home).toMatchObject({ x: DEWI_HAUNTS[0].x, z: DEWI_HAUNTS[0].z });
   steerDewi(d, DEWI_STAY + 1);
@@ -107,11 +113,28 @@ test("Dewi keeps to the castle, then the beach, and back", async () => {
 });
 
 test("Dewi starts at the castle when he's given the paths", async () => {
-  const { buildWalkGraph, pedestrianPose } = await import("./pedestrians");
+  const { buildWalkGraph, pedestrianPose } = await import("../npc/pedestrians");
   const g = buildWalkGraph([
     { id: "1:0", kind: "footway", width: 1, points: [0, 0, 0, 40] },
     { id: "2:0", kind: "footway", width: 1, points: [-700, -500, -600, -500] },
   ]);
   const at = pedestrianPose(makeDewi({ from: g.find(-700, -500)!, to: g.find(-600, -500)!, t: 0, speed: 1, seed: 3, health: 100 }, g), g);
   expect(Math.hypot(at.x - 2, at.z - 7)).toBeLessThan(40);
+});
+
+test("a character keeps to each haunt for its stay, in turn", () => {
+  const d = makeDewi(someone());
+  steerCharacter(DEWI, d, 10);
+  expect(d.home).toMatchObject({ x: 2, z: 7, r: 220 });
+  steerCharacter(DEWI, d, DEWI.stay + 10);
+  expect(d.home).toEqual({ x: -664, z: -481, r: 260 });
+  steerCharacter(DEWI, d, DEWI.stay * 2 + 10);
+  expect(d.home).toEqual({ x: 2, z: 7, r: 220 });
+});
+
+test("a character with no haunts is left to wander", () => {
+  const roamer = { ...DEWI, haunts: [] };
+  const p = makeCharacter(roamer, someone());
+  steerCharacter(roamer, p, 1000);
+  expect(p.home).toBeUndefined();
 });

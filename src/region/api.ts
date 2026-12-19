@@ -1,3 +1,4 @@
+import type { SubstanceId } from "../items/substances";
 import type { Tower } from "../world/castleDrawing";
 import type { CastlePlan } from "../world/castlePlan";
 
@@ -37,6 +38,32 @@ export type RegionLook = {
   mapRange?: number;
 };
 
+/** Private land round a water body, reached through one gate you hold the key to: the water's OSM way, the gate,
+ * half the gateway's width, and the wall's line either side of it [x0, z0, x1, z1]. */
+export type PrivateZone = { water: number; gate: { x: number; z: number }; gatewayHalf: number; wall: [number, number, number, number] };
+
+/** What talking to a named character gets you: something given (into your stash), or set upon. */
+export type CharacterOutcome = { kind: "gift"; id: SubstanceId; count: number; say: string } | { kind: "attack"; say: string };
+
+/** A named character on the paths (src/region/characters.ts runs them). */
+export type Character = {
+  name: string;
+  /** Their size against anyone else's, and their speed, m/s (people walk at about 1.2). */
+  scale: number;
+  speed: number;
+  /** Seconds they stay angry once they've gone for you. */
+  anger: number;
+  /** Where they keep to, each for `stay` seconds in turn (world metres, and how far they wander from it). */
+  haunts: { name: string; x: number; z: number; r: number }[];
+  stay: number;
+  /** Shaggy from head to foot (the crowd's `hairy` dress). */
+  hairy?: boolean;
+  /** On the maps: their footprint's colour, and the map key's line for them. */
+  map: { colour: string; key: string };
+  /** What talking to them gets you (`rand` in [0, 1)): no conversation, just this. */
+  talk(rand: () => number): CharacterOutcome;
+};
+
 export type View = { x: number; z: number; y: number; yaw: number; pitch: number };
 
 export type Region = {
@@ -54,6 +81,8 @@ export type Region = {
   bridgeDatum: number;
   /** Where a new game's camera starts. */
   start: View;
+  /** Where the native ports put you down in a new game (a street, not the camera's view): the view's, if not given. */
+  walkStart?: { x: number; z: number };
   /** What it says that names its places: the loading screen's lines by language, Welsh (or another language)
    * for its place names and people. */
   text?: { loading?: Partial<Record<"en" | "cy", string[]>>; cy?: Record<string, string> };
@@ -75,9 +104,11 @@ export type Region = {
   structures?: Record<string, { plan: CastlePlan; towers?: Tower[] }>;
   /** Private land round a water body, reached through one gate (you hold the key): the water's OSM way, the
    * gate, half the gateway's width, and the wall's line either side of it [x0, z0, x1, z1]. */
-  privateZones?: { water: number; gate: { x: number; z: number }; gatewayHalf: number; wall: [number, number, number, number] }[];
+  privateZones?: PrivateZone[];
   /** How it dresses its buildings and names its towns' parts. */
   look?: RegionLook;
+  /** Its named characters, on the paths and the maps. */
+  characters?: Character[];
   /** Ways mapped as walls that are barbed-wire fences on the ground (OSM way ids). */
   barbedWire?: string[];
 };

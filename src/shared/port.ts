@@ -23,7 +23,8 @@ import type { Road } from "../world/roads";
 import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, buildWalkGraph, pedestrianPose, pedestrianPoseInto, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
 import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
-import { makeDewi, steerDewi } from "../npc/dewi";
+import { CHARACTERS, makeCharacter, steerCharacter } from "../region/characters";
+import type { Character } from "../region/api";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
 import { CAR_LENGTH, besideCar, carBeside, createTrainService } from "../world/trainService";
 import { createDryKeeper } from "../world/keepDry";
@@ -31,8 +32,9 @@ import { type Box, type Probe, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, clear
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "../world/carriage";
 import { createPassengers } from "../world/passengers";
 import { avoidPedestrians } from "../npc/pedestrians";
-import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate, zoneTest } from "../world/reservoir";
-import { type ReservoirGate, buildReservoirGate, swingGate } from "../world/reservoirGate";
+import { zoneTest } from "../world/reservoir";
+import { type ReservoirGate, swingGate } from "../world/reservoirGate";
+import { regionZone } from "../region/zones";
 import { type Water, type WaterIndex, indexWater, parseWater, waterSurface } from "../world/water";
 import { PUBLIC_WAYS, RESERVOIR_WATER } from "../world/publicLand";
 import { scatterIndoors } from "../items/pickups";
@@ -287,10 +289,10 @@ let airport: ReturnType<typeof createAirport> | undefined;
 const unpiloted = new Set<Aircraft>();
 /** The lakes and the reservoir (water.json), and the reservoir's private land and gate (world/reservoir.ts). */
 let waterBodies: Water[] = [];
-let inReservoir: (x: number, z: number) => boolean = () => false;
-const reservoirGate = newGate();
+// the region's private land and its gate (the reservoir: you hold the key), as the web game runs it (region/zones.ts)
+const zone = regionZone();
+const inReservoir = (x: number, z: number) => zone.inside(x, z);
 let gateMesh: ReservoirGate | undefined;
-let gateLeftWarned = false;
 export function setWater(json: unknown): number {
   try {
     waterBodies = parseWater(json);
@@ -304,7 +306,7 @@ export function setWater(json: unknown): number {
 /** The reservoir's private land: built once both the water and the public roads are in (either may come first). */
 function buildReservoirZone() {
   const lake = waterBodies.find((w) => w.id === RESERVOIR_WATER);
-  inReservoir = lake ? zoneTest(lake.points, townRoads.filter((r) => PUBLIC_WAYS.includes(r.kind)), 6) : () => false;
+  zone.setInside(lake ? zoneTest(lake.points, townRoads.filter((r) => PUBLIC_WAYS.includes(r.kind)), 6) : () => false);
 }
 /** Water a car can't drive into: the sea (or a surge's flood) where the ground's below it, a lake, the reservoir. */
 // (water.ts waterSurface, as the web game's; a bridge's deck stands above the water, so it isn't wet)
@@ -883,7 +885,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     }
     // the private reservoir's land can only be crossed through its open gate (as the web game's), step by step
     const was = radius >= 0.5 ? lastCarAt : lastWalkerAt;
-    if (!canCross(was, clear, inReservoir, reservoirGate, RESERVOIR_GATE)) clear = { ...was };
+    if (!zone.canCross(was, clear)) clear = { ...was };
     if (radius >= 0.5) lastCarAt = clear;
     else lastWalkerAt = clear;
     // a car (not you on foot, who wades) stops at the water's edge: the sea, a surge's flood over the low
@@ -1210,9 +1212,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
     }
     // the reservoir's gate: unlock it, open it, shut it, lock it (as the web game's)
-    if (mode === "walk" && !indoors && Math.hypot(walker.pos.x - RESERVOIR_GATE.x, walker.pos.z - RESERVOIR_GATE.z) < 3.5) {
-      say(t(operateGate(reservoirGate)).replace(/\bE\b/, "Y"));
-      gateLeftWarned = false;
+    if (mode === "walk" && !indoors && zone.nearGate(walker.pos.x, walker.pos.z)) {
+      say(t(zone.operate()).replace(/\bE\b/, "Y"));
       return;
     }
     // a door: in, or (inside, at the door) out again
@@ -1245,7 +1246,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     if (mode === "drive") {
       // out, on the kerb side (or the other, or where the car is, if the reservoir's fence is in the way)
       const side = (k: number) => clearOf(car.x + Math.cos(car.heading) * k, car.z - Math.sin(car.heading) * k, WALKER_RADIUS);
-      const ok = (p: { x: number; z: number }) => canCross({ x: car.x, z: car.z }, p, inReservoir, reservoirGate, RESERVOIR_GATE);
+      const ok = (p: { x: number; z: number }) => zone.canCross({ x: car.x, z: car.z }, p);
       const out = [side(-1.6), side(1.6)].find(ok) ?? { x: car.x, z: car.z };
       walker.pos.x = out.x;
       walker.pos.z = out.z;
@@ -1853,7 +1854,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const door = !indoors && !!doorNear(me.x, me.z, buildings);
         const plane = !indoors && !!airport && !!planeInReach(airport.fleet, me.x, me.y, me.z);
         // the reservoir's gate; a train stood at a station (its next stop and fare); the bar, indoors (as the web game's)
-        const atGate = !indoors && Math.hypot(me.x - RESERVOIR_GATE.x, me.z - RESERVOIR_GATE.z) < 3.5;
+        const atGate = !indoors && zone.nearGate(me.x, me.z);
         const boardable = trainService && !riding
           ? trainService.trains.findIndex(({ t: tr }, i) => !!tr.at && tr.waiting > 0 && [0, 1].some((c) => {
               const p = trainService!.pose(i, c);
@@ -1875,7 +1876,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           return t(`E: get on the ${coaches.coaches[k].bus ? "bus" : "coach"} to ${coaches.nextStop(k) ?? "the end of the route"} (£${BUS_FARE.toFixed(2)})`).replace(/^E:/, "Y:");
         })();
         const boatNear = boating < 0 && mode === "walk" && !indoors && !riding && onBus === undefined ? theBoats().near(me.x, me.z) : -1;
-        if (hintFor <= 0) hint = downed ? "" : boating >= 0 ? t("Y: get out of the boat") : riding || onBus !== undefined ? rideHint() : boatNear >= 0 ? t(`Y: get in the ${BOATS[theBoats().list[boatNear].boat.kind].name}`) : busLine ? busLine : atGate ? t(gateHint(reservoirGate)).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : door ? t("Y: go in") : near ? t("Y: get in") : "";
+        if (hintFor <= 0) hint = downed ? "" : boating >= 0 ? t("Y: get out of the boat") : riding || onBus !== undefined ? rideHint() : boatNear >= 0 ? t(`Y: get in the ${BOATS[theBoats().list[boatNear].boat.kind].name}`) : busLine ? busLine : atGate ? t(zone.hint()).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : door ? t("Y: go in") : near ? t("Y: get in") : "";
       }
       hintFor -= dt;
       // the figure walks with you, and the car sits on its springs, as the web game draws them
@@ -2202,7 +2203,15 @@ const SWITCH_CONTROLS: [string, string][] = [
  * shares with the web game, and the port's Controls, About and Quit. The port draws `view()` and sends
  * the buttons pressed to `command()`.
  */
-export function createMenu(about: string) {
+/** Where a new game starts in the region, for the native host (world metres): its walking start, else its view's. */
+export function regionStart(): [number, number] {
+  const s = region().walkStart ?? region().start;
+  return [s.x, s.z];
+}
+
+/** The menu, its about page saying what the game is (the region's) and what the host adds (the data's licences). */
+export function createMenu(hostAbout: string) {
+  const about = `${region().about ?? `An open world: ${region().names.en}.`}\n${hostAbout}`;
   const model = createMenuModel();
   let quit = false;
   addOptions(model, settings, () => keep(SETTINGS_KEY, JSON.stringify(settings)), () => keep(LANG_KEY, lang()));
@@ -2367,8 +2376,8 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
   loot = createLoot(people.graph, ground, scatterIndoors(buildings, (b) => floorLevel(b as Building, floorAt), 0.33, 4321));
   airport = createAirport(airfieldData, ground, (o) => movers.add(o), (o) => movers.remove(o), clockNow);
   // the reservoir's gate, drawn (it was only ever its lock and its gap in the wall here), swung below
-  gateMesh = buildReservoirGate(ground);
-  movers.add(gateMesh.group);
+  gateMesh = zone.buildGate(ground);
+  if (gateMesh) movers.add(gateMesh.group);
   for (const m of loot.meshes) movers.add(m);
   let dropSeed = 1;
   if (you) {
@@ -2408,7 +2417,7 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
       mind: mindNow,
       now: () => clockNow,
       books: new Map(),
-      dewi: people.dewi,
+      named: people.named,
     };
   }
   town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
@@ -2448,15 +2457,12 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
           const me = you.controls.player();
           loot.collect(me.x, me.z, !!indoors, wallet, (id) => combat!.give(id), (id) => (habit.stash[id] += 1), (text) => you!.say(t(text)));
         }
-        if (gateMesh) swingGate(gateMesh, reservoirGate.open, dt); // (to where it's set, as the web game's)
+        if (gateMesh) swingGate(gateMesh, zone.gate.open, dt); // (to where it's set, as the web game's)
         // walked off and left the reservoir gate open or unlocked: a reminder, once (as the web game's)
         {
           const me = you.controls.player();
-          const away = Math.hypot(me.x - RESERVOIR_GATE.x, me.z - RESERVOIR_GATE.z) > 30 && !inReservoir(me.x, me.z);
-          if (away && !reservoirGate.locked && !gateLeftWarned) {
-            gateLeftWarned = true;
-            you.say(t(reservoirGate.open ? "You've left the reservoir gate open." : "You've left the reservoir gate unlocked."));
-          }
+          const left = zone.leftBehind(me.x, me.z);
+          if (left) you.say(t(left));
         }
         // a dealer scared off their corner goes back to it once they've calmed down and you're not watching
         {
@@ -2663,11 +2669,14 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
 function createPeople(roads: Road[], floorAt: FloorAt) {
   const graph = buildWalkGraph(roads, (x, z) => (buildingObstacles ? insideAny(x, z, buildingObstacles) : false));
   const peds: Actor[] = spawnPedestrians(graph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
-  // Dewi: one more, after the crowd, as the web game's (same seed, same paths)
-  const dewi = peds.length;
-  peds.push(makeDewi(spawnPedestrians(graph, 1, 4242)[0] as Actor, graph));
+  // the region's named characters: one more each, after the crowd, as the web game's (same seeds, same paths)
+  const named = new Map<number, Character>();
+  CHARACTERS.forEach((c, k) => {
+    named.set(peds.length, c);
+    peds.push(makeCharacter(c, spawnPedestrians(graph, 1, 4242 + k)[0] as Actor, graph));
+  });
   const police = new Set<number>(); // actors the combat has put in uniform
-  const dealers = chooseDealers(PEDESTRIANS, 31); // (from the crowd: not Dewi)
+  const dealers = chooseDealers(PEDESTRIANS, 31); // (from the crowd: not the named characters)
   const cornerList = dealerCorners(graph, dealers.size, 77);
   const corners = new Map<number, { x: number; z: number; heading: number }>();
   [...dealers].forEach((i, k) => {
@@ -2692,7 +2701,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
     graph,
     dealers,
     corners,
-    dewi,
+    named,
     /** For the combat: room for everyone and the police, and putting one in uniform (drawn so when near). */
     crowdHook: {
       capacity: peds.length + MAX_POLICE,
@@ -2711,7 +2720,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
     step(x: number, z: number, dt: number) {
       since += dt;
       lived += dt;
-      steerDewi(peds[dewi], lived); // (the castle for a while, then the beach, as the web game's)
+      for (const [i, c] of named) steerCharacter(c, peds[i], lived); // (each haunt for a while, as the web game's)
       if (since >= PEOPLE_REFRESH) {
         // who's near now, nearest first; each keeps their own clothes whichever slot they're in
         since = 0;
@@ -2725,7 +2734,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
         const next = by.slice(0, PEOPLE_SLOTS).map((b) => b.i);
         next.forEach((i, slot) => {
           const uniform = police.has(i);
-          if (nearIdx[slot] !== i || slotPolice[slot] !== uniform) crowd.dress(slot, uniform, dealers.has(i), i, i === dewi);
+          if (nearIdx[slot] !== i || slotPolice[slot] !== uniform) crowd.dress(slot, uniform, dealers.has(i), i, !!named.get(i)?.hairy);
           slotPolice[slot] = uniform;
         });
         nearIdx = next;
@@ -2736,8 +2745,8 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
       // anyone knocked down further off still gets up in time (a knocked-out officer otherwise held his place
       // in the chase for ever, and no fresh police came)
       for (const p of peds) if (p.down && near.indexOf(p) < 0) stepPedestrians([p], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
-      // Dewi runs the coast wherever you are (he's on the map), not only when he's near
-      if (!peds[dewi].down && near.indexOf(peds[dewi]) < 0) stepPedestrians([peds[dewi]], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
+      // the named characters run their haunts wherever you are (they're on the map), not only when they're near
+      for (const i of named.keys()) if (!peds[i].down && near.indexOf(peds[i]) < 0) stepPedestrians([peds[i]], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
       crowd.update(near, graph, ground, x, z, PEDESTRIAN_RANGE, dt);
     },
   };
@@ -2774,7 +2783,7 @@ export function mapMarks(): string {
     parkedAircraft: airport?.fleet.filter((f) => !f.craft.wrecked && f.craft.grounded).map((f) => f.craft),
     dealers: people ? [...people.dealers].map((i) => people.peds[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, people.graph)) : [],
     police: people ? people.peds.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, people.graph)) : [],
-    dewi: people && !people.peds[people.dewi].down ? pedestrianPose(people.peds[people.dewi], people.graph) : undefined,
+    named: people ? [...people.named].filter(([i]) => !people.peds[i].down).map(([i, c]) => ({ at: pedestrianPose(people.peds[i], people.graph), name: c.name, colour: c.map.colour })) : [],
     stations: trainService?.stations,
     busStops,
     coaches: coaches?.running(),

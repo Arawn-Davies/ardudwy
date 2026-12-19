@@ -1,4 +1,5 @@
 import { REGION_API, type Region } from "../../src/region/api";
+import { dewi } from "./content/dewi";
 import { dialogue } from "./content/dialogue";
 import { about, airfield, barbedWire, carPound, pubs, reservoir, spots } from "./content/places";
 import { look } from "./content/look";
@@ -17,8 +18,11 @@ export const gogleddCymru: Region = {
   bridgeDatum: 0,
   // south-west of Harlech's castle, level with its towers, looking north-east at it
   start: { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 },
+  // (the native ports' new game: in Harlech, below the castle)
+  walkStart: { x: 109, z: 140 },
   text: { loading: { en: loadingEn, cy: loadingCy }, cy: placesCy },
   dialogue,
+  characters: [dewi],
   pubs,
   busEncounters,
   carPound,

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { COVER_COLOURS, SEA_LEVEL, STRUCTURE_COLOUR } from "../shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
+import { cutGateway } from "./reservoir";
 import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, addGates, buildPostAndRail, openAtRoads, parseBarriers, withBarbedWire } from "./barriers";
 import { type Building, buildBuildingGeometries, canopySolids, parseBuildings } from "./buildings";
 import { type Chunk, free, groupByChunk, splitAtTiles } from "./chunks";
@@ -825,9 +825,9 @@ export async function loadWorld(
       // never across a road or path (a gap wherever one does), and a gate in every field and yard
       // (and a gate where a house's flight of steps goes out through its garden wall: facades.ts doorWays)
       const ways = doorWays(buildingList, groundHeight);
-      const all = addGates(openAtRoads(withBarbedWire(parseBarriers(JSON.parse(text))), [...roadList, ...airLines, ...ways], airfield?.aprons ?? []), roadList).flatMap((b) =>
-        cutGateway(b.points, RESERVOIR_GATE, GATEWAY_HALF).map((points) => ({ ...b, points })),
-      );
+      // (and a gateway in each private zone's wall, where its gate hangs: the region's)
+      let all = addGates(openAtRoads(withBarbedWire(parseBarriers(JSON.parse(text))), [...roadList, ...airLines, ...ways], airfield?.aprons ?? []), roadList);
+      for (const z of region().privateZones ?? []) all = all.flatMap((b) => cutGateway(b.points, z.gate, z.gatewayHalf).map((points) => ({ ...b, points })));
       barrierList = all;
       const barrierGroup = new THREE.Group();
       barrierGroup.name = "barriers";

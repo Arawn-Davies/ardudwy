@@ -22,8 +22,8 @@ export type MarkerSources = {
   flights?: At[];
   /** Your car, when you're not in it. */
   car?: At;
-  /** Dewi, wherever he's got to. */
-  dewi?: At;
+  /** The region's named characters, wherever they've got to: a big footprint each, in their colour. */
+  named?: { at: At; name: string; colour: string }[];
 };
 
 /** The markers on the corner map and the large map, in the web game's colours and shapes. */
@@ -45,6 +45,6 @@ export function mapMarkers(s: MarkerSources): MapMarker[] {
   for (const p of s.traffic ?? []) marks.push({ x: p.x, z: p.z, colour: "#c9ccd0", size: 2 });
   for (const f of s.flights ?? []) marks.push({ x: f.x, z: f.z, colour: "#ffffff", size: 3.5, shape: "plane" });
   if (s.car) marks.push({ x: s.car.x, z: s.car.z, colour: "#d02a30", size: 3, shape: "square" });
-  if (s.dewi) marks.push({ x: s.dewi.x, z: s.dewi.z, colour: "#8a5228", size: 6, shape: "footprint", label: "Dewi" });
+  for (const c of s.named ?? []) marks.push({ x: c.at.x, z: c.at.z, colour: c.colour, size: 6, shape: "footprint", label: c.name });
   return marks;
 }

@@ -574,6 +574,13 @@ std::string Script::loadSettings() {
   return out;
 }
 
+void Script::regionStart(float& x, float& z) {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "regionStart", 0, nullptr);  // [x, z]
+  x = float(num(impl_->ctx, r, "0"));
+  z = float(num(impl_->ctx, r, "1"));
+  JS_FreeValue(impl_->ctx, r);
+}
+
 bool Script::loadGame(float& x, float& z) {
   JSValue r = callMethod(impl_->ctx, impl_->game, "loadGame", 0, nullptr);
   const bool ok = JS_IsObject(r);  // [x, z], or null

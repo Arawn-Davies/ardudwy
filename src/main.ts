@@ -89,8 +89,8 @@ import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
 import { nearInstances } from "./world/nearInstances";
 import { createFrameCap } from "./ui/frameCap";
 import { postSolid } from "./world/solids";
-import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./world/reservoir";
-import { buildReservoirGate, swingGate } from "./world/reservoirGate";
+import { swingGate } from "./world/reservoirGate";
+import { regionZone } from "./region/zones";
 import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, parseRailway, platformEnds, stationSpot, trimRailway } from "./world/railway";
 import { trackGeometry } from "./world/trackMesh";
 import { CAR_LENGTH, type RunningTrain, besideCar, carBeside, createTrainService } from "./world/trainService";
@@ -98,7 +98,8 @@ import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, clearView, easeRe
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "./world/carriage";
 import { createPassengers } from "./world/passengers";
 import { signBoard } from "./world/signBoard";
-import { makeDewi, steerDewi } from "./npc/dewi";
+import { CHARACTERS, makeCharacter, steerCharacter } from "./region/characters";
+import type { Character } from "./region/api";
 import { type Sheep, createFlockMesh, placeSheep, sheepNear, stepSheep } from "./world/sheep";
 
 const SHEEP_RANGE = 260; // metres: sheep further off aren't walked or drawn
@@ -356,11 +357,11 @@ async function start(): Promise<void> {
   const clutterSolids: number[][] = [];
   const clutterNear: ReturnType<typeof nearInstances>[] = []; // each kind of clutter, drawn near you only
   const shelterSolids: number[][] = [];
-  let inReservoir: (x: number, z: number) => boolean = () => false;
-  const reservoirGate = newGate();
+  // the region's private land and its gate (the reservoir: you hold the key), as the ports run it too
+  const zone = regionZone();
+  const inReservoir = (x: number, z: number) => zone.inside(x, z);
   let lastWalkerAt: { x: number; z: number } | undefined;
   let lastCarAt: { x: number; z: number } | undefined;
-  let gateLeftWarned = false;
   let solidRebuild: (() => void) | undefined;
   const keepDry = createDryKeeper();
   let waterIndex: WaterIndex = [];
@@ -420,7 +421,7 @@ async function start(): Promise<void> {
       // the frame before it, and judged a step across the fence, you or the car snapped back. A walker never moves
       // 5 m in a step, nor a car 25 m in a frame)
       const jumped = was !== undefined && Math.hypot(clear.x - was.x, clear.z - was.z) > (radius >= ON_FOOT ? 25 : 5);
-      if (was && !jumped && !canCross(was, clear, inReservoir, reservoirGate, RESERVOIR_GATE)) clear = { ...was };
+      if (was && !jumped && !zone.canCross(was, clear)) clear = { ...was };
       // no driving into water: the car stops at the bank of a lake, the reservoir or the sea
       if (radius >= ON_FOOT) {
         // (stranded in water by a surge: only out, never deeper, as the Switch's; it was frozen till it went down)
@@ -580,21 +581,25 @@ async function start(): Promise<void> {
 
   // The private reservoir (you hold the key to its gate) and the airfield's airside: no place for walkers or traffic
   const land = publicLand(world);
-  inReservoir = land.inReservoir;
+  zone.setInside(land.inReservoir);
   const publicRoads = land.publicRoads;
   // the gate (a five-bar farm gate on two posts), hung in the gateway in the boundary wall (reservoirGate.ts)
-  const gate = buildReservoirGate((x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL));
-  scene.add(gate.group);
+  const gate = zone.buildGate((x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL));
+  if (gate) scene.add(gate.group);
   // (no path through a building or the castle's walls: buildings and the castle are what `obstacles` holds now)
   // (the buildings and the castle down to the ground: not its passages, the paths go through those)
   const groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
   const walkGraph = buildWalkGraph(publicRoads, (x, z) => insideAny(x, z, groundedIndex));
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
-  // Dewi: one more, after the crowd (and before any police), twice the size, running the whole coast
-  const DEWI = pedestrians.length;
-  pedestrians.push(makeDewi(spawnPedestrians(walkGraph, 1, 4242)[0] as Actor, walkGraph));
+  // the region's named characters (Dewi, twice the size, running the whole coast): one more each, after the crowd
+  // (and before any police)
+  const NAMED = new Map<number, Character>();
+  CHARACTERS.forEach((c, k) => {
+    NAMED.set(pedestrians.length, c);
+    pedestrians.push(makeCharacter(c, spawnPedestrians(walkGraph, 1, 4242 + k)[0] as Actor, walkGraph));
+  });
   const figures = createCrowd(pedestrians.length + MAX_POLICE);
-  figures.dress(DEWI, false, false, DEWI, true);
+  for (const [i, c] of NAMED) figures.dress(i, false, false, i, !!c.hairy);
   // Money, and the dealers among the crowd.
   const wallet = { cash: STARTING_CASH };
   // what lies about to be picked up: packets (outdoors and in), cash, weapon crates
@@ -602,7 +607,7 @@ async function start(): Promise<void> {
   for (const m of loot.meshes) scene.add(m);
   const cashDrops = loot.cashDrops; // money lying about, and what people drop when knocked out
   let dropSeed = 1;
-  const dealers = chooseDealers(PEDESTRIANS, 31); // (from the crowd: not Dewi)
+  const dealers = chooseDealers(PEDESTRIANS, 31); // (from the crowd: not the named characters)
   for (const i of dealers) figures.dress(i, false, true);
   // Dealers work street corners: each stands at their own, facing into the junction.
   const corners = new Map<number, { x: number; z: number; heading: number }>();
@@ -766,9 +771,8 @@ async function start(): Promise<void> {
       return true;
     }
     const me = controls.player();
-    if (Math.hypot(me.x - RESERVOIR_GATE.x, me.z - RESERVOIR_GATE.z) < 3.5) {
-      overlay.say(operateGate(reservoirGate));
-      gateLeftWarned = false;
+    if (zone.nearGate(me.x, me.z)) {
+      overlay.say(zone.operate());
       return true;
     }
     const k = boardableTrain();
@@ -1081,7 +1085,7 @@ async function start(): Promise<void> {
       { colour: "#7ee07a", shape: "square" as const, text: "Cash dropped" },
       { colour: "#c8ff3c", shape: "diamond" as const, text: "Dealer" },
       { colour: "#1c3fb0", shape: "pig" as const, text: "Police officer" },
-      { colour: "#8a5228", shape: "footprint" as const, text: "Dewi (even odds: a gift, or a beating)" },
+      ...CHARACTERS.map((c) => ({ colour: c.map.colour, shape: "footprint" as const, text: c.map.key })),
       { colour: "#e0a020", shape: "pint" as const, text: "Pub or bar" },
       { colour: "#ff3b3b", shape: "weapon" as const, text: "Weapon" },
       { colour: "#ffffff", shape: "plane" as const, text: "Aircraft (flying)" },
@@ -2152,7 +2156,7 @@ async function start(): Promise<void> {
     mind: () => ({ drunk: drunkWobble(drunk), on: habit.active.filter((h) => !h.down).map((h) => h.id) }),
     now: () => combatClock,
     books: dealerBooks,
-    dewi: DEWI,
+    named: NAMED,
   };
   const endTalk = () => {
     if (talk && !talk.indoor) endStreetTalk(street, talk.who); // back to watching the corner, or on their way
@@ -2804,7 +2808,7 @@ async function start(): Promise<void> {
         coaches: coachService.running(),
         dealers: [...dealers].map((i) => pedestrians[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, walkGraph)),
         police: pedestrians.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, walkGraph)),
-        dewi: pedestrians[DEWI] && !pedestrians[DEWI].down ? pedestrianPose(pedestrians[DEWI], walkGraph) : undefined,
+        named: [...NAMED].filter(([i]) => pedestrians[i] && !pedestrians[i].down).map(([i, c]) => ({ at: pedestrianPose(pedestrians[i], walkGraph), name: c.name, colour: c.map.colour })),
         stations: rail?.stations,
         trains: rail ? trains.map((tr, k) => (tr.done ? undefined : trainPose(k, 0))).filter((p): p is { x: number; z: number; heading: number } => !!p) : [],
         traffic: trafficPoses,
@@ -2838,7 +2842,7 @@ async function start(): Promise<void> {
         .concat(nearOwnPlane() ? "E: fly your aircraft" : "")
         .concat(nearestBike() ? "E: ride the bicycle" : "")
         .concat(controls.mode() === "walk" && !indoors && trafficPoses.some((p) => Math.hypot(p.x - controls.player().x, p.z - controls.player().z) < STEAL_REACH) ? "E: take the car (a crime if seen)" : "")
-        .concat(controls.mode() === "walk" && Math.hypot(controls.player().x - RESERVOIR_GATE.x, controls.player().z - RESERVOIR_GATE.z) < 3.5 ? gateHint(reservoirGate) : "")
+        .concat(controls.mode() === "walk" && zone.nearGate(controls.player().x, controls.player().z) ? zone.hint() : "")
         .concat((() => {
           const k = boardableTrain();
           const next = nextRideStop();
@@ -3044,13 +3048,10 @@ async function start(): Promise<void> {
       const car = controls.car();
       lastCarAt = car ? { x: car.x, z: car.z } : undefined;
       // the gate swings to where it's set
-      swingGate(gate, reservoirGate.open, dt);
+      if (gate) swingGate(gate, zone.gate.open, dt);
       // leave it open or unlocked and walk off: a reminder, once
-      const away = Math.hypot(me.x - RESERVOIR_GATE.x, me.z - RESERVOIR_GATE.z) > 30 && !inReservoir(me.x, me.z);
-      if (away && !reservoirGate.locked && !gateLeftWarned) {
-        gateLeftWarned = true;
-        overlay.say(reservoirGate.open ? "You've left the reservoir gate open." : "You've left the reservoir gate unlocked.");
-      }
+      const left = zone.leftBehind(me.x, me.z);
+      if (left) overlay.say(left);
     }
 
     // bus stops, and whoever's waiting at the one you've come to
@@ -3310,7 +3311,7 @@ async function start(): Promise<void> {
     for (const c of clutterNear) c.update(camera.position.x, camera.position.z, CLUTTER_RANGE * gfx.distance);
     stepSheep(nearSheep, dt, (x, z) => (obstacles ? resolve(x, z, 0.4, obstacles) : { x, z }));
     flockMesh.update(nearSheep, (x, z) => Math.max(world.floorHeight(x, z), SEA_LEVEL));
-    steerDewi(pedestrians[DEWI], combatClock); // (the castle for a while, then the beach)
+    for (const [i, c] of NAMED) steerCharacter(c, pedestrians[i], combatClock); // (each haunt for a while, in turn)
     stepPedestrians(pedestrians, walkGraph, dt, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (x, z) => (obstacles ? resolve(x, z, 0.3, obstacles) : { x, z }));
     pedGrid = poseGrid(pedestrians, walkGraph, pedGrid); // where everyone is, once a frame (its arrays reused)
     const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(figure.position.x - lastFigure.x, figure.position.z - lastFigure.z);

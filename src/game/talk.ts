@@ -1,9 +1,10 @@
-import { dewiAttacks, talkToDewi } from "../npc/dewi";
 import { PRICES, deal, dealerOffer } from "../items/dealers";
 import { type Habit, substance } from "../items/substances";
 import { type Actor, alarm } from "../npc/behaviour";
 import { type Mind, type Tree, treeFor } from "../npc/dialogue";
 import { type WalkGraph, pedestrianPose } from "../npc/pedestrians";
+import type { Character } from "../region/api";
+import { characterAttacks } from "../region/characters";
 
 /** Metres within which you can talk to someone in the street. */
 export const TALK_REACH = 2.5;
@@ -22,9 +23,9 @@ export type StreetTalk = {
   now: () => number; // seconds
   /** Each dealer's book (when they last gave one free), shared with buying straight from them. */
   books: Map<number, { freeAt?: number }>;
-  /** Which person is Dewi, if he's about. */
-  dewi?: number;
-  /** The dice (talking to Dewi is even odds); Math.random if not given. */
+  /** Which people are the region's named characters (by their place in `people`), if they're about. */
+  named?: Map<number, Character>;
+  /** The dice (a named character's way with you); Math.random if not given. */
   rand?: () => number;
 };
 
@@ -51,15 +52,17 @@ export function startStreetTalk(d: StreetTalk, x: number, z: number): { who: num
   }
   const p = d.people[who];
   if (p.mood && !p.police) {
-    d.say(who === d.dewi ? "Dewi's in no mood to chat." : "They're in no mood to chat.");
+    const c = d.named?.get(who);
+    d.say(c ? `${c.name}'s in no mood to chat.` : "They're in no mood to chat.");
     return undefined;
   }
   const at = pedestrianPose(p, d.graph);
-  // Dewi: no conversation, just even odds (a couple of bags, or he goes for you)
-  if (who === d.dewi) {
-    const out = talkToDewi(d.rand ?? Math.random);
+  // a named character: no conversation, just their way with you (Dewi's: a couple of bags, or he goes for you)
+  const named = d.named?.get(who);
+  if (named) {
+    const out = named.talk(d.rand ?? Math.random);
     if (out.kind === "gift") d.habit.stash[out.id] += out.count;
-    else dewiAttacks(p, at);
+    else characterAttacks(named, p, at);
     d.say(out.say);
     return undefined;
   }

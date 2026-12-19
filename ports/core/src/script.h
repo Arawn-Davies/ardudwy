@@ -190,6 +190,8 @@ class Script {
     std::string shape, label;
   };
   std::vector<Mark> mapMarks();
+  /** Where a new game starts in the region (world metres). */
+  void regionStart(float& x, float& z);
   /** The departure boards near (x, z): where each stands, its station, its next departures. */
   struct Board {
     float x, y, z;

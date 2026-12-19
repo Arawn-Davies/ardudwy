@@ -1,5 +1,4 @@
 import type { Road } from "./roads";
-import { region } from "../region/active";
 
 /**
  * A private reservoir: the water and a strip round it are private land that
@@ -124,10 +123,6 @@ export function roadsOutside(roads: Road[], inZone: (x: number, z: number) => bo
   return out;
 }
 
-/** The gate in the private water's boundary wall, where the access track meets it, and half the gateway's width
- * (the region's; at the origin, never reached, if it has none). */
-export const RESERVOIR_GATE = region().privateZones?.[0]?.gate ?? { x: 0, z: 0 };
-export const GATEWAY_HALF = region().privateZones?.[0]?.gatewayHalf ?? 1.9;
 
 /** A wall or fence line with the stretch within `half` metres of `at` taken out: the pieces left. */
 export function cutGateway(points: number[], at: Pt, half: number): number[][] {

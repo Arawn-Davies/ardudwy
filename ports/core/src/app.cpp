@@ -63,7 +63,10 @@ App::App(const AppConfig& cfg) {
     const std::string decks = readText(cfg.worldDir + "decks.json");
     if (!decks.empty()) script_->setDecks(decks);
   }
-  script_->createPlayer(cfg.startX, cfg.startZ, readText(cfg.worldDir + "places.json"), lang);
+  // where a new game starts: as asked (--at), else the region's
+  float regionX = cfg.startX, regionZ = cfg.startZ;
+  if (std::isnan(regionX) || std::isnan(regionZ)) script_->regionStart(regionX, regionZ);
+  script_->createPlayer(regionX, regionZ, readText(cfg.worldDir + "places.json"), lang);
   // the places, for naming on the large map
   {
     const nlohmann::json pj = nlohmann::json::parse(readText(cfg.worldDir + "places.json"), nullptr, false);
@@ -75,7 +78,6 @@ App::App(const AppConfig& cfg) {
   if (!std::isnan(cfg.startYaw)) script_->face(cfg.startYaw);
   script_->createSky();
   script_->createMenu(
-      "Ardudwy: the Ardudwy coast of Gwynedd, from Harlech to Barmouth, built from open data.\n"
       "Contains OS data © Crown copyright and database right; LiDAR from Natural Resources Wales (Open Government Licence); "
       "map data © OpenStreetMap contributors (ODbL).");
   menu_ = script_->menuView();
@@ -109,7 +111,7 @@ App::App(const AppConfig& cfg) {
   // the trains, on the railway the bake cut to the built world
   if (const std::string rail = readText(cfg.worldDir + "railway-built.json"); !rail.empty()) std::printf("railway: %d stations\n", script_->createTrains(rail));
   // carry on where you left off (and read the world round there, not round the start)
-  float startX = cfg.startX, startZ = cfg.startZ;
+  float startX = regionX, startZ = regionZ;
   if (script_->loadGame(startX, startZ)) std::printf("save: carrying on at %.0f, %.0f\n", startX, startZ);
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 

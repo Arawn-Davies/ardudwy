@@ -26,7 +26,7 @@ struct AppConfig {
   std::string logicSource;  // the logic bundle's text
   std::string fontFile;     // a TrueType font for the HUD
   std::string lang = "en";
-  float startX = 109, startZ = 140;  // Harlech
+  float startX = NAN, startZ = NAN;  // where a new game starts (not given: the region's)
   float startYaw = NAN;              // facing (radians), if given
   float startMinutes = -1;           // the time of day to start at (-1: mid-morning)
   /** Where the game, the settings and God Mode are kept, ending in '/' (empty: nothing kept, as in shots). */
