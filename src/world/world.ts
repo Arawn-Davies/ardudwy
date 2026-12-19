@@ -27,6 +27,7 @@ import { graphicsWanted } from "../ui/graphics";
 
 /** Photographed materials where there's a browser to load them and the graphics are set high; made-up detail otherwise. */
 const photos = () => typeof document !== "undefined" && detailWanted() && graphicsWanted().surfaces === "photos";
+import { region } from "../region/active";
 import { tileKey, tileOf, tileOrigin } from "./tileGrid";
 
 export type Airfield = {
@@ -143,7 +144,7 @@ function glowTexture(): THREE.Texture {
   return glowTex;
 }
 
-const SEA_LEVEL_FOR_BRIDGES = 0; // metres (ordnance datum), the sea the decks stay clear of
+const SEA_LEVEL_FOR_BRIDGES = region().bridgeDatum; // metres (ordnance datum), the sea the decks stay clear of (the region's)
 
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

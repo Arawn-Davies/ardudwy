@@ -120,13 +120,14 @@ import { buildGodMode as buildGodModePage } from "./game/godMenu";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "./game/talk";
 import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf } from "./game/wakeUp";
 import { loadWorld } from "./world/world";
+import { region } from "./region/active";
 
 const WORLD_URL = "world/";
 const MAX_RENDER_WIDTH = 1920;
 const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
-// Start south-west of the castle, level with its towers, looking north-east at it.
-const DEFAULT_START = { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 };
+// where a new game starts: the region's
+const DEFAULT_START = region().start;
 
 // the splash's bar: the manifest, then the world's files as they come in, then setting everything up
 const progress = createSplashProgress();
