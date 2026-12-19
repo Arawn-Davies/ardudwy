@@ -96,3 +96,9 @@ test("saved in a boat: the boat and where it is come back; a damaged one is drop
   expect(bad).toBeDefined();
   expect(bad?.boat).toBeUndefined();
 });
+
+test("each region keeps its own save; the default region's is where saves always were", async () => {
+  const { saveKey } = await import("./save");
+  expect(saveKey("gogledd-cymru")).toBe("ardudwy.save");
+  expect(saveKey("test-dolgellau")).toBe("ardudwy.save.test-dolgellau");
+});

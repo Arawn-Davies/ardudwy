@@ -1,6 +1,6 @@
 """OpenStreetMap snapshot: fetched once from Overpass, normalised, committed.
 
-The snapshot (pipeline/data/osm-harlech.json) holds ways in British National
+The snapshot (a region pack's osm/, e.g. regions/gogledd-cymru/osm/osm-harlech.json) holds ways in British National
 Grid metres, so builds are reproducible and need neither the network nor
 PROJ's OSTN15 grid. `refresh` rewrites it from live OpenStreetMap.
 """

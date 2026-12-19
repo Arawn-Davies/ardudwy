@@ -1,0 +1,135 @@
+{
+ "crs": "EPSG:27700",
+ "licence": "ODbL-1.0",
+ "osm_base": "2026-12-19T21:17:47Z",
+ "places": [
+  {
+   "id": 26108893,
+   "name": "Dolgellau",
+   "place": "town",
+   "point": [
+    272807.81,
+    317784.05
+   ]
+  },
+  {
+   "id": 29748370,
+   "name": "Penmaenpool",
+   "place": "village",
+   "point": [
+    269489.06,
+    318444.22
+   ]
+  },
+  {
+   "id": 29748371,
+   "name": "Llanelltyd",
+   "place": "village",
+   "point": [
+    271656.1,
+    319633.05
+   ]
+  },
+  {
+   "id": 299594824,
+   "name": "Brithdir",
+   "place": "village",
+   "point": [
+    277071.73,
+    318941.17
+   ]
+  },
+  {
+   "id": 1675928971,
+   "name": "Cefn-yr-Owen uchaf",
+   "place": "locality",
+   "point": [
+    268279.72,
+    315059.27
+   ]
+  },
+  {
+   "id": 3259098236,
+   "name": "Wnion Gold Mine",
+   "place": "locality",
+   "point": [
+    270794.03,
+    321654.69
+   ]
+  },
+  {
+   "id": 3325205473,
+   "name": "Foel Faner Hillfort",
+   "place": "locality",
+   "point": [
+    273298.36,
+    320406.45
+   ]
+  },
+  {
+   "id": 3398296110,
+   "name": "Foel Offrwm Hillfort",
+   "place": "locality",
+   "point": [
+    274932.28,
+    321035.3
+   ]
+  },
+  {
+   "id": 3955930314,
+   "name": "Tabor",
+   "place": "hamlet",
+   "point": [
+    275383.79,
+    317386.44
+   ]
+  },
+  {
+   "id": 4583771173,
+   "name": "Pont Cefn-coch",
+   "place": "locality",
+   "point": [
+    276497.31,
+    317443.6
+   ]
+  },
+  {
+   "id": 5236347031,
+   "name": "Gallt-yr-Heddwch",
+   "place": "hamlet",
+   "point": [
+    270220.14,
+    319551.02
+   ]
+  },
+  {
+   "id": 5236347588,
+   "name": "Borthwnog",
+   "place": "village",
+   "point": [
+    268915.2,
+    319140.07
+   ]
+  },
+  {
+   "id": 5237650382,
+   "name": "Foel Ispri Gold Mine",
+   "place": "locality",
+   "point": [
+    270452.51,
+    320156.17
+   ]
+  },
+  {
+   "id": 5237692595,
+   "name": "Prince of Wales Gold Mine",
+   "place": "locality",
+   "point": [
+    270097.22,
+    319595.49
+   ]
+  }
+ ],
+ "retrieved": "2026-12-19",
+ "source": "OpenStreetMap, via the Overpass API"
+}

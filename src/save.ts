@@ -1,3 +1,4 @@
+import { DEFAULT_REGION, region } from "./region/active";
 import { SUBSTANCE_IDS } from "./items/substances";
 
 /** What is kept between visits, in the browser's local storage. */
@@ -35,7 +36,11 @@ export type SaveState = {
   boat?: { mooring: number; x: number; z: number; heading: number };
 };
 
-export const SAVE_KEY = "ardudwy.save";
+/** Where a region's game is kept (localStorage, or a file natively): the default region's where saves always were,
+ * any other's its own, so a game made in one region never loads in another. */
+export const saveKey = (regionId: string) => (regionId === DEFAULT_REGION ? "ardudwy.save" : `ardudwy.save.${regionId}`);
+/** The region being played's. */
+export const SAVE_KEY = saveKey(region().id);
 
 export function serialiseSave(s: SaveState): string {
   return JSON.stringify(s);

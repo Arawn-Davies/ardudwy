@@ -1,4 +1,4 @@
-"""Command line: python -m ardudwy_pipeline [--region ID] fetch | build | coverage | refresh-osm | refresh-places | places | refresh-railway | railway | airfield
+"""Command line: python -m ardudwy_pipeline new-region ID --bounds E0 N0 E1 N1 [--origin E N] | [--region ID] fetch | build | coverage | refresh-osm | refresh-places | places | refresh-railway | railway | airfield
 
 Each command works on one region pack (regions/<id>/: region.toml, sources.toml, osm/), gogledd-cymru unless
 --region names another, and writes its world to public/regions/<id>/.
@@ -237,8 +237,29 @@ def parse_args(argv: list[str]) -> tuple[str, str] | None:
     return rest[0], region_id
 
 
+def cmd_new_region(argv: list[str]) -> int:
+    """`new-region ID --bounds E0 N0 E1 N1 [--origin E N]`: a new region pack under regions/ (starter.py)."""
+    from .starter import new_region
+
+    def numbers(flag: str, n: int) -> list[int] | None:
+        if flag not in argv:
+            return None
+        k = argv.index(flag)
+        return [int(v) for v in argv[k + 1 : k + 1 + n]] if len(argv) >= k + 1 + n else None
+
+    bounds, origin = numbers("--bounds", 4), numbers("--origin", 2)
+    if len(argv) < 2 or argv[1].startswith("--") or not bounds or len(bounds) != 4 or ("--origin" in argv and (not origin or len(origin) != 2)):
+        print("usage: python -m ardudwy_pipeline new-region ID --bounds E0 N0 E1 N1 [--origin E N]", file=sys.stderr)
+        return 2
+    pack = new_region(argv[1], tuple(bounds), tuple(origin) if origin else None, REGIONS)
+    print(f"{pack} written; next: refresh-osm, refresh-places, refresh-railway, fetch, build (each --region {argv[1]})")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     global REGION
+    if argv and argv[0] == "new-region":
+        return cmd_new_region(argv)
     parsed = parse_args(argv)
     if parsed is None:
         print(f"usage: python -m ardudwy_pipeline [--region ID] {{{'|'.join(COMMANDS)}}}", file=sys.stderr)

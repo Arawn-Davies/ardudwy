@@ -143,6 +143,22 @@ docker compose run --rm pipeline python -m ardudwy_pipeline railway
 Overpass sometimes answers 502 or 504 when it's busy; wait a minute and run
 the refresh again, or set `OVERPASS_URL` to a mirror (`-e OVERPASS_URL=…`). `coverage` reports how much of each tile the LiDAR covers.
 
+## A new region
+
+A region is a pack under `regions/<id>/`: `region.toml` (its origin, bounds and detailed areas), `sources.toml`
+(its data), `osm/` (its OpenStreetMap snapshots) and `index.ts` (the game's side: its places, characters, look and
+text, as a `Region`, `src/region/api.ts`). The starter kit makes one from national data alone, in Wales for now:
+
+```sh
+docker compose run --rm pipeline python -m ardudwy_pipeline new-region test-dolgellau --bounds 271500 317000 274000 319000
+for c in refresh-osm refresh-places refresh-railway fetch build; do
+  docker compose run --rm -e PROJ_NETWORK=ON pipeline python -m ardudwy_pipeline --region test-dolgellau $c
+done
+```
+
+Its world is written to `public/regions/<id>/`; play it with `?region=<id>` on the address. Without that, the game
+plays `gogledd-cymru`. A pack is never overwritten.
+
 ## Windows
 
 Use **Docker Desktop with the WSL 2 back end** (the default on current

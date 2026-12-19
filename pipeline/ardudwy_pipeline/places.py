@@ -1,7 +1,7 @@
 """Place names for telling the player where they are.
 
 Two sources, both OpenStreetMap: place nodes (towns, villages, hamlets,
-localities) in their own small snapshot, pipeline/data/osm-places.json,
+localities) in their own small snapshot, regions/<id>/osm/osm-places.json,
 refreshed with `refresh-places`; and named areas (estates, playing fields,
 the castle, the golf course, the beach, the nature reserve) from the main
 snapshot. `places` writes both, in world metres, to public/regions/gogledd-cymru/places.json.

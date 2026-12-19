@@ -1,0 +1,17 @@
+# Test Dolgellau: made by the starter kit (pipeline new-region), from national data alone.
+origin_e = 272700
+origin_n = 318000
+tile_size = 256
+bounds_e = [271500, 274000]
+bounds_n = [317000, 319000]
+backdrop_spacing = 100
+backdrop_samples = 801
+areas = [
+  [271500, 317000, 274000, 319000],
+]
+
+[region]
+id = "test-dolgellau"
+name_en = "Test Dolgellau"
+languages = ["en"]
+sea_level = 0.0

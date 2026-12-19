@@ -1,7 +1,7 @@
 """The Cambrian Line through Harlech, from OpenStreetMap.
 
 Running lines (not sidings), stations and halts, platforms and level
-crossings go into their own small snapshot, pipeline/data/osm-railway.json,
+crossings go into their own small snapshot, regions/<id>/osm/osm-railway.json,
 refreshed with `refresh-railway`; `railway` joins the pieces of line into
 one and writes it, in world metres, to public/regions/gogledd-cymru/railway.json.
 """

@@ -14,3 +14,13 @@ test("the default region is Gogledd Cymru, served from its own path", () => {
   // south-west of the castle, level with its towers, looking north-east at it
   expect(r.start).toEqual({ x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 });
 });
+
+test("the address picks the region by its id; an unknown one falls back to the default, with a warning", async () => {
+  const { regionFrom, PACKS } = await import("./active");
+  expect(Object.keys(PACKS)).toContain("gogledd-cymru");
+  expect(regionFrom("").id).toBe("gogledd-cymru");
+  expect(regionFrom("?region=gogledd-cymru&at=1,2").id).toBe("gogledd-cymru");
+  const warned: string[] = [];
+  expect(regionFrom("?region=nowhere-land", (m) => warned.push(m)).id).toBe("gogledd-cymru");
+  expect(warned.join()).toMatch(/nowhere-land/);
+});
