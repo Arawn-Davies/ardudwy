@@ -12,7 +12,7 @@ new areas load).
 - **Graphics:** OpenGL ES 3.0 through ANGLE (ES on Direct3D 11): the same `ports/core/` renderer and
   shaders, unchanged.
 - **Rules:** the same `logic.js` bundle in QuickJS. QuickJS-ng builds with MSVC.
-- **World data:** `public/world/` packaged with the app, or read from a USB drive.
+- **World data:** `public/regions/gogledd-cymru/` packaged with the app, or read from a USB drive.
 - **Build machine:** a Windows PC with Visual Studio. UWP doesn't build in Docker; it'll be the one
   port built outside it.
 

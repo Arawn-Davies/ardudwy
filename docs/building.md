@@ -9,7 +9,7 @@ Ardudwy has two halves:
 - **The game** (TypeScript, Three.js, Vite) runs in the browser. You need
   **Node.js** to build and serve it.
 
-A fresh clone does not include the built world (`public/world/` is
+A fresh clone does not include the built world (`public/regions/gogledd-cymru/` is
 git-ignored), so the first build runs the pipeline once before the game will
 load. After that you only rerun it when the source data changes.
 
@@ -51,7 +51,7 @@ docker compose build pipeline
 #    cached in data/cache/ and checked against the checksums in pipeline/sources.toml.
 docker compose run --rm pipeline python -m ardudwy_pipeline fetch
 
-# 3. Build the world into public/world/: terrain tiles, roads, buildings, water,
+# 3. Build the world into public/regions/gogledd-cymru/: terrain tiles, roads, buildings, water,
 #    barriers, trees and the land cover, from the cache and the committed
 #    OpenStreetMap snapshot (pipeline/data/osm-harlech.json).
 docker compose run --rm pipeline python -m ardudwy_pipeline build
@@ -203,14 +203,14 @@ Install Docker Engine and the Compose plugin from your distribution or
 - Add yourself to the `docker` group so you don't need `sudo`
   (`sudo usermod -aG docker "$USER"`, then log out and back in).
 - **File ownership.** The pipeline container runs as root, so files it writes
-  (`data/cache/`, `public/world/`) end up owned by root. Either run it as
+  (`data/cache/`, `public/regions/gogledd-cymru/`) end up owned by root. Either run it as
   yourself:
 
   ```sh
   docker compose run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp pipeline python -m ardudwy_pipeline build
   ```
 
-  or take the files back afterwards: `sudo chown -R "$USER" data public/world`.
+  or take the files back afterwards: `sudo chown -R "$USER" data public/regions`.
 - Wayland and X11 both work. For a smooth frame rate, make sure the browser
   is using the GPU: `chrome://gpu` should show WebGL as "Hardware
   accelerated".
@@ -236,6 +236,6 @@ Install Docker Engine and the Compose plugin from your distribution or
 - `pipeline/data/`: committed OpenStreetMap snapshots.
 - `pipeline/sources.toml`: every downloaded dataset, with URL, checksum and licence.
 - `data/cache/`: downloads (git-ignored).
-- `public/world/`: the built world (git-ignored).
+- `public/regions/gogledd-cymru/`: the built world (git-ignored).
 - `public/textures/`: photographed materials (CC0, credited in its README).
 - `docs/data-sources.md`: where the data comes from and its licences.

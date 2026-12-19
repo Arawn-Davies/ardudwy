@@ -15,7 +15,15 @@ CACHE = Path("data/cache")
 DTM_VRT = CACHE / "dtm.vrt"
 TERRAIN50_VRT = CACHE / "terrain50.vrt"
 DSM_VRT = CACHE / "dsm.vrt"
-OUT = Path("public/world")
+DEFAULT_REGION = "gogledd-cymru"
+
+
+def world_out(region_id: str) -> Path:
+    """Where a region's world is written (and the web game serves it from): public/regions/<id>/."""
+    return Path("public/regions") / region_id
+
+
+OUT = world_out(DEFAULT_REGION)
 
 
 def cmd_fetch() -> None:
@@ -112,7 +120,7 @@ def cmd_refresh_places() -> None:
 
 
 def cmd_places() -> None:
-    """Write public/world/places.json from the place-name and main snapshots."""
+    """Write the region's places.json from the place-name and main snapshots."""
     import json
 
     from .osm import load_snapshot
@@ -156,7 +164,7 @@ def cmd_refresh_railway() -> None:
 
 
 def cmd_railway() -> None:
-    """Write public/world/railway.json from the railway snapshot."""
+    """Write the region's railway.json from the railway snapshot."""
     import json
 
     from .railway import build_railway
@@ -168,7 +176,7 @@ def cmd_railway() -> None:
 
 
 def cmd_airfield() -> None:
-    """Write public/world/airfield.json (runways, taxiways, aprons, hangars) from the OpenStreetMap snapshot."""
+    """Write the region's airfield.json (runways, taxiways, aprons, hangars) from the OpenStreetMap snapshot."""
     import json
 
     from .airfield import build_airfield

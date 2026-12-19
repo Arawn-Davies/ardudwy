@@ -25,9 +25,12 @@ import { rasterMap } from "./mapRaster";
 import type { Chunk } from "../../../src/world/chunks";
 import { free } from "../../../src/world/chunks";
 import { LOOKS, type Look, lookOf } from "../../../src/world/materials";
+import { region } from "../../../src/region/active";
 import { makeDetail } from "../../../src/world/surfaces";
 
 const [root, out] = [process.argv[2] ?? "public/", process.argv[3] ?? "ports/build/world/"];
+/** The region's world, under the root (public/regions/<id>/). */
+const WORLD = region().worldPath;
 const FLOOR_STEP = 2; // metres
 
 /** A deflated block of pack.bin: where it starts, its length there, and its length inflated. */
@@ -213,16 +216,16 @@ function walk(o: THREE.Object3D, into: MeshEntry[], at: { x: number; z: number }
 }
 
 const t0 = Date.now();
-const manifest = parseManifest(JSON.parse(readFileSync(root + "world/manifest.json", "utf8")));
+const manifest = parseManifest(JSON.parse(readFileSync(root + WORLD + "manifest.json", "utf8")));
 const first = manifest.tiles[0];
-const world = await loadWorld(manifest, "world/", fetchBuf, { x: 0, z: 0 });
+const world = await loadWorld(manifest, WORLD, fetchBuf, { x: 0, z: 0 });
 console.log(`loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 world.group.updateMatrixWorld(true);
 
 // the railway: cut to the built world (as main.ts does), its bridges added so the floor carries their
 // decks (the trains run on the floor), and written for the port's trains
 {
-  const bytes = read("world/railway.json");
+  const bytes = read(WORLD + "railway.json");
   if (bytes) {
     const j = JSON.parse(new TextDecoder().decode(bytes));
     const built = new Set(manifest.tiles.map((t) => `${t.tx}_${t.tz}`));
@@ -456,7 +459,7 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
 // deflated, with where it lies in map.json
 {
   const txs = manifest.tiles.map((t) => t.tx), tzs = manifest.tiles.map((t) => t.tz);
-  const railBytes = read("world/railway.json");
+  const railBytes = read(WORLD + "railway.json");
   const rail = railBytes ? parseRailway(JSON.parse(new TextDecoder().decode(railBytes))) : undefined;
   const map = rasterMap({
     extent: {
@@ -485,7 +488,7 @@ writeFileSync(out + "buildings.json", JSON.stringify({ buildings: world.building
 
 // the rest the game reads (place names, the railway, the airfield), as they are
 for (const f of ["places.json", "railway.json", "airfield.json", "water.json"]) {
-  const bytes = read("world/" + f);
+  const bytes = read(WORLD + f);
   if (bytes) writeFileSync(out + f, new Uint8Array(bytes));
 }
 

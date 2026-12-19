@@ -46,7 +46,7 @@ You need Docker, Node and npm (the geodata tools run in a container; nothing els
 
 ```sh
 docker compose run --rm pipeline python -m ardudwy_pipeline fetch     # source data, about 500 MB
-docker compose run --rm pipeline python -m ardudwy_pipeline build     # the world, into public/world/ (with the place names, railway and airfield)
+docker compose run --rm pipeline python -m ardudwy_pipeline build     # the world, into public/regions/gogledd-cymru/ (with the place names, railway and airfield)
 npm ci
 npm run dev
 ```

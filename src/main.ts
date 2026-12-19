@@ -122,7 +122,7 @@ import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf 
 import { loadWorld } from "./world/world";
 import { region } from "./region/active";
 
-const WORLD_URL = "world/";
+const WORLD_URL = region().worldPath; // (the region's world, under public/regions/)
 const MAX_RENDER_WIDTH = 1920;
 const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;

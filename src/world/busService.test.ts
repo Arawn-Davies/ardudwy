@@ -33,7 +33,7 @@ test("a departure board stands beside the line, on the station's side, and faces
   expect(Math.cos(spot.facing)).toBeCloseTo(0, 5);
 });
 
-const realRail = Object.values(import.meta.glob("../../public/world/railway.json", { eager: true, import: "default" }))[0];
+const realRail = Object.values(import.meta.glob("../../public/regions/gogledd-cymru/railway.json", { eager: true, import: "default" }))[0];
 test.skipIf(!realRail)("a departure board stands on its platform, not on the track", () => {
   const r = parseRailway(realRail);
   for (const b of boardSpots(r)) {

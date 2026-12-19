@@ -179,7 +179,7 @@ test("trimRailway keeps a loop whole", () => {
 });
 
 // the built world's railway (public/world is built by the pipeline, not kept in git: checked where it's there)
-const realRailway = Object.values(import.meta.glob("../../public/world/railway.json", { eager: true, import: "default" }))[0];
+const realRailway = Object.values(import.meta.glob("../../public/regions/gogledd-cymru/railway.json", { eager: true, import: "default" }))[0];
 test.skipIf(!realRailway)("the real railway: Porthmadog's, Harlech's and Barmouth's loops, about 3.4 m apart, down trains on the Down Loop", () => {
   const r = parseRailway(realRailway);
   expect(r.loops).toHaveLength(3);

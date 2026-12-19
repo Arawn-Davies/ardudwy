@@ -123,7 +123,7 @@ test("a train stopping at a station inside a loop stands on its own road there",
 });
 
 // --- the signals, given where you are (signalling.ts) ---
-const realRail = Object.values(import.meta.glob("../../public/world/railway.json", { eager: true, import: "default" }))[0];
+const realRail = Object.values(import.meta.glob("../../public/regions/gogledd-cymru/railway.json", { eager: true, import: "default" }))[0];
 
 /** Oncoming pairs both in sight on single track, no loop between them: what must never be seen. */
 const conflicts = (r: ReturnType<typeof parseRailway>, s: ReturnType<typeof createTrainService>, window: [number, number] | undefined) => {

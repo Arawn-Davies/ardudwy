@@ -7,8 +7,14 @@ test("the dev server doesn't watch the built world, the pipeline's caches or the
   const ignored = (config as { server?: { watch?: { ignored?: (p: string) => boolean } } }).server?.watch?.ignored;
   expect(typeof ignored).toBe("function");
   const root = "/home/someone/ardudwy";
-  for (const p of ["/public/world/tiles/0_2/height.bin", "/data/cache/dtm.vrt", "/ports/build/world", "/.superpowers/sdd/x", "/pipeline/data/osm-harlech.json"]) {
+  for (const p of ["/public/regions/gogledd-cymru/tiles/0_2/height.bin", "/data/cache/dtm.vrt", "/ports/build/world", "/.superpowers/sdd/x", "/pipeline/data/osm-harlech.json"]) {
     expect(ignored!(root + p), p).toBe(true);
   }
   for (const p of ["/src/main.ts", "/index.html", "/public/textures/grass.jpg"]) expect(ignored!(root + p), p).toBe(false);
+});
+
+test("the test run leaves out the scratch under .superpowers (probes against a world that moves)", () => {
+  const exclude = (config as { test?: { exclude?: string[] } }).test?.exclude ?? [];
+  expect(exclude).toContain(".superpowers/**");
+  expect(exclude).toContain("**/node_modules/**");
 });
