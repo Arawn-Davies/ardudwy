@@ -66,11 +66,72 @@ export function free(c: Chunk): void {
   c.object = undefined;
 }
 
+/** Metres on a side of the index's cells. */
+const INDEX_CELL = 512;
+
+/**
+ * The world's chunks, indexed by where they are as they're added and taken out (`push`, `splice`: the only ways the
+ * world changes its list), so streaming looks only at those near the viewer and those built, never every chunk in
+ * the map. Each frame's work then grows with what's near, not with the map's size.
+ */
+export class ChunkList extends Array<Chunk> {
+  // (slice, map, filter and the rest give plain arrays, not more indexed lists)
+  static get [Symbol.species]() {
+    return Array;
+  }
+  private cells = new Map<string, Set<Chunk>>();
+  /** Each chunk's place in the order it was added: ties in distance are built in that order, as the list's. */
+  readonly order = new Map<Chunk, number>();
+  private added = 0;
+  /** The furthest any chunk is drawn from, at distance 1. */
+  maxRange = 0;
+  /** The chunks built (shown or hidden): looked at however far off, to be hidden and freed. */
+  readonly live = new Set<Chunk>();
+
+  private cellOf(x: number, z: number): string {
+    return tileKey(Math.floor(x / INDEX_CELL), Math.floor(z / INDEX_CELL));
+  }
+  private add(c: Chunk): void {
+    const k = this.cellOf(c.x, c.z);
+    const cell = this.cells.get(k);
+    if (cell) cell.add(c);
+    else this.cells.set(k, new Set([c]));
+    this.order.set(c, this.added++);
+    this.maxRange = Math.max(this.maxRange, c.range);
+    if (c.object) this.live.add(c);
+  }
+  private drop(c: Chunk): void {
+    this.cells.get(this.cellOf(c.x, c.z))?.delete(c);
+    this.order.delete(c);
+    this.live.delete(c);
+  }
+  override push(...items: Chunk[]): number {
+    for (const c of items) this.add(c);
+    return super.push(...items);
+  }
+  override splice(start: number, deleteCount?: number, ...items: Chunk[]): Chunk[] {
+    const removed = deleteCount === undefined ? super.splice(start) : super.splice(start, deleteCount, ...items);
+    for (const c of removed) this.drop(c);
+    for (const c of items) this.add(c);
+    return removed;
+  }
+  /** The chunks within `reach` metres' square of (x, z), and every one built. */
+  near(x: number, z: number, reach: number): Set<Chunk> {
+    const out = new Set<Chunk>(this.live);
+    for (let cx = Math.floor((x - reach) / INDEX_CELL); cx <= Math.floor((x + reach) / INDEX_CELL); cx++)
+      for (let cz = Math.floor((z - reach) / INDEX_CELL); cz <= Math.floor((z + reach) / INDEX_CELL); cz++)
+        for (const c of this.cells.get(tileKey(cx, cz)) ?? []) out.add(c);
+    return out;
+  }
+}
+
 /**
  * Show what's in range, build up to `budget` missing chunks (nearest first) and free those left well
- * behind. Returns how many were built.
+ * behind. Returns how many were built. A `ChunkList` is looked through by its index (only what's near, and
+ * what's built); a plain list, chunk by chunk.
  */
 export function streamChunks(chunks: Chunk[], viewerX: number, viewerZ: number, distance: number, budget: number): number {
+  if (chunks instanceof ChunkList) return streamIndexed(chunks, viewerX, viewerZ, distance, budget);
   const wanted: { c: Chunk; d: number }[] = [];
   for (const c of chunks) {
     const d = Math.hypot(c.x - viewerX, c.z - viewerZ);
@@ -93,6 +154,40 @@ export function streamChunks(chunks: Chunk[], viewerX: number, viewerZ: number, 
     built++;
   }
   for (const c of chunks) if (c.standIn) c.standIn.visible = !(c.object && c.object.visible);
+  return built;
+}
+
+/** streamChunks over an indexed list: the same, looking only at the chunks near enough to matter. */
+function streamIndexed(chunks: ChunkList, viewerX: number, viewerZ: number, distance: number, budget: number): number {
+  // (nothing further than this is shown, or kept: a chunk past it that's built is in `live`)
+  const looked = chunks.near(viewerX, viewerZ, chunks.maxRange * distance * FREE_FACTOR + FREE_MARGIN);
+  const wanted: { c: Chunk; d: number }[] = [];
+  for (const c of looked) {
+    const d = Math.hypot(c.x - viewerX, c.z - viewerZ);
+    const reach = c.range * distance;
+    if (d <= reach) {
+      if (c.object) c.object.visible = true;
+      else if (!c.ready || c.ready()) wanted.push({ c, d });
+    } else if (c.object) {
+      if (d > reach * FREE_FACTOR + FREE_MARGIN) {
+        free(c);
+        chunks.live.delete(c);
+      } else c.object.visible = false;
+    }
+  }
+  // nearest first; at the same distance, in the order they were added (as the list's own order)
+  wanted.sort((a, b) => a.d - b.d || chunks.order.get(a.c)! - chunks.order.get(b.c)!);
+  let built = 0;
+  for (const { c } of wanted) {
+    if (built >= budget) break;
+    c.object = c.build();
+    c.parent.add(c.object);
+    freeze(c.object);
+    chunks.live.add(c);
+    built++;
+  }
+  // (a stand-in's shown wherever its chunk isn't: only those looked at can have changed)
+  for (const c of looked) if (c.standIn) c.standIn.visible = !(c.object && c.object.visible);
   return built;
 }
 

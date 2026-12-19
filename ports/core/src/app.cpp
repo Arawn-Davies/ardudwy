@@ -19,6 +19,10 @@ namespace {
 // as the web game streams its chunks (src/world/chunks.ts): freed past range x 1.3 + 150 m
 constexpr float FREE_FACTOR = 1.3f;
 constexpr float FREE_MARGIN = 150;
+constexpr float UNIT_CELL = 512;  // metres: the unit index's cells
+inline int64_t unitCell(float x, float z) {
+  return (int64_t(std::floor(x / UNIT_CELL)) << 32) ^ int64_t(uint32_t(int32_t(std::floor(z / UNIT_CELL))));
+}
 constexpr int UPLOADS_PER_FRAME = 2;  // units uploaded a frame (the rest wait their turn)
 constexpr float BIG = 20000;          // metres across: the backdrop, pushed back in depth
 
@@ -130,6 +134,15 @@ App::App(const AppConfig& cfg) {
   const auto t0 = std::chrono::steady_clock::now();
   units_.resize(pack_->units().size());
   for (size_t k = 0; k < units_.size(); k++) {
+    const PackUnit& pu = pack_->units()[k];
+    if (pu.kind == PackUnit::Chunk) {
+      unitCells_[unitCell(pu.x, pu.z)].push_back(int(k));
+      maxUnitRange_ = std::max(maxUnitRange_, pu.range);
+    } else {
+      units_[k].shown = true;  // (what's always there, and the stand-ins, until a chunk over one is shown)
+    }
+  }
+  for (size_t k = 0; k < units_.size(); k++) {
     const PackUnit& u = pack_->units()[k];
     const bool start = u.kind == PackUnit::Chunk && std::hypot(u.x - startX, u.z - startZ) <= u.range;
     if (u.kind == PackUnit::Chunk && !start) continue;
@@ -192,15 +205,27 @@ void App::stream(float x, float z) {
   }
   uploadMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   if (const std::string e = pack_->error(); !e.empty()) throw std::runtime_error("world: " + e);
-  // the chunks: shown in range, read when they come in range, freed well past it
+  // the chunks: shown in range, read when they come in range, freed well past it. Only those near enough to be in
+  // range (by the index) and those read in or shown are looked at, in the units' order (the order they're asked for)
   const auto& units = pack_->units();
-  for (size_t k = 0; k < units.size(); k++) {
+  for (int k : hiddenStandIns_) units_[size_t(k)].shown = true;
+  hiddenStandIns_.clear();
+  std::vector<int> look = activeUnits_;
+  {
+    const float reach = maxUnitRange_ * FREE_FACTOR + FREE_MARGIN;
+    for (int64_t cx = int64_t(std::floor((x - reach) / UNIT_CELL)); cx <= int64_t(std::floor((x + reach) / UNIT_CELL)); cx++)
+      for (int64_t cz = int64_t(std::floor((z - reach) / UNIT_CELL)); cz <= int64_t(std::floor((z + reach) / UNIT_CELL)); cz++) {
+        const auto it = unitCells_.find((cx << 32) ^ int64_t(uint32_t(int32_t(cz))));
+        if (it != unitCells_.end()) look.insert(look.end(), it->second.begin(), it->second.end());
+      }
+    std::sort(look.begin(), look.end());
+    look.erase(std::unique(look.begin(), look.end()), look.end());
+  }
+  activeUnits_.clear();
+  for (int ki : look) {
+    const size_t k = size_t(ki);
     const PackUnit& pu = units[k];
     Unit& u = units_[k];
-    if (pu.kind != PackUnit::Chunk) {
-      u.shown = true;
-      continue;
-    }
     const float d = std::hypot(pu.x - x, pu.z - z);
     if (d <= pu.range) {
       if (u.state == Unit::Out) {
@@ -221,10 +246,14 @@ void App::stream(float x, float z) {
         u.state = Unit::Out;
       }
     }
+    if (u.state != Unit::Out || u.shown) activeUnits_.push_back(ki);
   }
   // a tile's coarse ground shows wherever its detailed ground doesn't
-  for (size_t k = 0; k < units.size(); k++)
-    if (units[k].standIn >= 0 && units_[k].shown) units_[size_t(units[k].standIn)].shown = false;
+  for (int ki : activeUnits_)
+    if (units[size_t(ki)].standIn >= 0 && units_[size_t(ki)].shown) {
+      units_[size_t(units[size_t(ki)].standIn)].shown = false;
+      hiddenStandIns_.push_back(units[size_t(ki)].standIn);
+    }
 }
 
 void App::frame(const PadInput& pad, float dt, int width, int height) {

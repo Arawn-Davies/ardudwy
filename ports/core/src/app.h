@@ -107,6 +107,12 @@ class App {
   std::unique_ptr<MapView> map_;
   PostFX post_;
   std::vector<Unit> units_;
+  // the chunk units by where they are (UNIT_CELL metres square), so each frame looks only at those near the camera
+  // and those read in or shown, never every unit in the map; and the stand-ins hidden last frame, to show again
+  std::unordered_map<int64_t, std::vector<int>> unitCells_;
+  float maxUnitRange_ = 0;
+  std::vector<int> activeUnits_;
+  std::vector<int> hiddenStandIns_;
   Mesh sea_;
   std::unordered_map<int, Mesh> moverShapes_;     // your figure's and your car's pieces, by id
   std::unordered_map<int, Instanced> movers_;     // and where each is this frame
