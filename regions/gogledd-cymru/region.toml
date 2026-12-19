@@ -45,3 +45,11 @@ areas = [
   [264700, 320800, 267100, 322500],  # between Diffwys and the Llawlech ridge
   [258200, 324600, 260100, 326300],  # the hillside east of Llanbedr, between the airfield, Dyffryn and Cwm Nantcol
 ]
+
+# Who the region is (the game's own side of it is regions/gogledd-cymru/index.ts)
+[region]
+id = "gogledd-cymru"
+name_en = "North Wales"
+name_cy = "Gogledd Cymru"
+languages = ["cy", "en"]
+sea_level = 0.4

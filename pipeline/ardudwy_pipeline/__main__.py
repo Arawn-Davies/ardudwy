@@ -1,21 +1,24 @@
-"""Command line: python -m ardudwy_pipeline fetch | build | coverage | refresh-osm | refresh-places | places | refresh-railway | railway"""
+"""Command line: python -m ardudwy_pipeline [--region ID] fetch | build | coverage | refresh-osm | refresh-places | places | refresh-railway | railway | airfield
 
+Each command works on one region pack (regions/<id>/: region.toml, sources.toml, osm/), gogledd-cymru unless
+--region names another, and writes its world to public/regions/<id>/.
+"""
+
+import re
 import sys
 from pathlib import Path
 
 from .build import build_world
-from .config import load_config
+from .config import WorldConfig, load_config
 from .fetch import build_vrt, fetch, load_sources, terrain50_members
 from .grid import slice_tiles
 from .terrain import tile_void_percent
 
-CONFIG = Path("world.toml")
-SOURCES = Path("pipeline/sources.toml")
 CACHE = Path("data/cache")
-DTM_VRT = CACHE / "dtm.vrt"
-TERRAIN50_VRT = CACHE / "terrain50.vrt"
-DSM_VRT = CACHE / "dsm.vrt"
+REGIONS = Path("regions")
 DEFAULT_REGION = "gogledd-cymru"
+REGION_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+PLACES_MARGIN = 3000  # metres round the detailed tiles to look for villages and hamlets
 
 
 def world_out(region_id: str) -> Path:
@@ -23,13 +26,45 @@ def world_out(region_id: str) -> Path:
     return Path("public/regions") / region_id
 
 
-OUT = world_out(DEFAULT_REGION)
+def load_region(region_id: str, root: Path = REGIONS) -> tuple[WorldConfig, Path]:
+    """A region pack's world configuration and its folder."""
+    if not REGION_ID.match(region_id):
+        raise ValueError(f"{region_id!r} isn't a region id (lower-case letters, digits and dashes)")
+    pack = root / region_id
+    if not (pack / "region.toml").exists():
+        raise ValueError(f"no region {region_id!r}: {pack / 'region.toml'} is missing")
+    return load_config(pack / "region.toml"), pack
+
+
+# the region the command works on (set by main)
+REGION = DEFAULT_REGION
+
+
+def _region() -> tuple[WorldConfig, Path]:
+    return load_region(REGION)
+
+
+def _sources() -> Path:
+    return _region()[1] / "sources.toml"
+
+
+def _vrt(kind: str) -> Path:
+    """A region's mosaic of one kind of raster (beside the downloads it reads, which it names relative to itself)."""
+    return CACHE / f"{REGION}.{kind}.vrt"
+
+
+def _out() -> Path:
+    return world_out(REGION)
+
+
+def _snapshot(name: str) -> Path:
+    return _region()[1] / "osm" / name
 
 
 def cmd_fetch() -> None:
-    cfg = load_config(CONFIG)
+    cfg = _region()[0]
     dtm, terrain50, dsm = [], [], []
-    for source in load_sources(SOURCES):
+    for source in load_sources(_sources()):
         path = fetch(source, CACHE)
         print(f"ok {source.name}")
         if source.kind == "dtm":
@@ -38,32 +73,32 @@ def cmd_fetch() -> None:
             dsm.append(path)
         elif source.kind == "terrain50":
             terrain50.extend(terrain50_members(path, cfg))
-    build_vrt("dtm", dtm, DTM_VRT)
-    build_vrt("terrain50", terrain50, TERRAIN50_VRT)
+    build_vrt("dtm", dtm, _vrt("dtm"))
+    build_vrt("terrain50", terrain50, _vrt("terrain50"))
     if dsm:
-        build_vrt("dsm", dsm, DSM_VRT)
+        build_vrt("dsm", dsm, _vrt("dsm"))
     print(f"dtm files: {len(dtm)}, dsm files: {len(dsm)}, terrain50 grids: {len(terrain50)}")
 
 
 def cmd_coverage() -> None:
-    cfg = load_config(CONFIG)
+    cfg = _region()[0]
     tiles = slice_tiles(cfg)
     total = 0.0
     print("tile      void %")
     for tx, tz in tiles:
-        pct = tile_void_percent(tx, tz, cfg, DTM_VRT)
+        pct = tile_void_percent(tx, tz, cfg, _vrt("dtm"))
         total += pct
         print(f"{tx:>3}_{tz:<3}  {pct:6.1f}")
     print(f"overall   {total / len(tiles):6.1f}")
 
 
 def cmd_build() -> None:
-    cfg = load_config(CONFIG)
-    sources = load_sources(SOURCES)
+    cfg = _region()[0]
+    sources = load_sources(_sources())
     osm = next((Path(s.url) for s in sources if s.kind == "osm"), None)
-    dsm = DSM_VRT if any(s.kind == "dsm" for s in sources) else None
-    build_world(cfg, DTM_VRT, TERRAIN50_VRT, sources, OUT, osm=osm, dsm=dsm, cache=CACHE / "tiles")
-    print(f"built {len(slice_tiles(cfg))} tiles into {OUT}")
+    dsm = _vrt("dsm") if any(s.kind == "dsm" for s in sources) else None
+    build_world(cfg, _vrt("dtm"), _vrt("terrain50"), sources, _out(), osm=osm, dsm=dsm, cache=CACHE / "tiles")
+    print(f"built {len(slice_tiles(cfg))} tiles into {_out()}")
     # and what's made from the same snapshot and origin, made again with them (carried over, they could be a
     # snapshot or an origin behind: old runways, track and place names)
     if osm is not None:
@@ -79,21 +114,18 @@ def cmd_refresh_osm() -> None:
 
     from . import osm
 
-    cfg = load_config(CONFIG)
-    source = next(s for s in load_sources(SOURCES) if s.kind == "osm")
+    cfg = _region()[0]
+    source = next(s for s in load_sources(_sources()) if s.kind == "osm")
     coverage = osm.coverage_for(cfg)
     # each detailed area asked for in turn (one box over them all would take in miles of hill and whole towns
     # the map doesn't reach), the answers merged
     raw = osm.merge_responses([osm.fetch_overpass(*osm.bbox_lonlat(c)) for c in osm.area_coverages(cfg)])
     snap = osm.refresh(Path(source.url), raw, datetime.date.today().isoformat(), coverage)
     sha = hashlib.sha256(Path(source.url).read_bytes()).hexdigest()
-    osm.update_source_sha(SOURCES, source.name, sha)
+    osm.update_source_sha(_sources(), source.name, sha)
     print(f"{len(snap['ways'])} ways written to {source.url}; checksum recorded")
 
 
-PLACES_SNAPSHOT = Path("pipeline/data/osm-places.json")
-PLACES_FILE = OUT / "places.json"
-PLACES_MARGIN = 3000  # metres round the detailed tiles to look for villages and hamlets
 
 
 def cmd_refresh_places() -> None:
@@ -106,7 +138,7 @@ def cmd_refresh_places() -> None:
     from . import osm
     from .places import normalise_places, places_query
 
-    cfg = load_config(CONFIG)
+    cfg = _region()[0]
     data = urllib.parse.urlencode({"data": places_query(*osm.bbox_lonlat(osm.coverage_for(cfg, PLACES_MARGIN)))}).encode()
     req = urllib.request.Request(osm.OVERPASS_URL, data=data, headers={"User-Agent": osm.USER_AGENT})
     with urllib.request.urlopen(req, timeout=120) as resp:
@@ -115,8 +147,8 @@ def cmd_refresh_places() -> None:
     lonlats = [(el["lon"], el["lat"]) for el in nodes]
     table = dict(zip(lonlats, osm.lonlat_to_bng(lonlats)))
     snap = normalise_places(raw, lambda lon, lat: table[(lon, lat)], datetime.date.today().isoformat())
-    PLACES_SNAPSHOT.write_text(json.dumps(snap, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    print(f"{len(snap['places'])} places written to {PLACES_SNAPSHOT}")
+    _snapshot("osm-places.json").write_text(json.dumps(snap, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"{len(snap['places'])} places written to {_snapshot("osm-places.json")}")
 
 
 def cmd_places() -> None:
@@ -126,16 +158,14 @@ def cmd_places() -> None:
     from .osm import load_snapshot
     from .places import build_places
 
-    cfg = load_config(CONFIG)
-    osm_path = next(Path(s.url) for s in load_sources(SOURCES) if s.kind == "osm")
-    places = json.loads(PLACES_SNAPSHOT.read_text(encoding="utf-8"))
+    cfg = _region()[0]
+    osm_path = next(Path(s.url) for s in load_sources(_sources()) if s.kind == "osm")
+    places = json.loads(_snapshot("osm-places.json").read_text(encoding="utf-8"))
     out = build_places(places, load_snapshot(osm_path), cfg)
-    PLACES_FILE.write_text(json.dumps(out, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
-    print(f"{len(out['places'])} places and {len(out['areas'])} areas written to {PLACES_FILE}")
+    (_out() / "places.json").write_text(json.dumps(out, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"{len(out['places'])} places and {len(out['areas'])} areas written to {_out() / "places.json"}")
 
 
-RAILWAY_SNAPSHOT = Path("pipeline/data/osm-railway.json")
-RAILWAY_FILE = OUT / "railway.json"
 
 
 def cmd_refresh_railway() -> None:
@@ -148,7 +178,7 @@ def cmd_refresh_railway() -> None:
     from . import osm
     from .railway import normalise_railway, railway_query
 
-    cfg = load_config(CONFIG)
+    cfg = _region()[0]
     data = urllib.parse.urlencode({"data": railway_query(*osm.bbox_lonlat(osm.coverage_for(cfg, PLACES_MARGIN)))}).encode()
     req = urllib.request.Request(osm.OVERPASS_URL, data=data, headers={"User-Agent": osm.USER_AGENT})
     with urllib.request.urlopen(req, timeout=120) as resp:
@@ -159,8 +189,8 @@ def cmd_refresh_railway() -> None:
     )
     table = dict(zip(lonlats, osm.lonlat_to_bng(lonlats)))
     snap = normalise_railway(raw, lambda lon, lat: table[(lon, lat)], datetime.date.today().isoformat())
-    RAILWAY_SNAPSHOT.write_text(json.dumps(snap, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    print(f"{len(snap['rails'])} pieces of line, {len(snap['stations'])} stations written to {RAILWAY_SNAPSHOT}")
+    _snapshot("osm-railway.json").write_text(json.dumps(snap, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"{len(snap['rails'])} pieces of line, {len(snap['stations'])} stations written to {_snapshot("osm-railway.json")}")
 
 
 def cmd_railway() -> None:
@@ -169,10 +199,10 @@ def cmd_railway() -> None:
 
     from .railway import build_railway
 
-    cfg = load_config(CONFIG)
-    out = build_railway(json.loads(RAILWAY_SNAPSHOT.read_text(encoding="utf-8")), cfg)
-    RAILWAY_FILE.write_text(json.dumps(out, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
-    print(f"line of {len(out['line']) // 2} points, {len(out['stations'])} stations written to {RAILWAY_FILE}")
+    cfg = _region()[0]
+    out = build_railway(json.loads(_snapshot("osm-railway.json").read_text(encoding="utf-8")), cfg)
+    (_out() / "railway.json").write_text(json.dumps(out, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"line of {len(out['line']) // 2} points, {len(out['stations'])} stations written to {_out() / "railway.json"}")
 
 
 def cmd_airfield() -> None:
@@ -182,10 +212,10 @@ def cmd_airfield() -> None:
     from .airfield import build_airfield
     from .osm import load_snapshot
 
-    cfg = load_config(CONFIG)
-    osm = next(Path(s.url) for s in load_sources(SOURCES) if s.kind == "osm")
+    cfg = _region()[0]
+    osm = next(Path(s.url) for s in load_sources(_sources()) if s.kind == "osm")
     out = build_airfield(load_snapshot(osm), cfg)
-    dest = OUT / "airfield.json"
+    dest = _out() / "airfield.json"
     dest.write_text(json.dumps(out, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"{len(out['runways'])} runways, {len(out['taxiways'])} taxiways, {len(out['aprons'])} aprons, {len(out['hangars'])} hangars written to {dest}")
 
@@ -193,11 +223,29 @@ def cmd_airfield() -> None:
 COMMANDS = {"airfield": cmd_airfield, "refresh-railway": cmd_refresh_railway, "railway": cmd_railway, "refresh-places": cmd_refresh_places, "places": cmd_places, "refresh-osm": cmd_refresh_osm, "fetch": cmd_fetch, "build": cmd_build, "coverage": cmd_coverage}
 
 
+def parse_args(argv: list[str]) -> tuple[str, str] | None:
+    """(command, region id) from `[--region ID] COMMAND` (the option either side), or None if that's not it."""
+    rest, region_id = list(argv), DEFAULT_REGION
+    if "--region" in rest:
+        k = rest.index("--region")
+        if k + 1 >= len(rest):
+            return None
+        region_id = rest[k + 1]
+        del rest[k : k + 2]
+    if len(rest) != 1 or rest[0] not in COMMANDS:
+        return None
+    return rest[0], region_id
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 1 or argv[0] not in COMMANDS:
-        print(f"usage: python -m ardudwy_pipeline {{{'|'.join(COMMANDS)}}}", file=sys.stderr)
+    global REGION
+    parsed = parse_args(argv)
+    if parsed is None:
+        print(f"usage: python -m ardudwy_pipeline [--region ID] {{{'|'.join(COMMANDS)}}}", file=sys.stderr)
         return 2
-    COMMANDS[argv[0]]()
+    command, REGION = parsed
+    load_region(REGION)  # (refused by name here if there's no such pack)
+    COMMANDS[command]()
     return 0
 
 

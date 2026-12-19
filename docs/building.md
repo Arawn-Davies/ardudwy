@@ -48,13 +48,16 @@ docker compose build pipeline
 
 # 2. Download the source data: Welsh Government 1 m LiDAR (terrain and surface
 #    models, read as small windows over HTTP) and OS Terrain 50. About 500 MB,
-#    cached in data/cache/ and checked against the checksums in pipeline/sources.toml.
+#    cached in data/cache/ and checked against the checksums in regions/gogledd-cymru/sources.toml.
 docker compose run --rm pipeline python -m ardudwy_pipeline fetch
 
 # 3. Build the world into public/regions/gogledd-cymru/: terrain tiles, roads, buildings, water,
 #    barriers, trees and the land cover, from the cache and the committed
-#    OpenStreetMap snapshot (pipeline/data/osm-harlech.json).
+#    OpenStreetMap snapshot (regions/gogledd-cymru/osm/osm-harlech.json).
 docker compose run --rm pipeline python -m ardudwy_pipeline build
+
+# Every command works on one region pack, regions/<id>/ (its region.toml, sources.toml and osm/
+# snapshots): gogledd-cymru unless `--region <id>` names another. Its world goes to public/regions/<id>/.
 
 # 4. `build` also writes the place names, the railway and Llanbedr's runways from their
 #    committed snapshots. Each has its own command (places, railway, airfield) to remake it alone.
@@ -221,7 +224,7 @@ Install Docker Engine and the Compose plugin from your distribution or
 | --- | --- |
 | The game loads to a blank sky, or the corner shows "failed" for terrain or buildings | The world hasn't been built: run steps 2 and 3. |
 | No district names under the map, or no railway | The build stopped before the end: run `build` again (or just `places` and `railway`). |
-| `fetch` fails with a checksum mismatch | The upstream file changed; see `docs/data-sources.md` and update `pipeline/sources.toml` deliberately. Don't just delete the checksum. |
+| `fetch` fails with a checksum mismatch | The upstream file changed; see `docs/data-sources.md` and update `regions/gogledd-cymru/sources.toml` deliberately. Don't just delete the checksum. |
 | `refresh-*` fails with 429, 502 or 504 | Overpass is busy; wait and retry. |
 | `port 5173 is in use` | Another dev server is running; stop it, or `npm run dev -- --port 5174`. |
 | Low frame rate | Open the menu (Escape) and set Graphics to low, then reload; close other GPU-heavy tabs. |
@@ -233,8 +236,8 @@ Install Docker Engine and the Compose plugin from your distribution or
 - `src/`: the game. `src/main.ts` wires it together.
 - `pipeline/ardudwy_pipeline/`: the pipeline; `python -m ardudwy_pipeline`
   with no argument lists its commands.
-- `pipeline/data/`: committed OpenStreetMap snapshots.
-- `pipeline/sources.toml`: every downloaded dataset, with URL, checksum and licence.
+- `regions/gogledd-cymru/osm/`: committed OpenStreetMap snapshots.
+- `regions/gogledd-cymru/sources.toml`: every downloaded dataset, with URL, checksum and licence.
 - `data/cache/`: downloads (git-ignored).
 - `public/regions/gogledd-cymru/`: the built world (git-ignored).
 - `public/textures/`: photographed materials (CC0, credited in its README).

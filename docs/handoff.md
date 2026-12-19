@@ -50,8 +50,8 @@ See `README.md` and `docs/gameplay.md` for the whole of it. In short:
 
 ```
 world.toml                 origin (E 258100, N 331250), bounds, tile size, backdrop size, the detailed areas
-pipeline/sources.toml      every dataset: url, sha256, licence, attribution
-pipeline/data/             the OpenStreetMap snapshot (committed, ODbL)
+regions/gogledd-cymru/sources.toml      every dataset: url, sha256, licence, attribution
+regions/gogledd-cymru/osm/             the OpenStreetMap snapshot (committed, ODbL)
 pipeline/ardudwy_pipeline/ Python + GDAL, run only inside Docker
   fetch.py   osm.py        verified downloads; snapshot refresh (OSTN15 grid)
   terrain.py backdrop.py   tiles (with water carving) and the backdrop
@@ -77,7 +77,7 @@ Conventions worth knowing before touching anything:
   are tests for it.
 - **Generated output (`public/regions/gogledd-cymru/`) and downloads (`data/`) are
   git-ignored.** The `.gitignore` patterns are anchored (`/data/`); an
-  unanchored `data/` once hid `pipeline/data/` and kept the snapshot out of
+  unanchored `data/` once hid `regions/gogledd-cymru/osm/` and kept the snapshot out of
   the repo.
 
 ## Decisions that differ from the design, and why
@@ -210,7 +210,7 @@ Left alone deliberately; none blocks play.
 ## Place names (districts)
 
 `docker compose run --rm -e PROJ_NETWORK=ON pipeline python -m ardudwy_pipeline refresh-places`
-refreshes `pipeline/data/osm-places.json` (OSM place nodes within 3 km of the
+refreshes `regions/gogledd-cymru/osm/osm-places.json` (OSM place nodes within 3 km of the
 detailed tiles); `docker compose run --rm pipeline python -m ardudwy_pipeline places`
 writes `public/regions/gogledd-cymru/places.json` from it and the named areas in the main
 snapshot. Neither needs a full world rebuild.

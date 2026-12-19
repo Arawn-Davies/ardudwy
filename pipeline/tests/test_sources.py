@@ -8,7 +8,7 @@ from ardudwy_pipeline.osm import load_snapshot
 
 
 def local_sources():
-    return [s for s in load_sources(Path("pipeline/sources.toml")) if "://" not in s.url]
+    return [s for s in load_sources(Path("regions/gogledd-cymru/sources.toml")) if "://" not in s.url]
 
 
 def test_every_repository_source_exists_and_matches_its_checksum():
@@ -30,7 +30,7 @@ def test_repository_sources_are_not_git_ignored():
 
 
 def test_osm_attribution_carries_the_licence_and_copyright_links():
-    osm = [s for s in load_sources(Path("pipeline/sources.toml")) if s.kind == "osm"][0]
+    osm = [s for s in load_sources(Path("regions/gogledd-cymru/sources.toml")) if s.kind == "osm"][0]
     assert "openstreetmap.org/copyright" in osm.attribution
     assert "opendatacommons.org/licenses/odbl" in osm.attribution
 
@@ -41,8 +41,8 @@ def test_committed_snapshot_covers_the_tiles():
     from ardudwy_pipeline.osm import coverage_for
     from ardudwy_pipeline.roads import build_roads
 
-    world = load_config(Path("world.toml"))
-    osm = [s for s in load_sources(Path("pipeline/sources.toml")) if s.kind == "osm"][0]
+    world = load_config(Path("regions/gogledd-cymru/region.toml"))
+    osm = [s for s in load_sources(Path("regions/gogledd-cymru/sources.toml")) if s.kind == "osm"][0]
     assert load_snapshot(Path(osm.url))["coverage_bng"] == list(coverage_for(world))
     assert len(build_roads(load_snapshot(Path(osm.url)), world)) > 500
 
@@ -58,7 +58,7 @@ def test_the_map_has_no_holes_between_its_detailed_areas():
         (256800, 335300, 259300, 336800),  # Traeth Bach: the estuary's sands, between Morfa Harlech and Portmeirion
         (262900, 314800, 267000, 317500),  # the Mawddach estuary, east of Barmouth Bridge
     ]
-    areas = [a for a in load_config(Path("world.toml")).areas if a[0] < 280000]  # (the coast's, not Bala's island)
+    areas = [a for a in load_config(Path("regions/gogledd-cymru/region.toml")).areas if a[0] < 280000]  # (the coast's, not Bala's island)
     inside = lambda boxes, e, n: any(a[0] <= e < a[2] and a[1] <= n < a[3] for a in boxes)
     step = 100
     e0, n0 = min(a[0] for a in areas) - step, min(a[1] for a in areas) - step

@@ -94,9 +94,9 @@ The code is MIT licensed (see [LICENSE](LICENSE)). The data keeps its own licenc
 - Contains OS data © Crown copyright and database right 2026.
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available
   under the [Open Database Licence](https://opendatacommons.org/licenses/odbl/1-0/). The OSM
-  snapshot in `pipeline/data/` and the roads, buildings, water and vegetation generated from it are
+  snapshot in `regions/gogledd-cymru/osm/` and the roads, buildings, water and vegetation generated from it are
   ODbL data.
 - Photographed surface textures are CC0, from ambientCG (see `public/textures/README.md`).
 
-Sources, licences and checksums for every dataset are in `pipeline/sources.toml`. The pubs in
+Sources, licences and checksums for every dataset are in `regions/gogledd-cymru/sources.toml`. The pubs in
 the game have made-up names.

@@ -1,6 +1,6 @@
 # Data sources
 
-Every dataset the pipeline reads is listed in `pipeline/sources.toml` with
+Every dataset the pipeline reads is listed in `regions/gogledd-cymru/sources.toml` with
 its URL, checksum, licence and attribution. Downloads are cached in
 `data/cache/` (git-ignored) and verified against the checksum on every run.
 
@@ -87,12 +87,12 @@ its URL, checksum, licence and attribution. Downloads are cached in
   out.
 - Fetched from the Overpass API (`https://overpass-api.de/api/interpreter`)
   for the detailed tiles plus a 50 m margin, and kept in the repository as
-  `pipeline/data/osm-harlech.json`, so builds are reproducible and do not
+  `regions/gogledd-cymru/osm/osm-harlech.json`, so builds are reproducible and do not
   depend on the live map. The file records its date and the area it covers;
   the build refuses a snapshot that does not cover the tiles.
   `python -m ardudwy_pipeline refresh-osm` rewrites it from the live map and
-  re-records its checksum in `pipeline/sources.toml`.
-- What the map hasn't got yet is mapped by hand in `pipeline/data/osm-additions.json`
+  re-records its checksum in `regions/gogledd-cymru/sources.toml`.
+- What the map hasn't got yet is mapped by hand in `regions/gogledd-cymru/osm/osm-additions.json`
   (the same form, negative ids), and added to the snapshot's ways whenever it's read. A refresh
   leaves it alone. It holds Penyrhwylfa's car park, at the top of the estate's road between its two terraces.
 - Coordinates are stored in British National Grid metres, converted with the

@@ -207,7 +207,7 @@ def test_load_snapshot_carries_the_hand_mapped_place_names(tmp_path):
 def test_the_repo_additions_name_glan_y_wern_and_tygwyn_by_the_a496():
     from pathlib import Path
 
-    more = json.loads((Path(__file__).parents[1] / "data" / "osm-additions.json").read_text(encoding="utf-8"))
+    more = json.loads((Path(__file__).parents[2] / "regions" / "gogledd-cymru" / "osm" / "osm-additions.json").read_text(encoding="utf-8"))
     at = {p["name"]: p["point"] for p in more["places"]}
     assert abs(at["Glan-y-Wern"][0] - 260760) < 100 and abs(at["Glan-y-Wern"][1] - 334900) < 100  # (the B4573's junction with the A496)
     assert abs(at["Tygwyn"][0] - 260264) < 100 and abs(at["Tygwyn"][1] - 334944) < 100  # (by its halt)
@@ -223,7 +223,7 @@ def test_load_snapshot_without_additions_is_the_snapshot(tmp_path):
 def test_the_repo_additions_hold_penyrhwylfas_car_park():
     from pathlib import Path
 
-    more = json.loads((Path(__file__).parents[1] / "data" / "osm-additions.json").read_text(encoding="utf-8"))
+    more = json.loads((Path(__file__).parents[2] / "regions" / "gogledd-cymru" / "osm" / "osm-additions.json").read_text(encoding="utf-8"))
     assert more["crs"] == "EPSG:27700"
     park = [w for w in more["ways"] if w["tags"].get("amenity") == "parking"]
     assert park and all(w["id"] < 0 for w in more["ways"])

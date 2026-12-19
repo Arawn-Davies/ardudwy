@@ -109,7 +109,7 @@ attribution = "Contains public sector information licensed under the Open Govern
 [[source]]
 name = "osm-harlech"
 kind = "osm"
-url = "pipeline/data/osm-harlech.json"
+url = "regions/gogledd-cymru/osm/osm-harlech.json"
 sha256 = "e026f62cffabffa811ffbb337ec4ea7a956325eac4ac25ab0494a7237a87c463"
 licence = "ODbL-1.0"
 attribution = "Map data © OpenStreetMap contributors (openstreetmap.org/copyright), under the Open Database Licence (opendatacommons.org/licenses/odbl/1-0)."
