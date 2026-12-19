@@ -18,6 +18,9 @@
 #include <algorithm>
 #include <memory>
 #include <vector>
+#if !defined(__SWITCH__) && !defined(_WIN32)
+#include <csignal>
+#endif
 
 #include "app.h"
 #include "gl.h"
@@ -97,6 +100,12 @@ float axis(SDL_GameController* pad, SDL_GameControllerAxis a) {
   const float v = SDL_GameControllerGetAxis(pad, a) / 32767.0f;
   return v;  // (the dead zone is the shared settings', applied by the logic bundle)
 }
+
+#if !defined(__SWITCH__) && !defined(_WIN32)
+/** Set by SIGUSR1: the running game writes its next frame to its save folder (frame.ppm, and frame.txt for where). */
+volatile std::sig_atomic_t frameWanted = 0;
+extern "C" void wantFrame(int) { frameWanted = 1; }
+#endif
 
 /** The frame as a binary PPM (for checking a build without a screen). */
 void savePpm(const std::string& path, int w, int h) {
@@ -298,6 +307,9 @@ int main(int argc, char** argv) {
   // saves and settings: in the player's own app folder (macOS ~/Library/Application Support/Ardudwy, Windows
   // %APPDATA%\Ardudwy), unless --save gave somewhere; not for a check run (a shot or the bench), which
   // mustn't move where the player's game resumes
+#if !defined(__SWITCH__) && !defined(_WIN32)
+  std::signal(SIGUSR1, wantFrame);
+#endif
   if (cfg.saveDir.empty() && shot.empty() && bench.empty())
     if (char* pref = SDL_GetPrefPath("Ardudwy", "Ardudwy")) {
       cfg.saveDir = pref;
@@ -706,6 +718,14 @@ int main(int argc, char** argv) {
       }
       app.frame(in, dt, w, h);
       if (app.quit()) running = false;
+#if !defined(__SWITCH__) && !defined(_WIN32)
+      if (frameWanted) {  // (kill -USR1: the frame as the player sees it, read back from the game itself)
+        frameWanted = 0;
+        const std::string dir = cfg.saveDir;
+        savePpm(dir + "frame.ppm", w, h);
+        std::ofstream(filePath(dir + "frame.txt")) << app.view().x << " " << app.view().z << " " << app.view().place << "\n";
+      }
+#endif
       if (!shot.empty() && app.worldReady()) shotFrames++;  // (counted once the world is up)
       if (!shot.empty() && shotFrames >= frames) {
         savePpm(shot, w, h);
