@@ -26,3 +26,17 @@ test("the address picks the region by its id; an unknown one falls back to the d
   // (names every object has: never taken for a pack, or the page loads nothing)
   for (const id of ["__proto__", "constructor", "toString"]) expect(regionFrom(`?region=${id}`, () => {}).id).toBe("gogledd-cymru");
 });
+
+test("the region is read from the address without URLSearchParams (QuickJS, the native ports' engine, has none)", async () => {
+  const { regionFrom } = await import("./active");
+  const kept = globalThis.URLSearchParams;
+  // @ts-expect-error: as QuickJS has it
+  delete globalThis.URLSearchParams;
+  try {
+    expect(regionFrom("").id).toBe("gogledd-cymru");
+    expect(regionFrom("?a=1&region=gogledd-cymru").id).toBe("gogledd-cymru");
+    expect(regionFrom("?region=nowhere", () => {}).id).toBe("gogledd-cymru");
+  } finally {
+    globalThis.URLSearchParams = kept;
+  }
+});

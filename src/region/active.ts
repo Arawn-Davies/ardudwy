@@ -14,7 +14,9 @@ export const DEFAULT_REGION = "gogledd-cymru";
 
 /** The region an address's query names (`?region=<id>`), else the default; an id no pack has is warned of. */
 export function regionFrom(search: string, warn: (message: string) => void = console.warn): Region {
-  const id = new URLSearchParams(search).get("region");
+  // (read by hand: QuickJS, the native ports' engine, has no URLSearchParams)
+  const pair = search.replace(/^\?/, "").split("&").find((p) => p.split("=")[0] === "region");
+  const id = pair === undefined ? null : decodeURIComponent((pair.split("=")[1] ?? "").replace(/\+/g, " "));
   if (id && Object.hasOwn(PACKS, id)) return PACKS[id];
   if (id) warn(`region "${id}": no such region pack; playing ${DEFAULT_REGION}`);
   return PACKS[DEFAULT_REGION];
