@@ -1,4 +1,9 @@
 import { REGION_API, type Region } from "../../src/region/api";
+import { dialogue } from "./content/dialogue";
+import { about, airfield, barbedWire, carPound, pubs, reservoir, spots } from "./content/places";
+import { busEncounters } from "./content/services";
+import { harlechPlan, harlechTowers } from "./content/structures";
+import { loadingCy, loadingEn, placesCy } from "./content/text";
 
 /** Gogledd Cymru (North Wales): built so far along the Ardudwy coast, from Abermaw to Porthmadog, and inland to Bala. */
 export const gogleddCymru: Region = {
@@ -11,4 +16,15 @@ export const gogleddCymru: Region = {
   bridgeDatum: 0,
   // south-west of Harlech's castle, level with its towers, looking north-east at it
   start: { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 },
+  text: { loading: { en: loadingEn, cy: loadingCy }, cy: placesCy },
+  dialogue,
+  pubs,
+  busEncounters,
+  carPound,
+  barbedWire,
+  privateZones: [reservoir],
+  airfield,
+  spots,
+  about,
+  structures: { "Castell Harlech": { plan: harlechPlan, towers: harlechTowers } },
 };

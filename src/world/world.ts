@@ -11,8 +11,8 @@ import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry, fillDropouts } from "./structures";
-import { type CastleGrid, HARLECH, archOver, carveWalks, layStairs, refine } from "./castlePlan";
-import { HARLECH_TOWERS, dressCastle } from "./castleDrawing";
+import { type CastleGrid, archOver, carveWalks, layStairs, refine } from "./castlePlan";
+import { dressCastle } from "./castleDrawing";
 import { doorSteps, doorWays, buildFacadeGeometries, facadeLayout } from "./facades";
 import { buildingOnFloor } from "./storeys";
 import { splitTerraces } from "./terraces";
@@ -922,7 +922,8 @@ export async function loadWorld(
       // the castle as it's built over the survey's tops (castlePlan.ts): at half the cell, its wall-walks
       // levelled, its openings arched, its stairs laid. Every cell a block from its bottom to its top
       let g: CastleGrid = { x: s.x, z: s.z, cols: s.cols, rows: s.rows, cell: s.cell, heights };
-      const plan = s.name === "Castell Harlech" ? HARLECH : undefined;
+      const own = region().structures?.[s.name]; // (the region's plan and towers for it, by its name)
+      const plan = own?.plan;
       let bottoms: Float32Array = new Float32Array(g.cols * g.rows).fill(-Infinity);
       if (plan) {
         g = refine(g);
@@ -951,7 +952,7 @@ export async function loadWorld(
       }
       // how it's drawn: its towers as drums and its walls battlemented (castleDrawing.ts), the blocks the drums
       // stand in left undrawn (still solid)
-      const dressing = plan ? dressCastle(g, HARLECH_TOWERS, groundHeight, STRUCTURE_FOOTING) : undefined;
+      const dressing = plan ? dressCastle(g, own?.towers ?? [], groundHeight, STRUCTURE_FOOTING) : undefined;
       const drawn = dressing ? g.heights.map((h, k) => (dressing.hidden[k] ? NaN : h)) : g.heights;
       const mesh = new THREE.Mesh(
         buildStructureGeometry(drawn, g.cols, g.rows, g.cell, baseAt, (i, j) => {

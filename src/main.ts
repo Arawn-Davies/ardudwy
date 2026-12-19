@@ -81,7 +81,7 @@ import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, readPad } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
 import { GRAPHICS_KEY, type Graphics, PRESETS, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
-import { BEACH_CAR_PARK, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
+import { CAR_POUND, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
 import { GOD_DEFAULTS, type GodState, keepIntact, keepNitrous, parseGod, GOD_KEY } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
@@ -1681,7 +1681,7 @@ async function start(): Promise<void> {
     settings: { ...settings },
     controllerName: () => connectedPad()?.id,
     about:
-      "An open world set in and around Harlech, Gwynedd.\n" +
+      `${region().about ?? `An open world: ${region().names.en}.`}\n` +
       "The ground is real (Welsh Government 1 m LiDAR, OS Terrain 50); roads, buildings, the railway and place names come from OpenStreetMap; everything else is made up.\n\n" +
       manifest.attribution.join("\n"),
     onChange: (next) => {
@@ -1784,7 +1784,7 @@ async function start(): Promise<void> {
       spots: () => [
         ...places.places,
         ...(rail?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
-        { name: "Llanbedr Airfield", x: airport.apron.x, z: airport.apron.z },
+        { name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z },
       ],
       spawn,
       combat,
@@ -1962,7 +1962,7 @@ async function start(): Promise<void> {
     saveGod();
   };
   const teleportTargets = () => [
-    { name: "Castell Harlech", x: 0, z: 30 },
+    ...(region().spots ?? []),
     ...places.places.filter((p) => p.kind === "town" || p.kind === "village" || p.kind === "hamlet").map((p) => ({ name: p.name, x: p.x, z: p.z })),
     ...(rail?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
     ...PUBS.map((pub) => {
@@ -2317,7 +2317,7 @@ async function start(): Promise<void> {
       if (car) car.damage = 0;
       overlay.say(`Repaired and delivered: £${DELIVER_COST}.`);
     } else {
-      controls.parkCarAt(BEACH_CAR_PARK.x, BEACH_CAR_PARK.z, BEACH_CAR_PARK.heading);
+      controls.parkCarAt(CAR_POUND.x, CAR_POUND.z, CAR_POUND.heading);
       overlay.say(`Repaired: £${COLLECT_COST}. It's waiting at the beach car park (the red square on the map).`);
     }
   };

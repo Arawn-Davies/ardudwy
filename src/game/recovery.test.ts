@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { BEACH_CAR_PARK, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./recovery";
+import { CAR_POUND, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./recovery";
 
 test("a write-off can be repaired and delivered for £30, or repaired and collected from the beach car park for £10", () => {
   expect(DELIVER_COST).toBe(30);
@@ -32,6 +32,6 @@ test("without the money, nothing happens and you're told how much it is", () => 
 });
 
 test("the beach car park is where OpenStreetMap has it, by the dunes west of the town", () => {
-  expect(BEACH_CAR_PARK.x).toBeLessThan(-500);
-  expect(BEACH_CAR_PARK.z).toBeLessThan(-300);
+  expect(CAR_POUND.x).toBeLessThan(-500);
+  expect(CAR_POUND.z).toBeLessThan(-300);
 });

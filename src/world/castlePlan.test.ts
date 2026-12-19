@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type CastleGrid, type Opening, type Stair, type Walk, HARLECH, MAX_RISE, archOver, carveWalks, layStairs, refine } from "./castlePlan";
+import { harlechPlan as HARLECH } from "../../regions/gogledd-cymru/content/structures";
+import { type CastleGrid, type Opening, type Stair, type Walk, MAX_RISE, archOver, carveWalks, layStairs, refine } from "./castlePlan";
 
 /** A grid of `cols` by `rows` cells of `cell` metres at (x, z), every cell `top` high (NaN: none). */
 const grid = (cols: number, rows: number, cell: number, top: (i: number, j: number) => number, x = 0, z = 0): CastleGrid => ({

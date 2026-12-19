@@ -1,13 +1,23 @@
+import { region } from "../region/active";
+import type { Circuit } from "../region/api";
 import { AIRCRAFT, type AircraftKind } from "./types";
 
 /**
- * Aircraft from Llanbedr airfield (light aircraft mostly, now and then an airliner): they take off northwards, fly a
- * circuit over Harlech and the bay, and come back to land. One flight in a
+ * Aircraft from the region's airfield (light aircraft mostly, now and then an airliner): they take off, fly a
+ * circuit over the town and out, and come back to land. One flight in a
  * hundred is different: it dives on wherever you are.
  */
 
-/** Llanbedr airfield, about 5 km south of the castle, in world metres; runway roughly 350 degrees. */
-export const AIRFIELD = { x: -980, z: 5340, heading: 0.17 };
+/** The region's airfield, in world metres (its runway's heading; airport.ts sets it from the built airfield):
+ * where a new game starts if the region has none. */
+export const AIRFIELD = { ...(region().airfield?.at ?? { x: region().start.x, z: region().start.z, heading: 0 }) };
+/** The circuit flown: over the town, out (over the sea), and round, x only, before the long final approach. The
+ * region's; else one laid round the airfield as Llanbedr's is round it. */
+const CIRCUIT: Circuit = region().airfield?.circuit ?? {
+  over: { x: [AIRFIELD.x + 380, AIRFIELD.x + 1380], z: [AIRFIELD.z - 5740, AIRFIELD.z - 4740] },
+  out: { x: [AIRFIELD.x - 3020, AIRFIELD.x - 1020], z: [AIRFIELD.z - 8340, AIRFIELD.z - 4340] },
+  roundX: [AIRFIELD.x - 1520, AIRFIELD.x - 520],
+};
 export const CRASH_CHANCE = 0.01;
 
 // cruise, climb, turn and height by kind: see types.ts
@@ -44,9 +54,9 @@ export function newFlight(seed: number, rand: () => number, kind: AircraftKind =
   const wide = jet ? 3 : 1;
   const final = jet ? 9000 : 2500;
   const route = [
-    { x: r(-600, 400) * wide, z: r(-400, 600) * wide }, // over the town (or the bay, for a jet)
-    { x: r(-4000, -2000) * wide, z: r(-3000, 1000) * wide }, // out over the bay
-    { x: r(-2500, -1500) * wide, z: AIRFIELD.z + final + r(1000, 3000) }, // round to the south
+    { x: r(...CIRCUIT.over.x) * wide, z: r(...CIRCUIT.over.z) * wide }, // over the town (or further, for a jet)
+    { x: r(...CIRCUIT.out.x) * wide, z: r(...CIRCUIT.out.z) * wide }, // out (over the sea)
+    { x: r(...CIRCUIT.roundX) * wide, z: AIRFIELD.z + final + r(1000, 3000) }, // round to the far end
     { x: AIRFIELD.x - Math.sin(AIRFIELD.heading) * -final, z: AIRFIELD.z + Math.cos(AIRFIELD.heading) * final }, // final approach, from the south
     { x: AIRFIELD.x, z: AIRFIELD.z },
   ];

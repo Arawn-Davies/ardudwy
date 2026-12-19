@@ -1,3 +1,4 @@
+import { region } from "../region/active";
 import type { MapMarker } from "./minimap";
 
 type At = { x: number; z: number };
@@ -34,7 +35,7 @@ export function mapMarkers(s: MarkerSources): MapMarker[] {
   for (const d of s.cash ?? []) if (!d.taken) marks.push({ x: d.x, z: d.z, colour: "#7ee07a", size: 2.5, shape: "square" });
   for (const b of s.bikes ?? []) if (b.shown) marks.push({ x: b.x, z: b.z, colour: "#5ab0ff", size: 2.5, shape: "bike" });
   for (const b of s.busStops ?? []) marks.push({ x: b.x, z: b.z, colour: "#ffd23f", size: 3, shape: "square" });
-  if (s.airfield) marks.push({ x: s.airfield.x, z: s.airfield.z, colour: "#9fe3ff", size: 0.1, label: "Llanbedr Airfield" });
+  if (s.airfield) marks.push({ x: s.airfield.x, z: s.airfield.z, colour: "#9fe3ff", size: 0.1, label: region().airfield?.name ?? "Airfield" });
   for (const a of s.parkedAircraft ?? []) marks.push({ x: a.x, z: a.z, colour: "#9fe3ff", size: 4.5, shape: "plane" });
   for (const c of s.coaches ?? []) marks.push({ x: c.x, z: c.z, colour: "#c8102e", size: 4, shape: "square" });
   for (const d of s.dealers ?? []) marks.push({ x: d.x, z: d.z, colour: "#c8ff3c", size: 4, shape: "diamond" });

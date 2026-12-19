@@ -56,7 +56,7 @@ import { createDisasterRun } from "../world/disasters";
 import { createExplosions } from "../world/explosions";
 import { setWrecked } from "../world/wreck";
 import { createImpairment } from "../items/impairment";
-import { BEACH_CAR_PARK, recover, recoveryLines } from "../game/recovery";
+import { CAR_POUND, recover, recoveryLines } from "../game/recovery";
 import { roadSpots } from "../player/parking";
 import { fogModel } from "../world/fog";
 import type { Airfield } from "../world/world";
@@ -93,6 +93,7 @@ import { buildCarMesh, setCarPaint, setCarShape } from "../player/carMesh";
 import { nitroFov, showNitro } from "../player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor } from "../player/carKinds";
 import { type RoadIndex, buildRoadIndex, onRoad } from "../world/roadIndex";
+import { region } from "../region/active";
 
 export { look };
 /** The fog's GLSL (world/fog.ts): the native shader uses the very same function. */
@@ -1427,7 +1428,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
             if (!r.ok) say(t(`You're £${r.short.toFixed(2)} short.`));
             else if (r.where === "here") say(t(`Repaired and delivered: your car's ${parkNear(walker.pos.x, walker.pos.z, true)}.`));
             else {
-              car = newCar(BEACH_CAR_PARK.x, BEACH_CAR_PARK.z, BEACH_CAR_PARK.heading);
+              car = newCar(CAR_POUND.x, CAR_POUND.z, CAR_POUND.heading);
               stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
               say(t("Repaired: it's waiting for you at the beach car park."));
             }
@@ -2144,7 +2145,7 @@ export function command(line: string): string {
     spots: () => [
       ...me.places.places,
       ...(trainService?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
-      ...(airport ? [{ name: "Llanbedr Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
+      ...(airport ? [{ name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
     ],
     spawn: (kind) => me.spawn(kind),
     combat: fight,
@@ -2235,7 +2236,7 @@ export function createMenu(about: string) {
       },
       teleport: {
         targets: () => [
-          { name: "Castell Harlech", x: 0, z: 30 },
+          ...(region().spots ?? []),
           ...(you?.places.places ?? []).filter((p) => p.kind === "town" || p.kind === "village" || p.kind === "hamlet").map((p) => ({ name: p.name, x: p.x, z: p.z })),
           ...(trainService?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
         ],

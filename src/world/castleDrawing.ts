@@ -12,22 +12,6 @@ export type Tower = { name: string; source: string; x: number; z: number; radius
  * own faces, local to the grid's north-west corner like the blocks' (triangles, unindexed). */
 export type Dressing = { hidden: Uint8Array; positions: Float32Array; normals: Float32Array };
 
-const CLARK = "G.T. Clark, Mediaeval Military Architecture in England vol. 2 (1884): corner towers drums 34 ft (10.4 m) across";
-
-/** Harlech's towers: the corner drums at Clark's 10.4 m across, each centred where its wall best covers the
- * survey's round corner (their 1343 names: docs/castle-reference.md); the gatehouse's front towers and its rear
- * ones (the stair turrets on Pennant's plan) at the survey's own size. */
-export const HARLECH_TOWERS: Tower[] = [
-  { name: "the Chapel tower (north-west)", source: `${CLARK}; centred on the survey's round corner`, x: -24.6, z: -21.1, radius: 5.2 },
-  { name: "the Prison tower (north-east)", source: `${CLARK}; centred on the survey's round corner`, x: 19.5, z: -24.9, radius: 5.2 },
-  { name: "the Weathercock tower (south-west)", source: `${CLARK}; centred on the survey's round corner`, x: -24.8, z: 30, radius: 5.2 },
-  { name: "the Garden tower (south-east)", source: `${CLARK}; centred on the survey's round corner`, x: 19.3, z: 33.4, radius: 5.2 },
-  { name: "the gatehouse's north front tower", source: "the survey: its rounded front and hollow inside, north of the gate passage", x: 23.6, z: -2, radius: 4 },
-  { name: "the gatehouse's south front tower", source: "the survey: its rounded front and hollow inside, south of the gate passage", x: 23.6, z: 10.6, radius: 4 },
-  { name: "the gatehouse's north rear tower", source: "Pennant's plan (1781): the gatehouse's rear stair turrets; placed on the survey", x: 8.6, z: -7.7, radius: 3.5 },
-  { name: "the gatehouse's south rear tower", source: "Pennant's plan (1781): the gatehouse's rear stair turrets; placed on the survey", x: 8.6, z: 14, radius: 3.5 },
-];
-
 /** A merlon's height over the wall-top it stands on, its length along it and the gap (crenel) between two. */
 export const MERLON_HEIGHT = 0.8;
 const MERLON_LENGTH = 1;

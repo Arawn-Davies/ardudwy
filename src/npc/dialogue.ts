@@ -5,23 +5,22 @@
  */
 
 import type { SubstanceId } from "../items/substances";
+import { region } from "../region/active";
+import type { DialogueSet } from "../region/api";
 
 export type Action = "end" | "beg" | "insult" | "buy" | "wanted" | "round";
 export type Choice = { text: string; next?: string; action?: Action };
 export type Node = { say: string; choices: Choice[] };
 export type Tree = Record<string, Node>;
 
+/** The region's lines for its people (regions/<id>/content/dialogue.ts), each set a plain one of the engine's if it has none. */
+const LINES: Partial<Record<DialogueSet, string[]>> = region().dialogue ?? {};
+
 const pick = <T>(list: T[], seed: number, salt = 0) => list[Math.abs(Math.imul(seed + 1, 2654435761) ^ (salt * 97)) % list.length];
 
-const GREETINGS = ["Shwmae!", "Su'mae.", "Prynhawn da.", "Alright?", "Iawn?", "Hiya.", "S'mae, how's it going?", "Hello there."];
-const TIPS = [
-  "The castle, up on the rock. Edward the First had it built, back in twelve-eighties.",
-  "Down to the beach. Follow the path past the golf course and over the dunes.",
-  "Walk up Ffordd Pen Llech if your legs are up to it. Steepest road you'll find.",
-  "The view from the top of town, across to the mountains. Best on a clear day.",
-  "The station's down on the flat, if you're heading up the coast.",
-];
-const CHEERIO = ["Ta-ra.", "Hwyl!", "See you.", "Take care now."];
+const GREETINGS: string[] = LINES.greetings ?? ["Hello."];
+const TIPS: string[] = LINES.tips ?? ["Have a look round. There's plenty to see."];
+const CHEERIO: string[] = LINES.cheerio ?? ["Bye now."];
 
 /** Your state of mind: how drunk (0 to 1) and what you're on (strongest first). */
 export type Mind = { drunk: number; on: SubstanceId[] };
@@ -175,32 +174,10 @@ export function choose(tree: Tree, node: string, index: number): { node?: string
 
 // Indoors: people at home, at work, and in the pub
 
-const STARTLED = [
-  "Who let you in?!",
-  "Oh! You gave me a fright, coming in like that.",
-  "Are you the one about the boiler? You're three weeks late.",
-  "If you're selling something, we're not interested.",
-  "Shut the door, you're letting the heat out.",
-  "Duw, I didn't hear you knock.",
-];
-const TEA = [
-  "Go on then. Milk and two, is it? Sit by there.",
-  "Kettle's just boiled. Mind the dog, he bites.",
-  "I've only got the cheap bags, mind. Don't tell anyone.",
-];
-const GOSSIP = [
-  "Her at number nine's got a new car again. Where's the money coming from, that's what I want to know.",
-  "Train was late again this morning. Ninety-six times out of a hundred, I swear.",
-  "Somebody's been feeding the sheep chips down by the beach. They follow the bus now.",
-  "They lit the castle up lovely last night. You could see it from Porthmadog.",
-  "Planes out of Llanbedr have been flying low again. Shook the plates off the dresser.",
-  "Bridge at Penrhyn was shut for weeks. Telecoms, they said. Telecoms!",
-];
-const HOME = [
-  "Thank you. My mam's, this was. Seventy years in this family.",
-  "Damp, mind. It's always damp. Everything's damp here.",
-  "It's alright. Bit of a view of the castle if you lean out the bathroom window.",
-];
+const STARTLED: string[] = LINES.startled ?? ["Who let you in?!"];
+const TEA: string[] = LINES.tea ?? ["Go on then, I'll put the kettle on."];
+const GOSSIP: string[] = LINES.gossip ?? ["Nothing much happens round here."];
+const HOME: string[] = LINES.home ?? ["Thank you. It's home."];
 
 function residentTree(seed: number): Tree {
   return {
@@ -239,22 +216,9 @@ function residentTree(seed: number): Tree {
   };
 }
 
-const SHOP = [
-  "Can I help you there?",
-  "We close at five, just so you know.",
-  "Are you looking for anything in particular?",
-  "Bore da. Mind the step.",
-];
-const SELLS = [
-  "Bit of everything. Bread, milk, buckets and spades, lottery tickets. Batteries are behind the counter, people kept pinching them.",
-  "Paperwork, mostly. Nobody comes in here for fun.",
-  "Postcards of the castle, fudge, and a tea towel with a sheep on it. Twelve pound.",
-]
-const JOBS = [
-  "Jobs? We can't afford the one we've got.",
-  "Try the chip shop in Porthmadog, they're always short in summer.",
-  "Fill in a form. We'll lose it, but fill it in.",
-];
+const SHOP: string[] = LINES.shop ?? ["Can I help you?"];
+const SELLS: string[] = LINES.sells ?? ["Bits and pieces, mostly."];
+const JOBS: string[] = LINES.jobs ?? ["Busy day."];
 
 function workerTree(seed: number): Tree {
   return {
@@ -272,34 +236,10 @@ function workerTree(seed: number): Tree {
   };
 }
 
-const CRAIC = [
-  "Ah, look who it is! Pull up a stool.",
-  "You're just in time, Dai's about to tell the one about the sheep again.",
-  "Sit down, sit down, we're arguing about the rugby.",
-  "Iechyd da! Who's buying?",
-  "Don't mind him, he's been here since dinner time.",
-];
-const STORIES = [
-  "So there's Gwyn, right, three pints in, swears blind he can swim to Ynys Gifftan. Coastguard had to fetch him off a sandbank in his pants.",
-  "My uncle drove the train to Pwllheli for thirty years. Never once on time. Proudest man you ever met.",
-  "Rail replacement bus took the wrong turn at Talsarnau and ended up at the bottom of someone's drive. Whole bus cheered.",
-  "Last summer a tourist asked me which way the castle was. Standing right under it, he was. Right under it.",
-  "Pont Briwet, they shut it. I drove the long way round for weeks. Forty minutes to go a mile and a half.",
-  "Mari's sheepdog won the trials at the show and then ate the rosette. Still counts, she says.",
-];
-const JOKES = [
-  "What do you call a sheep with no legs? A cloud. Go on, laugh.",
-  "Why don't Welsh trains ever get lost? Because they never leave the station!",
-  "My wife said I should do lunges to stay in shape. That would be a big step forward.",
-  "What's the difference between a Cardi and a coconut? You can get a drink out of a coconut. Don't tell Huw, he's from Aberaeron.",
-  "I told the barman a joke about the train. He said it'd arrive eventually.",
-];
-const BANTER = [
-  "Wales will win the Six Nations. Mark my words. Mark them.",
-  "Best chips are in Porthmadog, and I'll fight anyone who says otherwise.",
-  "Rain's coming in from Llŷn. You can smell it.",
-  "Thirty-one years I've been coming in here. Still haven't got a tab.",
-];
+const CRAIC: string[] = LINES.craic ?? ["Quiet in here tonight."];
+const STORIES: string[] = LINES.stories ?? ["I could tell you stories."];
+const JOKES: string[] = LINES.jokes ?? ["Heard the one about the sheep? Never mind."];
+const BANTER: string[] = LINES.banter ?? ["Your round, is it?"];
 
 function regularTree(seed: number): Tree {
   return {

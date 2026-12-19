@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { region } from "../region/active";
 
 export type Barrier = { id: string; kind: string; points: number[] };
 
@@ -156,14 +157,8 @@ export function buildBarrierGeometry(
   return g;
 }
 
-/**
- * The long boundaries along the lane up to the reservoir: mapped as walls, but barbed-wire fences on the
- * ground (OSM ways, by id).
- */
-export const BARBED_WIRE = new Set([
-  "360086821", "969279641", "969280874", "969298783", "969298786",
-  "969298789", "969298792", "969298795", "969325804", "969580168",
-]);
+/** Ways mapped as walls that are barbed-wire fences on the ground (OSM ids): the region's. */
+export const BARBED_WIRE = new Set(region().barbedWire ?? []);
 
 /** Barriers with those ways turned into barbed wire (kind "barbed"); the rest unchanged. */
 export function withBarbedWire(barriers: Barrier[]): Barrier[] {

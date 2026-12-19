@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from "fs";
 import { describe, expect, test } from "vitest";
 import { refine } from "../../../src/world/castlePlan";
-import { HARLECH_TOWERS } from "../../../src/world/castleDrawing";
+import { harlechTowers as HARLECH_TOWERS } from "../../../regions/gogledd-cymru/content/structures";
 
 // (the survey's own castle, where it's been fetched: public/regions isn't kept in git)
 const SURVEY = "public/regions/gogledd-cymru/structures/castle.bin";

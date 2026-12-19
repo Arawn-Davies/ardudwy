@@ -1,3 +1,6 @@
+import type { Tower } from "../world/castleDrawing";
+import type { CastlePlan } from "../world/castlePlan";
+
 /**
  * A region: one map's content and behaviour, given to the engine, which names no place itself
  * (docs/superpowers/specs/2026-12-19-regions-phase1-toolkit-design.md). A region pack (regions/<id>/index.ts)
@@ -6,6 +9,17 @@
 
 /** The version of this API a pack is written against. */
 export const REGION_API = 1;
+
+/** The sets of lines a region's people say from (src/npc/dialogue.ts strings them into conversations). */
+export type DialogueSet = "greetings" | "tips" | "cheerio" | "startled" | "tea" | "gossip" | "home" | "shop" | "sells" | "jobs" | "craic" | "stories" | "jokes" | "banter";
+
+/** Something said (and given or taken) at a bus stop. */
+export type BusEncounter = { say: string; cash?: number; sanity?: number };
+
+/** A range of world metres [low, high]. */
+export type Span = [number, number];
+/** An airfield's circuit: a point picked in each box (over the town, then out), then round at an x in `roundX`. */
+export type Circuit = { over: { x: Span; z: Span }; out: { x: Span; z: Span }; roundX: Span };
 
 export type View = { x: number; z: number; y: number; yaw: number; pitch: number };
 
@@ -24,4 +38,28 @@ export type Region = {
   bridgeDatum: number;
   /** Where a new game's camera starts. */
   start: View;
+  /** What it says that names its places: the loading screen's lines by language, Welsh (or another language)
+   * for its place names and people. */
+  text?: { loading?: Partial<Record<"en" | "cy", string[]>>; cy?: Record<string, string> };
+  /** Its pubs and bars: the OpenStreetMap building each is in, and its name. */
+  pubs?: { building: number; name: string }[];
+  /** Where a lost car is brought (world metres). */
+  carPound?: { x: number; z: number; heading: number };
+  /** What its people say, by set (each a plain line of the engine's where it has none). */
+  dialogue?: Partial<Record<DialogueSet, string[]>>;
+  /** What people waiting at a bus stop say or do. */
+  busEncounters?: BusEncounter[];
+  /** Its airfield: its name, where its runway is if the built airfield lacks one, and the circuit flown. */
+  airfield?: { name: string; at: { x: number; z: number; heading: number }; circuit: Circuit };
+  /** Named spots to be put down at (the god menu's teleport), besides its towns, stations and pubs. */
+  spots?: { name: string; x: number; z: number }[];
+  /** What the about page says the game is (English). */
+  about?: string;
+  /** Structures the world has (by their name in the manifest) with a measured plan and drawn towers. */
+  structures?: Record<string, { plan: CastlePlan; towers?: Tower[] }>;
+  /** Private land round a water body, reached through one gate (you hold the key): the water's OSM way, the
+   * gate, half the gateway's width, and the wall's line either side of it [x0, z0, x1, z1]. */
+  privateZones?: { water: number; gate: { x: number; z: number }; gatewayHalf: number; wall: [number, number, number, number] }[];
+  /** Ways mapped as walls that are barbed-wire fences on the ground (OSM way ids). */
+  barbedWire?: string[];
 };

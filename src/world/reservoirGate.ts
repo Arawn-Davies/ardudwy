@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GATEWAY_HALF, RESERVOIR_GATE } from "./reservoir";
+import { region } from "../region/active";
 
 /** The reservoir gate's meshes: all of it (`group`), and the leaf that swings on its hinge (`leaf`). */
 export type ReservoirGate = { group: THREE.Group; leaf: THREE.Group };
@@ -17,7 +18,8 @@ export function buildReservoirGate(ground: (x: number, z: number) => number): Re
   const leaf = new THREE.Group();
   const metal = new THREE.MeshStandardMaterial({ color: 0x6b7378, roughness: 0.5, metalness: 0.6 });
   const y0 = ground(RESERVOIR_GATE.x, RESERVOIR_GATE.z);
-  const wallDir = { x: 375.1 - 370.6, z: 181.7 - 182.7 }; // the wall's direction either side of the gateway (OSM way 969279611)
+  const [x0, z0, x1, z1] = region().privateZones?.[0]?.wall ?? [0, 0, 1, 0];
+  const wallDir = { x: x1 - x0, z: z1 - z0 }; // the wall's direction either side of the gateway
   const len = Math.hypot(wallDir.x, wallDir.z);
   const ux = wallDir.x / len, uz = wallDir.z / len;
   const width = GATEWAY_HALF * 2 - 0.2;

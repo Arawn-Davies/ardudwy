@@ -1,9 +1,11 @@
 import type { Road } from "./roads";
 import { roadsOutside, zoneTest } from "./reservoir";
 import type { Airfield } from "./world";
+import { region } from "../region/active";
 
-/** The private reservoir's water (an OpenStreetMap way): no one else goes on its land. */
-export const RESERVOIR_WATER = 331141224;
+/** The region's private water (an OpenStreetMap way): no one else goes on its land. None if it has none
+ * (Task 6 of the regions toolkit makes these the region's hooks: src/region/zones.ts). */
+export const RESERVOIR_WATER = region().privateZones?.[0]?.water;
 
 /** Even-odd: is (x, z) inside the closed outline `pts` (x, z pairs)? */
 export function inPoly(pts: number[], x: number, z: number): boolean {
