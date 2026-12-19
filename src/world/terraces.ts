@@ -1,10 +1,12 @@
 // Terraces as houses: a row of houses mapped as one long building (OpenStreetMap often has a whole terrace as a
 // single way) split into its houses, each with its own door, floor, roof and rooms. The same in both games: the
 // world splits them as it loads, and the bake writes them so for the ports.
+import { region } from "../region/active";
+import { resolvedLook } from "../region/look";
 import { type Building, rectangleOf } from "./buildings";
 
-/** A terraced house's width round Harlech, metres (4.5 to 6 m): a row is split into houses about this wide. */
-const HOUSE = 5.5;
+/** A terraced house's width (the region's; 4.5 to 6 m round Harlech), metres: a row is split into houses about this wide. */
+const HOUSE = resolvedLook(region()).terraceHouse.width;
 /** What a row's mapped as: kinds of houses (not a shop, a pub or a chapel). */
 const HOMES = new Set(["terrace", "house", "residential", "semidetached_house"]);
 /** A building mapped only as a building (`yes`: most of Harlech) is taken for a row of houses only in a street of
@@ -13,7 +15,7 @@ const HOMES = new Set(["terrace", "house", "residential", "semidetached_house"])
 const STREET = 6;
 const NEIGHBOURHOOD = 35;
 const TWO_STOREYS = 5;
-const HOUSE_DEPTH: [number, number] = [5, 12.5]; // (a LiDAR footprint takes in the back extensions: 12 m deep)
+const HOUSE_DEPTH: [number, number] = resolvedLook(region()).terraceHouse.depth; // (a LiDAR footprint takes in the back extensions)
 
 /**
  * `buildings` with each row of houses split into its houses: a building mapped as a terrace, or a home whose

@@ -1,6 +1,7 @@
 import { REGION_API, type Region } from "../../src/region/api";
 import { dialogue } from "./content/dialogue";
 import { about, airfield, barbedWire, carPound, pubs, reservoir, spots } from "./content/places";
+import { look } from "./content/look";
 import { busEncounters } from "./content/services";
 import { harlechPlan, harlechTowers } from "./content/structures";
 import { loadingCy, loadingEn, placesCy } from "./content/text";
@@ -26,5 +27,6 @@ export const gogleddCymru: Region = {
   airfield,
   spots,
   about,
+  look,
   structures: { "Castell Harlech": { plan: harlechPlan, towers: harlechTowers } },
 };

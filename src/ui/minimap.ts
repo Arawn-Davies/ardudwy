@@ -1,5 +1,7 @@
 import { placeRank } from "../world/districts";
 import { t } from "./lang";
+import { region } from "../region/active";
+import { resolvedLook } from "../region/look";
 /**
  * A north-up map in the corner of the screen, centred on you, toggled with N;
  * M opens a large map with a key to every symbol.
@@ -122,7 +124,7 @@ const SIZE = 220; // pixels
 const RANGE = 400; // metres across
 /** The large map's zoom: metres across, from a single street to the whole coast. */
 export const BIG_RANGE_MIN = 200;
-export const BIG_RANGE_MAX = 12000;
+export const BIG_RANGE_MAX = resolvedLook(region()).mapRange; // (the region's: the whole coast)
 /** Closer in than this the map is drawn afresh from the roads and buildings themselves, so each house is sharp. */
 export const BIG_DETAIL_BELOW = 900;
 const BIG_RANGE_START = 1800;

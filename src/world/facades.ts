@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { type Building, isCanopy, roofOf } from "./buildings";
 import { STOREY, floorLevel } from "./storeys";
+import { region } from "../region/active";
+import { resolvedLook } from "../region/look";
 
 /**
  * The fronts of buildings: a front door where the building's door is, and
@@ -18,8 +20,8 @@ const DOOR_H = 2.05;
 const DOOR_CLEAR = 1.0; // metres either side of the door kept free of windows
 const PROUD = { frame: 0.03, glass: 0.045, door: 0.05 }; // metres out from the wall
 
-// Front doors in the colours Welsh terraces are painted.
-const DOOR_COLOURS = [0x1f3a5f, 0x5a1e24, 0x2e4a2e, 0x3a3a3a, 0xf0ece2, 0x6b4a2a, 0x2a5a66, 0x7a6a1e];
+// Front doors in the region's colours.
+const DOOR_COLOURS = resolvedLook(region()).doors;
 
 type Quads = { pos: number[]; nor: number[]; col: number[]; index: number[] };
 const empty = (): Quads => ({ pos: [], nor: [], col: [], index: [] });
@@ -74,8 +76,8 @@ export type Opening = {
 };
 
 /** Where a building's windows and front door go: shared by the outside and the rooms inside. */
-/** The steps' colour: slate, as Harlech's are. */
-const STEP_COLOUR = new THREE.Color(0x6d6f73);
+/** The steps' colour: the region's. */
+const STEP_COLOUR = new THREE.Color(resolvedLook(region()).step);
 
 /** A step up to a door: its rise and its tread, metres (walker.ts takes a 0.2 m rise as a stair, not a wall). */
 export const STEP_RISE = 0.2;

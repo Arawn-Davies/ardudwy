@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { ROOF_COLOUR, WALL_COLOUR } from "../shared/look";
+import { region } from "../region/active";
+import { resolvedLook } from "../region/look";
 
 export type Building = {
   id: number;
@@ -78,8 +80,8 @@ function hashed(id: number, salt: number): number {
   h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0;
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
-// painted houses (Harlech's are as often painted as bare stone): cream, white, pale grey, and a few pastels
-const PAINTS = [0xeae3d2, 0xf2efe8, 0xdcd8cf, 0xe8dcc0, 0xd9e2e3, 0xe9d7cf, 0xe2e6d3];
+// painted houses: the region's paints (regions/<id>: as often painted as bare stone round Harlech)
+const PAINTS = resolvedLook(region()).paints;
 
 /**
  * A building's walls' colour (multiplying their photo): mostly its stone (WALL_COLOUR) a shade lighter or darker,

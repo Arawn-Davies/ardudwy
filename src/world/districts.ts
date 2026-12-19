@@ -1,16 +1,19 @@
 /**
  * Where you are, by name: a named area you're inside (an estate, the castle,
  * the beach...), else the nearest town, village or hamlet within reach of
- * it, else "near" the nearest town or village. Harlech splits into its upper town
- * on the hill and its lower town on the flat. Names come from OpenStreetMap.
+ * it, else "near" the nearest town or village. Where the region says so, a town splits by height into its parts
+ * (Harlech's upper town on the hill and lower town on the flat). Names come from OpenStreetMap.
  */
+
+import { region } from "../region/active";
+import type { RegionLook } from "../region/api";
+import { resolvedLook } from "../region/look";
 
 export type Place = { name: string; kind: string; x: number; z: number };
 export type Area = { name: string; kind: string; points: number[]; size: number };
 export type Places = { places: Place[]; areas: Area[] };
 
 const REACH: Record<string, number> = { town: 1300, village: 700, suburb: 500, neighbourhood: 350, quarter: 350, hamlet: 350, locality: 250 };
-const UPPER_TOWN = 35; // metres above sea level: Harlech's upper town is on the hill, the lower on the flat by the station
 const TOWN_AREAS = new Set(["residential", "recreation_ground", "park"]); // named after where they are
 
 export function parsePlaces(json: unknown): Places {
@@ -63,8 +66,9 @@ export function placeRank(kind: string): number {
   return kind === "town" ? 0 : kind === "village" || kind === "aerodrome" ? 1 : 2;
 }
 
-/** The name of where (x, z) is, standing on ground `y` metres above sea level. */
-export function districtAt(data: Places, x: number, z: number, y: number): string {
+/** The name of where (x, z) is, standing on ground `y` metres above sea level; a town split by height as `split` says
+ * (the region's, unless given; null: not split). */
+export function districtAt(data: Places, x: number, z: number, y: number, split: RegionLook["districts"] | null = resolvedLook(region()).districts ?? null): string {
   const near = settlement(data, x, z);
   const area = data.areas.find((a) => inside(a.points, x, z));
   if (area) return TOWN_AREAS.has(area.kind) && near ? `${area.name}, ${near.name}` : area.name;
@@ -82,6 +86,6 @@ export function districtAt(data: Places, x: number, z: number, y: number): strin
     }
     return closest ? `Near ${closest.name}` : "Open country";
   }
-  if (near.kind === "town") return `${near.name} · ${y >= UPPER_TOWN ? "Upper Town" : "Lower Town"}`;
+  if (near.kind === "town" && split) return `${near.name} · ${y >= split.splitAbove ? split.upper : split.lower}`;
   return near.name;
 }

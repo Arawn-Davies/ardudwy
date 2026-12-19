@@ -21,6 +21,22 @@ export type Span = [number, number];
 /** An airfield's circuit: a point picked in each box (over the town, then out), then round at an x in `roundX`. */
 export type Circuit = { over: { x: Span; z: Span }; out: { x: Span; z: Span }; roundX: Span };
 
+/** How a region dresses its buildings and names its towns' parts (each part optional: src/region/look.ts). */
+export type RegionLook = {
+  /** House paints (sRGB). */
+  paints?: number[];
+  /** Front door colours (sRGB). */
+  doors?: number[];
+  /** The colour of the steps up to doors (sRGB). */
+  step?: number;
+  /** A terraced house's width along its row, and the depths [shallow, deep] a row of them is taken to have. */
+  terraceHouse?: { width: number; depth: [number, number] };
+  /** Towns split by height: above `splitAbove` metres the `upper` part, else the `lower`. */
+  districts?: { splitAbove: number; upper: string; lower: string };
+  /** The big map's widest zoom, metres across. */
+  mapRange?: number;
+};
+
 export type View = { x: number; z: number; y: number; yaw: number; pitch: number };
 
 export type Region = {
@@ -60,6 +76,8 @@ export type Region = {
   /** Private land round a water body, reached through one gate (you hold the key): the water's OSM way, the
    * gate, half the gateway's width, and the wall's line either side of it [x0, z0, x1, z1]. */
   privateZones?: { water: number; gate: { x: number; z: number }; gatewayHalf: number; wall: [number, number, number, number] }[];
+  /** How it dresses its buildings and names its towns' parts. */
+  look?: RegionLook;
   /** Ways mapped as walls that are barbed-wire fences on the ground (OSM way ids). */
   barbedWire?: string[];
 };
