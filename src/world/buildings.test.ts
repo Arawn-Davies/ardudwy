@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
-import { buildBuildingGeometries, parseBuildings } from "./buildings";
+import { buildBuildingGeometries, canopySolids, parseBuildings } from "./buildings";
+import { facadeLayout } from "./facades";
+import { HEADROOM, inTheWay } from "./obstacles";
 
 const sq = (pts: number[]) => ({ id: 1, base: 0, top: 6, points: pts });
 const CCW = [0, 0, 10, 0, 10, 10, 0, 10];
@@ -189,4 +191,40 @@ test("houses side by side don't read as one block: each its own colour, walls an
   }
   expect(stackCount).toBe(2);
   expect(WALL_COLOUR).toBeGreaterThan(0);
+});
+
+// a filling station's canopy (OpenStreetMap building=roof): a roof on posts, no walls
+const canopy = { id: 9, base: 10, top: 15, kind: "roof", points: [0, 0, 20, 0, 20, 12, 0, 12] };
+
+test("a canopy is drawn as a roof on posts: nothing between the posts below its underside", () => {
+  const { walls } = buildBuildingGeometries([canopy], 0.5);
+  const [{ bottom: under }] = canopySolids(canopy);
+  const p = walls.getAttribute("position");
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i);
+    const atAPost = (Math.min(x, 20 - x) < 0.6 && Math.min(z, 12 - z) < 0.6);
+    if (!atAPost) expect(p.getY(i)).toBeGreaterThanOrEqual(under - 1e-6);
+  }
+});
+
+test("a car drives under a canopy but not through its posts; a house is still in its way", () => {
+  const feet = canopy.base;
+  const blocks = inTheWay(new Map(canopySolids(canopy).map((s) => [s.points, s])), feet);
+  const [slab, ...posts] = canopySolids(canopy);
+  expect(slab.bottom).toBeGreaterThanOrEqual(feet + HEADROOM);
+  expect(slab.top).toBe(canopy.top);
+  expect(blocks(slab.points)).toBe(false);
+  expect(posts.length).toBe(4);
+  for (const post of posts) expect(blocks(post.points)).toBe(true);
+  expect(canopySolids({ ...canopy, kind: "house" })).toEqual([]);
+});
+
+test("a canopy measured too low for a car is raised to clear one", () => {
+  const [slab] = canopySolids({ ...canopy, top: 11.5 });
+  expect(slab.bottom).toBeGreaterThanOrEqual(canopy.base + HEADROOM);
+  expect(slab.top).toBeGreaterThan(slab.bottom);
+});
+
+test("a canopy has no windows or door", () => {
+  expect(facadeLayout({ ...canopy, door: [10, 0] }, () => canopy.base)).toEqual({ windows: [] });
 });

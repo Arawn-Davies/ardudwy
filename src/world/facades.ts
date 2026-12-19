@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type Building, roofOf } from "./buildings";
+import { type Building, isCanopy, roofOf } from "./buildings";
 import { STOREY, floorLevel } from "./storeys";
 
 /**
@@ -144,6 +144,7 @@ export function facadeLayout(
   b: Building,
   groundHeight: (x: number, z: number) => number,
 ): { windows: Opening[]; door?: Opening } {
+  if (isCanopy(b)) return { windows: [] }; // (a roof on posts: no walls to put them in)
   const n = b.points.length / 2;
   const px = (i: number) => b.points[(i % n) * 2];
   const pz = (i: number) => b.points[(i % n) * 2 + 1];

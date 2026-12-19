@@ -540,3 +540,13 @@ test("going somewhere fetches its detailed tiles, and leaving drops them back to
   // the near tiles, now 4 km behind, are dropped
   expect(world.groundHeight(1, 1)).toBeCloseTo(60, 1);
 });
+
+test("a canopy's roof is a block raised off the ground, on posts that stand on it", async () => {
+  const canopy = JSON.stringify({ buildings: [{ id: 7, base: 0, top: 5, kind: "roof", points: [0, 0, 3, 0, 3, 3, 0, 3] }] });
+  const { solid, solidBottoms } = await loadNear({ ...manifest, buildings: { file: "buildings.json" } }, "world/", async (url) =>
+    url.endsWith("buildings.json") ? text(canopy) : grid(5),
+  );
+  expect(solid.length).toBe(5);
+  expect(solidBottoms[0]).toBeGreaterThan(2);
+  expect(solidBottoms.slice(1)).toEqual([-Infinity, -Infinity, -Infinity, -Infinity]);
+});

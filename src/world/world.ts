@@ -3,7 +3,7 @@ import { COVER_COLOURS, SEA_LEVEL, STRUCTURE_COLOUR } from "../shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GATEWAY_HALF, RESERVOIR_GATE, cutGateway } from "./reservoir";
 import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, addGates, buildPostAndRail, openAtRoads, parseBarriers, withBarbedWire } from "./barriers";
-import { type Building, buildBuildingGeometries, parseBuildings } from "./buildings";
+import { type Building, buildBuildingGeometries, canopySolids, parseBuildings } from "./buildings";
 import { type Chunk, free, groupByChunk, splitAtTiles } from "./chunks";
 import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildSurface, deckAt } from "./bridges";
 import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
@@ -728,6 +728,16 @@ export async function loadWorld(
       // (a row of houses mapped as one building split into its houses, terraces.ts)
       const all = splitTerraces(parseBuildings(JSON.parse(text))).map((b) => buildingOnFloor(b, groundHeight));
       for (const building of all) {
+        // a canopy (a roof on posts): its roof raised off the ground, walked and driven under, and its posts
+        const canopy = canopySolids(building);
+        if (canopy.length) {
+          for (const c of canopy) {
+            solid.push(c.points);
+            solidBottoms.push(c.bottom);
+            solidTops.push(c.top);
+          }
+          continue;
+        }
         solid.push(building.points);
         solidBottoms.push(-Infinity);
         solidTops.push(building.top);
