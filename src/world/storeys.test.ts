@@ -120,3 +120,16 @@ test("on a very steep plot the floor's no more than a flight of 12 steps (2.4 m)
   expect((b as Building).floor! - steep(4, 6)).toBeLessThanOrEqual(2.4 + 1e-6);
   expect(roofOf(b).eaves - planOf(b, steep).floor0).toBeGreaterThanOrEqual(2.3);
 });
+
+test("a door is no more steps above the road's edge than fit in front of it before the road", async () => {
+  const { buildingOnFloor } = await import("./storeys");
+  // a house up a slope, its uphill ground 3 m above the street at its door
+  const house: Building = { id: 1, base: 0, top: 8, kind: "house", door: [5, 0], points: [0, 0, 10, 0, 10, 8, 0, 8] };
+  const slope = (_x: number, z: number) => z * 0.375;
+  // all the room it likes: as before, up to a flight of 2.4 m
+  expect(buildingOnFloor(house, slope).floor).toBeCloseTo(2.4, 6);
+  // the road's edge 1.2 m from the door: four steps of 0.2 m fit (0.28 m treads), so the door's 0.8 m up
+  expect(buildingOnFloor(house, slope, () => 0.8).floor).toBeCloseTo(0.8, 6);
+  // straight onto the road: level with it
+  expect(buildingOnFloor(house, slope, () => 0).floor).toBeCloseTo(0, 6);
+});

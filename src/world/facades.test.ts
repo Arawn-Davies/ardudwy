@@ -164,3 +164,17 @@ test("down a street falling away from the door, the flight goes on down until it
   const lowest = Math.min(fall(5, Math.min(...zs)), fall(5, Math.max(...zs)));
   expect(last.top - lowest, "the bottom step: a step up from the ground, not a wall").toBeLessThanOrEqual(STEP_RISE + 0.15);
 });
+
+test("a flight never runs out onto a road: it stops at the kerb, however far the street falls away", () => {
+  // the street falling away as steeply as the flight descends: on its own the flight would run to its 20 steps
+  const fall = (_x: number, z: number) => (z < 3 ? 2 : z < 6.2 ? 0 : -(z - 6.2) * 0.72);
+  expect(doorSteps(house, fall).length).toBe(20);
+  // a road whose kerb is 1.5 m out from the house's front (z 7.5 on)
+  const onRoad = (_x: number, z: number) => z >= 7.5;
+  const steps = doorSteps(house, fall, onRoad);
+  expect(steps.length).toBeGreaterThan(0);
+  for (const st of steps) {
+    const zs = st.points.filter((_, i) => i % 2 === 1);
+    expect(Math.max(...zs), "no step on the road").toBeLessThanOrEqual(7.5 + 1e-6);
+  }
+});

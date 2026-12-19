@@ -13,8 +13,9 @@ import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } fro
 import { buildStructureGeometry, fillDropouts } from "./structures";
 import { type CastleGrid, archOver, carveWalks, layStairs, refine } from "./castlePlan";
 import { dressCastle } from "./castleDrawing";
-import { doorSteps, doorWays, buildFacadeGeometries, facadeLayout } from "./facades";
+import { MAX_STEPS, STEP_RISE, STEP_TREAD, doorSteps, doorWays, buildFacadeGeometries, facadeLayout } from "./facades";
 import { buildingOnFloor } from "./storeys";
+import { roadRoom } from "./roadRoom";
 import { splitTerraces } from "./terraces";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
@@ -31,6 +32,32 @@ import { region } from "../region/active";
 import { tileKey, tileOf, tileOrigin } from "./tileGrid";
 import { usableAirfield } from "./usableAirfield";
 export { usableAirfield };
+
+/**
+ * A building measured up from its floor (storeys.ts buildingOnFloor), its door no higher than its flight of steps
+ * allows above the way it meets: the room straight out from the door, the flight's width, before a road, a pavement,
+ * a path or public steps, as many treads as fit there over that way's edge. Its flight ends at the kerb (doorSteps
+ * stops there), never across it, and reaches the ground where it does.
+ */
+export function floorForDoor(roads: Road[], groundHeight: (x: number, z: number) => number) {
+  const kerb = roadRoom(roads, 1, "every way");
+  const onWay = (x: number, z: number) => kerb(x, z).room === 0;
+  const reach = MAX_STEPS * STEP_TREAD + STEP_TREAD; // (as far as a flight can ever run)
+  return <B extends Building>(b: B) => {
+    const door = b.door ? facadeLayout(b, groundHeight).door : undefined;
+    if (!door) return buildingOnFloor(b, groundHeight);
+    const { x, z, ux, uz, nx, nz, w } = door;
+    const half = (w + 0.4) / 2;
+    const blocked = (o: number) => [-half, 0, half].some((a) => onWay(x + ux * a + nx * o, z + uz * a + nz * o));
+    let room = 0;
+    while (room < reach && !blocked(room + 0.05)) room += 0.05;
+    if (room >= reach) return buildingOnFloor(b, groundHeight);
+    // (over the lower of the ground at the kerb and a tread past it: a road falling away from the wall)
+    const kerbGround = Math.min(groundHeight(x + nx * room, z + nz * room), groundHeight(x + nx * (room + STEP_TREAD), z + nz * (room + STEP_TREAD)));
+    const top = kerbGround + Math.floor(room / STEP_TREAD + 1e-9) * STEP_RISE;
+    return buildingOnFloor(b, groundHeight, () => top);
+  };
+}
 
 export type Airfield = {
   runways: { points: number[]; width: number }[];
@@ -723,12 +750,18 @@ export async function loadWorld(
   } catch {
     airfield = undefined;
   }
+  // whether a point's on a mapped way (set with the buildings: their flights of steps stop at the kerb)
+  let onRoad: ((x: number, z: number) => boolean) | undefined;
   if (manifest.buildings) {
     try {
       const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.buildings.file));
       // (each measured up from its floor: on a slope, its rooms and its uphill wall keep their height)
       // (a row of houses mapped as one building split into its houses, terraces.ts)
-      const all = splitTerraces(parseBuildings(JSON.parse(text))).map((b) => buildingOnFloor(b, groundHeight));
+      // (and its door no more steps above the road's edge than fit before the road: a flight never runs across it)
+      const all = splitTerraces(parseBuildings(JSON.parse(text))).map(floorForDoor(roadList, groundHeight));
+      // (whether a point's on a road, a footway, a path or public steps: a door's flight stops at the kerb)
+      const kerb = roadRoom(roadList, 1, "every way");
+      onRoad = (x: number, z: number) => kerb(x, z).room === 0;
       for (const building of all) {
         // a canopy (a roof on posts): its roof raised off the ground, walked and driven under, and its posts
         const canopy = canopySolids(building);
@@ -745,7 +778,7 @@ export async function loadWorld(
         solidTops.push(building.top);
         // the steps up to its door: solid, walked up (each a riser), standing on the ground below (not down to
         // the ground's bottom: the walk network's paths go past them)
-        for (const st of doorSteps(building, groundHeight)) {
+        for (const st of doorSteps(building, groundHeight, onRoad)) {
           solid.push(st.points);
           solidBottoms.push(st.bottom);
           solidTops.push(st.top);
@@ -784,7 +817,7 @@ export async function loadWorld(
         wallMesh.name = `buildings:walls:${key}`;
         const roofMesh = new THREE.Mesh(roofs, roofMaterial);
         roofMesh.name = `buildings:roofs:${key}`;
-        const facade = buildFacadeGeometries(list, groundHeight);
+        const facade = buildFacadeGeometries(list, groundHeight, onRoad);
         const glassMesh = new THREE.Mesh(facade.glass, glassMaterial);
         glassMesh.name = `buildings:glass:${key}`;
         // window frames and doors in one mesh (the frames painted by vertex colour): one draw, not two;
@@ -825,7 +858,7 @@ export async function loadWorld(
       const airLines = airfield ? [...airfield.runways.map((r) => ({ kind: "runway", ...r })), ...airfield.taxiways.map((t) => ({ kind: "taxiway", ...t }))] : [];
       // never across a road or path (a gap wherever one does), and a gate in every field and yard
       // (and a gate where a house's flight of steps goes out through its garden wall: facades.ts doorWays)
-      const ways = doorWays(buildingList, groundHeight);
+      const ways = doorWays(buildingList, groundHeight, onRoad);
       // (and a gateway in each private zone's wall, where its gate hangs: the region's)
       let all = addGates(openAtRoads(withBarbedWire(parseBarriers(JSON.parse(text))), [...roadList, ...airLines, ...ways], airfield?.aprons ?? []), roadList);
       for (const z of region().privateZones ?? []) all = all.flatMap((b) => cutGateway(b.points, z.gate, z.gatewayHalf).map((points) => ({ ...b, points })));

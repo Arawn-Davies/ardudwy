@@ -561,3 +561,47 @@ test("an airfield with no runways is no airfield (a region without one: no fleet
   const world = await loadNear({ ...manifest }, "world/", async (url) => (url.endsWith("airfield.json") ? text(empty) : grid(5)));
   expect(world.airfield).toBeUndefined();
 });
+
+test("a door up a slope above a lane falling away: its flight ends at the lane's edge, not out across it", async () => {
+  const { doorSteps } = await import("./facades");
+  // the ground falling away from the house (z 0 to 8) down to the lane in front (z < 0)
+  const slope = (_x: number, z: number) => 0.375 * z;
+  const house = { id: 1, base: 0, top: 9, kind: "house", door: [5, 0] as [number, number], points: [0, 0, 10, 0, 10, 8, 0, 8] };
+  const lane = { id: "9:0", kind: "residential", width: 5, points: [-20, -6.5, 30, -6.5] };
+  const { roadRoom } = await import("./roadRoom");
+  const { floorForDoor } = await import("./world");
+  const placed = floorForDoor([lane], slope)(house);
+  // the lane's edge 4 m in front of the door, 1.5 m below it: the flight (as the world lays it, stopping at the kerb)
+  // ends there, its last step no more than a step off the ground
+  const kerb = roadRoom([lane], 1, "every way");
+  const steps = doorSteps(placed, slope, (x, z) => kerb(x, z).room === 0);
+  const reach = roadRoom([lane], 10)(5, 0).room;
+  expect(reach).toBeCloseTo(4, 6);
+  expect(steps.length * 0.28).toBeLessThanOrEqual(reach + 1e-6);
+  const last = steps[steps.length - 1];
+  expect(last.top - slope(5, Math.min(...last.points.filter((_, i) => i % 2 === 1)))).toBeLessThanOrEqual(0.45);
+});
+
+test("a flight of steps stops at a footway too, and a door with a footway at it is level with it", async () => {
+  const { doorSteps } = await import("./facades");
+  const { floorForDoor } = await import("./world");
+  const slope = (_x: number, z: number) => 0.375 * z;
+  const house: import("./buildings").Building = { id: 1, base: 0, top: 9, kind: "house", door: [5, 0], points: [0, 0, 10, 0, 10, 8, 0, 8] };
+  // a pavement along the front, its edge 0.5 m out (z -0.5)
+  const pavement = { id: "8:0", kind: "footway", width: 2, points: [-20, -1.5, 30, -1.5] };
+  const placed = floorForDoor([pavement], slope)(house);
+  expect(placed.floor!).toBeLessThanOrEqual(slope(5, -0.5) + 0.2 + 1e-6); // (one tread fits: no more than a riser above the pavement's edge)
+  expect(doorSteps(placed, slope).length).toBeLessThanOrEqual(2);
+});
+
+test("a door's height comes from the room straight out in front of it, not from a way off to its side", async () => {
+  const { floorForDoor } = await import("./world");
+  const slope = (_x: number, z: number) => 0.375 * z;
+  const house: import("./buildings").Building = { id: 1, base: 0, top: 9, kind: "house", door: [5, 0], points: [0, 0, 10, 0, 10, 8, 0, 8] };
+  // a footpath 2.3 m to the side of the door (x 2.7 to the edge), running out past the front: clear of the flight
+  const beside = { id: "7:0", kind: "footway", width: 1, points: [2.2, -10, 2.2, 0] };
+  expect(floorForDoor([beside], slope)(house).floor!).toBeCloseTo(floorForDoor([], slope)(house).floor!, 6);
+  // the same path across the front, 2 m out: the door's no higher than the steps in those 2 m (7 treads)
+  const across = { id: "7:0", kind: "footway", width: 1, points: [-10, -2.5, 20, -2.5] };
+  expect(floorForDoor([across], slope)(house).floor!).toBeLessThanOrEqual(slope(5, -2) + 7 * 0.2 + 1e-6);
+});
