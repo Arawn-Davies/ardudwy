@@ -23,4 +23,6 @@ test("the address picks the region by its id; an unknown one falls back to the d
   const warned: string[] = [];
   expect(regionFrom("?region=nowhere-land", (m) => warned.push(m)).id).toBe("gogledd-cymru");
   expect(warned.join()).toMatch(/nowhere-land/);
+  // (names every object has: never taken for a pack, or the page loads nothing)
+  for (const id of ["__proto__", "constructor", "toString"]) expect(regionFrom(`?region=${id}`, () => {}).id).toBe("gogledd-cymru");
 });

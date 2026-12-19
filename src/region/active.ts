@@ -15,19 +15,16 @@ export const DEFAULT_REGION = "gogledd-cymru";
 /** The region an address's query names (`?region=<id>`), else the default; an id no pack has is warned of. */
 export function regionFrom(search: string, warn: (message: string) => void = console.warn): Region {
   const id = new URLSearchParams(search).get("region");
-  if (id && PACKS[id]) return PACKS[id];
+  if (id && Object.hasOwn(PACKS, id)) return PACKS[id];
   if (id) warn(`region "${id}": no such region pack; playing ${DEFAULT_REGION}`);
   return PACKS[DEFAULT_REGION];
 }
 
 /**
  * The region being played: one per run (a page, or a native session), decided here as this module is first
- * loaded. Modules read it as they load (the sea's level, the pubs...), before any page code runs, so the page's
- * address is read here and not by the page.
+ * loaded, and never changed (going to another region is a new page or session). Modules read it as they load (the
+ * sea's level, the pubs...), before any page code runs, so the page's address is read here and not by the page.
  */
-let active: Region = regionFrom((globalThis as { location?: { search?: string } }).location?.search ?? "");
+const active: Region = regionFrom((globalThis as { location?: { search?: string } }).location?.search ?? "");
 
 export const region = (): Region => active;
-export const setRegion = (r: Region): void => {
-  active = r;
-};

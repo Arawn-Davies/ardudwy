@@ -1788,7 +1788,7 @@ async function start(): Promise<void> {
       spots: () => [
         ...places.places,
         ...(rail?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
-        { name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z },
+        ...(world.airfield ? [{ name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
       ],
       spawn,
       combat,
@@ -2803,7 +2803,7 @@ async function start(): Promise<void> {
         cash: cashDrops,
         bikes: bikes.map((b) => ({ x: b.x, z: b.z, shown: b.mesh.visible })),
         busStops,
-        airfield: { x: airport.apron.x, z: airport.apron.z - 60 },
+        airfield: world.airfield ? { x: airport.apron.x, z: airport.apron.z - 60 } : undefined,
         parkedAircraft: fleet.filter((f) => !f.craft.wrecked && f.craft.grounded).map((f) => f.craft),
         coaches: coachService.running(),
         dealers: [...dealers].map((i) => pedestrians[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, walkGraph)),

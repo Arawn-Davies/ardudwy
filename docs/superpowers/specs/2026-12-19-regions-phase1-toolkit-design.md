@@ -57,9 +57,13 @@ A region is one object of type `Region`. The web game and `port.ts` (QuickJS) bo
 
 - **Hooks.** Hooks are plain functions with engine state passed in. Each place where `main.ts` and `port.ts`
   each carry a copy of Dewi or the reservoir becomes one shared engine module that calls the hook.
-- **Engine-side lookup.** `src/region/active.ts` provides `region()` and `setRegion(r)`. It defaults to the
-  bundled `gogledd-cymru` pack. Constants that modules read at import time become reads made when they're
-  used.
+- **Engine-side lookup.** `src/region/active.ts` provides `region()`, decided once as that module loads, from
+  `?region=<id>` on the web or the default `gogledd-cymru` (amended 2026-12-19, after review).
+  - One region per run: going to another region is a new page or native session (Phase 4's flight between maps
+    loads the other region that way).
+  - Engine modules read the region as they load, so there's no `setRegion`.
+  - A pack may take values only from engine modules that don't read the region as they load. A test holds
+    this; anything else would be read before it was made.
 
 ## The starter kit
 

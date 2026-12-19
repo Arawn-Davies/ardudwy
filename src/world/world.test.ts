@@ -550,3 +550,14 @@ test("a canopy's roof is a block raised off the ground, on posts that stand on i
   expect(solidBottoms[0]).toBeGreaterThan(2);
   expect(solidBottoms.slice(1)).toEqual([-Infinity, -Infinity, -Infinity, -Infinity]);
 });
+
+test("an airfield with no runways is no airfield (a region without one: no fleet parked at its start)", async () => {
+  const { usableAirfield } = await import("./world");
+  expect(usableAirfield({ runways: [], taxiways: [], aprons: [], hangars: [] })).toBeUndefined();
+  expect(usableAirfield(null)).toBeUndefined();
+  const one = { runways: [{ points: [0, 0, 0, 100], width: 30 }], taxiways: [], aprons: [], hangars: [] };
+  expect(usableAirfield(one)).toBe(one);
+  const empty = JSON.stringify({ runways: [], taxiways: [], aprons: [], hangars: [] });
+  const world = await loadNear({ ...manifest }, "world/", async (url) => (url.endsWith("airfield.json") ? text(empty) : grid(5)));
+  expect(world.airfield).toBeUndefined();
+});

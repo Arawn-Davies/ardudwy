@@ -29,6 +29,8 @@ import { graphicsWanted } from "../ui/graphics";
 const photos = () => typeof document !== "undefined" && detailWanted() && graphicsWanted().surfaces === "photos";
 import { region } from "../region/active";
 import { tileKey, tileOf, tileOrigin } from "./tileGrid";
+import { usableAirfield } from "./usableAirfield";
+export { usableAirfield };
 
 export type Airfield = {
   runways: { points: number[]; width: number }[];
@@ -714,11 +716,10 @@ export async function loadWorld(
     }
   }
 
-  // Llanbedr airfield (runways, taxiways, aprons, hangars), if it's been built
+  // the region's airfield (runways, taxiways, aprons, hangars), if it has one and it's been built
   let airfield: Airfield | undefined;
   try {
-    airfield = JSON.parse(new TextDecoder().decode(await fetchBuf(baseUrl + "airfield.json"))) as Airfield;
-    if (!airfield?.runways) airfield = undefined;
+    airfield = usableAirfield(JSON.parse(new TextDecoder().decode(await fetchBuf(baseUrl + "airfield.json"))));
   } catch {
     airfield = undefined;
   }

@@ -62,6 +62,7 @@ import { CAR_POUND, recover, recoveryLines } from "../game/recovery";
 import { roadSpots } from "../player/parking";
 import { fogModel } from "../world/fog";
 import type { Airfield } from "../world/world";
+import { usableAirfield } from "../world/usableAirfield";
 import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pubs";
 import { CRIME } from "../combat/wanted";
 import { type Mind, treeFor } from "../npc/dialogue";
@@ -315,8 +316,7 @@ const surfaceOver = (floorAt: FloorAt, x: number, z: number) => waterSurface(x, 
 const wetAt = (floorAt: FloorAt, x: number, z: number) => surfaceOver(floorAt, x, z) !== undefined;
 
 export function setAirfield(json: unknown): number {
-  const a = json as Airfield;
-  airfieldData = a?.runways ? a : undefined;
+  airfieldData = usableAirfield(json); // (none without a runway: the web game's rule)
   return airfieldData?.runways.length ?? 0;
 }
 
@@ -2146,7 +2146,7 @@ export function command(line: string): string {
     spots: () => [
       ...me.places.places,
       ...(trainService?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
-      ...(airport ? [{ name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
+      ...(airport && airfieldData ? [{ name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
     ],
     spawn: (kind) => me.spawn(kind),
     combat: fight,
@@ -2779,7 +2779,7 @@ export function mapMarks(): string {
     weapons: loot?.weaponPickups,
     cash: loot?.cashDrops,
     bikes: bikes.map((b) => ({ x: b.x, z: b.z, shown: b.mesh.visible })),
-    airfield: airport ? { x: airport.apron.x, z: airport.apron.z - 60 } : undefined,
+    airfield: airport && airfieldData ? { x: airport.apron.x, z: airport.apron.z - 60 } : undefined,
     parkedAircraft: airport?.fleet.filter((f) => !f.craft.wrecked && f.craft.grounded).map((f) => f.craft),
     dealers: people ? [...people.dealers].map((i) => people.peds[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, people.graph)) : [],
     police: people ? people.peds.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, people.graph)) : [],
