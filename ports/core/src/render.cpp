@@ -75,6 +75,7 @@ layout(location = 8) in vec3 aTint;
 #endif
 uniform mat4 uViewProj;
 uniform mat4 uModel;
+uniform vec3 uEye;
 out vec3 vNormal;
 out vec3 vColour;
 out vec3 vWorld;
@@ -87,8 +88,8 @@ void main() {
   mat4 m = uModel;
   vColour = aColour;
 #endif
-  vec4 w = m * vec4(aPos, 1.0);
-  vWorld = w.xyz;
+  vec4 w = m * vec4(aPos, 1.0);  // (relative to the camera: uModel has the camera taken out, Renderer::relative)
+  vWorld = w.xyz + uEye;
   vNormal = mat3(m) * aNormal;
   vGlow = aGlow;
   gl_Position = uViewProj * w;
@@ -263,9 +264,17 @@ void Renderer::look(const Program& p, int k) {
   glActiveTexture(GL_TEXTURE0);
 }
 
+glm::mat4 Renderer::relative(const glm::mat4& model) const {
+  glm::dmat4 d(model);
+  d[3][0] -= double(frame_.eye.x);
+  d[3][1] -= double(frame_.eye.y);
+  d[3][2] -= double(frame_.eye.z);
+  return glm::mat4(d);
+}
+
 void Renderer::use(const Program& p) {
   glUseProgram(p.id);
-  glUniformMatrix4fv(p.viewProj, 1, GL_FALSE, glm::value_ptr(frame_.viewProj));
+  glUniformMatrix4fv(p.viewProj, 1, GL_FALSE, glm::value_ptr(frame_.viewProjRel));
   glUniform3fv(p.sun, 1, glm::value_ptr(frame_.sunDir));
   glUniform3fv(p.sky, 1, glm::value_ptr(frame_.sky));
   glUniform3fv(p.eye, 1, glm::value_ptr(frame_.eye));
@@ -324,7 +333,8 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod,
     glPolygonOffset(4, 4);
   }
   if (m.twoSided) glDisable(GL_CULL_FACE);
-  glUniformMatrix4fv(plain_.model, 1, GL_FALSE, glm::value_ptr(model));
+  const glm::mat4 rel = relative(model);
+  glUniformMatrix4fv(plain_.model, 1, GL_FALSE, glm::value_ptr(rel));
   glBindVertexArray(m.vao);
   const bool coarse = lod > 0 && lod <= int(m.lods.size());
   const int n = coarse ? m.lods[size_t(lod - 1)].second : m.count;
@@ -402,7 +412,8 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
   use(instanced_);
   look(instanced_, lk);
   plainLook_ = -2;  // (its textures are bound now: the plain program's look, cached, binds its own again)
-  glUniformMatrix4fv(instanced_.model, 1, GL_FALSE, glm::value_ptr(model));
+  const glm::mat4 rel = relative(model);
+  glUniformMatrix4fv(instanced_.model, 1, GL_FALSE, glm::value_ptr(rel));
   const bool see = alpha < 1;
   if (see || unlit) glUniform2f(instanced_.mat, alpha, unlit ? 1.0f : 0.0f);
   if (see) {

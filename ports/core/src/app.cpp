@@ -445,6 +445,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   const glm::vec3 look(view_.lookX, view_.lookY, view_.lookZ);
   const glm::vec3 up = glm::vec3(glm::rotate(glm::mat4(1), roll, glm::normalize(look - eye)) * glm::vec4(0, 1, 0, 0));
   f.viewProj = proj * glm::lookAt(eye, look, up);
+  f.viewProjRel = proj * glm::lookAt(glm::vec3(0), look - eye, up);  // (the meshes are drawn camera-relative)
   viewProj_ = f.viewProj;
   f.eye = eye;
   // the light, from the web game's sky: the sun where the clock puts it, the weather's haze

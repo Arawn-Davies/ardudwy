@@ -41,7 +41,8 @@ struct Mesh {
 };
 
 struct Frame {
-  glm::mat4 viewProj;
+  glm::mat4 viewProj;     // world to clip (for culling, and what's drawn in world coordinates: text)
+  glm::mat4 viewProjRel;  // the same with the camera at the origin: meshes are drawn camera-relative (relative())
   glm::vec3 eye;
   glm::vec3 sunDir;  // towards the sun
   glm::vec3 sky;     // fog and sky colour
@@ -100,6 +101,9 @@ class Renderer {
   void look(const Program& p, int k);
   Program plain_, instanced_;
   void use(const Program& p);
+  /** A model matrix with the camera's position taken out (in double precision): drawn with viewProjRel, every
+   * vertex is a small number however far from the world's origin (float32 steps are 4-8 mm 40-130 km out). */
+  glm::mat4 relative(const glm::mat4& model) const;
   Frame frame_{};
 };
 
