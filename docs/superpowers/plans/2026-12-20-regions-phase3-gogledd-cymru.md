@@ -60,6 +60,24 @@ area along its line.
 
 Then refresh OSM, `fetch`, `build` and rebake as in Task 1. Take shots of each town.
 
+### Task 2b: Ynys Môn (Anglesey), the whole island (owner, 2026-12-20)
+
+The whole island in Gogledd Cymru (one region: driven to over the Menai bridges), its LiDAR and OpenStreetMap:
+
+| Area | Box |
+|---|---|
+| Ynys Môn | `[222000, 363000, 266000, 396000]` |
+
+- Holyhead (Caergybi) and Holy Island, RAF Valley, Llanfairpwllgwyngyll, Menai Bridge, Beaumaris, Amlwch,
+  Llangefni, Benllech, Rhosneigr: towns and places from the map, as the rest.
+- RAF Valley's runways come in with the island's map. The arrival from another region names its airfield
+  (Llanbedr) in the region's own config, not "the longest runway", so adding Valley doesn't move it.
+- The Menai Suspension Bridge and the Britannia Bridge: driven across (the bridge drive covers them).
+- Big area: built with the LiDAR roofs read in pieces (the county-scale fix).
+
+Note (2026-12-20): Denbighshire is in the roadmap's scope but no task here covers it yet (Denbigh, Ruthin,
+Llangollen, Rhyl, Prestatyn): a task of its own after Anglesey.
+
 ### Task 3: The towns' life
 
 - Each new town gets its shops, pubs and people from the map, as Harlech's do.
