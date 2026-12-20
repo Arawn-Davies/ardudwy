@@ -651,3 +651,25 @@ test("held by sector: only the sectors near you are in the world, and they come 
   expect(world.chunks.filter((c) => c.parent.name === "roads" || c.parent.name === "buildings").some((c) => c.x < S)).toBe(false);
   expect(world.chunks.filter((c) => c.parent.name === "roads").length).toBeGreaterThan(0);
 });
+
+test("a path built before the railway's platforms come is built again on them (as it is if they came first)", async () => {
+  // a footway along x on tile 0, built on the ground; then a platform laid under it: the path is lifted onto it
+  const footway = JSON.stringify({ roads: [{ id: "5:0", kind: "footway", width: 2, points: [0.5, 2, 3.5, 2] }] });
+  const fetchIt = async (url: string) => (url.endsWith("roads.json") ? text(footway) : grid(5));
+  const world = await loadNear({ ...manifest, roads: { file: "roads.json" } }, "world/", fetchIt);
+  const top = () => {
+    let y = -Infinity;
+    world.group.traverse((o) => {
+      if (/^roads:/.test(o.name) && (o as THREE.Mesh).isMesh) {
+        o.updateMatrixWorld(true);
+        const p = (o as THREE.Mesh).geometry.getAttribute("position");
+        for (let i = 0; i < p.count; i++) y = Math.max(y, new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).y);
+      }
+    });
+    return y;
+  };
+  const before = top();
+  world.setPlatforms([[0, 2, 4, 2]], [3]);
+  streamChunks(world.chunks, 0, 0, 1, Infinity);
+  expect(top()).toBeGreaterThan(before + 0.5);
+});

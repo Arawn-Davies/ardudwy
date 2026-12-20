@@ -17,7 +17,8 @@ CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 APP="${APP:-ports/desktop/out/package/Ardudwy.app/Contents/MacOS/Ardudwy}"
 [ -x "$APP" ] || APP=ports/desktop/out/package/Ardudwy/ardudwy
 PORT=5198
-PROFILE="$PWD/ports/build/chrome-profile-contact"
+# (a fresh profile each run: a game saved by an earlier one, its date, weather and where it was, never carried in)
+PROFILE="$PWD/ports/build/chrome-profile-contact-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$PROFILE"
 npx vite --port $PORT --strictPort --host 127.0.0.1 > /dev/null 2>&1 &
 VITE=$!

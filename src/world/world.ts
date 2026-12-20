@@ -1472,6 +1472,14 @@ export async function loadWorld(
       platforms = lines.length
         ? buildSurface(lines.map((points, k) => ({ points: withRamps(points), width: widths[k] ?? PLATFORM_WIDTH })), (x, z) => terrainHeight(x, z) + PLATFORM_HEIGHT * platformRise(ends, x, z))
         : undefined;
+      // the paths built already where the platforms are (built before the railway came: on the ground, under them)
+      // built again, on them
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const pl of lines)
+        for (let i = 0; i < pl.length; i += 2) (x0 = Math.min(x0, pl[i])), (x1 = Math.max(x1, pl[i])), (z0 = Math.min(z0, pl[i + 1])), (z1 = Math.max(z1, pl[i + 1]));
+      const m = tileSize;
+      for (const c of chunks)
+        if (c.object && c.parent.name === "roads" && c.x >= x0 - m && c.x <= x1 + m && c.z >= z0 - m && c.z <= z1 + m) free(c);
     },
     platformAt: (x: number, z: number) => (platforms ? deckAt(platforms, x, z) : undefined),
     railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
