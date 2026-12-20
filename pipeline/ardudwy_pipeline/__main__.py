@@ -1,4 +1,4 @@
-"""Command line: python -m ardudwy_pipeline new-region ID --bounds E0 N0 E1 N1 [--origin E N] | [--region ID] fetch | build | coverage | refresh-osm | refresh-places | places | refresh-railway | railway | airfield
+"""Command line: python -m ardudwy_pipeline new-region ID --bounds E0 N0 E1 N1 [--origin E N] | [--region ID] fetch | build | coverage | refresh-osm | refresh-places | places | refresh-railway | railway | airfield | sectors
 
 Each command works on one region pack (regions/<id>/: region.toml, sources.toml, osm/), gogledd-cymru unless
 --region names another, and writes its world to public/regions/<id>/.
@@ -105,6 +105,14 @@ def cmd_build() -> None:
         cmd_places()
         cmd_airfield()
     cmd_railway()
+    cmd_sectors()
+
+
+def cmd_sectors() -> None:
+    """Cut the region's built world into sectors (sectors.py), listed in its manifest."""
+    from .sectors import write_sectors
+
+    print(f"{write_sectors(_out())} sectors written to {_out() / 'sectors'}")
 
 
 def cmd_refresh_osm() -> None:
@@ -220,7 +228,7 @@ def cmd_airfield() -> None:
     print(f"{len(out['runways'])} runways, {len(out['taxiways'])} taxiways, {len(out['aprons'])} aprons, {len(out['hangars'])} hangars written to {dest}")
 
 
-COMMANDS = {"airfield": cmd_airfield, "refresh-railway": cmd_refresh_railway, "railway": cmd_railway, "refresh-places": cmd_refresh_places, "places": cmd_places, "refresh-osm": cmd_refresh_osm, "fetch": cmd_fetch, "build": cmd_build, "coverage": cmd_coverage}
+COMMANDS = {"airfield": cmd_airfield, "sectors": cmd_sectors, "refresh-railway": cmd_refresh_railway, "railway": cmd_railway, "refresh-places": cmd_refresh_places, "places": cmd_places, "refresh-osm": cmd_refresh_osm, "fetch": cmd_fetch, "build": cmd_build, "coverage": cmd_coverage}
 
 
 def parse_args(argv: list[str]) -> tuple[str, str] | None:

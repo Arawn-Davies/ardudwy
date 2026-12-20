@@ -38,6 +38,9 @@ export type WorldManifest = {
     cover?: { file: string; samples: number };
   };
   vegetation?: { trees: PlantFile; bushes: PlantFile };
+  /** The world cut into sectors (`size` metres square): each listed one's files under sectors/<sx>_<sz>/, for the
+   * layers named (pipeline sectors.py). */
+  sectors?: { size: number; layers: string[]; list: [number, number][] };
   structures: StructureEntry[];
 };
 
@@ -108,6 +111,17 @@ export function parseManifest(json: unknown): WorldManifest {
     return { file: str(o, "file", `vegetation.${key}`), count: num(o, "count", `vegetation.${key}`) };
   };
   const veg = m.vegetation === undefined ? undefined : obj(m.vegetation, "vegetation");
+  const sec = m.sectors === undefined ? undefined : obj(m.sectors, "sectors");
+  const sectors = sec
+    ? {
+        size: num(sec, "size", "sectors"),
+        layers: arr(sec, "layers").map((l) => String(l)),
+        list: arr(sec, "list").map((e, i) => {
+          if (!Array.isArray(e) || e.length !== 2 || !e.every((v) => Number.isInteger(v))) throw new Error(`sectors.list[${i}] must be [sx, sz]`);
+          return [e[0], e[1]] as [number, number];
+        }),
+      }
+    : undefined;
   const vegetation = veg ? { trees: plantFile(veg, "trees"), bushes: plantFile(veg, "bushes") } : undefined;
   const structures = (m.structures === undefined ? [] : arr(m, "structures")).map((s, i) => {
     const path = `structures[${i}]`;
@@ -148,6 +162,7 @@ export function parseManifest(json: unknown): WorldManifest {
     ...(coarse ? { coarse } : {}),
     ...(barriers ? { barriers } : {}),
     ...(vegetation ? { vegetation } : {}),
+    ...(sectors ? { sectors } : {}),
     structures,
   };
 }

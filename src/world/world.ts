@@ -654,10 +654,38 @@ export async function loadWorld(
     return { x: (cx + 0.5) * tileSize, z: (cz + 0.5) * tileSize };
   };
 
+  // a layer's whole-map list: from its sectors where the world has them (each item whole in every sector it touches,
+  // with its place in the map's list: merged by that, in that order), else the one file
+  const layerJson = async (layer: string, file: string): Promise<unknown> => {
+    const sec = manifest.sectors;
+    if (!sec?.layers.includes(layer)) return JSON.parse(new TextDecoder().decode(await fetchBuf(baseUrl + file)));
+    const parts = await Promise.all(sec.list.map(async ([sx, sz]) => JSON.parse(new TextDecoder().decode(await fetchBuf(`${baseUrl}sectors/${sx}_${sz}/${layer}.json`))) as Record<string, { n: number }[]>));
+    const byPlace = new Map<number, { n: number }>();
+    let key = layer;
+    for (const part of parts)
+      for (const [k, list] of Object.entries(part)) {
+        key = k;
+        for (const item of list) if (!byPlace.has(item.n)) byPlace.set(item.n, item);
+      }
+    return { [key]: [...byPlace.keys()].sort((a, b) => a - b).map((n) => byPlace.get(n)) };
+  };
+  // the same for plants: each sector's, put back in the map's order by their places (.idx)
+  const layerPlants = async (kind: string, file: string): Promise<Float32Array> => {
+    const sec = manifest.sectors;
+    if (!sec?.layers.includes(kind)) return decodePlants(await fetchBuf(baseUrl + file));
+    const stem = file.replace(/^.*\//, "").replace(/\.bin$/, "");
+    const parts = await Promise.all(sec.list.map(async ([sx, sz]) => {
+      const dir = `${baseUrl}sectors/${sx}_${sz}/${stem}`;
+      return { plants: decodePlants(await fetchBuf(`${dir}.bin`)), idx: new Uint32Array((await fetchBuf(`${dir}.idx`)).slice(0)) };
+    }));
+    const out = new Float32Array(parts.reduce((s, p) => s + p.plants.length, 0));
+    for (const { plants, idx } of parts) for (let i = 0; i < idx.length; i++) out.set(plants.subarray(i * 3, i * 3 + 3), idx[i] * 3);
+    return out;
+  };
   if (manifest.roads) {
     try {
-      const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.roads.file));
-      const roads = parseRoads(JSON.parse(text));
+      const json = await layerJson("roads", manifest.roads.file);
+      const roads = parseRoads(json);
       roadList = roads;
       levelWays = buildBridges(roads.filter((r) => !r.bridge).map((r) => ({ points: r.points, width: r.width })), () => 0, -100);
       addBridges(roads.filter((r) => r.bridge).map((r) => ({ points: r.points, width: r.width + 1 })));
@@ -693,8 +721,8 @@ export async function loadWorld(
   let treeList: Float32Array<ArrayBufferLike> = new Float32Array(0);
   if (manifest.water) {
     try {
-      const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.water.file));
-      const bodies = parseWater(JSON.parse(text));
+      const json = await layerJson("water", manifest.water.file);
+      const bodies = parseWater(json);
       waterList = bodies;
       const mesh = new THREE.Mesh(
         buildWaterGeometry(bodies, WATER_LIFT),
@@ -723,7 +751,7 @@ export async function loadWorld(
     for (const [kind, name] of [["tree", "trees"], ["bush", "bushes"]] as const) {
       const entry = manifest.vegetation[name];
       try {
-        const plants = decodePlants(await fetchBuf(baseUrl + entry.file));
+        const plants = await layerPlants(name, entry.file);
         if (plants.length / 3 !== entry.count) {
           throw new Error(`expected ${entry.count} plants, got ${plants.length / 3}`);
         }
@@ -758,11 +786,11 @@ export async function loadWorld(
   let onRoad: ((x: number, z: number) => boolean) | undefined;
   if (manifest.buildings) {
     try {
-      const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.buildings.file));
+      const json = await layerJson("buildings", manifest.buildings.file);
       // (each measured up from its floor: on a slope, its rooms and its uphill wall keep their height)
       // (a row of houses mapped as one building split into its houses, terraces.ts)
       // (and its door no more steps above the road's edge than fit before the road: a flight never runs across it)
-      const all = splitTerraces(parseBuildings(JSON.parse(text))).map(floorForDoor(roadList, groundHeight));
+      const all = splitTerraces(parseBuildings(json)).map(floorForDoor(roadList, groundHeight));
       // (whether a point's on a road, a footway, a path or public steps: a door's flight stops at the kerb)
       const kerb = roadRoom(roadList, 1, "every way");
       onRoad = (x: number, z: number) => kerb(x, z).room === 0;
@@ -856,7 +884,7 @@ export async function loadWorld(
 
   if (manifest.barriers) {
     try {
-      const text = new TextDecoder().decode(await fetchBuf(baseUrl + manifest.barriers.file));
+      const json = await layerJson("barriers", manifest.barriers.file);
       // the reservoir's boundary wall has a gateway where the access track meets it (the gate hangs there)
       // never across a road: a gap wherever one crosses a road you can drive
       const airLines = airfield ? [...airfield.runways.map((r) => ({ kind: "runway", ...r })), ...airfield.taxiways.map((t) => ({ kind: "taxiway", ...t }))] : [];
@@ -864,7 +892,7 @@ export async function loadWorld(
       // (and a gate where a house's flight of steps goes out through its garden wall: facades.ts doorWays)
       const ways = doorWays(buildingList, groundHeight, onRoad);
       // (and a gateway in each private zone's wall, where its gate hangs: the region's)
-      let all = addGates(openAtRoads(withBarbedWire(parseBarriers(JSON.parse(text))), [...roadList, ...airLines, ...ways], airfield?.aprons ?? []), roadList);
+      let all = addGates(openAtRoads(withBarbedWire(parseBarriers(json)), [...roadList, ...airLines, ...ways], airfield?.aprons ?? []), roadList);
       for (const z of region().privateZones ?? []) all = all.flatMap((b) => cutGateway(b.points, z.gate, z.gatewayHalf).map((points) => ({ ...b, points })));
       barrierList = all;
       const barrierGroup = new THREE.Group();
