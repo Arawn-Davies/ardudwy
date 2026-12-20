@@ -69,8 +69,13 @@ class Pack {
   bool take(LoadedUnit& out);
   /** Load a unit now, on this thread (the start). */
   LoadedUnit loadNow(int unit);
-  /** The web game's floor (decks included) at (x, z), or NaN off the tiles. */
+  /** The web game's floor (decks included) at (x, z), or NaN off the tiles (or off the sectors held). */
   float floorAt(float x, float z) const;
+  /** Whether the world is in sectors (sectors.json): its floor then comes and goes with them (addFloor, dropFloor). */
+  bool sectored() const { return sectored_; }
+  /** A sector's tiles' floor (each floorSamples² u16, in the order given), held; or let go. */
+  void addFloor(const std::vector<std::pair<int, int>>& tiles, const std::vector<uint16_t>& heights);
+  void dropFloor(const std::vector<std::pair<int, int>>& tiles);
   std::string error() const;
 
  private:
@@ -85,6 +90,8 @@ class Pack {
   int floorSamples_ = 0, tx0_ = 0, tz0_ = 0, tw_ = 0, th_ = 0;
   std::vector<int> tileIndex_;  // (tz - tz0) * tw + (tx - tx0) -> tile, or -1
   std::vector<uint16_t> floor_;
+  std::vector<int> freeFloor_;  // slots in floor_ let go, to be used again
+  bool sectored_ = false;
   // the loader
   std::mutex fileLock_;
   std::FILE* file_ = nullptr;

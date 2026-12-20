@@ -391,6 +391,41 @@ try {
 if (extras) console.log(`extras: ${extras} from ${extrasFile}`);
 closeSync(pack);
 
+/**
+ * Footprints as solids.bin has them: a u32 count, then each as a u32 number of values and that many f32 x, z pairs;
+ * then how many come first as buildings and the castle, and how many fences follow; those first ones' tops (f32
+ * each); then those that don't start at the ground (a u32 count, then a u32 index and an f32 bottom each).
+ */
+function encodeSolids(solids: number[][], built: number, fenced: number, tops: number[], bottoms: number[]): ArrayBuffer {
+  const values = solids.reduce((s, f) => s + f.length, 0);
+  const raised = bottoms.slice(0, built).flatMap((b, k) => (Number.isFinite(b) ? [[k, b] as const] : []));
+  const buf = new ArrayBuffer(4 + solids.length * 4 + values * 4 + 8 + built * 4 + 4 + raised.length * 8);
+  const view = new DataView(buf);
+  let at = 0;
+  view.setUint32(at, solids.length, true);
+  at += 4;
+  for (const f of solids) {
+    view.setUint32(at, f.length, true);
+    at += 4;
+    for (const v of f) {
+      view.setFloat32(at, v, true);
+      at += 4;
+    }
+  }
+  view.setUint32(at, built, true);
+  view.setUint32(at + 4, fenced, true); // (the fences, right after: hopped in a jump)
+  tops.slice(0, built).forEach((top, k) => view.setFloat32(at + 8 + k * 4, top, true));
+  let b = at + 8 + built * 4;
+  view.setUint32(b, raised.length, true);
+  b += 4;
+  for (const [k, bottom] of raised) {
+    view.setUint32(b, k, true);
+    view.setFloat32(b + 4, bottom, true);
+    b += 8;
+  }
+  return buf;
+}
+
 // the floor, on a 2 m grid over each tile, as the tiles' heights are encoded
 const per = manifest.tileSize / FLOOR_STEP + 1;
 const floor = new Uint16Array(manifest.tiles.length * per * per);
@@ -418,37 +453,13 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
 // footprint as a u32 number of values and that many f32 x, z pairs
 {
   const solids = worldSolids(world, manifest.tileSize);
-  const values = solids.reduce((s, f) => s + f.length, 0);
   // (and at the end, how many of them come first as the buildings and the castle: world.solid, for the walk
   // network to keep its paths out of; a reader that doesn't know it stops before it)
   // (then the tops of those buildings and the castle's cells, f32 each: what an aircraft flies into)
   // (then where those blocks' masonry starts, for the few that don't start at the ground: a u32 count, then a
   // u32 index and an f32 bottom each: the castle's passages, walked under their lintels)
-  const raised = world.solidBottoms.flatMap((b, k) => (Number.isFinite(b) ? [[k, b] as const] : []));
-  const buf = new ArrayBuffer(4 + solids.length * 4 + values * 4 + 8 + world.solid.length * 4 + 4 + raised.length * 8);
-  const view = new DataView(buf);
-  let at = 0;
-  view.setUint32(at, solids.length, true);
-  at += 4;
-  for (const f of solids) {
-    view.setUint32(at, f.length, true);
-    at += 4;
-    for (const v of f) {
-      view.setFloat32(at, v, true);
-      at += 4;
-    }
-  }
-  view.setUint32(at, world.solid.length, true);
-  view.setUint32(at + 4, worldSolidParts(world, manifest.tileSize).fences.length, true); // (the fences, right after: hopped in a jump)
-  world.solidTops.forEach((top, k) => view.setFloat32(at + 8 + k * 4, top, true));
-  let b = at + 8 + world.solidTops.length * 4;
-  view.setUint32(b, raised.length, true);
-  b += 4;
-  for (const [k, bottom] of raised) {
-    view.setUint32(b, k, true);
-    view.setFloat32(b + 4, bottom, true);
-    b += 8;
-  }
+  const fenced = worldSolidParts(world, manifest.tileSize).fences.length;
+  const buf = encodeSolids(solids, world.solid.length, fenced, world.solidTops, world.solidBottoms);
   writeFileSync(out + "solids.bin", new Uint8Array(buf));
   // the decks, exactly (the bridges, the platforms): the floor grid's 2 m can't hold a footbridge 1.5 m wide
   writeFileSync(out + "decks.json", JSON.stringify(decksToJson(world.decks())));
@@ -480,11 +491,70 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
 }
 
 // the roads walkers and traffic keep to (not the reservoir's land, nor the airfield's airside)
-writeFileSync(out + "roads-public.json", JSON.stringify(publicLand(world).publicRoads));
+const publicRoads = publicLand(world).publicRoads;
+writeFileSync(out + "roads-public.json", JSON.stringify(publicRoads));
 
 // the buildings as the world has them (each measured up from its floor, storeys.ts buildingOnFloor): the ports'
 // rooms and doors from the same heights as the walls they're drawn inside
 writeFileSync(out + "buildings.json", JSON.stringify({ buildings: world.buildings.map((b) => ({ id: b.id, kind: b.kind, name: b.name, base: b.base, top: b.top, floor: b.floor, ridge: b.ridge, points: b.points, door: b.door })) }));
+
+// The same, by sector of the map (the world's sectors: pipeline sectors.py), for the ports to hold only the sectors
+// near you: sectors/<sx>_<sz>/ the solids (by each one's middle, in the same order: the buildings and the castle,
+// the fences, the rest), the decks (by each segment's middle), the public roads (each whole in every sector it
+// touches), the buildings (by their middle), and the 2 m floor of the sector's tiles; sectors.json lists them.
+if (manifest.sectors) {
+  const S = manifest.sectors.size;
+  const keyOf = (x: number, z: number) => `${Math.floor(x / S)}_${Math.floor(z / S)}`;
+  const middle = (f: number[]) => {
+    let x = 0, z = 0;
+    const n = f.length / 2;
+    for (let i = 0; i < n; i++) (x += f[i * 2]), (z += f[i * 2 + 1]);
+    return keyOf(x / n, z / n);
+  };
+  type Bin = { solids: { f: number[]; kind: number; top: number; bottom: number }[]; decks: Record<string, number[]>; roads: unknown[]; buildings: unknown[]; tiles: number[] };
+  const bins = new Map<string, Bin>();
+  const bin = (k: string) => {
+    let b = bins.get(k);
+    if (!b) bins.set(k, (b = { solids: [], decks: {}, roads: [], buildings: [], tiles: [] }));
+    return b;
+  };
+  for (const [sx, sz] of manifest.sectors.list) bin(`${sx}_${sz}`);
+  const solids = worldSolids(world, manifest.tileSize);
+  const built = world.solid.length, fenced = worldSolidParts(world, manifest.tileSize).fences.length;
+  solids.forEach((f, k) => bin(middle(f)).solids.push({ f, kind: k < built ? 0 : k < built + fenced ? 1 : 2, top: world.solidTops[k] ?? 0, bottom: world.solidBottoms[k] ?? -Infinity }));
+  for (const [kind, v] of Object.entries(decksToJson(world.decks())))
+    for (let i = 0; i + 6 < v.length; i += 7) {
+      const b = bin(keyOf((v[i] + v[i + 2]) / 2, (v[i + 1] + v[i + 3]) / 2));
+      (b.decks[kind] ??= []).push(...v.slice(i, i + 7));
+    }
+  for (const r of publicRoads) {
+    const keys = new Set<string>();
+    const p = r.points;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const n = Math.max(1, Math.ceil(Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) / 16));
+      for (let k = 0; k <= n; k++) keys.add(keyOf(p[i] + ((p[i + 2] - p[i]) * k) / n, p[i + 1] + ((p[i + 3] - p[i + 1]) * k) / n));
+    }
+    for (const k of keys) bin(k).roads.push(r);
+  }
+  for (const b of world.buildings) bin(middle(b.points)).buildings.push({ id: b.id, kind: b.kind, name: b.name, base: b.base, top: b.top, floor: b.floor, ridge: b.ridge, points: b.points, door: b.door });
+  manifest.tiles.forEach((t, k) => bin(keyOf((t.tx + 0.5) * manifest.tileSize, (t.tz + 0.5) * manifest.tileSize)).tiles.push(k));
+  for (const [key, b] of bins) {
+    const dir = `${out}sectors/${key}/`;
+    mkdirSync(dir, { recursive: true });
+    const ordered = [0, 1, 2].flatMap((kind) => b.solids.filter((s) => s.kind === kind));
+    const nBuilt = ordered.filter((s) => s.kind === 0).length, nFenced = ordered.filter((s) => s.kind === 1).length;
+    writeFileSync(dir + "solids.bin", new Uint8Array(encodeSolids(ordered.map((s) => s.f), nBuilt, nFenced, ordered.map((s) => s.top), ordered.map((s) => s.bottom))));
+    writeFileSync(dir + "decks.json", JSON.stringify(b.decks));
+    writeFileSync(dir + "roads-public.json", JSON.stringify(b.roads));
+    writeFileSync(dir + "buildings.json", JSON.stringify({ buildings: b.buildings }));
+    const own = new Uint16Array(b.tiles.length * per * per);
+    b.tiles.forEach((k, i) => own.set(floor.subarray(k * per * per, (k + 1) * per * per), i * per * per));
+    writeFileSync(dir + "floor.bin", new Uint8Array(own.buffer));
+    writeFileSync(dir + "sector.json", JSON.stringify({ tiles: b.tiles.map((k) => [manifest.tiles[k].tx, manifest.tiles[k].tz]) }));
+  }
+  writeFileSync(out + "sectors.json", JSON.stringify({ size: S, list: [...bins.keys()].map((k) => k.split("_").map(Number)) }));
+  console.log(`sectors: ${bins.size}`);
+}
 
 // the rest the game reads (place names, the railway, the airfield), as they are
 for (const f of ["places.json", "railway.json", "airfield.json", "water.json"]) {

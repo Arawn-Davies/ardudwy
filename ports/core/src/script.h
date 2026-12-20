@@ -139,6 +139,12 @@ class Script {
 
   /** Everything solid (solids.bin's bytes), for walking round; returns how many footprints. */
   int setSolids(const std::vector<uint8_t>& bytes, float tileSize);
+  // The world held by sector (port.ts): which to hold round (x, z), a sector read, one let go, and all merged again
+  int setSectors(const std::string& json, float radius);
+  std::string sectorUpdate(float x, float z);  // JSON {fetch: [keys], drop: [keys]}
+  void addSector(const std::string& key, const std::vector<uint8_t>& solids, const std::string& decks, const std::string& roads, const std::string& buildings);
+  void dropSector(const std::string& key);
+  void relayerSectors(float tileSize);
 
   /** The buildings (buildings.json's text), for their doors and rooms; returns how many. */
   int setBuildings(const std::string& json);

@@ -77,6 +77,8 @@ class App {
   void upload(LoadedUnit& u);
   void stream(float x, float z);
   float floorAt(float x, float z) const;
+  /** A world in sectors: hold those round (x, z) (read the new ones, let the far ones go, and the script merges them). */
+  void holdSectors(float x, float z);
   void hud(int width, int height);
   void drawMenu(int width, int height);
   void drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels);
@@ -107,6 +109,11 @@ class App {
   std::unique_ptr<MapView> map_;
   PostFX post_;
   std::vector<Unit> units_;
+  // the world held by sector (sectors.json): its folder, each held sector's tiles (its floor), and when last looked
+  std::string worldDir_;
+  bool sectored_ = false;
+  std::unordered_map<std::string, std::vector<std::pair<int, int>>> sectorTiles_;
+  float sinceSectors_ = 0;
   // the chunk units by where they are (UNIT_CELL metres square), so each frame looks only at those near the camera
   // and those read in or shown, never every unit in the map; and the stand-ins hidden last frame, to show again
   std::unordered_map<int64_t, std::vector<int>> unitCells_;

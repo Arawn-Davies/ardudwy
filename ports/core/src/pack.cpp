@@ -119,10 +119,14 @@ Pack::Pack(const std::string& dir) : dir_(dir) {
   th_ = z1 - z0 + 1;
   tileIndex_.assign(size_t(tw_) * th_, -1);
   int k = 0;
-  for (const auto& t : fl["tiles"]) tileIndex_[size_t(t[1].get<int>() - tz0_) * tw_ + (t[0].get<int>() - tx0_)] = k++;
-  std::ifstream ff(filePath(dir + fl["file"].get<std::string>()), std::ios::binary);
-  floor_.resize(size_t(k) * floorSamples_ * floorSamples_);
-  if (!ff.read(reinterpret_cast<char*>(floor_.data()), std::streamsize(floor_.size() * 2))) throw std::runtime_error("can't read the floor");
+  // a world in sectors: each sector's floor added as it's held (addFloor), not the whole map's read now
+  sectored_ = std::ifstream(filePath(dir + "sectors.json")).good();
+  if (!sectored_) {
+    for (const auto& t : fl["tiles"]) tileIndex_[size_t(t[1].get<int>() - tz0_) * tw_ + (t[0].get<int>() - tx0_)] = k++;
+    std::ifstream ff(filePath(dir + fl["file"].get<std::string>()), std::ios::binary);
+    floor_.resize(size_t(k) * floorSamples_ * floorSamples_);
+    if (!ff.read(reinterpret_cast<char*>(floor_.data()), std::streamsize(floor_.size() * 2))) throw std::runtime_error("can't read the floor");
+  }
 
   file_ = openFile(dir + "pack.bin", "rb");
   if (!file_) throw std::runtime_error("can't read " + dir + "pack.bin");
@@ -141,6 +145,34 @@ Pack::~Pack() {
   wake_.notify_all();
   if (thread_.joinable()) thread_.join();
   if (file_) std::fclose(file_);
+}
+
+void Pack::addFloor(const std::vector<std::pair<int, int>>& tiles, const std::vector<uint16_t>& heights) {
+  const size_t per = size_t(floorSamples_) * floorSamples_;
+  for (size_t i = 0; i < tiles.size() && (i + 1) * per <= heights.size(); i++) {
+    const auto [tx, tz] = tiles[i];
+    if (tx < tx0_ || tz < tz0_ || tx >= tx0_ + tw_ || tz >= tz0_ + th_) continue;
+    int& at = tileIndex_[size_t(tz - tz0_) * tw_ + (tx - tx0_)];
+    if (at < 0) {
+      if (!freeFloor_.empty()) {
+        at = freeFloor_.back();
+        freeFloor_.pop_back();
+      } else {
+        at = int(floor_.size() / per);
+        floor_.resize(floor_.size() + per);
+      }
+    }
+    std::copy(heights.begin() + long(i * per), heights.begin() + long((i + 1) * per), floor_.begin() + long(size_t(at) * per));
+  }
+}
+
+void Pack::dropFloor(const std::vector<std::pair<int, int>>& tiles) {
+  for (const auto& [tx, tz] : tiles) {
+    if (tx < tx0_ || tz < tz0_ || tx >= tx0_ + tw_ || tz >= tz0_ + th_) continue;
+    int& at = tileIndex_[size_t(tz - tz0_) * tw_ + (tx - tx0_)];
+    if (at >= 0) freeFloor_.push_back(at);
+    at = -1;
+  }
 }
 
 float Pack::floorAt(float x, float z) const {

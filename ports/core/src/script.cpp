@@ -448,6 +448,45 @@ int Script::setSolids(const std::vector<uint8_t>& bytes, float tileSize) {
   return n;
 }
 
+int Script::setSectors(const std::string& json, float radius) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[2] = {JS_NewString(ctx, json.c_str()), JS_NewFloat64(ctx, radius)};
+  JSValue r = callMethod(ctx, impl_->game, "setSectors", 2, args);
+  int32_t n = 0;
+  JS_ToInt32(ctx, &n, r);
+  JS_FreeValue(ctx, r);
+  return n;
+}
+
+std::string Script::sectorUpdate(float x, float z) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[2] = {JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z)};
+  JSValue r = callMethod(ctx, impl_->game, "sectorUpdate", 2, args);
+  const char* s = JS_ToCString(ctx, r);
+  std::string out = s ? s : "";
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, r);
+  return out;
+}
+
+void Script::addSector(const std::string& key, const std::vector<uint8_t>& solids, const std::string& decks, const std::string& roads, const std::string& buildings) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[5] = {JS_NewString(ctx, key.c_str()), JS_NewArrayBufferCopy(ctx, solids.data(), solids.size()), JS_NewString(ctx, decks.c_str()), JS_NewString(ctx, roads.c_str()), JS_NewString(ctx, buildings.c_str())};
+  JS_FreeValue(ctx, callMethod(ctx, impl_->game, "addSector", 5, args));
+}
+
+void Script::dropSector(const std::string& key) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[1] = {JS_NewString(ctx, key.c_str())};
+  JS_FreeValue(ctx, callMethod(ctx, impl_->game, "dropSector", 1, args));
+}
+
+void Script::relayerSectors(float tileSize) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[1] = {JS_NewFloat64(ctx, tileSize)};
+  JS_FreeValue(ctx, callMethod(ctx, impl_->game, "relayerSectors", 1, args));
+}
+
 int Script::setBuildings(const std::string& json) {
   JSContext* ctx = impl_->ctx;
   JSValue v = JS_ParseJSON(ctx, json.c_str(), json.size(), "buildings.json");

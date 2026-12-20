@@ -20,10 +20,11 @@ import { DEFAULT_SETTINGS, KEY_TILT, KEY_TURN, MOUSE_LOOK, SETTINGS_KEY, padX, p
 import { addOptions, createMenuModel } from "../ui/menuModel";
 import * as THREE from "three";
 import type { Road } from "../world/roads";
-import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, buildWalkGraph, pedestrianPose, pedestrianPoseInto, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
+import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, buildWalkGraph, pedestrianPose, pedestrianPoseInto, rehome, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
 import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { CHARACTERS, makeCharacter, steerCharacter } from "../region/characters";
+import { SectorSet } from "../world/sectors";
 import type { Character } from "../region/api";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
 import { CAR_LENGTH, besideCar, carBeside, createTrainService } from "../world/trainService";
@@ -465,6 +466,8 @@ let townRoads: Road[] = [];
 
 /** The traffic and the roads, once the town's made (for taking cars, and the car's grip on the road). */
 let town: { traffic: ReturnType<typeof createTraffic>; roadIndex: RoadIndex } | undefined;
+/** The town's roads given again (a sector come or gone): set once the town's made. */
+let townSetRoads: (roads: Road[]) => void = () => {};
 
 /** Things that move, drawn by the port: built from the web game's own models (your figure, your car). */
 const movers = new THREE.Group();
@@ -602,6 +605,15 @@ const clearOf = (x: number, z: number, radius: number) => (obstacles ? resolve(x
 
 /** Read the bake's solids.bin: a u32 count, then each footprint as a u32 length and that many f32s. */
 export function setSolids(buffer: ArrayBuffer, tileSize: number): number {
+  const d = decodeSolids(buffer);
+  applySolids(d, tileSize);
+  return d.footprints.length;
+}
+
+/** solids.bin's footprints (the bake's encodeSolids): the buildings and the castle first (`built`, with their tops
+ * and bottoms), then the fences (`fenced`), then the rest. */
+type Solids = { footprints: number[][]; built: number; fenced: number; tops?: number[]; bottoms: number[] };
+function decodeSolids(buffer: ArrayBuffer): Solids {
   const view = new DataView(buffer);
   const n = view.getUint32(0, true);
   const footprints: number[][] = [];
@@ -614,12 +626,10 @@ export function setSolids(buffer: ArrayBuffer, tileSize: number): number {
     at += len * 4;
     footprints.push(f);
   }
-  obstacles = buildObstacleIndex(footprints, tileSize);
   // the buildings and the castle, the first so many (a newer bake says how many, after the footprints)
   const built = at + 4 <= buffer.byteLength ? view.getUint32(at, true) : 0;
   // and the fences after them, left out while you're in the air (hopped over)
   const fenced = at + 8 <= buffer.byteLength ? view.getUint32(at + 4, true) : 0;
-  hopObstacles = fenced > 0 && built + fenced <= n ? buildObstacleIndex([...footprints.slice(0, built), ...footprints.slice(built + fenced)], tileSize) : undefined;
   // and the tops of the buildings and the castle, after that; then where the few that don't start at the
   // ground do (the castle's passages: a count, then an index and a bottom each)
   const tops = at + 8 + built * 4 <= buffer.byteLength ? Array.from({ length: built }, (_, k) => view.getFloat32(at + 8 + k * 4, true)) : undefined;
@@ -633,12 +643,76 @@ export function setSolids(buffer: ArrayBuffer, tileSize: number): number {
       if (i < built) bottoms[i] = view.getFloat32(b + 4, true);
     }
   }
+  return { footprints, built: Math.min(built, n), fenced, tops, bottoms };
+}
+
+/** The solids indexed for walking, driving, flying and the walk network (as setSolids always made them). */
+function applySolids({ footprints, built, fenced, tops, bottoms }: Solids, tileSize: number): void {
+  const n = footprints.length;
+  obstacles = buildObstacleIndex(footprints, tileSize);
+  hopObstacles = fenced > 0 && built + fenced <= n ? buildObstacleIndex([...footprints.slice(0, built), ...footprints.slice(built + fenced)], tileSize) : undefined;
   airTops = tops && built > 0 ? buildTopIndex(footprints.slice(0, built), tops, tileSize) : undefined;
   spans = new Map(tops ? footprints.slice(0, built).map((f, k) => [f, { bottom: bottoms[k], top: tops[k] }]) : []);
   // the walk network's: the buildings and the castle down to the ground (not its passages: paths go through)
   const grounded = footprints.slice(0, Math.min(built, n)).filter((_, k) => bottoms[k] === -Infinity);
   buildingObstacles = built > 0 && built <= n ? buildObstacleIndex(grounded, tileSize) : undefined;
-  return n;
+}
+
+// ---- The world held by sector (the bake's sectors/: what's near you only, as the web game holds it) ----
+type HeldSector = Solids & { decks: Record<string, number[]>; roads: Road[]; buildings: unknown[] };
+const heldSectors = new Map<string, HeldSector>();
+let sectorSet: SectorSet | undefined;
+/** The bake's sectors.json, and how far round you to hold them (metres). */
+export function setSectors(json: string, radius: number): number {
+  const j = JSON.parse(json) as { size: number; list: [number, number][] };
+  sectorSet = new SectorSet(j.size, j.list, radius);
+  return j.list.length;
+}
+/** Moving to (x, z): the sectors for the host to read now, and those to let go, as JSON {fetch, drop} of keys. */
+export function sectorUpdate(x: number, z: number): string {
+  if (!sectorSet) return '{"fetch":[],"drop":[]}';
+  const { fetch, drop } = sectorSet.update(x, z);
+  return JSON.stringify({ fetch: fetch.map(([a, b]) => `${a}_${b}`), drop: drop.map(([a, b]) => `${a}_${b}`) });
+}
+/** A sector the host has read: its solids, decks, public roads and buildings. */
+export function addSector(key: string, solids: ArrayBuffer, decksJson: string, roadsJson: string, buildingsJson: string): void {
+  heldSectors.set(key, { ...decodeSolids(solids), decks: JSON.parse(decksJson || "{}"), roads: JSON.parse(roadsJson || "[]"), buildings: (JSON.parse(buildingsJson || "{}") as { buildings?: unknown[] }).buildings ?? [] });
+}
+export function dropSector(key: string): void {
+  heldSectors.delete(key);
+}
+/** Held sectors merged: the solids, each kind together as solids.bin has them (the buildings and the castle, the
+ * fences, the rest); every kind of deck's segments joined; the buildings; the public roads, each once (a road is
+ * whole in every sector it touches). */
+export function mergeSectors(held: HeldSector[]): { solids: Solids; decks: Record<string, number[]>; buildings: unknown[]; roads: Road[] } {
+  const built = held.flatMap((h) => h.footprints.slice(0, h.built));
+  const fences = held.flatMap((h) => h.footprints.slice(h.built, h.built + h.fenced));
+  const rest = held.flatMap((h) => h.footprints.slice(h.built + h.fenced));
+  const decks: Record<string, number[]> = {};
+  // (a loop, not push(...v): QuickJS takes at most 65,535 arguments in a call)
+  for (const h of held)
+    for (const [k, v] of Object.entries(h.decks)) {
+      const into = (decks[k] ??= []);
+      for (const x of v) into.push(x);
+    }
+  const roads = new Map<string, Road>();
+  for (const h of held) for (const r of h.roads) if (!roads.has(r.id)) roads.set(r.id, r);
+  return {
+    solids: { footprints: [...built, ...fences, ...rest], built: built.length, fenced: fences.length, tops: held.flatMap((h) => (h.tops ?? []).slice(0, h.built)), bottoms: held.flatMap((h) => h.bottoms.slice(0, h.built)) },
+    decks,
+    buildings: held.flatMap((h) => h.buildings),
+    roads: [...roads.values()],
+  };
+}
+
+/** The held sectors, merged and handed to everything that uses them (after any added or dropped). */
+export function relayerSectors(tileSize: number): void {
+  const m = mergeSectors([...heldSectors.values()]);
+  applySolids(m.solids, tileSize);
+  setDecks(m.decks);
+  setBuildings({ buildings: m.buildings });
+  if (townPeople) townSetRoads(m.roads);
+  else townRoads = m.roads;
 }
 
 /** How looking about feels: the pause menu's Options, the same settings as the web game's. */
@@ -2352,7 +2426,9 @@ const instancesOf = (m: THREE.InstancedMesh) => ({
  * the bake wrote. Only the people near you are walked and drawn, in a fixed number of slots, each
  * dressed as themselves. `shapes()` once, then `step()` each frame: each shape's instances.
  */
-export function createTown(roads: Road[], hostFloor: FloorAt) {
+export function createTown(given: Road[] | null, hostFloor: FloorAt) {
+  // (a world in sectors: the held sectors' roads, merged already: relayerSectors)
+  const roads = given ?? townRoads;
   const floorAt = onDecks(hostFloor);
   townRoads = roads;
   buildReservoirZone(); // (now the public lanes are known: the zone keeps clear of them, as the web game's)
@@ -2424,6 +2500,13 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
     };
   }
   town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
+  townSetRoads = (next: Road[]) => {
+    townRoads = next;
+    buildReservoirZone();
+    people.setRoads(next);
+    traffic.setRoads(next);
+    town = { traffic, roadIndex: buildRoadIndex(next, 256) };
+  };
   let clockSeconds = 0;
   const timing = { people: 0, traffic: 0, combat: 0, all: 0, trains: 0, air: 0, rest: 0, out: 0, frames: 0 };
   return {
@@ -2670,7 +2753,7 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
  * nearest PEOPLE_SLOTS of them walked and posed into the crowd's instanced body parts.
  */
 function createPeople(roads: Road[], floorAt: FloorAt) {
-  const graph = buildWalkGraph(roads, (x, z) => (buildingObstacles ? insideAny(x, z, buildingObstacles) : false));
+  let graph = buildWalkGraph(roads, (x, z) => (buildingObstacles ? insideAny(x, z, buildingObstacles) : false));
   const peds: Actor[] = spawnPedestrians(graph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   // the region's named characters: one more each, after the crowd, as the web game's (same seeds, same paths)
   const named = new Map<number, Character>();
@@ -2701,7 +2784,15 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
   return {
     parts,
     peds,
-    graph,
+    get graph() {
+      return graph;
+    },
+    /** The roads given again (a sector come or gone): the walk network made anew, everyone on it where they were. */
+    setRoads(next: Road[]) {
+      const was = graph;
+      graph = buildWalkGraph(next, (x, z) => (buildingObstacles ? insideAny(x, z, buildingObstacles) : false));
+      rehome(peds, was, graph);
+    },
     dealers,
     corners,
     named,

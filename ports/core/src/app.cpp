@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -20,6 +21,7 @@ namespace {
 constexpr float FREE_FACTOR = 1.3f;
 constexpr float FREE_MARGIN = 150;
 constexpr float UNIT_CELL = 512;  // metres: the unit index's cells
+constexpr float SECTOR_RADIUS = 6000;  // metres round you whose sectors of the map are held (as the web game's)
 inline int64_t unitCell(float x, float z) {
   return (int64_t(std::floor(x / UNIT_CELL)) << 32) ^ int64_t(uint32_t(int32_t(std::floor(z / UNIT_CELL))));
 }
@@ -62,14 +64,21 @@ App::App(const AppConfig& cfg) {
   Look look;
   look.sea = uint32_t(script_->look("SEA_COLOUR"));
   setLook(look);
-  // every deck stood on, exactly (an older bake has none: the floor grid alone, as before)
-  {
-    const std::string decks = readText(cfg.worldDir + "decks.json");
-    if (!decks.empty()) script_->setDecks(decks);
-  }
   // where a new game starts: as asked (--at), else the region's
   float regionX = cfg.startX, regionZ = cfg.startZ;
   if (std::isnan(regionX) || std::isnan(regionZ)) script_->regionStart(regionX, regionZ);
+  // a world in sectors: those round the start held (their floor, solids, decks, roads and buildings); else the
+  // whole map's, read now
+  worldDir_ = cfg.worldDir;
+  sectored_ = pack_->sectored();
+  if (sectored_) {
+    std::printf("sectors: %d in the world\n", script_->setSectors(readText(cfg.worldDir + "sectors.json"), SECTOR_RADIUS));
+    holdSectors(regionX, regionZ);
+  } else {
+    // every deck stood on, exactly (an older bake has none: the floor grid alone, as before)
+    const std::string decks = readText(cfg.worldDir + "decks.json");
+    if (!decks.empty()) script_->setDecks(decks);
+  }
   script_->createPlayer(regionX, regionZ, readText(cfg.worldDir + "places.json"), lang);
   // the places, for naming on the large map
   {
@@ -88,7 +97,7 @@ App::App(const AppConfig& cfg) {
   // the people: the web game's walkers, near you
   stage(0.55f);
   // everything solid, so you (and everyone) walk round walls and buildings, not through them
-  {
+  if (!sectored_) {
     const auto t1 = std::chrono::steady_clock::now();
     const std::string bytes = readText(cfg.worldDir + "solids.bin");
     // finer buckets than the web game's 256 m: each collision test then looks at far fewer footprints
@@ -102,8 +111,10 @@ App::App(const AppConfig& cfg) {
   if (const std::string wj = readText(cfg.worldDir + "water.json"); !wj.empty()) std::printf("water: %d bodies\n", script_->setWater(wj));
   // the people and the traffic: the web game's own, near you
   // the buildings first: the town puts packets inside them (and names the pubs)
-  if (const std::string bj = readText(cfg.worldDir + "buildings.json"); !bj.empty()) std::printf("buildings: %d\n", script_->setBuildings(bj));
-  script_->createTown(readText(cfg.worldDir + "roads-public.json"));
+  if (!sectored_)
+    if (const std::string bj = readText(cfg.worldDir + "buildings.json"); !bj.empty()) std::printf("buildings: %d\n", script_->setBuildings(bj));
+  // (in sectors, the town's roads are the held sectors' already: "null")
+  script_->createTown(sectored_ ? std::string("null") : readText(cfg.worldDir + "roads-public.json"));
   for (const Script::Shape& sh : script_->townShapes()) {
     townShapes_.emplace_back();
     townShapes_.back().upload(fromArrays(sh.arrays, sh.hex, sh.glow));
@@ -117,6 +128,7 @@ App::App(const AppConfig& cfg) {
   // carry on where you left off (and read the world round there, not round the start)
   float startX = regionX, startZ = regionZ;
   if (script_->loadGame(startX, startZ)) std::printf("save: carrying on at %.0f, %.0f\n", startX, startZ);
+  if (sectored_) holdSectors(startX, startZ);  // (where the game carries on: its sectors before the first frame)
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
   renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL"));
@@ -168,6 +180,37 @@ App::~App() {
   }
 }
 
+void App::holdSectors(float x, float z) {
+  const nlohmann::json j = nlohmann::json::parse(script_->sectorUpdate(x, z), nullptr, false);
+  if (!j.is_object()) return;
+  bool changed = false;
+  for (const auto& k : j.value("drop", nlohmann::json::array())) {
+    const std::string key = k.get<std::string>();
+    script_->dropSector(key);
+    pack_->dropFloor(sectorTiles_[key]);
+    sectorTiles_.erase(key);
+    changed = true;
+  }
+  for (const auto& k : j.value("fetch", nlohmann::json::array())) {
+    const std::string key = k.get<std::string>();
+    const std::string dir = worldDir_ + "sectors/" + key + "/";
+    std::vector<std::pair<int, int>> tiles;
+    const nlohmann::json sj = nlohmann::json::parse(readText(dir + "sector.json"), nullptr, false);
+    if (sj.is_object())
+      for (const auto& t : sj.value("tiles", nlohmann::json::array())) tiles.emplace_back(t[0].get<int>(), t[1].get<int>());
+    const std::string fl = readText(dir + "floor.bin");
+    std::vector<uint16_t> heights(fl.size() / 2);
+    std::memcpy(heights.data(), fl.data(), heights.size() * 2);
+    pack_->addFloor(tiles, heights);
+    sectorTiles_[key] = tiles;
+    const std::string solids = readText(dir + "solids.bin");
+    script_->addSector(key, std::vector<uint8_t>(solids.begin(), solids.end()), readText(dir + "decks.json"), readText(dir + "roads-public.json"), readText(dir + "buildings.json"));
+    changed = true;
+  }
+  // (finer buckets than the web game's 256 m: each collision test then looks at far fewer footprints)
+  if (changed) script_->relayerSectors(32);
+}
+
 float App::floorAt(float x, float z) const {
   const float h = pack_->floorAt(x, z);
   return std::isnan(h) ? seaLevel_ : h;
@@ -196,6 +239,11 @@ void App::upload(LoadedUnit& l) {
 }
 
 void App::stream(float x, float z) {
+  // a world in sectors: those round you held, looked at twice a second
+  if (sectored_ && (sinceSectors_ += 1.0f / 60) >= 0.5f) {
+    sinceSectors_ = 0;
+    holdSectors(x, z);
+  }
   // what the loader has read since
   LoadedUnit l;
   const auto t0 = std::chrono::steady_clock::now();
