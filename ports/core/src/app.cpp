@@ -1075,27 +1075,45 @@ void App::drawPlaceNames(float cx, float cz, float range, float x0, float y0, fl
   taken_.clear();
   const float ax = x0 + w / 2 + (view_.x - cx) * scale, ay = y0 + h / 2 + (view_.z - cz) * scale;
   roomFor(glm::vec4(ax - 9 * s, ay - 10 * s, ax + 9 * s, ay + 10 * s));  // (your arrow kept clear)
-  // the towns first, then the villages, then (closer in) the rest: the bigger win any argument over space
-  // (src/world/districts.ts placeRank: the airfield named as a village is)
-  auto rank = [](const MapPlace& p) { return p.kind == "town" ? 0 : p.kind == "village" || p.kind == "aerodrome" ? 1 : 2; };
+  // the towns first, then the villages, then (closer in) the rest: the bigger win any argument over space. As the
+  // web game's (src/world/districts.ts placeRank, placeReach, placeStyle): the land's own names (peaks, lakes,
+  // rivers, woods) among the hamlets and localities, the farms closest in
+  auto rank = [](const MapPlace& p) {
+    const std::string& k = p.kind;
+    if (k == "town") return 0;
+    if (k == "village" || k == "aerodrome") return 1;
+    if (k == "hamlet" || k == "peak" || k == "water" || k == "island" || k == "bay") return 2;
+    if (k == "farm" || k == "isolated_dwelling") return 4;
+    return 3;
+  };
+  auto reach = [](int k) { return k <= 1 ? 1e30f : k == 2 ? 8000.0f : k == 3 ? 4000.0f : 1500.0f; };
+  auto colour = [](const MapPlace& p) {
+    const std::string& k = p.kind;
+    if (k == "town") return rgb(0xfff4c8);
+    if (k == "peak") return rgb(0xf0d9a8);
+    if (k == "water" || k == "river" || k == "bay") return rgb(0xa8d4ff);
+    if (k == "wood") return rgb(0xbfe3a4);
+    return rgb(0xf2f2f2);
+  };
   std::vector<const MapPlace*> order;
   for (const auto& p : places_) order.push_back(&p);
   std::stable_sort(order.begin(), order.end(), [&](const MapPlace* a, const MapPlace* b) { return rank(*a) < rank(*b); });
   for (const MapPlace* p : order) {
     const int k = rank(*p);
-    if (k == 2 && range > 4000) continue;
+    if (range > reach(k)) continue;
     const float px = x0 + w / 2 + (p->x - cx) * scale, py = y0 + h / 2 + (p->z - cz) * scale;
-    const float size = (k == 0 ? 19 : k == 1 ? 16 : 13) * s;
-    const float tw = text_->width(p->name, size);
+    const float size = (k == 0 ? 19 : k == 1 ? 16 : k == 4 ? 11 : 13) * s;
+    const std::string label = (p->kind == "peak" ? std::string("\u25B2 ") : std::string()) + p->name;
+    const float tw = text_->width(label, size);
     // over its spot, else (a town or village, on your arrow or a bigger name) just under it, then clear of your
     // arrow's box below (standing on the place itself: the airfield, a village's middle)
     for (const float y : {py, py + size + 6 * s, py + size + 14 * s}) {
       if (y - size < y0 || y + 4 > y0 + h || px - tw / 2 < x0 || px + tw / 2 > x0 + w) continue;
       if (!roomFor(glm::vec4(px - tw / 2 - 2, y - size, px + tw / 2 + 2, y + 4))) {
-        if (k == 2) break;
+        if (k >= 2) break;
         continue;
       }
-      writeOutlined(p->name, px, y, size, k == 0 ? rgb(0xfff4c8) : rgb(0xf2f2f2), 0.5f);
+      writeOutlined(label, px, y, size, colour(*p), 0.5f);
       break;
     }
   }

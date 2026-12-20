@@ -12,7 +12,9 @@ import { parseStartView } from "./camera/startView";
 import { SAVE_KEY, parseSave, serialiseSave } from "./save";
 import { STARTING_CASH, dropCash } from "./items/cash";
 import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/dealers";
-import { createMinimap, type MapMarker } from "./ui/minimap";
+import { ROUTE_COLOUR, createMinimap, type MapMarker } from "./ui/minimap";
+import { arrived, distanceText, routePoints, strayed, toggleWaypoint } from "./ui/waypoint";
+import { routeBetween } from "./npc/busroute";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as planeInReachOf, spawnPlane } from "./air/airport";
 import { AIRCRAFT } from "./air/types";
 import { setWrecked } from "./world/wreck";
@@ -1104,6 +1106,17 @@ async function start(): Promise<void> {
     explosions.explode(x, y, z, at, light);
   };
 
+  // The waypoint you set on the big map (waypoint.ts), and the way there by road
+  let waypoint: { x: number; z: number } | undefined;
+  let wayRoute: number[] = [];
+  let wayGraph: unknown;
+  let wayAt = -Infinity;
+  const setWaypoint = (at: { x: number; z: number } | undefined) => {
+    waypoint = at;
+    wayRoute = [];
+    wayGraph = undefined;
+    wayAt = -Infinity;
+  };
   // The mini-map, toggled with M.
   const txs = manifest.tiles.map((t) => t.tx);
   const tzs = manifest.tiles.map((t) => t.tz);
@@ -1114,10 +1127,16 @@ async function start(): Promise<void> {
       x1: (Math.max(...txs) + 1) * manifest.tileSize,
       z1: (Math.max(...tzs) + 1) * manifest.tileSize,
     },
-    roads: world.roads,
-    buildings: world.buildings,
+    // (live: the roads and buildings held now, as sectors come and go; world.roads is a getter)
+    get roads() {
+      return world.roads;
+    },
+    get buildings() {
+      return world.buildings;
+    },
     water: [],
     airfield: world.airfield,
+    image: WORLD_URL + "map.png", // (the whole region: the bake's)
     key: [
       ...SUBSTANCES.map((sub) => ({ colour: `#${PACKET_COLOURS[sub.id].toString(16).padStart(6, "0")}`, shape: "dot" as const, text: `${sub.name} (packet)` })),
       { colour: "#7ee07a", shape: "square" as const, text: "Cash dropped" },
@@ -1137,6 +1156,7 @@ async function start(): Promise<void> {
       { colour: "#ffffff", shape: "square" as const, text: "Station" },
       { line: "#2a2a2a", width: 3, text: "Railway" },
       { line: "#d9d6cf", width: 5, text: "Road" },
+      { line: ROUTE_COLOUR, width: 4, text: "Your way to the waypoint" },
       { line: "#b9ad8a", width: 2, text: "Footpath or track" },
       { area: "#8a857c", text: "Building" },
       { area: "#3d6a8a", text: "Water" },
@@ -1826,6 +1846,11 @@ async function start(): Promise<void> {
     (e) => {
       if (!minimap.bigOpen() || MAP_PASS.has(e.code)) return;
       if (e.code === "Space" || e.code === "KeyC") minimap.recentreBig();
+      // a waypoint at the map's middle (Enter; G, the pad's X / square), or cleared if it's there already
+      if ((e.code === "Enter" || e.code === "KeyG") && !e.repeat) {
+        const v = minimap.bigView();
+        setWaypoint(toggleWaypoint(waypoint, v, v.near));
+      }
       mapKeys.add(e.code);
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -1834,6 +1859,8 @@ async function start(): Promise<void> {
   );
   window.addEventListener("keyup", (e) => mapKeys.delete(e.code), { capture: true });
   window.addEventListener("blur", () => mapKeys.clear());
+  // A right-click on the big map sets a waypoint there (waypoint.ts), or clears it
+  minimap.onWaypoint((x, z, near) => setWaypoint(toggleWaypoint(waypoint, { x, z }, near)));
   // Picking somewhere on the big map takes you there (in the car, if you were driving)
   minimap.setTeleport((x, z) => {
     let tx = x;
@@ -2490,6 +2517,7 @@ async function start(): Promise<void> {
     // for checking things by hand while developing: where everyone is, as grid references
     (window as unknown as { ardudwyDebug: unknown }).ardudwyDebug = {
       scene,
+      minimap,
       renderer,
       figures,
       camera,
@@ -2984,6 +3012,17 @@ async function start(): Promise<void> {
       const mapHeading = Math.hypot(MAP_LOOK.x, MAP_LOOK.z) > 0.05 ? Math.atan2(-MAP_LOOK.x, -MAP_LOOK.z) : controls.heading();
       // and centre on you: in the air that's the aircraft, not the chase camera behind it
       const me = controls.mode() === "pilot" ? { x: ownPlane.x, y: ownPlane.y, z: ownPlane.z } : controls.player();
+      // the waypoint: cleared when you're there; the way there by road worked out again when you leave it (a
+      // second apart at most: the road graph's search is a whole-graph one), or when the roads held change
+      if (waypoint && arrived(waypoint, me)) {
+        setWaypoint(undefined);
+        overlay.say(t("You've reached your waypoint."));
+      } else if (waypoint && now - wayAt > 1000 && (strayed(wayRoute, me) || trafficSystem.driveGraph !== wayGraph)) {
+        wayAt = now;
+        wayGraph = trafficSystem.driveGraph;
+        wayRoute = routePoints(routeBetween(trafficSystem.driveGraph, me, waypoint), me, waypoint);
+      }
+      minimap.setWaypoint(waypoint, wayRoute);
       minimap.draw(me, mapHeading, marks);
       minimap.drawBig(me, mapHeading, marks);
     }
@@ -3115,7 +3154,8 @@ async function start(): Promise<void> {
       ? `\nYour ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - airGround(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`
       : controls.mode() === "drive" && myCar ? `\n${carYear} ${cycling ? (cycling.motor ? "motorbike" : "bicycle") : CAR_KINDS[carKind].name} · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
     const gauge = controls.mode() === "pilot" ? nitrousText(ownPlane, t) : controls.mode() === "drive" && myCar ? nitrousText(myCar, t) : "";
-    clockEl.textContent = `${t(district)}${tLines(carLine)}${gauge}\n${t(dateText(clock.day))}\n${clockText(clock.minutes)} · ${t({ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next])}${light.night > 0.5 ? `\n${t(lunar.name)}` : ""}`;
+    const wayLine = waypoint ? `\n${t("Waypoint")} ${distanceText(Math.hypot(waypoint.x - controls.player().x, waypoint.z - controls.player().z))}` : "";
+    clockEl.textContent = `${t(district)}${wayLine}${tLines(carLine)}${gauge}\n${t(dateText(clock.day))}\n${clockText(clock.minutes)} · ${t({ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next])}${light.night > 0.5 ? `\n${t(lunar.name)}` : ""}`;
 
     if (pools) {
       pools.ground.mesh.visible = pools.glow.mesh.visible = light.lampsOn && !indoors;

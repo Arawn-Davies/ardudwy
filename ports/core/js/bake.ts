@@ -26,6 +26,7 @@ import { publicLand } from "../../../src/world/publicLand";
 import { worldSolidParts, worldSolids } from "../../../src/world/worldSolids";
 import { decksToJson } from "../../../src/world/bridges";
 import { hasRailway, parseRailway, trackAt, trimRailway } from "../../../src/world/railway";
+import { encodePng } from "./mapPng";
 import { rasterMap } from "./mapRaster";
 import type { Chunk } from "../../../src/world/chunks";
 import { free } from "../../../src/world/chunks";
@@ -528,6 +529,9 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
   writeFileSync(out + "map.bin", deflateSync(map.image, { level: 6 }));
   writeFileSync(out + "map.json", JSON.stringify({ file: "map.bin", width: map.width, height: map.height, scale: map.scale, x0: map.x0, z0: map.z0 }));
   console.log(`map: ${map.width} x ${map.height} at ${map.scale.toFixed(3)} px/m`);
+  // and the same picture for the web game (src/ui/minimap.ts loads it): the whole region, where the web game only
+  // ever holds the part round you (the Switch's pack is of the same region: written once, by the default bake)
+  if (process.argv[5] !== "switch") writeFileSync(root + WORLD + "map.png", encodePng(map.image, map.width, map.height));
 }
 
 // the roads walkers and traffic keep to (not the reservoir's land, nor the airfield's airside)

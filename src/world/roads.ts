@@ -6,6 +6,8 @@ export type Road = {
   width: number;
   name?: string;
   nameCy?: string;
+  /** Its number (A496, B4573), for the map's shields. */
+  ref?: string;
   /** Carried over what it crosses (Pont Briwet over the Dwyryd). */
   bridge?: boolean;
   /** World coordinates, flattened: x0, z0, x1, z1, ... */
@@ -51,6 +53,7 @@ export function parseRoads(json: unknown): Road[] {
     const road: Road = { id: o.id, kind: o.kind, width: o.width, points: pts as number[] };
     if (typeof o.name === "string") road.name = o.name;
     if (typeof o.nameCy === "string") road.nameCy = o.nameCy;
+    if (typeof o.ref === "string") road.ref = o.ref;
     if (o.bridge === true) road.bridge = true;
     if (o.edges !== undefined) {
       const e = o.edges;

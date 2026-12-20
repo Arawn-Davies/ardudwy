@@ -1,5 +1,56 @@
-import { placeRank } from "../world/districts";
-import { t } from "./lang";
+import { placeRank, placeReach, placeStyle } from "../world/districts";
+import { labelRoads } from "./roadLabels";
+import { edgePin } from "./waypoint";
+
+/** The way to the waypoint, as GTA draws it: a bright line along the roads. */
+export const ROUTE_COLOUR = "#d04ce8";
+function drawRoute(g: CanvasRenderingContext2D, pts: number[], to: (x: number, z: number) => { px: number; py: number }, width: number) {
+  if (pts.length < 4) return;
+  g.save();
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  g.beginPath();
+  for (let i = 0; i < pts.length; i += 2) {
+    const { px, py } = to(pts[i], pts[i + 1]);
+    if (i === 0) g.moveTo(px, py);
+    else g.lineTo(px, py);
+  }
+  g.strokeStyle = "rgba(0,0,0,.55)";
+  g.lineWidth = width + 2;
+  g.stroke();
+  g.strokeStyle = ROUTE_COLOUR;
+  g.lineWidth = width;
+  g.stroke();
+  g.restore();
+}
+/** The waypoint's pin: a flag on a post. */
+function drawWaypoint(g: CanvasRenderingContext2D, px: number, py: number, k: number) {
+  g.save();
+  g.translate(px, py);
+  g.scale(k, k);
+  g.strokeStyle = "#000";
+  g.lineWidth = 3;
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.lineTo(0, -16);
+  g.stroke();
+  g.fillStyle = ROUTE_COLOUR;
+  g.strokeStyle = "#fff";
+  g.lineWidth = 1.5;
+  g.beginPath();
+  g.moveTo(0, -16);
+  g.lineTo(11, -12);
+  g.lineTo(0, -8);
+  g.closePath();
+  g.fill();
+  g.stroke();
+  g.beginPath();
+  g.arc(0, 0, 3, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+  g.restore();
+}
+import { lang, t } from "./lang";
 import { region } from "../region/active";
 import { resolvedLook } from "../region/look";
 /**
@@ -158,6 +209,18 @@ export const MAP_STYLE = {
 };
 let BAKE = BAKE_MAX;
 
+/** The scale (pixels per metre) a map of this extent is baked at: as fine as the pixel budget allows. */
+function bakeScale(e: { x0: number; z0: number; x1: number; z1: number }): number {
+  return Math.min(BAKE_MAX, Math.sqrt(BAKE_PIXELS / Math.max(1, (e.x1 - e.x0) * (e.z1 - e.z0))));
+}
+
+/** Whether a picture of the map (the bake's map.png, ports/core/js/bake.ts) is of this extent at the bake's scale:
+ * one from before the world grew is left unused, as it would lie in the wrong place. */
+export function mapImageFits(img: { width: number; height: number }, e: { x0: number; z0: number; x1: number; z1: number }): boolean {
+  const s = bakeScale(e);
+  return img.width === Math.ceil((e.x1 - e.x0) * s) && img.height === Math.ceil((e.z1 - e.z0) * s);
+}
+
 /** The airfield, as the maps draw it: its aprons filled, runways and taxiways as strips, hangars as buildings. */
 export function airfieldMap(af: { runways: { points: number[]; width: number }[]; taxiways: { points: number[]; width: number }[]; aprons: number[][]; hangars: number[][] } | undefined) {
   return {
@@ -169,16 +232,18 @@ export function airfieldMap(af: { runways: { points: number[]; width: number }[]
 
 export function createMinimap(base: {
   extent: { x0: number; z0: number; x1: number; z1: number };
-  roads: { kind: string; width: number; points: number[] }[];
+  roads: { id: string; kind: string; width: number; name?: string; nameCy?: string; ref?: string; points: number[] }[];
   buildings: { points: number[] }[];
   water: { points: number[]; holes?: number[][] }[];
   /** Llanbedr's runways, taxiways, aprons and hangars. */
   airfield?: Parameters<typeof airfieldMap>[0];
   key: KeyEntry[];
+  /** The whole region's map picture (the bake's map.png): drawn under all, once it's loaded, if it fits. */
+  image?: string;
 }) {
   const { x0, z0, x1, z1 } = base.extent;
   // as fine as the size of the world allows (close up, the big map draws the buildings themselves)
-  BAKE = Math.min(BAKE_MAX, Math.sqrt(BAKE_PIXELS / Math.max(1, (x1 - x0) * (z1 - z0))));
+  BAKE = bakeScale(base.extent);
   const baked = document.createElement("canvas");
   baked.width = Math.ceil((x1 - x0) * BAKE);
   baked.height = Math.ceil((z1 - z0) * BAKE);
@@ -235,6 +300,17 @@ export function createMinimap(base: {
     b.fill();
   }
 
+  // the whole region (the web game holds only the part round you): the bake's picture of it, the same as the
+  // native ports' map, put in under everything once it's loaded (if there is one, of this world)
+  if (base.image) {
+    const img = new Image();
+    img.onload = () => {
+      if (mapImageFits(img, base.extent)) b.drawImage(img, 0, 0);
+      else console.warn(`map picture ${img.width} x ${img.height} isn't of this world (${baked.width} x ${baked.height}): not used`);
+    };
+    img.src = base.image;
+  }
+
   const el = document.createElement("canvas");
   el.width = SIZE;
   el.height = SIZE;
@@ -260,7 +336,7 @@ export function createMinimap(base: {
   const keyEl = document.createElement("div");
   keyEl.style.cssText = "background:rgba(20,24,20,.92);padding:14px 16px;border-radius:6px;width:270px;flex:none;line-height:1.5;max-height:90vh;overflow-y:auto;pointer-events:auto;";
   const title = document.createElement("div");
-  title.textContent = t("Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom)");
+  title.textContent = t("Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter or G: waypoint)");
   title.style.cssText = "font-weight:bold;margin-bottom:8px;";
   keyEl.appendChild(title);
   for (const entry of base.key) {
@@ -323,11 +399,20 @@ export function createMinimap(base: {
   // double-click somewhere on the map to go there
   let lastView = { x: 0, z: 0, range: 1 };
   let onTeleport: ((x: number, z: number) => void) | undefined;
+  // the waypoint (waypoint.ts) and the way there by road, as main.ts holds them; a right-click sets or clears it
+  let waypoint: { x: number; z: number } | undefined;
+  let route: number[] = [];
+  let onWaypoint: ((x: number, z: number, near: number) => void) | undefined;
   const worldAt = (clientX: number, clientY: number) => {
     const r = bigCanvas.getBoundingClientRect();
     const fx = (clientX - r.left) / r.width - 0.5, fz = (clientY - r.top) / r.height - 0.5;
     return { x: lastView.x + fx * lastView.range, z: lastView.z + fz * lastView.range };
   };
+  bigCanvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const at = worldAt(e.clientX, e.clientY);
+    onWaypoint?.(at.x, at.z, lastView.range / 40); // (on it: within a few pixels, whatever the zoom)
+  });
   bigCanvas.addEventListener("dblclick", (e) => {
     const at = worldAt(e.clientX, e.clientY);
     onTeleport?.(at.x, at.z);
@@ -399,6 +484,12 @@ export function createMinimap(base: {
       const sx = (centre.x - RANGE / 2 - x0) * BAKE;
       const sy = (centre.z - RANGE / 2 - z0) * BAKE;
       c.drawImage(baked, sx, sy, RANGE * BAKE, RANGE * BAKE, 0, 0, SIZE, SIZE);
+      if (waypoint) {
+        drawRoute(c, route, (x, z) => toMap(x, z, centre, RANGE, SIZE), 3);
+        const at = toMap(waypoint.x, waypoint.z, centre, RANGE, SIZE);
+        const pin = edgePin(at.px, at.py, SIZE);
+        drawWaypoint(c, pin.px, pin.py, 1);
+      }
       for (const m of markers) {
         const { px, py } = toMap(m.x, m.z, centre, RANGE, SIZE);
         if (px < -5 || py < -5 || px > SIZE + 5 || py > SIZE + 5) continue;
@@ -422,6 +513,17 @@ export function createMinimap(base: {
       b.stroke();
       b.restore();
     },
+    /** The waypoint (none: cleared) and the way there (flat x, z points). */
+    setWaypoint(at: { x: number; z: number } | undefined, way: number[]) {
+      waypoint = at;
+      route = way;
+    },
+    /** Called with where a right-click on the large map was, and how near counts as on the waypoint (metres). */
+    onWaypoint(fn: (x: number, z: number, near: number) => void) {
+      onWaypoint = fn;
+    },
+    /** The large map's middle (where the pad sets a waypoint), and how near counts as on it. */
+    bigView: () => ({ x: lastView.x, z: lastView.z, near: lastView.range / 40 }),
     /** Towns, villages and hamlets to name on the large map. */
     setPlaces(list: { name: string; kind: string; x: number; z: number }[]) {
       places = list;
@@ -465,7 +567,7 @@ export function createMinimap(base: {
       const narrow = window.innerWidth < 700;
       keyEl.style.display = narrow ? "none" : "";
       // on a touch screen, the key says how it's done there
-      const keyTitle = t(document.body.classList.contains("touch") ? "Map key   (Map to close · drag to move · pinch to zoom · double-tap to go there)" : "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom)");
+      const keyTitle = t(document.body.classList.contains("touch") ? "Map key   (Map to close · drag to move · pinch to zoom · double-tap to go there)" : "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter or G: waypoint)");
       if (title.textContent !== keyTitle) title.textContent = keyTitle;
       const size = Math.floor(Math.max(160, Math.min(narrow ? window.innerWidth - 32 : window.innerWidth - 340, window.innerHeight - 60, 1100)));
       // drawn at the screen's own resolution (a phone's 3 pixels to the point: soft at 1), in points
@@ -553,16 +655,21 @@ export function createMinimap(base: {
         room(at.px - 14 * k, at.py - 14 * k, at.px + 14 * k, at.py + 14 * k);
       }
       // the towns and villages first, biggest first, so they win any argument over space
+      // (then the land's own names, and the farms closest in: placeRank, placeReach, placeStyle)
       for (const p of [...places].sort((a, b) => placeRank(a.kind) - placeRank(b.kind))) {
-        const big = placeRank(p.kind) < 2;
-        if (!big && range > 4000) continue;
+        const rank = placeRank(p.kind);
+        const big = rank < 2;
+        if (range > placeReach(rank)) continue;
         const { px, py } = toMap(p.x, p.z, centre, range, size);
         if (px < -60 || py < -20 || px > size + 60 || py > size + 20) continue;
-        g.font = p.kind === "town" ? `bold ${Math.round(16 * k)}px Georgia, serif` : big ? `bold ${Math.round(13 * k)}px Georgia, serif` : `italic ${Math.round(11 * k)}px Georgia, serif`;
-        const w = g.measureText(p.name).width;
+        const style = placeStyle(p.kind);
+        const label = style.mark + p.name;
+        g.font = p.kind === "town" ? `bold ${Math.round(16 * k)}px Georgia, serif` : big ? `bold ${Math.round(13 * k)}px Georgia, serif` : `${style.italic ? "italic " : ""}${Math.round(rank === 4 ? 10 * k : 11 * k)}px Georgia, serif`;
+        const w = g.measureText(label).width;
         const h = (p.kind === "town" ? 16 : big ? 13 : 11) * k;
         // over its spot, else (a town, a village, the airfield) under it, clear of your arrow (standing on the place)
-        const at = (big ? [py, py + h + 6 * k, py + h + 18 * k] : [py]).find((y) => room(px - w / 2, y - h, px + w / 2, y + 3));
+        if (px - w / 2 < 2 || px + w / 2 > size - 2) continue; // (a name that would run off the edge, left off)
+        const at = (big ? [py, py + h + 6 * k, py + h + 18 * k] : [py]).find((y) => y - h > 2 && y < size - 2 && room(px - w / 2, y - h, px + w / 2, y + 3));
         if (at === undefined) continue;
         const font = g.font;
         texts.push(() => {
@@ -570,11 +677,57 @@ export function createMinimap(base: {
           g.textAlign = "center";
           g.lineWidth = 4;
           g.strokeStyle = "rgba(0,0,0,.8)";
-          g.fillStyle = p.kind === "town" ? "#fff4c8" : "#f2f2f2";
-          g.strokeText(p.name, px, at);
-          g.fillText(p.name, px, at);
+          g.fillStyle = style.colour;
+          g.strokeText(label, px, at);
+          g.fillText(label, px, at);
           g.textAlign = "left";
         });
+      }
+      // the roads' numbers and names (roadLabels.ts), after the places: where they'd land on a place's name, left off
+      {
+        const nameFont = `italic ${Math.round(11 * k)}px Georgia, serif`;
+        const shieldFont = `bold ${Math.round(10 * k)}px ui-monospace, Menlo, monospace`;
+        g.font = nameFont;
+        for (const l of labelRoads(base.roads, { centre, range, size }, lang(), (s) => g.measureText(s).width)) {
+          g.font = l.shield ? shieldFont : nameFont;
+          const w = g.measureText(l.text).width + (l.shield ? 8 * k : 0);
+          const h = (l.shield ? 14 : 12) * k;
+          // the box it takes, turned with it
+          const c = Math.abs(Math.cos(l.angle)), s = Math.abs(Math.sin(l.angle));
+          const bw = (w * c + h * s) / 2, bh = (w * s + h * c) / 2;
+          if (l.px - bw < 2 || l.py - bh < 2 || l.px + bw > size - 2 || l.py + bh > size - 2) continue;
+          if (!room(l.px - bw, l.py - bh, l.px + bw, l.py + bh)) continue;
+          const font = g.font;
+          texts.push(() => {
+            g.save();
+            g.font = font;
+            g.translate(l.px, l.py);
+            g.rotate(l.angle);
+            g.textAlign = "center";
+            g.textBaseline = "middle";
+            if (l.shield) {
+              g.fillStyle = l.shield === "green" ? "#1f6b3a" : "#f4f4f0";
+              g.strokeStyle = l.shield === "green" ? "#f4f4f0" : "#222";
+              g.lineWidth = 1.5;
+              g.fillRect(-w / 2, -h / 2, w, h);
+              g.strokeRect(-w / 2, -h / 2, w, h);
+              g.fillStyle = l.shield === "green" ? "#ffd84a" : "#111";
+              g.fillText(l.text, 0, 1);
+            } else {
+              g.lineWidth = 3;
+              g.strokeStyle = "rgba(0,0,0,.75)";
+              g.fillStyle = "#fffbe6";
+              g.strokeText(l.text, 0, 0);
+              g.fillText(l.text, 0, 0);
+            }
+            g.restore();
+          });
+        }
+      }
+      if (waypoint) {
+        drawRoute(g, route, (x, z) => toMap(x, z, centre, range, size), 4 * k);
+        const at = toMap(waypoint.x, waypoint.z, centre, range, size);
+        drawWaypoint(g, at.px, at.py, k);
       }
       g.font = `bold ${Math.round(11 * k)}px ui-monospace, Menlo, monospace`;
       for (const m of markers) {
@@ -625,7 +778,7 @@ export function createMinimap(base: {
       // the licence asks for credit where its data is shown as a map
       g.font = `${Math.round(9 * k)}px ui-monospace, Menlo, monospace`;
       g.fillText("© OpenStreetMap contributors", 16, 18 * k); // up in the corner, clear of the scale bar
-      if (!document.body.classList.contains("touch")) g.fillText(t("drag to move · scroll to zoom · double-click to go there"), 16, 32 * k); // (on touch the key says it, and Map sits there)
+      if (!document.body.classList.contains("touch")) g.fillText(t("drag to move · scroll to zoom · double-click to go there · right-click: waypoint"), 16, 32 * k); // (on touch the key says it, and Map sits there)
       g.fillText("N ↑", size - 46, 26);
     },
   };

@@ -130,6 +130,8 @@ def build_roads(snapshot: dict, cfg: WorldConfig) -> list[dict]:
                 road["name"] = tags["name"]
             if "name:cy" in tags:
                 road["nameCy"] = tags["name:cy"]
+            if tags.get("ref"):
+                road["ref"] = tags["ref"]  # (its number, A496: the map's shields)
             if tags.get("bridge", "no") != "no":
                 road["bridge"] = True  # carried over whatever it crosses (Pont Briwet over the Dwyryd)
             road["points"] = [round(v, 2) + 0.0 for xz in run for v in xz]

@@ -212,10 +212,13 @@ const ENGINE_CY: Record<string, string> = {
   "Footpath or track": "Llwybr troed neu drac",
   Building: "Adeilad",
   Water: "Dŵr",
-  "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom)":
-    "Allwedd y map   (M i gau · llusgo, WASD neu'r saethau i symud · sgrolio neu + / - i chwyddo)",
+  "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter or G: waypoint)":
+    "Allwedd y map   (M i gau · llusgo, WASD neu'r saethau i symud · sgrolio neu + / - i chwyddo · Enter neu G: cyfeirbwynt)",
   "⌖ Back to you": "⌖ Yn ôl atoch chi",
-  "drag to move · scroll to zoom · double-click to go there": "llusgo i symud · sgrolio i chwyddo · clic dwbl i fynd yno",
+  "drag to move · scroll to zoom · double-click to go there · right-click: waypoint": "llusgo i symud · sgrolio i chwyddo · clic dwbl i fynd yno · clic de: cyfeirbwynt",
+  Waypoint: "Cyfeirbwynt",
+  "You've reached your waypoint.": "Rydych chi wedi cyrraedd eich cyfeirbwynt.",
+  "Your way to the waypoint": "Eich ffordd i'r cyfeirbwynt",
   "Map key   (Map to close · drag to move · pinch to zoom · double-tap to go there)": "Allwedd y map   (Map i gau · llusgo i symud · pinsio i chwyddo · tapio dwbl i fynd yno)",
   // where you are, the weather and the moon
   "Open country": "Cefn gwlad",

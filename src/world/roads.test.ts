@@ -10,6 +10,8 @@ test("parseRoads accepts the pipeline format", () => {
   });
   expect(roads).toEqual([{ id: "5:0", kind: "path", width: 1, nameCy: "Llwybr", points: [0, 0, 9, 0] }]);
 });
+test("parseRoads keeps a road's number (A496) for the map", () =>
+  expect(parseRoads({ roads: [{ id: "6:0", kind: "primary", width: 7, ref: "A496", points: [0, 0, 9, 0] }] })[0].ref).toBe("A496"));
 test("parseRoads rejects a road with an odd number of coordinates", () =>
   expect(() => parseRoads({ roads: [{ id: "5:0", kind: "path", width: 1, points: [0, 0, 9] }] })).toThrow(
     /roads\[0\]\.points/,

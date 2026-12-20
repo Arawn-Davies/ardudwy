@@ -130,3 +130,9 @@ def test_a_lane_squeezed_narrower_than_a_car_keeps_the_room_there_is_between_the
     south = {"points": [40.0, 1.2, 60.0, 1.2, 60.0, 9.0, 40.0, 9.0]}
     left, right = _edges_at(fit_roads([lane], [north, south])[0], 50)
     assert left == pytest.approx(1.2 - FIT_MARGIN, abs=0.05) and right == pytest.approx(1.2 - FIT_MARGIN, abs=0.05)
+
+
+def test_a_road_keeps_its_number_for_the_map(cfg):
+    r = build_roads(snap(way(6, [(0, 0), (9, 0)], highway="primary", ref="A496", name="Ffordd Harlech")), cfg)[0]
+    assert r["ref"] == "A496" and r["name"] == "Ffordd Harlech"
+    assert "ref" not in build_roads(snap(way(7, [(0, 0), (9, 0)], highway="residential")), cfg)[0]

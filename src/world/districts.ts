@@ -63,7 +63,28 @@ function settlement(data: Places, x: number, z: number): Place | undefined {
  * (named closer in). The bigger win any argument over space. (ports/core/src/app.cpp drawPlaceNames: the same.)
  */
 export function placeRank(kind: string): number {
-  return kind === "town" ? 0 : kind === "village" || kind === "aerodrome" ? 1 : 2;
+  if (kind === "town") return 0;
+  if (kind === "village" || kind === "aerodrome") return 1;
+  // the land's own names (the pipeline's places.py: its peaks, lakes and the rest) beside the hamlets...
+  if (kind === "hamlet" || kind === "peak" || kind === "water" || kind === "island" || kind === "bay") return 2;
+  // ...and the farms, closest in
+  if (kind === "farm" || kind === "isolated_dwelling") return 4;
+  return 3; // (localities, rivers, woods, valleys, passes, capes, islets)
+}
+
+/** How far across the map may be (metres) with a place of this rank still named on it. */
+export function placeReach(rank: number): number {
+  return rank <= 1 ? Infinity : rank === 2 ? 8000 : rank === 3 ? 4000 : 1500;
+}
+
+/** How a place's name is written on the map: its colour, in italic or not, and a mark before it (a peak's). */
+export function placeStyle(kind: string): { colour: string; italic: boolean; mark: string } {
+  if (kind === "town") return { colour: "#fff4c8", italic: false, mark: "" };
+  if (kind === "village" || kind === "aerodrome") return { colour: "#f2f2f2", italic: false, mark: "" };
+  if (kind === "peak") return { colour: "#f0d9a8", italic: true, mark: "▲ " };
+  if (kind === "water" || kind === "river" || kind === "bay") return { colour: "#a8d4ff", italic: true, mark: "" };
+  if (kind === "wood") return { colour: "#bfe3a4", italic: true, mark: "" };
+  return { colour: "#f2f2f2", italic: true, mark: "" };
 }
 
 /** The name of where (x, z) is, standing on ground `y` metres above sea level; a town split by height as `split` says
