@@ -45,6 +45,10 @@ def _middle_sector(points: list[float]) -> set[tuple[int, int]]:
     return {_sector(sum(xs) / len(xs), sum(zs) / len(zs))}
 
 
+# The far level's cells across a tile: 16 (16 m on today's 256 m tiles).
+FAR_CELLS = 16
+
+
 def write_sectors(out_dir: Path) -> int:
     """Write `out_dir`'s sectors and list them in its manifest; how many sectors."""
     manifest_path = out_dir / "manifest.json"
@@ -76,13 +80,46 @@ def write_sectors(out_dir: Path) -> int:
             buf += data[n * 12 : n * 12 + 12]
             idx.append(n)
 
-    sectors = sorted(set(files) | set(plants))
+    # the ground's 4 m level, by the sector each tile's origin is in (fetched with the sector; the 16 m level, far.bin,
+    # for the whole region: the county's ground beyond the loaded sectors)
+    coarse = manifest.get("coarse")
+    ground: dict[tuple[int, int], tuple[list, bytearray, bytearray]] = {}
+    if coarse:
+        layers.append("coarse")
+        ts = manifest["tileSize"]
+        n, per = coarse["samples"], coarse["samples"] ** 2 * 2
+        cc = coarse.get("cover")
+        whole = (out_dir / coarse["file"]).read_bytes()
+        covers = (out_dir / cc["file"]).read_bytes() if cc else b""
+        cper = cc["samples"] ** 2 if cc else 0
+        far, far_cover = bytearray(), bytearray()
+        step, cstep = (n - 1) // FAR_CELLS, ((cc["samples"] - 1) // FAR_CELLS) if cc else 0
+        for k, t in enumerate(manifest["tiles"]):
+            rows = whole[k * per : (k + 1) * per]
+            cov = covers[k * cper : (k + 1) * cper]
+            tiles, hbuf, cbuf = ground.setdefault(_sector(t["tx"] * ts, t["tz"] * ts), ([], bytearray(), bytearray()))
+            tiles.append([t["tx"], t["tz"]])
+            hbuf += rows
+            cbuf += cov
+            for r in range(FAR_CELLS + 1):
+                for c in range(FAR_CELLS + 1):
+                    at = ((r * step) * n + c * step) * 2
+                    far += rows[at : at + 2]
+                    if cc:
+                        far_cover.append(cov[(r * cstep) * cc["samples"] + c * cstep])
+        (out_dir / "far.bin").write_bytes(bytes(far))
+        manifest["far"] = {"file": "far.bin", "samples": FAR_CELLS + 1}
+        if cc:
+            (out_dir / "far_cover.bin").write_bytes(bytes(far_cover))
+            manifest["far"]["cover"] = {"file": "far_cover.bin", "samples": FAR_CELLS + 1}
+
+    sectors = sorted(set(files) | set(plants) | set(ground))
     for s in sectors:
         d = out_dir / "sectors" / f"{s[0]}_{s[1]}"
         d.mkdir(parents=True, exist_ok=True)
         # (every layer in every sector, empty where there's nothing: the game never asks for what isn't there)
         for layer in layers:
-            if layer in (manifest.get("vegetation") or {}):
+            if layer in (manifest.get("vegetation") or {}) or layer == "coarse":
                 continue
             key = {**LINE_LAYERS, **AREA_LAYERS, **POINT_LAYERS}[layer]
             items = files.get(s, {}).get(layer, [])
@@ -92,6 +129,12 @@ def write_sectors(out_dir: Path) -> int:
             name = Path(manifest["vegetation"][kind]["file"]).stem
             (d / f"{name}.bin").write_bytes(bytes(buf))
             (d / f"{name}.idx").write_bytes(struct.pack(f"<{len(idx)}I", *idx))
+        if coarse:
+            tiles, hbuf, cbuf = ground.get(s, ([], bytearray(), bytearray()))
+            (d / "tiles.json").write_text(json.dumps({"tiles": tiles}, separators=(",", ":")) + "\n", encoding="utf-8")
+            (d / "coarse.bin").write_bytes(bytes(hbuf))
+            if coarse.get("cover"):
+                (d / "coarse_cover.bin").write_bytes(bytes(cbuf))
     manifest["sectors"] = {"size": SECTOR, "layers": layers, "list": [list(s) for s in sectors]}
     manifest_path.write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     return len(sectors)

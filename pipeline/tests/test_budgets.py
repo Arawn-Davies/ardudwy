@@ -45,3 +45,6 @@ def test_todays_budgets_hold_todays_biggest_files_with_room():
     assert b.sector_file["trees.bin"] >= 2 * 7_183_932
     assert b.sector_file["roads.json"] >= 2 * 695_151
     assert b.tile_file >= 2 * 132_098
+    # a full sector's 4 m ground: 16 x 16 tiles of 65 x 65 heights (u16), and their 33 x 33 cover
+    assert b.sector_file["coarse.bin"] >= 256 * 65 * 65 * 2
+    assert b.sector_file["coarse_cover.bin"] >= 256 * 33 * 33

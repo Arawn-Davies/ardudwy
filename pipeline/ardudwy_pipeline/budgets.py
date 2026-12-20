@@ -21,6 +21,9 @@ def _sector_file() -> dict[str, int]:
         "trees.idx": 8 * MB,
         "bushes.bin": 12 * MB,
         "bushes.idx": 4 * MB,
+        # (a full sector's 4 m ground is 2.1 MB and its cover 0.3 MB, whatever's on it)
+        "coarse.bin": 4 * MB,
+        "coarse_cover.bin": 1 * MB,
     }
 
 
