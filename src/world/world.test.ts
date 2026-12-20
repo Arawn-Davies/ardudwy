@@ -605,3 +605,44 @@ test("a door's height comes from the room straight out in front of it, not from 
   const across = { id: "7:0", kind: "footway", width: 1, points: [-10, -2.5, 20, -2.5] };
   expect(floorForDoor([across], slope)(house).floor!).toBeLessThanOrEqual(slope(5, -2) + 7 * 0.2 + 1e-6);
 });
+
+test("held by sector: only the sectors near you are in the world, and they come and go as you move", async () => {
+  const S = 4096;
+  const sectored: WorldManifest = {
+    ...manifest,
+    roads: { file: "roads.json" },
+    buildings: { file: "buildings.json" },
+    sectors: { size: S, layers: ["roads", "buildings"], list: [[0, 0], [1, 0], [2, 0]] },
+  };
+  const road = (id: string, n: number, x: number) => ({ id, kind: "residential", width: 4, points: [x, 100, x + 50, 100], n });
+  const house = (id: number, n: number, x: number) => ({ id, base: 0, top: 6, points: [x, 200, x + 8, 200, x + 8, 208, x, 208], n });
+  const files: Record<string, string> = {
+    "sectors/0_0/roads.json": JSON.stringify({ roads: [road("1:0", 0, 1000)] }),
+    "sectors/1_0/roads.json": JSON.stringify({ roads: [road("2:0", 1, S + 1000)] }),
+    "sectors/2_0/roads.json": JSON.stringify({ roads: [road("3:0", 2, 2 * S + 1000)] }),
+    "sectors/0_0/buildings.json": JSON.stringify({ buildings: [house(10, 0, 1200)] }),
+    "sectors/1_0/buildings.json": JSON.stringify({ buildings: [house(11, 1, S + 1200)] }),
+    "sectors/2_0/buildings.json": JSON.stringify({ buildings: [house(12, 2, 2 * S + 1200)] }),
+  };
+  const fetchIt = async (url: string) => {
+    const f = Object.keys(files).find((k) => url.endsWith(k));
+    return f ? text(files[f]) : grid(5);
+  };
+  const world = await loadWorld(sectored, "world/", fetchIt, { x: 1000, z: 100 }, { sectorRadius: 500 });
+  expect(world.roads.map((r) => r.id)).toEqual(["1:0"]);
+  expect(world.buildings.map((b) => b.id)).toEqual([10]);
+  const v0 = world.layersVersion();
+  // into the next sector: it's fetched and laid out (the first still held, within a sector's width)
+  world.update(S + 1000, 100);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(world.layersVersion()).toBeGreaterThan(v0);
+  expect(world.roads.map((r) => r.id)).toEqual(["1:0", "2:0"]);
+  // on to the third: the first, now well behind, is dropped, with its chunks
+  world.update(2 * S + 1000, 100);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(world.roads.map((r) => r.id)).toEqual(["2:0", "3:0"]);
+  expect(world.buildings.map((b) => b.id)).toEqual([11, 12]);
+  // (the dropped sector's roads and buildings, not the ground: tiles stream by their own rule)
+  expect(world.chunks.filter((c) => c.parent.name === "roads" || c.parent.name === "buildings").some((c) => c.x < S)).toBe(false);
+  expect(world.chunks.filter((c) => c.parent.name === "roads").length).toBeGreaterThan(0);
+});
