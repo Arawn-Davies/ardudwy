@@ -106,6 +106,19 @@ def cmd_build() -> None:
         cmd_airfield()
     cmd_railway()
     cmd_sectors()
+    cmd_budgets()
+
+
+def cmd_budgets() -> None:
+    """Fail if any sector or tile file of the region's built world is over its size budget (budgets.py)."""
+    from .budgets import over_budget
+
+    over = over_budget(_out())
+    for line in over:
+        print(f"over budget: {line}")
+    if over:
+        raise SystemExit(f"{len(over)} file(s) over their size budgets")
+    print(f"within budgets: {_out()}")
 
 
 def cmd_sectors() -> None:
@@ -228,7 +241,7 @@ def cmd_airfield() -> None:
     print(f"{len(out['runways'])} runways, {len(out['taxiways'])} taxiways, {len(out['aprons'])} aprons, {len(out['hangars'])} hangars written to {dest}")
 
 
-COMMANDS = {"airfield": cmd_airfield, "sectors": cmd_sectors, "refresh-railway": cmd_refresh_railway, "railway": cmd_railway, "refresh-places": cmd_refresh_places, "places": cmd_places, "refresh-osm": cmd_refresh_osm, "fetch": cmd_fetch, "build": cmd_build, "coverage": cmd_coverage}
+COMMANDS = {"airfield": cmd_airfield, "sectors": cmd_sectors, "refresh-railway": cmd_refresh_railway, "railway": cmd_railway, "refresh-places": cmd_refresh_places, "places": cmd_places, "refresh-osm": cmd_refresh_osm, "fetch": cmd_fetch, "build": cmd_build, "budgets": cmd_budgets, "coverage": cmd_coverage}
 
 
 def parse_args(argv: list[str]) -> tuple[str, str] | None:
