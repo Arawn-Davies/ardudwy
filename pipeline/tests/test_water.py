@@ -92,3 +92,12 @@ def test_a_reservoir_with_an_islet_or_a_bank_the_outline_takes_in_is_kept(cfg, t
     lake = write_geotiff(tmp_path / "lake.tif", 258000, 331350, 1.0, ground)
     w = build_water(snap(way(3, square(-1, -1, 62), natural="water", water="reservoir")), cfg, lake)
     assert [b["level"] for b in w] == [26.2]
+
+
+def test_the_lakes_levelled_side_by_side_are_the_ones_levelled_one_after_another(cfg, dtm):
+    """A county's thousands of ponds and lakes, each its own read of the LiDAR, levelled on several cores: the same
+    bodies, levels and order."""
+    s = snap(*[way(10 + k, square(-1 + 3 * k, -1, 2 + k % 3), natural="water") for k in range(6)])
+    one = build_water(s, cfg, dtm, workers=1)
+    many = build_water(s, cfg, dtm, workers=3)
+    assert len(one) >= 3 and many == one

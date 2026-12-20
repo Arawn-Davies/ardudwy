@@ -167,17 +167,6 @@ def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=()
 PIECE, PIECE_OVERLAP = 6000, 200  # metres: a piece of a big area read at once, and how far pieces overlap
 
 
-def workers_wanted() -> int:
-    """Processes for work split in pieces: ARDUDWY_WORKERS, else the machine's cores less two (left for the rest),
-    at most six (a roof piece holds about 2.5 GB at its peak: six in a 31 GB Docker VM leave room)."""
-    import os
-
-    given = os.environ.get("ARDUDWY_WORKERS")
-    if given and given.isdigit() and int(given) > 0:
-        return int(given)
-    return max(1, min(6, (os.cpu_count() or 2) - 2))
-
-
 def _piece(args):
     dsm, dtm, p, given, avoid, inner = args
     return find_unmapped_buildings(dsm, dtm, p, given, avoid, inner)
@@ -213,6 +202,8 @@ def find_unmapped_buildings_in_pieces(dsm: Path, dtm: Path, window, mapped: list
             near = np.nonzero((boxes[:, 0] <= p[2]) & (boxes[:, 2] >= p[0]) & (boxes[:, 1] <= p[3]) & (boxes[:, 3] >= p[1]))[0] if len(boxes) else []
             inner = (p[0] > e_min, p[1] > n_min, p[2] < e_max, p[3] < n_max)
             jobs.append((dsm, dtm, p, [mapped[k] for k in near], list(avoid), inner))
+    from .parallel import workers_wanted
+
     n = workers if workers is not None else workers_wanted()
     if n > 1 and len(jobs) > 1:
         from concurrent.futures import ProcessPoolExecutor
