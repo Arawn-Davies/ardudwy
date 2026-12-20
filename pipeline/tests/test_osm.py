@@ -279,3 +279,75 @@ def test_fetching_from_overpass_tries_again_when_it_is_busy(monkeypatch):
     monkeypatch.setattr(osm.time, "sleep", lambda s: None)
     assert osm.fetch_overpass(52.0, -4.0, 52.1, -3.9) == {"elements": [{"type": "way", "id": 7}]}
     assert len(calls) == 3
+
+
+def test_a_county_sized_area_is_asked_of_overpass_in_pieces_no_bigger_than_8_km():
+    from types import SimpleNamespace
+
+    from ardudwy_pipeline.osm import OSM_PIECE, area_coverages
+
+    cfg = SimpleNamespace(areas=((213000, 295000, 296000, 374000), (256800, 330200, 259200, 332400)))
+    boxes = area_coverages(cfg, margin=0)
+    assert OSM_PIECE == 8000
+    assert all(e1 - e0 <= 8000 and n1 - n0 <= 8000 for e0, n0, e1, n1 in boxes)
+    # the big one covered exactly, the small one as it was
+    big = [b for b in boxes if b != (256800, 330200, 259200, 332400)]
+    assert sum((e1 - e0) * (n1 - n0) for e0, n0, e1, n1 in big) == 83000 * 79000
+    assert (256800, 330200, 259200, 332400) in boxes
+
+
+def test_overpass_failing_any_way_is_asked_again(monkeypatch):
+    import http.client
+    import io
+    import urllib.error
+
+    from ardudwy_pipeline import osm
+
+    answers = [urllib.error.URLError("no route"), TimeoutError(), http.client.IncompleteRead(b"{"), b"not json", b'{"elements": []}']
+    waits = []
+
+    class Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def urlopen(req, timeout=0):
+        a = answers.pop(0)
+        if isinstance(a, BaseException):
+            raise a
+        return Reply(a)
+
+    monkeypatch.setattr(osm.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(osm.time, "sleep", waits.append)
+    assert osm.fetch_overpass(52.8, -4.2, 52.9, -4.1) == {"elements": []}
+    assert answers == [] and len(waits) == 4
+
+
+def test_a_refresh_stopped_part_way_resumes_from_the_answers_it_kept(tmp_path, monkeypatch):
+    import json
+
+    from ardudwy_pipeline import osm
+
+    asked = []
+
+    def fetch(s, w, n, e):
+        asked.append((s, w, n, e))
+        if len(asked) == 2 and not hasattr(fetch, "mended"):
+            raise OSError("down")
+        return {"elements": [{"type": "node", "id": len(asked)}]}
+
+    monkeypatch.setattr(osm, "fetch_overpass", fetch)
+    boxes = [(258000, 331000, 259000, 332000), (259000, 331000, 260000, 332000), (260000, 331000, 261000, 332000)]
+    import pytest
+
+    with pytest.raises(OSError):
+        osm.fetch_areas(boxes, tmp_path / "pieces")
+    (tmp_path / "pieces" / f"{boxes[2][0]}_{boxes[2][1]}_{boxes[2][2]}_{boxes[2][3]}.json").write_text("{cut sh")
+    fetch.mended = True
+    first = len(asked)
+    got = osm.fetch_areas(boxes, tmp_path / "pieces")
+    assert len(got) == 3 and all("elements" in g for g in got)
+    assert len(asked) - first == 2  # (the one that failed, and the one kept broken; not the one kept whole)
+    assert json.loads((tmp_path / "pieces" / f"{boxes[0][0]}_{boxes[0][1]}_{boxes[0][2]}_{boxes[0][3]}.json").read_text())["elements"]

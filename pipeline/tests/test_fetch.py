@@ -445,3 +445,32 @@ def test_a_kept_piece_that_doesnt_read_whole_is_fetched_again(plane, tmp_path, m
     fetch.download_window("wcs:https://example.test/wcs#cov", window, dest)
     assert len(asked) == 2  # (the broken one fetched again, with the other)
     assert fetch._pixels_sha256(gdal.Open(str(dest))) == fetch.window_sha256(plane, window)
+
+
+def test_a_download_that_drops_part_way_is_tried_again(tmp_path, monkeypatch):
+    import hashlib
+    import io
+
+    from ardudwy_pipeline import fetch as f
+
+    body = b"terrain50 zip bytes" * 1000
+    sha = hashlib.sha256(body).hexdigest()
+    answers = [ConnectionResetError("reset"), body[:500], body]
+
+    class Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def urlopen(req, timeout=0):
+        a = answers.pop(0)
+        if isinstance(a, BaseException):
+            raise a
+        return Reply(a)
+
+    monkeypatch.setattr(f.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(f.time, "sleep", lambda s: None)
+    got = fetch(Source("t50", "https://example.test/t50.zip", sha, "OGL-3.0", "x", "terrain50"), tmp_path / "cache")
+    assert got.read_bytes() == body and answers == []

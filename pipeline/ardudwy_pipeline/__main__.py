@@ -140,10 +140,15 @@ def cmd_refresh_osm() -> None:
     coverage = osm.coverage_for(cfg)
     # each detailed area asked for in turn (one box over them all would take in miles of hill and whole towns
     # the map doesn't reach), the answers merged
-    raw = osm.merge_responses([osm.fetch_overpass(*osm.bbox_lonlat(c)) for c in osm.area_coverages(cfg)])
+    # (each answer kept as it comes, in the cache: a refresh that stops part way resumes; cleared once written)
+    keep = CACHE / "osm-pieces" / REGION
+    raw = osm.merge_responses(osm.fetch_areas(osm.area_coverages(cfg), keep))
     snap = osm.refresh(Path(source.url), raw, datetime.date.today().isoformat(), coverage)
     sha = hashlib.sha256(Path(source.url).read_bytes()).hexdigest()
     osm.update_source_sha(_sources(), source.name, sha)
+    for f in keep.iterdir():
+        f.unlink()
+    keep.rmdir()
     print(f"{len(snap['ways'])} ways written to {source.url}; checksum recorded")
 
 
@@ -160,10 +165,7 @@ def cmd_refresh_places() -> None:
     from .places import normalise_places, places_query
 
     cfg = _region()[0]
-    data = urllib.parse.urlencode({"data": places_query(*osm.bbox_lonlat(osm.coverage_for(cfg, PLACES_MARGIN)))}).encode()
-    req = urllib.request.Request(osm.OVERPASS_URL, data=data, headers={"User-Agent": osm.USER_AGENT})
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        raw = json.load(resp)
+    raw = osm.overpass(places_query(*osm.bbox_lonlat(osm.coverage_for(cfg, PLACES_MARGIN))))  # (asked again on any failure)
     nodes = [el for el in raw.get("elements", []) if el.get("type") == "node"]
     lonlats = [(el["lon"], el["lat"]) for el in nodes]
     table = dict(zip(lonlats, osm.lonlat_to_bng(lonlats)))
@@ -200,10 +202,7 @@ def cmd_refresh_railway() -> None:
     from .railway import normalise_railway, railway_query
 
     cfg = _region()[0]
-    data = urllib.parse.urlencode({"data": railway_query(*osm.bbox_lonlat(osm.coverage_for(cfg, PLACES_MARGIN)))}).encode()
-    req = urllib.request.Request(osm.OVERPASS_URL, data=data, headers={"User-Agent": osm.USER_AGENT})
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        raw = json.load(resp)
+    raw = osm.overpass(railway_query(*osm.bbox_lonlat(osm.coverage_for(cfg, PLACES_MARGIN))))  # (asked again on any failure)
     lonlats = sorted(
         {(g["lon"], g["lat"]) for el in raw["elements"] for g in el.get("geometry", [])}
         | {(el["lon"], el["lat"]) for el in raw["elements"] if el.get("type") == "node"}

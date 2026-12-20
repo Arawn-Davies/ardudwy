@@ -320,24 +320,31 @@ def fetch(source: Source, cache_dir: Path) -> Path:
             return dest
         dest.unlink()
     part = dest.with_name(f".{dest.name}.part")
-    try:
-        req = urllib.request.Request(source.url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req) as resp, open(part, "wb") as out:
-            while chunk := resp.read(1 << 20):
-                out.write(chunk)
-        got = _sha256(part)
-        if got != source.sha256:
-            raise ChecksumError(
-                f"source {source.name}: sha256 {got} does not match expected {source.sha256}"
-            )
-        os.replace(part, dest)
-    except ChecksumError:
-        part.unlink(missing_ok=True)
-        raise
-    except Exception as exc:
-        part.unlink(missing_ok=True)
-        raise FetchError(f"source {source.name}: download failed: {exc}") from exc
-    return dest
+    # asked again, a while on, whatever goes wrong: a dropped connection, a timeout, a download cut short (its
+    # checksum then wrong: tried 3 times, as an upstream file that's really changed would never match)
+    tries, mismatches = 8, 0
+    for attempt in range(tries):
+        try:
+            req = urllib.request.Request(source.url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=300) as resp, open(part, "wb") as out:
+                while chunk := resp.read(1 << 20):
+                    out.write(chunk)
+            got = _sha256(part)
+            if got != source.sha256:
+                raise ChecksumError(f"source {source.name}: sha256 {got} does not match expected {source.sha256}")
+            os.replace(part, dest)
+            return dest
+        except ChecksumError:
+            part.unlink(missing_ok=True)
+            mismatches += 1
+            if mismatches == 3:
+                raise
+        except Exception as exc:
+            part.unlink(missing_ok=True)
+            if attempt == tries - 1:
+                raise FetchError(f"source {source.name}: download failed: {exc}") from exc
+        time.sleep(min(120.0, 5.0 * 2**attempt))
+    raise FetchError(f"source {source.name}: download failed")
 
 
 def build_vrt(kind: str, files: list[Path], out: Path) -> Path:
