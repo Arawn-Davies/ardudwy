@@ -469,3 +469,19 @@ export function avoidInGrid(x: number, z: number, radius: number, grid: PoseGrid
   }
   return { x: px, z: pz };
 }
+
+/**
+ * The walk network made anew (a sector of the map come or gone): each person on it put at the new network's nearest
+ * point to where they were, walking on along it. Anyone off the paths (stopped, fighting) keeps their own place.
+ */
+export function rehome(people: Pedestrian[], was: WalkGraph, now: WalkGraph): void {
+  for (const p of people) {
+    const at = pedestrianPose(p, was);
+    const n = nearestNode(now, at.x, at.z);
+    if (n === undefined) continue;
+    const on = now.neighbours(n);
+    p.from = n;
+    p.to = on.length ? on[0] : n;
+    p.t = 0;
+  }
+}

@@ -43,10 +43,12 @@ export type Placed = { id: string; building: number; x: number; z: number; yaw: 
 
 /** Something outside the front door of about half the homes in `buildings`, the same every time for `seed`. */
 export function placeClutter(buildings: Building[], seed: number): Placed[] {
-  let s = (seed * 2654435761) >>> 0 || 1;
+  let s = 1;
   const rand = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
   const out: Placed[] = [];
   for (const b of buildings) {
+    // (each house its own run of chances, from the seed and its id: the same whichever other houses are loaded)
+    s = (Math.imul(seed ^ Math.imul(b.id, 2654435761), 2246822519) >>> 0) || 1;
     if (!b.door || !HOMES.has(b.kind ?? "yes")) continue;
     if (rand() >= SHARE) continue;
     const r = rand();

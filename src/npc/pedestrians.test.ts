@@ -285,3 +285,17 @@ test("a body thrown while paused is lifted onto the ground once, not again every
   for (let k = 0; k < 5; k++) stepPedestrians([p], g, 0, () => 40);
   expect(p.down!.rag!.y).toBeLessThan(42);
 });
+
+test("the walk network made anew (a sector come or gone): everyone on it stays where they were", async () => {
+  const { buildWalkGraph, spawnPedestrians, pedestrianPose, rehome } = await import("./pedestrians");
+  const street = (id: string, x0: number) => ({ id, kind: "footway", width: 2, points: Array.from({ length: 21 }, (_, i) => [x0, -10 * i]).flat() });
+  const g1 = buildWalkGraph([street("1:0", 0)]);
+  const people = spawnPedestrians(g1, 12, 7);
+  const before = people.map((p) => pedestrianPose(p, g1));
+  const g2 = buildWalkGraph([street("2:0", 500), street("1:0", 0)]);
+  rehome(people, g1, g2);
+  people.forEach((p, i) => {
+    const at = pedestrianPose(p, g2);
+    expect(Math.hypot(at.x - before[i].x, at.z - before[i].z)).toBeLessThan(11);
+  });
+});

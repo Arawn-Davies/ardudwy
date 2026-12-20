@@ -7,7 +7,9 @@
   await wait(4000);
   const DRIVABLE = new Set(["trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "service", "living_street"]);
   const only = (new URLSearchParams(location.search).get("only") || "").split(",").filter(Boolean);
-  const bridges = d.roads().filter((r) => r.bridge && DRIVABLE.has(r.kind) && (!only.length || only.includes(r.id)));
+  // every bridge in the map (the game holds only the sectors near you: read them from the region's own list)
+  const everyRoad = (await (await fetch("regions/gogledd-cymru/roads.json")).json()).roads;
+  const bridges = everyRoad.filter((r) => r.bridge && DRIVABLE.has(r.kind) && (!only.length || only.includes(r.id)));
   const key = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
   const results = [];
   if (new URLSearchParams(location.search).get("trace")) window.TRACE = [];
@@ -16,7 +18,7 @@
     const dir = (i, j) => { const dx = p[j * 2] - p[i * 2], dz = p[j * 2 + 1] - p[i * 2 + 1], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
     const [sx, sz] = dir(0, 1), [ex, ez] = dir(n - 2, n - 1);
     // the lead-in and the lead-out along the roads joining it (straight on where none does), 25 m each
-    const all = d.roads().filter((q) => q.id !== r.id && DRIVABLE.has(q.kind));
+    const all = everyRoad.filter((q) => q.id !== r.id && DRIVABLE.has(q.kind));
     const along = (x, z, fx, fz) => {
       for (const q of all) {
         const qp = q.points, m = qp.length / 2;
@@ -43,7 +45,9 @@
     const [x0, z0] = route[0];
     const h0 = Math.atan2(-(route[1][0] - x0), -(route[1][1] - z0));
     d.controls.respawn(x0 + 3, z0 + 3);
-    await wait(2500); // (the ground round it streamed in)
+    // (the ground round it streamed in, and its sector held: the bridge among the roads the game has)
+    for (let k = 0; k < 60 && !d.roads().some((q) => q.id === r.id); k++) await wait(500);
+    await wait(2500);
     d.controls.parkCarAt(x0, z0, h0);
     await wait(300);
     d.controls.enterCar();

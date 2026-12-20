@@ -48,6 +48,7 @@ import {
   type WalkGraph,
   avoidPedestrians,
   buildWalkGraph,
+  rehome,
   pedestrianPose,
   spawnPedestrians,
   stepPedestrians,
@@ -125,6 +126,9 @@ import { region } from "./region/active";
 
 const WORLD_URL = region().worldPath; // (the region's world, under public/regions/)
 const MAX_RENDER_WIDTH = 1920;
+// metres round you whose sectors of the map are held: past where anything's drawn (buildings, 3.5 km), and a
+// minute's warning of the next at a jet's speed
+const SECTOR_RADIUS = 6000;
 const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
 // where a new game starts: the region's
@@ -501,7 +505,7 @@ async function start(): Promise<void> {
   window.addEventListener("resize", resize);
   resize();
 
-  const world = await loadWorld(manifest, WORLD_URL, fetchBuf, { x: START.x, z: START.z }, { batchCoarse: true });
+  const world = await loadWorld(manifest, WORLD_URL, fetchBuf, { x: START.x, z: START.z }, { batchCoarse: true, sectorRadius: SECTOR_RADIUS });
   progress.set(0.85);
   scene.add(world.group);
   // the scenery never moves: placed once, and skipped by the scene's update each frame (chunks built later
@@ -516,61 +520,70 @@ async function start(): Promise<void> {
   onDeck = world.onBridge;
   floorAt = (x, z, y) => (indoors ? floorUnder(indoors.plan, x, z, controls.player().y) : Math.max(world.floorHeight(x, z, y), SEA_LEVEL));
   // The pubs and bars, where OpenStreetMap has them, under made-up names, with a sign over the door.
-  const pubNames = pubNamesOf(world.buildings);
+  let pubNames = pubNamesOf(world.buildings); // (and the buildings marked as pubs: again when they're laid out again)
   const signs: THREE.Object3D[] = [];
-  for (const pub of PUBS) {
-    const b = world.buildings.find((x) => x.id === pub.building);
-    if (!b?.door) continue;
-    const sign = document.createElement("canvas");
-    sign.width = 512;
-    sign.height = 128;
-    const g = sign.getContext("2d")!;
-    g.fillStyle = "#1d2a1f";
-    g.fillRect(0, 0, 512, 128);
-    g.strokeStyle = "#c9a24a";
-    g.lineWidth = 8;
-    g.strokeRect(6, 6, 500, 116);
-    g.fillStyle = "#e8c66a";
-    g.font = "bold 64px Georgia, serif";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText(pub.name, 256, 68);
-    const out = stepOutside(b); // just outside the door: hang the sign out over the pavement, square to the wall
-    const ox = (out.x - b.door[0]) / 1.2;
-    const oz = (out.z - b.door[1]) / 1.2;
-    const sprite = signBoard(new THREE.CanvasTexture(sign), 2.4, 0.6, { facing: Math.atan2(oz, -ox), bottom: 0, posts: false });
-    sprite.position.set(b.door[0] + ox * 0.9, Math.max(world.groundHeight(b.door[0], b.door[1]), b.base) + 2.6, b.door[1] + oz * 0.9);
-    sprite.name = `sign:${pub.name}`;
-    scene.add(sprite);
-    signs.push(sprite);
-  }
-  // the shops, by their own names, on a sign over the door (white, dark letters: not a pub's)
-  for (const b of world.buildings) {
-    if (!b.door || !isShopName(b.name)) continue;
-    const c = document.createElement("canvas");
-    c.width = 1024;
-    c.height = 128;
-    const g = c.getContext("2d")!;
-    g.fillStyle = "#f3f1ea";
-    g.fillRect(0, 0, 1024, 128);
-    g.fillStyle = "#1b4f8a";
-    g.fillRect(0, 108, 1024, 20);
-    g.fillStyle = "#1d1d1d";
-    let px = 64;
-    g.font = `bold ${px}px Helvetica, Arial, sans-serif`;
-    while (g.measureText(b.name).width > 980 && px > 28) g.font = `bold ${(px -= 4)}px Helvetica, Arial, sans-serif`;
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText(b.name, 512, 56);
-    const out = stepOutside(b);
-    const ox = (out.x - b.door[0]) / 1.2, oz = (out.z - b.door[1]) / 1.2;
-    // flat on the wall above the door, facing out
-    const sign = signBoard(new THREE.CanvasTexture(c), 4, 0.5, { facing: Math.atan2(ox, oz), bottom: 0, posts: false });
-    sign.position.set(b.door[0] + ox * 0.08, Math.max(world.groundHeight(b.door[0], b.door[1]), b.base) + 2.5, b.door[1] + oz * 0.08);
-    sign.name = `sign:${b.name}`;
-    scene.add(sign);
-    signs.push(sign);
-  }
+  // (placed again when a sector of the map comes or goes: the pubs' and shops' that are loaded)
+  const placeSigns = () => {
+    for (const sg of signs) {
+      scene.remove(sg);
+      sg.traverse((o) => ((o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined)?.map?.dispose());
+    }
+    signs.length = 0;
+    for (const pub of PUBS) {
+      const b = world.buildings.find((x) => x.id === pub.building);
+      if (!b?.door) continue;
+      const sign = document.createElement("canvas");
+      sign.width = 512;
+      sign.height = 128;
+      const g = sign.getContext("2d")!;
+      g.fillStyle = "#1d2a1f";
+      g.fillRect(0, 0, 512, 128);
+      g.strokeStyle = "#c9a24a";
+      g.lineWidth = 8;
+      g.strokeRect(6, 6, 500, 116);
+      g.fillStyle = "#e8c66a";
+      g.font = "bold 64px Georgia, serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(pub.name, 256, 68);
+      const out = stepOutside(b); // just outside the door: hang the sign out over the pavement, square to the wall
+      const ox = (out.x - b.door[0]) / 1.2;
+      const oz = (out.z - b.door[1]) / 1.2;
+      const sprite = signBoard(new THREE.CanvasTexture(sign), 2.4, 0.6, { facing: Math.atan2(oz, -ox), bottom: 0, posts: false });
+      sprite.position.set(b.door[0] + ox * 0.9, Math.max(world.groundHeight(b.door[0], b.door[1]), b.base) + 2.6, b.door[1] + oz * 0.9);
+      sprite.name = `sign:${pub.name}`;
+      scene.add(sprite);
+      signs.push(sprite);
+    }
+    // the shops, by their own names, on a sign over the door (white, dark letters: not a pub's)
+    for (const b of world.buildings) {
+      if (!b.door || !isShopName(b.name)) continue;
+      const c = document.createElement("canvas");
+      c.width = 1024;
+      c.height = 128;
+      const g = c.getContext("2d")!;
+      g.fillStyle = "#f3f1ea";
+      g.fillRect(0, 0, 1024, 128);
+      g.fillStyle = "#1b4f8a";
+      g.fillRect(0, 108, 1024, 20);
+      g.fillStyle = "#1d1d1d";
+      let px = 64;
+      g.font = `bold ${px}px Helvetica, Arial, sans-serif`;
+      while (g.measureText(b.name).width > 980 && px > 28) g.font = `bold ${(px -= 4)}px Helvetica, Arial, sans-serif`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(b.name, 512, 56);
+      const out = stepOutside(b);
+      const ox = (out.x - b.door[0]) / 1.2, oz = (out.z - b.door[1]) / 1.2;
+      // flat on the wall above the door, facing out
+      const sign = signBoard(new THREE.CanvasTexture(c), 4, 0.5, { facing: Math.atan2(ox, oz), bottom: 0, posts: false });
+      sign.position.set(b.door[0] + ox * 0.08, Math.max(world.groundHeight(b.door[0], b.door[1]), b.base) + 2.5, b.door[1] + oz * 0.08);
+      sign.name = `sign:${b.name}`;
+      scene.add(sign);
+      signs.push(sign);
+    }
+  };
+  placeSigns();
   obstacles = buildObstacleIndex(world.solid, SOLID_CHUNK);
   // what an aircraft flies into: buildings and the castle, to the height of their tops (not every fence,
   // tree and lamppost under 14 m, as a flat footprint: low over a field was a crash)
@@ -582,14 +595,14 @@ async function start(): Promise<void> {
   // The private reservoir (you hold the key to its gate) and the airfield's airside: no place for walkers or traffic
   const land = publicLand(world);
   zone.setInside(land.inReservoir);
-  const publicRoads = land.publicRoads;
+  let publicRoads = land.publicRoads;
   // the gate (a five-bar farm gate on two posts), hung in the gateway in the boundary wall (reservoirGate.ts)
   const gate = zone.buildGate((x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL));
   if (gate) scene.add(gate.group);
   // (no path through a building or the castle's walls: buildings and the castle are what `obstacles` holds now)
   // (the buildings and the castle down to the ground: not its passages, the paths go through those)
-  const groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
-  const walkGraph = buildWalkGraph(publicRoads, (x, z) => insideAny(x, z, groundedIndex));
+  let groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
+  let walkGraph = buildWalkGraph(publicRoads, (x, z) => insideAny(x, z, groundedIndex));
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   // the region's named characters (Dewi, twice the size, running the whole coast): one more each, after the crowd
   // (and before any police)
@@ -1113,8 +1126,14 @@ async function start(): Promise<void> {
   });
 
   // Time of day and weather: two real seconds to a game minute.
-  // Things outside people's front doors, from the everyday to the bizarre; none left in the road.
-  {
+  // Things outside people's front doors, from the everyday to the bizarre; none left in the road. (Placed again
+  // when a sector of the map comes or goes: each house's own, the same whichever others are loaded.)
+  let clutterMeshes: THREE.InstancedMesh[] = [];
+  const placeClutterNow = () => {
+    for (const m of clutterMeshes) scene.remove(m);
+    clutterMeshes = [];
+    clutterSolids.length = 0;
+    clutterNear.length = 0;
     const roads = buildRoadIndex(world.roads, manifest.tileSize);
     const placed = placeClutter(world.buildings, 2026).filter((p) => {
       if (onRoad(p.x, p.z, roads)) return false;
@@ -1140,9 +1159,11 @@ async function start(): Promise<void> {
       mesh.receiveShadow = true;
       mesh.name = `clutter:${kind.id}`;
       scene.add(mesh);
+      clutterMeshes.push(mesh);
       clutterNear.push(nearInstances(mesh));
     }
-  }
+  };
+  placeClutterNow();
 
   // The railway: the Cambrian Line from OpenStreetMap, its stations, and two trains running it.
   let rail: Railway | undefined;
@@ -1157,7 +1178,7 @@ async function start(): Promise<void> {
   const buildStops = () => {
     if (stopsBuilt || !rail || !places.places.length) return;
     stopsBuilt = true;
-    const placed = placeBusStops(rail.stations, places, driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
+    const placed = placeBusStops(rail.stations, places, trafficSystem.driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
     busStops = placed.stops;
     busRoute = stopsInOrder(busStops, rail);
     if (placed.poles && placed.flags) scene.add(placed.poles, placed.flags);
@@ -1371,8 +1392,7 @@ async function start(): Promise<void> {
   // Traffic: cars on the roads, more by day and at rush hour, few at night, coming and going out of sight.
   const trafficSystem = createTraffic(publicRoads, (x, z, y) => world.floorHeight(x, z, y)); // no traffic on the private land either
   const traffic = trafficSystem.vehicles;
-  const driveGraph = trafficSystem.driveGraph;
-  const coachService = createCoaches(driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
+  const coachService = createCoaches(trafficSystem.driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
   for (const m of trafficSystem.meshes) scene.add(m);
 
   // Where you are, by name, from OpenStreetMap's places and named areas.
@@ -1487,83 +1507,99 @@ async function start(): Promise<void> {
   const fogColour = new THREE.Color();
 
   // Street lamps: posts along the lit roads; their heads glow at night and the nearest few really light the street.
-  const lamps = placeStreetLights(world.roads);
+  // (placed again along the roads loaded when a sector of the map comes or goes)
+  let lamps: ReturnType<typeof placeStreetLights> = [];
   const postGeo = new THREE.CylinderGeometry(0.07, 0.09, 6, 6).translate(0, 3, 0);
-  const posts = new THREE.InstancedMesh(postGeo, new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.7 }), lamps.length);
+  const postMaterial = new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.7 });
   const headMaterial = new THREE.MeshStandardMaterial({ color: 0x777064, emissive: 0x000000 });
   headMaterial.userData.glowsAfterDark = true; // (dark by day: the ports' capture marks the heads to light up at night)
-  const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.15, 0.25).translate(0, 6, 0), headMaterial, lamps.length);
-  heads.name = "lamps:heads";
-  const m4 = new THREE.Matrix4();
-  lamps.forEach((l, i) => {
-    m4.makeTranslation(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL), l.z);
-    posts.setMatrixAt(i, m4);
-    heads.setMatrixAt(i, m4);
-  });
-  posts.castShadow = true;
-  posts.name = "lamps";
-  scene.add(posts, heads);
-  // Every lamp's pool of light on the ground beneath it, and a glow round its head, after dark: drawn all
-  // at once and cheaply (only the nearest few lamps have a real light; each real light costs every pixel)
-  const pools = (() => {
-    const c = document.createElement("canvas");
-    c.width = c.height = 128;
-    const g = c.getContext("2d")!;
-    const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grad.addColorStop(0, "rgba(255,255,255,1)");
-    grad.addColorStop(0.35, "rgba(255,255,255,0.55)");
-    grad.addColorStop(1, "rgba(255,255,255,0)");
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 128, 128);
-    const tex = new THREE.CanvasTexture(c);
-    // the pool on the road: a small grid laid over the ground (on a slope a flat square would cut into it)
-    const ground = (() => {
-      const N = 5, SIZE = 16;
-      const pos = new Float32Array(lamps.length * (N + 1) * (N + 1) * 3);
-      const uv = new Float32Array(lamps.length * (N + 1) * (N + 1) * 2);
-      const idx: number[] = [];
-      lamps.forEach((l, k) => {
-        const base = k * (N + 1) * (N + 1);
-        for (let j = 0; j <= N; j++)
-          for (let i = 0; i <= N; i++) {
-            const x = l.x + (i / N - 0.5) * SIZE, z = l.z + (j / N - 0.5) * SIZE;
-            const v = base + j * (N + 1) + i;
-            pos.set([x, Math.max(world.groundHeight(x, z), SEA_LEVEL) + 0.18, z], v * 3);
-            uv.set([i / N, j / N], v * 2);
-          }
-        for (let j = 0; j < N; j++)
-          for (let i = 0; i < N; i++) {
-            const a = base + j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1;
-            idx.push(a, c, b, b, c, d);
-          }
-      });
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-      g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-      g.setIndex(idx);
-      g.computeBoundingSphere();
-      const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0xffc070, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 });
-      const mesh = new THREE.Mesh(g, mat);
-      mesh.frustumCulled = false;
-      mesh.visible = false;
-      scene.add(mesh);
-      return { mesh, mat };
-    })();
-    const at = new Float32Array(lamps.length * 3);
+  let posts: THREE.InstancedMesh | undefined;
+  let heads: THREE.InstancedMesh | undefined;
+  let pools: { ground: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }; glow: { mesh: THREE.Points; mat: THREE.PointsMaterial } } | undefined;
+  const placeLamps = () => {
+    for (const o of [posts, heads, pools?.ground.mesh, pools?.glow.mesh]) {
+      if (!o) continue;
+      scene.remove(o);
+      if (o !== posts && o !== heads) (o as THREE.Mesh).geometry.dispose();
+    }
+    lamps = placeStreetLights(world.roads);
+    const postMesh = new THREE.InstancedMesh(postGeo, postMaterial, lamps.length);
+    const headMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.15, 0.25).translate(0, 6, 0), headMaterial, lamps.length);
+    headMesh.name = "lamps:heads";
+    const m4 = new THREE.Matrix4();
     lamps.forEach((l, i) => {
-      const y = Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL);
-      at.set([l.x, y + 5.85, l.z], i * 3);
+      m4.makeTranslation(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL), l.z);
+      postMesh.setMatrixAt(i, m4);
+      headMesh.setMatrixAt(i, m4);
     });
-    // round each head, a glow that always faces you (points, drawn all at once)
-    const glowGeo = new THREE.BufferGeometry();
-    glowGeo.setAttribute("position", new THREE.BufferAttribute(at, 3));
-    const glowMat = new THREE.PointsMaterial({ map: tex, color: 0xffc070, size: 2.4, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    const glowPoints = new THREE.Points(glowGeo, glowMat);
-    glowPoints.frustumCulled = false;
-    glowPoints.visible = false;
-    scene.add(glowPoints);
-    return { ground, glow: { mesh: glowPoints, mat: glowMat } };
-  })();
+    postMesh.castShadow = true;
+    postMesh.name = "lamps";
+    scene.add(postMesh, headMesh);
+    posts = postMesh;
+    heads = headMesh;
+    // Every lamp's pool of light on the ground beneath it, and a glow round its head, after dark: drawn all
+    // at once and cheaply (only the nearest few lamps have a real light; each real light costs every pixel)
+    pools = (() => {
+      const c = document.createElement("canvas");
+      c.width = c.height = 128;
+      const g = c.getContext("2d")!;
+      const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0, "rgba(255,255,255,1)");
+      grad.addColorStop(0.35, "rgba(255,255,255,0.55)");
+      grad.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 128, 128);
+      const tex = new THREE.CanvasTexture(c);
+      // the pool on the road: a small grid laid over the ground (on a slope a flat square would cut into it)
+      const ground = (() => {
+        const N = 5, SIZE = 16;
+        const pos = new Float32Array(lamps.length * (N + 1) * (N + 1) * 3);
+        const uv = new Float32Array(lamps.length * (N + 1) * (N + 1) * 2);
+        const idx: number[] = [];
+        lamps.forEach((l, k) => {
+          const base = k * (N + 1) * (N + 1);
+          for (let j = 0; j <= N; j++)
+            for (let i = 0; i <= N; i++) {
+              const x = l.x + (i / N - 0.5) * SIZE, z = l.z + (j / N - 0.5) * SIZE;
+              const v = base + j * (N + 1) + i;
+              pos.set([x, Math.max(world.groundHeight(x, z), SEA_LEVEL) + 0.18, z], v * 3);
+              uv.set([i / N, j / N], v * 2);
+            }
+          for (let j = 0; j < N; j++)
+            for (let i = 0; i < N; i++) {
+              const a = base + j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1;
+              idx.push(a, c, b, b, c, d);
+            }
+        });
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+        g.setIndex(idx);
+        g.computeBoundingSphere();
+        const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0xffc070, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 });
+        const mesh = new THREE.Mesh(g, mat);
+        mesh.frustumCulled = false;
+        mesh.visible = false;
+        scene.add(mesh);
+        return { mesh, mat };
+      })();
+      const at = new Float32Array(lamps.length * 3);
+      lamps.forEach((l, i) => {
+        const y = Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL);
+        at.set([l.x, y + 5.85, l.z], i * 3);
+      });
+      // round each head, a glow that always faces you (points, drawn all at once)
+      const glowGeo = new THREE.BufferGeometry();
+      glowGeo.setAttribute("position", new THREE.BufferAttribute(at, 3));
+      const glowMat = new THREE.PointsMaterial({ map: tex, color: 0xffc070, size: 2.4, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+      const glowPoints = new THREE.Points(glowGeo, glowMat);
+      glowPoints.frustumCulled = false;
+      glowPoints.visible = false;
+      scene.add(glowPoints);
+      return { ground, glow: { mesh: glowPoints, mat: glowMat } };
+    })();
+  };
+  placeLamps();
   const lampLights = pointPool;
   const headlight = new THREE.SpotLight(0xfff2d8, 0, 60, 0.55, 0.5, 1.2);
   headlight.position.set(0, 0.7, -1.5);
@@ -2487,12 +2523,37 @@ async function start(): Promise<void> {
   };
   solidThings();
   solidRebuild = solidThings;
+  // a sector of the map come or gone (world.ts lays its layers out again): what's made from them, made again; the
+  // people and the traffic put on the new networks where they were
+  let seenLayers = world.layersVersion();
+  const relayer = () => {
+    seenLayers = world.layersVersion();
+    airTops = buildTopIndex(world.solid, world.solidTops, SOLID_CHUNK);
+    spans = new Map(world.solid.map((f, k) => [f, { bottom: world.solidBottoms[k], top: world.solidTops[k] }]));
+    buildingIndex = buildObstacleIndex(world.solid, SOLID_CHUNK);
+    solidThings(); // (the obstacles you walk and drive into, with the clutter and the shelters)
+    const land = publicLand(world);
+    zone.setInside(land.inReservoir);
+    publicRoads = land.publicRoads;
+    groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
+    const was = walkGraph;
+    walkGraph = buildWalkGraph(publicRoads, (x, z) => insideAny(x, z, groundedIndex));
+    rehome(pedestrians, was, walkGraph);
+    crowd = { pedestrians, graph: walkGraph };
+    trafficSystem.setRoads(publicRoads);
+    roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
+    placeLamps();
+    placeClutterNow();
+    solidThings(); // (the clutter's solids, placed again)
+    pubNames = pubNamesOf(world.buildings);
+    placeSigns();
+  };
   // what the third-person camera stops short of: the solids, with their heights, and the vehicles near you
   controls.setCameraProbe(() => {
     const me = controls.player(), near = (x: number, z: number) => Math.abs(x - me.x) < CAMERA_NEAR && Math.abs(z - me.z) < CAMERA_NEAR;
     const boxes: Box[] = [];
     for (const v of traffic) {
-      const at = vehiclePose(v, driveGraph);
+      const at = vehiclePose(v, trafficSystem.driveGraph);
       if (near(at.x, at.z)) boxes.push({ ...at, y: world.groundHeight(at.x, at.z), ...CAR_BOX });
     }
     const mine = controls.car();
@@ -2511,7 +2572,7 @@ async function start(): Promise<void> {
       room.add(buildHumanFigure(1).group);
       scene.add(room);
       // and the lamps' pools and glows, which only show after dark (compiled now, not at dusk)
-      pools.ground.mesh.visible = pools.glow.mesh.visible = true;
+      if (pools) pools.ground.mesh.visible = pools.glow.mesh.visible = true;
       renderer.compile(scene, camera);
       // and the night's glow (bloom), drawn once now so its shaders are ready before dark
       if (gfx.bloom && !gfx.direct) {
@@ -2520,7 +2581,7 @@ async function start(): Promise<void> {
         composer.render();
         bloom.enabled = was;
       }
-      pools.ground.mesh.visible = pools.glow.mesh.visible = false;
+      if (pools) pools.ground.mesh.visible = pools.glow.mesh.visible = false;
       scene.remove(room);
       disposeTree(room);
     }
@@ -2649,6 +2710,7 @@ async function start(): Promise<void> {
     followSun(focus.x, focus.y, focus.z);
     // build what's come into range (a couple of pieces a frame, nearest first) and free what's far behind
     world.update(camera.position.x, camera.position.z, gfx.distance); // detailed ground fetched near you (as far as things are drawn), dropped far away
+    if (world.layersVersion() !== seenLayers) relayer(); // (a sector come or gone: the networks and indices made again)
     streamChunks(world.chunks, camera.position.x, camera.position.z, gfx.distance, CHUNKS_PER_FRAME);
     // what you have taken, and what you pick up
     stepHabit(habit, dt);
@@ -2954,9 +3016,9 @@ async function start(): Promise<void> {
     const gauge = controls.mode() === "pilot" ? nitrousText(ownPlane, t) : controls.mode() === "drive" && myCar ? nitrousText(myCar, t) : "";
     clockEl.textContent = `${t(district)}${tLines(carLine)}${gauge}\n${t(dateText(clock.day))}\n${clockText(clock.minutes)} · ${t({ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next])}${light.night > 0.5 ? `\n${t(lunar.name)}` : ""}`;
 
-    pools.ground.mesh.visible = pools.glow.mesh.visible = light.lampsOn && !indoors;
-    if (light.lampsOn) {
-      pools.ground.mat.opacity = 0.25 + 0.3 * light.night;
+    if (pools) {
+      pools.ground.mesh.visible = pools.glow.mesh.visible = light.lampsOn && !indoors;
+      if (light.lampsOn) pools.ground.mat.opacity = 0.25 + 0.3 * light.night;
     }
     headMaterial.emissive.setHex(light.lampsOn ? 0xffc070 : 0x000000);
     headMaterial.emissiveIntensity = light.lampsOn ? 2 : 0;
