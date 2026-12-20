@@ -44,7 +44,8 @@ while [ $k -lt "$count" ]; do
   d.controls.respawn($x, $z);
   await w(500);
   d.controls.look($yaw, -0.05);
-  await w(5000);
+  // (the world held by sector: the ground, the roads and the railway round a view far from the start take a while)
+  await w(20000);
   return "ok"; })()
 EOF
   node ports/core/js/chrome.mjs "$CHROME" "$PROFILE" "http://127.0.0.1:$PORT/" "$out/.view.js" "$out/$name-web.jpg" > /dev/null
