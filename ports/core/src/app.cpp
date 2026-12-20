@@ -147,7 +147,10 @@ App::App(const AppConfig& cfg) {
     const std::string text = readText(path);
     if (!text.empty()) {
       std::remove(filePath(path).c_str());
-      if (script_->arrive(text)) std::printf("travel: arrived from another region\n");
+      if (script_->arrive(text)) {
+        std::printf("travel: arrived from another region\n");
+        fade_ = 1;  // (in from black: you were faded out leaving the other)
+      }
     }
   }
   if (sectored_) holdSectors(startX, startZ, true);  // (where the game carries on: its sectors before the first frame)
@@ -497,6 +500,9 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       }
     } else if ((travelClock_ += dt) > 2.5f && travelTo_.empty())
       travelTo_ = travelGoing_;
+    // leaving: the screen fades to black over the time the region's name shows (from half a second in); arriving,
+    // it fades in from black over a second and a half
+    fade_ = !travelGoing_.empty() ? std::clamp((travelClock_ - 0.5f) / 2.0f, 0.0f, 1.0f) : std::max(0.0f, fade_ - dt / 1.5f);
     f1 = Clock::now();
     if (view_.place != was) std::printf("%s\n", view_.place.c_str());
     sky_ = script_->tickSky(std::min(dt, 0.1f));
@@ -741,6 +747,11 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     if (++logged % 10 == 0) std::printf("perf: %s\n", line);  // every five seconds, to the card's log
     perf_ = Perf{};
     perfAge_ = 0;
+  }
+  if (fade_ > 0) {
+    text_->begin(width, height);
+    text_->rect(0, 0, float(width), float(height), glm::vec3(0), fade_);
+    text_->end();
   }
   drawPerf(width, height);
 }
