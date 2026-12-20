@@ -2536,24 +2536,49 @@ async function start(): Promise<void> {
   };
   solidThings();
   solidRebuild = solidThings;
+  /** A frame drawn (the relayer's steps, and an index made a slice at a time, wait for one between). */
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+  /** An obstacle index of `footprints` made a slice a frame (a county's 800,000 in one frame was most of a second):
+   * the old one stays in use till this one's whole. */
+  const indexSpread = async (footprints: number[][]) => {
+    const next = buildObstacleIndex([], SOLID_CHUNK);
+    for (let i = 0; i < footprints.length; i += SLICE) {
+      addToIndex(next, footprints.slice(i, i + SLICE));
+      if (i + SLICE < footprints.length) await nextFrame();
+    }
+    return next;
+  };
+  const SLICE = 60000;
+  /** solidThings, its index made a slice a frame. */
+  const solidThingsSpread = async () => {
+    const parts = worldSolidParts(world, manifest.tileSize);
+    await nextFrame();
+    const next = await indexSpread([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids]);
+    obstacles = next;
+    hopIndex = { ...next, except: new Set(parts.fences) }; // (the same cells, the fences passed over)
+  };
   // a sector of the map come or gone (world.ts lays its layers out again): what's made from them, made again; the
   // people and the traffic put on the new networks where they were
   let seenLayers = world.layersVersion();
   // (a step a frame, not seconds in one: see relayer)
-  const relayerSteps: (() => void)[] = [
+  const relayerSteps: (() => void | Promise<void>)[] = [
     () => {
       seenLayers = world.layersVersion();
       clutterSolids.length = 0; // (placed again below, and added to the obstacles then: placeClutterNow)
       airTops = buildTopIndex(world.solid, world.solidTops, SOLID_CHUNK);
       spans = new Map(world.solid.map((f, k) => [f, { bottom: world.solidBottoms[k], top: world.solidTops[k] }]));
-      buildingIndex = buildObstacleIndex(world.solid, SOLID_CHUNK);
     },
-    () => solidThings(), // (the obstacles you walk and drive into, with the shelters; the clutter's added below)
+    async () => {
+      buildingIndex = await indexSpread(world.solid);
+    },
+    () => solidThingsSpread(), // (the obstacles you walk and drive into, with the shelters; the clutter's added below)
     () => {
       const land = publicLand(world);
       zone.setInside(land.inReservoir);
       publicRoads = land.publicRoads;
-      groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
+    },
+    async () => {
+      groundedIndex = await indexSpread(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity));
     },
     () => {
       walkNetwork.setRoads(publicRoads);
@@ -2581,8 +2606,8 @@ async function start(): Promise<void> {
     relayerBusy = true;
     try {
       for (const step of relayerSteps) {
-        step();
-        await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+        await step();
+        await nextFrame();
       }
     } catch (e) {
       console.error("relayer", e);
