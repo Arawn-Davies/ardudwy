@@ -229,6 +229,8 @@ export async function loadWorld(
     /** Every tile's far (16 m) stand-in as well as the 4 m everywhere (the native bake: the ports draw the far level
      * beyond their own 4 m). */
     farStandIns?: boolean;
+    /** Metres round you the far level's stand-ins are built (beyond: the backdrop). 20 km if not given. */
+    farRange?: number;
   } = {},
 ): Promise<LoadResult> {
   const group = new THREE.Group();
@@ -420,6 +422,19 @@ export async function loadWorld(
   const farCovers = new Map<string, Uint8Array>();
   const farStandIns = new Map<string, THREE.Object3D>();
   const farTiles: StandIns = [];
+  /** A tile's far stand-in (its 16 m ground), into `list` for batching; hidden where its 4 m is held. */
+  const farStandIn = (t: { tx: number; tz: number }, list: StandIns): THREE.Object3D => {
+    const key = tileKey(t.tx, t.tz);
+    const n = farLevel!.samples;
+    const fc = farLevel!.cover;
+    const cov = farCovers.get(key);
+    const colour = cov && fc && manifest.cover ? coverColourer(cov, fc.samples, (n - 1) / (fc.samples - 1), manifest.cover.classes, COVER_VARIATION) : undefined;
+    const standIn = coarseMesh(t, levelMesh(farHeights.get(key)!, n, tileSize / (n - 1), 1, colour), "far", list);
+    group.add(standIn);
+    farStandIns.set(key, standIn);
+    if (coarseHeights.has(key)) standIn.visible = false;
+    return standIn;
+  };
   if (farLevel) {
     try {
       const n = farLevel.samples, per = n * n * 2;
@@ -439,14 +454,11 @@ export async function loadWorld(
       const cper = fc ? fc.samples * fc.samples : 0;
       manifest.tiles.forEach((t, k) => {
         const key = tileKey(t.tx, t.tz);
-        const h = decodeHeights(all.slice(k * per, (k + 1) * per), n, height);
-        farHeights.set(key, h);
+        farHeights.set(key, decodeHeights(all.slice(k * per, (k + 1) * per), n, height));
         const cov = covers?.subarray(k * cper, (k + 1) * cper);
         if (cov) farCovers.set(key, cov);
-        const colour = cov && fc && manifest.cover ? coverColourer(cov, fc.samples, (n - 1) / (fc.samples - 1), manifest.cover.classes, COVER_VARIATION) : undefined;
-        const standIn = coarseMesh(t, levelMesh(h, n, tileSize / (n - 1), 1, colour), "far", farTiles);
-        group.add(standIn);
-        farStandIns.set(key, standIn);
+        // (the bake's: every tile's stand-in now; the web game's: those within the far range, as you go, farSet)
+        if (!sectoredGround) farStandIn(t, farTiles);
       });
     } catch (e) {
       // (said so, and the whole 4 m file read instead, as a world without a far level: no ground lost)
@@ -627,6 +639,37 @@ export async function loadWorld(
       })
       .finally(() => (groundBusy = false));
   };
+  // The far level's stand-ins, a batch a sector, built within farRange of you and let go beyond it (the backdrop's
+  // there): a county's 16 m ground drawn whole would be a gigabyte
+  const farSet = farLevel && sectoredGround && manifest.sectors ? new SectorSet(manifest.sectors.size, manifest.sectors.list, opts.farRange ?? 20000) : undefined;
+  const tilesOfSector = new Map<string, Tile[]>();
+  if (farSet)
+    for (const t of manifest.tiles) {
+      const sk = `${Math.floor((t.tx * tileSize) / farSet.size)}_${Math.floor((t.tz * tileSize) / farSet.size)}`;
+      tilesOfSector.set(sk, [...(tilesOfSector.get(sk) ?? []), t]);
+    }
+  const farHeld = new Map<string, THREE.Object3D[]>();
+  const holdFar = (sk: string) => {
+    const list: StandIns = [];
+    const objects = (tilesOfSector.get(sk) ?? []).map((t) => farStandIn(t, list));
+    farHeld.set(sk, [...objects, ...batchCoarse(list, "tile:far")]);
+  };
+  const dropFar = (sk: string) => {
+    for (const t of tilesOfSector.get(sk) ?? []) farStandIns.delete(tileKey(t.tx, t.tz));
+    for (const o of farHeld.get(sk) ?? []) {
+      group.remove(o);
+      if ((o as THREE.BatchedMesh).isBatchedMesh) (o as THREE.BatchedMesh).dispose();
+      else o.traverse((m) => (m as THREE.Mesh).geometry?.dispose());
+    }
+    farHeld.delete(sk);
+  };
+  const streamFar = (x: number, z: number) => {
+    if (!farSet) return;
+    const { fetch, drop } = farSet.update(x, z);
+    for (const [sx, sz] of drop) dropFar(`${sx}_${sz}`);
+    for (const [sx, sz] of fetch) holdFar(`${sx}_${sz}`);
+  };
+  streamFar(near?.x ?? 0, near?.z ?? 0);
   // (the start's own, before its detailed tiles are fetched: they're fetched only where the 4 m ground is held)
   if (groundSet) {
     const keys = groundSet.update(near?.x ?? 0, near?.z ?? 0).fetch.map(([sx, sz]) => `${sx}_${sz}`);
@@ -664,6 +707,7 @@ export async function loadWorld(
   const update = (x: number, z: number, distance = 1) => {
     streamSectors(x, z); // (the sectors round you: held, and the layers laid out again as they come and go)
     streamGround(x, z); // (and their ground at 4 m)
+    streamFar(x, z); // (and the far level's within its range)
     const far = Math.max(1, distance);
     // window frames and doors: only near enough to see
     for (let i = trims.length - 1; i >= 0; i--) {
