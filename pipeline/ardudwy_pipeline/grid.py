@@ -99,3 +99,16 @@ def grid_ref_10km(e: float, n: float) -> str:
     l2 = (19 - n100) * 5 % 25 + e100 % 5
     letters = "".join(chr(ord("a") + (v + 1 if v > 7 else v)) for v in (l1, l2))
     return f"{letters}{int(e % 100000 // 10000)}{int(n % 100000 // 10000)}"
+
+
+def tile_index(boxes, tile_size: int, pad: int = 1) -> dict[tuple[int, int], list[int]]:
+    """Which items reach which tiles: for each item's box in world metres (x0, z0, x1, z1), its number listed on
+    every tile the box touches, and `pad` tiles round (an exact test after it never misses one at an edge). The
+    lists in the items' order. Looking up a tile's own instead of searching every item for every tile: a county
+    has fifty thousand tiles."""
+    out: dict[tuple[int, int], list[int]] = {}
+    for k, (x0, z0, x1, z1) in enumerate(boxes):
+        for tx in range(math.floor(x0 / tile_size) - pad, math.floor(x1 / tile_size) + pad + 1):
+            for tz in range(math.floor(z0 / tile_size) - pad, math.floor(z1 / tile_size) + pad + 1):
+                out.setdefault((tx, tz), []).append(k)
+    return out

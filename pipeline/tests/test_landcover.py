@@ -129,3 +129,27 @@ def test_a_car_park_is_tarmac_over_whatever_it_is_in_or_gravel_if_it_says_so(cfg
     assert cover[17, 17] == C["tarmac"]  # x 34, z 34
     assert cover[35, 35] == C["gravel"]  # x 70, z 70
     assert cover[5, 5] == C["field"]
+
+
+def test_the_areas_on_a_tile_are_the_same_looked_up_by_tile_as_searched_for():
+    """A county's tens of thousands of fields and woods, searched for each of its fifty thousand tiles, twice, was
+    billions of tests: they're indexed by the tiles they reach (grid.tile_index). The same areas, the same order."""
+    import random
+
+    from ardudwy_pipeline.config import WorldConfig
+    from ardudwy_pipeline.grid import slice_tiles
+    from ardudwy_pipeline.landcover import area_index, areas_on_tile, prepare_areas
+
+    small = WorldConfig(origin_e=258100, origin_n=331250, tile_size=256, bounds_e=(257000, 259000), bounds_n=(330000, 332000), backdrop_spacing=100, backdrop_samples=11)
+    rnd = random.Random(3)
+    ways = []
+    for k in range(250):
+        e, n, w, h = rnd.uniform(256500, 259500), rnd.uniform(329500, 332500), rnd.uniform(5, 700), rnd.uniform(5, 700)
+        ring = [[e, n], [e + w, n], [e + w, n - h], [e, n - h], [e, n]]
+        ways.append({"id": k, "tags": rnd.choice([{"landuse": "meadow"}, {"natural": "wood"}, {"landuse": "farmyard"}]), "points": ring})
+    areas = prepare_areas(ways)
+    index = area_index(areas, small)
+    tiles = slice_tiles(small)
+    assert any(areas_on_tile(areas, tx, tz, small) for tx, tz in tiles)
+    for tx, tz in tiles:
+        assert areas_on_tile(areas, tx, tz, small, index) == areas_on_tile(areas, tx, tz, small)

@@ -281,3 +281,14 @@ def test_the_built_ground_is_level_across_a_road_and_as_it_was_away_from_it(tmp_
     for x in (15, 25, 35):
         assert h[2, x] == pytest.approx(h[0, x], abs=0.03)  # (across the road: level)
         assert h[14, x] - h[12, x] == pytest.approx(0.1, abs=0.03)  # (beyond its verge: the hillside as it was)
+
+
+def test_the_world_built_on_several_cores_is_the_world_built_on_one(tmp_path, rasters, monkeypatch):
+    """The tiles measured and levelled side by side (parallel.py): every file the same, byte for byte."""
+    out = {}
+    for n in (1, 3):
+        monkeypatch.setenv("ARDUDWY_WORKERS", str(n))
+        dest = tmp_path / f"w{n}"
+        build_world(SMALL, rasters[0], rasters[1], SOURCES, dest)
+        out[n] = {p.relative_to(dest).as_posix(): p.read_bytes() for p in sorted(dest.rglob("*")) if p.is_file()}
+    assert len(out[1]) > 3 and out[3] == out[1]

@@ -11,8 +11,9 @@ from .barriers import build_barriers
 from .buildings import build_buildings
 from .config import WorldConfig
 from .fetch import Source
-from .grid import slice_tiles, tile_origin_bng, world_to_bng
-from .landcover import CLASSES, STEP, areas_on_tile, build_landcover, prepare_areas
+from .grid import slice_tiles, tile_index, tile_origin_bng, world_to_bng
+from .landcover import CLASSES, STEP, area_index, areas_on_tile, build_landcover, prepare_areas
+from .parallel import parallel_map
 from .osm import load_snapshot
 from .levelling import level_tile, road_corridors, smooth_centres
 from .roads import build_roads, fit_roads
@@ -118,15 +119,98 @@ def _rasters_under(tx: int, tz: int, cfg: WorldConfig, sources: list[Source]) ->
     return out
 
 
-def _carve_on_tile(tx: int, tz: int, cfg: WorldConfig, carve: list) -> list:
+def _carve_on_tile(tx: int, tz: int, cfg: WorldConfig, carve: list, index: dict | None = None) -> list:
     e0, n0 = tile_origin_bng(tx, tz, cfg)
     n = cfg.tile_size
+    pool = carve if index is None else [carve[k] for k in index.get((tx, tz), ())]
     return [
-        entry for entry in carve
+        entry for entry in pool
         for outline in [entry[0]]
         if not (max(p[0] for p in outline) < e0 or min(p[0] for p in outline) > e0 + n
                 or min(p[1] for p in outline) > n0 or max(p[1] for p in outline) < n0 - n)
     ]
+
+
+# the read-only context the tile workers are forked with (_write_world sets it before each pool)
+_TILES: dict = {}
+
+
+def _carve_index(carve: list, cfg: WorldConfig) -> dict:
+    """The water to carve by the tiles it reaches (grid.tile_index)."""
+    boxes = []
+    for entry in carve:
+        es, ns = [p[0] for p in entry[0]], [p[1] for p in entry[0]]
+        boxes.append((min(es) - cfg.origin_e, cfg.origin_n - max(ns), max(es) - cfg.origin_e, cfg.origin_n - min(ns)))
+    return tile_index(boxes, cfg.tile_size)
+
+
+def _measure_tile(job):
+    """One tile's heights (from the cache, or built) and land cover written, and what's gathered from it: its
+    height key, the heights under the road middles on it, its manifest entry, its coarse cover strip, and the
+    cache's hits and misses."""
+    tx, tz, points = job
+    c = _TILES
+    cfg, out_dir = c["cfg"], c["out_dir"]
+    cache = TileCache(c["cache_root"])
+    rel = f"tiles/{tx}_{tz}/height.bin"
+    carved = _carve_on_tile(tx, tz, cfg, c["carve"], c["carve_index"])
+    height_key = cache_key("height", tx, tz, cfg.tile_size, cfg.origin_e, cfg.origin_n, _rasters_under(tx, tz, cfg, c["sources"]), carved)
+    hit = cache.get(height_key)
+    if hit is not None:
+        encoded = np.frombuffer(hit, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
+    else:
+        encoded = build_tile(tx, tz, cfg, c["dtm"], c["terrain50"], water=carved)
+        cache.put(height_key, np.ascontiguousarray(encoded, dtype="<u2").tobytes())
+    _write_heights(out_dir / rel, encoded)
+    raw = []
+    if points:
+        metres = decode_heights(encoded)
+        x0, z0 = tx * cfg.tile_size, tz * cfg.tile_size
+        raw = [_bilinear(metres, x - x0, z - z0) for x, z in points]
+    entry = {"file": rel, "tx": tx, "tz": tz}
+    strip = None
+    if c["covered"]:
+        cover_rel = f"tiles/{tx}_{tz}/cover.bin"
+        cover_key = cache_key("cover", height_key, areas_on_tile(c["areas"], tx, tz, cfg, c["area_index"]))
+        cover_bytes = cache.get(cover_key)
+        if cover_bytes is None:
+            cover_bytes = build_landcover(tx, tz, cfg, decode_heights(encoded), areas=c["areas"], index=c["area_index"]).tobytes()
+            cache.put(cover_key, cover_bytes)
+        (out_dir / cover_rel).write_bytes(cover_bytes)
+        n = cfg.tile_size // STEP + 1
+        strip = np.frombuffer(cover_bytes, np.uint8).reshape(n, n)[::COARSE_COVER_STRIDE, ::COARSE_COVER_STRIDE].tobytes()
+        entry["cover"] = cover_rel
+    return height_key, raw, entry, strip, cache.hits, cache.misses
+
+
+def _level_tile_job(job):
+    """One tile's ground levelled across the roads reaching it (from the cache, or done), and its coarse strip,
+    whether it was levelled, and the cache's hits and misses."""
+    tx, tz = job
+    c = _TILES
+    cfg, out_dir = c["cfg"], c["out_dir"]
+    cache = TileCache(c["cache_root"])
+    rel = f"tiles/{tx}_{tz}/height.bin"
+    x0, z0 = tx * cfg.tile_size, tz * cfg.tile_size
+    x1, z1 = x0 + cfg.tile_size, z0 + cfg.tile_size
+    pool = [c["corridors"][k] for k in c["corridor_index"].get((tx, tz), ())]
+    near = [r for r in pool if r["box"][2] >= x0 and r["box"][0] <= x1 and r["box"][3] >= z0 and r["box"][1] <= z1]
+    encoded = np.fromfile(out_dir / rel, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
+    did = 0
+    if near:
+        level_key = cache_key("level", c["height_keys"][(tx, tz)], [
+            [[round(v, 2) for p in r["points"] for v in p], [round(v, 2) for e in r["sides"] for v in e], [round(v, 2) for v in r["heights"]]]
+            for r in near
+        ])
+        hit = cache.get(level_key)
+        if hit is not None:
+            encoded = np.frombuffer(hit, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
+        else:
+            encoded = encode_heights(level_tile(decode_heights(encoded), x0, z0, near))
+            cache.put(level_key, np.ascontiguousarray(encoded, dtype="<u2").tobytes())
+        _write_heights(out_dir / rel, encoded)
+        did = 1
+    return encoded[::COARSE_STRIDE, ::COARSE_STRIDE].astype("<u2").tobytes(), did, cache.hits, cache.misses
 
 
 def _stage(name: str, since: list) -> None:
@@ -177,66 +261,39 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     coarse_cover = []  # and its land cover, coarser still
     _stage(f"road corridors ({len(corridors)})", since)
     every = slice_tiles(cfg)
-    for done, (tx, tz) in enumerate(every):
-        if done % 2000 == 0:
-            print(f"tiles: {done} of {len(every)} measured", flush=True)
-        rel = f"tiles/{tx}_{tz}/height.bin"
-        carved = _carve_on_tile(tx, tz, cfg, carve)
-        height_key = cache_key("height", tx, tz, cfg.tile_size, cfg.origin_e, cfg.origin_n,
-                               _rasters_under(tx, tz, cfg, sources), carved)
-        hit = cache.get(height_key)
-        if hit is not None:
-            encoded = np.frombuffer(hit, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
-        else:
-            encoded = build_tile(tx, tz, cfg, dtm, terrain50, water=carved)
-            cache.put(height_key, np.ascontiguousarray(encoded, dtype="<u2").tobytes())
-        _write_heights(out_dir / rel, encoded)
+    # each tile's heights and land cover, then (below) the ground levelled across the roads: tile by tile, on all
+    # the cores (parallel.py). The tiles are independent: each writes its own files and cache entries; what was
+    # gathered across them (the roads' middles measured, the coarse grids) comes back with each and is joined here
+    # in the tiles' order. The rest (the water to carve, the fields and woods, the roads) is indexed by tile, for
+    # each tile's own instead of a search of a county's every one for every tile.
+    _TILES.clear()
+    _TILES.update(
+        cfg=cfg, dtm=dtm, terrain50=terrain50, sources=sources, out_dir=out_dir, cache_root=cache.root,
+        carve=carve, carve_index=_carve_index(carve, cfg), areas=areas, area_index=area_index(areas, cfg) if areas else {},
+        covered=snapshot is not None,
+    )
+    jobs = [(tx, tz, [tuple(c["points"][k]) for c, k in on_tile.get((tx, tz), ())]) for tx, tz in every]
+    measured = parallel_map(_measure_tile, jobs, chunksize=32, fork=True, progress=lambda n: print(f"tiles: {n} of {len(every)} measured", flush=True))
+    for (tx, tz), (height_key, raw, entry, cover_strip, hits, misses) in zip(every, measured):
         height_keys[(tx, tz)] = height_key
-        if (tx, tz) in on_tile:
-            metres = decode_heights(encoded)
-            x0, z0 = tx * cfg.tile_size, tz * cfg.tile_size
-            for c, k in on_tile[(tx, tz)]:
-                x, z = c["points"][k]
-                c["raw"][k] = _bilinear(metres, x - x0, z - z0)
-        entry = {"file": rel, "tx": tx, "tz": tz}
-        if snapshot is not None:
-            cover_rel = f"tiles/{tx}_{tz}/cover.bin"
-            cover_key = cache_key("cover", height_key, areas_on_tile(areas, tx, tz, cfg))
-            cover_bytes = cache.get(cover_key)
-            if cover_bytes is None:
-                cover_bytes = build_landcover(tx, tz, cfg, decode_heights(encoded), areas=areas).tobytes()
-                cache.put(cover_key, cover_bytes)
-            (out_dir / cover_rel).write_bytes(cover_bytes)
-            n = cfg.tile_size // STEP + 1
-            coarse_cover.append(np.frombuffer(cover_bytes, np.uint8).reshape(n, n)[::COARSE_COVER_STRIDE, ::COARSE_COVER_STRIDE].tobytes())
-            entry["cover"] = cover_rel
+        for (c, k), v in zip(on_tile.get((tx, tz), ()), raw):
+            c["raw"][k] = v
+        if cover_strip is not None:
+            coarse_cover.append(cover_strip)
         tiles.append(entry)
+        cache.hits += hits
+        cache.misses += misses
 
     _stage("tiles measured", since)
     smooth_centres(corridors)
+    _TILES.update(corridors=corridors, corridor_index=tile_index([c["box"] for c in corridors], cfg.tile_size), height_keys=height_keys)
+    levels = parallel_map(_level_tile_job, every, chunksize=32, fork=True, progress=lambda n: print(f"tiles: {n} of {len(every)} levelled", flush=True))
     levelled = 0
-    for done, (tx, tz) in enumerate(every):
-        if done % 2000 == 0:
-            print(f"tiles: {done} of {len(every)} levelled", flush=True)
-        rel = f"tiles/{tx}_{tz}/height.bin"
-        x0, z0 = tx * cfg.tile_size, tz * cfg.tile_size
-        x1, z1 = x0 + cfg.tile_size, z0 + cfg.tile_size
-        near = [c for c in corridors if c["box"][2] >= x0 and c["box"][0] <= x1 and c["box"][3] >= z0 and c["box"][1] <= z1]
-        encoded = np.fromfile(out_dir / rel, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
-        if near:
-            level_key = cache_key("level", height_keys[(tx, tz)], [
-                [[round(v, 2) for p in c["points"] for v in p], [round(v, 2) for e in c["sides"] for v in e], [round(v, 2) for v in c["heights"]]]
-                for c in near
-            ])
-            hit = cache.get(level_key)
-            if hit is not None:
-                encoded = np.frombuffer(hit, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
-            else:
-                encoded = encode_heights(level_tile(decode_heights(encoded), x0, z0, near))
-                cache.put(level_key, np.ascontiguousarray(encoded, dtype="<u2").tobytes())
-            _write_heights(out_dir / rel, encoded)
-            levelled += 1
-        coarse.append(encoded[::COARSE_STRIDE, ::COARSE_STRIDE].astype("<u2").tobytes())
+    for strip, did, hits, misses in levels:
+        coarse.append(strip)
+        levelled += did
+        cache.hits += hits
+        cache.misses += misses
     print(f"the ground levelled across {len(corridors)} roads on {levelled} tiles")
 
     if cache.root is not None:
