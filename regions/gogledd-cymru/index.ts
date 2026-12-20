@@ -18,6 +18,8 @@ export const gogleddCymru: Region = {
   bridgeDatum: 0,
   // south-west of Harlech's castle, level with its towers, looking north-east at it
   start: { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 },
+  // east past the map's edge (E 293600: x 35500), a kilometre on: Leicestershire, on approach to East Midlands
+  neighbours: [{ region: "leicestershire", leave: { edge: "east", at: 36500 }, arrive: { out: 6000, height: 450 }, scene: { en: "Flying east, to East Midlands Airport", cy: "Hedfan i'r dwyrain, i Faes Awyr Dwyrain Canolbarth Lloegr" } }],
   // (the native ports' new game: in Harlech, below the castle)
   walkStart: { x: 109, z: 140 },
   text: { loading: { en: loadingEn, cy: loadingCy }, cy: placesCy },

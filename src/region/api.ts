@@ -1,4 +1,5 @@
 import type { SubstanceId } from "../items/substances";
+import type { Neighbour } from "./travel";
 import type { Tower } from "../world/castleDrawing";
 import type { CastlePlan } from "../world/castlePlan";
 
@@ -81,6 +82,8 @@ export type Region = {
   bridgeDatum: number;
   /** Where a new game's camera starts. */
   start: View;
+  /** The regions reached from this one, by air (src/region/travel.ts): past an edge, arriving on approach to theirs. */
+  neighbours?: Neighbour[];
   /** Where the native ports put you down in a new game (a street, not the camera's view): the view's, if not given. */
   walkStart?: { x: number; z: number };
   /** What it says that names its places: the loading screen's lines by language, Welsh (or another language)

@@ -122,6 +122,7 @@ import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStre
 import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf } from "./game/wakeUp";
 import { loadWorld } from "./world/world";
 import { region } from "./region/active";
+import { type Neighbour, TRAVEL_KEY, approach, carried as carriedHere, carry, leaving } from "./region/travel";
 
 const WORLD_URL = region().worldPath; // (the region's world, under public/regions/)
 const MAX_RENDER_WIDTH = 1920;
@@ -1677,6 +1678,16 @@ async function start(): Promise<void> {
   // Carry on where you left off, unless the address asks to start somewhere.
   const asked = /[?&](e|n)=/.test(window.location.search);
   const saved = asked ? undefined : parseSave(localStorage.getItem(SAVE_KEY));
+  // arriving from another region, by air (src/region/travel.ts): what you carry, taken up once
+  const arriving = (() => {
+    try {
+      const c = carriedHere(sessionStorage.getItem(TRAVEL_KEY), region().id, Date.now());
+      sessionStorage.removeItem(TRAVEL_KEY);
+      return c;
+    } catch {
+      return undefined;
+    }
+  })();
   if (saved) {
     controls.restore(saved);
     combat.restore(saved);
@@ -1708,13 +1719,17 @@ async function start(): Promise<void> {
   // unless the address asks for a height to look from (?h=: a view, not a game)
   if (!/[?&]h=/.test(window.location.search) && controls.mode() === "fly") controls.respawn(camera.position.x, camera.position.z);
   // a new game starts at the health centre (the start view's spot was the castle's ward, the car parked in it)
-  if (!saved && !asked)
+  if (!saved && !asked && !arriving)
     void placesReady.then(() => {
       const start = hospitalWake() ?? nearbyStreet();
       controls.respawn(start.x, start.z);
       controls.bringCar(); // (and your car with you, on the road there: not left where the start view was)
     });
+  // on your way to another region: this one isn't saved again (you'd come back in the air past its edge; its last
+  // save stands, and what you carry goes with you)
+  let travelling = false;
   const save = () => {
+    if (travelling) return;
     try {
       localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...savedControls(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash, minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next }));
     } catch {
@@ -2480,6 +2495,7 @@ async function start(): Promise<void> {
       buildings: () => world.buildings,
       habit: () => habit,
       wallet: () => wallet,
+      ownPlane: () => ownPlane,
       dealers: () => [...dealers],
       pickups: () => pickups,
       clock: () => clock,
@@ -3513,8 +3529,53 @@ async function start(): Promise<void> {
   // the splash (index.html) fades out once the world is up and the first frame is drawn
   const splash = document.getElementById("splash");
   let splashGone = false;
+  // Arriving from another region: what you carried, and you in the air on approach to its airfield (else, with no
+  // runway, at its start)
+  if (arriving)
+    try {
+    wallet.cash = arriving.cash;
+    combat.setWanted(arriving.wanted);
+    clock.minutes = arriving.minutes;
+    clock.day = arriving.day;
+    weather.kind = weather.next = arriving.weather as typeof weather.kind;
+    const a = approach(world.airfield?.runways ?? [], arriving.out, arriving.height);
+    const kind = (arriving.kind in AIRCRAFT ? arriving.kind : "light") as Aircraft["kind"];
+    if (a) {
+      wheelOut({ x: a.x, z: a.z, heading: a.heading, kind });
+      const craft = fleet[fleet.length - 1].craft;
+      Object.assign(craft, { y: airGround(a.x, a.z) + a.height, grounded: false, speed: AIRCRAFT[kind].stall * 1.5, throttle: 0.7, pitch: 0, roll: 0, climb: 0 });
+      ownPlane = craft;
+      controls.setPiloting();
+      overlay.say(`${region().names.en}: on approach. W/S throttle · ↑/↓ pitch · A/D roll and steer`);
+    } else controls.respawn(region().start.x, region().start.z);
+    } catch (e) {
+      // (an arrival that goes wrong never stops the game: you're put down at the region's start)
+      console.error("arriving", e);
+      (window as unknown as { __arrivalError?: string }).__arrivalError = String(e);
+      controls.respawn(region().start.x, region().start.z);
+    }
+  /** Past this region's edge towards a neighbour, in the air: the screen fades, where you're going said, and the
+   * other region opened, what you carry handed over. */
+  const leaveFor = (n: Neighbour) => {
+    travelling = true;
+    try {
+      sessionStorage.setItem(TRAVEL_KEY, carry({ from: region().id, to: n.region, cash: wallet.cash, wanted: combat.view().wanted, minutes: clock.minutes, day: clock.day ?? 0, weather: weather.blend >= 1 ? weather.kind : weather.next, kind: ownPlane.kind, out: n.arrive.out, height: n.arrive.height }, Date.now()));
+    } catch {
+      // (no session storage: you arrive with nothing carried, a new game there)
+    }
+    const veil = document.createElement("div");
+    veil.style.cssText = "position:fixed;inset:0;background:#000;opacity:0;transition:opacity 1.5s;display:flex;align-items:center;justify-content:center;color:#fff;font:600 28px system-ui;z-index:1000";
+    veil.textContent = (lang() === "cy" && n.scene.cy) || n.scene.en;
+    document.body.appendChild(veil);
+    requestAnimationFrame(() => (veil.style.opacity = "1"));
+    setTimeout(() => window.location.assign(`${window.location.pathname}?region=${encodeURIComponent(n.region)}`), 2500);
+  };
   const frameDue = createFrameCap();
   renderer.setAnimationLoop((now) => {
+    if (!travelling && controls.mode() === "pilot" && !ownPlane.grounded && !ownPlane.wrecked) {
+      const n = leaving(region().neighbours ?? [], ownPlane.x, ownPlane.z, true);
+      if (n) leaveFor(n);
+    }
     if (!splashGone && splash) {
       splashGone = true;
       requestAnimationFrame(() => {
