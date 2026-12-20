@@ -132,7 +132,7 @@ def _wcs_get(endpoint: str, coverage: str, box: tuple[int, int, int, int]) -> by
             if not data.startswith((b"II*\0", b"MM\0*")):
                 raise OSError(f"WCS {coverage} {box}: not a GeoTIFF ({data[:80]!r})")
             return data
-        except OSError as e:
+        except Exception as e:  # (anything: a dropped connection, a read cut short, a refusal, a page not a TIFF)
             if attempt == tries - 1:
                 raise
             # waited for before asking again: as long as it says (too many requests), else longer each time
@@ -157,7 +157,14 @@ def _wcs_window(url: str, window: tuple[int, int, int, int], dest: Path) -> Path
         if files[k].exists():
             return
         half = files[k].with_name(files[k].name + ".part")
-        half.write_bytes(_wcs_get(endpoint, coverage, boxes[k]))
+        for attempt in range(10):
+            half.write_bytes(_wcs_get(endpoint, coverage, boxes[k]))
+            if _whole(half):
+                break
+            half.unlink()
+            if attempt == 9:
+                raise OSError(f"WCS {coverage} {boxes[k]}: never came whole")
+            time.sleep(min(120.0, 2.0 * 2**attempt))
         os.replace(half, files[k])
 
     with ThreadPoolExecutor(WCS_AT_ONCE) as pool:
@@ -170,6 +177,21 @@ def _wcs_window(url: str, window: tuple[int, int, int, int], dest: Path) -> Path
     os.replace(part, dest)
     _clear(tmp)
     return dest
+
+
+def _whole(path: Path) -> bool:
+    """Whether a GeoTIFF written reads whole: opened, and every row of it read (a file cut short isn't)."""
+    try:
+        ds = gdal.Open(str(path))
+        if ds is None:
+            return False
+        band = ds.GetRasterBand(1)
+        for top in range(0, ds.RasterYSize, STRIP_ROWS):
+            if band.ReadAsArray(0, top, ds.RasterXSize, min(STRIP_ROWS, ds.RasterYSize - top)) is None:
+                return False
+        return True
+    except Exception:
+        return False
 
 
 def _clear(tmp: Path) -> None:
@@ -203,6 +225,8 @@ def download_window(raster: str | Path, window: tuple[int, int, int, int], dest:
                 ds = _read_window(raster, bands[k], str(half))
                 ds.FlushCache()
                 ds = None
+                if not _whole(half):
+                    raise OSError(f"band {bands[k]} written short")
                 break
             except Exception:
                 if attempt == 4:

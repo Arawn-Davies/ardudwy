@@ -349,3 +349,72 @@ def test_a_band_that_fails_is_tried_again_and_kept_bands_are_not_fetched_again(p
     from osgeo import gdal
 
     assert fetch._pixels_sha256(gdal.Open(str(dest))) == fetch.window_sha256(plane, window)
+
+
+def test_a_wcs_piece_cut_short_or_failing_any_way_is_asked_for_again(plane, tmp_path, monkeypatch):
+    """Whatever goes wrong with a piece (a read cut short, a broken TIFF, any exception), it's asked for again; and
+    a piece is kept only once it reads whole."""
+    import http.client
+
+    from osgeo import gdal
+
+    from ardudwy_pipeline import fetch
+
+    whole = tmp_path / "whole.tif"
+    gdal.Translate(str(whole), str(plane), format="GTiff", projWin=(258000, 331300, 258100, 331200))
+    good = whole.read_bytes()
+    answers = [http.client.IncompleteRead(b"II*\0"), ValueError("odd"), good[: len(good) // 2], good]
+
+    def urlopen(url, timeout=0):
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+
+        class Reply:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *e):
+                return False
+
+            def read(self):
+                return a
+
+        return Reply()
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr(fetch.time, "sleep", lambda s: None)
+    (tmp_path / "out").mkdir()
+    dest = fetch.download_window("wcs:https://example.test/wcs#cov", (258000, 331200, 258100, 331300), tmp_path / "out" / "w.tif")
+    assert answers == []
+    assert fetch._pixels_sha256(gdal.Open(str(dest))) == fetch.window_sha256(plane, (258000, 331200, 258100, 331300))
+
+
+def test_a_band_written_short_is_read_again(plane, tmp_path, monkeypatch):
+    from ardudwy_pipeline import fetch
+
+    real = fetch._read_window
+    n = {"calls": 0}
+
+    def short(raster, window, dest=""):
+        n["calls"] += 1
+        ds = real(raster, window, dest)
+        if n["calls"] == 1 and dest:
+            ds = None
+            Path(dest).write_bytes(Path(dest).read_bytes()[:200])  # (cut short on the way to the disk)
+            from osgeo import gdal
+
+            return gdal.Open(str(plane))
+        return ds
+
+    from pathlib import Path
+
+    monkeypatch.setattr(fetch, "_read_window", short)
+    monkeypatch.setattr(fetch.time, "sleep", lambda s: None)
+    (tmp_path / "out").mkdir()
+    window = (258000, 331200, 258004, 331203)
+    dest = fetch.download_window(plane, window, tmp_path / "out" / "w.tif", parts=1)
+    assert n["calls"] == 2
+    from osgeo import gdal
+
+    assert fetch._pixels_sha256(gdal.Open(str(dest))) == fetch.window_sha256(plane, window)
