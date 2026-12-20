@@ -17,3 +17,7 @@ the roads that join each bridge. It reports, per bridge:
 
 `&only=<id>,<id>` drives just those bridges, and `&trace=1` adds the car's height and the floor's height every 50 ms.
 A batch of about 12 bridges per page is the reliable size: one very long run can lose the page.
+
+**`clutter-relayer.js`** counts the clutter placed (bins, benches and the like) at Harlech, then after a sector
+comes 9 km east, then back. A sector change places it all again; `ok` is false if most of it went (each piece once
+found itself inside its own previous copy and was left out: 3,810 placed, then 43).

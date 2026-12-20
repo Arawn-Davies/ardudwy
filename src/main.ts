@@ -1142,7 +1142,9 @@ async function start(): Promise<void> {
     const roads = buildRoadIndex(world.roads, manifest.tileSize);
     const placed = placeClutter(world.buildings, 2026).filter((p) => {
       if (onRoad(p.x, p.z, roads)) return false;
-      const free = obstacles ? resolve(p.x, p.z, 0.4, obstacles) : p; // not inside a wall or a neighbour's house
+      // not inside a wall or a neighbour's house: the buildings alone (as when first placed), never the clutter
+      // placed before, which each piece would otherwise find itself inside
+      const free = buildingIndex ? resolve(p.x, p.z, 0.4, buildingIndex) : p;
       return Math.hypot(free.x - p.x, free.z - p.z) < 0.05;
     });
     const clutterMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
