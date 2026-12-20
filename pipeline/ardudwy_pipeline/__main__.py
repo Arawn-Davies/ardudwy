@@ -162,12 +162,11 @@ def cmd_refresh_places() -> None:
     import urllib.request
 
     from . import osm
-    from .places import normalise_places, places_query
+    from .places import lonlats_of, normalise_places, places_query
 
     cfg = _region()[0]
     raw = osm.overpass(places_query(*osm.bbox_lonlat(osm.coverage_for(cfg, PLACES_MARGIN))))  # (asked again on any failure)
-    nodes = [el for el in raw.get("elements", []) if el.get("type") == "node"]
-    lonlats = [(el["lon"], el["lat"]) for el in nodes]
+    lonlats = lonlats_of(raw)  # (the nodes, and the middles of lakes, rivers and woods)
     table = dict(zip(lonlats, osm.lonlat_to_bng(lonlats)))
     snap = normalise_places(raw, lambda lon, lat: table[(lon, lat)], datetime.date.today().isoformat())
     _snapshot("osm-places.json").write_text(json.dumps(snap, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
