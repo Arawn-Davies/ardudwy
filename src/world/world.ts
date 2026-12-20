@@ -16,6 +16,7 @@ import { dressCastle } from "./castleDrawing";
 import { MAX_STEPS, STEP_RISE, STEP_TREAD, doorSteps, doorWays, buildFacadeGeometries, facadeLayout } from "./facades";
 import { buildingOnFloor } from "./storeys";
 import { roadRoom } from "./roadRoom";
+import { recentred } from "./recentre";
 import { splitTerraces } from "./terraces";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
@@ -678,7 +679,7 @@ export async function loadWorld(
             mesh.name = `roads:${surface}:${key}`;
             return shade(mesh);
           };
-          chunks.push({ build, parent: roadGroup, ...chunkCentre(key), range: ROAD_RANGE, ready: groundReady(key), tile: key });
+          chunks.push({ build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: roadGroup, ...chunkCentre(key), range: ROAD_RANGE, ready: groundReady(key), tile: key });
         }
       }
       group.add(roadGroup);
@@ -738,7 +739,7 @@ export async function loadWorld(
             mesh.name = `vegetation:${name}:${key}`;
             return shade(mesh);
           };
-          chunks.push({ build, parent: vegetationGroup, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE, ready: groundReady(key), tile: key });
+          chunks.push({ build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: vegetationGroup, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE, ready: groundReady(key), tile: key });
         }
       } catch (e) {
         failed.push({ key: `vegetation:${name}`, reason: reasonOf(e) });
@@ -845,7 +846,7 @@ export async function loadWorld(
         // other tile's ground too: rebuilt when that one's detailed heights come, or a door sat up to 1.2 m off)
         const tiles = new Set<string>();
         for (const b of list) for (let k = 0; k < b.points.length; k += 2) tiles.add(tileKey(Math.floor(b.points[k] / tileSize), Math.floor(b.points[k + 1] / tileSize)));
-        chunks.push({ build, parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE, tile: key, tiles });
+        chunks.push({ build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE, tile: key, tiles });
       }
       group.add(buildingGroup);
     } catch (e) {
@@ -878,7 +879,7 @@ export async function loadWorld(
             mesh.name = `barriers:${kind}:${key}`;
             return shade(mesh);
           };
-          chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
+          chunks.push({ build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
         }
       }
       // barbed-wire fences: wooden posts and three strands of wire
@@ -893,7 +894,7 @@ export async function loadWorld(
           fence.add(new THREE.Mesh(posts, postMaterial), new THREE.LineSegments(wire, wireMaterial));
           return shade(fence);
         };
-        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
+        chunks.push({ build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
       }
       // ordinary fences: wooden posts and two rails (see-through, as fences are)
       const fenceMaterial = new THREE.MeshStandardMaterial({ color: 0x7a6248, roughness: 0.9 });
@@ -903,7 +904,7 @@ export async function loadWorld(
           mesh.name = `barriers:fence:${key}`;
           return shade(mesh);
         };
-        chunks.push({ build, parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
+        chunks.push({ build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
       }
       group.add(barrierGroup);
     } catch (e) {
