@@ -721,7 +721,20 @@ export async function loadWorld(
     }
     if (!manifest.coarse) return;
     const want: { t: Tile; d: number }[] = [];
-    for (const t of manifest.tiles) {
+    // (the tiles within reach, by their place, and those held: never every tile of the map, a county's 100,000)
+    const reach = Math.ceil((FINE_LOAD * far) / tileSize) + 1;
+    const cx = Math.floor(x / tileSize), cz = Math.floor(z / tileSize);
+    const near: Tile[] = [];
+    for (let tz = cz - reach; tz <= cz + reach; tz++)
+      for (let tx = cx - reach; tx <= cx + reach; tx++) {
+        const t = tileAt.get(tileKey(tx, tz));
+        if (t) near.push(t);
+      }
+    for (const key of tileHeights.keys()) {
+      const t = tileAt.get(key);
+      if (t && (Math.abs(t.tx - cx) > reach || Math.abs(t.tz - cz) > reach)) near.push(t);
+    }
+    for (const t of near) {
       const key = tileKey(t.tx, t.tz);
       const c = centreOf(t);
       const d = Math.hypot(c.x - x, c.z - z);
