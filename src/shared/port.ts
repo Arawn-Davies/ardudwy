@@ -13,6 +13,7 @@ import { type Decks, deckFloor, decksFromJson } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { labelRoads } from "../ui/roadLabels";
+import { createLampPools } from "../world/lampPools";
 import { arrived, distanceText, routePoints, strayed, toggleWaypoint } from "../ui/waypoint";
 import { routeBetween } from "../npc/busroute";
 import { BOATS, stepAshore } from "../boats/boat";
@@ -2673,6 +2674,9 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
   const traffic = createTraffic(roads, (x, z, y) => floorAt(x, z, y));
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
   placeBikesNow(roads, ground);
+  // the lamps' pools of light after dark (the web game's textured ones, as rings: lampPools.ts)
+  const pools = createLampPools((o) => movers.add(o), ground);
+  pools.setRoads(roads);
   settleCar(); // (a new game's car, on the road near you now there are roads)
   // packets lie indoors too, a third of the houses with a door (the buildings are read before the town)
   loot = createLoot(ground);
@@ -2730,6 +2734,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
     people.setRoads(next);
     traffic.setRoads(next);
     placeBikesNow(next, ground);
+    pools.setRoads(next);
     loot?.hold(next, buildings, (b) => floorLevel(b as Building, floorAt)); // (and what lies on them, and in their houses)
     town = { traffic, roadIndex: buildRoadIndex(next, 256) };
   };
@@ -2794,6 +2799,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
         }
       }
       const t0 = Date.now();
+      pools.update(x, z, lampsOn);
       people.step(x, z, dt);
       const t1 = Date.now();
       traffic.step({
