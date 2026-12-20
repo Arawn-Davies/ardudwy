@@ -6,7 +6,7 @@
   await wait(6000);
   const count = () => { let n = 0; d.scene.traverse((o) => { if (o.name && o.name.startsWith("clutter:")) n += o.instanceMatrix.count; }); return n; };
   const out = { start: count() };
-  d.controls.respawn(9000, 0); // (far enough east for a sector to come and one to go)
+  d.controls.respawn(3000, 0); // (far enough east for a sector to come, none to go: 4 km held, let go 8 km on)
   await wait(15000);
   out.moved = count();
   d.controls.respawn(100, 100);

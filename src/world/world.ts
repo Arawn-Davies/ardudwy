@@ -17,6 +17,7 @@ import { MAX_STEPS, STEP_RISE, STEP_TREAD, doorSteps, doorWays, buildFacadeGeome
 import { buildingOnFloor } from "./storeys";
 import { roadRoom } from "./roadRoom";
 import { recentred } from "./recentre";
+import { mergePlants } from "./mergePlants";
 import { SectorSet } from "./sectors";
 import { splitTerraces } from "./terraces";
 import { coverColourer, decodeCover } from "./landcover";
@@ -919,10 +920,7 @@ export async function loadWorld(
   const mergedPlants = (name: string): Float32Array => {
     const parts: { plants: Float32Array; idx: Uint32Array }[] = [];
     for (const h of held.values()) if (h.plants[name]) parts.push(h.plants[name]);
-    const order = parts.flatMap((p, k) => Array.from(p.idx, (n, i) => [n, k, i] as const)).sort((a, b) => a[0] - b[0]);
-    const out = new Float32Array(order.length * 3);
-    order.forEach(([, k, i], j) => out.set(parts[k].plants.subarray(i * 3, i * 3 + 3), j * 3));
-    return out;
+    return mergePlants(parts);
   };
 
   // each layer's chunks as last laid out, by key, with what's in them: a chunk whose contents haven't changed is kept

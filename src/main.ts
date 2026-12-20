@@ -69,7 +69,7 @@ import { createExplosions } from "./world/explosions";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
-import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "./world/obstacles";
+import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "./world/obstacles";
 import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import { type Building, isShopName } from "./world/buildings";
@@ -2537,6 +2537,7 @@ async function start(): Promise<void> {
   let seenLayers = world.layersVersion();
   const relayer = () => {
     seenLayers = world.layersVersion();
+    clutterSolids.length = 0; // (placed again below, and added to the obstacles then: placeClutterNow)
     airTops = buildTopIndex(world.solid, world.solidTops, SOLID_CHUNK);
     spans = new Map(world.solid.map((f, k) => [f, { bottom: world.solidBottoms[k], top: world.solidTops[k] }]));
     buildingIndex = buildObstacleIndex(world.solid, SOLID_CHUNK);
@@ -2551,7 +2552,7 @@ async function start(): Promise<void> {
     roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
     placeLamps();
     placeClutterNow();
-    solidThings(); // (the clutter's solids, placed again)
+    if (obstacles) addToIndex(obstacles, clutterSolids); // (the clutter's solids, placed again: the jump's index shares the cells)
     pubNames = pubNamesOf(world.buildings);
     placeSigns();
   };
