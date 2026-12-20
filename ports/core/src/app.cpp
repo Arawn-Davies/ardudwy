@@ -258,6 +258,7 @@ int App::lookOf(const PackMesh& pm) const {
 }
 
 void App::upload(LoadedUnit& l) {
+  pack_->adopt(l);  // (its meshes, read with it, kept with it while it's loaded)
   Unit& u = units_[size_t(l.unit)];
   const PackUnit& pu = pack_->units()[size_t(l.unit)];
   u.drawn.resize(pu.meshes.size());
@@ -328,6 +329,7 @@ void App::stream(float x, float z) {
           dr.farMesh.free();
         }
         u.drawn.clear();
+        pack_->forget(int(k));
         u.state = Unit::Out;
       }
     }

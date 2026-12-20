@@ -6,7 +6,8 @@
  *   npx vite build --config ports/core/js/bake.config.ts && node ports/build/bake.mjs public/ OUT/
  *
  * OUT/pack.bin    the meshes' blocks, each deflated (zlib), one after another (layout in packMesh)
- * OUT/pack.json   the units (what's always there, each chunk, each tile's coarse stand-in) and their meshes
+ * OUT/pack.json   the units (what's always there, each chunk, each tile's stand-ins), small; their meshes in
+ * OUT/pack-meta.bin (a JSON array a unit, read when the unit is)
  * OUT/floor.bin   the web game's floorHeight (decks included) on a 2 m grid over every tile, u16 encoded
  */
 import { createHash } from "node:crypto";
@@ -624,12 +625,27 @@ for (const f of ["places.json", "railway.json", "airfield.json", "water.json"]) 
 }
 
 const meshes = units.reduce((s, u) => s + u.meshes.length, 0);
+// Each unit's meshes (what's read only when it's loaded) in pack-meta.bin, one JSON array a unit; pack.json lists the
+// units themselves, small: [kind (0 always, 1 chunk, 2 stand-in), x, z, range, stand-in (-1: none), at, size]. A
+// county's units' meshes are hundreds of MB of JSON: never read whole.
+const KIND = { always: 0, chunk: 1, standin: 2 } as const;
+const meta: Buffer[] = [];
+let metaAt = 0;
+const heads = units.map((u) => {
+  const blob = Buffer.from(JSON.stringify(u.meshes));
+  meta.push(blob);
+  const head = [KIND[u.kind], u.x ?? 0, u.z ?? 0, u.range ?? 0, u.standIn ?? -1, metaAt, blob.length];
+  metaAt += blob.length;
+  return head;
+});
+writeFileSync(out + "pack-meta.bin", Buffer.concat(meta));
 writeFileSync(
   out + "pack.json",
   JSON.stringify({
-    version: 2,
+    version: 3,
     floor: { file: "floor.bin", step: FLOOR_STEP, samples: per, tileSize: manifest.tileSize, height: manifest.height, tiles: manifest.tiles.map((t) => [t.tx, t.tz]) },
-    units,
+    meta: "pack-meta.bin",
+    units: heads,
   }),
 );
 console.log(`baked ${units.length} units, ${meshes} meshes, ${(packed / 1048576).toFixed(0)} MB (${(raw / 1048576).toFixed(0)} MB inflated; ${left.length} chunks out of reach of any tile) in ${((Date.now() - t0) / 1000).toFixed(0)} s; first tile ${first.tx},${first.tz}`);

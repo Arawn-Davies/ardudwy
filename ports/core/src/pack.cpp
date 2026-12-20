@@ -39,6 +39,47 @@ float number(const json& v) {
   return v.is_null() ? std::numeric_limits<float>::infinity() : v.get<float>();
 }
 
+PackMesh meshOf(const json& m) {
+    PackMesh pm;
+    pm.name = m.value("name", "");
+    pm.vertices = m["vertices"].get<uint32_t>();
+    pm.indices = m["indices"].get<uint32_t>();
+    pm.instances = m.value("instances", 0u);
+    pm.wide = m.value("wide", false);
+    pm.position = block(m, "position");
+    pm.normal = block(m, "normal");
+    pm.colour = block(m, "colour");
+    pm.index = block(m, "index");
+    pm.instance = block(m, "instance");
+    pm.tint = block(m, "tint");
+    pm.origin = vec3(m["origin"]);
+    pm.extent = vec3(m["extent"]);
+    pm.hex = m["hex"].get<uint32_t>();
+    pm.glow = m.value("glow", 0.0f);
+    pm.look = m.value("look", std::string("plain"));
+    pm.twoSided = m.value("twoSided", false);
+    const auto& mat = m["matrix"];
+    for (int k = 0; k < 16; k++) pm.matrix[k / 4][k % 4] = mat[k].get<float>();
+    pm.lo = vec3(m["lo"]);
+    pm.hi = vec3(m["hi"]);
+    if (m.contains("lod")) {
+      const auto& l = m["lod"];
+      pm.lod = true;
+      pm.lodCentre = glm::vec3(l[0].get<float>(), l[1].get<float>(), l[2].get<float>());
+      pm.lodFrom = number(l[3]);
+      pm.lodTo = number(l[4]);
+    }
+    if (m.contains("near")) {
+      const auto& n = m["near"];
+      pm.near = true;
+      pm.nearX = n[0].get<float>();
+      pm.nearZ = n[1].get<float>();
+      pm.nearRange = n[2].get<float>();
+    }
+    pm.hidden = m.value("hidden", false);
+  return pm;
+}
+
 }  // namespace
 
 Pack::Pack(const std::string& dir) : dir_(dir) {
@@ -47,8 +88,26 @@ Pack::Pack(const std::string& dir) : dir_(dir) {
   std::stringstream ss;
   ss << f.rdbuf();
   const json j = json::parse(ss.str());
-  if (j.value("version", 0) != 2) throw std::runtime_error("pack.json: an older bake; bake the world again");
-  for (const auto& u : j["units"]) {
+  const int version = j.value("version", 0);
+  if (version != 2 && version != 3) throw std::runtime_error("pack.json: an older bake; bake the world again");
+  if (version == 3) {
+    // the units, small; each one's meshes in pack-meta.bin, read when it's loaded
+    meta_ = openFile(dir + j["meta"].get<std::string>(), "rb");
+    for (const auto& u : j["units"]) {
+      PackUnit unit;
+      const int kind = u[0].get<int>();
+      unit.kind = kind == 1 ? PackUnit::Chunk : kind == 2 ? PackUnit::StandIn : PackUnit::Always;
+      unit.x = u[1].get<float>();
+      unit.z = u[2].get<float>();
+      unit.range = number(u[3]);
+      unit.standIn = u[4].get<int>();
+      unit.lazy = true;
+      unit.metaAt = u[5].get<uint64_t>();
+      unit.metaSize = u[6].get<uint32_t>();
+      units_.push_back(std::move(unit));
+    }
+  }
+  for (const auto& u : version == 2 ? j["units"] : json::array()) {
     PackUnit unit;
     const std::string kind = u["kind"].get<std::string>();
     unit.kind = kind == "chunk" ? PackUnit::Chunk : kind == "standin" ? PackUnit::StandIn : PackUnit::Always;
@@ -56,46 +115,7 @@ Pack::Pack(const std::string& dir) : dir_(dir) {
     unit.z = u.value("z", 0.0f);
     unit.range = u.value("range", 0.0f);
     unit.standIn = u.contains("standIn") && !u["standIn"].is_null() ? u["standIn"].get<int>() : -1;
-    for (const auto& m : u["meshes"]) {
-      PackMesh pm;
-      pm.name = m.value("name", "");
-      pm.vertices = m["vertices"].get<uint32_t>();
-      pm.indices = m["indices"].get<uint32_t>();
-      pm.instances = m.value("instances", 0u);
-      pm.wide = m.value("wide", false);
-      pm.position = block(m, "position");
-      pm.normal = block(m, "normal");
-      pm.colour = block(m, "colour");
-      pm.index = block(m, "index");
-      pm.instance = block(m, "instance");
-      pm.tint = block(m, "tint");
-      pm.origin = vec3(m["origin"]);
-      pm.extent = vec3(m["extent"]);
-      pm.hex = m["hex"].get<uint32_t>();
-      pm.glow = m.value("glow", 0.0f);
-      pm.look = m.value("look", std::string("plain"));
-      pm.twoSided = m.value("twoSided", false);
-      const auto& mat = m["matrix"];
-      for (int k = 0; k < 16; k++) pm.matrix[k / 4][k % 4] = mat[k].get<float>();
-      pm.lo = vec3(m["lo"]);
-      pm.hi = vec3(m["hi"]);
-      if (m.contains("lod")) {
-        const auto& l = m["lod"];
-        pm.lod = true;
-        pm.lodCentre = glm::vec3(l[0].get<float>(), l[1].get<float>(), l[2].get<float>());
-        pm.lodFrom = number(l[3]);
-        pm.lodTo = number(l[4]);
-      }
-      if (m.contains("near")) {
-        const auto& n = m["near"];
-        pm.near = true;
-        pm.nearX = n[0].get<float>();
-        pm.nearZ = n[1].get<float>();
-        pm.nearRange = n[2].get<float>();
-      }
-      pm.hidden = m.value("hidden", false);
-      unit.meshes.push_back(std::move(pm));
-    }
+    for (const auto& m : u["meshes"]) unit.meshes.push_back(meshOf(m));
     units_.push_back(std::move(unit));
   }
 
@@ -145,6 +165,7 @@ Pack::~Pack() {
   wake_.notify_all();
   if (thread_.joinable()) thread_.join();
   if (file_) std::fclose(file_);
+  if (meta_) std::fclose(meta_);
 }
 
 void Pack::addFloor(const std::vector<std::pair<int, int>>& tiles, const std::vector<uint16_t>& heights) {
@@ -205,10 +226,39 @@ std::vector<uint8_t> Pack::inflate(const PackBlock& b) {
   return out;
 }
 
+std::vector<PackMesh> Pack::meshesOf(int unit) {
+  const PackUnit& u = units_[size_t(unit)];
+  if (!u.lazy) return u.meshes;
+  std::string text(u.metaSize, '\0');
+  {
+    std::lock_guard<std::mutex> g(fileLock_);
+#ifdef _WIN32
+    _fseeki64(meta_, int64_t(u.metaAt), SEEK_SET);
+#else
+    fseeko(meta_, off_t(u.metaAt), SEEK_SET);
+#endif
+    if (std::fread(text.data(), 1, text.size(), meta_) != text.size()) throw std::runtime_error("pack-meta.bin: short read");
+  }
+  std::vector<PackMesh> out;
+  for (const auto& m : json::parse(text)) out.push_back(meshOf(m));
+  return out;
+}
+
+void Pack::adopt(LoadedUnit& l) {
+  PackUnit& u = units_[size_t(l.unit)];
+  if (u.lazy) u.meshes = std::move(l.meshes);
+}
+
+void Pack::forget(int unit) {
+  PackUnit& u = units_[size_t(unit)];
+  if (u.lazy) std::vector<PackMesh>().swap(u.meshes);
+}
+
 LoadedUnit Pack::load(int unit) {
   LoadedUnit out;
   out.unit = unit;
-  for (const PackMesh& m : units_[size_t(unit)].meshes) {
+  out.meshes = meshesOf(unit);
+  for (const PackMesh& m : out.meshes) {
     Arrays a;
     const size_t n = m.vertices;
     // every block the size its mesh says, or the bake doesn't match this build: an error, not a read past the end
