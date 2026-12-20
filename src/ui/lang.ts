@@ -212,8 +212,8 @@ const ENGINE_CY: Record<string, string> = {
   "Footpath or track": "Llwybr troed neu drac",
   Building: "Adeilad",
   Water: "Dŵr",
-  "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter or G: waypoint)":
-    "Allwedd y map   (M i gau · llusgo, WASD neu'r saethau i symud · sgrolio neu + / - i chwyddo · Enter neu G: cyfeirbwynt)",
+  "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter: waypoint)":
+    "Allwedd y map   (M i gau · llusgo, WASD neu'r saethau i symud · sgrolio neu + / - i chwyddo · Enter: cyfeirbwynt)",
   "⌖ Back to you": "⌖ Yn ôl atoch chi",
   "drag to move · scroll to zoom · double-click to go there · right-click: waypoint": "llusgo i symud · sgrolio i chwyddo · clic dwbl i fynd yno · clic de: cyfeirbwynt",
   Waypoint: "Cyfeirbwynt",

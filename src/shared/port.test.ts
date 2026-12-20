@@ -385,3 +385,28 @@ test("natively, in the yacht A takes the sail down, once a press, and sets it ag
   v = p.step({ ...still, jump: true }, 1 / 60);
   expect(v.hint).toMatch(/set the sail/i);
 });
+
+test("natively, a waypoint set on the big map is shown with the way there and its distance; again on it clears it; reaching it clears it", async () => {
+  const { waypointAt, mapWay, hud } = await import("./port");
+  const p = createPlayer(0, 0, flat, places);
+  const v = p.step(still, 1 / 60); // (wherever you've been put: an earlier test's save may move you)
+  const x = Math.round(v.x) + 300, z = Math.round(v.z);
+  waypointAt(x, z, 10);
+  p.step(still, 1 / 60);
+  const w = JSON.parse(mapWay()) as { at: number[] | null; route: number[] };
+  expect(w.at).toEqual([x, z]);
+  expect(w.route.slice(-2), "the way there ends at it").toEqual([x, z]);
+  expect(JSON.parse(hud()).waypoint).toBe("Waypoint 300 m");
+  waypointAt(x + 2, z + 1, 10);
+  expect(JSON.parse(mapWay()).at, "a second click on it clears it").toBeNull();
+  expect(JSON.parse(hud()).waypoint).toBe("");
+  waypointAt(Math.round(v.x) + 5, z, 1);
+  p.step(still, 1 / 60);
+  expect(JSON.parse(mapWay()).at, "standing at it: arrived").toBeNull();
+});
+
+test("natively, the big map's road labels are the web map's (roadLabels.ts), for the roads the port holds", async () => {
+  const { mapRoadLabels } = await import("./port");
+  const labels = JSON.parse(mapRoadLabels(0, 0, 1000, 1000, 7)) as unknown[];
+  expect(Array.isArray(labels)).toBe(true);
+});

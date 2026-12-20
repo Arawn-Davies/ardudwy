@@ -12,6 +12,9 @@ import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addT
 import { type Decks, deckFloor, decksFromJson } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
+import { labelRoads } from "../ui/roadLabels";
+import { arrived, distanceText, routePoints, strayed, toggleWaypoint } from "../ui/waypoint";
+import { routeBetween } from "../npc/busroute";
 import { BOATS, stepAshore } from "../boats/boat";
 import { createBoats, type Boats } from "../boats/boatSystem";
 import { wastedWord } from "../ui/wasted";
@@ -518,6 +521,7 @@ export function hud() {
     cash: wallet.cash,
     weapon: v ? t(v.weapon) : t("Fists"),
     word: downed?.word ?? "",
+    waypoint: waypoint ? `${t("Waypoint")} ` + distanceText(Math.hypot(waypoint.x - wayYou.x, waypoint.z - wayYou.z)) : "",
     cause: downed?.cause ?? "",
   });
 }
@@ -528,6 +532,54 @@ let townPeople: ReturnType<typeof createPeople> | undefined;
 let nearPeople: Pedestrian[] = [];
 /** The public roads (the town's), for bringing your car to the nearest one. */
 let townRoads: Road[] = [];
+
+/** The waypoint set on the big map (src/ui/waypoint.ts, as the web game's main.ts holds it), the way there by road
+ * (worked out again a second apart at most, when you stray or the roads change), and where you were last. */
+let waypoint: { x: number; z: number } | undefined;
+let wayRoute: number[] = [];
+let wayGraph: unknown;
+let wayClock = 0;
+let wayAt = -Infinity;
+let wayYou = { x: 0, z: 0 };
+
+/** The large map's right-click, or its Enter / G / pad X at its middle: a waypoint there, or cleared if it's there. */
+export function waypointAt(x: number, z: number, near: number) {
+  waypoint = toggleWaypoint(waypoint, { x, z }, near);
+  wayRoute = [];
+  wayGraph = undefined;
+  wayAt = -Infinity;
+}
+
+/** The waypoint, for the maps: where it is (null: none) and the way there (x, z pairs). */
+export function mapWay(): string {
+  return JSON.stringify({ at: waypoint ? [Math.round(waypoint.x), Math.round(waypoint.z)] : null, route: wayRoute.map((v) => Math.round(v)) });
+}
+
+/** The large map's road names and numbers (src/ui/roadLabels.ts): [text, x, y, angle, shield ("", green, white)]
+ * in the map's pixels (`size` across, `range` metres), each letter `letter` pixels wide. */
+export function mapRoadLabels(cx: number, cz: number, range: number, size: number, letter: number): string {
+  const labels = labelRoads(townRoads, { centre: { x: cx, z: cz }, range, size }, lang(), (s) => [...s].length * letter);
+  return JSON.stringify(labels.map((l) => [l.text, Math.round(l.px * 10) / 10, Math.round(l.py * 10) / 10, Math.round(l.angle * 1000) / 1000, l.shield ?? ""]));
+}
+
+/** Each frame: cleared when you're there; the way there worked out again when it wants it. */
+function followWaypoint(you: { x: number; z: number }, dt: number, say: (text: string) => void) {
+  wayYou = { x: you.x, z: you.z };
+  wayClock += dt;
+  if (!waypoint) return;
+  if (arrived(waypoint, you)) {
+    waypoint = undefined;
+    wayRoute = [];
+    say(t("You've reached your waypoint."));
+    return;
+  }
+  const graph = town?.traffic.driveGraph;
+  if (wayClock - wayAt > 1 && (strayed(wayRoute, you) || graph !== wayGraph)) {
+    wayAt = wayClock;
+    wayGraph = graph;
+    wayRoute = routePoints(graph ? routeBetween(graph, you, waypoint) : undefined, you, waypoint);
+  }
+}
 
 /** The traffic and the roads, once the town's made (for taking cars, and the car's grip on the road). */
 let town: { traffic: ReturnType<typeof createTraffic>; roadIndex: RoadIndex } | undefined;
@@ -2216,6 +2268,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       // world streamed in, the town and the place name follow it, not the figure left standing below
       const at = mode === "fly" ? { x: flyAt.x, y: floorAt(flyAt.x, flyAt.z), z: flyAt.z } : me;
       const place = t(districtAt(places, at.x, at.z, at.y));
+      followWaypoint(at, dt, say); // (where the place name is of: you, your car, your aircraft, the free camera)
       const t2 = Date.now();
       prof.move += t1 - t0;
       prof.place += t2 - t1;

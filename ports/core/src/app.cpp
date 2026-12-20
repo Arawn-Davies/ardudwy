@@ -457,6 +457,14 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
         bigX_ += panX * dt * bigRange_ * 0.6f;
         bigZ_ += panY * dt * bigRange_ * 0.6f;
       }
+      // a right-click on the map: a waypoint there, or cleared if it's on it; Y (E) the same at the map's middle
+      // (src/ui/waypoint.ts, as the web game's)
+      const float perPx = bigRange_ / std::max(1.0f, bigMapWidth_);
+      const float mcx = bigPanned_ ? bigX_ : view_.x, mcz = bigPanned_ ? bigZ_ : view_.z;
+      if (pad.rightClick && pad.pointerX >= bigMapX0_ && pad.pointerX <= bigMapX0_ + bigMapWidth_ && pad.pointerY >= bigMapY0_ && pad.pointerY <= bigMapY0_ + bigMapHeight_)
+        script_->waypointAt(mcx + (pad.pointerX - (bigMapX0_ + bigMapWidth_ / 2)) * perPx, mcz + (pad.pointerY - (bigMapY0_ + bigMapHeight_ / 2)) * perPx, bigRange_ / 40);
+      else if (pad.use)  // (Y; E presses it)
+        script_->waypointAt(mcx, mcz, bigRange_ / 40);
       // a double-click on the map: you, at the spot under the pointer (the web game's)
       if (pad.doubleClick && pad.pointerX >= bigMapX0_ && pad.pointerX <= bigMapX0_ + bigMapWidth_ && pad.pointerY >= bigMapY0_ && pad.pointerY <= bigMapY0_ + bigMapHeight_) {
         const float perPixel = bigRange_ / std::max(1.0f, bigMapWidth_);
@@ -526,6 +534,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     marksAge_ += dt;
     if (marksAge_ > 0.25f) {
       marks_ = script_->mapMarks();
+      way_ = script_->mapWay();
       marksAge_ = 0;
     }
     const auto tp = std::chrono::steady_clock::now();
@@ -754,7 +763,10 @@ void App::hud(int width, int height) {
   drawBoards(width, height);  // (first: in the world, under the HUD, each in a draw of its own)
   if (cornerShown_) map_->draw(width, height, 8 * s, 56 * s, mapSize, view_.x, view_.z, view_.yaw);
   text_->begin(width, height);
-  if (cornerShown_ && map_->ready()) drawMarks(view_.x, view_.z, 400, width - 8 * s - mapSize, 56 * s, mapSize, mapSize, true, false);
+  if (cornerShown_ && map_->ready()) {
+    drawWay(view_.x, view_.z, 400, width - 8 * s - mapSize, 56 * s, mapSize, mapSize, true);
+    drawMarks(view_.x, view_.z, 400, width - 8 * s - mapSize, 56 * s, mapSize, mapSize, true, false);
+  }
   // the bar across the top, as the web game's: Health and Sanity as bars, Police as rings, cash, and what's in your hand
   {
     const float fs = 15 * s, bh = 26 * s, bw = 70 * s, gap = 16 * s;
@@ -901,7 +913,7 @@ void App::hud(int width, int height) {
   }
   const float x = width - 14 * s;
   float y = (map_->ready() ? 56 * s + mapSize + 24 * s : 40 * s);
-  const std::string lines[] = {view_.place, view_.vehicle, sky_.date, sky_.time + " · " + sky_.weather, sky_.moon, view_.drink};
+  const std::string lines[] = {view_.place, h.waypoint, view_.vehicle, sky_.date, sky_.time + " · " + sky_.weather, sky_.moon, view_.drink};
   for (const auto& line : lines) {
     if (line.empty()) continue;
     text_->write(line, x, y, 22 * s, glm::vec3(1), 1);
@@ -1119,6 +1131,64 @@ void App::drawPlaceNames(float cx, float cz, float range, float x0, float y0, fl
   }
 }
 
+void App::drawWay(float cx, float cz, float range, float x0, float y0, float w, float h, bool round) {
+  if (!way_.set) return;
+  const float s = std::max(0.5f, float(screenH_) / 720.0f) * (round ? 0.75f : 1.0f), scale = w / range;
+  const float mx = x0 + w / 2, my = y0 + h / 2, r = w / 2 - 6 * s;
+  auto px = [&](float x) { return mx + (x - cx) * scale; };
+  auto py = [&](float z) { return my + (z - cz) * scale; };
+  auto inside = [&](float x, float y) { return round ? std::hypot(x - mx, y - my) <= r : x >= x0 && y >= y0 && x <= x0 + w && y <= y0 + h; };
+  // the way there, as GTA's: a bright line along the roads (each piece drawn where both its ends are on the map)
+  const glm::vec3 route = rgb(0xd04ce8);
+  for (int pass = 0; pass < 2; pass++)
+    for (size_t i = 2; i + 1 < way_.route.size(); i += 2) {
+      const float ax = px(way_.route[i - 2]), ay = py(way_.route[i - 1]), bx = px(way_.route[i]), by = py(way_.route[i + 1]);
+      if (!inside(ax, ay) || !inside(bx, by)) continue;
+      if (pass == 0) text_->line(ax, ay, bx, by, 6 * s, glm::vec3(0), 0.55f);
+      else text_->line(ax, ay, bx, by, 4 * s, route);
+    }
+  // the flag: where it is, or on the corner map's rim in its direction
+  float fx = px(way_.x), fy = py(way_.z);
+  if (round && std::hypot(fx - mx, fy - my) > r) {
+    const float d = std::hypot(fx - mx, fy - my);
+    fx = mx + (fx - mx) / d * r;
+    fy = my + (fy - my) / d * r;
+  } else if (!round && !inside(fx, fy)) return;
+  text_->rect(fx - 1.5f * s, fy - 16 * s, 3 * s, 16 * s, glm::vec3(0));
+  text_->rect(fx + 1.5f * s, fy - 16 * s, 10 * s, 7 * s, route);
+  text_->rect(fx - 3 * s, fy - 3 * s, 6 * s, 6 * s, route);
+}
+
+void App::drawRoadLabels(float cx, float cz, float range, float x0, float y0, float w, float h) {
+  const float s = std::max(0.5f, float(screenH_) / 720.0f);
+  const float nameSize = 13 * s, shieldSize = 12 * s;
+  // (the shared placing works in the map's own pixels: a square `w` across, so the height's the same scale)
+  const float letter = text_->width("abcdefghijklmnopqrstuvwxyz", nameSize) / 26;
+  for (const auto& l : script_->mapRoadLabels(cx, cz, range, w, letter)) {
+    const float lx = x0 + l.px, ly = y0 + h / 2 + (l.py - w / 2);
+    if (!l.shield.empty()) {
+      const float tw = text_->width(l.text, shieldSize) + 8 * s, th = shieldSize + 4 * s;
+      if (lx - tw / 2 < x0 || ly - th / 2 < y0 || lx + tw / 2 > x0 + w || ly + th / 2 > y0 + h) continue;
+      if (!roomFor(glm::vec4(lx - tw / 2, ly - th / 2, lx + tw / 2, ly + th / 2))) continue;
+      const bool green = l.shield == "green";
+      text_->rect(lx - tw / 2 - 1, ly - th / 2 - 1, tw + 2, th + 2, green ? rgb(0xf4f4f0) : rgb(0x222222));
+      text_->rect(lx - tw / 2, ly - th / 2, tw, th, green ? rgb(0x1f6b3a) : rgb(0xf4f4f0));
+      text_->write(l.text, lx, ly + shieldSize * 0.35f, shieldSize, green ? rgb(0xffd84a) : rgb(0x111111), 0.5f);
+      continue;
+    }
+    const float tw = text_->width(l.text, nameSize), th = nameSize;
+    const float c = std::fabs(std::cos(l.angle)), sn = std::fabs(std::sin(l.angle));
+    const float bw = (tw * c + th * sn) / 2, bh = (tw * sn + th * c) / 2;
+    if (lx - bw < x0 || ly - bh < y0 || lx + bw > x0 + w || ly + bh > y0 + h) continue;
+    if (!roomFor(glm::vec4(lx - bw, ly - bh, lx + bw, ly + bh))) continue;
+    const float o = std::max(1.0f, s);
+    for (int dx = -1; dx <= 1; dx++)
+      for (int dy = -1; dy <= 1; dy++)
+        if (dx || dy) text_->write(l.text, lx + dx * o, ly + dy * o, nameSize, glm::vec3(0), 0.5f, 0.75f, l.angle);
+    text_->write(l.text, lx, ly, nameSize, rgb(0xfffbe6), 0.5f, 1, l.angle);
+  }
+}
+
 void App::drawMarkNames(float cx, float cz, float range, float x0, float y0, float w, float h) {
   if (range >= 6000) return;  // (zoomed right out: the symbols alone)
   const float s = std::max(0.5f, float(screenH_) / 720.0f), scale = w / range;
@@ -1147,8 +1217,10 @@ void App::drawBigMap(int width, int height) {
   map_->drawRect(width, height, x0, y0, w, h, false, cx, cz, bigRange_, view_.x, view_.z, view_.yaw);
   text_->begin(width, height);
   // the symbols, then the places named over them, then the symbols' own names where there's room
+  drawWay(cx, cz, bigRange_, x0, y0, w, h, false);
   drawMarks(cx, cz, bigRange_, x0, y0, w, h, false, false);
   drawPlaceNames(cx, cz, bigRange_, x0, y0, w, h);
+  drawRoadLabels(cx, cz, bigRange_, x0, y0, w, h);
   drawMarkNames(cx, cz, bigRange_, x0, y0, w, h);
   if (bigPanned_) {
     text_->rect(x0 + w / 2 - 8 * s, y0 + h / 2 - 1, 16 * s, 2, glm::vec3(1));
@@ -1156,8 +1228,8 @@ void App::drawBigMap(int width, int height) {
   }
   // (along the foot of the screen, clear of the stats box and the HUD)
   // (the keys and mouse named when they were used last, as the web game's; the controller's buttons otherwise)
-  writeOutlined(keyboard_ ? "Map · drag to move · scroll to zoom · double-click to go there · Space: back to you · G: go to the middle · M: close"
-                          : "Map · drag or left stick: move · wheel or D-pad left/right: zoom · A: back to you · X: go there · B: close",
+  writeOutlined(keyboard_ ? "Map · drag to move · scroll to zoom · double-click to go there · right-click or E: waypoint · Space: back to you · G: go to the middle · M: close"
+                          : "Map · drag or left stick: move · wheel or D-pad left/right: zoom · Y: waypoint · A: back to you · X: go there · B: close",
                 width / 2.0f, height - 10 * s, 15 * s, glm::vec3(1), 0.5f);
   text_->end();
 }

@@ -1846,8 +1846,9 @@ async function start(): Promise<void> {
     (e) => {
       if (!minimap.bigOpen() || MAP_PASS.has(e.code)) return;
       if (e.code === "Space" || e.code === "KeyC") minimap.recentreBig();
-      // a waypoint at the map's middle (Enter; G, the pad's X / square), or cleared if it's there already
-      if ((e.code === "Enter" || e.code === "KeyG") && !e.repeat) {
+      // a waypoint at the map's middle (Enter; E, the pad's Y / triangle, as the native ports'), or cleared if it's
+      // there already
+      if ((e.code === "Enter" || e.code === "KeyE") && !e.repeat) {
         const v = minimap.bigView();
         setWaypoint(toggleWaypoint(waypoint, v, v.near));
       }

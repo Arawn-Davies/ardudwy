@@ -336,7 +336,7 @@ export function createMinimap(base: {
   const keyEl = document.createElement("div");
   keyEl.style.cssText = "background:rgba(20,24,20,.92);padding:14px 16px;border-radius:6px;width:270px;flex:none;line-height:1.5;max-height:90vh;overflow-y:auto;pointer-events:auto;";
   const title = document.createElement("div");
-  title.textContent = t("Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter or G: waypoint)");
+  title.textContent = t("Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter: waypoint)");
   title.style.cssText = "font-weight:bold;margin-bottom:8px;";
   keyEl.appendChild(title);
   for (const entry of base.key) {
@@ -567,7 +567,7 @@ export function createMinimap(base: {
       const narrow = window.innerWidth < 700;
       keyEl.style.display = narrow ? "none" : "";
       // on a touch screen, the key says how it's done there
-      const keyTitle = t(document.body.classList.contains("touch") ? "Map key   (Map to close · drag to move · pinch to zoom · double-tap to go there)" : "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter or G: waypoint)");
+      const keyTitle = t(document.body.classList.contains("touch") ? "Map key   (Map to close · drag to move · pinch to zoom · double-tap to go there)" : "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter: waypoint)");
       if (title.textContent !== keyTitle) title.textContent = keyTitle;
       const size = Math.floor(Math.max(160, Math.min(narrow ? window.innerWidth - 32 : window.innerWidth - 340, window.innerHeight - 60, 1100)));
       // drawn at the screen's own resolution (a phone's 3 pixels to the point: soft at 1), in points

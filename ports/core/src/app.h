@@ -98,6 +98,10 @@ class App {
   /** The places named on the large map, as the web game's: the towns and villages always, the rest closer in,
    * none over another, outlined to read over anything. */
   void drawPlaceNames(float cx, float cz, float range, float x0, float y0, float w, float h);
+  /** The way to the waypoint and its flag (on the round corner map, pinned to the rim when off it). */
+  void drawWay(float cx, float cz, float range, float x0, float y0, float w, float h, bool round);
+  /** The roads' names along them and their numbers' shields (src/ui/roadLabels.ts), where there's room. */
+  void drawRoadLabels(float cx, float cz, float range, float x0, float y0, float w, float h);
   /** The markers' names on the large map, after the places', wherever there's room (none over another). */
   void drawMarkNames(float cx, float cz, float range, float x0, float y0, float w, float h);
   std::vector<glm::vec4> taken_;  // (the large map's names: each one's box, so none is drawn over another)
@@ -152,6 +156,7 @@ class App {
   Sky sky_;
   MenuView menu_;
   std::vector<Script::Mark> marks_;  // the maps' markers, refreshed a few times a second
+  Script::Way way_;                  // the waypoint and the way there (src/ui/waypoint.ts), with the markers
   float marksAge_ = 1;
   std::vector<Script::Board> boards_;  // the departure boards near you, refreshed each second
   float boardsAge_ = 1;

@@ -2,6 +2,7 @@
 #include "files.h"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iterator>
 
@@ -147,11 +148,24 @@ void Text::rect(float x, float y, float w, float h, glm::vec3 colour, float alph
   for (const auto& v : quad) verts_.insert(verts_.end(), {v[0], v[1], s, s, colour.r, colour.g, colour.b, alpha});
 }
 
-void Text::write(const std::string& utf8, float x, float y, float size, glm::vec3 colour, float align, float alpha) {
+void Text::line(float ax, float ay, float bx, float by, float width, glm::vec3 colour, float alpha) {
+  if (!texture_) return;
+  const float dx = bx - ax, dy = by - ay, l = std::hypot(dx, dy);
+  if (l < 1e-3f) return;
+  const float nx = -dy / l * width / 2, ny = dx / l * width / 2;  // (half its width, across it)
+  const float s = (ATLAS - SOLID / 2.0f) / ATLAS;
+  const float quad[6][2] = {{ax + nx, ay + ny}, {bx + nx, by + ny}, {ax - nx, ay - ny}, {bx + nx, by + ny}, {bx - nx, by - ny}, {ax - nx, ay - ny}};
+  for (const auto& v : quad) verts_.insert(verts_.end(), {v[0], v[1], s, s, colour.r, colour.g, colour.b, alpha});
+}
+
+void Text::write(const std::string& utf8, float x, float y, float size, glm::vec3 colour, float align, float alpha, float angle) {
   if (!texture_) return;
   const float k = size / bakedSize_;
   float total = 0;
   for (size_t i = 0; i < utf8.size();) total += glyph(nextCode(utf8, i))->advance * k;
+  // turned (a road's name along it): about (x, y), the text's middle height there
+  const float ox = x, oy = y, ca = std::cos(angle), sa = std::sin(angle);
+  if (angle != 0) y += size * 0.35f;
   x -= total * align;
   // a shadow, then the text, as the web game's HUD
   for (int pass = 0; pass < 2; pass++) {
@@ -163,7 +177,11 @@ void Text::write(const std::string& utf8, float x, float y, float size, glm::vec
       const float x0 = pen + g->x0 * k, x1 = pen + g->x1 * k, y0 = y + off + g->y0 * k, y1 = y + off + g->y1 * k;
       const float quad[6][4] = {{x0, y0, g->s0, g->t0}, {x1, y0, g->s1, g->t0}, {x0, y1, g->s0, g->t1},
                                 {x1, y0, g->s1, g->t0}, {x1, y1, g->s1, g->t1}, {x0, y1, g->s0, g->t1}};
-      for (const auto& v : quad) verts_.insert(verts_.end(), {v[0], v[1], v[2], v[3], c.r, c.g, c.b, alpha});
+      for (const auto& v : quad) {
+        const float vx = angle == 0 ? v[0] : ox + (v[0] - ox) * ca - (v[1] - oy) * sa;
+        const float vy = angle == 0 ? v[1] : oy + (v[0] - ox) * sa + (v[1] - oy) * ca;
+        verts_.insert(verts_.end(), {vx, vy, v[2], v[3], c.r, c.g, c.b, alpha});
+      }
       pen += g->advance * k;
     }
   }

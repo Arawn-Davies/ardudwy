@@ -666,6 +666,39 @@ std::vector<Script::Mark> Script::mapMarks() {
   return out;
 }
 
+void Script::waypointAt(float x, float z, float near) {
+  JSValue args[3] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z), JS_NewFloat64(impl_->ctx, near)};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "waypointAt", 3, args));
+}
+
+Script::Way Script::mapWay() {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "mapWay", 0, nullptr);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const nlohmann::json j = nlohmann::json::parse(s ? s : "{}");
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  Way w;
+  if (j.contains("at") && j["at"].is_array()) {
+    w.set = true;
+    w.x = j["at"][0].get<float>();
+    w.z = j["at"][1].get<float>();
+    for (const auto& v : j.value("route", nlohmann::json::array())) w.route.push_back(v.get<float>());
+  }
+  return w;
+}
+
+std::vector<Script::RoadLabel> Script::mapRoadLabels(float cx, float cz, float range, float size, float letter) {
+  JSValue args[5] = {JS_NewFloat64(impl_->ctx, cx), JS_NewFloat64(impl_->ctx, cz), JS_NewFloat64(impl_->ctx, range), JS_NewFloat64(impl_->ctx, size), JS_NewFloat64(impl_->ctx, letter)};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "mapRoadLabels", 5, args);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const nlohmann::json j = nlohmann::json::parse(s ? s : "[]");
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  std::vector<RoadLabel> out;
+  for (const auto& l : j) out.push_back({l[0].get<std::string>(), l[4].get<std::string>(), l[1].get<float>(), l[2].get<float>(), l[3].get<float>()});
+  return out;
+}
+
 std::string Script::loadSettings() {
   JSValue r = callMethod(impl_->ctx, impl_->game, "loadSettings", 0, nullptr);
   const char* s = JS_ToCString(impl_->ctx, r);
@@ -771,6 +804,7 @@ HudView Script::hud() {
   h.weapon = j.value("weapon", "");
   h.word = j.value("word", "");
   h.cause = j.value("cause", "");
+  h.waypoint = j.value("waypoint", "");
   return h;
 }
 

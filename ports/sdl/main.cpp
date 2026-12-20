@@ -607,6 +607,10 @@ int main(int argc, char** argv) {
             pressed.click = true;  // (the menu's: it's used with the pointer free)
             if (e.button.clicks >= 2) pressed.doubleClick = true;  // (the large map's "go there", as the web game's)
           }
+          if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && app.bigMapOpen() && e.button.button == SDL_BUTTON_RIGHT) {
+            toDrawable(float(e.button.x), float(e.button.y), pointerX, pointerY);
+            pressed.rightClick = true;  // (the large map's waypoint, as the web game's)
+          }
           if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && e.button.button == SDL_BUTTON_LEFT) freeDrag = true;
           if (e.type == SDL_MOUSEBUTTONDOWN) {
             if (!mouseHeld && !app.menuOpen() && !app.bigMapOpen()) {  // (not while the menu or map's up: used with the pointer free)

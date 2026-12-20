@@ -35,6 +35,7 @@ struct PadInput {
   bool click = false;
   bool drag = false;  // the left button held with the pointer free (the large map: dragged round)
   bool doubleClick = false;  // a left double-click with the pointer free, this frame (the large map: go there)
+  bool rightClick = false;   // a right click with the pointer free, this frame (the large map: a waypoint there)
   bool keyboard = false;  // the keyboard or mouse used last, not a controller (the hints name the keys)
   bool cornerMap = false;
 };
@@ -45,6 +46,7 @@ struct HudView {
   int wanted = 0, maxWanted = 5;
   double cash = 0;  // pounds and pence (as an int, a £4.20 pint left £95 showing for £95.80)
   std::string weapon, word, cause;
+  std::string waypoint;  // "Waypoint 1.2 km" (empty: none set), under the place name
 };
 
 /** The pause menu's page showing, from the shared menu (src/ui/menuModel.ts). */
@@ -208,6 +210,21 @@ class Script {
     std::string shape, label;
   };
   std::vector<Mark> mapMarks();
+  /** The waypoint (src/ui/waypoint.ts): set at (x, z), or cleared if one's within `near` metres of it. */
+  void waypointAt(float x, float z, float near);
+  /** The waypoint for the maps: whether there's one, where, and the way there (x, z pairs). */
+  struct Way {
+    bool set = false;
+    float x = 0, z = 0;
+    std::vector<float> route;
+  };
+  Way mapWay();
+  /** The large map's road names and numbers (src/ui/roadLabels.ts), in its pixels from its top left. */
+  struct RoadLabel {
+    std::string text, shield;  // shield: "" (a name along the road), "green" or "white"
+    float px, py, angle;
+  };
+  std::vector<RoadLabel> mapRoadLabels(float cx, float cz, float range, float size, float letter);
   /** Where a new game starts in the region (world metres). */
   void regionStart(float& x, float& z);
   /** The departure boards near (x, z): where each stands, its station, its next departures. */
