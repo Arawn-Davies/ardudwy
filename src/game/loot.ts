@@ -1,9 +1,8 @@
 import * as THREE from "three";
-import { type CashDrop, pickUpCash, scatterCash } from "../items/cash";
-import { type Pickup, collect, scatter, scatterPickups } from "../items/pickups";
+import { type CashDrop, pickUpCash } from "../items/cash";
+import { type Pickup, collect, indoorsByBuilding, lootByRoad } from "../items/pickups";
 import { type SubstanceId, substance } from "../items/substances";
 import { WEAPONS } from "../combat/weapons";
-import type { WalkGraph } from "../npc/pedestrians";
 import { SEA_LEVEL } from "../shared/look";
 
 /** Each substance's packet, by colour. */
@@ -22,23 +21,29 @@ export const WEAPON_PICKUPS = WEAPONS.filter((w) => w.id !== "fists" && w.id !==
 /** How far off (metres, along x plus along z) what's lying about is still moved and drawn: well past seeing it. */
 const DRAW_NEAR = 200;
 
-export function createLoot(graph: WalkGraph, ground: (x: number, z: number) => number, indoors: Pickup[] = []) {
-  const pickups = scatterPickups(graph, 450, 99).concat(indoors);
-  const packets = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.14, 0.22), new THREE.MeshStandardMaterial({ emissive: 0x222222, roughness: 0.6 }), pickups.length);
+export function createLoot(ground: (x: number, z: number) => number) {
+  // what lies about: changed in place as the sectors held change (hold), so whoever keeps these lists sees it
+  type Keyed = { key?: string };
+  const pickups: (Pickup & Keyed)[] = [];
+  const cashDrops: (CashDrop & Keyed)[] = []; // (cash on the streets, and where people fell: those have no key)
+  const weaponPickups: ({ id: string; x: number; z: number; taken: boolean } & Keyed)[] = [];
+  // what's been taken, by key: still taken when its sector comes again
+  const takenKeys = new Set<string>();
+  // drawn: only what's within DRAW_NEAR of you, the meshes filled with those each frame (CAP at most)
+  const CAP = 512;
+  const packets = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.14, 0.22), new THREE.MeshStandardMaterial({ emissive: 0x222222, roughness: 0.6 }), CAP);
   packets.name = "packets";
-  pickups.forEach((p, i) => packets.setColorAt(i, new THREE.Color(PACKET_COLOURS[p.id])));
-  // cash lying about (stray notes on the streets), and where people fell
-  const cashDrops: CashDrop[] = scatterCash(graph, 160, 777);
-  const notes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 0.03, 0.16), new THREE.MeshStandardMaterial({ color: 0x5ea55a, emissive: 0x1a3a18, roughness: 0.7 }), 256);
+  packets.count = 0;
+  const notes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 0.03, 0.16), new THREE.MeshStandardMaterial({ color: 0x5ea55a, emissive: 0x1a3a18, roughness: 0.7 }), CAP);
   notes.name = "cash";
   notes.count = 0;
-  const weaponPickups = scatter(graph, 90, 4242, WEAPON_PICKUPS);
   const crate = new THREE.InstancedMesh(
     new THREE.OctahedronGeometry(0.28),
     new THREE.MeshStandardMaterial({ color: 0xff3030, emissive: 0x801010, roughness: 0.4, metalness: 0.3 }),
-    weaponPickups.length,
+    CAP,
   );
   crate.name = "weaponPickups";
+  crate.count = 0;
   // only what's near is placed (draw), so the meshes' bounds (worked out once, by three.js and the Switch's
   // culling alike) would be stuck round where you started: never culled whole, each instance is
   for (const m of [packets, notes, crate]) {
@@ -46,47 +51,64 @@ export function createLoot(graph: WalkGraph, ground: (x: number, z: number) => n
     m.userData.cullRadius = Infinity;
   }
   const spin = new THREE.Matrix4();
-  // what's been hidden (taken, or far off): set to nothing once, not again every frame
-  const hiddenCrate = new Uint8Array(weaponPickups.length);
-  const hiddenPacket = new Uint8Array(pickups.length);
+  const colour = new THREE.Color();
   const at = (x: number, z: number) => Math.max(ground(x, z), SEA_LEVEL);
+  /** `list` made `want` (by key): those gone let go, those come added (taken if they were), those with no key kept. */
+  const keep = <T extends Keyed & { taken: boolean }>(list: T[], want: T[]) => {
+    const wanted = new Map(want.map((w) => [w.key!, w]));
+    for (let i = list.length - 1; i >= 0; i--) {
+      const k = list[i].key;
+      if (k === undefined) continue;
+      if (wanted.has(k)) wanted.delete(k);
+      else list.splice(i, 1);
+    }
+    for (const w of wanted.values()) {
+      if (takenKeys.has(w.key!)) w.taken = true;
+      list.push(w);
+    }
+  };
   return {
     pickups,
     cashDrops,
     weaponPickups,
     meshes: [packets, notes, crate],
     /**
-     * Spin and bob what's lying about (`now` in milliseconds), and hide what's been taken. Given where you are,
-     * only what's within DRAW_NEAR of you is moved (and drawn): the rest, a packet in every third house as well,
-     * is hidden once and left alone (moving thousands a frame cost the Switch milliseconds it hasn't got).
+     * What lies about on the roads held and in the buildings held (packets in a third of the houses with a door,
+     * on their floors: `floorOf`), each road's and building's own (pickups.ts lootByRoad, indoorsByBuilding):
+     * a sector's comes with it and goes with it; what's been taken stays taken.
+     */
+    hold(roads: { id?: string; kind: string; points: number[] }[], buildings: { id: number; points: number[]; door?: [number, number] }[], floorOf: (b: { id: number; points: number[] }) => number) {
+      const got = lootByRoad(roads, 99, WEAPON_PICKUPS);
+      keep(pickups, [...got.pickups, ...indoorsByBuilding(buildings, floorOf, 0.33, 4321)]);
+      keep(cashDrops, got.cash);
+      keep(weaponPickups, got.weapons);
+    },
+    /**
+     * Spin and bob what's lying about (`now` in milliseconds): only what's within DRAW_NEAR of you, the rest not
+     * drawn (moving thousands a frame cost the Switch milliseconds it hasn't got).
      */
     draw(now: number, near?: { x: number; z: number }) {
-      const far = (x: number, z: number) => !!near && Math.abs(x - near.x) + Math.abs(z - near.z) > DRAW_NEAR;
-      for (let i = 0; i < weaponPickups.length; i++) {
-        const p = weaponPickups[i];
-        if (p.taken || far(p.x, p.z)) {
-          if (!hiddenCrate[i]) crate.setMatrixAt(i, spin.makeScale(0, 0, 0));
-          hiddenCrate[i] = 1;
-          continue;
-        }
-        hiddenCrate[i] = 0;
-        crate.setMatrixAt(i, spin.makeRotationY(now / 500 + i).setPosition(p.x, at(p.x, p.z) + 0.5 + Math.sin(now / 300 + i) * 0.1, p.z));
-      }
-      crate.instanceMatrix.needsUpdate = true;
-      pickups.forEach((p, i) => {
-        if (p.taken || far(p.x, p.z)) {
-          if (!hiddenPacket[i]) packets.setMatrixAt(i, spin.makeScale(0, 0, 0));
-          hiddenPacket[i] = 1;
-          return;
-        }
-        hiddenPacket[i] = 0;
-        const y = (p.y !== undefined ? p.y - 0.2 : at(p.x, p.z)) + 0.35 + Math.sin(now / 400 + i) * 0.08;
-        packets.setMatrixAt(i, spin.makeRotationY(now / 700 + i).setPosition(p.x, y, p.z));
-      });
-      packets.instanceMatrix.needsUpdate = true;
+      const close = (x: number, z: number) => !near || Math.abs(x - near.x) + Math.abs(z - near.z) <= DRAW_NEAR;
       let n = 0;
+      weaponPickups.forEach((p, i) => {
+        if (p.taken || n >= CAP || !close(p.x, p.z)) return;
+        crate.setMatrixAt(n++, spin.makeRotationY(now / 500 + i).setPosition(p.x, at(p.x, p.z) + 0.5 + Math.sin(now / 300 + i) * 0.1, p.z));
+      });
+      crate.count = n;
+      crate.instanceMatrix.needsUpdate = true;
+      n = 0;
+      pickups.forEach((p, i) => {
+        if (p.taken || n >= CAP || !close(p.x, p.z)) return;
+        const y = (p.y !== undefined ? p.y - 0.2 : at(p.x, p.z)) + 0.35 + Math.sin(now / 400 + i) * 0.08;
+        packets.setMatrixAt(n, spin.makeRotationY(now / 700 + i).setPosition(p.x, y, p.z));
+        packets.setColorAt(n++, colour.setHex(PACKET_COLOURS[p.id]));
+      });
+      packets.count = n;
+      packets.instanceMatrix.needsUpdate = true;
+      if (packets.instanceColor) packets.instanceColor.needsUpdate = true;
+      n = 0;
       for (const d of cashDrops) {
-        if (d.taken || n >= 256 || far(d.x, d.z)) continue;
+        if (d.taken || n >= CAP || !close(d.x, d.z)) continue;
         notes.setMatrixAt(n++, spin.makeRotationY(d.amount).setPosition(d.x, at(d.x, d.z) + 0.05, d.z));
       }
       notes.count = n;
@@ -108,12 +130,17 @@ export function createLoot(graph: WalkGraph, ground: (x: number, z: number) => n
       for (const p of weaponPickups) {
         if (p.taken || Math.hypot(p.x - x, p.z - z) > 1.0) continue;
         p.taken = true;
+        if (p.key) takenKeys.add(p.key);
         const w = WEAPONS.find((k) => k.id === p.id)!;
         say(give(p.id) ? `Picked up: ${w.name}. Hold Q for the weapon wheel.` : w.magazine ? `${w.name}: you take its ammo.` : `${w.name}: you've already got one.`);
       }
       const found = pickUpCash(cashDrops, wallet, x, z, 1.0);
+      for (const d of cashDrops) if (d.taken && d.key) takenKeys.add(d.key);
       if (found > 0) say(`Picked up £${found}.`);
-      for (const id of collect(pickups.filter((p) => !!p.indoors === inside), x, z, 0.9)) {
+      const here = pickups.filter((p) => !!p.indoors === inside);
+      const got = collect(here, x, z, 0.9);
+      for (const p of here) if (p.taken && p.key) takenKeys.add(p.key);
+      for (const id of got) {
         stash(id);
         say(`Picked up: ${substance(id).name}`);
       }

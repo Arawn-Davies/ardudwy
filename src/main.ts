@@ -10,7 +10,6 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { clockText, holdWeather, lightingAt, newWeather, placeStreetLights, stepClock, stepWeather, sunAt } from "./world/sky";
 import { parseStartView } from "./camera/startView";
 import { SAVE_KEY, parseSave, serialiseSave } from "./save";
-import { scatterIndoors } from "./items/pickups";
 import { STARTING_CASH, dropCash } from "./items/cash";
 import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/dealers";
 import { createMinimap, type MapMarker } from "./ui/minimap";
@@ -624,7 +623,10 @@ async function start(): Promise<void> {
   // Money, and the dealers among the crowd.
   const wallet = { cash: STARTING_CASH };
   // what lies about to be picked up: packets (outdoors and in), cash, weapon crates
-  const loot = createLoot(walkGraph, (x, z) => world.groundHeight(x, z), scatterIndoors(world.buildings, (b) => floorLevel(b as Building, world.groundHeight), 0.33, 4321));
+  const loot = createLoot((x, z) => world.groundHeight(x, z));
+  // (on the streets held and in their houses: each road's and building's own, held again as sectors come and go)
+  const holdLoot = () => loot.hold(publicRoads, world.buildings, (b) => floorLevel(b as Building, world.groundHeight));
+  holdLoot();
   for (const m of loot.meshes) scene.add(m);
   const cashDrops = loot.cashDrops; // money lying about, and what people drop when knocked out
   let dropSeed = 1;
@@ -2602,6 +2604,7 @@ async function start(): Promise<void> {
     },
     () => placeLamps(),
     () => placeBikesNow(),
+    () => holdLoot(),
     () => {
       placeClutterNow();
       if (obstacles) addToIndex(obstacles, clutterSolids); // (the clutter's solids, placed again: the jump's index shares the cells)

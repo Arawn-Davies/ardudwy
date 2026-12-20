@@ -39,7 +39,6 @@ import { type ReservoirGate, swingGate } from "../world/reservoirGate";
 import { regionZone } from "../region/zones";
 import { type Water, type WaterIndex, indexWater, parseWater, waterSurface } from "../world/water";
 import { PUBLIC_WAYS, RESERVOIR_WATER } from "../world/publicLand";
-import { scatterIndoors } from "../items/pickups";
 import { floorLevel } from "../world/storeys";
 import { MAX_POLICE, createCombat } from "../combat/session";
 import { MAX_LEVEL as MAX_WANTED } from "../combat/wanted";
@@ -2560,7 +2559,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
   placeBikesNow(roads, ground);
   // packets lie indoors too, a third of the houses with a door (the buildings are read before the town)
-  loot = createLoot(people.graph, ground, scatterIndoors(buildings, (b) => floorLevel(b as Building, floorAt), 0.33, 4321));
+  loot = createLoot(ground);
+  loot.hold(roads, buildings, (b) => floorLevel(b as Building, floorAt));
   airport = createAirport(airfieldData, ground, (o) => movers.add(o), (o) => movers.remove(o), clockNow);
   // the reservoir's gate, drawn (it was only ever its lock and its gap in the wall here), swung below
   gateMesh = zone.buildGate(ground);
@@ -2614,6 +2614,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
     people.setRoads(next);
     traffic.setRoads(next);
     placeBikesNow(next, ground);
+    loot?.hold(next, buildings, (b) => floorLevel(b as Building, floorAt)); // (and what lies on them, and in their houses)
     town = { traffic, roadIndex: buildRoadIndex(next, 256) };
   };
 
