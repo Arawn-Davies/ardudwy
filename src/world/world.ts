@@ -270,7 +270,7 @@ export async function loadWorld(
   };
   const valid = TILE_LEVELS.filter((l) => (samples - 1) % l.stride === 0);
   const coarsest = valid[valid.length - 1];
-  const centreOf = (t: Tile) => {
+  const centreOf = (t: { tx: number; tz: number }) => {
     const o = tileOrigin(t.tx, t.tz, tileSize);
     return { x: o.x + tileSize / 2, z: o.z + tileSize / 2 };
   };
@@ -287,18 +287,19 @@ export async function loadWorld(
   // hidden on its own), where a mesh a tile was 500 draws a frame. A tile's stand-in is a marker in its
   // place whose `visible` shows or hides its part of the batch.
   const coarseTiles: { marker: THREE.Object3D; mesh: THREE.Mesh; bind: (batch: THREE.BatchedMesh, id: number) => void }[] = [];
-  const coarseMesh = (t: Tile, mesh: THREE.Mesh): THREE.Object3D => {
+  type StandIns = typeof coarseTiles;
+  const coarseMesh = (t: { tx: number; tz: number }, mesh: THREE.Mesh, kind: "coarse" | "far" = "coarse", list: StandIns = coarseTiles): THREE.Object3D => {
     if (!opts.batchCoarse) {
       const coarse = new THREE.Group();
       coarse.add(mesh);
-      coarse.name = `tile:${tileKey(t.tx, t.tz)}:coarse`;
+      coarse.name = `tile:${tileKey(t.tx, t.tz)}:${kind}`;
       const c = centreOf(t);
       coarse.position.set(c.x, 0, c.z);
       coarse.userData.triangles = (mesh.geometry.index?.count ?? 0) / 3;
       return shade(coarse);
     }
     const marker = new THREE.Object3D();
-    marker.name = `tile:${tileKey(t.tx, t.tz)}:coarse`;
+    marker.name = `tile:${tileKey(t.tx, t.tz)}:${kind}`;
     const c = centreOf(t);
     marker.position.set(c.x, 0, c.z);
     marker.userData.triangles = (mesh.geometry.index?.count ?? 0) / 3;
@@ -312,7 +313,7 @@ export async function loadWorld(
         if (batch && id >= 0) batch.setVisibleAt(id, v);
       },
     });
-    coarseTiles.push({
+    list.push({
       marker,
       mesh,
       bind: (b, i) => {
@@ -324,9 +325,10 @@ export async function loadWorld(
     });
     return marker;
   };
-  const batchCoarse = () => {
-    const byMaterial = new Map<THREE.Material, typeof coarseTiles>();
-    for (const c of coarseTiles) {
+  const batchCoarse = (list: StandIns = coarseTiles, name = "tile:coarse"): THREE.BatchedMesh[] => {
+    const made: THREE.BatchedMesh[] = [];
+    const byMaterial = new Map<THREE.Material, StandIns>();
+    for (const c of list) {
       const m = c.mesh.material as THREE.Material;
       byMaterial.set(m, [...(byMaterial.get(m) ?? []), c]);
     }
@@ -335,7 +337,7 @@ export async function loadWorld(
       const vertices = list.reduce((n, c) => n + c.mesh.geometry.getAttribute("position").count, 0);
       const indices = list.reduce((n, c) => n + (c.mesh.geometry.index?.count ?? 0), 0);
       const batch = new THREE.BatchedMesh(list.length, vertices, indices, material);
-      batch.name = "tile:coarse";
+      batch.name = name;
       for (const c of list) {
         const id = batch.addInstance(batch.addGeometry(c.mesh.geometry));
         // the tile's corner at its origin: the marker at its centre, the mesh back half a tile from that
@@ -344,7 +346,9 @@ export async function loadWorld(
         c.mesh.geometry.dispose(); // (copied into the batch)
       }
       group.add(shade(batch));
+      made.push(batch);
     }
+    return made;
   };
   // the finer levels are built when you come near and freed when you leave
   const fineBuild = (t: Tile, heights: Float32Array, colour?: (i: number, j: number, out: number[]) => void) => () => {
@@ -403,7 +407,54 @@ export async function loadWorld(
   const coarseCovers = new Map<string, Uint8Array>(); // each tile's land cover on the coarse grid
   let coverSamples = 0;
   const coarseStandIns = new Map<string, THREE.Object3D>();
-  if (manifest.coarse) {
+  // A world held by sector (a finite radius; not the native bake, which holds them all) with a far level: the whole
+  // region's ground at 16 m from the start, each held sector's tiles at 4 m as it comes (holdGround, below)
+  let farLevel =
+    manifest.far && manifest.coarse && manifest.sectors?.layers.includes("coarse") && Number.isFinite(opts.sectorRadius ?? Infinity) ? manifest.far : undefined;
+  const farHeights = new Map<string, Float32Array>();
+  const farCovers = new Map<string, Uint8Array>();
+  const farStandIns = new Map<string, THREE.Object3D>();
+  const farTiles: StandIns = [];
+  if (farLevel) {
+    try {
+      const n = farLevel.samples, per = n * n * 2;
+      const all = await fetchBuf(baseUrl + farLevel.file);
+      if (all.byteLength !== per * manifest.tiles.length) throw new Error(`expected ${per * manifest.tiles.length} bytes, got ${all.byteLength}`);
+      const fc = farLevel.cover;
+      let covers: Uint8Array | undefined;
+      if (fc && manifest.cover) {
+        try {
+          const buf = new Uint8Array(await fetchBuf(baseUrl + fc.file));
+          if (buf.byteLength === fc.samples * fc.samples * manifest.tiles.length) covers = buf;
+          else throw new Error(`expected ${fc.samples * fc.samples * manifest.tiles.length} bytes, got ${buf.byteLength}`);
+        } catch (e) {
+          failed.push({ key: "far cover", reason: reasonOf(e) });
+        }
+      }
+      const cper = fc ? fc.samples * fc.samples : 0;
+      manifest.tiles.forEach((t, k) => {
+        const key = tileKey(t.tx, t.tz);
+        const h = decodeHeights(all.slice(k * per, (k + 1) * per), n, height);
+        farHeights.set(key, h);
+        const cov = covers?.subarray(k * cper, (k + 1) * cper);
+        if (cov) farCovers.set(key, cov);
+        const colour = cov && fc && manifest.cover ? coverColourer(cov, fc.samples, (n - 1) / (fc.samples - 1), manifest.cover.classes, COVER_VARIATION) : undefined;
+        const standIn = coarseMesh(t, levelMesh(h, n, tileSize / (n - 1), 1, colour), "far", farTiles);
+        group.add(standIn);
+        farStandIns.set(key, standIn);
+      });
+    } catch (e) {
+      // (said so, and the whole 4 m file read instead, as a world without a far level: no ground lost)
+      failed.push({ key: "far", reason: reasonOf(e) });
+      for (const o of farStandIns.values()) group.remove(o);
+      farStandIns.clear();
+      farHeights.clear();
+      farCovers.clear();
+      farTiles.length = 0;
+      farLevel = undefined;
+    }
+  }
+  if (manifest.coarse && !farLevel) {
     const c = manifest.coarse;
     try {
       const all = await fetchBuf(baseUrl + c.file);
@@ -456,6 +507,7 @@ export async function loadWorld(
     }
   });
   batchCoarse();
+  batchCoarse(farTiles, "tile:far");
   let far: { heights: Float32Array; half: number } | undefined;
   if (backdrop[0].status === "fulfilled") {
     group.add(backdrop[0].value.mesh);
@@ -473,8 +525,109 @@ export async function loadWorld(
       const n = manifest.coarse.samples;
       return sampleSurface(rough, n, tileSize / (n - 1), 1, x - o.x, z - o.z);
     }
+    const farH = farLevel && farHeights.get(key);
+    if (farH && farLevel) return sampleSurface(farH, farLevel.samples, tileSize / (farLevel.samples - 1), 1, x - o.x, z - o.z);
     return undefined;
   };
+
+  // ---- Each held sector's tiles at 4 m: their heights, and their stand-ins (one batch a sector), the far level's
+  // hidden under them; let go with the sector ----
+  const tileAt = new Map(manifest.tiles.map((t) => [tileKey(t.tx, t.tz), t] as const));
+  const groundSet = farLevel && manifest.sectors ? new SectorSet(manifest.sectors.size, manifest.sectors.list, opts.sectorRadius ?? Infinity) : undefined;
+  type Ground = { tiles: [number, number][]; heights: ArrayBuffer; covers?: Uint8Array };
+  const groundHeld = new Map<string, { keys: string[]; objects: THREE.Object3D[] }>();
+  const fetchGround = async (key: string): Promise<Ground | undefined> => {
+    try {
+      const tiles = (JSON.parse(new TextDecoder().decode(await fetchBuf(`${baseUrl}sectors/${key}/tiles.json`))) as { tiles: [number, number][] }).tiles;
+      const heights = await fetchBuf(`${baseUrl}sectors/${key}/coarse.bin`);
+      const c = manifest.coarse!;
+      if (heights.byteLength !== tiles.length * c.samples * c.samples * 2) throw new Error(`expected ${tiles.length * c.samples * c.samples * 2} bytes, got ${heights.byteLength}`);
+      let covers: Uint8Array | undefined;
+      if (c.cover && manifest.cover) {
+        try {
+          covers = new Uint8Array(await fetchBuf(`${baseUrl}sectors/${key}/coarse_cover.bin`));
+          if (covers.byteLength !== tiles.length * c.cover.samples * c.cover.samples) throw new Error(`expected ${tiles.length * c.cover.samples * c.cover.samples} bytes, got ${covers.byteLength}`);
+        } catch (e) {
+          failed.push({ key: `coarse cover:${key}`, reason: reasonOf(e) });
+          covers = undefined;
+        }
+      }
+      return { tiles, heights, covers };
+    } catch (e) {
+      failed.push({ key: `ground:${key}`, reason: reasonOf(e) });
+      return undefined;
+    }
+  };
+  const holdGround = (key: string, g: Ground) => {
+    const c = manifest.coarse!;
+    const per = c.samples * c.samples * 2;
+    const cc = c.cover;
+    const cper = cc ? cc.samples * cc.samples : 0;
+    const step = tileSize / (c.samples - 1);
+    const list: StandIns = [];
+    const objects: THREE.Object3D[] = [];
+    const keys: string[] = [];
+    g.tiles.forEach(([tx, tz], k) => {
+      const tkey = tileKey(tx, tz);
+      const t = tileAt.get(tkey);
+      if (!t) return;
+      keys.push(tkey);
+      const h = decodeHeights(g.heights.slice(k * per, (k + 1) * per), c.samples, height);
+      coarseHeights.set(tkey, h);
+      const cov = g.covers && cc ? g.covers.subarray(k * cper, (k + 1) * cper) : undefined;
+      if (cov && cc) {
+        coarseCovers.set(tkey, cov);
+        coverSamples = cc.samples;
+      }
+      const colour = cov && cc && manifest.cover ? coverColourer(cov, cc.samples, (c.samples - 1) / (cc.samples - 1), manifest.cover.classes, COVER_VARIATION) : undefined;
+      const standIn = coarseMesh(t, levelMesh(h, c.samples, step, Math.max(1, coarsest.stride / c.stride), colour), "coarse", list);
+      group.add(standIn);
+      objects.push(standIn);
+      coarseStandIns.set(tkey, standIn);
+      const f = farStandIns.get(tkey);
+      if (f) f.visible = false;
+    });
+    objects.push(...batchCoarse(list, "tile:coarse"));
+    groundHeld.set(key, { keys, objects });
+  };
+  const dropGround = (key: string) => {
+    const held = groundHeld.get(key);
+    if (!held) return;
+    groundHeld.delete(key);
+    for (const tkey of held.keys) {
+      coarseHeights.delete(tkey);
+      coarseCovers.delete(tkey);
+      coarseStandIns.delete(tkey);
+      const f = farStandIns.get(tkey);
+      if (f) f.visible = true;
+    }
+    for (const o of held.objects) {
+      group.remove(o);
+      if ((o as THREE.BatchedMesh).isBatchedMesh) (o as THREE.BatchedMesh).dispose();
+      else o.traverse((n) => (n as THREE.Mesh).geometry?.dispose());
+    }
+  };
+  let groundBusy = false;
+  /** The 4 m ground of the sectors round (x, z): fetched as they come near, let go well behind. */
+  const streamGround = (x: number, z: number) => {
+    if (!groundSet || groundBusy) return;
+    const { fetch, drop } = groundSet.update(x, z);
+    if (!fetch.length && !drop.length) return;
+    for (const [sx, sz] of drop) dropGround(`${sx}_${sz}`);
+    if (!fetch.length) return;
+    groundBusy = true;
+    void Promise.all(fetch.map(async ([sx, sz]) => [`${sx}_${sz}`, await fetchGround(`${sx}_${sz}`)] as const))
+      .then((got) => {
+        for (const [key, g] of got) if (g) holdGround(key, g);
+      })
+      .finally(() => (groundBusy = false));
+  };
+  // (the start's own, before its detailed tiles are fetched: they're fetched only where the 4 m ground is held)
+  if (groundSet) {
+    const keys = groundSet.update(near?.x ?? 0, near?.z ?? 0).fetch.map(([sx, sz]) => `${sx}_${sz}`);
+    const got = await Promise.all(keys.map(fetchGround));
+    keys.forEach((k, i) => got[i] && holdGround(k, got[i]!));
+  }
   // Detailed tiles fetched near the viewer and dropped far away (coarse worlds only)
   const FINE_LOAD = 1600; // metres (times the distance setting, when that's more: the ground under what's drawn)
   const FINE_DROP = 2300;
@@ -505,6 +658,7 @@ export async function loadWorld(
   };
   const update = (x: number, z: number, distance = 1) => {
     streamSectors(x, z); // (the sectors round you: held, and the layers laid out again as they come and go)
+    streamGround(x, z); // (and their ground at 4 m)
     const far = Math.max(1, distance);
     // window frames and doors: only near enough to see
     for (let i = trims.length - 1; i >= 0; i--) {
@@ -1201,13 +1355,17 @@ export async function loadWorld(
     return !manifest.coarse || tileHeights.has(key) || tileFailedAt.has(key);
   };
   const coverAt = (x: number, z: number) => {
-    if (!coverSamples || !manifest.cover) return undefined;
+    if (!manifest.cover) return undefined;
     const tx = Math.floor(x / tileSize), tz = Math.floor(z / tileSize);
-    const c = coarseCovers.get(tileKey(tx, tz));
-    if (!c) return undefined;
-    const step = tileSize / (coverSamples - 1);
+    const c = coverSamples ? coarseCovers.get(tileKey(tx, tz)) : undefined;
+    // (beyond the held sectors: the far level's cover, at 16 m)
+    const fc = !c && farLevel?.cover ? farCovers.get(tileKey(tx, tz)) : undefined;
+    const n = c ? coverSamples : (farLevel?.cover?.samples ?? 0);
+    const cov = c ?? fc;
+    if (!cov || !n) return undefined;
+    const step = tileSize / (n - 1);
     const i = Math.round((x - tx * tileSize) / step), j = Math.round((z - tz * tileSize) / step);
-    return manifest.cover.classes[c[j * coverSamples + i]];
+    return manifest.cover.classes[cov[j * n + i]];
   };
   return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, solidTops, solidBottoms, coverAt, get roads() {
       return roadList;

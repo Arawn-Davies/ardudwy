@@ -37,6 +37,9 @@ export type WorldManifest = {
     /** Their land cover, coarser still (every other coarse sample), in one file, in tile order. */
     cover?: { file: string; samples: number };
   };
+  /** The ground at 16 m (17 x 17 a tile, in tile order) for the whole region: what's drawn beyond the held sectors,
+   * whose tiles' 4 m ground comes with them (each sector's coarse.bin, its tiles in its tiles.json). */
+  far?: { file: string; samples: number; cover?: { file: string; samples: number } };
   vegetation?: { trees: PlantFile; bushes: PlantFile };
   /** The world cut into sectors (`size` metres square): each listed one's files under sectors/<sx>_<sz>/, for the
    * layers named (pipeline sectors.py). */
@@ -111,6 +114,16 @@ export function parseManifest(json: unknown): WorldManifest {
     return { file: str(o, "file", `vegetation.${key}`), count: num(o, "count", `vegetation.${key}`) };
   };
   const veg = m.vegetation === undefined ? undefined : obj(m.vegetation, "vegetation");
+  const farBlock = m.far === undefined ? undefined : obj(m.far, "far");
+  const far = farBlock
+    ? {
+        file: str(farBlock, "file", "far"),
+        samples: num(farBlock, "samples", "far"),
+        ...(farBlock.cover === undefined
+          ? {}
+          : { cover: { file: str(obj(farBlock.cover, "far.cover"), "file", "far.cover"), samples: num(obj(farBlock.cover, "far.cover"), "samples", "far.cover") } }),
+      }
+    : undefined;
   const sec = m.sectors === undefined ? undefined : obj(m.sectors, "sectors");
   const sectors = sec
     ? {
@@ -160,6 +173,7 @@ export function parseManifest(json: unknown): WorldManifest {
     ...(water ? { water } : {}),
     ...(cover ? { cover } : {}),
     ...(coarse ? { coarse } : {}),
+    ...(far ? { far } : {}),
     ...(barriers ? { barriers } : {}),
     ...(vegetation ? { vegetation } : {}),
     ...(sectors ? { sectors } : {}),
