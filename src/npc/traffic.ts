@@ -105,6 +105,8 @@ export type Vehicle = {
   kind?: import("../player/carKinds").CarKind;
   /** Seconds left standing still (parked or broken down); 0 when driving. */
   parked: number;
+  /** The height it was drawn at last (for the floor at its own height: a bridge's deck over a lane). */
+  y?: number;
 };
 
 const COLOURS = [0x1f3a5f, 0x8a1c1c, 0xc0c4c8, 0x1a1a1a, 0xf2f2f2, 0x2e4a2e, 0x6a6e72, 0x0f4c81, 0x7a5a2a, 0xa83232, 0x3a3f8a, 0xd8d2c0];

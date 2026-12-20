@@ -5,7 +5,7 @@ import { cutGateway } from "./reservoir";
 import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, addGates, buildPostAndRail, openAtRoads, parseBarriers, withBarbedWire } from "./barriers";
 import { type Building, buildBuildingGeometries, canopySolids, parseBuildings } from "./buildings";
 import { type Chunk, free, groupByChunk, splitAtTiles } from "./chunks";
-import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildSurface, deckAt } from "./bridges";
+import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildSurface, deckAt, upOnDeck } from "./bridges";
 import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
@@ -76,7 +76,9 @@ export type LoadResult = {
    * the detailed tiles (where the backdrop is lowered beneath them) it never
    * drops below the tiles' edge.
    */
-  floorHeight: (x: number, z: number) => number;
+  /** The floor at (x, z) (decks, platforms, the ground); for someone at height `y`, a bridge's deck over a way
+   * passing under it if they're up on it. */
+  floorHeight: (x: number, z: number, y?: number) => number;
   /** Whether tile (tx, tz)'s detailed heights are in (or failed, or the world has no coarse level). */
   detailed: (tx: number, tz: number) => boolean;
   /** Roads, buildings and plants, one piece per tile-sized area, each with its draw distance. */
@@ -582,13 +584,14 @@ export async function loadWorld(
     }
   };
   const underneath = (x: number, z: number) => !!levelWays && deckAt(levelWays, x, z) !== undefined;
-  /** The deck above (x, z), road or railway; none where a way at ground level passes underneath. */
-  const deck = (x: number, z: number) => {
+  /** The deck above (x, z), road or railway; where a way at ground level passes underneath, only for whoever's up
+   * on it (`y`, their height: bridges.ts upOnDeck), else none. */
+  const deck = (x: number, z: number, y?: number) => {
     const r = roadBridges ? deckAt(roadBridges, x, z) : undefined;
     const t = railBridges ? deckAt(railBridges, x, z) : undefined;
     const d = r === undefined ? t : t === undefined ? r : Math.max(r, t);
     if (d === undefined) return undefined;
-    return underneath(x, z) ? undefined : d;
+    return underneath(x, z) && !upOnDeck(d, y) ? undefined : d;
   };
   let platforms: Bridges | undefined;
   const groundHeight = (x: number, z: number) => {
@@ -614,14 +617,14 @@ export async function loadWorld(
     z0: Math.min(...tzs) * tileSize,
     z1: (Math.max(...tzs) + 1) * tileSize - edge,
   };
-  const floorHeight = (x: number, z: number) => {
+  const floorHeight = (x: number, z: number, y?: number) => {
     // the stations' platforms: stood on (walking goes by this, not groundHeight: they were walked through)
     const pl = platforms ? deckAt(platforms, x, z) : undefined;
-    if (pl !== undefined) return Math.max(pl, surfaceHeight(x, z));
-    return surfaceHeight(x, z);
+    if (pl !== undefined) return Math.max(pl, surfaceHeight(x, z, y));
+    return surfaceHeight(x, z, y);
   };
-  const surfaceHeight = (x: number, z: number) => {
-    const d = deck(x, z);
+  const surfaceHeight = (x: number, z: number, y?: number) => {
+    const d = deck(x, z, y);
     if (d !== undefined) return Math.max(d, terrainHeight(x, z));
     const here = tileSurface(x, z);
     if (here !== undefined) return here;

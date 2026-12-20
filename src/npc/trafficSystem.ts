@@ -22,7 +22,8 @@ export type TrafficPose = { x: number; z: number; heading: number };
  * of sight, drawn as four instanced meshes (body, cabin, wheels, lamps). The web game and the native
  * ports both drive it, so the two keep the same traffic.
  */
-export function createTraffic(roads: Road[], groundHeight: (x: number, z: number) => number) {
+/** `groundHeight` takes a car's own height (as it was drawn last): on a bridge's deck over a lane it stays on it. */
+export function createTraffic(roads: Road[], groundHeight: (x: number, z: number, y?: number) => number) {
   const driveGraph = buildDriveGraph(roads);
   const driveNodes = Array.from({ length: driveGraph.count }, (_, n) => n).filter((n) => driveGraph.neighbours(n).length > 0);
   const driveNodesByTile = new Map<string, number[]>(); // the road points, by 256 m tile, for spawning near you
@@ -137,7 +138,9 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
       poses.forEach((p, i) => {
         Q.setFromAxisAngle(UP, p.heading);
         const sc = CAR_KINDS[vehicles[i].kind ?? "hatchback"].scale;
-        M4.compose(POS.set(p.x, Math.max(groundHeight(p.x, p.z), SEA_LEVEL), p.z), Q, ONE.set(sc[0], sc[1], sc[2]));
+        const y = Math.max(groundHeight(p.x, p.z, vehicles[i].y), SEA_LEVEL);
+        vehicles[i].y = y;
+        M4.compose(POS.set(p.x, y, p.z), Q, ONE.set(sc[0], sc[1], sc[2]));
         for (const m of meshes) m.setMatrixAt(i, M4);
         body.setColorAt(i, COLOUR.setHex(vehicles[i].colour));
       });

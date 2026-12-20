@@ -309,7 +309,7 @@ async function start(): Promise<void> {
 
   const camera = new THREE.PerspectiveCamera(60, 1, 1, 80000);
   // The floor is solid: the terrain, or the sea where the terrain is under water.
-  let floorAt = (_x: number, _z: number) => SEA_LEVEL;
+  let floorAt = (_x: number, _z: number, _y?: number) => SEA_LEVEL;
   // The player is a figure like everyone else, in clothes of their own.
   const player = buildHumanFigure(4242);
   const figure = player.group;
@@ -392,7 +392,7 @@ async function start(): Promise<void> {
     figure,
     carMesh,
     START,
-    (x, z) => floorAt(x, z),
+    (x, z, y) => floorAt(x, z, y),
     (x, z, radius, probe, feet) => {
       if (probe === "buildings") return buildingIndex ? resolve(x, z, radius, buildingIndex) : { x, z };
       if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
@@ -511,10 +511,10 @@ async function start(): Promise<void> {
   streamChunks(world.chunks, START.x, START.z, gfx.distance, Infinity);
   waterIndex = indexWater(world.water);
   // (in the water: wading on the bottom in the shallows, swimming out of your depth; walker.ts swimFloor)
-  controls.setSwim((x, z) => (indoors ? { floor: floorAt(x, z), swimming: false } : swimFloor(world.floorHeight(x, z), surfaceOver(x, z), SEA_LEVEL + floodRise)));
+  controls.setSwim((x, z) => (indoors ? { floor: floorAt(x, z), swimming: false } : swimFloor(world.floorHeight(x, z, controls.player().y), surfaceOver(x, z), SEA_LEVEL + floodRise)));
   groundAt = world.groundHeight;
   onDeck = world.onBridge;
-  floorAt = (x, z) => (indoors ? floorUnder(indoors.plan, x, z, controls.player().y) : Math.max(world.floorHeight(x, z), SEA_LEVEL));
+  floorAt = (x, z, y) => (indoors ? floorUnder(indoors.plan, x, z, controls.player().y) : Math.max(world.floorHeight(x, z, y), SEA_LEVEL));
   // The pubs and bars, where OpenStreetMap has them, under made-up names, with a sign over the door.
   const pubNames = pubNamesOf(world.buildings);
   const signs: THREE.Object3D[] = [];
@@ -1369,7 +1369,7 @@ async function start(): Promise<void> {
   };
 
   // Traffic: cars on the roads, more by day and at rush hour, few at night, coming and going out of sight.
-  const trafficSystem = createTraffic(publicRoads, (x, z) => world.groundHeight(x, z)); // no traffic on the private land either
+  const trafficSystem = createTraffic(publicRoads, (x, z, y) => world.floorHeight(x, z, y)); // no traffic on the private land either
   const traffic = trafficSystem.vehicles;
   const driveGraph = trafficSystem.driveGraph;
   const coachService = createCoaches(driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));

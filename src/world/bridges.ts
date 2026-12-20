@@ -172,13 +172,21 @@ export function deckAt(b: Bridges, x: number, z: number): number | undefined {
  * `level`), and the stations' platforms. */
 export type Decks = { road?: Bridges; rail?: Bridges; platforms?: Bridges; level?: Bridges };
 
-/** The deck you stand on at (x, z), whichever is highest of a bridge's (not over a way at ground level) and a
- * platform's; undefined off them all. The world's floor and the ports' alike. */
-export function deckFloor(d: Decks, x: number, z: number): number | undefined {
+/** How far below a deck someone can be and still be on it (coming up a ramp onto it, a step off it). */
+export const DECK_REACH = 1.5;
+
+/** Whether someone at height `y` is up on a deck at `deck` (not on a way passing under it): unknown, no. */
+export const upOnDeck = (deck: number, y: number | undefined) => y !== undefined && y >= deck - DECK_REACH;
+
+/** The deck you stand on at (x, z), whichever is highest of a bridge's and a platform's; undefined off them all.
+ * Over a way at ground level passing under a bridge, the bridge's deck is for whoever's up on it (`y`, their
+ * height: a car crossing doesn't fall through where the lane runs underneath), the way's ground for the rest. The
+ * world's floor and the ports' alike. */
+export function deckFloor(d: Decks, x: number, z: number, y?: number): number | undefined {
   const r = d.road ? deckAt(d.road, x, z) : undefined;
   const t = d.rail ? deckAt(d.rail, x, z) : undefined;
   let top = r === undefined ? t : t === undefined ? r : Math.max(r, t);
-  if (top !== undefined && d.level && deckAt(d.level, x, z) !== undefined) top = undefined;
+  if (top !== undefined && d.level && deckAt(d.level, x, z) !== undefined && !upOnDeck(top, y)) top = undefined;
   const pl = d.platforms ? deckAt(d.platforms, x, z) : undefined;
   return pl === undefined ? top : top === undefined ? pl : Math.max(pl, top);
 }

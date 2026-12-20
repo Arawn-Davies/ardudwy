@@ -105,7 +105,8 @@ export { WATER_GLSL } from "../world/waterLook";
 export { loadingLine } from "../ui/loading";
 
 /** The ground under (x, z), from the C++ side (the same heights the web game uses). */
-export type FloorAt = (x: number, z: number) => number;
+/** The floor at (x, z); for someone at height `y`, a bridge's deck over a way passing under it if they're up on it. */
+export type FloorAt = (x: number, z: number, y?: number) => number;
 
 /** Every deck stood on (the bake's decks.json: the bridges, the platforms), exactly. */
 let decks: Decks | undefined;
@@ -115,9 +116,9 @@ export function setDecks(json: unknown): void {
 }
 /** The host's floor (a 2 m grid: too coarse for a footbridge 1.5 m wide, whose edges it let you sink through),
  * with every deck exactly where there is one. */
-const onDecks = (floor: FloorAt): FloorAt => (x, z) => {
+const onDecks = (floor: FloorAt): FloorAt => (x, z, y) => {
   const f = floor(x, z);
-  const d = decks ? deckFloor(decks, x, z) : undefined;
+  const d = decks ? deckFloor(decks, x, z, y) : undefined;
   return d !== undefined && d > f ? d : f;
 };
 
@@ -712,7 +713,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   setCarShape(carMesh, CAR_KINDS[kind].scale);
   const seat = () => driver.group.position.set(0.3, 0.38 + (CAR_KINDS[kind].scale[1] - 1) * 0.9, 0.25);
   seat();
-  const ground = (px: number, pz: number) => Math.max(floorAt(px, pz), look.SEA_LEVEL);
+  const ground = (px: number, pz: number, py?: number) => Math.max(floorAt(px, pz, py), look.SEA_LEVEL);
+  // (the floor under the car at its own height: on a bridge's deck it stays on it, over a lane passing under)
+  const carGround = (px: number, pz: number) => ground(px, pz, car.y);
   // wading through a storm surge's floodwater is slow going
   const wading = () => mode === "walk" && !indoors && floodRise > 0.2 && floorAt(walker.pos.x, walker.pos.z) < look.SEA_LEVEL + floodRise - 0.3;
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 30000);
@@ -1114,7 +1117,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   };
   // (outdoors: the ground, or the top of a wall or building you're up on: the castle's wall-walk)
   // (in the water: wading on the bottom in the shallows, swimming out of your depth; walker.ts swimFloor)
-  const swimHere = (px: number, pz: number) => swimFloor(floorAt(px, pz), surfaceOver(floorAt, px, pz), look.SEA_LEVEL + floodRise);
+  const swimHere = (px: number, pz: number) => swimFloor(floorAt(px, pz, walker.pos.y), surfaceOver(floorAt, px, pz), look.SEA_LEVEL + floodRise);
   const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : Math.max(swimHere(px, pz).floor, topUnder(px, pz, walker.pos.y, airTops)));
   const leaveIndoors = () => {
     if (!indoors) return;
@@ -1756,7 +1759,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           car,
           { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), steer: impairment.steer(deadzone(pad.moveX), dt), handbrake: pad.jump, nitro: pad.run }, // (Shift or L3: nitrous)
           dt,
-          ground,
+          carGround,
           solidAt,
           CAR_RADIUS,
           surfaceAt,
@@ -1781,7 +1784,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       } else {
         planeRoll = 0;
         const c0 = Date.now();
-        coast(car, dt, ground, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
+        coast(car, dt, carGround, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
         knocks(false);
         prof.coast += Date.now() - c0;
         const w0 = Date.now();
@@ -2355,7 +2358,7 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
   buildReservoirZone(); // (now the public lanes are known: the zone keeps clear of them, as the web game's)
   const people = createPeople(roads, floorAt);
   townPeople = people;
-  const traffic = createTraffic(roads, (x, z) => floorAt(x, z));
+  const traffic = createTraffic(roads, (x, z, y) => floorAt(x, z, y));
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
   bikes = placeBikes(roads, 90, 11).map((b) => {
     const mesh = buildBikeMesh(bikeColourFor(b));

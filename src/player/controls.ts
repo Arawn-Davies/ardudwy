@@ -42,7 +42,8 @@ export function attachControls(
   figure: THREE.Object3D,
   carMesh: THREE.Object3D,
   start: { yaw: number; pitch: number },
-  floorAt: (x: number, z: number) => number,
+  /** The floor at (x, z); for someone at height `y`, a bridge's deck over a way passing under it if they're up on it. */
+  floorAt: (x: number, z: number, y?: number) => number,
   /** Where a body of `radius` asked to be at (x, z) can actually be, given what is solid. */
   /** Where a body of `radius` may stand near (x, z); `probe` only asks (walls and traffic: a parking spot,
    * a place to put you), moving nothing on and judging no boundary. */
@@ -557,18 +558,21 @@ export function attachControls(
         lastMode = mode;
       }
       if (car) {
+        // (the floor under the car at its own height: on a bridge's deck it stays on it, over a lane passing under)
+        const c = car;
+        const carFloor = (x: number, z: number) => floorAt(x, z, c.y);
         if (mode === "drive") {
           driveStep(
             car,
             { throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake), steer: impairment.steer(axis("KeyD", "KeyA"), dt), handbrake: held.has("Space"), nitro: shift() },
             dt,
-            floorAt,
+            carFloor,
             solidAt,
             CAR_RADIUS,
             surfaceAt,
           );
         } else {
-          coast(car, dt, floorAt, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
+          coast(car, dt, carFloor, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
         }
         carMesh.position.set(car.x, car.y, car.z);
         carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean)); // the body on its springs
@@ -610,7 +614,7 @@ export function attachControls(
           yaw,
           dt,
           // (up on a wall: the castle's wall-walk; in the water, wading or swimming)
-          (x, z) => Math.max(swimAt ? swimAt(x, z).floor : floorAt(x, z), topAt(x, z, walker.pos.y)),
+          (x, z) => Math.max(swimAt ? swimAt(x, z).floor : floorAt(x, z, walker.pos.y), topAt(x, z, walker.pos.y)),
         );
         // under a parachute: a gentle fall, until you're down
         if (parachute) {
