@@ -4,7 +4,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { cutGateway } from "./reservoir";
 import { BARRIER_KINDS, buildBarbedWire, buildBarrierGeometry, addGates, buildPostAndRail, openAtRoads, parseBarriers, withBarbedWire } from "./barriers";
 import { type Building, buildBuildingGeometries, canopySolids, parseBuildings } from "./buildings";
-import { type Chunk, free, groupByChunk, splitAtTiles } from "./chunks";
+import { type Chunk, ChunkList, free, groupByChunk, splitAtTiles } from "./chunks";
 import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildSurface, deckAt, upOnDeck } from "./bridges";
 import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
@@ -221,7 +221,7 @@ export async function loadWorld(
 ): Promise<LoadResult> {
   const group = new THREE.Group();
   const failed: LoadResult["failed"] = [];
-  const chunks: Chunk[] = [];
+  const chunks: Chunk[] = new ChunkList(); // (indexed by where they are: streaming looks only at what's near)
   const trims: { mesh: THREE.Mesh; x: number; z: number }[] = [];
   const solid: number[][] = [];
   const solidTops: number[] = [];
