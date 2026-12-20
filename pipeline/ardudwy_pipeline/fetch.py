@@ -1,6 +1,7 @@
 """Checksum-verified downloads into a local cache, and VRT assembly."""
 
 import hashlib
+import time
 import math
 import os
 import tomllib
@@ -107,7 +108,7 @@ def _pixels_sha256(ds) -> str:
 # England's LiDAR is the Environment Agency's WCS ("wcs:<endpoint>#<coverage id>"): it gives a few km square a
 # request (2 km: yes; 4 km: refused), so a window comes in pieces this size (metres), several at once.
 WCS_PIECE = 2000
-WCS_AT_ONCE = 8
+WCS_AT_ONCE = 4  # (8 at once, the Environment Agency's answers "too many requests")
 
 
 def _wcs_get(endpoint: str, coverage: str, box: tuple[int, int, int, int]) -> bytes:
@@ -119,16 +120,22 @@ def _wcs_get(endpoint: str, coverage: str, box: tuple[int, int, int, int]) -> by
     query = urllib.parse.urlencode(
         [("service", "WCS"), ("version", "2.0.1"), ("request", "GetCoverage"), ("CoverageId", coverage), ("format", "image/tiff"), ("subset", f"E({e0},{e1})"), ("subset", f"N({n0},{n1})")]
     )
-    for attempt in range(4):
+    import urllib.error
+
+    tries = 8
+    for attempt in range(tries):
         try:
             with urllib.request.urlopen(f"{endpoint}?{query}", timeout=300) as r:
                 data = r.read()
             if not data.startswith((b"II*\0", b"MM\0*")):
                 raise OSError(f"WCS {coverage} {box}: not a GeoTIFF ({data[:80]!r})")
             return data
-        except OSError:
-            if attempt == 3:
+        except OSError as e:
+            if attempt == tries - 1:
                 raise
+            # waited for before asking again: as long as it says (too many requests), else longer each time
+            after = e.headers.get("Retry-After") if isinstance(e, urllib.error.HTTPError) and e.headers else None
+            time.sleep(float(after) if after and after.isdigit() else min(60.0, 2.0 * 2**attempt))
     raise AssertionError("unreachable")
 
 

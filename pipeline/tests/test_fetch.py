@@ -259,3 +259,33 @@ def test_a_wcs_window_comes_in_pieces_and_is_the_window_of_the_coverage(plane, t
     assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["w.tif"]
     # and its checksum, asked of the WCS itself, the same
     assert fetch.window_sha256("wcs:https://example.test/wcs#cov-1", window) == fetch.window_sha256(plane, window)
+
+
+def test_a_wcs_that_says_too_many_requests_is_waited_for_and_asked_again(monkeypatch):
+    import io
+    import urllib.error
+
+    from ardudwy_pipeline import fetch
+
+    answers = [429, 429, 200]
+    waits = []
+
+    class Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def urlopen(url, timeout=0):
+        code = answers.pop(0)
+        if code != 200:
+            raise urllib.error.HTTPError(url, code, "Too Many Requests", {"Retry-After": "7"} if not waits else {}, None)
+        return Reply(b"II*\0rest-of-a-tiff")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr(fetch.time, "sleep", waits.append)
+    assert fetch._wcs_get("https://example.test/wcs", "cov", (0, 0, 10, 10)).startswith(b"II*\0")
+    assert waits[0] == 7  # (as it asked)
+    assert waits[1] > 0 and len(waits) == 2
+    assert fetch.WCS_AT_ONCE <= 4
