@@ -4,7 +4,7 @@ tile_size = 256
 # the whole map, Abermaw to Porthmadog and Maentwrog, and inland to Llyn Celyn, Bala and Llyn Tegid (British
 # National Grid)
 bounds_e = [255200, 293600]
-bounds_n = [312400, 342200]
+bounds_n = [310500, 342200]
 backdrop_spacing = 100
 backdrop_samples = 801
 # the detailed tiles cover these areas (e_min, n_min, e_max, n_max): the towns, the A496 and the
@@ -44,6 +44,7 @@ areas = [
   [262200, 337400, 267400, 338400],  # the Dwyryd's south bank, Llandecwyn to below Maentwrog: between the Vale and the Rhinogydd
   [264700, 320800, 267100, 322500],  # between Diffwys and the Llawlech ridge
   [258200, 324600, 260100, 326300],  # the hillside east of Llanbedr, between the airfield, Dyffryn and Cwm Nantcol
+  [269000, 310500, 275500, 319500],  # cadair-dolgellau: Dolgellau, Cadair Idris, Llyn Cau, the A470 and A493
 ]
 
 # Who the region is (the game's own side of it is regions/gogledd-cymru/index.ts)

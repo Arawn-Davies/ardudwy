@@ -1,7 +1,7 @@
 {
  "crs": "EPSG:27700",
  "licence": "ODbL-1.0",
- "osm_base": "2026-12-16T07:59:32Z",
+ "osm_base": "2026-12-20T13:11:21Z",
  "places": [
   {
    "id": 25581138,
@@ -310,6 +310,15 @@
    ]
   },
   {
+   "id": 29227275,
+   "name": "Llangelynnin",
+   "place": "hamlet",
+   "point": [
+    257424.51,
+    307197.95
+   ]
+  },
+  {
    "id": 29739593,
    "name": "Aberangell",
    "place": "village",
@@ -325,6 +334,15 @@
    "point": [
     277107.22,
     309784.71
+   ]
+  },
+  {
+   "id": 29739647,
+   "name": "Corris",
+   "place": "village",
+   "point": [
+    275433.46,
+    307693.89
    ]
   },
   {
@@ -604,6 +622,15 @@
    "point": [
     293707.32,
     336638.68
+   ]
+  },
+  {
+   "id": 449586639,
+   "name": "Abergynolwyn",
+   "place": "village",
+   "point": [
+    267751.84,
+    307053.21
    ]
   },
   {
@@ -1606,6 +1633,15 @@
    ]
   },
   {
+   "id": 4124531542,
+   "name": "Abercorris",
+   "place": "neighbourhood",
+   "point": [
+    275624.26,
+    307834.81
+   ]
+  },
+  {
    "id": 4192430230,
    "name": "Pont Pwll-Arthog",
    "place": "locality",
@@ -2191,6 +2227,6 @@
    ]
   }
  ],
- "retrieved": "2026-12-16",
+ "retrieved": "2026-12-20",
  "source": "OpenStreetMap, via the Overpass API"
 }
