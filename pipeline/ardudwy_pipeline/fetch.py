@@ -73,11 +73,33 @@ def _read_window(raster: str | Path, window: tuple[int, int, int, int], dest: st
     )
 
 
+# Rows read at a time: a whole strip of a remote raster's blocks (a COG's are 512 square) fetched together, not a
+# row's handful of bytes from each block over and over (row by row, a county's window took days).
+STRIP_ROWS = 512
+
+# Reading a remote raster (/vsicurl): HTTP/2, ranges merged, a cache big enough for a strip of a county's width.
+for _k, _v in {
+    "GDAL_HTTP_VERSION": "2",
+    "GDAL_HTTP_MULTIPLEX": "YES",
+    "GDAL_HTTP_MERGE_CONSECUTIVE_RANGES": "YES",
+    "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
+    "GDAL_CACHEMAX": "1024",
+    "CPL_VSIL_CURL_CHUNK_SIZE": str(4 * 1024 * 1024),
+}.items():
+    if gdal.GetConfigOption(_k) is None:
+        gdal.SetConfigOption(_k, _v)
+
+
 def _pixels_sha256(ds) -> str:
+    """The checksum of a raster's pixels: its size, then each row's values (little-endian f32), in order."""
     band = ds.GetRasterBand(1)
-    h = hashlib.sha256(f"{ds.RasterXSize}x{ds.RasterYSize}:".encode())
-    for row in range(ds.RasterYSize):
-        h.update(band.ReadAsArray(0, row, ds.RasterXSize, 1).astype("<f4").tobytes())
+    w = ds.RasterXSize
+    h = hashlib.sha256(f"{w}x{ds.RasterYSize}:".encode())
+    for top in range(0, ds.RasterYSize, STRIP_ROWS):
+        rows = min(STRIP_ROWS, ds.RasterYSize - top)
+        strip = band.ReadAsArray(0, top, w, rows).astype("<f4")
+        for r in range(rows):
+            h.update(strip[r].tobytes())
     return h.hexdigest()
 
 

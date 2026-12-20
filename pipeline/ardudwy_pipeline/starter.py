@@ -58,6 +58,15 @@ def new_region(
     osm_snapshot = f"{root}/{region_id}/osm/osm.json"
     name = region_id.replace("-", " ").title()
 
+    # (the checksums first, the slow part: if they fail, nothing is written)
+    window = [e0, n0, e1, n1]
+    sources = [
+        {"name": f"wales-dtm-1m-{region_id}", "kind": "dtm", "url": WALES_DTM, "window": window, "sha256": checksum(WALES_DTM, tuple(window)), "licence": "OGL-UK-3.0", "attribution": WALES_LIDAR_ATTRIBUTION},
+        {"name": "terrain50", "kind": "terrain50", "url": TERRAIN50["url"], "sha256": TERRAIN50["sha256"], "licence": "OGL-UK-3.0", "attribution": TERRAIN50["attribution"]},
+        {"name": f"wales-dsm-1m-{region_id}", "kind": "dsm", "url": WALES_DSM, "window": window, "sha256": checksum(WALES_DSM, tuple(window)), "licence": "OGL-UK-3.0", "attribution": WALES_LIDAR_ATTRIBUTION},
+        # (recorded by `refresh-osm --region <id>`, which writes the snapshot)
+        {"name": f"osm-{region_id}", "kind": "osm", "url": osm_snapshot, "sha256": "", "licence": "ODbL-1.0", "attribution": OSM_ATTRIBUTION},
+    ]
     (pack / "osm").mkdir(parents=True)
     (pack / "region.toml").write_text(
         f"""# {name}: made by the starter kit (pipeline new-region), from national data alone.
@@ -80,14 +89,6 @@ sea_level = 0.0
 """,
         encoding="utf-8",
     )
-    window = [e0, n0, e1, n1]
-    sources = [
-        {"name": f"wales-dtm-1m-{region_id}", "kind": "dtm", "url": WALES_DTM, "window": window, "sha256": checksum(WALES_DTM, tuple(window)), "licence": "OGL-UK-3.0", "attribution": WALES_LIDAR_ATTRIBUTION},
-        {"name": "terrain50", "kind": "terrain50", "url": TERRAIN50["url"], "sha256": TERRAIN50["sha256"], "licence": "OGL-UK-3.0", "attribution": TERRAIN50["attribution"]},
-        {"name": f"wales-dsm-1m-{region_id}", "kind": "dsm", "url": WALES_DSM, "window": window, "sha256": checksum(WALES_DSM, tuple(window)), "licence": "OGL-UK-3.0", "attribution": WALES_LIDAR_ATTRIBUTION},
-        # (recorded by `refresh-osm --region <id>`, which writes the snapshot)
-        {"name": f"osm-{region_id}", "kind": "osm", "url": osm_snapshot, "sha256": "", "licence": "ODbL-1.0", "attribution": OSM_ATTRIBUTION},
-    ]
     lines = ["# Every dataset this region's pipeline reads (see docs/data-sources.md).", ""]
     for s in sources:
         lines.append("[[source]]")

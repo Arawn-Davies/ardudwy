@@ -61,3 +61,12 @@ def test_new_region_from_the_command_line_needs_an_id_and_a_box(capsys):
     assert main(["new-region", "test-x"]) == 2
     assert main(["new-region", "test-x", "--bounds", "1", "2"]) == 2
     assert "usage" in capsys.readouterr().err
+
+
+def test_a_checksum_that_fails_leaves_no_pack_behind(tmp_path):
+    def broken(url, window):
+        raise OSError("the LiDAR server went away")
+
+    with pytest.raises(OSError):
+        new_region("test-dolgellau", DOLGELLAU, None, tmp_path, checksum=broken)
+    assert not (tmp_path / "test-dolgellau").exists()

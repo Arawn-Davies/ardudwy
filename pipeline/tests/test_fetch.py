@@ -197,3 +197,22 @@ def test_a_window_checksum_streams_the_window_never_holding_it_whole(plane, monk
     monkeypatch.setattr(fetch.gdal, "Translate", translate)
     # the same checksum as the pixels read whole
     assert sha == fetch._pixels_sha256(gdal.Translate("", str(plane), format="MEM", projWin=(window[0], window[3], window[2], window[1])))
+
+
+def test_a_checksum_read_in_strips_of_rows_is_the_row_by_row_one(tmp_path):
+    """Read a strip of rows at a time (a remote raster's blocks fetched together), hashed row by row: the same."""
+    import hashlib
+
+    import numpy as np
+    from osgeo import gdal
+
+    from ardudwy_pipeline import fetch
+
+    ds = gdal.GetDriverByName("MEM").Create("", 37, 1100, 1, gdal.GDT_Float32)
+    ds.GetRasterBand(1).WriteArray(np.arange(37 * 1100, dtype="<f4").reshape(1100, 37) * 0.37)
+    band = ds.GetRasterBand(1)
+    h = hashlib.sha256(b"37x1100:")
+    for row in range(1100):
+        h.update(band.ReadAsArray(0, row, 37, 1).astype("<f4").tobytes())
+    assert fetch._pixels_sha256(ds) == h.hexdigest()
+    assert fetch.STRIP_ROWS > 1
