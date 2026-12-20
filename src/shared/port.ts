@@ -88,7 +88,7 @@ import { applyKeys, digitChoice, keymapJson } from "../input/keymap";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
 import { type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
 import { SEATED_DROP, SWIM_LIFT, buildHumanFigure, strideAfter } from "../npc/human";
-import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "../items/bikes";
+import { BIKE_COLOURS, BIKES_PER_KM, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, bikesByRoad } from "../items/bikes";
 import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_POWER, MOTORBIKE_SEED, MOTORBIKE_TOP, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "../items/motorbikes";
 import { buildMotorbikeMesh, turnMotorbike } from "../items/motorbikeMesh";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "../items/bikeMesh";
@@ -259,7 +259,29 @@ let you:
     }
   | undefined;
 /** The bicycles parked about the place (the web game's 90, in its colours), once the town's made. */
-let bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean }[] = [];
+let bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean; key?: string; home?: { x: number; z: number } }[] = [];
+/** The bicycles and motorbikes parked on the roads held (each road's own, by its id, as the web game's): those of
+ * roads come added, those of roads gone taken away unless ridden or moved from where they were parked. */
+function placeBikesNow(roads: Road[], ground: (x: number, z: number) => number): void {
+  const want = new Map<string, { b: { x: number; z: number; heading: number }; motor: boolean }>();
+  for (const b of bikesByRoad(roads, BIKES_PER_KM, 11)) want.set(b.key, { b, motor: false });
+  for (const b of bikesByRoad(roads, MOTORBIKES / 525, MOTORBIKE_SEED)) want.set(`m:${b.key}`, { b, motor: true });
+  for (let i = bikes.length - 1; i >= 0; i--) {
+    const k = bikes[i];
+    const parked = k.key && k.home && k.mesh.visible && k.x === k.home.x && k.z === k.home.z;
+    if (parked && !want.has(k.key!)) {
+      movers.remove(k.mesh);
+      bikes.splice(i, 1);
+    } else if (k.key) want.delete(k.key);
+  }
+  for (const [key, { b, motor }] of want) {
+    const mesh = motor ? buildMotorbikeMesh(motorbikeColourFor(b)) : buildBikeMesh(bikeColourFor(b));
+    mesh.position.set(b.x, ground(b.x, b.z), b.z);
+    mesh.rotation.set(0, b.heading, motor ? STAND_LEAN : 0.25); // leaning on its stand
+    movers.add(mesh);
+    bikes.push({ x: b.x, z: b.z, heading: b.heading, mesh, ...(motor ? { motor: true } : {}), key, home: { x: b.x, z: b.z } });
+  }
+}
 
 /** The fighting, the police, your health: the web game's own (combat/session.ts), once the town's made. */
 let combat: ReturnType<typeof createCombat> | undefined;
@@ -2536,21 +2558,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
   townPeople = people;
   const traffic = createTraffic(roads, (x, z, y) => floorAt(x, z, y));
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
-  bikes = placeBikes(roads, 90, 11).map((b) => {
-    const mesh = buildBikeMesh(bikeColourFor(b));
-    mesh.position.set(b.x, ground(b.x, b.z), b.z);
-    mesh.rotation.set(0, b.heading, 0.25); // leaning on its stand
-    movers.add(mesh);
-    return { ...b, mesh };
-  });
-  // and motorbikes, fewer, on their stands (as the web game's: items/motorbikes.ts)
-  for (const b of placeBikes(roads, MOTORBIKES, MOTORBIKE_SEED)) {
-    const mesh = buildMotorbikeMesh(motorbikeColourFor(b));
-    mesh.position.set(b.x, ground(b.x, b.z), b.z);
-    mesh.rotation.set(0, b.heading, STAND_LEAN);
-    movers.add(mesh);
-    bikes.push({ ...b, mesh, motor: true });
-  }
+  placeBikesNow(roads, ground);
   // packets lie indoors too, a third of the houses with a door (the buildings are read before the town)
   loot = createLoot(people.graph, ground, scatterIndoors(buildings, (b) => floorLevel(b as Building, floorAt), 0.33, 4321));
   airport = createAirport(airfieldData, ground, (o) => movers.add(o), (o) => movers.remove(o), clockNow);
@@ -2605,6 +2613,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
     buildReservoirZone();
     people.setRoads(next);
     traffic.setRoads(next);
+    placeBikesNow(next, ground);
     town = { traffic, roadIndex: buildRoadIndex(next, 256) };
   };
 

@@ -20,7 +20,7 @@ import { setWrecked } from "./world/wreck";
 import { type Aircraft, meetObstacles, stepAircraft } from "./air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "./air/tug";
 import { AIRFIELD } from "./air/planes";
-import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "./items/bikes";
+import { BIKE_COLOURS, BIKES_PER_KM, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, bikesByRoad } from "./items/bikes";
 import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_POWER, MOTORBIKE_SEED, MOTORBIKE_TOP, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "./items/motorbikes";
 import { buildMotorbikeMesh, turnMotorbike } from "./items/motorbikeMesh";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "./items/bikeMesh";
@@ -995,21 +995,33 @@ async function start(): Promise<void> {
   };
   const nearOwnPlane = () => planeInReach() !== undefined;
   // Bicycles about the towns: E to ride one (it goes where you leave it); your car waits where it was
-  const bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean }[] = placeBikes(publicRoads, 90, 11).map((b) => {
-    const mesh = buildBikeMesh(bikeColourFor(b));
-    mesh.position.set(b.x, airGround(b.x, b.z), b.z);
-    mesh.rotation.set(0, b.heading, 0.25); // leaning on its stand
-    scene.add(mesh);
-    return { ...b, mesh };
-  });
-  // and motorbikes, fewer, on their stands (items/motorbikes.ts): E to ride one, as a bicycle
-  for (const b of placeBikes(publicRoads, MOTORBIKES, MOTORBIKE_SEED)) {
-    const mesh = buildMotorbikeMesh(motorbikeColourFor(b));
-    mesh.position.set(b.x, airGround(b.x, b.z), b.z);
-    mesh.rotation.set(0, b.heading, STAND_LEAN);
-    scene.add(mesh);
-    bikes.push({ ...b, mesh, motor: true });
-  }
+  // (each road's own, by its id: a sector come or gone moves none of them; one ridden and left, or ordered, is kept
+  // wherever it is: `key` and `home` say which were placed, and where)
+  const bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean; key?: string; home?: { x: number; z: number } }[] = [];
+  /** The bicycles and motorbikes parked on the roads held: those of roads come added, those of roads gone taken
+   * away (unless ridden, or moved from where they were parked). */
+  const placeBikesNow = () => {
+    const want = new Map<string, { b: { x: number; z: number; heading: number }; motor: boolean }>();
+    for (const b of bikesByRoad(publicRoads, BIKES_PER_KM, 11)) want.set(b.key, { b, motor: false });
+    // and motorbikes, fewer, on their stands (items/motorbikes.ts): E to ride one, as a bicycle
+    for (const b of bikesByRoad(publicRoads, MOTORBIKES / 525, MOTORBIKE_SEED)) want.set(`m:${b.key}`, { b, motor: true });
+    for (let i = bikes.length - 1; i >= 0; i--) {
+      const k = bikes[i];
+      const parked = k.key && k.home && k.mesh.visible && k.x === k.home.x && k.z === k.home.z;
+      if (parked && !want.has(k.key!)) {
+        scene.remove(k.mesh);
+        bikes.splice(i, 1);
+      } else if (k.key) want.delete(k.key);
+    }
+    for (const [key, { b, motor }] of want) {
+      const mesh = motor ? buildMotorbikeMesh(motorbikeColourFor(b)) : buildBikeMesh(bikeColourFor(b));
+      mesh.position.set(b.x, airGround(b.x, b.z), b.z);
+      mesh.rotation.set(0, b.heading, motor ? STAND_LEAN : 0.25); // leaning on its stand
+      scene.add(mesh);
+      bikes.push({ x: b.x, z: b.z, heading: b.heading, mesh, ...(motor ? { motor: true } : {}), key, home: { x: b.x, z: b.z } });
+    }
+  };
+  placeBikesNow();
   // one ridden bike in each paint a parked bike may have, the one you got on shown (it was always blue)
   const riderBikes = new Map<number, THREE.Group>(BIKE_COLOURS.map((c) => [c, buildBikeMesh(c, true)]));
   // the ridden motorbike, in each paint one may have (keyed apart from the bicycles': the paint, negated)
@@ -2589,6 +2601,7 @@ async function start(): Promise<void> {
       roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
     },
     () => placeLamps(),
+    () => placeBikesNow(),
     () => {
       placeClutterNow();
       if (obstacles) addToIndex(obstacles, clutterSolids); // (the clutter's solids, placed again: the jump's index shares the cells)

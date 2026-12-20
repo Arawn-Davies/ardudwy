@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
-import { placeBikes } from "./bikes";
+import { bikesByRoad } from "./bikes";
 
 const street = (id: string, points: number[], kind = "residential") => ({ id, kind, width: 5, points });
 
 test("bicycles are left at the edge of ordinary streets, on the tarmac, facing along them", () => {
   const roads = [street("1", [0, 0, 1000, 0])];
-  const bikes = placeBikes(roads, 10, 7);
+  const bikes = bikesByRoad(roads, 10, 7);
   expect(bikes.length).toBeGreaterThan(3);
   for (const b of bikes) {
     expect(Math.abs(Math.abs(b.z) - 2.0)).toBeLessThan(0.01); // half a metre in from the edge of the 5 m street
@@ -13,16 +13,33 @@ test("bicycles are left at the edge of ordinary streets, on the tarmac, facing a
   }
 });
 
-test("they're spread out, never two within 40 m", () => {
-  const roads = [street("1", [0, 0, 2000, 0]), street("2", [0, 50, 2000, 50])];
-  const bikes = placeBikes(roads, 40, 3);
+test("they're spread out along a street, never two within 40 m", () => {
+  const bikes = bikesByRoad([street("1", [0, 0, 2000, 0])], 40, 3);
+  expect(bikes.length).toBeGreaterThan(10);
   for (let i = 0; i < bikes.length; i++)
     for (let j = i + 1; j < bikes.length; j++) expect(Math.hypot(bikes[i].x - bikes[j].x, bikes[i].z - bikes[j].z)).toBeGreaterThanOrEqual(40);
 });
 
 test("not on main roads, tracks or footpaths, and the same every time", () => {
   const roads = [street("1", [0, 0, 1000, 0], "primary"), street("2", [0, 100, 1000, 100], "footway")];
-  expect(placeBikes(roads, 10, 1)).toEqual([]);
+  expect(bikesByRoad(roads, 10, 1)).toEqual([]);
   const quiet = [street("3", [0, 0, 1000, 0])];
-  expect(placeBikes(quiet, 10, 5)).toEqual(placeBikes(quiet, 10, 5));
+  expect(bikesByRoad(quiet, 10, 5)).toEqual(bikesByRoad(quiet, 10, 5));
+});
+
+test("a road's own bikes: the same whatever else is held (a sector come or gone moves none), about as many a km as before", async () => {
+  const { bikesByRoad, BIKES_PER_KM } = await import("./bikes");
+  const street = (id: string, x: number) => ({ id, kind: "residential", width: 6, points: [x, 0, x, 400, x + 300, 700] });
+  const roads = Array.from({ length: 400 }, (_, k) => street(`${k}:0`, k * 50));
+  const all = bikesByRoad(roads, BIKES_PER_KM, 11);
+  const some = bikesByRoad(roads.slice(100, 140), BIKES_PER_KM, 11);
+  // each road's bikes the same, held with the rest or alone
+  const of = (list: { road: string; x: number; z: number }[], id: string) => list.filter((b) => b.road === id).map((b) => [b.x, b.z]);
+  for (const r of roads.slice(100, 140)) expect(of(some, r.id)).toEqual(of(all, r.id));
+  // about BIKES_PER_KM a km of street (400 roads of 824 m)
+  const km = (400 * 824) / 1000;
+  expect(all.length / km).toBeGreaterThan(BIKES_PER_KM * 0.7);
+  expect(all.length / km).toBeLessThan(BIKES_PER_KM * 1.3);
+  // a bike's key is its road's and its place on it: the game keeps track of each by it
+  expect(new Set(all.map((b) => b.key)).size).toBe(all.length);
 });
