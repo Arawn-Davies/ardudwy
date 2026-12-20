@@ -40,8 +40,17 @@ export function publicLand(world: { roads: Road[]; water: { id: number; points: 
     }
     return false;
   };
+  // (the airfield's bounds first, with the reach round its runways: every road point tested against every runway's
+  // pieces was a fifth of a second a sector change; the answer's the same)
+  let ax0 = Infinity, az0 = Infinity, ax1 = -Infinity, az1 = -Infinity;
+  if (world.airfield) {
+    const pad = Math.max(0, ...airLines.map((l) => l.width / 2 + 10));
+    for (const p of [...world.airfield.aprons, ...airLines.map((l) => l.points)])
+      for (let i = 0; i + 1 < p.length; i += 2) (ax0 = Math.min(ax0, p[i] - pad)), (ax1 = Math.max(ax1, p[i] + pad)), (az0 = Math.min(az0, p[i + 1] - pad)), (az1 = Math.max(az1, p[i + 1] + pad));
+  }
   const inAirside = (x: number, z: number) =>
-    !!world.airfield && (world.airfield.aprons.some((a) => inPoly(a, x, z)) || airLines.some((l) => nearLine(l.points, x, z, l.width / 2 + 10)));
+    !!world.airfield && x >= ax0 && x <= ax1 && z >= az0 && z <= az1 &&
+    (world.airfield.aprons.some((a) => inPoly(a, x, z)) || airLines.some((l) => nearLine(l.points, x, z, l.width / 2 + 10)));
   const publicRoads = roadsOutside(world.roads, (x, z) => inReservoir(x, z) || inAirside(x, z));
   return { inReservoir, inAirside, publicRoads };
 }

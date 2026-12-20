@@ -288,6 +288,18 @@ export function openAtRoads(
   /** Areas no wall or fence may stand in at all (an airfield's aprons), as flat x, z outlines. */
   clearAreas: number[][] = [],
 ): Barrier[] {
+  const one = roadOpener(roads, clearAreas);
+  const out: Barrier[] = [];
+  for (const b of barriers) one(b, out);
+  return out;
+}
+
+/** openAtRoads one barrier at a time (the roads' cells made once): its pieces added to `out`, in order. The
+ * layout runs it over a county's barriers a slice a frame. */
+export function roadOpener(
+  roads: { kind: string; width: number; points: number[] }[],
+  clearAreas: number[][] = [],
+): (b: Barrier, out: Barrier[]) => void {
   const inArea = (x: number, z: number) =>
     clearAreas.some((p) => {
       let inside = false;
@@ -339,12 +351,11 @@ export function openAtRoads(
     for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) for (let z = Math.floor(z0 / CELL); z <= Math.floor(z1 / CELL); z++) if (cells.has(cellKey(x, z))) return true;
     return false;
   };
-  const out: Barrier[] = [];
-  for (const b of barriers) {
+  return (b: Barrier, out: Barrier[]) => {
     const p = b.points;
     if (!nearAny(p)) {
       out.push(b);
-      continue;
+      return;
     }
     const runs: number[][] = [];
     let run: number[] = [];
@@ -376,8 +387,7 @@ export function openAtRoads(
     if (run.length >= 4) runs.push(run);
     if (!anyCut) out.push(b);
     else runs.forEach((pts, k) => out.push({ ...b, id: `${b.id}~${k}`, points: pts }));
-  }
-  return out;
+  };
 }
 
 const GATE = 4; // metres: a field gateway, wide enough for a car
@@ -390,6 +400,14 @@ const TWO_GATES = 150; // metres: and two once it's this long
  * a road or path (as a real field gate does), or failing that in the middle.
  */
 export function addGates(barriers: Barrier[], roads: { kind: string; width: number; points: number[] }[]): Barrier[] {
+  const one = gateAdder(roads);
+  const out: Barrier[] = [];
+  for (const b of barriers) one(b, out);
+  return out;
+}
+
+/** addGates one barrier at a time (the roads' points gridded once): its pieces added to `out`, in order. */
+export function gateAdder(roads: { kind: string; width: number; points: number[] }[]): (b: Barrier, out: Barrier[]) => void {
   const roadPts: [number, number][] = [];
   for (const r of roads) if (OPEN_FOR.has(r.kind)) for (let i = 0; i + 1 < r.points.length; i += 2) roadPts.push([r.points[i], r.points[i + 1]]);
   const CELL = 64;
@@ -406,15 +424,14 @@ export function addGates(barriers: Barrier[], roads: { kind: string; width: numb
     for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) for (const [px, pz] of grid.get(cellKey(i, j)) ?? []) best = Math.min(best, Math.hypot(px - x, pz - z));
     return best;
   };
-  const out: Barrier[] = [];
-  for (const b of barriers) {
+  return (b: Barrier, out: Barrier[]) => {
     const p = b.points;
     const along = [0];
     for (let i = 2; i < p.length; i += 2) along.push(along[along.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
     const total = along[along.length - 1];
     if (total < GATE_FROM) {
       out.push(b);
-      continue;
+      return;
     }
     // (asked in order along the line, mostly: carries on from where it was, not from the start each time)
     let from = 1;
@@ -453,6 +470,5 @@ export function addGates(barriers: Barrier[], roads: { kind: string; width: numb
       pts.push(...at(to));
       out.push({ ...b, id: `${b.id}^${k++}`, points: pts });
     }
-  }
-  return out;
+  };
 }

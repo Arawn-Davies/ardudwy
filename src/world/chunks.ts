@@ -2,6 +2,38 @@ import type * as THREE from "three";
 import { tileKey } from "./tileGrid";
 
 /** Group items by the square chunk their point falls in, keeping their order. */
+/** Plants as (x, z, value) triples grouped by chunk, each chunk's in their order: groupByChunk's grouping, without
+ * an object or a key string a plant (a county's million trees laid out in one frame cost half a second that way). */
+export function groupPointsByChunk(pts: Float32Array, size: number): Map<string, Float32Array> {
+  const n = pts.length / 3;
+  const cell = new Int32Array(n * 2);
+  const counts = new Map<number, { cx: number; cz: number; n: number; at: number }>();
+  const id = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768); // (chunk indices within ±32768)
+  for (let i = 0; i < n; i++) {
+    const cx = Math.floor(pts[i * 3] / size), cz = Math.floor(pts[i * 3 + 1] / size);
+    cell[i * 2] = cx;
+    cell[i * 2 + 1] = cz;
+    const k = id(cx, cz);
+    const c = counts.get(k);
+    if (c) c.n++;
+    else counts.set(k, { cx, cz, n: 1, at: 0 });
+  }
+  const out = new Map<string, Float32Array>();
+  const arrays = new Map<number, Float32Array>();
+  for (const [k, c] of counts) {
+    const a = new Float32Array(c.n * 3);
+    arrays.set(k, a);
+    out.set(tileKey(c.cx, c.cz), a);
+  }
+  for (let i = 0; i < n; i++) {
+    const k = id(cell[i * 2], cell[i * 2 + 1]);
+    const c = counts.get(k)!;
+    arrays.get(k)!.set(pts.subarray(i * 3, i * 3 + 3), c.at * 3);
+    c.at++;
+  }
+  return out;
+}
+
 export function groupByChunk<T>(
   items: T[],
   pointOf: (item: T) => { x: number; z: number },
@@ -114,6 +146,17 @@ export class ChunkList extends Array<Chunk> {
     for (const c of removed) this.drop(c);
     for (const c of items) this.add(c);
     return removed;
+  }
+  /** Take out every chunk in `gone` at once (one pass; a splice each was a layer's worth of passes), the rest
+   * keeping their order. */
+  removeAll(gone: Set<Chunk>): void {
+    let w = 0;
+    for (let r = 0; r < this.length; r++) {
+      const c = this[r];
+      if (gone.has(c)) this.drop(c);
+      else this[w++] = c;
+    }
+    this.length = w;
   }
   /** The chunks within `reach` metres' square of (x, z), and every one built. */
   near(x: number, z: number, reach: number): Set<Chunk> {

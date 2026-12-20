@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { type Chunk, freeze, groupByChunk, streamChunks, updateVisibility } from "./chunks";
+import { type Chunk, freeze, groupByChunk, groupPointsByChunk, streamChunks, updateVisibility } from "./chunks";
 
 test("items are grouped by the 256 m chunk their point falls in", () => {
   const items = [{ x: 10, z: 10 }, { x: 300, z: 10 }, { x: -1, z: -1 }, { x: 200, z: 255 }];
@@ -135,4 +135,24 @@ test("frozen scenery is skipped by the scene's matrix update each frame", () => 
   child.position.x = 50; // (nothing moves it, but if it did, it would stay where it was placed)
   scene.updateMatrixWorld();
   expect(child.matrixWorld.equals(before)).toBe(true);
+});
+
+test("plants (x, z, then a third value: triples) grouped by chunk: each chunk's own, in their order, as groupByChunk would", () => {
+  const pts = new Float32Array([10, 10, 1, 300, 10, 2, 20, 20, 3, -5, 10, 4, 310, 520, 5]);
+  const got = groupPointsByChunk(pts, 256);
+  const want = groupByChunk([0, 1, 2, 3, 4], (i) => ({ x: pts[i * 3], z: pts[i * 3 + 1] }), 256);
+  expect([...got.keys()].sort()).toEqual([...want.keys()].sort());
+  for (const [key, list] of want) expect([...got.get(key)!]).toEqual(list.flatMap((i) => [...pts.subarray(i * 3, i * 3 + 3)]));
+});
+
+test("a ChunkList drops a set of chunks at once (a layer's left behind): gone from the list and its index, the rest in order", async () => {
+  const { ChunkList } = await import("./chunks");
+  const mk = (x: number): Chunk => ({ x, z: 0, range: 100, build: () => new THREE.Object3D() }) as Chunk;
+  const list = new ChunkList();
+  const cs = [mk(0), mk(10), mk(2000), mk(20), mk(3000)];
+  list.push(...cs);
+  list.removeAll(new Set([cs[1], cs[4]]));
+  expect([...list]).toEqual([cs[0], cs[2], cs[3]]);
+  expect(list.near(3000, 0, 50).has(cs[4]), "out of the index too").toBe(false);
+  expect(list.near(0, 0, 50).has(cs[0])).toBe(true);
 });

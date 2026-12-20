@@ -699,3 +699,13 @@ test("indoors, the ground inside the room (above its floor, within its walls) is
   world.setGroundCut(undefined);
   for (const m of mats) expect(m.clippingPlanes ?? []).toEqual([]);
 });
+
+test("a door's floor from a kerb already made (the layout's, shared with the doors' steps) is as from the roads", async () => {
+  const { floorForDoor } = await import("./world");
+  const { roadRoom } = await import("./roadRoom");
+  const slope = (_x: number, z: number) => 0.375 * z;
+  const house: import("./buildings").Building = { id: 1, base: 0, top: 9, kind: "house", door: [5, 0], points: [0, 0, 10, 0, 10, 8, 0, 8] };
+  const across = { id: "7:0", kind: "footway", width: 1, points: [-10, -2.5, 20, -2.5] };
+  const kerb = roadRoom([across], 1, "every way");
+  expect(floorForDoor([], slope, kerb)(house).floor!, "the kerb given is the one used").toBeCloseTo(floorForDoor([across], slope)(house).floor!, 6);
+});
