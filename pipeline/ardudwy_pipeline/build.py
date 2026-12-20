@@ -129,10 +129,25 @@ def _carve_on_tile(tx: int, tz: int, cfg: WorldConfig, carve: list) -> list:
     ]
 
 
+def _stage(name: str, since: list) -> None:
+    """A line in the build's log as each stage ends, with how long it took (a county's build is hours: where it
+    is must be visible)."""
+    import time
+
+    now = time.monotonic()
+    print(f"stage: {name} ({now - since[0]:.0f} s)", flush=True)
+    since[0] = now
+
+
 def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCache | None = None) -> None:
+    import time
+
+    since = [time.monotonic()]
     cache = cache or TileCache(None)
     snapshot = load_snapshot(osm) if osm is not None else None
+    _stage(f"OpenStreetMap read ({len(snapshot['ways']) if snapshot else 0} ways)", since)
     water_bodies = build_water(snapshot, cfg, dtm) if snapshot is not None else []
+    _stage(f"water ({len(water_bodies)} bodies)", since)
     carve = []
     for body in water_bodies:
         pts = body["points"]
@@ -148,7 +163,9 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     # the roads (levelling.py): first the tiles as the LiDAR has them, each road's middle measured on them;
     # then each tile levelled across the roads that reach it
     built = build_buildings(snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50) if snapshot is not None and dsm is not None else None
+    _stage(f"buildings ({len(built or [])})", since)
     fitted = fit_roads(build_roads(snapshot, cfg), built or []) if snapshot is not None else []
+    _stage(f"roads fitted ({len(fitted)})", since)
     corridors = road_corridors(fitted)
     on_tile: dict[tuple[int, int], list[tuple[dict, int]]] = {}
     for c in corridors:
@@ -158,7 +175,11 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     tiles = []
     coarse = []  # every tile on a 4 m grid, in one file: the game's heights everywhere from the start
     coarse_cover = []  # and its land cover, coarser still
-    for tx, tz in slice_tiles(cfg):
+    _stage(f"road corridors ({len(corridors)})", since)
+    every = slice_tiles(cfg)
+    for done, (tx, tz) in enumerate(every):
+        if done % 2000 == 0:
+            print(f"tiles: {done} of {len(every)} measured", flush=True)
         rel = f"tiles/{tx}_{tz}/height.bin"
         carved = _carve_on_tile(tx, tz, cfg, carve)
         height_key = cache_key("height", tx, tz, cfg.tile_size, cfg.origin_e, cfg.origin_n,
@@ -191,9 +212,12 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
             entry["cover"] = cover_rel
         tiles.append(entry)
 
+    _stage("tiles measured", since)
     smooth_centres(corridors)
     levelled = 0
-    for tx, tz in slice_tiles(cfg):
+    for done, (tx, tz) in enumerate(every):
+        if done % 2000 == 0:
+            print(f"tiles: {done} of {len(every)} levelled", flush=True)
         rel = f"tiles/{tx}_{tz}/height.bin"
         x0, z0 = tx * cfg.tile_size, tz * cfg.tile_size
         x1, z1 = x0 + cfg.tile_size, z0 + cfg.tile_size

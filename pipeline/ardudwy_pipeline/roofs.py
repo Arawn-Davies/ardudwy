@@ -218,9 +218,15 @@ def find_unmapped_buildings_in_pieces(dsm: Path, dtm: Path, window, mapped: list
         from concurrent.futures import ProcessPoolExecutor
 
         with ProcessPoolExecutor(max_workers=min(n, len(jobs))) as pool:
-            results = list(pool.map(_piece, jobs))  # (in the pieces' order, whichever finishes first)
+            results = []
+            for k, got in enumerate(pool.map(_piece, jobs)):  # (in the pieces' order, whichever finishes first)
+                results.append(got)
+                print(f"roofs: piece {k + 1} of {len(jobs)}", flush=True)
     else:
-        results = [_piece(j) for j in jobs]
+        results = []
+        for k, j in enumerate(jobs):
+            results.append(_piece(j))
+            print(f"roofs: piece {k + 1} of {len(jobs)}", flush=True)
     found: list = []
     cells: dict = {}  # (the roofs taken so far, gridded: an overlap's roof looked for among its neighbours only)
     CELL = 256
