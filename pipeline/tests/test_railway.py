@@ -146,3 +146,12 @@ def test_the_line_runs_on_a_little_past_its_last_stations_on_the_map_and_no_furt
     out = build_railway(normalise_railway(raw, to_bng, "x"), wide)
     xs = out["line"][0::2]
     assert min(xs) == pytest.approx(5000 - RUN_ON, abs=1) and max(xs) == pytest.approx(25000 + RUN_ON, abs=1)
+
+
+def test_a_region_with_no_railway_snapshot_gets_no_railway_not_a_failed_build(tmp_path, cfg):
+    """A terrain-only region (no OpenStreetMap: the county-scale test region) has no railway snapshot: its railway
+    is none, as a region whose snapshot holds no line is."""
+    from ardudwy_pipeline.railway import railway_from
+
+    out = railway_from(tmp_path / "osm" / "osm-railway.json", cfg)
+    assert out["line"] == [] and out["stations"] == []

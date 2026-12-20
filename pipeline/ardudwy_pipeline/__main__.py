@@ -217,10 +217,10 @@ def cmd_railway() -> None:
     """Write the region's railway.json from the railway snapshot."""
     import json
 
-    from .railway import build_railway
+    from .railway import railway_from
 
     cfg = _region()[0]
-    out = build_railway(json.loads(_snapshot("osm-railway.json").read_text(encoding="utf-8")), cfg)
+    out = railway_from(_snapshot("osm-railway.json"), cfg)  # (none without a snapshot: a terrain-only region)
     (_out() / "railway.json").write_text(json.dumps(out, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"line of {len(out['line']) // 2} points, {len(out['stations'])} stations written to {_out() / "railway.json"}")
 

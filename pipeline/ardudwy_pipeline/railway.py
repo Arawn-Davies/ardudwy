@@ -192,3 +192,15 @@ def build_railway(snap: dict, cfg) -> dict:
         "loops": [{"points": [v for p in lp for v in world(*p)], "ref": loop_ref(lp)} for lp in loops],
         "sidings": [[v for p in sd["points"] for v in world(*p)] for sd in snap.get("sidings", [])],
     }
+
+
+def railway_from(snapshot, cfg) -> dict:
+    """The region's railway from its railway snapshot (refresh-railway's); none (no line, no stations) if it has
+    no snapshot: a terrain-only region, made without OpenStreetMap."""
+    import json
+    from pathlib import Path
+
+    path = Path(snapshot)
+    if not path.exists():
+        return build_railway({"rails": [], "stations": [], "platforms": [], "crossings": [], "sidings": []}, cfg)
+    return build_railway(json.loads(path.read_text(encoding="utf-8")), cfg)

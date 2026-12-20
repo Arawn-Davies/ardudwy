@@ -15,7 +15,9 @@ from ardudwy_pipeline.__main__ import load_region, main, parse_args
 def test_the_default_region_is_todays_world():
     cfg, pack = load_region("gogledd-cymru")
     assert (cfg.origin_e, cfg.origin_n, cfg.tile_size) == (258100, 331250, 256)
-    assert len(cfg.areas) == 34
+    # Ardudwy's 34, and Phase 3's: Cadair Idris and Dolgellau
+    assert len(cfg.areas) == 35
+    assert (269000, 310500, 275500, 319500) in cfg.areas
     assert pack == Path("regions/gogledd-cymru")
 
 
