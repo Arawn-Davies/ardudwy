@@ -88,10 +88,13 @@ def _rectangle(e: np.ndarray, n: np.ndarray):
     return corners + corners[:1], fill
 
 
-def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=()) -> list:
+def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=(), inner=(False, False, False, False)) -> list:
     """Closed BNG rectangles for roofs in `window` (e_min, n_min, e_max, n_max)
     that no outline in `mapped` covers and whose centre is in no outline of
-    `avoid` (woodland), sorted north to south then west to east."""
+    `avoid` (woodland), sorted north to south then west to east. `inner`: which
+    of the window's west, south, east and north edges are cuts inside a bigger
+    one (find_unmapped_buildings_in_pieces): a roof touching one is left to the
+    piece across it, which sees it whole."""
     e_min, n_min, e_max, n_max = window
     cols, rows = int(e_max - e_min), int(n_max - n_min)
     args = (e_min + 0.5, n_max - 0.5, 1.0, cols, rows)
@@ -130,11 +133,14 @@ def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=()
     roof = _dilate(_erode(roof), 1) & roof  # drop specks and threads
 
     found = []
+    cut_w, cut_s, cut_e, cut_n = inner
     for cells in _components(roof):
         if not MIN_AREA <= len(cells) <= MAX_AREA:
             continue
         js = np.array([c[0] for c in cells])
         is_ = np.array([c[1] for c in cells])
+        if (cut_w and is_.min() == 0) or (cut_e and is_.max() == cols - 1) or (cut_n and js.min() == 0) or (cut_s and js.max() == rows - 1):
+            continue
         outline, fill = _rectangle(ee[js, is_], nn[js, is_])
         if fill < MIN_FILL:
             continue
@@ -154,5 +160,33 @@ def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=()
                for e0, e1, n0, n1, a, holes in boxed):
             continue
         found.append(outline)
+    found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
+    return found
+
+
+PIECE, PIECE_OVERLAP = 6000, 200  # metres: a piece of a big area read at once, and how far pieces overlap
+
+
+def find_unmapped_buildings_in_pieces(dsm: Path, dtm: Path, window, mapped: list, avoid=(), piece=PIECE, overlap=PIECE_OVERLAP) -> list:
+    """find_unmapped_buildings over a window of any size, a piece at a time (a
+    county at 1 m is billions of cells: one window ran out of memory). Pieces
+    overlap by more than any roof found is across; a roof at a cut is left to
+    the piece across it, and what one piece finds counts as mapped for the
+    next, so each is found whole and once. The same result as one window."""
+    e_min, n_min, e_max, n_max = window
+    if e_max - e_min <= piece and n_max - n_min <= piece:
+        return find_unmapped_buildings(dsm, dtm, window, mapped, avoid)
+    # the outlines' boxes, once: each piece is given only the ones that reach it
+    boxes = np.array([(min(q[0] for q in o), min(q[1] for q in o), max(q[0] for q in o), max(q[1] for q in o)) for o in mapped]) if mapped else np.zeros((0, 4))
+    step = piece - overlap
+    starts = lambda lo, hi: [lo + k * step for k in range(max(1, math.ceil((hi - lo - overlap) / step)))]
+    found: list = []
+    for top in sorted({min(n_max, s + piece) for s in starts(n_min, n_max)}, reverse=True):
+        for west in starts(e_min, e_max):
+            p = (west, max(n_min, top - piece), min(e_max, west + piece), top)
+            near = np.nonzero((boxes[:, 0] <= p[2]) & (boxes[:, 2] >= p[0]) & (boxes[:, 1] <= p[3]) & (boxes[:, 3] >= p[1]))[0] if len(boxes) else []
+            given = [mapped[k] for k in near] + found
+            inner = (p[0] > e_min, p[1] > n_min, p[2] < e_max, p[3] < n_max)
+            found += find_unmapped_buildings(dsm, dtm, p, given, avoid, inner)
     found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
     return found

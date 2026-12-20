@@ -174,16 +174,16 @@ def test_recovery_searches_each_detailed_area_not_the_box_round_them_all(cfg, ra
     # window (within the tiles) is searched instead, and a roof in two areas' overlap is found once
     from dataclasses import replace
 
-    from ardudwy_pipeline import buildings
+    from ardudwy_pipeline import roofs
 
     windows = []
-    real = buildings.find_unmapped_buildings
+    real = roofs.find_unmapped_buildings
 
-    def spy(dsm, dtm, window, mapped, avoid=()):
+    def spy(dsm, dtm, window, mapped, avoid=(), inner=(False, False, False, False)):
         windows.append(window)
-        return real(dsm, dtm, window, mapped, avoid)
+        return real(dsm, dtm, window, mapped, avoid, inner)
 
-    monkeypatch.setattr(buildings, "find_unmapped_buildings", spy)
+    monkeypatch.setattr(roofs, "find_unmapped_buildings", spy)
     e0, n0 = cfg.origin_e, cfg.origin_n
     split = replace(cfg, areas=((e0 - 300, n0 - 300, e0 + 8, n0 + 300), (e0 - 2, n0 - 300, e0 + 300, n0 + 300)))
     out = build_buildings(snap(way(8, square(40, 40), building="yes")), split, *rasters, recover=True)

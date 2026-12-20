@@ -9,7 +9,7 @@ from .config import WorldConfig
 from .geometry import area as _area
 from .grid import _areas, bng_to_world, on_tiles
 from .roads import CARRIAGEWAYS, EDGE_MARGIN, road_kind, tile_extent
-from .roofs import find_unmapped_buildings
+from .roofs import find_unmapped_buildings_in_pieces
 from .geometry import inside as _inside
 from .terrain import sample_grid
 
@@ -200,7 +200,8 @@ def build_buildings(
             w = (max(window[0], a_e0), max(window[1], a_n0), min(window[2], a_e1), min(window[3], a_n1))
             if w[2] - w[0] < 1 or w[3] - w[1] < 1:
                 continue
-            found += find_unmapped_buildings(dsm, dtm, w, mapped + found, woodland)
+            # (a big area, a county, a piece at a time: as one window it was billions of cells, more than memory)
+            found += find_unmapped_buildings_in_pieces(dsm, dtm, w, mapped + found, woodland)
         # (not one standing on a road: a lorry, a van, a tree over it)
         carriageways = [
             (*a, *b, drawn[1] / 2)
