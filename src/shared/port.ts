@@ -226,6 +226,10 @@ export type View = {
 const LOOK_SPEED = 2.4; // radians a second at full stick
 const MPH = 2.23694; // metres per second to miles per hour
 
+/** A new game's car, put beside you before there were roads: parked on the road near you once the town's made
+ * (as the web game's new game brings it), unless it's been moved or restored from a save. Set by createPlayer. */
+let settleCar: () => void = () => {};
+
 /** You, as the combat sees you: the controls it asks (where you are, on foot or driving, which way you
  * face, your car, putting you somewhere) and the camera it aims along. Set by createPlayer. */
 let you:
@@ -1017,6 +1021,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       yaw = sv.yaw;
       pitch = sv.pitch;
       if (sv.car) {
+        settleCar = () => {}; // (where you left it)
         car = newCar(sv.car.x, sv.car.z, sv.car.heading);
         car.damage = sv.car.damage ?? 0;
         stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
@@ -1260,6 +1265,11 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     car.damage = damage;
     stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
     return "beside you";
+  };
+  const carStart = { x: car.x, z: car.z };
+  settleCar = () => {
+    if (mode !== "drive" && car.x === carStart.x && car.z === carStart.z) parkNear(walker.pos.x, walker.pos.z, true);
+    settleCar = () => {};
   };
   const summon = () => {
     // in an aircraft: the airfield's tug, to tow you out to the end of the runway (as the web game's)
@@ -2558,6 +2568,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
   const traffic = createTraffic(roads, (x, z, y) => floorAt(x, z, y));
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
   placeBikesNow(roads, ground);
+  settleCar(); // (a new game's car, on the road near you now there are roads)
   // packets lie indoors too, a third of the houses with a door (the buildings are read before the town)
   loot = createLoot(ground);
   loot.hold(roads, buildings, (b) => floorLevel(b as Building, floorAt));
