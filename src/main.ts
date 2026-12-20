@@ -531,7 +531,14 @@ async function start(): Promise<void> {
   const placeSigns = () => {
     for (const sg of signs) {
       scene.remove(sg);
-      sg.traverse((o) => ((o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined)?.map?.dispose());
+      // (each sign's board, edge and posts are its own: geometry, material and the painted name, all let go)
+      sg.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose();
+        const mat = m.material as THREE.MeshBasicMaterial | undefined;
+        mat?.map?.dispose();
+        mat?.dispose?.();
+      });
     }
     signs.length = 0;
     for (const pub of PUBS) {
@@ -1175,7 +1182,12 @@ async function start(): Promise<void> {
   // when a sector of the map comes or goes: each house's own, the same whichever others are loaded.)
   let clutterMeshes: THREE.InstancedMesh[] = [];
   const placeClutterNow = () => {
-    for (const m of clutterMeshes) scene.remove(m);
+    // (each placing's geometries are its own: let go on the GPU too, or every sector change kept a set)
+    for (const m of clutterMeshes) {
+      scene.remove(m);
+      m.geometry.dispose();
+      m.dispose();
+    }
     clutterMeshes = [];
     clutterSolids.length = 0;
     clutterNear.length = 0;
@@ -1568,7 +1580,9 @@ async function start(): Promise<void> {
     for (const o of [posts, heads, pools?.ground.mesh, pools?.glow.mesh]) {
       if (!o) continue;
       scene.remove(o);
-      if (o !== posts && o !== heads) (o as THREE.Mesh).geometry.dispose();
+      // (the posts share one geometry, kept; the heads' and the pools' are each placing's own)
+      if (o !== posts) (o as THREE.Mesh).geometry.dispose();
+      if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
     }
     lamps = placeStreetLights(world.roads);
     const postMesh = new THREE.InstancedMesh(postGeo, postMaterial, lamps.length);
