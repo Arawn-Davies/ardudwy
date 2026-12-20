@@ -257,6 +257,50 @@ def parse_args(argv: list[str]) -> tuple[str, str] | None:
     return rest[0], region_id
 
 
+def _cached_checksum(suffix: str):
+    """A LiDAR window's checksum, worked out by downloading it once into the cache under the name its source will
+    have ("<wales|england>-<dtm|dsm>-1m-<suffix>"): `fetch` then finds it intact and doesn't download it again."""
+    from .fetch import _pixels_sha256, _whole, download_window
+    from .starter import EA_DSM, EA_DTM, WALES_DSM, WALES_DTM
+
+    def checksum(url: str, window: tuple[int, int, int, int]) -> str:
+        name = {WALES_DTM: "wales-dtm", WALES_DSM: "wales-dsm", EA_DTM: "england-dtm", EA_DSM: "england-dsm"}[url]
+        dest = CACHE / f"{name}-1m-{suffix}.tif"
+        CACHE.mkdir(parents=True, exist_ok=True)
+        if dest.exists() and not _whole(dest):
+            dest.unlink()  # (kept from a run that stopped, but not whole)
+        if not dest.exists():
+            download_window(url, window, dest)
+        from osgeo import gdal
+
+        return _pixels_sha256(gdal.Open(str(dest)))
+
+    return checksum
+
+
+def cmd_add_area(argv: list[str]) -> int:
+    """`add-area --region ID NAME E0 N0 E1 N1 [--note TEXT]`: a detailed area added to the region (areas.py)."""
+    from .areas import add_area
+
+    note = ""
+    if "--note" in argv:
+        k = argv.index("--note")
+        note = " ".join(argv[k + 1 : k + 2])
+        argv = argv[:k] + argv[k + 2 :]
+    region = DEFAULT_REGION
+    if "--region" in argv:
+        k = argv.index("--region")
+        region = argv[k + 1]
+        argv = argv[:k] + argv[k + 2 :]
+    if len(argv) != 6:
+        print("usage: python -m ardudwy_pipeline add-area --region ID NAME E0 N0 E1 N1 [--note TEXT]", file=sys.stderr)
+        return 2
+    name, box = argv[1], tuple(int(v) for v in argv[2:6])
+    add_area(REGIONS / region, name, box, checksum=_cached_checksum(name), note=note)
+    print(f"area {name} {box} added to {region}; next: refresh-osm, fetch, build (each --region {region})")
+    return 0
+
+
 def cmd_new_region(argv: list[str]) -> int:
     """`new-region ID --bounds E0 N0 E1 N1 [--origin E N]`: a new region pack under regions/ (starter.py)."""
     from .starter import new_region
@@ -271,22 +315,7 @@ def cmd_new_region(argv: list[str]) -> int:
     if len(argv) < 2 or argv[1].startswith("--") or not bounds or len(bounds) != 4 or ("--origin" in argv and (not origin or len(origin) != 2)):
         print("usage: python -m ardudwy_pipeline new-region ID --bounds E0 N0 E1 N1 [--origin E N]", file=sys.stderr)
         return 2
-    from .fetch import _pixels_sha256, download_window
-    from .starter import EA_DSM, EA_DTM, WALES_DSM, WALES_DTM
-
-    def checksum(url: str, window: tuple[int, int, int, int]) -> str:
-        # each LiDAR window downloaded once, into the cache under the name its source will have, and hashed there:
-        # `fetch` then finds it intact and doesn't download it again
-        name = {WALES_DTM: "wales-dtm", WALES_DSM: "wales-dsm", EA_DTM: "england-dtm", EA_DSM: "england-dsm"}[url]
-        dest = CACHE / f"{name}-1m-{argv[1]}.tif"
-        CACHE.mkdir(parents=True, exist_ok=True)
-        if not dest.exists():
-            download_window(url, window, dest)
-        from osgeo import gdal
-
-        return _pixels_sha256(gdal.Open(str(dest)))
-
-    pack = new_region(argv[1], tuple(bounds), tuple(origin) if origin else None, REGIONS, checksum=checksum)
+    pack = new_region(argv[1], tuple(bounds), tuple(origin) if origin else None, REGIONS, checksum=_cached_checksum(argv[1]))
     print(f"{pack} written; next: refresh-osm, refresh-places, refresh-railway, fetch, build (each --region {argv[1]})")
     return 0
 
@@ -295,6 +324,8 @@ def main(argv: list[str]) -> int:
     global REGION
     if argv and argv[0] == "new-region":
         return cmd_new_region(argv)
+    if argv and argv[0] == "add-area":
+        return cmd_add_area(argv)
     parsed = parse_args(argv)
     if parsed is None:
         print(f"usage: python -m ardudwy_pipeline [--region ID] {{{'|'.join(COMMANDS)}}}", file=sys.stderr)
