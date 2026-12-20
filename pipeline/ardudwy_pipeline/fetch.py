@@ -155,7 +155,9 @@ def _wcs_window(url: str, window: tuple[int, int, int, int], dest: Path) -> Path
     def one(k: int) -> None:
         # (a piece kept from a run that stopped part way isn't asked for again: written whole, then named)
         if files[k].exists():
-            return
+            if _whole(files[k]):
+                return
+            files[k].unlink()  # (kept by a run that stopped, but not whole: fetched again)
         half = files[k].with_name(files[k].name + ".part")
         for attempt in range(10):
             half.write_bytes(_wcs_get(endpoint, coverage, boxes[k]))
@@ -218,7 +220,9 @@ def download_window(raster: str | Path, window: tuple[int, int, int, int], dest:
     def one(k: int) -> None:
         # (a band kept from a run that stopped part way isn't read again; one that fails is tried again, a while on)
         if files[k].exists():
-            return
+            if _whole(files[k]):
+                return
+            files[k].unlink()  # (kept by a run that stopped, but not whole: fetched again)
         half = files[k].with_name(files[k].name + ".part")
         for attempt in range(5):
             try:

@@ -418,3 +418,30 @@ def test_a_band_written_short_is_read_again(plane, tmp_path, monkeypatch):
     from osgeo import gdal
 
     assert fetch._pixels_sha256(gdal.Open(str(dest))) == fetch.window_sha256(plane, window)
+
+
+def test_a_kept_piece_that_doesnt_read_whole_is_fetched_again(plane, tmp_path, monkeypatch):
+    from osgeo import gdal
+
+    from ardudwy_pipeline import fetch
+
+    asked = []
+
+    def fake_get(endpoint, coverage, box):
+        asked.append(box)
+        e0, n0, e1, n1 = box
+        out = tmp_path / f"piece-{e0}-{n0}.tif"
+        gdal.Translate(str(out), str(plane), format="GTiff", projWin=(e0, n1, e1, n0))
+        return out.read_bytes()
+
+    monkeypatch.setattr(fetch, "_wcs_get", fake_get)
+    monkeypatch.setattr(fetch, "WCS_PIECE", 100)
+    (tmp_path / "out").mkdir()
+    dest = tmp_path / "out" / "w.tif"
+    pieces = tmp_path / "out" / ".w.tif.pieces"
+    pieces.mkdir()
+    (pieces / "0.tif").write_bytes(b"II*\0 a piece cut short by an earlier run")
+    window = (258000, 331200, 258200, 331300)
+    fetch.download_window("wcs:https://example.test/wcs#cov", window, dest)
+    assert len(asked) == 2  # (the broken one fetched again, with the other)
+    assert fetch._pixels_sha256(gdal.Open(str(dest))) == fetch.window_sha256(plane, window)
