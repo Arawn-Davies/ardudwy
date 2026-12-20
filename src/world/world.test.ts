@@ -633,13 +633,18 @@ test("held by sector: only the sectors near you are in the world, and they come 
   expect(world.buildings.map((b) => b.id)).toEqual([10]);
   const v0 = world.layersVersion();
   // into the next sector: it's fetched and laid out (the first still held, within a sector's width)
-  world.update(S + 1000, 100);
-  await new Promise((r) => setTimeout(r, 20));
+  // (laid out a layer at a time as you go: waited for till it's done, the game asking each frame)
+  const laidOut = async (x: number, z: number, after: number) => {
+    for (let i = 0; i < 200 && world.layersVersion() <= after; i++) {
+      world.update(x, z);
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
+  await laidOut(S + 1000, 100, v0);
   expect(world.layersVersion()).toBeGreaterThan(v0);
   expect(world.roads.map((r) => r.id)).toEqual(["1:0", "2:0"]);
   // on to the third: the first, now well behind, is dropped, with its chunks
-  world.update(2 * S + 1000, 100);
-  await new Promise((r) => setTimeout(r, 20));
+  await laidOut(2 * S + 1000, 100, world.layersVersion());
   expect(world.roads.map((r) => r.id)).toEqual(["2:0", "3:0"]);
   expect(world.buildings.map((b) => b.id)).toEqual([11, 12]);
   // (the dropped sector's roads and buildings, not the ground: tiles stream by their own rule)

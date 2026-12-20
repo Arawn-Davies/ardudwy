@@ -2535,26 +2535,57 @@ async function start(): Promise<void> {
   // a sector of the map come or gone (world.ts lays its layers out again): what's made from them, made again; the
   // people and the traffic put on the new networks where they were
   let seenLayers = world.layersVersion();
-  const relayer = () => {
-    seenLayers = world.layersVersion();
-    clutterSolids.length = 0; // (placed again below, and added to the obstacles then: placeClutterNow)
-    airTops = buildTopIndex(world.solid, world.solidTops, SOLID_CHUNK);
-    spans = new Map(world.solid.map((f, k) => [f, { bottom: world.solidBottoms[k], top: world.solidTops[k] }]));
-    buildingIndex = buildObstacleIndex(world.solid, SOLID_CHUNK);
-    solidThings(); // (the obstacles you walk and drive into, with the clutter and the shelters)
-    const land = publicLand(world);
-    zone.setInside(land.inReservoir);
-    publicRoads = land.publicRoads;
-    groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
-    walkNetwork.setRoads(publicRoads);
-    rehomeStranded(pedestrians, walkGraph, walkNetwork.nearest);
-    trafficSystem.setRoads(publicRoads);
-    roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
-    placeLamps();
-    placeClutterNow();
-    if (obstacles) addToIndex(obstacles, clutterSolids); // (the clutter's solids, placed again: the jump's index shares the cells)
-    pubNames = pubNamesOf(world.buildings);
-    placeSigns();
+  // (a step a frame, not seconds in one: see relayer)
+  const relayerSteps: (() => void)[] = [
+    () => {
+      seenLayers = world.layersVersion();
+      clutterSolids.length = 0; // (placed again below, and added to the obstacles then: placeClutterNow)
+      airTops = buildTopIndex(world.solid, world.solidTops, SOLID_CHUNK);
+      spans = new Map(world.solid.map((f, k) => [f, { bottom: world.solidBottoms[k], top: world.solidTops[k] }]));
+      buildingIndex = buildObstacleIndex(world.solid, SOLID_CHUNK);
+    },
+    () => solidThings(), // (the obstacles you walk and drive into, with the shelters; the clutter's added below)
+    () => {
+      const land = publicLand(world);
+      zone.setInside(land.inReservoir);
+      publicRoads = land.publicRoads;
+      groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
+    },
+    () => {
+      walkNetwork.setRoads(publicRoads);
+      rehomeStranded(pedestrians, walkGraph, walkNetwork.nearest);
+    },
+    () => {
+      trafficSystem.setRoads(publicRoads);
+      roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
+    },
+    () => placeLamps(),
+    () => {
+      placeClutterNow();
+      if (obstacles) addToIndex(obstacles, clutterSolids); // (the clutter's solids, placed again: the jump's index shares the cells)
+    },
+    () => {
+      pubNames = pubNamesOf(world.buildings);
+      placeSigns();
+    },
+  ];
+  /** A sector come or gone (world.ts laid its layers out again): what's made from them made again, a step a frame
+   * (each a fraction of a second, where all at once stalled the game for one or two); the people and traffic put on
+   * the new networks where they were. One at a time: a newer change is taken up when this one's done. */
+  let relayerBusy = false;
+  const relayer = async () => {
+    relayerBusy = true;
+    try {
+      for (const step of relayerSteps) {
+        step();
+        await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+      }
+    } catch (e) {
+      console.error("relayer", e);
+      seenLayers = -1; // (tried again next frame)
+    } finally {
+      relayerBusy = false;
+    }
   };
   // what the third-person camera stops short of: the solids, with their heights, and the vehicles near you
   controls.setCameraProbe(() => {
@@ -2718,7 +2749,7 @@ async function start(): Promise<void> {
     followSun(focus.x, focus.y, focus.z);
     // build what's come into range (a couple of pieces a frame, nearest first) and free what's far behind
     world.update(camera.position.x, camera.position.z, gfx.distance); // detailed ground fetched near you (as far as things are drawn), dropped far away
-    if (world.layersVersion() !== seenLayers) relayer(); // (a sector come or gone: the networks and indices made again)
+    if (!relayerBusy && world.layersVersion() !== seenLayers) void relayer(); // (a sector come or gone: the networks and indices made again)
     streamChunks(world.chunks, camera.position.x, camera.position.z, gfx.distance, CHUNKS_PER_FRAME);
     // what you have taken, and what you pick up
     stepHabit(habit, dt);

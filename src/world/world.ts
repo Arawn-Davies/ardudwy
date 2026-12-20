@@ -1026,225 +1026,246 @@ export async function loadWorld(
   /** Bumped each time the layers are laid out again: whoever indexes the solids or roads rebuilds then. */
   let layersVersion = 0;
 
-  /** Lay out every layer from the sectors held now. */
-  const layout = () => {
-    next = new Map();
-    // the roads: drawn tile by tile; bridges' decks; the ways that pass under them
-    if (manifest.roads) {
-      try {
-        const roads = parseRoads({ roads: merged("roads") });
-        roadList = roads;
-        levelWays = buildBridges(roads.filter((r) => !r.bridge).map((r) => ({ points: r.points, width: r.width })), () => 0, -100);
-        roadBridgeLines.length = 0;
-        addBridges(roads.filter((r) => r.bridge).map((r) => ({ points: r.points, width: r.width + 1 })));
-        for (const surface of ["paved", "track", "path"] as const) {
-          const some = roads.filter((r) => surfaceOf(r.kind) === surface);
-          const material = roadMaterials[surface];
-          for (const [key, list] of byTile(some)) {
-            const build = () => {
-              const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT), material);
-              mesh.name = `roads:${surface}:${key}`;
-              return shade(mesh);
-            };
-            put("roads", `${surface}:${key}`, idsOf(list as { id: string }[]) + list.map((l) => l.points.length).join(","), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: roadGroup, ...chunkCentre(key), range: ROAD_RANGE, ready: groundReady(key), tile: key });
-          }
-        }
-      } catch (e) {
-        failed.push({ key: "roads", reason: reasonOf(e) });
-      }
-      commit("roads");
-    }
-
-    // the lakes: one mesh, made again when they change
-    if (manifest.water) {
-      try {
-        const bodies = parseWater({ water: merged("water") });
-        waterList = bodies;
-        const sig = idsOf(bodies as unknown as { id: number }[]);
-        if (sig !== waterSig) {
-          waterSig = sig;
-          if (waterMesh) {
-            group.remove(waterMesh);
-            waterMesh.geometry.dispose();
-          }
-          const mesh = new THREE.Mesh(
-            buildWaterGeometry(bodies, WATER_LIFT),
-            new THREE.MeshStandardMaterial({ color: WATER_COLOUR, roughness: 0.35, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-          );
-          mesh.name = "water";
-          (mesh.material as THREE.MeshStandardMaterial).name = "water"; // (its look: the bake tags the lakes with it, drawn as water natively too)
-          addWaterLook(mesh.material as THREE.MeshStandardMaterial, WATER);
-          shade(mesh);
-          // (among the world's groups where it always was: after the roads, before the plants)
-          group.add(mesh);
-          const before = group.children.indexOf(vegetationGroup);
-          if (before >= 0) {
-            group.children.pop();
-            group.children.splice(before, 0, mesh);
-          }
-          waterMesh = mesh;
-        }
-      } catch (e) {
-        failed.push({ key: "water", reason: reasonOf(e) });
-      }
-    }
-
-    // trees and bushes, by chunk
-    if (manifest.vegetation) {
-      for (const [kind, name] of PLANT_KINDS) {
+  /** Lay out every layer from the sectors held now: each layer a step (layoutSteps), run one after another. */
+  const layoutSteps = (): (() => void)[] => [
+    () => {
+      next = new Map();
+    },
+    () => {
+      // the roads: drawn tile by tile; bridges' decks; the ways that pass under them
+      if (manifest.roads) {
         try {
-          const plants = mergedPlants(name);
-          if (kind === "tree") treeList = plants;
-          const count = plants.length / 3;
-          if (count === 0) continue;
-          const records = Array.from({ length: count }, (_, i) => i);
-          const byChunk = groupByChunk(records, (i) => ({ x: plants[i * 3], z: plants[i * 3 + 1] }), tileSize);
-          for (const [key, list] of byChunk) {
-            const some = new Float32Array(list.length * 3);
-            list.forEach((i, k) => some.set(plants.subarray(i * 3, i * 3 + 3), k * 3));
-            const build = () => {
-              const mesh = buildVegetationMesh(some, groundHeight, kind);
-              mesh.name = `vegetation:${name}:${key}`;
-              return shade(mesh);
-            };
-            put("vegetation", `${name}:${key}`, `${list.length}:${some[0]}:${some[some.length - 1]}`, { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: vegetationGroup, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE, ready: groundReady(key), tile: key });
+          const roads = parseRoads({ roads: merged("roads") });
+          roadList = roads;
+          levelWays = buildBridges(roads.filter((r) => !r.bridge).map((r) => ({ points: r.points, width: r.width })), () => 0, -100);
+          roadBridgeLines.length = 0;
+          addBridges(roads.filter((r) => r.bridge).map((r) => ({ points: r.points, width: r.width + 1 })));
+          for (const surface of ["paved", "track", "path"] as const) {
+            const some = roads.filter((r) => surfaceOf(r.kind) === surface);
+            const material = roadMaterials[surface];
+            for (const [key, list] of byTile(some)) {
+              const build = () => {
+                const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT), material);
+                mesh.name = `roads:${surface}:${key}`;
+                return shade(mesh);
+              };
+              put("roads", `${surface}:${key}`, idsOf(list as { id: string }[]) + list.map((l) => l.points.length).join(","), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: roadGroup, ...chunkCentre(key), range: ROAD_RANGE, ready: groundReady(key), tile: key });
+            }
           }
         } catch (e) {
-          failed.push({ key: `vegetation:${name}`, reason: reasonOf(e) });
+          failed.push({ key: "roads", reason: reasonOf(e) });
         }
+        commit("roads");
       }
-      commit("vegetation");
-    }
-
-    // the buildings: their solids (the castle's after them), drawn tile by tile
-    if (manifest.buildings) {
-      try {
-        // (each measured up from its floor: on a slope, its rooms and its uphill wall keep their height)
-        // (a row of houses mapped as one building split into its houses, terraces.ts)
-        // (and its door no more steps above the road's edge than fit before the road: a flight never runs across it)
-        const all = splitTerraces(parseBuildings({ buildings: merged("buildings") })).map(floorForDoor(roadList, groundHeight));
-        // (whether a point's on a road, a footway, a path or public steps: a door's flight stops at the kerb)
-        const kerb = roadRoom(roadList, 1, "every way");
-        onRoad = (x: number, z: number) => kerb(x, z).room === 0;
-        const bs: number[][] = [], bTops: number[] = [], bBottoms: number[] = [];
-        for (const building of all) {
-          // a canopy (a roof on posts): its roof raised off the ground, walked and driven under, and its posts
-          const canopy = canopySolids(building);
-          if (canopy.length) {
-            for (const c of canopy) {
-              bs.push(c.points);
-              bBottoms.push(c.bottom);
-              bTops.push(c.top);
+    },
+    () => {
+      // the lakes: one mesh, made again when they change
+      if (manifest.water) {
+        try {
+          const bodies = parseWater({ water: merged("water") });
+          waterList = bodies;
+          const sig = idsOf(bodies as unknown as { id: number }[]);
+          if (sig !== waterSig) {
+            waterSig = sig;
+            if (waterMesh) {
+              group.remove(waterMesh);
+              waterMesh.geometry.dispose();
             }
-            continue;
+            const mesh = new THREE.Mesh(
+              buildWaterGeometry(bodies, WATER_LIFT),
+              new THREE.MeshStandardMaterial({ color: WATER_COLOUR, roughness: 0.35, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+            );
+            mesh.name = "water";
+            (mesh.material as THREE.MeshStandardMaterial).name = "water"; // (its look: the bake tags the lakes with it, drawn as water natively too)
+            addWaterLook(mesh.material as THREE.MeshStandardMaterial, WATER);
+            shade(mesh);
+            // (among the world's groups where it always was: after the roads, before the plants)
+            group.add(mesh);
+            const before = group.children.indexOf(vegetationGroup);
+            if (before >= 0) {
+              group.children.pop();
+              group.children.splice(before, 0, mesh);
+            }
+            waterMesh = mesh;
           }
-          bs.push(building.points);
-          bBottoms.push(-Infinity);
-          bTops.push(building.top);
-          // the steps up to its door: solid, walked up (each a riser), standing on the ground below (not down to
-          // the ground's bottom: the walk network's paths go past them)
-          for (const st of doorSteps(building, groundHeight, onRoad)) {
-            bs.push(st.points);
-            bBottoms.push(st.bottom);
-            bTops.push(st.top);
-          }
+        } catch (e) {
+          failed.push({ key: "water", reason: reasonOf(e) });
         }
-        solid.splice(0, buildingSolids, ...bs);
-        solidTops.splice(0, buildingSolids, ...bTops);
-        solidBottoms.splice(0, buildingSolids, ...bBottoms);
-        buildingSolids = bs.length;
-        buildingList = all;
-        const byChunk = groupByChunk(all, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
-        for (const [key, list] of byChunk) {
-          const build = () => {
-            const holesFor = (b: Building) => facadeLayout(b, groundHeight).windows;
-            const { walls: wallsOnly, roofs, stacks } = buildBuildingGeometries(list, BUILDING_FOOTING, holesFor);
-            const walls = stacks.getAttribute("position").count ? mergeGeometries([wallsOnly, stacks])! : wallsOnly; // (the chimneys, in the walls' stone)
-            const wallMesh = new THREE.Mesh(walls, wallMaterial);
-            wallMesh.name = `buildings:walls:${key}`;
-            const roofMesh = new THREE.Mesh(roofs, roofMaterial);
-            roofMesh.name = `buildings:roofs:${key}`;
-            const facade = buildFacadeGeometries(list, groundHeight, onRoad);
-            const glassMesh = new THREE.Mesh(facade.glass, glassMaterial);
-            glassMesh.name = `buildings:glass:${key}`;
-            // window frames and doors in one mesh (the frames painted by vertex colour): one draw, not two;
-            // and only drawn near enough to see (past that they're a pixel or less)
-            const frames = facade.frames;
-            const n = frames.attributes.position.count;
-            const rgb = new Float32Array(n * 3);
-            for (let i = 0; i < n; i++) rgb.set([FRAME_COLOUR.r, FRAME_COLOUR.g, FRAME_COLOUR.b], i * 3);
-            frames.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
-            const trimMesh = new THREE.Mesh(mergeGeometries([frames, facade.doors, facade.steps]) ?? facade.doors, doorMaterial); // (and the steps up to the doors, slate)
-            trimMesh.name = `buildings:trim:${key}`;
-            frames.dispose();
-            trims.push({ mesh: trimMesh, ...chunkCentre(key) }); // (its chunk is added to the scene as soon as it's built)
-            const piece = new THREE.Group();
-            piece.name = `buildings:${key}`;
-            piece.add(wallMesh, roofMesh, trimMesh, glassMesh);
-            return shade(piece);
-          };
-          // built as far off as they're seen (on the coarse heights out there), and built again on the detailed
-          // heights when those come, so floors, doors and windows sit where the rooms inside them are
-          // every tile its buildings stand on (one across a tile's edge has its door and windows placed on the
-          // other tile's ground too: rebuilt when that one's detailed heights come, or a door sat up to 1.2 m off)
-          const tiles = new Set<string>();
-          for (const b of list) for (let k = 0; k < b.points.length; k += 2) tiles.add(tileKey(Math.floor(b.points[k] / tileSize), Math.floor(b.points[k + 1] / tileSize)));
-          put("buildings", key, list.map((b) => `${b.id}`).join(","), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE, tile: key, tiles });
-        }
-      } catch (e) {
-        failed.push({ key: "buildings", reason: reasonOf(e) });
       }
-      commit("buildings");
-    }
-
-    // walls, hedges and fences: never across a road (a gap wherever one crosses), a gate in every field and yard
-    if (manifest.barriers) {
-      try {
-        const airLines = airfield ? [...airfield.runways.map((r) => ({ kind: "runway", ...r })), ...airfield.taxiways.map((t) => ({ kind: "taxiway", ...t }))] : [];
-        // (and a gate where a house's flight of steps goes out through its garden wall: facades.ts doorWays)
-        const ways = doorWays(buildingList, groundHeight, onRoad);
-        // (and a gateway in each private zone's wall, where its gate hangs: the region's)
-        let all = addGates(openAtRoads(withBarbedWire(parseBarriers({ barriers: merged("barriers") })), [...roadList, ...airLines, ...ways], airfield?.aprons ?? []), roadList);
-        for (const z of region().privateZones ?? []) all = all.flatMap((b) => cutGateway(b.points, z.gate, z.gatewayHalf).map((points) => ({ ...b, points })));
-        barrierList = all;
-        const sigOf = (list: { id: string; points: number[] }[]) => list.map((b) => `${b.id}:${b.points.length}:${b.points[0]}`).join(",");
-        for (const kind of Object.keys(BARRIER_KINDS)) {
-          if (kind === "fence") continue; // fences are posts and rails, below
-          const material = barrierMaterials.get(kind)!;
-          const some = all.filter((b) => b.kind === kind);
-          for (const [key, list] of byTile(some)) {
+    },
+    () => {
+      // trees and bushes, by chunk
+      if (manifest.vegetation) {
+        for (const [kind, name] of PLANT_KINDS) {
+          try {
+            const plants = mergedPlants(name);
+            if (kind === "tree") treeList = plants;
+            const count = plants.length / 3;
+            if (count === 0) continue;
+            const records = Array.from({ length: count }, (_, i) => i);
+            const byChunk = groupByChunk(records, (i) => ({ x: plants[i * 3], z: plants[i * 3 + 1] }), tileSize);
+            for (const [key, list] of byChunk) {
+              const some = new Float32Array(list.length * 3);
+              list.forEach((i, k) => some.set(plants.subarray(i * 3, i * 3 + 3), k * 3));
+              const build = () => {
+                const mesh = buildVegetationMesh(some, groundHeight, kind);
+                mesh.name = `vegetation:${name}:${key}`;
+                return shade(mesh);
+              };
+              put("vegetation", `${name}:${key}`, `${list.length}:${some[0]}:${some[some.length - 1]}`, { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: vegetationGroup, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE, ready: groundReady(key), tile: key });
+            }
+          } catch (e) {
+            failed.push({ key: `vegetation:${name}`, reason: reasonOf(e) });
+          }
+        }
+        commit("vegetation");
+      }
+    },
+    () => {
+      // the buildings: their solids (the castle's after them), drawn tile by tile
+      if (manifest.buildings) {
+        try {
+          // (each measured up from its floor: on a slope, its rooms and its uphill wall keep their height)
+          // (a row of houses mapped as one building split into its houses, terraces.ts)
+          // (and its door no more steps above the road's edge than fit before the road: a flight never runs across it)
+          const all = splitTerraces(parseBuildings({ buildings: merged("buildings") })).map(floorForDoor(roadList, groundHeight));
+          // (whether a point's on a road, a footway, a path or public steps: a door's flight stops at the kerb)
+          const kerb = roadRoom(roadList, 1, "every way");
+          onRoad = (x: number, z: number) => kerb(x, z).room === 0;
+          const bs: number[][] = [], bTops: number[] = [], bBottoms: number[] = [];
+          for (const building of all) {
+            // a canopy (a roof on posts): its roof raised off the ground, walked and driven under, and its posts
+            const canopy = canopySolids(building);
+            if (canopy.length) {
+              for (const c of canopy) {
+                bs.push(c.points);
+                bBottoms.push(c.bottom);
+                bTops.push(c.top);
+              }
+              continue;
+            }
+            bs.push(building.points);
+            bBottoms.push(-Infinity);
+            bTops.push(building.top);
+            // the steps up to its door: solid, walked up (each a riser), standing on the ground below (not down to
+            // the ground's bottom: the walk network's paths go past them)
+            for (const st of doorSteps(building, groundHeight, onRoad)) {
+              bs.push(st.points);
+              bBottoms.push(st.bottom);
+              bTops.push(st.top);
+            }
+          }
+          solid.splice(0, buildingSolids, ...bs);
+          solidTops.splice(0, buildingSolids, ...bTops);
+          solidBottoms.splice(0, buildingSolids, ...bBottoms);
+          buildingSolids = bs.length;
+          buildingList = all;
+          const byChunk = groupByChunk(all, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
+          for (const [key, list] of byChunk) {
             const build = () => {
-              const mesh = new THREE.Mesh(buildBarrierGeometry(list, kind, groundHeight), material);
-              mesh.name = `barriers:${kind}:${key}`;
+              const holesFor = (b: Building) => facadeLayout(b, groundHeight).windows;
+              const { walls: wallsOnly, roofs, stacks } = buildBuildingGeometries(list, BUILDING_FOOTING, holesFor);
+              const walls = stacks.getAttribute("position").count ? mergeGeometries([wallsOnly, stacks])! : wallsOnly; // (the chimneys, in the walls' stone)
+              const wallMesh = new THREE.Mesh(walls, wallMaterial);
+              wallMesh.name = `buildings:walls:${key}`;
+              const roofMesh = new THREE.Mesh(roofs, roofMaterial);
+              roofMesh.name = `buildings:roofs:${key}`;
+              const facade = buildFacadeGeometries(list, groundHeight, onRoad);
+              const glassMesh = new THREE.Mesh(facade.glass, glassMaterial);
+              glassMesh.name = `buildings:glass:${key}`;
+              // window frames and doors in one mesh (the frames painted by vertex colour): one draw, not two;
+              // and only drawn near enough to see (past that they're a pixel or less)
+              const frames = facade.frames;
+              const n = frames.attributes.position.count;
+              const rgb = new Float32Array(n * 3);
+              for (let i = 0; i < n; i++) rgb.set([FRAME_COLOUR.r, FRAME_COLOUR.g, FRAME_COLOUR.b], i * 3);
+              frames.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
+              const trimMesh = new THREE.Mesh(mergeGeometries([frames, facade.doors, facade.steps]) ?? facade.doors, doorMaterial); // (and the steps up to the doors, slate)
+              trimMesh.name = `buildings:trim:${key}`;
+              frames.dispose();
+              trims.push({ mesh: trimMesh, ...chunkCentre(key) }); // (its chunk is added to the scene as soon as it's built)
+              const piece = new THREE.Group();
+              piece.name = `buildings:${key}`;
+              piece.add(wallMesh, roofMesh, trimMesh, glassMesh);
+              return shade(piece);
+            };
+            // built as far off as they're seen (on the coarse heights out there), and built again on the detailed
+            // heights when those come, so floors, doors and windows sit where the rooms inside them are
+            // every tile its buildings stand on (one across a tile's edge has its door and windows placed on the
+            // other tile's ground too: rebuilt when that one's detailed heights come, or a door sat up to 1.2 m off)
+            const tiles = new Set<string>();
+            for (const b of list) for (let k = 0; k < b.points.length; k += 2) tiles.add(tileKey(Math.floor(b.points[k] / tileSize), Math.floor(b.points[k + 1] / tileSize)));
+            put("buildings", key, list.map((b) => `${b.id}`).join(","), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE, tile: key, tiles });
+          }
+        } catch (e) {
+          failed.push({ key: "buildings", reason: reasonOf(e) });
+        }
+        commit("buildings");
+      }
+    },
+    () => {
+      // walls, hedges and fences: never across a road (a gap wherever one crosses), a gate in every field and yard
+      if (manifest.barriers) {
+        try {
+          const airLines = airfield ? [...airfield.runways.map((r) => ({ kind: "runway", ...r })), ...airfield.taxiways.map((t) => ({ kind: "taxiway", ...t }))] : [];
+          // (and a gate where a house's flight of steps goes out through its garden wall: facades.ts doorWays)
+          const ways = doorWays(buildingList, groundHeight, onRoad);
+          // (and a gateway in each private zone's wall, where its gate hangs: the region's)
+          let all = addGates(openAtRoads(withBarbedWire(parseBarriers({ barriers: merged("barriers") })), [...roadList, ...airLines, ...ways], airfield?.aprons ?? []), roadList);
+          for (const z of region().privateZones ?? []) all = all.flatMap((b) => cutGateway(b.points, z.gate, z.gatewayHalf).map((points) => ({ ...b, points })));
+          barrierList = all;
+          const sigOf = (list: { id: string; points: number[] }[]) => list.map((b) => `${b.id}:${b.points.length}:${b.points[0]}`).join(",");
+          for (const kind of Object.keys(BARRIER_KINDS)) {
+            if (kind === "fence") continue; // fences are posts and rails, below
+            const material = barrierMaterials.get(kind)!;
+            const some = all.filter((b) => b.kind === kind);
+            for (const [key, list] of byTile(some)) {
+              const build = () => {
+                const mesh = new THREE.Mesh(buildBarrierGeometry(list, kind, groundHeight), material);
+                mesh.name = `barriers:${kind}:${key}`;
+                return shade(mesh);
+              };
+              put("barriers", `${kind}:${key}`, sigOf(list), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
+            }
+          }
+          for (const [key, list] of byTile(all.filter((b) => b.kind === "barbed"))) {
+            const build = () => {
+              const { posts, wire } = buildBarbedWire(list, groundHeight);
+              const fence = new THREE.Group();
+              fence.name = `barriers:barbed:${key}`;
+              fence.add(new THREE.Mesh(posts, postMaterial), new THREE.LineSegments(wire, wireMaterial));
+              return shade(fence);
+            };
+            put("barriers", `barbed-wire:${key}`, sigOf(list), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
+          }
+          for (const [key, list] of byTile(all.filter((b) => b.kind === "fence"))) {
+            const build = () => {
+              const mesh = new THREE.Mesh(buildPostAndRail(list, groundHeight), fenceMaterial);
+              mesh.name = `barriers:fence:${key}`;
               return shade(mesh);
             };
-            put("barriers", `${kind}:${key}`, sigOf(list), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
+            put("barriers", `fence:${key}`, sigOf(list), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
           }
+        } catch (e) {
+          failed.push({ key: "barriers", reason: reasonOf(e) });
         }
-        for (const [key, list] of byTile(all.filter((b) => b.kind === "barbed"))) {
-          const build = () => {
-            const { posts, wire } = buildBarbedWire(list, groundHeight);
-            const fence = new THREE.Group();
-            fence.name = `barriers:barbed:${key}`;
-            fence.add(new THREE.Mesh(posts, postMaterial), new THREE.LineSegments(wire, wireMaterial));
-            return shade(fence);
-          };
-          put("barriers", `barbed-wire:${key}`, sigOf(list), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
-        }
-        for (const [key, list] of byTile(all.filter((b) => b.kind === "fence"))) {
-          const build = () => {
-            const mesh = new THREE.Mesh(buildPostAndRail(list, groundHeight), fenceMaterial);
-            mesh.name = `barriers:fence:${key}`;
-            return shade(mesh);
-          };
-          put("barriers", `fence:${key}`, sigOf(list), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
-        }
-      } catch (e) {
-        failed.push({ key: "barriers", reason: reasonOf(e) });
+        commit("barriers");
       }
-      commit("barriers");
+    },
+    () => {
+      layersVersion++;
+    },
+  ];
+  const layout = () => {
+    for (const step of layoutSteps()) step();
+  };
+  /** The same, a layer a frame (as you go: a sector's coming laid out without a stall of seconds). */
+  const layoutSpread = async () => {
+    for (const step of layoutSteps()) {
+      step();
+      // (a frame drawn between, where there are frames; else just the rest of the queue first)
+      await new Promise((r) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => setTimeout(r, 0)) : setTimeout(r, 0)));
     }
-    layersVersion++;
   };
 
   // the sectors round where play starts (all of them, unless the caller gives a radius), then the layers from them
@@ -1263,7 +1284,7 @@ export async function loadWorld(
     sectorsBusy = true;
     for (const [sx, sz] of drop) held.delete(`${sx}_${sz}`);
     void Promise.all(fetch.map(async ([sx, sz]) => held.set(`${sx}_${sz}`, await fetchSector(`${sx}_${sz}`))))
-      .then(() => layout())
+      .then(() => layoutSpread())
       .finally(() => (sectorsBusy = false));
   };
 
