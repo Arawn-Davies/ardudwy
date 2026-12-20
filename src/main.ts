@@ -128,7 +128,9 @@ const WORLD_URL = region().worldPath; // (the region's world, under public/regio
 const MAX_RENDER_WIDTH = 1920;
 // metres round you whose sectors of the map are held: past where anything's drawn (buildings, 3.5 km), and a
 // minute's warning of the next at a jet's speed
-const SECTOR_RADIUS = 6000;
+// metres round you whose sectors of the map are held: the furthest anything's drawn (buildings, 3.5 km) and a
+// margin to fetch ahead in (budget: 1.5 GB of heap at Harlech; 6 km held 1.62 GB)
+const SECTOR_RADIUS = 4000;
 const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
 // where a new game starts: the region's

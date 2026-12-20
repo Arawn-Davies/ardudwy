@@ -21,7 +21,7 @@ namespace {
 constexpr float FREE_FACTOR = 1.3f;
 constexpr float FREE_MARGIN = 150;
 constexpr float UNIT_CELL = 512;  // metres: the unit index's cells
-constexpr float SECTOR_RADIUS = 6000;  // metres round you whose sectors of the map are held (as the web game's)
+constexpr float SECTOR_RADIUS = 4000;  // metres round you whose sectors of the map are held (as the web game's: what's drawn, 3.5 km, and a margin)
 inline int64_t unitCell(float x, float z) {
   return (int64_t(std::floor(x / UNIT_CELL)) << 32) ^ int64_t(uint32_t(int32_t(std::floor(z / UNIT_CELL))));
 }
