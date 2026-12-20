@@ -87,6 +87,8 @@ for _k, _v in {
     "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
     "GDAL_CACHEMAX": "1024",
     "CPL_VSIL_CURL_CHUNK_SIZE": str(4 * 1024 * 1024),
+    "GDAL_HTTP_MAX_RETRY": "5",
+    "GDAL_HTTP_RETRY_DELAY": "5",
 }.items():
     if gdal.GetConfigOption(_k) is None:
         gdal.SetConfigOption(_k, _v)
@@ -108,7 +110,7 @@ def _pixels_sha256(ds) -> str:
 # England's LiDAR is the Environment Agency's WCS ("wcs:<endpoint>#<coverage id>"): it gives a few km square a
 # request (2 km: yes; 4 km: refused), so a window comes in pieces this size (metres), several at once.
 WCS_PIECE = 2000
-WCS_AT_ONCE = 4  # (8 at once, the Environment Agency's answers "too many requests")
+WCS_AT_ONCE = 2  # (8 at once, and over hours 4, the Environment Agency answers "too many requests")
 
 
 def _wcs_get(endpoint: str, coverage: str, box: tuple[int, int, int, int]) -> bytes:
@@ -122,7 +124,7 @@ def _wcs_get(endpoint: str, coverage: str, box: tuple[int, int, int, int]) -> by
     )
     import urllib.error
 
-    tries = 8
+    tries = 10
     for attempt in range(tries):
         try:
             with urllib.request.urlopen(f"{endpoint}?{query}", timeout=300) as r:
@@ -135,7 +137,7 @@ def _wcs_get(endpoint: str, coverage: str, box: tuple[int, int, int, int]) -> by
                 raise
             # waited for before asking again: as long as it says (too many requests), else longer each time
             after = e.headers.get("Retry-After") if isinstance(e, urllib.error.HTTPError) and e.headers else None
-            time.sleep(float(after) if after and after.isdigit() else min(60.0, 2.0 * 2**attempt))
+            time.sleep(float(after) if after and after.isdigit() else min(120.0, 2.0 * 2**attempt))
     raise AssertionError("unreachable")
 
 
@@ -151,22 +153,30 @@ def _wcs_window(url: str, window: tuple[int, int, int, int], dest: Path) -> Path
     files = [tmp / f"{k}.tif" for k in range(len(boxes))]
 
     def one(k: int) -> None:
-        files[k].write_bytes(_wcs_get(endpoint, coverage, boxes[k]))
+        # (a piece kept from a run that stopped part way isn't asked for again: written whole, then named)
+        if files[k].exists():
+            return
+        half = files[k].with_name(files[k].name + ".part")
+        half.write_bytes(_wcs_get(endpoint, coverage, boxes[k]))
+        os.replace(half, files[k])
 
-    try:
-        with ThreadPoolExecutor(WCS_AT_ONCE) as pool:
-            list(pool.map(one, range(len(boxes))))
-        mosaic = gdal.BuildVRT(str(tmp / "all.vrt"), [str(f) for f in files])
-        part = dest.with_name(f".{dest.name}.part")
-        out = gdal.Translate(str(part), mosaic, format="GTiff", outputType=gdal.GDT_Float32, projWin=(e0, n1, e1, n0), creationOptions=["COMPRESS=DEFLATE", "TILED=YES", "BIGTIFF=IF_SAFER"])
-        out.FlushCache()
-        out = mosaic = None
-        os.replace(part, dest)
-    finally:
-        for f in tmp.iterdir():
-            f.unlink()
-        tmp.rmdir()
+    with ThreadPoolExecutor(WCS_AT_ONCE) as pool:
+        list(pool.map(one, range(len(boxes))))
+    mosaic = gdal.BuildVRT(str(tmp / "all.vrt"), [str(f) for f in files])
+    part = dest.with_name(f".{dest.name}.part")
+    out = gdal.Translate(str(part), mosaic, format="GTiff", outputType=gdal.GDT_Float32, projWin=(e0, n1, e1, n0), creationOptions=["COMPRESS=DEFLATE", "TILED=YES", "BIGTIFF=IF_SAFER"])
+    out.FlushCache()
+    out = mosaic = None
+    os.replace(part, dest)
+    _clear(tmp)
     return dest
+
+
+def _clear(tmp: Path) -> None:
+    """A download's pieces, let go once it's whole (kept till then: a run that stops resumes from them)."""
+    for f in tmp.iterdir():
+        f.unlink()
+    tmp.rmdir()
 
 
 def download_window(raster: str | Path, window: tuple[int, int, int, int], dest: Path, parts: int = 16) -> Path:
@@ -184,22 +194,31 @@ def download_window(raster: str | Path, window: tuple[int, int, int, int], dest:
     files = [tmp / f"{i}.tif" for i in range(len(bands))]
 
     def one(k: int) -> None:
-        ds = _read_window(raster, bands[k], str(files[k]))
-        ds.FlushCache()
+        # (a band kept from a run that stopped part way isn't read again; one that fails is tried again, a while on)
+        if files[k].exists():
+            return
+        half = files[k].with_name(files[k].name + ".part")
+        for attempt in range(5):
+            try:
+                ds = _read_window(raster, bands[k], str(half))
+                ds.FlushCache()
+                ds = None
+                break
+            except Exception:
+                if attempt == 4:
+                    raise
+                time.sleep(min(120.0, 5.0 * 2**attempt))
+        os.replace(half, files[k])
 
-    try:
-        with ThreadPoolExecutor(len(bands)) as pool:
-            list(pool.map(one, range(len(bands))))
-        mosaic = gdal.BuildVRT(str(tmp / "all.vrt"), [str(f) for f in files])
-        part = dest.with_name(f".{dest.name}.part")
-        out = gdal.Translate(str(part), mosaic, format="GTiff", projWin=(e0, n1, e1, n0), creationOptions=["COMPRESS=DEFLATE", "TILED=YES", "BIGTIFF=IF_SAFER"])
-        out.FlushCache()
-        out = mosaic = None
-        os.replace(part, dest)
-    finally:
-        for f in tmp.iterdir():
-            f.unlink()
-        tmp.rmdir()
+    with ThreadPoolExecutor(len(bands)) as pool:
+        list(pool.map(one, range(len(bands))))
+    mosaic = gdal.BuildVRT(str(tmp / "all.vrt"), [str(f) for f in files])
+    part = dest.with_name(f".{dest.name}.part")
+    out = gdal.Translate(str(part), mosaic, format="GTiff", projWin=(e0, n1, e1, n0), creationOptions=["COMPRESS=DEFLATE", "TILED=YES", "BIGTIFF=IF_SAFER"])
+    out.FlushCache()
+    out = mosaic = None
+    os.replace(part, dest)
+    _clear(tmp)
     return dest
 
 

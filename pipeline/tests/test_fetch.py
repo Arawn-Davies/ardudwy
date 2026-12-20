@@ -289,3 +289,63 @@ def test_a_wcs_that_says_too_many_requests_is_waited_for_and_asked_again(monkeyp
     assert waits[0] == 7  # (as it asked)
     assert waits[1] > 0 and len(waits) == 2
     assert fetch.WCS_AT_ONCE <= 4
+
+
+def test_a_wcs_window_that_fails_part_way_keeps_its_pieces_and_a_second_run_asks_only_for_the_rest(plane, tmp_path, monkeypatch):
+    from osgeo import gdal
+
+    from ardudwy_pipeline import fetch
+
+    asked = []
+    broken = {"on": True}
+
+    def fake_get(endpoint, coverage, box):
+        asked.append(box)
+        if broken["on"] and len(asked) == 4:
+            raise OSError("the server went away")
+        e0, n0, e1, n1 = box
+        out = tmp_path / f"piece-{e0}-{n0}.tif"
+        gdal.Translate(str(out), str(plane), format="GTiff", projWin=(e0, n1, e1, n0))
+        return out.read_bytes()
+
+    monkeypatch.setattr(fetch, "_wcs_get", fake_get)
+    monkeypatch.setattr(fetch, "WCS_PIECE", 100)
+    monkeypatch.setattr(fetch, "WCS_AT_ONCE", 1)
+    window = (258000, 331200, 258250, 331390)
+    (tmp_path / "out").mkdir()
+    import pytest
+
+    with pytest.raises(OSError):
+        fetch.download_window("wcs:https://example.test/wcs#cov", window, tmp_path / "out" / "w.tif")
+    got = set(asked[:3]) | set(asked[4:])  # (all but the fourth, which failed)
+    first = len(asked)
+    broken["on"] = False
+    dest = fetch.download_window("wcs:https://example.test/wcs#cov", window, tmp_path / "out" / "w.tif")
+    again = asked[first:]
+    assert not got & set(again)  # (none it had kept asked for again)
+    assert asked[3] in again and len(set(asked)) == 6
+    assert fetch._pixels_sha256(gdal.Open(str(dest))) == fetch.window_sha256(plane, window)
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["w.tif"]
+
+
+def test_a_band_that_fails_is_tried_again_and_kept_bands_are_not_fetched_again(plane, tmp_path, monkeypatch):
+    from ardudwy_pipeline import fetch
+
+    calls = []
+    real = fetch._read_window
+
+    def flaky(raster, window, dest=""):
+        calls.append(window)
+        if len(calls) == 2:
+            raise RuntimeError("Cannot read offset/size for strile")
+        return real(raster, window, dest)
+
+    monkeypatch.setattr(fetch, "_read_window", flaky)
+    monkeypatch.setattr(fetch.time, "sleep", lambda s: None)
+    window = (258000, 331200, 258004, 331203)
+    (tmp_path / "out").mkdir()
+    dest = fetch.download_window(plane, window, tmp_path / "out" / "w.tif", parts=3)
+    assert len(calls) == 4  # (three bands, one of them twice)
+    from osgeo import gdal
+
+    assert fetch._pixels_sha256(gdal.Open(str(dest))) == fetch.window_sha256(plane, window)
