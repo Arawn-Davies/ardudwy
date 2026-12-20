@@ -1,4 +1,4 @@
-import { nearestNode } from "./busroute";
+import { nearestNodeFinder } from "./pedestrians";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CAR_KINDS, carKindFor } from "../player/carKinds";
@@ -92,10 +92,11 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
       const was = driveGraph;
       driveGraph = buildDriveGraph(next);
       index();
+      const nearest = nearestNodeFinder(driveGraph);
       for (let i = vehicles.length - 1; i >= 0; i--) {
         const v = vehicles[i];
         const at = vehiclePose(v, was);
-        const n = nearestNode(driveGraph, at.x, at.z);
+        const n = nearest(at.x, at.z);
         const on = n === undefined ? [] : driveGraph.neighbours(n);
         if (n === undefined || !on.length) {
           vehicles.splice(i, 1);

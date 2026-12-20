@@ -299,3 +299,30 @@ test("the walk network made anew (a sector come or gone): everyone on it stays w
     expect(Math.hypot(at.x - before[i].x, at.z - before[i].z)).toBeLessThan(11);
   });
 });
+
+test("the nearest node by its grid: the same as looking at every node, for points near and far", async () => {
+  const { buildWalkGraph, nearestNode, nearestNodeFinder } = await import("./pedestrians");
+  const roads = Array.from({ length: 30 }, (_, k) => ({ id: `${k}:0`, kind: "footway", width: 2, points: [k * 37, 0, k * 37 + 20, 300 + k * 11, k * 37 + 60, 520] }));
+  const g = buildWalkGraph(roads);
+  const find = nearestNodeFinder(g);
+  let s = 3;
+  const r = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+  for (let i = 0; i < 300; i++) {
+    const x = (r() - 0.3) * 3000, z = (r() - 0.3) * 2000;
+    const a = nearestNode(g, x, z)!, b = find(x, z)!;
+    expect(Math.hypot(g.x(b) - x, g.z(b) - z)).toBeCloseTo(Math.hypot(g.x(a) - x, g.z(a) - z), 9);
+  }
+});
+
+test("the walk network made again with a cache asks no segment twice whether it runs through a building", async () => {
+  const { buildWalkGraph } = await import("./pedestrians");
+  const roads = Array.from({ length: 10 }, (_, k) => ({ id: `${k}:0`, kind: "footway", width: 2, points: [k * 50, 0, k * 50, 100, k * 50 + 30, 160] }));
+  let asked = 0;
+  const inside = (x: number) => (asked++, x > 210 && x < 215);
+  const cache = new Map<string, boolean>();
+  const a = buildWalkGraph(roads, inside, cache);
+  const first = asked;
+  const b = buildWalkGraph([...roads, { id: "99:0", kind: "footway", width: 2, points: [600, 0, 600, 50] }], inside, cache);
+  expect(asked - first).toBeLessThan(first / 5); // (only the new road's segments asked)
+  for (let n = 0; n < a.count; n++) expect(b.neighbours(b.find(a.x(n), a.z(n))!).length).toBe(a.neighbours(n).length);
+});

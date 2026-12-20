@@ -602,7 +602,9 @@ async function start(): Promise<void> {
   // (no path through a building or the castle's walls: buildings and the castle are what `obstacles` holds now)
   // (the buildings and the castle down to the ground: not its passages, the paths go through those)
   let groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
-  let walkGraph = buildWalkGraph(publicRoads, (x, z) => insideAny(x, z, groundedIndex));
+  // (each path's segments, whether they run through a wall, kept: the network made again asks only new roads')
+  const walkThrough = new Map<string, boolean>();
+  let walkGraph = buildWalkGraph(publicRoads, (x, z) => insideAny(x, z, groundedIndex), walkThrough);
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   // the region's named characters (Dewi, twice the size, running the whole coast): one more each, after the crowd
   // (and before any police)
@@ -2537,7 +2539,7 @@ async function start(): Promise<void> {
     publicRoads = land.publicRoads;
     groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
     const was = walkGraph;
-    walkGraph = buildWalkGraph(publicRoads, (x, z) => insideAny(x, z, groundedIndex));
+    walkGraph = buildWalkGraph(publicRoads, (x, z) => insideAny(x, z, groundedIndex), walkThrough);
     rehome(pedestrians, was, walkGraph);
     crowd = { pedestrians, graph: walkGraph };
     trafficSystem.setRoads(publicRoads);

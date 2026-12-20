@@ -48,12 +48,22 @@ export type WalkGraph = {
  * footpath's stretch through one is left out (the paths mapped across the castle's walls had people
  * walking through them; a street's pavements are kept, beside the houses as they are).
  */
-export function buildWalkGraph(roads: Road[], inside?: (x: number, z: number) => boolean): WalkGraph {
+/**
+ * The walk network over `roads` (a path through a building's wall, by `inside`, isn't walked). With a `cache`, each
+ * segment's "through a wall?" is kept by where it runs, so the network made again (a sector of the map come or
+ * gone) asks it only of the new roads': the slow part, half a metre at a time along every path.
+ */
+export function buildWalkGraph(roads: Road[], inside?: (x: number, z: number) => boolean, cache?: Map<string, boolean>): WalkGraph {
   const through = (ax: number, az: number, bx: number, bz: number) => {
     if (!inside) return false;
+    const key = cache ? `${ax},${az},${bx},${bz}` : "";
+    const known = cache?.get(key);
+    if (known !== undefined) return known;
     const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5));
-    for (let k = 1; k < steps; k++) if (inside(ax + ((bx - ax) * k) / steps, az + ((bz - az) * k) / steps)) return true;
-    return false;
+    let blocked = false;
+    for (let k = 1; k < steps && !blocked; k++) if (inside(ax + ((bx - ax) * k) / steps, az + ((bz - az) * k) / steps)) blocked = true;
+    cache?.set(key, blocked);
+    return blocked;
   };
   const xs: number[] = [];
   const zs: number[] = [];
@@ -151,6 +161,48 @@ export function nearestNode(graph: WalkGraph, x: number, z: number): number | un
     }
   }
   return best;
+}
+
+/**
+ * The nearest node finder for a graph: its nodes (those with a way on) in a grid, looked through ring by ring out
+ * from the point, so finding one is quick however big the graph (nearestNode looks at every node: fine once, too
+ * slow for everyone on a county's network at once). The same answer as nearestNode.
+ */
+export function nearestNodeFinder(graph: { count: number; x(n: number): number; z(n: number): number; neighbours(n: number): number[] }, cell = 64): (x: number, z: number) => number | undefined {
+  const cells = new Map<string, number[]>();
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let n = 0; n < graph.count; n++) {
+    if (graph.neighbours(n).length === 0) continue;
+    const cx = Math.floor(graph.x(n) / cell), cz = Math.floor(graph.z(n) / cell);
+    const k = `${cx},${cz}`;
+    const list = cells.get(k);
+    if (list) list.push(n);
+    else cells.set(k, [n]);
+    x0 = Math.min(x0, cx), x1 = Math.max(x1, cx), z0 = Math.min(z0, cz), z1 = Math.max(z1, cz);
+  }
+  return (x, z) => {
+    if (!cells.size) return undefined;
+    const cx = Math.floor(x / cell), cz = Math.floor(z / cell);
+    // (no further than the ring that takes in every cell)
+    const most = Math.max(Math.abs(cx - x0), Math.abs(cx - x1), Math.abs(cz - z0), Math.abs(cz - z1));
+    let best: number | undefined, bestD = Infinity;
+    for (let ring = 0; ring <= most; ring++) {
+      // a node in a ring further out is at least (ring - 1) cells away: done once the best is nearer than that
+      if (best !== undefined && Math.sqrt(bestD) < (ring - 1) * cell) break;
+      for (let i = cx - ring; i <= cx + ring; i++)
+        for (let j = cz - ring; j <= cz + ring; j++) {
+          if (Math.max(Math.abs(i - cx), Math.abs(j - cz)) !== ring) continue;
+          for (const n of cells.get(`${i},${j}`) ?? []) {
+            const d = (graph.x(n) - x) ** 2 + (graph.z(n) - z) ** 2;
+            if (d < bestD || (d === bestD && n < best!)) {
+              bestD = d;
+              best = n;
+            }
+          }
+        }
+    }
+    return best;
+  };
 }
 
 export function spawnPedestrians(graph: WalkGraph, count: number, seed: number): Pedestrian[] {
@@ -475,9 +527,10 @@ export function avoidInGrid(x: number, z: number, radius: number, grid: PoseGrid
  * point to where they were, walking on along it. Anyone off the paths (stopped, fighting) keeps their own place.
  */
 export function rehome(people: Pedestrian[], was: WalkGraph, now: WalkGraph): void {
+  const nearest = nearestNodeFinder(now);
   for (const p of people) {
     const at = pedestrianPose(p, was);
-    const n = nearestNode(now, at.x, at.z);
+    const n = nearest(at.x, at.z);
     if (n === undefined) continue;
     const on = now.neighbours(n);
     p.from = n;

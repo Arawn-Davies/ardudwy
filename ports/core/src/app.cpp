@@ -181,6 +181,7 @@ App::~App() {
 }
 
 void App::holdSectors(float x, float z) {
+  const auto tRead = std::chrono::steady_clock::now();
   const nlohmann::json j = nlohmann::json::parse(script_->sectorUpdate(x, z), nullptr, false);
   if (!j.is_object()) return;
   bool changed = false;
@@ -207,8 +208,13 @@ void App::holdSectors(float x, float z) {
     script_->addSector(key, std::vector<uint8_t>(solids.begin(), solids.end()), readText(dir + "decks.json"), readText(dir + "roads-public.json"), readText(dir + "buildings.json"));
     changed = true;
   }
+  if (changed) std::printf("sectors: read in %.0f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tRead).count());
   // (finer buckets than the web game's 256 m: each collision test then looks at far fewer footprints)
-  if (changed) script_->relayerSectors(32);
+  if (changed) {
+    const auto t0 = std::chrono::steady_clock::now();
+    script_->relayerSectors(32);
+    std::printf("sectors: %zu held, merged in %.0f ms\n", sectorTiles_.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+  }
 }
 
 float App::floorAt(float x, float z) const {

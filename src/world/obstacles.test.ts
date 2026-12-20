@@ -117,3 +117,21 @@ describe("standing on the castle's cells", () => {
     expect(topUnder(0.9, 0.5, 20, tops)).toBe(20);
   });
 });
+
+test("sectors' indices merged and taken away again: the same as one index of what's held", async () => {
+  const { buildObstacleIndex, mergeIndex, takeFromIndex, SOLID_CHUNK } = await import("./obstacles");
+  const sq = (x: number, z: number, s = 4) => [x, z, x + s, z, x + s, z + s, x, z + s];
+  const a = [sq(0, 0), sq(30, 5), sq(31, 40, 0.5)];
+  const b = [sq(35, 10), sq(90, 90), sq(33, 2, 0.6)];
+  const held = buildObstacleIndex([], SOLID_CHUNK);
+  const ia = buildObstacleIndex(a, SOLID_CHUNK), ib = buildObstacleIndex(b, SOLID_CHUNK);
+  mergeIndex(held, ia);
+  mergeIndex(held, ib);
+  const both = buildObstacleIndex([...a, ...b], SOLID_CHUNK);
+  const norm = (m: Map<string, number[][]>) => [...m].map(([k, v]) => [k, v.map((f) => f.join()).sort()]).sort();
+  expect(norm(held.chunks)).toEqual(norm(both.chunks));
+  expect(norm(held.fine)).toEqual(norm(both.fine));
+  takeFromIndex(held, ia);
+  expect(norm(held.chunks)).toEqual(norm(ib.chunks));
+  expect(norm(held.fine)).toEqual(norm(ib.fine));
+});

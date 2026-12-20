@@ -253,3 +253,43 @@ function insideOrNear(f: number[], x: number, z: number, radius: number): boolea
   }
   return inside;
 }
+
+/** One cell map's lists joined into another's (a sector's index into the held sectors'). */
+function joinCells<T>(into: Map<string, T[]>, part: Map<string, T[]>): void {
+  for (const [k, list] of part) {
+    const held = into.get(k);
+    if (held) for (const x of list) held.push(x);
+    else into.set(k, list.slice());
+  }
+}
+/** A part's lists taken back out of a cell map (a sector let go). */
+function parCells<T>(into: Map<string, T[]>, part: Map<string, T[]>): void {
+  for (const [k, list] of part) {
+    const held = into.get(k);
+    if (!held) continue;
+    const gone = new Set(list);
+    const kept = held.filter((x) => !gone.has(x));
+    if (kept.length) into.set(k, kept);
+    else into.delete(k);
+  }
+}
+
+/** A sector's obstacles added to (or taken from) the index of those held: each only its own cells' worth of work,
+ * not the whole of what's held built again. */
+export function mergeIndex(into: ObstacleIndex, part: ObstacleIndex): void {
+  joinCells(into.chunks, part.chunks);
+  joinCells(into.fine, part.fine);
+}
+export function takeFromIndex(into: ObstacleIndex, part: ObstacleIndex): void {
+  parCells(into.chunks, part.chunks);
+  parCells(into.fine, part.fine);
+}
+/** The same for the tops (what aircraft fly into). */
+export function mergeTops(into: TopIndex, part: TopIndex): void {
+  joinCells(into.cells, part.cells);
+  joinCells(into.fine, part.fine);
+}
+export function takeFromTops(into: TopIndex, part: TopIndex): void {
+  parCells(into.cells, part.cells);
+  parCells(into.fine, part.fine);
+}
