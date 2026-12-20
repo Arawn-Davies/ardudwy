@@ -188,6 +188,7 @@ async function start(): Promise<void> {
   // by each pixel's own shader, which turns off the graphics card's early depth test: every surface behind
   // another was shaded in full anyway, four times over with anti-aliasing (a third of the frame, high preset).
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true, reversedDepthBuffer: !graphicsWanted().direct });
+  renderer.localClippingEnabled = true; // (the ground cut from the room you're in: world.setGroundCut)
   // Lost the graphics (usually out of memory on a console or a small graphics card): save a lighter preset
   // and restart on it, rather than sitting on a blank screen until the browser switches 3D off for the page
   canvas.addEventListener("webglcontextlost", (e) => {
@@ -854,6 +855,8 @@ async function start(): Promise<void> {
     const plan = furnished.plan;
     indoors = { building: b, room, plan, people: furnished.people, pub: furnished.pub };
     controls.setIndoors(b.points);
+    // (the hill a house on a steep plot holds back: not drawn up through its rooms)
+    world.setGroundCut({ points: b.points, floor: plan?.floor0 ?? (b as { floor?: number }).floor ?? b.base });
     const at = stepInside(b);
     controls.respawn(at.x, at.z);
     overlay.say(furnished.arrival);
@@ -2273,6 +2276,7 @@ async function start(): Promise<void> {
     scene.remove(indoors.room);
     disposeTree(indoors.room);
     indoors = undefined;
+    world.setGroundCut(undefined);
     controls.setIndoors(undefined);
     roomLights.forEach((l) => (l.intensity = 0));
   };

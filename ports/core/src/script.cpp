@@ -458,6 +458,17 @@ int Script::setSectors(const std::string& json, float radius) {
   return n;
 }
 
+bool Script::groundCut(float out[7]) {
+  JSContext* ctx = impl_->ctx;
+  JSValue r = callMethod(ctx, impl_->game, "groundCut", 0, nullptr);
+  const char* s = JS_ToCString(ctx, r);
+  const std::string text = s ? s : "";
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, r);
+  if (text.empty()) return false;
+  return std::sscanf(text.c_str(), "%f,%f,%f,%f,%f,%f,%f", &out[0], &out[1], &out[2], &out[3], &out[4], &out[5], &out[6]) == 7;
+}
+
 std::string Script::sectorUpdate(float x, float z) {
   JSContext* ctx = impl_->ctx;
   JSValue args[2] = {JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z)};

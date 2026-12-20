@@ -85,6 +85,10 @@ class Renderer {
   /** `lod` above 0: a coarser version of it, if it has one (1 the first). */
   /** `look`: what it's made of (Looks' index; -1 plain). */
   void draw(const Mesh& m, const glm::mat4& model = glm::mat4(1), bool offset = false, int lod = 0, int look = -1);
+  /** Indoors: the room's box (cx, cz, ux, uz, hu, hv, floor) the ground isn't drawn in; outdoors, none. */
+  void setCut(bool indoors, const float box[7]);
+  /** Whether what's drawn next is the ground (cut, indoors) or not. */
+  void cutGround(bool ground);
   /** `alpha` below 1: see-through (draw it after the solid things); `unlit`: its own colour, as a flame. */
   void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false, int look = -1);
   /** The world's looks (their photos and details), for draws that name one; none: everything plain. */
@@ -97,9 +101,12 @@ class Renderer {
     unsigned id = 0;
     int viewProj = -1, model = -1, sun = -1, sky = -1, eye = -1, fog = -1, light = -1, mat = -1;
     int photo = -1, photoTone = -1, photoK = -1, detail = -1, detailK = -1;
-    int water = -1, time = -1, groundK = -1;
+    int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1;
   };
   unsigned ground_ = 0;          // the ground window's texture (unit 4)
+  bool cutOn_ = false;           // indoors: the ground cut from the room (setCut)
+  float cut_[7] = {0, 0, 1, 0, 0, 0, 0};
+  int cutting_ = -1;             // what the programs have been told (0, 1; -1: not yet)
   float groundK_[4] = {0, 0, 1, 1};  // its west and north edges, 1/step, size
   const Looks* looks_ = nullptr;
   int plainLook_ = -1;  // the look the plain program has set

@@ -6,6 +6,7 @@
  */
 import { boatControl, triggersFight } from "../boats/boatInput";
 import { CHASE_LIFT, CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, stepWalker, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
+import { cutBox } from "../world/groundCut";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, topNear, topUnder } from "../world/obstacles";
 import { type Decks, deckFloor, decksFromJson } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
@@ -441,6 +442,14 @@ let loot: ReturnType<typeof createLoot> | undefined;
 let downed: { word: string; cause: string; until: number; comeRound: () => void } | undefined;
 let clockNow = 0; // seconds since the start, for the combat's timings
 const WASTED_FOR = 4.5; // seconds the screen stays up (the web game's slow, dark and back)
+
+/** Indoors, the box the ground isn't drawn in (the room: a hill behind a house on a steep plot was drawn up through
+ * it): "cx,cz,ux,uz,hu,hv,floor" (groundCut.ts, as the web game's); outdoors, "". */
+export function groundCut(): string {
+  if (!indoors) return "";
+  const c = cutBox(indoors.building.points, indoors.plan.floor0);
+  return [c.cx, c.cz, c.ux, c.uz, c.hu, c.hv, c.floor].join(",");
+}
 
 /** What the HUD shows: health, sanity, police, cash and what's in your hand; and the screen when you go down. */
 export function hud() {
@@ -1063,9 +1072,23 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   };
   /** Somewhere clear and dry for your car near (px, pz), facing `heading`: there if it is, else the nearest such
    * ground in rings round it (40 m at most; then there, wet or not). */
+  /** And level enough for it, as the web game's (controls.ts fits): nose to tail under 1.1 m, side to side under
+   * 0.45 m (on a bank or a flight of steps it sat on its side, or in the air over the steps). */
+  const levelFor = (cx: number, cz: number, heading: number) => {
+    const fx = -Math.sin(heading), fz = -Math.cos(heading), sx = Math.cos(heading) * 0.9, sz = -Math.sin(heading) * 0.9;
+    return Math.abs(floorAt(cx + fx * 1.9, cz + fz * 1.9) - floorAt(cx - fx * 1.9, cz - fz * 1.9)) < 1.1 && Math.abs(floorAt(cx + sx, cz + sz) - floorAt(cx - sx, cz - sz)) < 0.45;
+  };
   const carSpot = (px: number, pz: number, heading: number) => {
     const at = clearOf(px, pz, CAR_RADIUS);
-    if (dryFor(at.x, at.z, heading)) return at;
+    const fits = (c: { x: number; z: number }) => dryFor(c.x, c.z, heading) && levelFor(c.x, c.z, heading);
+    if (fits(at)) return at;
+    for (let r = 2; r <= 40; r += 2)
+      for (let k = 0; k < 16; k++) {
+        const a = (k * Math.PI) / 8;
+        const c = clearOf(px + Math.cos(a) * r, pz + Math.sin(a) * r, CAR_RADIUS);
+        if (fits(c) && Math.hypot(c.x - walker.pos.x, c.z - walker.pos.z) >= 2) return c;
+      }
+    // (nowhere level within 40 m: dry, then, as before)
     for (let r = 2; r <= 40; r += 2)
       for (let k = 0; k < 16; k++) {
         const a = (k * Math.PI) / 8;

@@ -17,6 +17,7 @@ import { MAX_STEPS, STEP_RISE, STEP_TREAD, doorSteps, doorWays, buildFacadeGeome
 import { buildingOnFloor } from "./storeys";
 import { roadRoom } from "./roadRoom";
 import { recentred } from "./recentre";
+import { cutBox, cutPlanes } from "./groundCut";
 import { mergePlants } from "./mergePlants";
 import { SectorSet } from "./sectors";
 import { splitTerraces } from "./terraces";
@@ -121,6 +122,8 @@ export type LoadResult = {
   setRailLine: (line: number[]) => void;
   /** The stations' platforms (their centre lines): ground you stand on, 0.9 m up, not slabs you walk through. */
   setPlatforms: (lines: number[][], widths?: number[]) => void;
+  /** Indoors: the ground not drawn inside the room (its footprint, from its floor up); undefined: drawn again. */
+  setGroundCut: (room: { points: number[]; floor: number } | undefined) => void;
   /** Every deck stood on (the bridges, the platforms), exactly: for the ports, whose floor grid is too coarse
    * for a footbridge 1.5 m wide. */
   decks: () => Decks;
@@ -1482,5 +1485,13 @@ export async function loadWorld(
         if (c.object && c.parent.name === "roads" && c.x >= x0 - m && c.x <= x1 + m && c.z >= z0 - m && c.z <= z1 + m) free(c);
     },
     platformAt: (x: number, z: number) => (platforms ? deckAt(platforms, x, z) : undefined),
+    setGroundCut: (room: { points: number[]; floor: number } | undefined) => {
+      const planes = room ? cutPlanes(cutBox(room.points, room.floor)) : [];
+      for (const m of [tileMaterial, coveredMaterial]) {
+        m.clippingPlanes = planes;
+        m.clipIntersection = true;
+        m.needsUpdate = true;
+      }
+    },
     railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
 }

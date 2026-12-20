@@ -128,6 +128,8 @@ uniform int uWater;
 uniform float uTime;
 uniform highp sampler2D uGround;
 uniform vec4 uGroundK;
+uniform vec4 uCutA;  // indoors, the room the ground isn't drawn in: its middle (x, z) and its long wall's way (x, z)
+uniform vec4 uCutB;  // its half length and width, its floor, and 1 while it's cut (the ground's meshes only)
 out vec4 outColour;
 // a map sampled from above, or blended across the three axes by which way the surface faces
 vec4 laid(sampler2D m, vec3 p, vec3 w, int from) {
@@ -135,6 +137,10 @@ vec4 laid(sampler2D m, vec3 p, vec3 w, int from) {
   return texture(m, p.zy) * w.x + texture(m, p.xz) * w.y + texture(m, p.xy) * w.z;
 }
 void main() {
+  if (uCutB.w > 0.5) {
+    vec2 d = vWorld.xz - uCutA.xy;
+    if (abs(dot(d, uCutA.zw)) < uCutB.x && abs(dot(d, vec2(-uCutA.w, uCutA.z))) < uCutB.y && vWorld.y > uCutB.z) discard;
+  }
   vec3 n = normalize(vNormal);
   if (!gl_FrontFacing) n = -n;  // (a two-sided surface seen from behind, lit as three.js lights it)
   vec3 base = vColour;
@@ -230,6 +236,8 @@ Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl) {
     p.water = glGetUniformLocation(p.id, "uWater");
     p.time = glGetUniformLocation(p.id, "uTime");
     p.groundK = glGetUniformLocation(p.id, "uGroundK");
+    p.cutA = glGetUniformLocation(p.id, "uCutA");
+    p.cutB = glGetUniformLocation(p.id, "uCutB");
     glUseProgram(p.id);
     glUniform2f(p.mat, 1.0f, 0.0f);  // opaque and lit, unless a draw says otherwise
     // the look's textures on their own units (the colour 1, the relief 2, the detail 3); plain to begin with
@@ -326,6 +334,27 @@ void Renderer::begin(const Frame& f, int width, int height) {
   use(plain_);
   look(plain_, -1);
   plainLook_ = -1;
+}
+
+void Renderer::setCut(bool indoors, const float box[7]) {
+  cutOn_ = indoors;
+  if (indoors) std::copy(box, box + 7, cut_);
+  cutting_ = -1;  // (set again on the next ground drawn)
+}
+
+void Renderer::cutGround(bool ground) {
+  const int want = cutOn_ && ground ? 1 : 0;
+  if (want == cutting_) return;
+  cutting_ = want;
+  GLint was = 0;
+  glGetIntegerv(GL_CURRENT_PROGRAM, &was);  // (put back as it was: whoever's drawing goes on with their own)
+  for (const Program* p : {&plain_, &instanced_}) {
+    if (p->cutB < 0) continue;
+    glUseProgram(p->id);
+    glUniform4f(p->cutA, cut_[0], cut_[1], cut_[2], cut_[3]);
+    glUniform4f(p->cutB, cut_[4], cut_[5], cut_[6], float(want));
+  }
+  glUseProgram(GLuint(was));
 }
 
 void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod, int lk) {

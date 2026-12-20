@@ -147,6 +147,8 @@ class Script {
   void relayerSectors(float tileSize);
   /** The sectors read, indexed for up to `ms` (0: all now). True when it's time to relayerSectors. */
   bool sectorWork(double ms);
+  /** Indoors, the room's box the ground isn't drawn in (cx, cz, ux, uz, hu, hv, floor); false outdoors. */
+  bool groundCut(float out[7]);
   /** Bytes the script's heap has from malloc just now. */
   size_t heapBytes() const;
   /** What the heap holds, counted (objects, strings, arrays and their elements, binary buffers). */

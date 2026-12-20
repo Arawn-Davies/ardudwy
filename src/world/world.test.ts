@@ -673,3 +673,29 @@ test("a path built before the railway's platforms come is built again on them (a
   streamChunks(world.chunks, 0, 0, 1, Infinity);
   expect(top()).toBeGreaterThan(before + 0.5);
 });
+
+test("indoors, the ground inside the room (above its floor, within its walls) is cut away, and back on leaving", async () => {
+  const world = await loadNear(manifest, "world/", okFetch);
+  const mats = new Set<THREE.Material>();
+  world.group.traverse((o) => {
+    if (/^tile:/.test(o.name) || /^tile:/.test(o.parent?.name ?? "")) (o as THREE.Mesh).material && mats.add((o as THREE.Mesh).material as THREE.Material);
+  });
+  expect(mats.size).toBeGreaterThan(0);
+  // a room 4 m by 2 m, turned 30 degrees, its floor at 3 m
+  const a = Math.PI / 6, c = Math.cos(a), s = Math.sin(a);
+  const corner = (u: number, v: number) => [u * c - v * s, u * s + v * c];
+  world.setGroundCut({ points: [...corner(0, 0), ...corner(4, 0), ...corner(4, 2), ...corner(0, 2)], floor: 3 });
+  const clipped = (x: number, y: number, z: number) => {
+    const m = [...mats][0];
+    const p = new THREE.Vector3(x, y, z);
+    return m.clipIntersection === true && (m.clippingPlanes ?? []).length === 5 && m.clippingPlanes!.every((pl) => pl.distanceToPoint(p) < 0);
+  };
+  const [mx, mz] = corner(2, 1);
+  expect(clipped(mx, 4, mz)).toBe(true); // in the room, above its floor
+  expect(clipped(mx, 2, mz)).toBe(false); // under its floor
+  const [ox, oz] = corner(2, 3);
+  expect(clipped(ox, 4, oz)).toBe(false); // outside its walls
+  for (const m of mats) expect(m.clippingPlanes).toEqual(mats.values().next().value!.clippingPlanes);
+  world.setGroundCut(undefined);
+  for (const m of mats) expect(m.clippingPlanes ?? []).toEqual([]);
+});

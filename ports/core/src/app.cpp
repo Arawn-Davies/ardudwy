@@ -574,6 +574,12 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   const bool filtered = view_.filtered();
   if (filtered) post_.begin(width, height);  // the scene into a texture, to colour it on the way to the screen
   renderer_->begin(f, width, height);
+  {
+    // indoors: the ground not drawn in the room (a hill behind a house on a steep plot came up through it)
+    float box[7];
+    const bool in = script_->groundCut(box);
+    renderer_->setCut(in, box);
+  }
 
   // up in a surge; shaded as water (the lakes are too, by their baked look)
   renderer_->draw(sea_, glm::translate(glm::mat4(1), glm::vec3(eye.x, sky_.floodRise, eye.z)), false, 0, looks_ ? looks_->index("water") : -1);
@@ -596,6 +602,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
         if (d < pm.lodFrom || d >= pm.lodTo) continue;
       }
       if (pm.near && std::hypot(pm.nearX - view_.x, pm.nearZ - view_.z) >= pm.nearRange) continue;
+      renderer_->cutGround(pm.name.rfind("tile", 0) == 0);
       const bool big = pm.hi.x - pm.lo.x > BIG;
       // lost in the fog (at its nearest and highest point): not drawn; so in fog whole valleys go, while the
       // hills standing out of it stay
@@ -628,6 +635,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       }
     }
   }
+  renderer_->cutGround(false);  // (nothing after the world's units is ground)
   for (const Instanced& t : town_)
     if (t.count) renderer_->draw(t);
   const auto f4 = Clock::now();
