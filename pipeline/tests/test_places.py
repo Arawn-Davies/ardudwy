@@ -135,3 +135,45 @@ def test_every_point_to_convert_includes_the_middles_of_lakes_rivers_and_woods()
     assert (-4.05, 52.87) in got and (-3.6, 52.9) in got and (-4.0, 52.86) in got
     snap = normalise_places(FEATURES, {p: fake_to_bng(*p) for p in got}.__getitem__ and (lambda lon, lat: fake_to_bng(lon, lat)), "x")
     assert len(snap["places"]) == 10
+
+
+LANDMARKS = {
+    "elements": [
+        {"type": "node", "id": 30, "lat": 52.634, "lon": -1.134, "tags": {"historic": "memorial", "name": "Haymarket Memorial Clock Tower"}},
+        {"type": "way", "id": 31, "center": {"lat": 52.6345, "lon": -1.1365}, "tags": {"amenity": "place_of_worship", "building": "cathedral", "name": "Leicester Cathedral"}},
+        {"type": "way", "id": 32, "center": {"lat": 52.62, "lon": -1.142}, "tags": {"leisure": "stadium", "name": "King Power Stadium"}},
+        {"type": "way", "id": 33, "center": {"lat": 52.653, "lon": -1.132}, "tags": {"tourism": "museum", "name": "National Space Centre"}},
+        {"type": "way", "id": 34, "center": {"lat": 52.621, "lon": -1.124}, "tags": {"amenity": "university", "name": "University of Leicester"}},
+        {"type": "way", "id": 35, "center": {"lat": 52.85, "lon": -4.1}, "tags": {"historic": "castle", "name": "Castell Harlech"}},
+        {"type": "node", "id": 36, "lat": 52.6, "lon": -1.1, "tags": {"tourism": "attraction"}},  # no name: left
+        {"type": "node", "id": 37, "lat": 52.6, "lon": -1.1, "tags": {"amenity": "place_of_worship", "name": "St Mary's"}},  # a church: too many to name
+    ]
+}
+
+
+def test_the_query_asks_for_named_landmarks_too():
+    q = places_query(52.8, -4.2, 52.9, -4.0)
+    for want in ['"tourism"~"^(attraction|museum)$"', '"leisure"="stadium"', '"amenity"="university"', '"historic"~"^(castle|memorial|monument)$"', '"building"="cathedral"']:
+        assert want in q, want
+
+
+def test_named_landmarks_come_out_as_landmarks():
+    snap = normalise_places(LANDMARKS, fake_to_bng, "2026-12-20")
+    got = {p["name"]: p["place"] for p in snap["places"]}
+    assert got == {
+        "Haymarket Memorial Clock Tower": "landmark",
+        "Leicester Cathedral": "landmark",
+        "King Power Stadium": "landmark",
+        "National Space Centre": "landmark",
+        "University of Leicester": "landmark",
+        "Castell Harlech": "landmark",
+    }
+
+
+def test_a_plaque_or_a_bench_in_memory_of_someone_is_no_landmark():
+    raw = {"elements": [
+        {"type": "node", "id": 40, "lat": 52.6, "lon": -1.1, "tags": {"historic": "memorial", "memorial": "plaque", "name": "Blue plaque"}},
+        {"type": "node", "id": 41, "lat": 52.6, "lon": -1.1, "tags": {"historic": "memorial", "memorial": "bench", "name": "In memory of Joan"}},
+        {"type": "node", "id": 42, "lat": 52.6, "lon": -1.1, "tags": {"historic": "memorial", "memorial": "war_memorial", "name": "Harlech War Memorial"}},
+    ]}
+    assert [p["name"] for p in normalise_places(raw, fake_to_bng, "x")["places"]] == ["Harlech War Memorial"]

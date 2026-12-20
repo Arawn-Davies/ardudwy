@@ -10,11 +10,17 @@ snapshot. `places` writes both, in world metres, to public/regions/gogledd-cymru
 from typing import Callable
 
 PLACE_KINDS = ("town", "village", "hamlet", "locality", "suburb", "neighbourhood", "quarter", "farm", "isolated_dwelling", "island", "islet")
+# memorials too small to name on a map: a plaque, a bench, a stone set in the pavement
+SMALL_MEMORIALS = {"plaque", "blue_plaque", "bench", "stolperstein", "ghost_bike", "stone", "tree", "board"}
 # Named features of the land, by their tags: what the map names besides the settlements (the kind it's given)
 FEATURE_KINDS = (
     ("natural", "peak", "peak"), ("natural", "hill", "peak"), ("natural", "bay", "bay"), ("natural", "cape", "cape"),
     ("natural", "saddle", "pass"), ("natural", "valley", "valley"), ("natural", "water", "water"),
     ("waterway", "river", "river"), ("natural", "wood", "wood"), ("landuse", "forest", "wood"),
+    # what a visitor would look for by name: the castles, memorials, cathedrals, stadiums, museums, universities
+    ("historic", "castle", "landmark"), ("historic", "memorial", "landmark"), ("historic", "monument", "landmark"),
+    ("building", "cathedral", "landmark"), ("leisure", "stadium", "landmark"), ("tourism", "museum", "landmark"),
+    ("tourism", "attraction", "landmark"), ("amenity", "university", "landmark"),
 )  # fmt: skip
 AREA_KINDS = {
     ("landuse", "residential"), ("leisure", "recreation_ground"), ("leisure", "park"), ("historic", "castle"),
@@ -39,6 +45,9 @@ def places_query(south: float, west: float, north: float, east: float) -> str:
         f'way["waterway"="river"]["name"]({bbox});'
         f'way["natural"="wood"]["name"]({bbox});way["landuse"="forest"]["name"]({bbox});relation["landuse"="forest"]["name"]({bbox});'
         f'way["natural"="bay"]["name"]({bbox});'
+        f'nwr["historic"~"^(castle|memorial|monument)$"]["name"]({bbox});nwr["building"="cathedral"]["name"]({bbox});'
+        f'nwr["leisure"="stadium"]["name"]({bbox});nwr["tourism"~"^(attraction|museum)$"]["name"]({bbox});'
+        f'nwr["amenity"="university"]["name"]({bbox});'
         f');out center;'
     )
 
@@ -62,7 +71,7 @@ def normalise_places(raw: dict, to_bng: Callable[[float, float], tuple[float, fl
         kind = tags.get("place") if tags.get("place") in PLACE_KINDS and el.get("type") == "node" else None
         if kind is None:
             kind = next((k for key, value, k in FEATURE_KINDS if tags.get(key) == value), None)
-        if kind is None:
+        if kind is None or tags.get("memorial") in SMALL_MEMORIALS:
             continue
         # a node where it is; a way or relation (a lake, a river, a wood) at its middle
         at = el if el.get("type") == "node" else el.get("center")
