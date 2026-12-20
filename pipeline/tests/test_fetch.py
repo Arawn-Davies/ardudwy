@@ -216,3 +216,17 @@ def test_a_checksum_read_in_strips_of_rows_is_the_row_by_row_one(tmp_path):
         h.update(band.ReadAsArray(0, row, 37, 1).astype("<f4").tobytes())
     assert fetch._pixels_sha256(ds) == h.hexdigest()
     assert fetch.STRIP_ROWS > 1
+
+
+def test_a_window_downloaded_in_bands_at_once_is_the_window_read_whole(plane, tmp_path):
+    from ardudwy_pipeline.fetch import download_window, window_sha256
+
+    window = (258000, 331200, 258004, 331203)
+    (tmp_path / "out").mkdir()
+    dest = download_window(plane, window, tmp_path / "out" / "w.tif", parts=3)
+    from osgeo import gdal
+
+    from ardudwy_pipeline.fetch import _pixels_sha256
+
+    assert _pixels_sha256(gdal.Open(str(dest))) == window_sha256(plane, window)
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["w.tif"]  # (its bands cleared away)

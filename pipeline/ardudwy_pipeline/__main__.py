@@ -272,7 +272,22 @@ def cmd_new_region(argv: list[str]) -> int:
     if len(argv) < 2 or argv[1].startswith("--") or not bounds or len(bounds) != 4 or ("--origin" in argv and (not origin or len(origin) != 2)):
         print("usage: python -m ardudwy_pipeline new-region ID --bounds E0 N0 E1 N1 [--origin E N]", file=sys.stderr)
         return 2
-    pack = new_region(argv[1], tuple(bounds), tuple(origin) if origin else None, REGIONS)
+    from .fetch import _pixels_sha256, download_window
+    from .starter import WALES_DSM, WALES_DTM
+
+    def checksum(url: str, window: tuple[int, int, int, int]) -> str:
+        # each LiDAR window downloaded once, into the cache under the name its source will have, and hashed there:
+        # `fetch` then finds it intact and doesn't download it again
+        name = {WALES_DTM: "dtm", WALES_DSM: "dsm"}[url]
+        dest = CACHE / f"wales-{name}-1m-{argv[1]}.tif"
+        CACHE.mkdir(parents=True, exist_ok=True)
+        if not dest.exists():
+            download_window(url, window, dest)
+        from osgeo import gdal
+
+        return _pixels_sha256(gdal.Open(str(dest)))
+
+    pack = new_region(argv[1], tuple(bounds), tuple(origin) if origin else None, REGIONS, checksum=checksum)
     print(f"{pack} written; next: refresh-osm, refresh-places, refresh-railway, fetch, build (each --region {argv[1]})")
     return 0
 
