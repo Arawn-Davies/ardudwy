@@ -9,6 +9,7 @@ from .config import WorldConfig
 from .geometry import area as _area
 from .grid import _areas, bng_to_world, on_tiles
 from .roads import CARRIAGEWAYS, EDGE_MARGIN, road_kind, tile_extent
+from .parallel import parallel_map
 from .roofs import find_unmapped_buildings_in_pieces
 from .geometry import inside as _inside
 from .terrain import sample_grid
@@ -68,7 +69,30 @@ MIN_DOOR_DEPTH = 1.2  # metres: as thin as a building with a door may be (its ar
 DOOR_SEARCH = 40.0  # metres: roads further than this do not decide the door
 
 
-def _door(world: list[tuple[float, float]], roads: np.ndarray) -> list[float] | None:
+class RoadSegments:
+    """Road pieces (x0, z0, x1, z1 in world metres) gridded by where they reach, so a building's door is looked for
+    among the pieces near it, not all of a county's million (the rows near kept in their own order)."""
+
+    CELL = 64.0
+
+    def __init__(self, arr: np.ndarray):
+        self.arr = arr
+        cells: dict[tuple[int, int], list[int]] = {}
+        for k, (x0, z0, x1, z1) in enumerate(arr.tolist()):
+            for i in range(math.floor(min(x0, x1) / self.CELL), math.floor(max(x0, x1) / self.CELL) + 1):
+                for j in range(math.floor(min(z0, z1) / self.CELL), math.floor(max(z0, z1) / self.CELL) + 1):
+                    cells.setdefault((i, j), []).append(k)
+        self.cells = cells
+
+    def near(self, x0: float, z0: float, x1: float, z1: float) -> np.ndarray:
+        ks: set[int] = set()
+        for i in range(math.floor(x0 / self.CELL), math.floor(x1 / self.CELL) + 1):
+            for j in range(math.floor(z0 / self.CELL), math.floor(z1 / self.CELL) + 1):
+                ks.update(self.cells.get((i, j), ()))
+        return self.arr[sorted(ks)] if ks else self.arr[:0]
+
+
+def _door(world: list[tuple[float, float]], roads) -> list[float] | None:
     """The middle of the wall facing the nearest road, or of the longest wall.
 
     `roads` is an (n, 4) array of x0, z0, x1, z1 road segments in world metres.
@@ -86,6 +110,8 @@ def _door(world: list[tuple[float, float]], roads: np.ndarray) -> list[float] | 
         return None
     xs = [w[0] for w in walls]
     zs = [w[1] for w in walls]
+    if isinstance(roads, RoadSegments):
+        roads = roads.near(min(xs) - DOOR_SEARCH, min(zs) - DOOR_SEARCH, max(xs) + DOOR_SEARCH, max(zs) + DOOR_SEARCH)
     near = roads[
         (np.minimum(roads[:, 0], roads[:, 2]) <= max(xs) + DOOR_SEARCH)
         & (np.maximum(roads[:, 0], roads[:, 2]) >= min(xs) - DOOR_SEARCH)
@@ -238,36 +264,48 @@ def build_buildings(
         found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
         for k, outline in enumerate(found):
             ways.append({"id": -(k + 1), "tags": {"building": "yes"}, "points": outline, "lidar": True})
-    for way in ways:
-        if "building" not in way["tags"]:
-            continue
-        pts = [tuple(p) for p in way["points"]]
-        if len(pts) < 4 or pts[0] != pts[-1] or abs(_area(pts)) < 1.0:
-            continue
-        world = [bng_to_world(e, n, cfg) for e, n in pts[:-1]]
-        if not all(lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg) for x, z in world):
-            continue
-        base, typical, height = _measure(pts, dsm, dtm, coarse)
-        if typical - base > MAX_FALL:
-            continue  # (a pipe or a wall mapped as a building down a hillside: no block stands on that)
-        if height is None:
-            if way["tags"]["building"] == "ruins":
-                continue  # a ruin with nothing left standing is an outline on the ground
-            height = MIN_HEIGHT
-        building = {
-            "id": way["id"],
-            "kind": way["tags"]["building"],
-            "base": round(base, 2),
-            "top": round(typical + height, 2),
-            "points": [round(v, 2) + 0.0 for xz in world for v in xz],
-        }
-        if way.get("lidar"):
-            building["origin"] = "lidar"
-        if way["tags"].get("name"):
-            building["name"] = way["tags"]["name"]  # (a shop's name goes on a sign over its door)
-        if way["tags"]["building"] not in NO_DOOR and abs(_area(pts)) >= MIN_DOOR_AREA:
-            door = _door(world, roads)
-            if door is not None:
-                building["door"] = door
-        out.append(building)
+    # each building measured on the LiDAR and given its door: on all the cores (a county's 425,000 one after
+    # another was the better part of an hour), forked with what they read (parallel.py); the same, in order
+    _BUILD.clear()
+    _BUILD.update(cfg=cfg, box=(lo_x, lo_z, hi_x, hi_z), dsm=dsm, dtm=dtm, coarse=coarse, roads=RoadSegments(roads))
+    candidates = [w for w in ways if "building" in w["tags"]]
+    made = parallel_map(_one_building, candidates, chunksize=256, fork=True)
+    out.extend(b for b in made if b is not None)
     return out
+
+
+_BUILD: dict = {}
+
+
+def _one_building(way):
+    c = _BUILD
+    cfg, (lo_x, lo_z, hi_x, hi_z), dsm, dtm, coarse, roads = c["cfg"], c["box"], c["dsm"], c["dtm"], c["coarse"], c["roads"]
+    pts = [tuple(p) for p in way["points"]]
+    if len(pts) < 4 or pts[0] != pts[-1] or abs(_area(pts)) < 1.0:
+        return None
+    world = [bng_to_world(e, n, cfg) for e, n in pts[:-1]]
+    if not all(lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg) for x, z in world):
+        return None
+    base, typical, height = _measure(pts, dsm, dtm, coarse)
+    if typical - base > MAX_FALL:
+        return None  # (a pipe or a wall mapped as a building down a hillside: no block stands on that)
+    if height is None:
+        if way["tags"]["building"] == "ruins":
+            return None  # a ruin with nothing left standing is an outline on the ground
+        height = MIN_HEIGHT
+    building = {
+        "id": way["id"],
+        "kind": way["tags"]["building"],
+        "base": round(base, 2),
+        "top": round(typical + height, 2),
+        "points": [round(v, 2) + 0.0 for xz in world for v in xz],
+    }
+    if way.get("lidar"):
+        building["origin"] = "lidar"
+    if way["tags"].get("name"):
+        building["name"] = way["tags"]["name"]  # (a shop's name goes on a sign over its door)
+    if way["tags"]["building"] not in NO_DOOR and abs(_area(pts)) >= MIN_DOOR_AREA:
+        door = _door(world, roads)
+        if door is not None:
+            building["door"] = door
+    return building

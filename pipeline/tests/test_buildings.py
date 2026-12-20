@@ -244,3 +244,39 @@ def test_a_roof_on_a_carriageway_is_judged_the_same_from_the_roads_indexed_as_fr
     brute = [_on_carriageway(r, ways) for r in roofs]
     assert sum(brute) > 10  # (some do stand on a road)
     assert [_on_carriageway(r, index) for r in roofs] == brute
+
+
+def test_a_door_faces_the_same_road_found_among_the_roads_near_as_among_them_all():
+    """Each of a county's 425,000 buildings searched a million road pieces for its door: they're gridded, and only
+    those near looked at (in their order: a tie goes the same way)."""
+    import random
+
+    from ardudwy_pipeline.buildings import RoadSegments, _door
+
+    rnd = random.Random(5)
+    segs = []
+    for _ in range(2000):
+        x, z = rnd.uniform(0, 3000), rnd.uniform(0, 3000)
+        segs.append((x, z, x + rnd.uniform(-60, 60), z + rnd.uniform(-60, 60)))
+    arr = np.array(segs, dtype=np.float64)
+    index = RoadSegments(arr)
+    doors = 0
+    for _ in range(500):
+        x, z, w, h = rnd.uniform(0, 3000), rnd.uniform(0, 3000), rnd.uniform(6, 25), rnd.uniform(6, 25)
+        ring = [(x, z), (x + w, z), (x + w, z + h), (x, z + h)]
+        want = _door(ring, arr)
+        doors += want is not None
+        assert _door(ring, index) == want
+    assert doors > 100
+
+
+def test_the_buildings_made_on_several_cores_are_the_ones_made_on_one(cfg, rasters, monkeypatch):
+    s = snap(
+        *[way(100 + k, square(5 + 40 * (k % 4), 5 + 40 * (k // 4)), building="house") for k in range(8)],
+        way(200, [(-30, 2), (200, 2)], highway="residential"),
+    )
+    out = {}
+    for n in (1, 3):
+        monkeypatch.setenv("ARDUDWY_WORKERS", str(n))
+        out[n] = build_buildings(s, cfg, *rasters)
+    assert len(out[1]) >= 2 and out[3] == out[1]
