@@ -1,0 +1,41 @@
+import { expect, test } from "vitest";
+import { SectorSet, sectorsWanted } from "./sectors";
+
+const SIZE = 4096;
+// a strip of sectors along x: (0..9, 0)
+const LIST: [number, number][] = Array.from({ length: 10 }, (_, i) => [i, 0]);
+
+test("the sectors wanted: those whose square comes within the radius", () => {
+  expect(sectorsWanted(SIZE / 2, SIZE / 2, 100, SIZE, LIST)).toEqual([[0, 0]]);
+  // near the edge with the next: both
+  expect(sectorsWanted(SIZE - 50, SIZE / 2, 100, SIZE, LIST)).toEqual([[0, 0], [1, 0]]);
+  // a sector not in the world's list is never wanted
+  expect(sectorsWanted(SIZE / 2, -SIZE / 2, 100, SIZE, LIST)).toEqual([]);
+});
+
+test("walking along, each sector is fetched once and dropped once, not again and again at an edge", () => {
+  const set = new SectorSet(SIZE, LIST, 2000);
+  const fetched: string[] = [], dropped: string[] = [];
+  for (let x = 0; x <= 10 * SIZE; x += 100) {
+    // back and forth over each step: a dither that mustn't thrash
+    for (const xx of [x, x - 60, x]) {
+      const { fetch, drop } = set.update(xx, SIZE / 2);
+      fetched.push(...fetch.map((s) => s.join("_")));
+      dropped.push(...drop.map((s) => s.join("_")));
+    }
+  }
+  expect(new Set(fetched).size).toBe(fetched.length);
+  expect(new Set(dropped).size).toBe(dropped.length);
+  expect(fetched).toEqual(LIST.map((s) => s.join("_")));
+  // all but the last few, dropped once well behind
+  expect(dropped.length).toBeGreaterThan(5);
+});
+
+test("a teleport fetches what's round the new place and drops what's round the old", () => {
+  const set = new SectorSet(SIZE, LIST, 1000);
+  set.update(SIZE / 2, SIZE / 2);
+  const { fetch, drop } = set.update(8.5 * SIZE, SIZE / 2);
+  expect(fetch).toEqual([[8, 0]]);
+  expect(drop).toEqual([[0, 0]]);
+  expect(set.loaded().map((s) => s.join("_"))).toEqual(["8_0"]);
+});
