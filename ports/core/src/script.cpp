@@ -666,6 +666,24 @@ std::vector<Script::Mark> Script::mapMarks() {
   return out;
 }
 
+Script::Crossing Script::crossingFrame(float t, float width) {
+  JSValue args[2] = {JS_NewFloat64(impl_->ctx, t), JS_NewFloat64(impl_->ctx, width)};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "crossingFrame", 2, args);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const nlohmann::json j = nlohmann::json::parse(s ? s : "{}");
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  Crossing c;
+  c.black = j.value("black", 0.0f);
+  c.scene = j.value("scene", 0.0f);
+  c.go = j.value("go", false);
+  c.dir = j.value("dir", 1.0f);
+  c.since = j.value("since", 0.0f);
+  c.text = j.value("text", "");
+  for (const auto& v : j.value("clouds", nlohmann::json::array())) c.clouds.push_back(v.get<float>());
+  return c;
+}
+
 void Script::waypointAt(float x, float z, float near) {
   JSValue args[3] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z), JS_NewFloat64(impl_->ctx, near)};
   JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "waypointAt", 3, args));

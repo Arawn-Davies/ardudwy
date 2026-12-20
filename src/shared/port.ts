@@ -13,6 +13,7 @@ import { type Decks, deckFloor, decksFromJson } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { labelRoads } from "../ui/roadLabels";
+import { CROSSING, cloudsAt, crossingAt } from "../region/crossing";
 import { createLampPools } from "../world/lampPools";
 import { arrived, distanceText, routePoints, strayed, toggleWaypoint } from "../ui/waypoint";
 import { routeBetween } from "../npc/busroute";
@@ -236,6 +237,10 @@ const MPH = 2.23694; // metres per second to miles per hour
 let travelOut = "";
 /** Whether you've left already (the edge isn't crossed again while the host goes). */
 let leftForAnother = false;
+/** Which way you left (1 east, -1 west): the flight between's clouds pass the other way (crossingFrame). */
+let travelDir = 1;
+/** What's said as you go ("Flying east to Leicestershire"): named over the flight between. */
+let travelText = "";
 /** Taken once by the host: what you carry, going to another region (carry: "to" names it); "" if you're not going. */
 export function travelPending(): string {
   const out = travelOut;
@@ -549,6 +554,15 @@ export function waypointAt(x: number, z: number, near: number) {
   wayRoute = [];
   wayGraph = undefined;
   wayAt = -Infinity;
+}
+
+/** The flight between regions `t` seconds in (src/region/crossing.ts, as the web game's): the black over the game,
+ * the scene over the black, whether it's time to go, the clouds (x, y 0 to 1, r, shade; flat) on a view `width`
+ * pixels across, which way (`dir`: 1 east, -1 west; the way you left), what's said, and the scene's own time. */
+export function crossingFrame(t: number, width: number, dir = travelDir): string {
+  const st = crossingAt(t);
+  const clouds = cloudsAt(Math.max(0, t - CROSSING.fade), dir, width).flatMap((c) => [Math.round(c.x * 10) / 10, Math.round(c.y * 1000) / 1000, Math.round(c.r), Math.round(c.shade * 100) / 100]);
+  return JSON.stringify({ black: st.black, scene: st.scene, go: st.go, clouds, dir, text: travelText, since: Math.max(0, t - CROSSING.fade) });
 }
 
 /** The waypoint, for the maps: where it is (null: none) and the way there (x, z pairs). */
@@ -2020,7 +2034,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           if (n) {
             leftForAnother = true;
             travelOut = carry({ from: region().id, to: n.region, cash: wallet.cash, wanted: combat?.view().wanted ?? 0, minutes: skyClock?.minutes ?? 600, day: skyClock?.day ?? 0, weather: skyWeather?.kind ?? "clear", kind: plane.kind, out: n.arrive.out, height: n.arrive.height }, Date.now());
-            say((language === "cy" && n.scene.cy) || n.scene.en);
+            travelDir = n.leave.edge === "west" ? -1 : 1;
+            travelText = (language === "cy" && n.scene.cy) || n.scene.en;
+            say(travelText);
           }
         }
         let ev = stepAircraft(plane, tow ? { throttle: 0, pitch: 0, roll: 0, yaw: 0 } : { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: -(pad.rudder ?? 0), nitro: pad.run }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));

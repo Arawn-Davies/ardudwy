@@ -410,3 +410,14 @@ test("natively, the big map's road labels are the web map's (roadLabels.ts), for
   const labels = JSON.parse(mapRoadLabels(0, 0, 1000, 1000, 7)) as unknown[];
   expect(Array.isArray(labels)).toBe(true);
 });
+
+test("natively, the flight between regions is the web game's (crossing.ts): its fade, its scene, its clouds", async () => {
+  const { crossingFrame } = await import("./port");
+  const { crossingAt, cloudsAt } = await import("../region/crossing");
+  const f = JSON.parse(crossingFrame(2.5, 1280, 1)) as { black: number; scene: number; go: boolean; clouds: number[] };
+  const want = crossingAt(2.5);
+  expect([f.black, f.scene, f.go]).toEqual([want.black, want.scene, want.go]);
+  const c = cloudsAt(1, 1, 1280);
+  expect(f.clouds.length).toBe(c.length * 4);
+  expect(f.clouds[0]).toBeCloseTo(c[0].x, 0);
+});

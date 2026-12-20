@@ -13,6 +13,7 @@ import { SAVE_KEY, parseSave, serialiseSave } from "./save";
 import { STARTING_CASH, dropCash } from "./items/cash";
 import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/dealers";
 import { ROUTE_COLOUR, createMinimap, type MapMarker } from "./ui/minimap";
+import { playCrossing } from "./ui/crossingScene";
 import { arrived, distanceText, routePoints, strayed, toggleWaypoint } from "./ui/waypoint";
 import { routeBetween } from "./npc/busroute";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as planeInReachOf, spawnPlane } from "./air/airport";
@@ -3619,12 +3620,10 @@ async function start(): Promise<void> {
     } catch {
       // (no session storage: you arrive with nothing carried, a new game there)
     }
-    const veil = document.createElement("div");
-    veil.style.cssText = "position:fixed;inset:0;background:#000;opacity:0;transition:opacity 1.5s;display:flex;align-items:center;justify-content:center;color:#fff;font:600 28px system-ui;z-index:1000";
-    veil.textContent = (lang() === "cy" && n.scene.cy) || n.scene.en;
-    document.body.appendChild(veil);
-    requestAnimationFrame(() => (veil.style.opacity = "1"));
-    setTimeout(() => window.location.assign(`${window.location.pathname}?region=${encodeURIComponent(n.region)}`), 2500);
+    // the fade, the flight between over the clouds (crossing.ts), then the other region
+    playCrossing((lang() === "cy" && n.scene.cy) || n.scene.en, n.leave.edge === "west" ? -1 : 1, () =>
+      window.location.assign(`${window.location.pathname}?region=${encodeURIComponent(n.region)}`),
+    );
   };
   const frameDue = createFrameCap();
   renderer.setAnimationLoop((now) => {

@@ -132,7 +132,10 @@ class App {
   std::string travelGoing_;       // the region you're flying to, while its name shows
   float travelClock_ = 0;         // how long it's shown
   std::string travelTo_;          // set once it's shown: time to go
-  float fade_ = 0;                // the screen faded to black (0 to 1): out as you leave a region, in as you arrive
+  float fade_ = 0;                // the screen faded to black (0 to 1): in from black as you arrive
+  Script::Crossing crossing_;     // the flight between regions, as you leave (src/region/crossing.ts)
+  int screenW_ = 1280;
+  void drawCrossing(int width, int height);
   bool sectored_ = false;
   std::unordered_map<std::string, std::vector<std::pair<int, int>>> sectorTiles_;
   float sinceSectors_ = 0;

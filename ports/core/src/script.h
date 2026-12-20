@@ -212,6 +212,16 @@ class Script {
   std::vector<Mark> mapMarks();
   /** The waypoint (src/ui/waypoint.ts): set at (x, z), or cleared if one's within `near` metres of it. */
   void waypointAt(float x, float z, float near);
+  /** The flight between regions `t` seconds in (src/region/crossing.ts): the black, the scene over it, whether
+   * it's time to go, and the clouds (x, y 0 to 1, r, shade) for a view `width` pixels across. */
+  struct Crossing {
+    float black = 0, scene = 0;
+    bool go = false;
+    float dir = 1, since = 0;  // which way (1 east, -1 west), and seconds into the scene
+    std::string text;          // what's said: where you're going
+    std::vector<float> clouds;
+  };
+  Crossing crossingFrame(float t, float width);
   /** The waypoint for the maps: whether there's one, where, and the way there (x, z pairs). */
   struct Way {
     bool set = false;

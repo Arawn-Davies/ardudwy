@@ -498,11 +498,13 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
           travelClock_ = 0;
         }
       }
-    } else if ((travelClock_ += dt) > 2.5f && travelTo_.empty())
-      travelTo_ = travelGoing_;
-    // leaving: the screen fades to black over the time the region's name shows (from half a second in); arriving,
-    // it fades in from black over a second and a half
-    fade_ = !travelGoing_.empty() ? std::clamp((travelClock_ - 0.5f) / 2.0f, 0.0f, 1.0f) : std::max(0.0f, fade_ - dt / 1.5f);
+    } else {
+      // leaving: the fade to black, the flight between over the clouds, then the host starts the other region
+      crossing_ = script_->crossingFrame(travelClock_ += dt, float(screenW_));
+      if (crossing_.go && travelTo_.empty()) travelTo_ = travelGoing_;
+    }
+    // arriving: in from black over a second and a half
+    fade_ = std::max(0.0f, fade_ - dt / 1.5f);
     f1 = Clock::now();
     if (view_.place != was) std::printf("%s\n", view_.place.c_str());
     sky_ = script_->tickSky(std::min(dt, 0.1f));
@@ -753,6 +755,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     text_->rect(0, 0, float(width), float(height), glm::vec3(0), fade_);
     text_->end();
   }
+  if (!travelGoing_.empty()) drawCrossing(width, height);
   drawPerf(width, height);
 }
 
@@ -767,6 +770,7 @@ void App::benchView(float x, float z, float yaw, const std::string& time, const 
 
 void App::hud(int width, int height) {
   screenH_ = height;
+  screenW_ = width;
   const HudView h = script_->hud();
   // the corner map, top right; under it where you are, the date, the time and the weather, as the web game's
   const float s = height / 720.0f;
@@ -1140,6 +1144,53 @@ void App::drawPlaceNames(float cx, float cz, float range, float x0, float y0, fl
       break;
     }
   }
+}
+
+void App::drawCrossing(int width, int height) {
+  // as the web game's (src/ui/crossingScene.ts): the game fading to black, then dusk over the clouds, your aircraft
+  // heading the way you're going, the destination named
+  const float w = float(width), h = float(height), s = std::max(1.0f, h / 720.0f);
+  text_->begin(width, height);
+  text_->rect(0, 0, w, h, glm::vec3(0), crossing_.black);
+  const float a = crossing_.scene;
+  if (a > 0) {
+    // the sky, in bands from deep blue overhead to a warm glow low down
+    // (the overlay's colours as the web canvas's, sRGB as they are: rgb() is the 3D shading's, made linear)
+    auto srgb = [](uint32_t c) { return glm::vec3((c >> 16) & 255, (c >> 8) & 255, c & 255) / 255.0f; };
+    const glm::vec3 stops[4] = {srgb(0x0b1530), srgb(0x3a3f6b), srgb(0xd9824a), srgb(0xf3c27a)};
+    const float at[4] = {0, 0.55f, 0.75f, 1};
+    const int bands = 48;
+    for (int b = 0; b < bands; b++) {
+      const float f = (b + 0.5f) / bands;
+      int k = 0;
+      while (k < 2 && f > at[k + 1]) k++;
+      const glm::vec3 c = glm::mix(stops[k], stops[k + 1], (f - at[k]) / (at[k + 1] - at[k]));
+      text_->rect(0, h * b / bands, w, h / bands + 1, c, a);
+    }
+    // the clouds: each an ellipse as layered panels
+    const float t = crossing_.since;
+    for (size_t i = 0; i + 3 < crossing_.clouds.size(); i += 4) {
+      const float cx = crossing_.clouds[i], cy = crossing_.clouds[i + 1] * h, r = crossing_.clouds[i + 2], shade = crossing_.clouds[i + 3];
+      const glm::vec3 c = glm::vec3(235, 225, 230) / 255.0f * shade;
+      // (an ellipse 1.6r by 0.45r, as slices across it)
+      const int slices = 7;
+      for (int k = 0; k < slices; k++) {
+        const float v0 = -1 + 2.0f * k / slices, v1 = -1 + 2.0f * (k + 1) / slices, v = (v0 + v1) / 2;
+        const float rw = 1.6f * r * std::sqrt(std::max(0.0f, 1 - v * v));
+        text_->rect(cx - rw, cy + v0 * 0.45f * r, 2 * rw, (v1 - v0) * 0.45f * r + 1, c, a * 0.85f);
+      }
+    }
+    // your aircraft, small, rocking gently, nose the way you're going
+    const float d = crossing_.dir < 0 ? -1.0f : 1.0f;
+    const float px = w / 2, py = h * 0.42f + std::sin(t * 1.3f) * 6 * s;
+    const glm::vec3 dark = srgb(0x14161c);
+    text_->rect(px - 60 * s, py - 6 * s, 120 * s, 12 * s, dark, a);                                  // fuselage
+    text_->rect(px + d * -7 * s - 5 * s, py - 40 * s, 10 * s, 80 * s, dark, a);                      // the wings
+    text_->line(px + d * 60 * s, py, px + d * 78 * s, py, 8 * s, dark, a);                           // the nose
+    text_->line(px - d * 54 * s, py - 4 * s, px - d * 72 * s, py - 28 * s, 8 * s, dark, a);          // the fin
+    writeOutlined(crossing_.text, px, h * 0.2f, 28 * s, glm::vec3(1), 0.5f);
+  }
+  text_->end();
 }
 
 void App::drawWay(float cx, float cz, float range, float x0, float y0, float w, float h, bool round) {
