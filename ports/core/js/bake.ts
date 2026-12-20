@@ -16,6 +16,7 @@ import * as THREE from "three";
 import { polyfill } from "../../../src/shared/portWorld";
 import { SOLID_CHUNK, buildObstacleIndex, insideAny } from "../../../src/world/obstacles";
 import { walkWalls } from "../../../src/npc/pedestrians";
+import { inTowns, terrainLevels } from "./switchTerrain";
 import { parseManifest } from "../../../src/world/manifest";
 import { tileOrigin } from "../../../src/world/tileGrid";
 import { TRIM_RANGE, loadWorld } from "../../../src/world/world";
@@ -198,12 +199,17 @@ function packMesh(m: THREE.Mesh, extra: Partial<MeshEntry>): MeshEntry | undefin
   } as MeshEntry;
 }
 
+/** For the Switch's pack (the bake's fifth argument, "switch"): where a terrain tile is packed from its second level
+ * (beyond the towns: switchTerrain.ts). Undefined for the desktop's: every level everywhere. */
+let coarserAt: ((x: number, z: number) => boolean) | undefined;
+
 /** Every mesh under `o`, with the rules for when it's drawn (terrain levels, window trims). */
 function walk(o: THREE.Object3D, into: MeshEntry[], at: { x: number; z: number } | undefined, lod?: MeshEntry["lod"]) {
   if ((o as THREE.LOD).isLOD) {
     const l = o as THREE.LOD;
     const c = new THREE.Vector3().setFromMatrixPosition(l.matrixWorld);
-    l.levels.forEach((lv, i) => walk(lv.object, into, at, [c.x, c.y, c.z, lv.distance, l.levels[i + 1]?.distance ?? Infinity]));
+    const coarser = !!coarserAt && /^tile:-?\d+_-?\d+$/.test(l.name) && coarserAt(c.x, c.z);
+    for (const [i, from, to] of terrainLevels(l.levels, coarser)) walk(l.levels[i].object, into, at, [c.x, c.y, c.z, from, to]);
     return;
   }
   if ((o as THREE.Mesh).isMesh) {
@@ -217,10 +223,18 @@ function walk(o: THREE.Object3D, into: MeshEntry[], at: { x: number; z: number }
   for (const c of o.children) walk(c, into, at, lod);
 }
 
+// the Switch's pack: the ground beyond the towns from its second level (switchTerrain.ts)
+if (process.argv[5] === "switch") {
+  const bytes = read(WORLD + "places.json");
+  const places = bytes ? ((JSON.parse(new TextDecoder().decode(bytes)) as { places?: { kind: string; x: number; z: number }[] }).places ?? []) : [];
+  const inTown = inTowns(places);
+  coarserAt = (x, z) => !inTown(x, z);
+  console.log(`switch: ${places.filter((p) => p.kind === "town" || p.kind === "village").length} towns and villages keep every level`);
+}
 const t0 = Date.now();
 const manifest = parseManifest(JSON.parse(readFileSync(root + WORLD + "manifest.json", "utf8")));
 const first = manifest.tiles[0];
-const world = await loadWorld(manifest, WORLD, fetchBuf, { x: 0, z: 0 });
+const world = await loadWorld(manifest, WORLD, fetchBuf, { x: 0, z: 0 }, { farStandIns: true });
 console.log(`loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 world.group.updateMatrixWorld(true);
 
@@ -257,14 +271,34 @@ const standIns = new Map<THREE.Object3D, number>();
 for (const c of world.chunks) if (c.standIn && !standIns.has(c.standIn)) standIns.set(c.standIn, -1);
 const always: Unit = { kind: "always", meshes: [] };
 units.push(always);
+// The ground beyond the chunks, by distance (a world with a far level): each tile's 8 m stand-in within GROUND_RANGE
+// of you, its 16 m one within FAR_RANGE (hidden where the 8 m one is), the backdrop beyond. Without a far level, the
+// 8 m everywhere, always (an older world). The Switch's nearer, for its memory.
+const GROUND_RANGE = process.argv[5] === "switch" ? 3000 : 5000;
+const FAR_RANGE = process.argv[5] === "switch" ? 10000 : 20000;
+const tileCentre = (name: string) => {
+  const [tx, tz] = name.split(":")[1].split("_").map(Number);
+  return { x: (tx + 0.5) * manifest.tileSize, z: (tz + 0.5) * manifest.tileSize };
+};
+const farUnits = new Map<string, number>(); // each tile's far stand-in's unit, by tile key
+for (const child of world.group.children)
+  if (/^tile:.*:far$/.test(child.name)) {
+    const u: Unit = { kind: "standin", key: child.name, ...tileCentre(child.name), range: FAR_RANGE, meshes: [] };
+    walk(child, u.meshes, undefined);
+    farUnits.set(child.name.split(":")[1], units.length);
+    units.push(u);
+  }
 for (const child of world.group.children) {
+  if (/^tile:.*:far$/.test(child.name)) continue;
   if (standIns.has(child) || /^tile:.*:coarse$/.test(child.name)) {
-    const u: Unit = { kind: "standin", key: child.name, meshes: [] };
+    const far = farUnits.get(child.name.split(":")[1]);
+    const u: Unit = far === undefined ? { kind: "standin", key: child.name, meshes: [] } : { kind: "standin", key: child.name, ...tileCentre(child.name), range: GROUND_RANGE, standIn: far, meshes: [] };
     walk(child, u.meshes, undefined);
     standIns.set(child, units.length);
     units.push(u);
   } else walk(child, always.meshes, undefined);
 }
+if (farUnits.size) console.log(`ground: ${farUnits.size} tiles' 8 m within ${GROUND_RANGE} m, 16 m within ${FAR_RANGE} m`);
 
 // every chunk, built once and freed: walk the tiles so the detailed ground near each is loaded first
 const done = new Set<Chunk>();

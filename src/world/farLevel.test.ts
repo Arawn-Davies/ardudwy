@@ -102,3 +102,16 @@ test("a far level that won't load: reported, and the whole 4 m file used instead
   expect(world.groundHeight(4001, 1)).toBeCloseTo(60, 1);
   expect(world.group.getObjectByName("tile:1000_0:coarse")).toBeDefined();
 });
+
+test("for the native bake (every sector held, farStandIns): the whole 4 m file and every tile's far stand-in too", async () => {
+  const asked: string[] = [];
+  const world = await loadWorld(far, "world/", farFetch(asked), { x: 0, z: 0 }, { farStandIns: true });
+  expect(asked).toContain("world/coarse.bin");
+  expect(asked).toContain("world/far.bin");
+  expect(world.groundHeight(4001, 1)).toBeCloseTo(60, 1); // (the 4 m: held everywhere)
+  for (const k of ["0_0", "1000_0"]) {
+    expect(world.group.getObjectByName(`tile:${k}:coarse`)).toBeDefined();
+    const f = world.group.getObjectByName(`tile:${k}:far`)!;
+    expect(f.children.length).toBe(1); // (its own mesh, unbatched, as the coarse ones are for the bake)
+  }
+});

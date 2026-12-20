@@ -226,6 +226,9 @@ export async function loadWorld(
     batchCoarse?: boolean;
     /** Metres round you whose sectors are held (all of them if not given: the bake, and today's web game). */
     sectorRadius?: number;
+    /** Every tile's far (16 m) stand-in as well as the 4 m everywhere (the native bake: the ports draw the far level
+     * beyond their own 4 m). */
+    farStandIns?: boolean;
   } = {},
 ): Promise<LoadResult> {
   const group = new THREE.Group();
@@ -409,8 +412,10 @@ export async function loadWorld(
   const coarseStandIns = new Map<string, THREE.Object3D>();
   // A world held by sector (a finite radius; not the native bake, which holds them all) with a far level: the whole
   // region's ground at 16 m from the start, each held sector's tiles at 4 m as it comes (holdGround, below)
-  let farLevel =
-    manifest.far && manifest.coarse && manifest.sectors?.layers.includes("coarse") && Number.isFinite(opts.sectorRadius ?? Infinity) ? manifest.far : undefined;
+  // (and for the native bake, opts.farStandIns: every sector held, the 4 m everywhere, the far stand-ins as well, for
+  // the ports to draw beyond their own 4 m)
+  const sectoredGround = !!manifest.far && !!manifest.coarse && !!manifest.sectors?.layers.includes("coarse") && Number.isFinite(opts.sectorRadius ?? Infinity);
+  let farLevel = manifest.far && manifest.coarse && (sectoredGround || opts.farStandIns) ? manifest.far : undefined;
   const farHeights = new Map<string, Float32Array>();
   const farCovers = new Map<string, Uint8Array>();
   const farStandIns = new Map<string, THREE.Object3D>();
@@ -454,7 +459,7 @@ export async function loadWorld(
       farLevel = undefined;
     }
   }
-  if (manifest.coarse && !farLevel) {
+  if (manifest.coarse && !(farLevel && sectoredGround)) {
     const c = manifest.coarse;
     try {
       const all = await fetchBuf(baseUrl + c.file);
@@ -533,7 +538,7 @@ export async function loadWorld(
   // ---- Each held sector's tiles at 4 m: their heights, and their stand-ins (one batch a sector), the far level's
   // hidden under them; let go with the sector ----
   const tileAt = new Map(manifest.tiles.map((t) => [tileKey(t.tx, t.tz), t] as const));
-  const groundSet = farLevel && manifest.sectors ? new SectorSet(manifest.sectors.size, manifest.sectors.list, opts.sectorRadius ?? Infinity) : undefined;
+  const groundSet = farLevel && sectoredGround && manifest.sectors ? new SectorSet(manifest.sectors.size, manifest.sectors.list, opts.sectorRadius ?? Infinity) : undefined;
   type Ground = { tiles: [number, number][]; heights: ArrayBuffer; covers?: Uint8Array };
   const groundHeld = new Map<string, { keys: string[]; objects: THREE.Object3D[] }>();
   const fetchGround = async (key: string): Promise<Ground | undefined> => {

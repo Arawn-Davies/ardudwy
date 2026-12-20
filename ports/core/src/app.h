@@ -79,6 +79,8 @@ class App {
   float floorAt(float x, float z) const;
   /** A world in sectors: hold those round (x, z) (read the new ones, let the far ones go, and the script merges them). */
   void holdSectors(float x, float z, bool now);
+  /** Whether a unit is read in and let go by how far you are from it (else it's there from the start). */
+  static bool byDistance(const PackUnit& u);
   /** The sectors read indexed for up to `ms` (0: all), and the held sectors laid out again once they're done. */
   void relayerIfReady(double ms);
  public:
@@ -127,6 +129,8 @@ class App {
   float maxUnitRange_ = 0;
   std::vector<int> activeUnits_;
   std::vector<int> hiddenStandIns_;
+  std::vector<int> fixedUnits_;  // the units there from the start (not by distance), in the pack's order
+  std::vector<int> drawOrder_;   // this frame's: those and the stream's active ones, merged
   Mesh sea_;
   std::unordered_map<int, Mesh> moverShapes_;     // your figure's and your car's pieces, by id
   std::unordered_map<int, Instanced> movers_;     // and where each is this frame

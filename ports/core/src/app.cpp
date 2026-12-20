@@ -3,6 +3,7 @@
 #include "json.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <cstdlib>
 #include <exception>
 #include <chrono>
@@ -18,10 +19,21 @@
 namespace {
 
 // as the web game streams its chunks (src/world/chunks.ts): freed past range x 1.3 + 150 m
+// a unit read in is let go this far past its range (times it, and more): the Switch keeps less (its memory)
+#ifdef __SWITCH__
+constexpr float FREE_FACTOR = 1.15f;
+#else
 constexpr float FREE_FACTOR = 1.3f;
+#endif
 constexpr float FREE_MARGIN = 150;
 constexpr float UNIT_CELL = 512;  // metres: the unit index's cells
-constexpr float SECTOR_RADIUS = 4000;  // metres round you whose sectors of the map are held (as the web game's: what's drawn, 3.5 km, and a margin)
+// metres round you whose sectors of the map are held (as the web game's: what's drawn, 3.5 km, and a margin; the
+// Switch's nearer, for its memory: its world's buildings, solids and roads to 3 km)
+#ifdef __SWITCH__
+constexpr float SECTOR_RADIUS = 3000;
+#else
+constexpr float SECTOR_RADIUS = 4000;
+#endif
 inline int64_t unitCell(float x, float z) {
   return (int64_t(std::floor(x / UNIT_CELL)) << 32) ^ int64_t(uint32_t(int32_t(std::floor(z / UNIT_CELL))));
 }
@@ -147,17 +159,18 @@ App::App(const AppConfig& cfg) {
   units_.resize(pack_->units().size());
   for (size_t k = 0; k < units_.size(); k++) {
     const PackUnit& pu = pack_->units()[k];
-    if (pu.kind == PackUnit::Chunk) {
+    if (byDistance(pu)) {
       unitCells_[unitCell(pu.x, pu.z)].push_back(int(k));
       maxUnitRange_ = std::max(maxUnitRange_, pu.range);
     } else {
-      units_[k].shown = true;  // (what's always there, and the stand-ins, until a chunk over one is shown)
+      units_[k].shown = true;  // (what's always there, and an older pack's stand-ins, until a chunk over one is shown)
+      fixedUnits_.push_back(int(k));
     }
   }
   for (size_t k = 0; k < units_.size(); k++) {
     const PackUnit& u = pack_->units()[k];
-    const bool start = u.kind == PackUnit::Chunk && std::hypot(u.x - startX, u.z - startZ) <= u.range;
-    if (u.kind == PackUnit::Chunk && !start) continue;
+    const bool start = byDistance(u) && std::hypot(u.x - startX, u.z - startZ) <= u.range;
+    if (byDistance(u) && !start) continue;
     LoadedUnit l = pack_->loadNow(int(k));
     upload(l);
     if (k % 64 == 0) stage(0.85f + 0.13f * float(k) / float(units_.size()));
@@ -178,6 +191,11 @@ App::~App() {
     script_->saveGame();
   } catch (...) {
   }
+}
+
+bool App::byDistance(const PackUnit& u) {
+  // (the chunks, and a newer pack's stand-ins: each tile's 8 m and 16 m ground, which have a range)
+  return u.kind == PackUnit::Chunk || (u.kind == PackUnit::StandIn && u.range > 0);
 }
 
 void App::holdSectors(float x, float z, bool now) {
@@ -315,12 +333,17 @@ void App::stream(float x, float z) {
     }
     if (u.state != Unit::Out || u.shown) activeUnits_.push_back(ki);
   }
-  // a tile's coarse ground shows wherever its detailed ground doesn't
-  for (int ki : activeUnits_)
-    if (units[size_t(ki)].standIn >= 0 && units_[size_t(ki)].shown) {
-      units_[size_t(units[size_t(ki)].standIn)].shown = false;
-      hiddenStandIns_.push_back(units[size_t(ki)].standIn);
-    }
+  // a tile's coarser ground shows wherever its finer doesn't: a unit read in and in range hides what it stands over,
+  // and what that stands over (a chunk read before its tile's 8 m ground hides the 16 m under it too)
+  for (int ki : activeUnits_) {
+    const PackUnit& pu = units[size_t(ki)];
+    if (pu.standIn < 0 || units_[size_t(ki)].state != Unit::In || std::hypot(pu.x - x, pu.z - z) > pu.range) continue;
+    for (int s = pu.standIn; s >= 0; s = units[size_t(s)].standIn)
+      if (units_[size_t(s)].shown) {
+        units_[size_t(s)].shown = false;
+        hiddenStandIns_.push_back(s);
+      }
+  }
 }
 
 void App::frame(const PadInput& pad, float dt, int width, int height) {
@@ -553,7 +576,11 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   // up in a surge; shaded as water (the lakes are too, by their baked look)
   renderer_->draw(sea_, glm::translate(glm::mat4(1), glm::vec3(eye.x, sky_.floodRise, eye.z)), false, 0, looks_ ? looks_->index("water") : -1);
   const auto& units = pack_->units();
-  for (size_t k = 0; k < units.size(); k++) {
+  // what's there from the start and what's near (the stream's), in the pack's order: never every unit of the map
+  drawOrder_.clear();
+  std::merge(fixedUnits_.begin(), fixedUnits_.end(), activeUnits_.begin(), activeUnits_.end(), std::back_inserter(drawOrder_));
+  for (int ki : drawOrder_) {
+    const size_t k = size_t(ki);
     const Unit& u = units_[k];
     if (!u.shown || u.state != Unit::In) continue;
     const PackUnit& pu = units[k];
