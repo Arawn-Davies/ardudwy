@@ -65,7 +65,7 @@ App::App(const AppConfig& cfg) {
     const float secs = std::chrono::duration<float>(std::chrono::steady_clock::now() - began).count();
     cfg.progress(f, script_->loadingLine(secs, lineStart, cfg.lang));
   };
-  script_ = std::make_unique<Script>(cfg.logicSource, [this](float x, float z) { return floorAt(x, z); }, cfg.saveDir);
+  script_ = std::make_unique<Script>(cfg.logicSource, [this](float x, float z) { return floorAt(x, z); }, cfg.saveDir, cfg.region);
   // your settings, God Mode and language, as you left them
   const std::string lang = cfg.langGiven ? cfg.lang : script_->loadSettings();
   stage(0.02f);

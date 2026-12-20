@@ -91,7 +91,7 @@ import { createFrameCap } from "./ui/frameCap";
 import { postSolid } from "./world/solids";
 import { swingGate } from "./world/reservoirGate";
 import { regionZone } from "./region/zones";
-import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, parseRailway, platformEnds, stationSpot, trimRailway } from "./world/railway";
+import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, hasRailway, parseRailway, platformEnds, stationSpot, trimRailway } from "./world/railway";
 import { trackGeometry } from "./world/trackMesh";
 import { CAR_LENGTH, type RunningTrain, besideCar, carBeside, createTrainService } from "./world/trainService";
 import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, clearView, easeReach } from "./camera/clearView";
@@ -1218,6 +1218,7 @@ async function start(): Promise<void> {
   fetch(`${WORLD_URL}railway.json`)
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`railway.json: ${r.status}`))))
     .then((j) => {
+      if (!hasRailway(j)) return; // (a region with no railway: its file's line empty)
       // only the stations in the built world (the line runs on south, to Dyffryn and beyond, off the map)
       const built = new Set(manifest.tiles.map((t) => `${t.tx}_${t.tz}`));
       const r = trimRailway(parseRailway(j), (x, z) => built.has(`${Math.floor(x / manifest.tileSize)}_${Math.floor(z / manifest.tileSize)}`));

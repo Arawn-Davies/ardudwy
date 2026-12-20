@@ -216,3 +216,11 @@ test("a limit beyond the next station changes nothing; one at the train's own pl
   expect(held.along).toBe(10);
   expect(held.speed).toBe(0);
 });
+
+test("a region with no railway (its file's line empty, as the pipeline writes it) has none: not a broken file", async () => {
+  const { hasRailway } = await import("./railway");
+  expect(hasRailway({ line: [], stations: [], platforms: [] })).toBe(false);
+  expect(hasRailway({})).toBe(false);
+  expect(hasRailway(null)).toBe(false);
+  expect(hasRailway({ line: [0, 0, 100, 0], stations: [] })).toBe(true);
+});

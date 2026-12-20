@@ -175,7 +175,7 @@ JSValue storageRemove(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv
 
 }  // namespace
 
-Script::Script(const std::string& source, std::function<float(float, float)> floor, const std::string& storage) : floorAt(std::move(floor)), impl_(new Impl) {
+Script::Script(const std::string& source, std::function<float(float, float)> floor, const std::string& storage, const std::string& region) : floorAt(std::move(floor)), impl_(new Impl) {
   storageDir = storage;
   impl_->rt = JS_NewRuntime();
   impl_->ctx = JS_NewContext(impl_->rt);
@@ -190,6 +190,13 @@ Script::Script(const std::string& source, std::function<float(float, float)> flo
     JS_SetPropertyStr(impl_->ctx, ls, "setItem", JS_NewCFunction(impl_->ctx, storageSet, "setItem", 2));
     JS_SetPropertyStr(impl_->ctx, ls, "removeItem", JS_NewCFunction(impl_->ctx, storageRemove, "removeItem", 1));
     JS_SetPropertyStr(impl_->ctx, global, "localStorage", ls);
+    // the region played, as the web game's address names it (src/region/active.ts reads location.search as the
+    // logic loads)
+    if (!region.empty()) {
+      JSValue loc = JS_NewObject(impl_->ctx);
+      JS_SetPropertyStr(impl_->ctx, loc, "search", JS_NewString(impl_->ctx, ("?region=" + region).c_str()));
+      JS_SetPropertyStr(impl_->ctx, global, "location", loc);
+    }
     JS_FreeValue(impl_->ctx, global);
   }
   JSValue r = JS_Eval(impl_->ctx, source.c_str(), source.size(), "logic.js", JS_EVAL_TYPE_GLOBAL);

@@ -24,6 +24,7 @@
 struct AppConfig {
   std::string worldDir;     // the baked world (pack.json, pack.bin, floor.bin) and places.json, ending in '/'
   std::string logicSource;  // the logic bundle's text
+  std::string region;       // the region played (its pack's id: the logic's ?region=); empty: the default
   std::string fontFile;     // a TrueType font for the HUD
   std::string lang = "en";
   float startX = NAN, startZ = NAN;  // where a new game starts (not given: the region's)

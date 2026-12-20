@@ -267,6 +267,7 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (a == "--world" && k + 1 < argc) cfg.worldDir = argv[++k];
+    else if (a == "--region" && k + 1 < argc) cfg.region = argv[++k];  // (its world baked by ports/bake.sh --region)
     else if (a == "--logic" && k + 1 < argc) logic = argv[++k];
     else if (a == "--lang" && k + 1 < argc) {
       cfg.lang = argv[++k];

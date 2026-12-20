@@ -10,6 +10,7 @@
  * OUT/pack-meta.bin (a JSON array a unit, read when the unit is)
  * OUT/floor.bin   the web game's floorHeight (decks included) on a 2 m grid over every tile, u16 encoded
  */
+import "./regionArg"; // (first: the region baked, before anything reads it)
 import { createHash } from "node:crypto";
 import { mkdirSync, openSync, readFileSync, writeFileSync, writeSync, closeSync } from "node:fs";
 import { deflateSync } from "node:zlib";
@@ -24,7 +25,7 @@ import { TRIM_RANGE, loadWorld } from "../../../src/world/world";
 import { publicLand } from "../../../src/world/publicLand";
 import { worldSolidParts, worldSolids } from "../../../src/world/worldSolids";
 import { decksToJson } from "../../../src/world/bridges";
-import { parseRailway, trackAt, trimRailway } from "../../../src/world/railway";
+import { hasRailway, parseRailway, trackAt, trimRailway } from "../../../src/world/railway";
 import { rasterMap } from "./mapRaster";
 import type { Chunk } from "../../../src/world/chunks";
 import { free } from "../../../src/world/chunks";
@@ -243,8 +244,9 @@ world.group.updateMatrixWorld(true);
 // decks (the trains run on the floor), and written for the port's trains
 {
   const bytes = read(WORLD + "railway.json");
-  if (bytes) {
-    const j = JSON.parse(new TextDecoder().decode(bytes));
+  const j = bytes ? JSON.parse(new TextDecoder().decode(bytes)) : undefined;
+  if (!hasRailway(j)) console.log("railway: none in this region");
+  else {
     const built = new Set(manifest.tiles.map((t) => `${t.tx}_${t.tz}`));
     const r = trimRailway(parseRailway(j), (x, z) => built.has(`${Math.floor(x / manifest.tileSize)}_${Math.floor(z / manifest.tileSize)}`));
     const bridges = (j as { bridges?: number[][] }).bridges ?? [];
@@ -508,7 +510,8 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
 {
   const txs = manifest.tiles.map((t) => t.tx), tzs = manifest.tiles.map((t) => t.tz);
   const railBytes = read(WORLD + "railway.json");
-  const rail = railBytes ? parseRailway(JSON.parse(new TextDecoder().decode(railBytes))) : undefined;
+  const railJson = railBytes ? JSON.parse(new TextDecoder().decode(railBytes)) : undefined;
+  const rail = hasRailway(railJson) ? parseRailway(railJson) : undefined; // (none in a region without a railway)
   const map = rasterMap({
     extent: {
       x0: Math.min(...txs) * manifest.tileSize,

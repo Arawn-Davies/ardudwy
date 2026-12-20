@@ -395,3 +395,9 @@ export function trimRailway(r: Railway, keep: (x: number, z: number) => boolean,
     })())).map((sd) => sd.points),
   });
 }
+
+/** Whether a railway file has a line at all (a region without one has its file, its line empty). */
+export function hasRailway(json: unknown): boolean {
+  const line = (json as { line?: unknown } | null)?.line;
+  return Array.isArray(line) && line.length >= 4;
+}
