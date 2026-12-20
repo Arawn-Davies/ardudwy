@@ -104,11 +104,71 @@ def _pixels_sha256(ds) -> str:
     return h.hexdigest()
 
 
+# England's LiDAR is the Environment Agency's WCS ("wcs:<endpoint>#<coverage id>"): it gives a few km square a
+# request (2 km: yes; 4 km: refused), so a window comes in pieces this size (metres), several at once.
+WCS_PIECE = 2000
+WCS_AT_ONCE = 8
+
+
+def _wcs_get(endpoint: str, coverage: str, box: tuple[int, int, int, int]) -> bytes:
+    """One piece of a WCS coverage (E0, N0, E1, N1, British National Grid), as GeoTIFF bytes."""
+    import urllib.parse
+    import urllib.request
+
+    e0, n0, e1, n1 = box
+    query = urllib.parse.urlencode(
+        [("service", "WCS"), ("version", "2.0.1"), ("request", "GetCoverage"), ("CoverageId", coverage), ("format", "image/tiff"), ("subset", f"E({e0},{e1})"), ("subset", f"N({n0},{n1})")]
+    )
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(f"{endpoint}?{query}", timeout=300) as r:
+                data = r.read()
+            if not data.startswith((b"II*\0", b"MM\0*")):
+                raise OSError(f"WCS {coverage} {box}: not a GeoTIFF ({data[:80]!r})")
+            return data
+        except OSError:
+            if attempt == 3:
+                raise
+    raise AssertionError("unreachable")
+
+
+def _wcs_window(url: str, window: tuple[int, int, int, int], dest: Path) -> Path:
+    """`window` of a WCS coverage ("wcs:<endpoint>#<coverage id>") written to `dest`: in pieces, at once, joined."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    endpoint, coverage = url[len("wcs:") :].split("#", 1)
+    e0, n0, e1, n1 = window
+    boxes = [(e, n, min(e + WCS_PIECE, e1), min(n + WCS_PIECE, n1)) for n in range(n0, n1, WCS_PIECE) for e in range(e0, e1, WCS_PIECE)]
+    tmp = dest.with_name(f".{dest.name}.pieces")
+    tmp.mkdir(parents=True, exist_ok=True)
+    files = [tmp / f"{k}.tif" for k in range(len(boxes))]
+
+    def one(k: int) -> None:
+        files[k].write_bytes(_wcs_get(endpoint, coverage, boxes[k]))
+
+    try:
+        with ThreadPoolExecutor(WCS_AT_ONCE) as pool:
+            list(pool.map(one, range(len(boxes))))
+        mosaic = gdal.BuildVRT(str(tmp / "all.vrt"), [str(f) for f in files])
+        part = dest.with_name(f".{dest.name}.part")
+        out = gdal.Translate(str(part), mosaic, format="GTiff", outputType=gdal.GDT_Float32, projWin=(e0, n1, e1, n0), creationOptions=["COMPRESS=DEFLATE", "TILED=YES", "BIGTIFF=IF_SAFER"])
+        out.FlushCache()
+        out = mosaic = None
+        os.replace(part, dest)
+    finally:
+        for f in tmp.iterdir():
+            f.unlink()
+        tmp.rmdir()
+    return dest
+
+
 def download_window(raster: str | Path, window: tuple[int, int, int, int], dest: Path, parts: int = 16) -> Path:
     """`window` of `raster` written to `dest` (GeoTIFF), read as `parts` bands of rows at once: the LiDAR's server
     gives each connection half a MB a second, a county's window is tens of GB, and connections add up."""
     from concurrent.futures import ThreadPoolExecutor
 
+    if str(raster).startswith("wcs:"):
+        return _wcs_window(str(raster), window, dest)
     e0, n0, e1, n1 = window
     step = max(1, math.ceil((n1 - n0) / parts))
     bands = [(e0, max(n0, n1 - (i + 1) * step), e1, n1 - i * step) for i in range(parts) if n1 - i * step > n0]
@@ -138,6 +198,11 @@ def download_window(raster: str | Path, window: tuple[int, int, int, int], dest:
 
 def window_sha256(raster: str | Path, window: tuple[int, int, int, int]) -> str:
     """Checksum of the pixel values inside `window`, independent of file encoding."""
+    if str(raster).startswith("wcs:"):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            return _pixels_sha256(gdal.Open(str(_wcs_window(str(raster), window, Path(d) / "w.tif"))))
     return _pixels_sha256(_read_window(raster, window))
 
 
@@ -153,7 +218,7 @@ def _fetch_window(source: Source, cache_dir: Path) -> Path:
         dest.unlink()
     part = dest.with_name(f".{dest.name}.part")
     try:
-        if str(source.url).startswith(("http://", "https://")):
+        if str(source.url).startswith(("http://", "https://", "wcs:")):
             download_window(source.url, source.window, part)  # (in bands at once: see download_window)
         else:
             ds = _read_window(source.url, source.window, str(part))

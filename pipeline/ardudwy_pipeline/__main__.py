@@ -273,13 +273,13 @@ def cmd_new_region(argv: list[str]) -> int:
         print("usage: python -m ardudwy_pipeline new-region ID --bounds E0 N0 E1 N1 [--origin E N]", file=sys.stderr)
         return 2
     from .fetch import _pixels_sha256, download_window
-    from .starter import WALES_DSM, WALES_DTM
+    from .starter import EA_DSM, EA_DTM, WALES_DSM, WALES_DTM
 
     def checksum(url: str, window: tuple[int, int, int, int]) -> str:
         # each LiDAR window downloaded once, into the cache under the name its source will have, and hashed there:
         # `fetch` then finds it intact and doesn't download it again
-        name = {WALES_DTM: "dtm", WALES_DSM: "dsm"}[url]
-        dest = CACHE / f"wales-{name}-1m-{argv[1]}.tif"
+        name = {WALES_DTM: "wales-dtm", WALES_DSM: "wales-dsm", EA_DTM: "england-dtm", EA_DSM: "england-dsm"}[url]
+        dest = CACHE / f"{name}-1m-{argv[1]}.tif"
         CACHE.mkdir(parents=True, exist_ok=True)
         if not dest.exists():
             download_window(url, window, dest)

@@ -230,3 +230,32 @@ def test_a_window_downloaded_in_bands_at_once_is_the_window_read_whole(plane, tm
 
     assert _pixels_sha256(gdal.Open(str(dest))) == window_sha256(plane, window)
     assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["w.tif"]  # (its bands cleared away)
+
+
+def test_a_wcs_window_comes_in_pieces_and_is_the_window_of_the_coverage(plane, tmp_path, monkeypatch):
+    """England's LiDAR (the Environment Agency's WCS, a few km a request): the window asked for in pieces, at
+    once, joined: the same pixels as the coverage's own window."""
+    from osgeo import gdal
+
+    from ardudwy_pipeline import fetch
+
+    asked = []
+
+    def fake_get(endpoint, coverage, box):
+        asked.append((endpoint, coverage, box))
+        e0, n0, e1, n1 = box
+        out = tmp_path / f"piece-{e0}-{n0}.tif"
+        gdal.Translate(str(out), str(plane), format="GTiff", projWin=(e0, n1, e1, n0))
+        return out.read_bytes()
+
+    monkeypatch.setattr(fetch, "_wcs_get", fake_get)
+    monkeypatch.setattr(fetch, "WCS_PIECE", 100)
+    window = (258000, 331200, 258250, 331390)
+    (tmp_path / "out").mkdir()
+    dest = fetch.download_window("wcs:https://example.test/wcs#cov-1", window, tmp_path / "out" / "w.tif")
+    assert {(e, c) for e, c, _ in asked} == {("https://example.test/wcs", "cov-1")}
+    assert len(asked) == 3 * 2  # (250 m by 190 m in 100 m pieces)
+    assert fetch._pixels_sha256(gdal.Open(str(dest))) == fetch.window_sha256(plane, window)
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["w.tif"]
+    # and its checksum, asked of the WCS itself, the same
+    assert fetch.window_sha256("wcs:https://example.test/wcs#cov-1", window) == fetch.window_sha256(plane, window)

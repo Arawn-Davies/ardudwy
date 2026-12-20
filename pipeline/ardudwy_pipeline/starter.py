@@ -17,9 +17,14 @@ from .fetch import window_sha256
 REGION_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 WALES_DTM = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
 WALES_DSM = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
-# east of this (British National Grid easting) a box reaches England, whose LiDAR (the Environment Agency's) isn't
-# wired yet (the regions roadmap, Phase 4); the border runs about E 320000 to 340000
+# a box ending west of this (British National Grid easting) is Wales's (its LiDAR, DataMapWales'), one starting east
+# of it England's (the Environment Agency's); the border runs about E 320000 to 340000, and a box across this line
+# is refused (neither's LiDAR covers it all)
 WALES_EAST = 340000
+# England's 1 m LiDAR: the Environment Agency's WCS, the terrain and the surface's first return (fetch.py: "wcs:")
+EA_DTM = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+EA_DSM = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+EA_LIDAR_ATTRIBUTION = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
 WALES_LIDAR_ATTRIBUTION = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
 TERRAIN50 = {
     "url": "https://api.os.uk/downloads/v1/products/Terrain50/downloads?area=GB&format=ASCII+Grid+and+GML+%28Grid%29&redirect",
@@ -46,8 +51,12 @@ def new_region(
     e0, n0, e1, n1 = bounds
     if not (e0 < e1 and n0 < n1):
         raise ValueError(f"bounds {bounds} aren't a box (E0 < E1, N0 < N1)")
-    if e1 > WALES_EAST:
-        raise ValueError(f"the box reaches E {e1}: England (or the border), whose LiDAR isn't wired into the starter kit yet")
+    if e1 > WALES_EAST and e0 < WALES_EAST:
+        raise ValueError(f"the box (E {e0} to {e1}) runs across the border's line at E {WALES_EAST}: Wales's LiDAR or England's, not both")
+    england = e0 >= WALES_EAST
+    dtm, dsm = (EA_DTM, EA_DSM) if england else (WALES_DTM, WALES_DSM)
+    lidar_attribution = EA_LIDAR_ATTRIBUTION if england else WALES_LIDAR_ATTRIBUTION
+    lidar = "england" if england else "wales"
     pack = root / region_id
     if pack.exists():
         raise FileExistsError(f"{pack} already exists: a pack is never overwritten")
@@ -61,9 +70,9 @@ def new_region(
     # (the checksums first, the slow part: if they fail, nothing is written)
     window = [e0, n0, e1, n1]
     sources = [
-        {"name": f"wales-dtm-1m-{region_id}", "kind": "dtm", "url": WALES_DTM, "window": window, "sha256": checksum(WALES_DTM, tuple(window)), "licence": "OGL-UK-3.0", "attribution": WALES_LIDAR_ATTRIBUTION},
+        {"name": f"{lidar}-dtm-1m-{region_id}", "kind": "dtm", "url": dtm, "window": window, "sha256": checksum(dtm, tuple(window)), "licence": "OGL-UK-3.0", "attribution": lidar_attribution},
         {"name": "terrain50", "kind": "terrain50", "url": TERRAIN50["url"], "sha256": TERRAIN50["sha256"], "licence": "OGL-UK-3.0", "attribution": TERRAIN50["attribution"]},
-        {"name": f"wales-dsm-1m-{region_id}", "kind": "dsm", "url": WALES_DSM, "window": window, "sha256": checksum(WALES_DSM, tuple(window)), "licence": "OGL-UK-3.0", "attribution": WALES_LIDAR_ATTRIBUTION},
+        {"name": f"{lidar}-dsm-1m-{region_id}", "kind": "dsm", "url": dsm, "window": window, "sha256": checksum(dsm, tuple(window)), "licence": "OGL-UK-3.0", "attribution": lidar_attribution},
         # (recorded by `refresh-osm --region <id>`, which writes the snapshot)
         {"name": f"osm-{region_id}", "kind": "osm", "url": osm_snapshot, "sha256": "", "licence": "ODbL-1.0", "attribution": OSM_ATTRIBUTION},
     ]

@@ -49,9 +49,19 @@ def test_an_existing_pack_is_never_overwritten(tmp_path):
         new_region("test-x", DOLGELLAU, None, tmp_path, checksum=fake_checksum)
 
 
-def test_a_box_outside_wales_is_refused_until_englands_lidar_is_wired(tmp_path):
-    with pytest.raises(ValueError, match="England"):
-        new_region("test-leicester", (455000, 300000, 462000, 307000), None, tmp_path, checksum=fake_checksum)
+def test_a_box_in_england_has_the_environment_agencys_lidar(tmp_path):
+    from ardudwy_pipeline.starter import EA_DSM, EA_DTM
+
+    pack = new_region("test-leicester", (455000, 300000, 462000, 307000), None, tmp_path, checksum=fake_checksum)
+    sources = {s.kind: s for s in load_sources(pack / "sources.toml")}
+    assert sources["dtm"].url == EA_DTM and sources["dsm"].url == EA_DSM
+    assert EA_DTM.startswith("wcs:https://environment.data.gov.uk/") and "#" in EA_DTM
+    assert "Environment Agency" in sources["dtm"].attribution
+
+
+def test_a_box_across_the_border_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="border"):
+        new_region("test-border", (330000, 300000, 350000, 307000), None, tmp_path, checksum=fake_checksum)
 
 
 def test_new_region_from_the_command_line_needs_an_id_and_a_box(capsys):
