@@ -140,6 +140,16 @@ App::App(const AppConfig& cfg) {
   // carry on where you left off (and read the world round there, not round the start)
   float startX = regionX, startZ = regionZ;
   if (script_->loadGame(startX, startZ)) std::printf("save: carrying on at %.0f, %.0f\n", startX, startZ);
+  // arriving from another region: what was carried (travel.json, written by the one you left), taken up once
+  saveDir_ = cfg.saveDir;
+  {
+    const std::string path = cfg.saveDir + "travel.json";
+    const std::string text = readText(path);
+    if (!text.empty()) {
+      std::remove(filePath(path).c_str());
+      if (script_->arrive(text)) std::printf("travel: arrived from another region\n");
+    }
+  }
   if (sectored_) holdSectors(startX, startZ, true);  // (where the game carries on: its sectors before the first frame)
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
@@ -465,6 +475,20 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   if (!menu_.open) {
     const std::string was = view_.place;
     view_ = script_->step(in, std::min(dt, 0.1f));
+    // flown past this region's edge: what you carry left for the next (travel.json), where you're going said for a
+    // moment, then the host starts it (travelTo)
+    if (travelGoing_.empty()) {
+      const std::string out = script_->travelPending();
+      if (!out.empty()) {
+        const nlohmann::json j = nlohmann::json::parse(out, nullptr, false);
+        if (j.is_object() && j.contains("to")) {
+          std::ofstream(filePath(saveDir_ + "travel.json"), std::ios::binary) << out;
+          travelGoing_ = j["to"].get<std::string>();
+          travelClock_ = 0;
+        }
+      }
+    } else if ((travelClock_ += dt) > 2.5f && travelTo_.empty())
+      travelTo_ = travelGoing_;
     f1 = Clock::now();
     if (view_.place != was) std::printf("%s\n", view_.place.c_str());
     sky_ = script_->tickSky(std::min(dt, 0.1f));

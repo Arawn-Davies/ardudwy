@@ -11,6 +11,10 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cerrno>
+#if !defined(__SWITCH__) && !defined(_WIN32)
+#include <unistd.h>  // (execv: going to another region)
+#endif
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -452,6 +456,7 @@ int main(int argc, char** argv) {
 #endif
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 
+  std::string travelTo;  // (flown past this region's edge: the region to start once this one's closed)
   try {
     // the logo while the world loads, with the web game's bar and its line of what's going on, redrawn as
     // the start gets on (App tells us how far, and which line)
@@ -720,6 +725,7 @@ int main(int argc, char** argv) {
       }
       app.frame(in, dt, w, h);
       if (app.quit()) running = false;
+      if (!app.travelTo().empty()) travelTo = app.travelTo();
 #if !defined(__SWITCH__) && !defined(_WIN32)
       if (frameWanted) {  // (kill -USR1: the frame as the player sees it, read back from the game itself)
         frameWanted = 0;
@@ -752,6 +758,34 @@ int main(int argc, char** argv) {
   SDL_Quit();
 #ifdef __SWITCH__
   romfsExit();
+#endif
+#if !defined(__SWITCH__) && !defined(_WIN32)
+  // flown to another region: this one closed (and not saved again), the game started again in that one, its world
+  // beside this one's (world/ for the default region, world-<id>/ for another), what you carry left in travel.json
+  if (!travelTo.empty()) {
+    std::string base = cfg.worldDir;
+    while (!base.empty() && base.back() == '/') base.pop_back();
+    base = base.substr(0, base.find_last_of('/') + 1);
+    const std::string world = base + (travelTo == "gogledd-cymru" ? "world/" : "world-" + travelTo + "/");
+    std::vector<std::string> args{argv[0]};
+    for (int k = 1; k < argc; k++) {
+      const std::string a = argv[k];
+      if ((a == "--region" || a == "--world") && k + 1 < argc) {
+        k++;
+        continue;
+      }
+      args.push_back(a);
+    }
+    for (const std::string& a : {std::string("--region"), travelTo, std::string("--world"), world}) args.push_back(a);
+    std::vector<char*> cargs;
+    for (std::string& a : args) cargs.push_back(a.data());
+    cargs.push_back(nullptr);
+    std::printf("travel: to %s (%s)\n", travelTo.c_str(), world.c_str());
+    std::fflush(stdout);
+    execv(argv[0], cargs.data());
+    std::fprintf(stderr, "travel: couldn't start %s: %s\n", argv[0], std::strerror(errno));
+    return 1;
+  }
 #endif
   return 0;
 }

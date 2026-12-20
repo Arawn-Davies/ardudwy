@@ -7,6 +7,7 @@
 import { boatControl, triggersFight } from "../boats/boatInput";
 import { CHASE_LIFT, CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, stepWalker, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
+import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, topNear, topUnder } from "../world/obstacles";
 import { type Decks, deckFloor, decksFromJson } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
@@ -226,6 +227,35 @@ export type View = {
 const LOOK_SPEED = 2.4; // radians a second at full stick
 const MPH = 2.23694; // metres per second to miles per hour
 
+// ---- Flying between regions (src/region/travel.ts), as the web game's ----
+/** Past this region's edge towards a neighbour, in the air: what you carry, for the host to take (and go); "". */
+let travelOut = "";
+/** Whether you've left already (the edge isn't crossed again while the host goes). */
+let leftForAnother = false;
+/** Taken once by the host: what you carry, going to another region (carry: "to" names it); "" if you're not going. */
+export function travelPending(): string {
+  const out = travelOut;
+  travelOut = "";
+  return out;
+}
+/** Put you on approach in the air (set by createPlayer). */
+let arriveFlying: (c: Carried) => boolean = () => false;
+/** Arriving from another region: what was carried (the host hands over what it kept), taken up if it's for here and
+ * fresh: your money, wanted level, the time, the weather; and you in the air on approach to this region's airfield.
+ * False if there was nothing to take up, or nowhere to arrive (you're left where you'd have been). */
+export function arrive(text: string): boolean {
+  const c = carriedFor(text, region().id, Date.now());
+  if (!c) return false;
+  wallet.cash = c.cash;
+  combat?.setWanted(c.wanted);
+  if (skyClock) {
+    skyClock.minutes = c.minutes;
+    skyClock.day = c.day;
+  }
+  if (skyWeather) skyWeather.kind = skyWeather.next = c.weather as typeof skyWeather.kind;
+  return arriveFlying(c);
+}
+
 /** A new game's car, put beside you before there were roads: parked on the road near you once the town's made
  * (as the web game's new game brings it), unless it's been moved or restored from a save. Set by createPlayer. */
 let settleCar: () => void = () => {};
@@ -419,6 +449,7 @@ export function loadSettings() {
 
 /** Save the game, as the web game does every two seconds and on leaving. */
 export function saveGame() {
+  if (leftForAnother) return; // (on your way to another region: this one's last save stands, as the web game's)
   if (!you || !combat) return;
   const weather = skyWeather ? (skyWeather.blend >= 1 ? skyWeather.kind : skyWeather.next) : undefined;
   keep(
@@ -1266,6 +1297,18 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
     return "beside you";
   };
+  arriveFlying = (c: Carried) => {
+    if (!airport || !airfieldData) return false;
+    const a = approach(airfieldData.runways, c.out, c.height);
+    if (!a) return false;
+    const kind = (c.kind in AIRCRAFT ? c.kind : "light") as Aircraft["kind"];
+    const entry = airport.wheelOut({ x: a.x, z: a.z, heading: a.heading, kind });
+    Object.assign(entry.craft, { y: Math.max(floorAt(a.x, a.z), look.SEA_LEVEL) + a.height, grounded: false, speed: AIRCRAFT[kind].stall * 1.5, throttle: 0.7, pitch: 0, roll: 0, climb: 0 });
+    ownPlane = entry.craft;
+    mode = "pilot";
+    say(`${region().names.en}: ${t("on approach.")}`);
+    return true;
+  };
   const carStart = { x: car.x, z: car.z };
   settleCar = () => {
     if (mode !== "drive" && car.x === carStart.x && car.z === carStart.z) parkNear(walker.pos.x, walker.pos.z, true);
@@ -1916,6 +1959,15 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           if (p.done) {
             tow = undefined;
             say(t("Lined up on the runway. Throttle up to take off."));
+          }
+        }
+        // past this region's edge towards a neighbour, in the air: going (the host takes what you carry, and goes)
+        if (!leftForAnother && !plane.grounded && !plane.wrecked) {
+          const n = leaving(region().neighbours ?? [], plane.x, plane.z, true);
+          if (n) {
+            leftForAnother = true;
+            travelOut = carry({ from: region().id, to: n.region, cash: wallet.cash, wanted: combat?.view().wanted ?? 0, minutes: skyClock?.minutes ?? 600, day: skyClock?.day ?? 0, weather: skyWeather?.kind ?? "clear", kind: plane.kind, out: n.arrive.out, height: n.arrive.height }, Date.now());
+            say((language === "cy" && n.scene.cy) || n.scene.en);
           }
         }
         let ev = stepAircraft(plane, tow ? { throttle: 0, pitch: 0, roll: 0, yaw: 0 } : { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: -(pad.rudder ?? 0), nitro: pad.run }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));

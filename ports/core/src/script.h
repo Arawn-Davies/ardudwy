@@ -149,6 +149,10 @@ class Script {
   bool sectorWork(double ms);
   /** Indoors, the room's box the ground isn't drawn in (cx, cz, ux, uz, hu, hv, floor); false outdoors. */
   bool groundCut(float out[7]);
+  /** Going to another region (flown past this one's edge): what you carry (its "to" the region), once; else "". */
+  std::string travelPending();
+  /** Arriving from another region: what was carried taken up, you on approach; false if it wasn't for here. */
+  bool arrive(const std::string& text);
   /** Bytes the script's heap has from malloc just now. */
   size_t heapBytes() const;
   /** What the heap holds, counted (objects, strings, arrays and their elements, binary buffers). */

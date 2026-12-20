@@ -465,6 +465,25 @@ int Script::setSectors(const std::string& json, float radius) {
   return n;
 }
 
+std::string Script::travelPending() {
+  JSContext* ctx = impl_->ctx;
+  JSValue r = callMethod(ctx, impl_->game, "travelPending", 0, nullptr);
+  const char* s = JS_ToCString(ctx, r);
+  std::string out = s ? s : "";
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, r);
+  return out;
+}
+
+bool Script::arrive(const std::string& text) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[1] = {JS_NewString(ctx, text.c_str())};
+  JSValue r = callMethod(ctx, impl_->game, "arrive", 1, args);  // (its arguments freed by callMethod)
+  const bool ok = JS_ToBool(ctx, r) > 0;
+  JS_FreeValue(ctx, r);
+  return ok;
+}
+
 bool Script::groundCut(float out[7]) {
   JSContext* ctx = impl_->ctx;
   JSValue r = callMethod(ctx, impl_->game, "groundCut", 0, nullptr);

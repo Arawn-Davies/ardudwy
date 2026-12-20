@@ -61,7 +61,10 @@ class App {
   /** The ground round the start is read before play, so the world is always ready. */
   bool worldReady() const { return true; }
   /** Quit Game was chosen in the menu. */
-  bool quit() const { return menu_.quit; }
+  bool quit() const { return menu_.quit || !travelTo_.empty(); }
+  /** Flown past this region's edge: the region to go to (the host starts it, what you carry left for it in the
+   * save folder's travel.json); empty otherwise. */
+  const std::string& travelTo() const { return travelTo_; }
 
  private:
   struct Drawn {
@@ -121,6 +124,10 @@ class App {
   std::vector<Unit> units_;
   // the world held by sector (sectors.json): its folder, each held sector's tiles (its floor), and when last looked
   std::string worldDir_;
+  std::string saveDir_;           // (travel.json kept there between regions)
+  std::string travelGoing_;       // the region you're flying to, while its name shows
+  float travelClock_ = 0;         // how long it's shown
+  std::string travelTo_;          // set once it's shown: time to go
   bool sectored_ = false;
   std::unordered_map<std::string, std::vector<std::pair<int, int>>> sectorTiles_;
   float sinceSectors_ = 0;
