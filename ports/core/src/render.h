@@ -28,9 +28,13 @@ struct Geometry {
 };
 
 /** A mesh on the GPU, with the box round it for culling. */
+/** Bytes of static vertex, index and instance buffers held on the GPU just now (Mesh and Instanced uploads). */
+extern long long gpuBytes;
+
 struct Mesh {
   unsigned vao = 0, vbo = 0, ibo = 0;
   int count = 0;
+  size_t bytes = 0;  // its buffers' size (counted in gpuBytes)
   std::vector<std::pair<int, int>> lods;  // coarser versions: offsets and counts in the index buffer
   float gridStep = 0;                     // their grid's spacing at full detail (m)
   glm::vec3 lo{0}, hi{0};
@@ -57,6 +61,7 @@ struct Instanced {
   Mesh shape;  // shared, not owned
   unsigned vao = 0, instances = 0;
   int count = 0;
+  size_t bytes = 0;  // its instance buffer's size (counted in gpuBytes)
   glm::vec3 lo{0}, hi{0};
   void upload(const Mesh& shape, const std::vector<float>& matrices, const std::vector<float>& colours);
   /** New matrices and colours for things that move (people): the same buffer, refilled. */

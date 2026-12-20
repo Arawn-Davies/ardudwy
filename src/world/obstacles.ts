@@ -1,44 +1,82 @@
-import { tileKey } from "./tileGrid";
 
 /**
  * Solid footprints (flattened x, z corners, not closed), found by chunk: the large in chunks of `size`, the
  * small (a metre across or less: the castle's cells, tree trunks, lampposts) in FINE ones of their own, so a
  * step by the castle checks the few cells round it, not the thousands in its chunk.
  */
-export type ObstacleIndex = { size: number; chunks: Map<string, number[][]>; fine: Map<string, number[][]> };
+export type ObstacleIndex = {
+  size: number;
+  chunks: Map<number, number[][]>;
+  fine: Map<number, number[][]>;
+  /** Those passed over (a jump's index: the fences), the cells shared with the index of everything. */
+  except?: Set<number[]>;
+};
+
+/** A cell's key in the indices: a number (cheaper to hold than a string, at a county's millions of cells), good to
+ * a million cells either way of the origin. */
+const cellKey = (cx: number, cz: number) => (cx + 1048576) * 2097152 + (cz + 1048576);
 
 /** The chunks the solids are found by (the ports pass the same): a step checks the few dozen footprints round
  * it, not a whole tile's thousands. */
 export const SOLID_CHUNK = 32;
-/** The small footprints' chunks, metres. */
+/** The small footprints' chunks, metres (each filed in every one it's in: filed by its middle alone, in 2 or 4 m
+ * chunks looked through further round, the castle's steps measured 1-2.5 ms a frame slower, for 56 MB less). */
 const FINE = 2;
 /** How far across a footprint may be and still go in the fine chunks. */
 const SMALL = 1.01;
 
 export function buildObstacleIndex(footprints: number[][], size: number): ObstacleIndex {
-  const chunks = new Map<string, number[][]>();
-  const fine = new Map<string, number[][]>();
-  for (const f of footprints) {
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (let i = 0; i < f.length; i += 2) {
-      x0 = Math.min(x0, f[i]);
-      x1 = Math.max(x1, f[i]);
-      z0 = Math.min(z0, f[i + 1]);
-      z1 = Math.max(z1, f[i + 1]);
-    }
-    const small = x1 - x0 <= SMALL && z1 - z0 <= SMALL;
-    const into = small ? fine : chunks;
-    const s = small ? FINE : size;
-    for (let cx = Math.floor(x0 / s); cx <= Math.floor(x1 / s); cx++) {
-      for (let cz = Math.floor(z0 / s); cz <= Math.floor(z1 / s); cz++) {
-        const key = tileKey(cx, cz);
-        const list = into.get(key);
-        if (list) list.push(f);
-        else into.set(key, [f]);
-      }
-    }
+  const index: ObstacleIndex = { size, chunks: new Map(), fine: new Map() };
+  addToIndex(index, footprints);
+  return index;
+}
+
+/** The cells a footprint is filed under, by `each(map, key)`: the fine ones for a small footprint, else the chunks. */
+function eachCell<T>(f: ArrayLike<number>, size: number, chunks: Map<number, T[]>, fine: Map<number, T[]>, each: (map: Map<number, T[]>, key: number) => void): void {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < f.length; i += 2) {
+    x0 = Math.min(x0, f[i]);
+    x1 = Math.max(x1, f[i]);
+    z0 = Math.min(z0, f[i + 1]);
+    z1 = Math.max(z1, f[i + 1]);
   }
-  return { size, chunks, fine };
+  const small = x1 - x0 <= SMALL && z1 - z0 <= SMALL;
+  const into = small ? fine : chunks;
+  const s = small ? FINE : size;
+  for (let cx = Math.floor(x0 / s); cx <= Math.floor(x1 / s); cx++) for (let cz = Math.floor(z0 / s); cz <= Math.floor(z1 / s); cz++) each(into, cellKey(cx, cz));
+}
+
+/** Footprints filed in an index (those of a sector come). */
+export function addToIndex(index: ObstacleIndex, footprints: number[][]): void {
+  for (const f of footprints)
+    eachCell(f, index.size, index.chunks, index.fine, (map, key) => {
+      const list = map.get(key);
+      if (list) list.push(f);
+      else map.set(key, [f]);
+    });
+}
+
+/** Footprints taken out of the cells they were filed in (those of a sector gone): each cell gone through once. */
+function unfile<T>(size: number, chunks: Map<number, T[]>, fine: Map<number, T[]>, footprints: number[][], of: (t: T) => number[]): void {
+  const gone = new Map<Map<number, T[]>, Map<number, Set<number[]>>>([[chunks, new Map()], [fine, new Map()]]);
+  for (const f of footprints)
+    eachCell(f, size, chunks, fine, (map, key) => {
+      const byKey = gone.get(map)!;
+      const set = byKey.get(key);
+      if (set) set.add(f);
+      else byKey.set(key, new Set([f]));
+    });
+  for (const [map, byKey] of gone)
+    for (const [key, set] of byKey) {
+      const list = map.get(key);
+      if (!list) continue;
+      const kept = list.filter((t) => !set.has(of(t)));
+      if (kept.length) map.set(key, kept);
+      else map.delete(key);
+    }
+}
+export function removeFromIndex(index: ObstacleIndex, footprints: number[][]): void {
+  unfile(index.size, index.chunks, index.fine, footprints, (f) => f);
 }
 
 /** Each footprint whose chunk meets the box x0..x1, z0..z1, once (`seen` holds those already given). */
@@ -46,8 +84,8 @@ export function eachNear(index: ObstacleIndex, x0: number, z0: number, x1: numbe
   for (const [map, s] of [[index.chunks, index.size], [index.fine, FINE]] as const)
     for (let cx = Math.floor(x0 / s); cx <= Math.floor(x1 / s); cx++)
       for (let cz = Math.floor(z0 / s); cz <= Math.floor(z1 / s); cz++)
-        for (const f of map.get(tileKey(cx, cz)) ?? []) {
-          if (seen.has(f)) continue;
+        for (const f of map.get(cellKey(cx, cz)) ?? []) {
+          if (seen.has(f) || index.except?.has(f)) continue;
           seen.add(f);
           each(f);
         }
@@ -142,34 +180,29 @@ export function resolve(x: number, z: number, radius: number, index: ObstacleInd
  * Footprints with the height of their tops, looked up by place: what an aircraft flies into (a building's
  * roof, the castle's walls), where a footprint alone (a fence, a tree's trunk) says nothing of how high.
  */
-export type TopIndex = { cells: Map<string, { f: number[]; top: number }[]>; fine: Map<string, { f: number[]; top: number }[]>; size: number };
+export type TopIndex = { cells: Map<number, { f: number[]; top: number }[]>; fine: Map<number, { f: number[]; top: number }[]>; size: number };
 
 export function buildTopIndex(footprints: number[][], tops: number[], size: number): TopIndex {
-  const cells = new Map<string, { f: number[]; top: number }[]>();
-  const fine = new Map<string, { f: number[]; top: number }[]>();
+  const index: TopIndex = { cells: new Map(), fine: new Map(), size };
+  addTops(index, footprints, tops);
+  return index;
+}
+
+/** Footprints with their tops filed in a top index (a footprint with no finite top isn't). */
+export function addTops(index: TopIndex, footprints: number[][], tops: number[]): void {
   footprints.forEach((f, k) => {
     const top = tops[k];
     if (!Number.isFinite(top)) return;
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (let i = 0; i < f.length; i += 2) {
-      x0 = Math.min(x0, f[i]);
-      x1 = Math.max(x1, f[i]);
-      z0 = Math.min(z0, f[i + 1]);
-      z1 = Math.max(z1, f[i + 1]);
-    }
     // (the small, the castle's cells, in fine chunks of their own: as the obstacles')
-    const small = x1 - x0 <= SMALL && z1 - z0 <= SMALL;
-    const into = small ? fine : cells;
-    const s = small ? FINE : size;
-    for (let cx = Math.floor(x0 / s); cx <= Math.floor(x1 / s); cx++)
-      for (let cz = Math.floor(z0 / s); cz <= Math.floor(z1 / s); cz++) {
-        const key = tileKey(cx, cz);
-        const list = into.get(key);
-        if (list) list.push({ f, top });
-        else into.set(key, [{ f, top }]);
-      }
+    eachCell(f, index.size, index.cells, index.fine, (map, key) => {
+      const list = map.get(key);
+      if (list) list.push({ f, top });
+      else map.set(key, [{ f, top }]);
+    });
   });
-  return { cells, fine, size };
+}
+export function removeTops(index: TopIndex, footprints: number[][]): void {
+  unfile(index.size, index.cells, index.fine, footprints, (t) => t.f);
 }
 
 /** The highest top of any footprint within `radius` of (x, z), or -Infinity if there's none. */
@@ -233,7 +266,7 @@ export function topNear(x: number, z: number, radius: number, index: TopIndex): 
   for (const [map, s] of [[index.cells, index.size], [index.fine, FINE]] as const)
     for (let cx = Math.floor((x - radius) / s); cx <= Math.floor((x + radius) / s); cx++)
       for (let cz = Math.floor((z - radius) / s); cz <= Math.floor((z + radius) / s); cz++)
-        for (const { f, top } of map.get(tileKey(cx, cz)) ?? []) {
+        for (const { f, top } of map.get(cellKey(cx, cz)) ?? []) {
           if (top <= best || seen.has(f)) continue;
           seen.add(f);
           if (insideOrNear(f, x, z, radius)) best = top;
@@ -254,42 +287,3 @@ function insideOrNear(f: number[], x: number, z: number, radius: number): boolea
   return inside;
 }
 
-/** One cell map's lists joined into another's (a sector's index into the held sectors'). */
-function joinCells<T>(into: Map<string, T[]>, part: Map<string, T[]>): void {
-  for (const [k, list] of part) {
-    const held = into.get(k);
-    if (held) for (const x of list) held.push(x);
-    else into.set(k, list.slice());
-  }
-}
-/** A part's lists taken back out of a cell map (a sector let go). */
-function parCells<T>(into: Map<string, T[]>, part: Map<string, T[]>): void {
-  for (const [k, list] of part) {
-    const held = into.get(k);
-    if (!held) continue;
-    const gone = new Set(list);
-    const kept = held.filter((x) => !gone.has(x));
-    if (kept.length) into.set(k, kept);
-    else into.delete(k);
-  }
-}
-
-/** A sector's obstacles added to (or taken from) the index of those held: each only its own cells' worth of work,
- * not the whole of what's held built again. */
-export function mergeIndex(into: ObstacleIndex, part: ObstacleIndex): void {
-  joinCells(into.chunks, part.chunks);
-  joinCells(into.fine, part.fine);
-}
-export function takeFromIndex(into: ObstacleIndex, part: ObstacleIndex): void {
-  parCells(into.chunks, part.chunks);
-  parCells(into.fine, part.fine);
-}
-/** The same for the tops (what aircraft fly into). */
-export function mergeTops(into: TopIndex, part: TopIndex): void {
-  joinCells(into.cells, part.cells);
-  joinCells(into.fine, part.fine);
-}
-export function takeFromTops(into: TopIndex, part: TopIndex): void {
-  parCells(into.cells, part.cells);
-  parCells(into.fine, part.fine);
-}

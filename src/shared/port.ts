@@ -6,7 +6,7 @@
  */
 import { boatControl, triggersFight } from "../boats/boatInput";
 import { CHASE_LIFT, CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, stepWalker, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
-import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, mergeIndex, mergeTops, takeFromIndex, takeFromTops, moveBody, resolve, topNear, topUnder } from "../world/obstacles";
+import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, topNear, topUnder } from "../world/obstacles";
 import { type Decks, deckFloor, decksFromJson } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
@@ -20,7 +20,7 @@ import { DEFAULT_SETTINGS, KEY_TILT, KEY_TURN, MOUSE_LOOK, SETTINGS_KEY, padX, p
 import { addOptions, createMenuModel } from "../ui/menuModel";
 import * as THREE from "three";
 import type { Road } from "../world/roads";
-import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeStranded, spawnPedestrians, wallKeys, stepPedestrians } from "../npc/pedestrians";
+import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeStranded, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
 import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { CHARACTERS, makeCharacter, steerCharacter } from "../region/characters";
@@ -650,7 +650,8 @@ function decodeSolids(buffer: ArrayBuffer): Solids {
 function applySolids({ footprints, built, fenced, tops, bottoms }: Solids, tileSize: number): void {
   const n = footprints.length;
   obstacles = buildObstacleIndex(footprints, tileSize);
-  hopObstacles = fenced > 0 && built + fenced <= n ? buildObstacleIndex([...footprints.slice(0, built), ...footprints.slice(built + fenced)], tileSize) : undefined;
+  // (a jump's: the same cells, the fences passed over)
+  hopObstacles = fenced > 0 && built + fenced <= n ? { ...obstacles, except: new Set(footprints.slice(built, built + fenced)) } : undefined;
   airTops = tops && built > 0 ? buildTopIndex(footprints.slice(0, built), tops, tileSize) : undefined;
   spans = new Map(tops ? footprints.slice(0, built).map((f, k) => [f, { bottom: bottoms[k], top: tops[k] }]) : []);
   // the walk network's: the buildings and the castle down to the ground (not its passages: paths go through)
@@ -660,9 +661,8 @@ function applySolids({ footprints, built, fenced, tops, bottoms }: Solids, tileS
 
 // ---- The world held by sector (the bake's sectors/: what's near you only, as the web game holds it) ----
 type HeldSector = Solids & { decks: Record<string, number[]>; roads: Road[]; buildings: unknown[] };
-/** A held sector's own indices, merged into the held sectors' when it comes and taken out when it goes. */
-type SectorIndices = { all: ObstacleIndex; hop: ObstacleIndex; tops: TopIndex; grounded: ObstacleIndex; spans: [number[], { bottom: number; top: number }][] };
-const sectorIndices = new Map<string, SectorIndices>();
+/** The held sectors' indices, each sector's footprints filed in them as it comes and taken out as it goes. */
+type HeldIndices = { all: ObstacleIndex; fences: Set<number[]>; tops: TopIndex; grounded: ObstacleIndex; spans: Spans };
 const SECTOR_BUCKET = 32; // (finer buckets than the web game's 256 m: a collision test then looks at far fewer footprints)
 const heldSectors = new Map<string, HeldSector>();
 let sectorSet: SectorSet | undefined;
@@ -672,7 +672,7 @@ export function setSectors(json: string, radius: number): number {
   sectorSet = new SectorSet(j.size, j.list, radius);
   // the held sectors' indices, empty till the first comes
   obstacles = buildObstacleIndex([], SECTOR_BUCKET);
-  hopObstacles = buildObstacleIndex([], SECTOR_BUCKET);
+  hopObstacles = { ...obstacles, except: new Set() }; // (a jump's: the same cells, the fences passed over)
   airTops = buildTopIndex([], [], SECTOR_BUCKET);
   buildingObstacles = buildObstacleIndex([], SECTOR_BUCKET);
   spans = new Map();
@@ -685,65 +685,70 @@ export function sectorUpdate(x: number, z: number): string {
   return JSON.stringify({ fetch: fetch.map(([a, b]) => `${a}_${b}`), drop: drop.map(([a, b]) => `${a}_${b}`) });
 }
 /**
- * A sector's own indices, built a slice of its footprints at a time (step: how many; true once done): a big
- * sector's 160,000 footprints take a second, too long for one frame.
+ * A sector's footprints filed in the held indices a slice at a time (step: how many; true once all are): a big
+ * sector's 160,000 footprints take a second, too long for one frame. undo takes out those filed so far.
  */
-export function sectorIndexer(h: HeldSector, bucket: number) {
+export function sectorIndexer(h: HeldSector, held: HeldIndices) {
   const { footprints: f, built, fenced, tops = [], bottoms } = h;
-  const idx: SectorIndices = { all: buildObstacleIndex([], bucket), hop: buildObstacleIndex([], bucket), tops: buildTopIndex([], [], bucket), grounded: buildObstacleIndex([], bucket), spans: [] };
   let k = 0;
+  // the fences (built .. built + fenced) are hopped over in a jump; the tops, the grounded and the spans are the
+  // buildings' and the castle's (the first `built`)
+  const parts = (a: number, b: number) => {
+    const part = f.slice(a, b);
+    const mine = part.slice(0, Math.max(0, Math.min(b, built) - a));
+    return { part, fences: part.filter((_, i) => a + i >= built && a + i < built + fenced), mine, grounded: mine.filter((_, i) => bottoms[a + i] === -Infinity) };
+  };
   return {
-    idx,
     step(count: number): boolean {
       const a = k, b = Math.min(f.length, k + count);
-      const part = f.slice(a, b);
-      mergeIndex(idx.all, buildObstacleIndex(part, bucket));
-      // (the hopped-over fences, those from built to built + fenced, left out of hop)
-      mergeIndex(idx.hop, buildObstacleIndex(part.filter((_, i) => a + i < built || a + i >= built + fenced), bucket));
-      const mine = part.slice(0, Math.max(0, Math.min(b, built) - a));
-      if (mine.length) {
-        mergeTops(idx.tops, buildTopIndex(mine, tops.slice(a, a + mine.length), bucket));
-        mergeIndex(idx.grounded, buildObstacleIndex(mine.filter((_, i) => bottoms[a + i] === -Infinity), bucket));
-        mine.forEach((fp, i) => idx.spans.push([fp, { bottom: bottoms[a + i], top: tops[a + i] }]));
-      }
+      const p = parts(a, b);
+      addToIndex(held.all, p.part);
+      for (const fp of p.fences) held.fences.add(fp);
+      addTops(held.tops, p.mine, tops.slice(a, a + p.mine.length));
+      addToIndex(held.grounded, p.grounded);
+      p.mine.forEach((fp, i) => held.spans.set(fp, { bottom: bottoms[a + i], top: tops[a + i] }));
       k = b;
       return k >= f.length;
+    },
+    undo(): void {
+      const p = parts(0, k);
+      removeFromIndex(held.all, p.part);
+      for (const fp of p.fences) held.fences.delete(fp);
+      removeTops(held.tops, p.mine);
+      removeFromIndex(held.grounded, p.grounded);
+      for (const fp of p.mine) held.spans.delete(fp);
+      k = 0;
     },
   };
 }
 
-/** Sectors read but not yet indexed (sectorWork does them, a slice at a time), in the order they came. */
-const pendingSectors = new Map<string, { h: HeldSector; job: ReturnType<typeof sectorIndexer> }>();
+/** Each sector read, and how far its footprints are filed (sectorWork files them, a slice at a time). */
+const sectorJobs = new Map<string, ReturnType<typeof sectorIndexer>>();
+const pendingSectors = new Map<string, HeldSector>();
 let sectorsReady = false;
+const heldIndices = (): HeldIndices => ({ all: obstacles!, fences: hopObstacles!.except!, tops: airTops!, grounded: buildingObstacles!, spans });
 
-/** A sector the host has read: its solids, decks, public roads and buildings (indexed by sectorWork, then held). */
+/** A sector the host has read: its solids, decks, public roads and buildings (filed by sectorWork, then held). */
 export function addSector(key: string, solids: ArrayBuffer, decksJson: string, roadsJson: string, buildingsJson: string): void {
   if (heldSectors.has(key) || pendingSectors.has(key)) dropSector(key);
   const h: HeldSector = { ...decodeSolids(solids), decks: JSON.parse(decksJson || "{}"), roads: JSON.parse(roadsJson || "[]"), buildings: (JSON.parse(buildingsJson || "{}") as { buildings?: unknown[] }).buildings ?? [] };
-  // its roads' walls, as the bake worked them out: the walk network then asks nothing of them
-  for (const r of h.roads as (Road & { walls?: number[] })[]) if (r.walls) for (const [k, v] of wallKeys(r, r.walls)) walkThrough.set(k, v);
-  pendingSectors.set(key, { h, job: sectorIndexer(h, SECTOR_BUCKET) });
+  pendingSectors.set(key, h);
+  sectorJobs.set(key, sectorIndexer(h, heldIndices()));
 }
 
 /**
- * The sectors read, indexed for up to `ms` milliseconds (0: all of them, now), each held once done. True when the
+ * The sectors read, filed for up to `ms` milliseconds (0: all of them, now), each held once done. True when the
  * held sectors have changed and there are none left to do: time to relayerSectors.
  */
 export function sectorWork(ms: number): boolean {
   const until = Date.now() + (ms > 0 ? ms : Infinity);
-  for (const [key, p] of pendingSectors) {
+  for (const [key, h] of pendingSectors) {
+    const job = sectorJobs.get(key)!;
     let done = false;
-    while (!done && Date.now() < until) done = p.job.step(2048);
+    while (!done && Date.now() < until) done = job.step(2048);
     if (!done) return false;
     pendingSectors.delete(key);
-    heldSectors.set(key, p.h);
-    const idx = p.job.idx;
-    sectorIndices.set(key, idx);
-    if (obstacles) mergeIndex(obstacles, idx.all);
-    if (hopObstacles) mergeIndex(hopObstacles, idx.hop);
-    if (airTops) mergeTops(airTops, idx.tops);
-    if (buildingObstacles) mergeIndex(buildingObstacles, idx.grounded);
-    for (const [fp, sp] of idx.spans) spans.set(fp, sp);
+    heldSectors.set(key, h);
     sectorsReady = true;
   }
   const ready = sectorsReady;
@@ -751,20 +756,11 @@ export function sectorWork(ms: number): boolean {
   return ready;
 }
 export function dropSector(key: string): void {
+  sectorJobs.get(key)?.undo();
+  sectorJobs.delete(key);
   pendingSectors.delete(key);
   if (heldSectors.delete(key)) sectorsReady = true;
-  const idx = sectorIndices.get(key);
-  if (!idx) return;
-  sectorIndices.delete(key);
-  if (obstacles) takeFromIndex(obstacles, idx.all);
-  if (hopObstacles) takeFromIndex(hopObstacles, idx.hop);
-  if (airTops) takeFromTops(airTops, idx.tops);
-  if (buildingObstacles) takeFromIndex(buildingObstacles, idx.grounded);
-  for (const [fp] of idx.spans) spans.delete(fp);
 }
-/** Held sectors merged: the solids, each kind together as solids.bin has them (the buildings and the castle, the
- * fences, the rest); every kind of deck's segments joined; the buildings; the public roads, each once (a road is
- * whole in every sector it touches). */
 export function mergeSectors(held: HeldSector[]): { solids: Solids; decks: Record<string, number[]>; buildings: unknown[]; roads: Road[] } {
   const built = held.flatMap((h) => h.footprints.slice(0, h.built));
   const fences = held.flatMap((h) => h.footprints.slice(h.built, h.built + h.fenced));

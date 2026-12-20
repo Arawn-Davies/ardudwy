@@ -213,6 +213,13 @@ void App::holdSectors(float x, float z, bool now) {
   if (now) relayerIfReady(0);
 }
 
+std::string App::memoryReport() const {
+  char out[160];
+  std::snprintf(out, sizeof out, "script heap %.0f MB, GPU buffers %.0f MB, floor %.0f MB, %zu sectors", double(script_->heapBytes()) / 1048576.0,
+                double(gpuBytes) / 1048576.0, double(pack_->floorBytes()) / 1048576.0, sectorTiles_.size());
+  return std::string(out) + "; " + script_->heapReport();
+}
+
 void App::relayerIfReady(double ms) {
   if (!script_->sectorWork(ms)) return;
   const auto t0 = std::chrono::steady_clock::now();

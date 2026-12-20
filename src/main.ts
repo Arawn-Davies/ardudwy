@@ -2526,7 +2526,7 @@ async function start(): Promise<void> {
   const solidThings = () => {
     const parts = worldSolidParts(world, manifest.tileSize);
     obstacles = buildObstacleIndex([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids], SOLID_CHUNK);
-    hopIndex = buildObstacleIndex([...parts.buildings, ...parts.rest, ...clutterSolids, ...shelterSolids], SOLID_CHUNK);
+    hopIndex = { ...obstacles, except: new Set(parts.fences) }; // (the same cells, the fences passed over)
   };
   solidThings();
   solidRebuild = solidThings;

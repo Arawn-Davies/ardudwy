@@ -487,6 +487,22 @@ void Script::relayerSectors(float tileSize) {
   JS_FreeValue(ctx, callMethod(ctx, impl_->game, "relayerSectors", 1, args));
 }
 
+size_t Script::heapBytes() const {
+  JSMemoryUsage u;
+  JS_ComputeMemoryUsage(impl_->rt, &u);
+  return size_t(u.malloc_size);
+}
+
+std::string Script::heapReport() const {
+  JSMemoryUsage u;
+  JS_ComputeMemoryUsage(impl_->rt, &u);
+  char out[320];
+  std::snprintf(out, sizeof out, "objects %lldk (%lld MB), strings %lldk (%lld MB), arrays %lldk with %lldk elements, binary %lld MB, props %lld MB, shapes %lld MB",
+                (long long)u.obj_count / 1000, (long long)u.obj_size >> 20, (long long)u.str_count / 1000, (long long)u.str_size >> 20, (long long)u.array_count / 1000,
+                (long long)u.fast_array_elements / 1000, (long long)u.binary_object_size >> 20, (long long)u.prop_size >> 20, (long long)u.shape_size >> 20);
+  return out;
+}
+
 bool Script::sectorWork(double ms) {
   JSContext* ctx = impl_->ctx;
   JSValue args[1] = {JS_NewFloat64(ctx, ms)};

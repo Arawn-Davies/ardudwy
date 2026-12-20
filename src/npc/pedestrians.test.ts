@@ -393,3 +393,22 @@ test("the network's nearest point from far off (kilometres from anything held) i
   for (let i = 0; i < 2000; i++) net.nearest(30000 - i, 20000);
   expect(Date.now() - t).toBeLessThan(300);
 });
+
+test("a road carrying its walls (the bake's): the walk network uses them, asking nothing and keeping nothing", async () => {
+  const { buildWalkGraph, createWalkNetwork, walkWalls } = await import("./pedestrians");
+  const roads = [
+    { id: "1:0", kind: "footway", width: 2, points: [0, 0, 10, 0, 20, 0, 30, 0] },
+    { id: "2:0", kind: "residential", width: 4, points: [0, 5, 30, 5] },
+    { id: "3:0", kind: "path", width: 1, points: [12, -5, 12, 10] },
+  ];
+  const inside = (x: number, z: number) => x > 14 && x < 16 && z > -1 && z < 1;
+  const carried = roads.map((r) => ({ ...r, walls: walkWalls(r, inside) }));
+  let asked = 0;
+  const cache = new Map<string, boolean>();
+  const net = createWalkNetwork(() => (asked++, false), cache);
+  net.setRoads(carried);
+  expect(asked).toBe(0);
+  expect(cache.size).toBe(0);
+  const fresh = buildWalkGraph(roads, inside);
+  for (let n = 0; n < fresh.count; n++) expect(net.graph.neighbours(net.graph.find(fresh.x(n), fresh.z(n))!).length).toBe(fresh.neighbours(n).length);
+});

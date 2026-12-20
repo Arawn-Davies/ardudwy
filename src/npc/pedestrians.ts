@@ -665,6 +665,9 @@ export function createWalkNetwork(inside?: (x: number, z: number) => boolean, ca
   const add = (road: Road) => {
     const mine = { edges: [] as [number, number, number][], streets: [] as number[] };
     if (WALKABLE.has(road.kind)) {
+      // (a road the bake has worked its walls out for carries them: segments by their first point's number)
+      const walls = (road as Road & { walls?: number[] }).walls;
+      const blocked = walls ? new Set(walls) : undefined;
       let prev: number | undefined;
       for (let i = 0; i < road.points.length; i += 2) {
         const here = node(road.points[i], road.points[i + 1]);
@@ -672,7 +675,7 @@ export function createWalkNetwork(inside?: (x: number, z: number) => boolean, ca
           mine.streets.push(here);
           streetCount.set(here, (streetCount.get(here) ?? 0) + 1);
         }
-        if (prev !== undefined && prev !== here && !CARRIAGEWAY.has(road.kind) && through(xs[prev], zs[prev], xs[here], zs[here])) {
+        if (prev !== undefined && prev !== here && !CARRIAGEWAY.has(road.kind) && (blocked ? blocked.has(i / 2 - 1) : through(xs[prev], zs[prev], xs[here], zs[here]))) {
           prev = here; // (through a wall: not walked)
           continue;
         }

@@ -147,6 +147,10 @@ class Script {
   void relayerSectors(float tileSize);
   /** The sectors read, indexed for up to `ms` (0: all now). True when it's time to relayerSectors. */
   bool sectorWork(double ms);
+  /** Bytes the script's heap has from malloc just now. */
+  size_t heapBytes() const;
+  /** What the heap holds, counted (objects, strings, arrays and their elements, binary buffers). */
+  std::string heapReport() const;
 
   /** The buildings (buildings.json's text), for their doors and rooms; returns how many. */
   int setBuildings(const std::string& json);

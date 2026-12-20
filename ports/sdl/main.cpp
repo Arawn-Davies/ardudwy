@@ -212,6 +212,7 @@ int runBench(App& app, SDL_Window* win, const std::string& viewsFile, const std:
     csv.flush();
     std::printf("bench: %s %dx%d %zu frames, mean %.2f ms (%.0f fps), 95th %.2f ms\n", name.c_str(), w, h, ms.size(), mean,
                 mean > 0 ? 1000 / mean : 0, p95);
+    std::printf("memory: %s %s\n", name.c_str(), app.memoryReport().c_str());
   }
   return 0;
 }

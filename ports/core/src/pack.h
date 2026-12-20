@@ -90,6 +90,10 @@ class Pack {
   int floorSamples_ = 0, tx0_ = 0, tz0_ = 0, tw_ = 0, th_ = 0;
   std::vector<int> tileIndex_;  // (tz - tz0) * tw + (tx - tx0) -> tile, or -1
   std::vector<uint16_t> floor_;
+ public:
+  /** Bytes of the 2 m floor held. */
+  size_t floorBytes() const { return floor_.capacity() * 2; }
+ private:
   std::vector<int> freeFloor_;  // slots in floor_ let go, to be used again
   bool sectored_ = false;
   // the loader

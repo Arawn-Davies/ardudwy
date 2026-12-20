@@ -81,6 +81,10 @@ class App {
   void holdSectors(float x, float z, bool now);
   /** The sectors read indexed for up to `ms` (0: all), and the held sectors laid out again once they're done. */
   void relayerIfReady(double ms);
+ public:
+  /** What's held just now, MB: the script's heap, the GPU's buffers, the 2 m floor (the bench prints it). */
+  std::string memoryReport() const;
+ private:
   static constexpr double SECTOR_WORK_MS = 4;
   void hud(int width, int height);
   void drawMenu(int width, int height);

@@ -18,7 +18,7 @@ test("the held sectors merged: each kind of solid together (buildings, fences, t
   expect(m.buildings).toEqual([{ id: 1 }, { id: 2 }]);
 });
 
-test("a sector's indices built a few footprints at a time: the same as built at once", async () => {
+test("a sector indexed into the held indices a few footprints at a time, then let go: as built at once, then as before", async () => {
   const { sectorIndexer } = await import("./port");
   const { buildObstacleIndex, buildTopIndex } = await import("../world/obstacles");
   const fp = (x: number, z: number, s: number) => [x, z, x + s, z, x + s, z + s, x, z + s];
@@ -27,16 +27,19 @@ test("a sector's indices built a few footprints at a time: the same as built at 
   const tops = Array.from({ length: built }, (_, k) => 5 + k);
   const bottoms = Array.from({ length: built }, (_, k) => (k === 4 ? 3 : -Infinity));
   const h = { footprints, built, fenced, tops, bottoms, decks: {}, roads: [], buildings: [] };
-  const job = sectorIndexer(h, 32);
+  const held = { all: buildObstacleIndex([], 32), fences: new Set<number[]>(), tops: buildTopIndex([], [], 32), grounded: buildObstacleIndex([], 32), spans: new Map() };
+  const job = sectorIndexer(h, held);
   let steps = 0;
   while (!job.step(4)) steps++;
   expect(steps).toBeGreaterThan(3);
-  const norm = (m: Map<string, unknown[]>) => [...m].map(([k, v]) => [k, v.length]).sort();
+  const norm = (m: Map<unknown, unknown[]>) => [...m].map(([k, v]) => [k, v.length]).sort();
   const f = footprints;
-  expect(norm(job.idx.all.chunks)).toEqual(norm(buildObstacleIndex(f, 32).chunks));
-  expect(norm(job.idx.all.fine)).toEqual(norm(buildObstacleIndex(f, 32).fine));
-  expect(norm(job.idx.hop.chunks)).toEqual(norm(buildObstacleIndex([...f.slice(0, built), ...f.slice(built + fenced)], 32).chunks));
-  expect(norm(job.idx.tops.cells)).toEqual(norm(buildTopIndex(f.slice(0, built), tops, 32).cells));
-  expect(norm(job.idx.grounded.chunks)).toEqual(norm(buildObstacleIndex(f.slice(0, built).filter((_, k) => bottoms[k] === -Infinity), 32).chunks));
-  expect(job.idx.spans.length).toBe(built);
+  expect(norm(held.all.chunks)).toEqual(norm(buildObstacleIndex(f, 32).chunks));
+  expect(norm(held.all.fine)).toEqual(norm(buildObstacleIndex(f, 32).fine));
+  expect([...held.fences]).toEqual(f.slice(built, built + fenced));
+  expect(norm(held.tops.cells)).toEqual(norm(buildTopIndex(f.slice(0, built), tops, 32).cells));
+  expect(norm(held.grounded.chunks)).toEqual(norm(buildObstacleIndex(f.slice(0, built).filter((_, k) => bottoms[k] === -Infinity), 32).chunks));
+  expect(held.spans.size).toBe(built);
+  job.undo();
+  for (const m of [held.all.chunks, held.all.fine, held.fences, held.tops.cells, held.grounded.chunks, held.spans]) expect(m.size).toBe(0);
 });

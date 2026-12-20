@@ -118,20 +118,54 @@ describe("standing on the castle's cells", () => {
   });
 });
 
-test("sectors' indices merged and taken away again: the same as one index of what's held", async () => {
-  const { buildObstacleIndex, mergeIndex, takeFromIndex, SOLID_CHUNK } = await import("./obstacles");
+test("footprints added to an index and some taken out again: the index of those left, built fresh", async () => {
+  const { buildObstacleIndex, buildTopIndex, addToIndex, removeFromIndex, addTops, removeTops, SOLID_CHUNK } = await import("./obstacles");
   const sq = (x: number, z: number, s = 4) => [x, z, x + s, z, x + s, z + s, x, z + s];
-  const a = [sq(0, 0), sq(30, 5), sq(31, 40, 0.5)];
+  const a = [sq(0, 0), sq(30, 5), sq(31, 40, 0.5), sq(62, 62, 40)];
   const b = [sq(35, 10), sq(90, 90), sq(33, 2, 0.6)];
-  const held = buildObstacleIndex([], SOLID_CHUNK);
-  const ia = buildObstacleIndex(a, SOLID_CHUNK), ib = buildObstacleIndex(b, SOLID_CHUNK);
-  mergeIndex(held, ia);
-  mergeIndex(held, ib);
-  const both = buildObstacleIndex([...a, ...b], SOLID_CHUNK);
-  const norm = (m: Map<string, number[][]>) => [...m].map(([k, v]) => [k, v.map((f) => f.join()).sort()]).sort();
-  expect(norm(held.chunks)).toEqual(norm(both.chunks));
-  expect(norm(held.fine)).toEqual(norm(both.fine));
-  takeFromIndex(held, ia);
-  expect(norm(held.chunks)).toEqual(norm(ib.chunks));
-  expect(norm(held.fine)).toEqual(norm(ib.fine));
+  const norm = (m: Map<unknown, unknown[]>) => [...m].map(([k, v]) => [k, v.length]).sort();
+  const idx = buildObstacleIndex([], SOLID_CHUNK);
+  addToIndex(idx, a);
+  addToIndex(idx, b);
+  removeFromIndex(idx, a);
+  expect(norm(idx.chunks)).toEqual(norm(buildObstacleIndex(b, SOLID_CHUNK).chunks));
+  expect(norm(idx.fine)).toEqual(norm(buildObstacleIndex(b, SOLID_CHUNK).fine));
+  const tops = buildTopIndex([], [], SOLID_CHUNK);
+  addTops(tops, a, [1, 2, 3, 4]);
+  addTops(tops, b, [5, NaN, 7]);
+  removeTops(tops, b);
+  expect(norm(tops.cells)).toEqual(norm(buildTopIndex(a, [1, 2, 3, 4], SOLID_CHUNK).cells));
+  expect(norm(tops.fine)).toEqual(norm(buildTopIndex(a, [1, 2, 3, 4], SOLID_CHUNK).fine));
+});
+
+test("a small post across a fine cell's edge: found from either side, by a step, a look round and a top", async () => {
+  const { buildObstacleIndex, buildTopIndex, insideAny, resolve, topNear, SOLID_CHUNK } = await import("./obstacles");
+  // posts a metre across centred just either side of 4 m and 8 m lines (and 2 m: today's cells), and right on them
+  for (const cx of [1.6, 1.99, 2.0, 2.4, 3.6, 3.99, 4.0, 4.4, 7.7, 8.0, 8.3]) {
+    const post = [cx - 0.5, 10.5, cx + 0.5, 10.5, cx + 0.5, 11.5, cx - 0.5, 11.5];
+    const idx = buildObstacleIndex([post], SOLID_CHUNK);
+    for (const x of [cx - 0.45, cx + 0.45]) expect(insideAny(x, 11, idx)).toBe(true);
+    // a body of 0.3 m just clear of each face is pushed no further; one overlapping each face is pushed out
+    const r = resolve(cx + 0.6, 11, 0.3, idx);
+    expect(r.x).toBeCloseTo(cx + 0.8, 5);
+    const l = resolve(cx - 0.6, 11, 0.3, idx);
+    expect(l.x).toBeCloseTo(cx - 0.8, 5);
+    const tops = buildTopIndex([post], [6], SOLID_CHUNK);
+    expect(topNear(cx + 0.49, 11, 0, tops)).toBe(6);
+    expect(topNear(cx - 0.49, 11, 0, tops)).toBe(6);
+    expect(topNear(cx + 0.9, 11, 0.45, tops)).toBe(6);
+  }
+});
+
+test("an index with some passed over (a jump's: the fences): the same cells, those footprints not in the way", async () => {
+  const { buildObstacleIndex, insideAny, resolve, SOLID_CHUNK } = await import("./obstacles");
+  const wall = [0, 0, 4, 0, 4, 4, 0, 4];
+  const fence = [10, 0, 10.2, 0, 10.2, 6, 10, 6];
+  const all = buildObstacleIndex([wall, fence], SOLID_CHUNK);
+  const hop = { ...all, except: new Set([fence]) };
+  expect(insideAny(10.1, 3, all)).toBe(true);
+  expect(insideAny(10.1, 3, hop)).toBe(false);
+  expect(insideAny(2, 2, hop)).toBe(true);
+  expect(resolve(10.1, 3, 0.3, hop)).toEqual({ x: 10.1, z: 3 });
+  expect(all.except).toBeUndefined();
 });

@@ -22,6 +22,8 @@ void Geometry::add(const Geometry& o) {
   for (uint32_t k : o.i) i.push_back(base + k);
 }
 
+long long gpuBytes = 0;
+
 void Mesh::upload(const Geometry& g) {
   free();
   if (g.empty()) return;
@@ -38,6 +40,8 @@ void Mesh::upload(const Geometry& g) {
   glGenBuffers(1, &ibo);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(g.i.size() * sizeof(uint32_t)), g.i.data(), GL_STATIC_DRAW);
+  bytes = g.v.size() * sizeof(Vertex) + g.i.size() * sizeof(uint32_t);
+  gpuBytes += (long long)bytes;
   lods = g.lods;
   gridStep = g.gridStep;
   for (int a = 0; a < 3; a++) {
@@ -56,6 +60,8 @@ void Mesh::free() {
   if (ibo) glDeleteBuffers(1, &ibo);
   vao = vbo = ibo = 0;
   count = 0;
+  gpuBytes -= (long long)bytes;
+  bytes = 0;
 }
 
 namespace {
@@ -380,6 +386,8 @@ void Instanced::upload(const Mesh& s, const std::vector<float>& matrices, const 
   glGenBuffers(1, &instances);
   glBindBuffer(GL_ARRAY_BUFFER, instances);
   glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STATIC_DRAW);
+  bytes = data.size() * sizeof(float);
+  gpuBytes += (long long)bytes;
   for (int c = 0; c < 5; c++) {
     glEnableVertexAttribArray(4 + c);
     glVertexAttribPointer(4 + c, c < 4 ? 4 : 3, GL_FLOAT, GL_FALSE, 19 * sizeof(float), reinterpret_cast<void*>(uintptr_t(c * 16)));
@@ -398,6 +406,8 @@ void Instanced::update(const Mesh& s, const std::vector<float>& matrices, const 
   }
   glBindBuffer(GL_ARRAY_BUFFER, instances);
   glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STREAM_DRAW);
+  gpuBytes += (long long)(data.size() * sizeof(float)) - (long long)bytes;
+  bytes = data.size() * sizeof(float);
 }
 
 void Instanced::free() {
@@ -405,6 +415,8 @@ void Instanced::free() {
   if (vao) glDeleteVertexArrays(1, &vao);
   instances = vao = 0;
   count = 0;
+  gpuBytes -= (long long)bytes;
+  bytes = 0;
 }
 
 void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, bool unlit, int lk) {
