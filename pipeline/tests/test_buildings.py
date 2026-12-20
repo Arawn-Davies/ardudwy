@@ -222,3 +222,25 @@ def test_an_outline_running_far_down_a_hillside_isnt_drawn_as_one_block(cfg, tmp
     pipe = way(1, [(0, -80), (2, -80), (2, 70), (0, 70), (0, -80)], building="yes")
     house = way(2, square(20, 0), building="house")
     assert [b["id"] for b in build_buildings(snap(pipe, house), cfg, dsm, dtm)] == [2]
+
+
+def test_a_roof_on_a_carriageway_is_judged_the_same_from_the_roads_indexed_as_from_the_whole_list():
+    """A county's roofs each tested against every carriageway piece was ~10^11 steps (a build stuck for hours): the
+    pieces are gridded and only those near a roof tested. The answer must not change."""
+    import random
+
+    from ardudwy_pipeline.buildings import CarriagewayIndex, _on_carriageway
+
+    rnd = random.Random(7)
+    ways = []
+    for _ in range(300):
+        e0, n0 = rnd.uniform(0, 2000), rnd.uniform(0, 2000)
+        ways.append((e0, n0, e0 + rnd.uniform(-120, 120), n0 + rnd.uniform(-120, 120), rnd.choice([2.5, 3.5, 5.0])))
+    index = CarriagewayIndex(ways)
+    roofs = []
+    for _ in range(400):
+        e, n, w, h = rnd.uniform(0, 2000), rnd.uniform(0, 2000), rnd.uniform(4, 20), rnd.uniform(4, 20)
+        roofs.append([(e, n), (e + w, n), (e + w, n - h), (e, n - h), (e, n)])
+    brute = [_on_carriageway(r, ways) for r in roofs]
+    assert sum(brute) > 10  # (some do stand on a road)
+    assert [_on_carriageway(r, index) for r in roofs] == brute

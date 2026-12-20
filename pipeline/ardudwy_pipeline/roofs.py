@@ -167,12 +167,38 @@ def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=()
 PIECE, PIECE_OVERLAP = 6000, 200  # metres: a piece of a big area read at once, and how far pieces overlap
 
 
-def find_unmapped_buildings_in_pieces(dsm: Path, dtm: Path, window, mapped: list, avoid=(), piece=PIECE, overlap=PIECE_OVERLAP) -> list:
+def workers_wanted() -> int:
+    """Processes for work split in pieces: ARDUDWY_WORKERS, else the machine's cores less two (left for the rest),
+    at most six (a roof piece holds about 2.5 GB at its peak: six in a 31 GB Docker VM leave room)."""
+    import os
+
+    given = os.environ.get("ARDUDWY_WORKERS")
+    if given and given.isdigit() and int(given) > 0:
+        return int(given)
+    return max(1, min(6, (os.cpu_count() or 2) - 2))
+
+
+def _piece(args):
+    dsm, dtm, p, given, avoid, inner = args
+    return find_unmapped_buildings(dsm, dtm, p, given, avoid, inner)
+
+
+def _overlaps(a, b) -> bool:
+    """Whether two outlines' boxes meet (within the margin kept round a mapped building)."""
+    m = MAPPED_MARGIN
+    ae, an = [q[0] for q in a], [q[1] for q in a]
+    be, bn = [q[0] for q in b], [q[1] for q in b]
+    return min(ae) - m <= max(be) and max(ae) + m >= min(be) and min(an) - m <= max(bn) and max(an) + m >= min(bn)
+
+
+def find_unmapped_buildings_in_pieces(dsm: Path, dtm: Path, window, mapped: list, avoid=(), piece=PIECE, overlap=PIECE_OVERLAP, workers=None) -> list:
     """find_unmapped_buildings over a window of any size, a piece at a time (a
-    county at 1 m is billions of cells: one window ran out of memory). Pieces
-    overlap by more than any roof found is across; a roof at a cut is left to
-    the piece across it, and what one piece finds counts as mapped for the
-    next, so each is found whole and once. The same result as one window."""
+    county at 1 m is billions of cells: one window ran out of memory), the
+    pieces searched side by side on `workers` processes. Pieces overlap by more
+    than any roof found is across; a roof at a cut is left to the piece across
+    it, which sees it whole; the pieces' finds are joined in order, a roof
+    already found by an earlier piece (in an overlap) not taken again. The same
+    result as one window."""
     e_min, n_min, e_max, n_max = window
     if e_max - e_min <= piece and n_max - n_min <= piece:
         return find_unmapped_buildings(dsm, dtm, window, mapped, avoid)
@@ -180,13 +206,32 @@ def find_unmapped_buildings_in_pieces(dsm: Path, dtm: Path, window, mapped: list
     boxes = np.array([(min(q[0] for q in o), min(q[1] for q in o), max(q[0] for q in o), max(q[1] for q in o)) for o in mapped]) if mapped else np.zeros((0, 4))
     step = piece - overlap
     starts = lambda lo, hi: [lo + k * step for k in range(max(1, math.ceil((hi - lo - overlap) / step)))]
-    found: list = []
+    jobs = []
     for top in sorted({min(n_max, s + piece) for s in starts(n_min, n_max)}, reverse=True):
         for west in starts(e_min, e_max):
             p = (west, max(n_min, top - piece), min(e_max, west + piece), top)
             near = np.nonzero((boxes[:, 0] <= p[2]) & (boxes[:, 2] >= p[0]) & (boxes[:, 1] <= p[3]) & (boxes[:, 3] >= p[1]))[0] if len(boxes) else []
-            given = [mapped[k] for k in near] + found
             inner = (p[0] > e_min, p[1] > n_min, p[2] < e_max, p[3] < n_max)
-            found += find_unmapped_buildings(dsm, dtm, p, given, avoid, inner)
+            jobs.append((dsm, dtm, p, [mapped[k] for k in near], list(avoid), inner))
+    n = workers if workers is not None else workers_wanted()
+    if n > 1 and len(jobs) > 1:
+        from concurrent.futures import ProcessPoolExecutor
+
+        with ProcessPoolExecutor(max_workers=min(n, len(jobs))) as pool:
+            results = list(pool.map(_piece, jobs))  # (in the pieces' order, whichever finishes first)
+    else:
+        results = [_piece(j) for j in jobs]
+    found: list = []
+    cells: dict = {}  # (the roofs taken so far, gridded: an overlap's roof looked for among its neighbours only)
+    CELL = 256
+    for got in results:
+        for o in got:
+            es, ns = [q[0] for q in o], [q[1] for q in o]
+            keys = [(i, j) for i in range(int(min(es) // CELL), int(max(es) // CELL) + 1) for j in range(int(min(ns) // CELL), int(max(ns) // CELL) + 1)]
+            if any(_overlaps(o, other) for k in keys for other in cells.get(k, ())):
+                continue
+            found.append(o)
+            for k in keys:
+                cells.setdefault(k, []).append(o)
     found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
     return found

@@ -111,12 +111,36 @@ def _door(world: list[tuple[float, float]], roads: np.ndarray) -> list[float] | 
 ON_ROAD_SHARE = 1 / 3  # a recovered roof this much of which stands on a carriageway is no building
 
 
+class CarriagewayIndex:
+    """Carriageway pieces (e0, n0, e1, n1, half) gridded by where they reach, so a roof is tested only against the
+    ones near it (a county's roofs against all of its roads, each time, never finished)."""
+
+    CELL = 100.0
+
+    def __init__(self, pieces):
+        self.pieces = list(pieces)
+        self.cells: dict[tuple[int, int], list[int]] = {}
+        for k, (e0, n0, e1, n1, half) in enumerate(self.pieces):
+            for i in range(math.floor((min(e0, e1) - half) / self.CELL), math.floor((max(e0, e1) + half) / self.CELL) + 1):
+                for j in range(math.floor((min(n0, n1) - half) / self.CELL), math.floor((max(n0, n1) + half) / self.CELL) + 1):
+                    self.cells.setdefault((i, j), []).append(k)
+
+    def near(self, lo_e, hi_e, lo_n, hi_n):
+        """The pieces whose reach overlaps the box, in their own order (each once)."""
+        ks: set[int] = set()
+        for i in range(math.floor(lo_e / self.CELL), math.floor(hi_e / self.CELL) + 1):
+            for j in range(math.floor(lo_n / self.CELL), math.floor(hi_n / self.CELL) + 1):
+                ks.update(self.cells.get((i, j), ()))
+        return [self.pieces[k] for k in sorted(ks)]
+
+
 def _on_carriageway(outline, carriageways) -> bool:
     """Whether a third or more of the outline (a closed ring, BNG), or its middle, stands on a carriageway
     (e0, n0, e1, n1, half), or a carriageway's middle runs through it."""
     es, ns = [p[0] for p in outline], [p[1] for p in outline]
     lo_e, hi_e, lo_n, hi_n = min(es), max(es), min(ns), max(ns)
-    near = [c for c in carriageways if min(c[0], c[2]) - c[4] <= hi_e and max(c[0], c[2]) + c[4] >= lo_e and min(c[1], c[3]) - c[4] <= hi_n and max(c[1], c[3]) + c[4] >= lo_n]
+    pool = carriageways.near(lo_e, hi_e, lo_n, hi_n) if isinstance(carriageways, CarriagewayIndex) else carriageways
+    near = [c for c in pool if min(c[0], c[2]) - c[4] <= hi_e and max(c[0], c[2]) + c[4] >= lo_e and min(c[1], c[3]) - c[4] <= hi_n and max(c[1], c[3]) + c[4] >= lo_n]
     if not near:
         return False
     ee, nn = np.meshgrid(np.arange(lo_e + 0.25, hi_e, 0.5), np.arange(lo_n + 0.25, hi_n, 0.5))
@@ -209,7 +233,8 @@ def build_buildings(
             if (drawn := road_kind(w["tags"].get("highway"))) is not None and drawn[0] in CARRIAGEWAYS
             for a, b in zip(w["points"], w["points"][1:])
         ]
-        found = [o for o in found if not _on_carriageway(o, carriageways)]
+        index = CarriagewayIndex(carriageways)
+        found = [o for o in found if not _on_carriageway(o, index)]
         found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
         for k, outline in enumerate(found):
             ways.append({"id": -(k + 1), "tags": {"building": "yes"}, "points": outline, "lidar": True})
