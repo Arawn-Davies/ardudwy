@@ -78,7 +78,10 @@ class App {
   void stream(float x, float z);
   float floorAt(float x, float z) const;
   /** A world in sectors: hold those round (x, z) (read the new ones, let the far ones go, and the script merges them). */
-  void holdSectors(float x, float z);
+  void holdSectors(float x, float z, bool now);
+  /** The sectors read indexed for up to `ms` (0: all), and the held sectors laid out again once they're done. */
+  void relayerIfReady(double ms);
+  static constexpr double SECTOR_WORK_MS = 4;
   void hud(int width, int height);
   void drawMenu(int width, int height);
   void drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels);

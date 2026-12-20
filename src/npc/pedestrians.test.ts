@@ -326,3 +326,70 @@ test("the walk network made again with a cache asks no segment twice whether it 
   expect(asked - first).toBeLessThan(first / 5); // (only the new road's segments asked)
   for (let n = 0; n < a.count; n++) expect(b.neighbours(b.find(a.x(n), a.z(n))!).length).toBe(a.neighbours(n).length);
 });
+
+test("a walk network grown and shrunk road by road is the network of what it holds, its points' numbers kept", async () => {
+  const { buildWalkGraph, createWalkNetwork } = await import("./pedestrians");
+  const road = (id: string, pts: number[], kind = "footway") => ({ id, kind, width: 2, points: pts });
+  const a = road("1:0", [0, 0, 0, 50, 0, 100]);
+  const b = road("2:0", [0, 50, 40, 50, 80, 60], "residential");
+  const c = road("3:0", [0, 100, 30, 130]);
+  const d = road("4:0", [500, 0, 500, 40]);
+  const net = createWalkNetwork();
+  net.setRoads([a, b, c]);
+  const shape = (g: { count: number; x(n: number): number; z(n: number): number; neighbours(n: number): number[]; side(a: number, b: number): number }) => {
+    const out: string[] = [];
+    for (let n = 0; n < g.count; n++)
+      for (const m of g.neighbours(n)) out.push(`${g.x(n)},${g.z(n)}>${g.x(m)},${g.z(m)}:${g.side(n, m)}`);
+    return out.sort();
+  };
+  expect(shape(net.graph)).toEqual(shape(buildWalkGraph([a, b, c])));
+  const kept = net.graph.find(0, 50);
+  // a road gone, another come: the same as built from scratch, and the points still there keep their numbers
+  net.setRoads([a, c, d]);
+  expect(shape(net.graph)).toEqual(shape(buildWalkGraph([a, c, d])));
+  expect(net.graph.find(0, 50)).toBe(kept);
+  expect(net.graph.streets.every((n) => net.graph.neighbours(n).length > 0)).toBe(true);
+});
+
+test("a road's walls worked out beforehand (the bake's): the network built from them is the one that asks as it goes", async () => {
+  const { buildWalkGraph, createWalkNetwork, walkWalls, wallKeys } = await import("./pedestrians");
+  const roads = [
+    { id: "1:0", kind: "footway", width: 2, points: [0, 0, 10, 0, 20, 0, 30, 0] },
+    { id: "2:0", kind: "residential", width: 4, points: [0, 5, 30, 5] },
+    { id: "3:0", kind: "path", width: 1, points: [12, -5, 12, 10] },
+  ];
+  const inside = (x: number, z: number) => x > 14 && x < 16 && z > -1 && z < 1; // (a wall across the footway)
+  const ahead = new Map<string, boolean>();
+  for (const r of roads) for (const [k, v] of wallKeys(r, walkWalls(r, inside))) ahead.set(k, v);
+  let asked = 0;
+  const net = createWalkNetwork(() => (asked++, false), ahead);
+  net.setRoads(roads);
+  expect(asked).toBe(0);
+  const fresh = buildWalkGraph(roads, inside);
+  for (let n = 0; n < fresh.count; n++) expect(net.graph.neighbours(net.graph.find(fresh.x(n), fresh.z(n))!).length).toBe(fresh.neighbours(n).length);
+});
+
+test("the network finds its nearest held point itself, kept up to date as roads come and go", async () => {
+  const { createWalkNetwork, nearestNode } = await import("./pedestrians");
+  const road = (id: string, x: number) => ({ id, kind: "footway", width: 2, points: [x, 0, x, 50, x + 20, 80] });
+  const net = createWalkNetwork();
+  net.setRoads([road("1:0", 0), road("2:0", 300)]);
+  net.setRoads([road("2:0", 300), road("3:0", 900)]); // (the first gone: its points kept, but no way on from them)
+  for (const [x, z] of [[1, 2], [310, 60], [880, -40], [-500, 10]]) {
+    const n = net.nearest(x, z)!;
+    expect(net.graph.neighbours(n).length).toBeGreaterThan(0);
+    expect(n).toBe(nearestNode(net.graph, x, z));
+  }
+});
+
+test("the network's nearest point from far off (kilometres from anything held) is still the nearest, found quickly", async () => {
+  const { createWalkNetwork, nearestNode } = await import("./pedestrians");
+  const road = (id: string, x: number, z: number) => ({ id, kind: "footway", width: 2, points: [x, z, x, z + 50, x + 20, z + 80] });
+  const net = createWalkNetwork();
+  net.setRoads([road("1:0", 0, 0), road("2:0", 30000, 20000), road("3:0", 2100, -900)]);
+  net.setRoads([road("3:0", 2100, -900), road("4:0", 5000, 4000)]);
+  const t = Date.now();
+  for (const [x, z] of [[29000, 19000], [-8000, 3000], [15000, 15000], [2000, -1000]]) expect(net.nearest(x, z)).toBe(nearestNode(net.graph, x, z));
+  for (let i = 0; i < 2000; i++) net.nearest(30000 - i, 20000);
+  expect(Date.now() - t).toBeLessThan(300);
+});

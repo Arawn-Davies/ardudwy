@@ -17,3 +17,26 @@ test("the held sectors merged: each kind of solid together (buildings, fences, t
   expect(m.roads.map((r) => r.id)).toEqual(["1:0", "2:0"]);
   expect(m.buildings).toEqual([{ id: 1 }, { id: 2 }]);
 });
+
+test("a sector's indices built a few footprints at a time: the same as built at once", async () => {
+  const { sectorIndexer } = await import("./port");
+  const { buildObstacleIndex, buildTopIndex } = await import("../world/obstacles");
+  const fp = (x: number, z: number, s: number) => [x, z, x + s, z, x + s, z + s, x, z + s];
+  const footprints = Array.from({ length: 23 }, (_, k) => fp((k * 37) % 300, (k * 53) % 260, k % 3 ? 6 : 0.5));
+  const built = 9, fenced = 6;
+  const tops = Array.from({ length: built }, (_, k) => 5 + k);
+  const bottoms = Array.from({ length: built }, (_, k) => (k === 4 ? 3 : -Infinity));
+  const h = { footprints, built, fenced, tops, bottoms, decks: {}, roads: [], buildings: [] };
+  const job = sectorIndexer(h, 32);
+  let steps = 0;
+  while (!job.step(4)) steps++;
+  expect(steps).toBeGreaterThan(3);
+  const norm = (m: Map<string, unknown[]>) => [...m].map(([k, v]) => [k, v.length]).sort();
+  const f = footprints;
+  expect(norm(job.idx.all.chunks)).toEqual(norm(buildObstacleIndex(f, 32).chunks));
+  expect(norm(job.idx.all.fine)).toEqual(norm(buildObstacleIndex(f, 32).fine));
+  expect(norm(job.idx.hop.chunks)).toEqual(norm(buildObstacleIndex([...f.slice(0, built), ...f.slice(built + fenced)], 32).chunks));
+  expect(norm(job.idx.tops.cells)).toEqual(norm(buildTopIndex(f.slice(0, built), tops, 32).cells));
+  expect(norm(job.idx.grounded.chunks)).toEqual(norm(buildObstacleIndex(f.slice(0, built).filter((_, k) => bottoms[k] === -Infinity), 32).chunks));
+  expect(job.idx.spans.length).toBe(built);
+});

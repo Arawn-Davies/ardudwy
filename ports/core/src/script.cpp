@@ -487,6 +487,15 @@ void Script::relayerSectors(float tileSize) {
   JS_FreeValue(ctx, callMethod(ctx, impl_->game, "relayerSectors", 1, args));
 }
 
+bool Script::sectorWork(double ms) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[1] = {JS_NewFloat64(ctx, ms)};
+  JSValue r = callMethod(ctx, impl_->game, "sectorWork", 1, args);
+  const bool ready = JS_ToBool(ctx, r) > 0;
+  JS_FreeValue(ctx, r);
+  return ready;
+}
+
 int Script::setBuildings(const std::string& json) {
   JSContext* ctx = impl_->ctx;
   JSValue v = JS_ParseJSON(ctx, json.c_str(), json.size(), "buildings.json");

@@ -73,7 +73,7 @@ App::App(const AppConfig& cfg) {
   sectored_ = pack_->sectored();
   if (sectored_) {
     std::printf("sectors: %d in the world\n", script_->setSectors(readText(cfg.worldDir + "sectors.json"), SECTOR_RADIUS));
-    holdSectors(regionX, regionZ);
+    holdSectors(regionX, regionZ, true);
   } else {
     // every deck stood on, exactly (an older bake has none: the floor grid alone, as before)
     const std::string decks = readText(cfg.worldDir + "decks.json");
@@ -128,7 +128,7 @@ App::App(const AppConfig& cfg) {
   // carry on where you left off (and read the world round there, not round the start)
   float startX = regionX, startZ = regionZ;
   if (script_->loadGame(startX, startZ)) std::printf("save: carrying on at %.0f, %.0f\n", startX, startZ);
-  if (sectored_) holdSectors(startX, startZ);  // (where the game carries on: its sectors before the first frame)
+  if (sectored_) holdSectors(startX, startZ, true);  // (where the game carries on: its sectors before the first frame)
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
   renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL"));
@@ -180,7 +180,7 @@ App::~App() {
   }
 }
 
-void App::holdSectors(float x, float z) {
+void App::holdSectors(float x, float z, bool now) {
   const auto tRead = std::chrono::steady_clock::now();
   const nlohmann::json j = nlohmann::json::parse(script_->sectorUpdate(x, z), nullptr, false);
   if (!j.is_object()) return;
@@ -209,12 +209,16 @@ void App::holdSectors(float x, float z) {
     changed = true;
   }
   if (changed) std::printf("sectors: read in %.0f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tRead).count());
+  // (a sector read is indexed a slice a frame, by stream: sectorWork; at the start, all at once)
+  if (now) relayerIfReady(0);
+}
+
+void App::relayerIfReady(double ms) {
+  if (!script_->sectorWork(ms)) return;
+  const auto t0 = std::chrono::steady_clock::now();
   // (finer buckets than the web game's 256 m: each collision test then looks at far fewer footprints)
-  if (changed) {
-    const auto t0 = std::chrono::steady_clock::now();
-    script_->relayerSectors(32);
-    std::printf("sectors: %zu held, merged in %.0f ms\n", sectorTiles_.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-  }
+  script_->relayerSectors(32);
+  std::printf("sectors: %zu held, merged in %.0f ms\n", sectorTiles_.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }
 
 float App::floorAt(float x, float z) const {
@@ -248,8 +252,10 @@ void App::stream(float x, float z) {
   // a world in sectors: those round you held, looked at twice a second
   if (sectored_ && (sinceSectors_ += 1.0f / 60) >= 0.5f) {
     sinceSectors_ = 0;
-    holdSectors(x, z);
+    holdSectors(x, z, false);
   }
+  // a few milliseconds a frame indexing the sectors read
+  if (sectored_) relayerIfReady(SECTOR_WORK_MS);
   // what the loader has read since
   LoadedUnit l;
   const auto t0 = std::chrono::steady_clock::now();

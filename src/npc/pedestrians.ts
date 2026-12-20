@@ -189,17 +189,21 @@ export function nearestNodeFinder(graph: { count: number; x(n: number): number; 
     for (let ring = 0; ring <= most; ring++) {
       // a node in a ring further out is at least (ring - 1) cells away: done once the best is nearer than that
       if (best !== undefined && Math.sqrt(bestD) < (ring - 1) * cell) break;
-      for (let i = cx - ring; i <= cx + ring; i++)
-        for (let j = cz - ring; j <= cz + ring; j++) {
-          if (Math.max(Math.abs(i - cx), Math.abs(j - cz)) !== ring) continue;
-          for (const n of cells.get(`${i},${j}`) ?? []) {
-            const d = (graph.x(n) - x) ** 2 + (graph.z(n) - z) ** 2;
-            if (d < bestD || (d === bestD && n < best!)) {
-              bestD = d;
-              best = n;
-            }
+      const look = (i: number, j: number) => {
+        for (const n of cells.get(`${i},${j}`) ?? []) {
+          const d = (graph.x(n) - x) ** 2 + (graph.z(n) - z) ** 2;
+          if (d < bestD || (d === bestD && n < best!)) {
+            bestD = d;
+            best = n;
           }
         }
+      };
+      // (the ring's own cells only: its top and bottom rows, then its sides between)
+      if (ring === 0) look(cx, cz);
+      else {
+        for (let i = cx - ring; i <= cx + ring; i++) look(i, cz - ring), look(i, cz + ring);
+        for (let j = cz - ring + 1; j <= cz + ring - 1; j++) look(cx - ring, j), look(cx + ring, j);
+      }
     }
     return best;
   };
@@ -537,4 +541,256 @@ export function rehome(people: Pedestrian[], was: WalkGraph, now: WalkGraph): vo
     p.to = on.length ? on[0] : n;
     p.t = 0;
   }
+}
+
+/**
+ * A walk network that grows and shrinks road by road (setRoads: those given now, by id), its points keeping their
+ * numbers: the network of the sectors of the map held, changed as they come and go without everyone on it moved to
+ * a new one (buildWalkGraph's network, the same for the same roads). Each segment's "through a wall?" is asked
+ * once (`inside`, kept in `cache`).
+ */
+export function createWalkNetwork(inside?: (x: number, z: number) => boolean, cache: Map<string, boolean> = new Map()) {
+  const xs: number[] = [];
+  const zs: number[] = [];
+  const ids = new Map<string, number>();
+  const adj: number[][] = [];
+  // each edge's sides, by the roads that make it (the latest held road's side), and how many roads make each point
+  // a town street's
+  const edgeSides = new Map<string, { road: string; side: number }[]>();
+  const streetCount = new Map<number, number>();
+  const held = new Map<string, { edges: [number, number, number][]; streets: number[] }>();
+  let streets: number[] | undefined;
+  // every point in a grid as it's made, for finding the nearest held one (nearest): never built again. Fine cells
+  // for near, and coarse ones (each COARSE fine cells across) counting the points with a way on, so a search from far
+  // off steps over empty land a kilometre at a time
+  const CELL = 64, COARSE = 16;
+  const key = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
+  const cells = new Map<number, number[]>();
+  const coarse = new Map<number, number[]>();
+  const live = new Map<number, number>();
+  const coarseOf = (n: number) => key(Math.floor(xs[n] / (CELL * COARSE)), Math.floor(zs[n] / (CELL * COARSE)));
+  const into = (m: Map<number, number[]>, k: number, n: number) => {
+    const list = m.get(k);
+    if (list) list.push(n);
+    else m.set(k, [n]);
+  };
+  const node = (x: number, z: number) => {
+    const k = `${x},${z}`;
+    let id = ids.get(k);
+    if (id === undefined) {
+      id = xs.length;
+      ids.set(k, id);
+      xs.push(x);
+      zs.push(z);
+      adj.push([]);
+      into(cells, key(Math.floor(x / CELL), Math.floor(z / CELL)), id);
+      into(coarse, key(Math.floor(x / (CELL * COARSE)), Math.floor(z / (CELL * COARSE))), id);
+    }
+    return id;
+  };
+  /** A way on from a point gained (+1) or its last one lost (-1): its coarse cell's count of points with a way on. */
+  const liven = (n: number, by: number) => {
+    const k = coarseOf(n);
+    const c = (live.get(k) ?? 0) + by;
+    if (c > 0) live.set(k, c);
+    else live.delete(k);
+  };
+  /** Search ring by ring out from (x, z) through a grid of cells `size` across, `ringsMost` rings at most; the best so
+   * far is carried in and out (a point nearer than any in the rings not yet looked at ends it). */
+  const search = (x: number, z: number, size: number, m: Map<number, number[]>, ringsMost: number, skip: (k: number) => boolean, found: { best?: number; d: number }) => {
+    const cx = Math.floor(x / size), cz = Math.floor(z / size);
+    for (let ring = 0; ring <= ringsMost; ring++) {
+      if (found.best !== undefined && Math.sqrt(found.d) < (ring - 1) * size) return true;
+      // (the ring's own cells only: its top and bottom rows, then its sides between)
+      const look = (i: number, j: number) => {
+        const k = key(i, j);
+        if (skip(k)) return;
+        for (const n of m.get(k) ?? []) {
+          if (adj[n].length === 0) continue;
+          const d = (xs[n] - x) ** 2 + (zs[n] - z) ** 2;
+          if (d < found.d || (d === found.d && n < found.best!)) {
+            found.d = d;
+            found.best = n;
+          }
+        }
+      };
+      if (ring === 0) look(cx, cz);
+      else {
+        for (let i = cx - ring; i <= cx + ring; i++) look(i, cz - ring), look(i, cz + ring);
+        for (let j = cz - ring + 1; j <= cz + ring - 1; j++) look(cx - ring, j), look(cx + ring, j);
+      }
+    }
+    return found.best !== undefined && Math.sqrt(found.d) <= ringsMost * size;
+  };
+  /** The nearest point with a way on from it (as nearestNode finds it): the fine cells close by, then the coarse. */
+  const nearest = (x: number, z: number): number | undefined => {
+    if (!live.size) return undefined;
+    const found: { best?: number; d: number } = { d: Infinity };
+    if (search(x, z, CELL, cells, 8, () => false, found)) return found.best;
+    // further: the coarse cells with a way on in them (a few hundred however far you are), nearest first, until the
+    // next is further than the best found
+    const size = CELL * COARSE;
+    const near: [number, number][] = [];
+    for (const k of live.keys()) {
+      const i = Math.floor(k / 65536) - 32768, j = (k % 65536) - 32768;
+      const dx = Math.max(i * size - x, 0, x - (i + 1) * size), dz = Math.max(j * size - z, 0, z - (j + 1) * size);
+      near.push([dx * dx + dz * dz, k]);
+    }
+    near.sort((a, b) => a[0] - b[0]);
+    for (const [d2, k] of near) {
+      if (d2 > found.d) break;
+      for (const n of coarse.get(k) ?? []) {
+        if (adj[n].length === 0) continue;
+        const d = (xs[n] - x) ** 2 + (zs[n] - z) ** 2;
+        if (d < found.d || (d === found.d && n < found.best!)) {
+          found.d = d;
+          found.best = n;
+        }
+      }
+    }
+    return found.best;
+  };
+  const edgeKey = (a: number, b: number) => `${Math.min(a, b)}_${Math.max(a, b)}`;
+  const through = (ax: number, az: number, bx: number, bz: number) => {
+    if (!inside) return false;
+    const key = `${ax},${az},${bx},${bz}`;
+    const known = cache.get(key);
+    if (known !== undefined) return known;
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5));
+    let blocked = false;
+    for (let k = 1; k < steps && !blocked; k++) if (inside(ax + ((bx - ax) * k) / steps, az + ((bz - az) * k) / steps)) blocked = true;
+    cache.set(key, blocked);
+    return blocked;
+  };
+  const add = (road: Road) => {
+    const mine = { edges: [] as [number, number, number][], streets: [] as number[] };
+    if (WALKABLE.has(road.kind)) {
+      let prev: number | undefined;
+      for (let i = 0; i < road.points.length; i += 2) {
+        const here = node(road.points[i], road.points[i + 1]);
+        if (STREET.has(road.kind)) {
+          mine.streets.push(here);
+          streetCount.set(here, (streetCount.get(here) ?? 0) + 1);
+        }
+        if (prev !== undefined && prev !== here && !CARRIAGEWAY.has(road.kind) && through(xs[prev], zs[prev], xs[here], zs[here])) {
+          prev = here; // (through a wall: not walked)
+          continue;
+        }
+        if (prev !== undefined && prev !== here) {
+          const half = road.width / 2;
+          const side = Math.min(MAX_SIDE, CARRIAGEWAY.has(road.kind) ? half + PAVEMENT : Math.max(0, half - KERB));
+          const k = edgeKey(prev, here);
+          const by = edgeSides.get(k);
+          if (by) by.push({ road: road.id, side });
+          else {
+            edgeSides.set(k, [{ road: road.id, side }]);
+            if (adj[prev].length === 0) liven(prev, 1);
+            if (adj[here].length === 0) liven(here, 1);
+            adj[prev].push(here);
+            adj[here].push(prev);
+          }
+          mine.edges.push([prev, here, side]);
+        }
+        prev = here;
+      }
+    }
+    held.set(road.id, mine);
+  };
+  const remove = (id: string) => {
+    const mine = held.get(id);
+    if (!mine) return;
+    held.delete(id);
+    for (const [a, b] of mine.edges) {
+      const k = edgeKey(a, b);
+      const by = edgeSides.get(k);
+      if (!by) continue;
+      const left = by.filter((s) => s.road !== id);
+      if (left.length) edgeSides.set(k, left);
+      else {
+        edgeSides.delete(k);
+        adj[a] = adj[a].filter((n) => n !== b);
+        adj[b] = adj[b].filter((n) => n !== a);
+        if (adj[a].length === 0) liven(a, -1);
+        if (adj[b].length === 0) liven(b, -1);
+      }
+    }
+    for (const n of mine.streets) {
+      const c = (streetCount.get(n) ?? 1) - 1;
+      if (c > 0) streetCount.set(n, c);
+      else streetCount.delete(n);
+    }
+  };
+  const graph: WalkGraph = {
+    get count() {
+      return xs.length;
+    },
+    get streets() {
+      return (streets ??= [...streetCount.keys()].filter((n) => adj[n].length > 0));
+    },
+    find: (x, z) => ids.get(`${x},${z}`),
+    neighbours: (n) => adj[n],
+    x: (n) => xs[n],
+    z: (n) => zs[n],
+    side: (a, b) => {
+      const by = edgeSides.get(edgeKey(a, b));
+      return by ? by[by.length - 1].side : 0;
+    },
+  };
+  return {
+    graph,
+    nearest,
+    /** Hold exactly these roads: those not held before added, those no longer given taken away. */
+    setRoads(roads: Road[]) {
+      const now = new Set(roads.map((r) => r.id));
+      for (const id of [...held.keys()]) if (!now.has(id)) remove(id);
+      for (const r of roads) if (!held.has(r.id)) add(r);
+      streets = undefined;
+    },
+  };
+}
+
+/** After the network's changed: anyone whose own stretch of path is gone put at the nearest point still held (the
+ * rest left where they are). */
+export function rehomeStranded(people: Pedestrian[], graph: WalkGraph, find?: (x: number, z: number) => number | undefined): void {
+  let nearest = find;
+  for (const p of people) {
+    if (p.from < graph.count && graph.neighbours(p.from).includes(p.to)) continue;
+    nearest ??= nearestNodeFinder(graph);
+    const n = nearest(graph.x(Math.min(p.from, graph.count - 1)), graph.z(Math.min(p.from, graph.count - 1)));
+    if (n === undefined) continue;
+    const on = graph.neighbours(n);
+    p.from = n;
+    p.to = on.length ? on[0] : n;
+    p.t = 0;
+  }
+}
+
+/** Which of a road's segments (by their first point's number) run through a wall, by `inside`: only those the walk
+ * network asks of (a path or a footway, not a carriageway). Worked out beforehand (the native bake), so the network
+ * built as sectors come asks nothing. */
+export function walkWalls(road: Road, inside: (x: number, z: number) => boolean): number[] {
+  if (!WALKABLE.has(road.kind) || CARRIAGEWAY.has(road.kind)) return [];
+  const out: number[] = [];
+  const p = road.points;
+  for (let i = 0; i + 3 < p.length; i += 2) {
+    const [ax, az, bx, bz] = [p[i], p[i + 1], p[i + 2], p[i + 3]];
+    if (ax === bx && az === bz) continue;
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5));
+    for (let k = 1; k < steps; k++)
+      if (inside(ax + ((bx - ax) * k) / steps, az + ((bz - az) * k) / steps)) {
+        out.push(i / 2);
+        break;
+      }
+  }
+  return out;
+}
+
+/** A road's segments' "through a wall?" as the walk network's cache keeps them, from its walls (walkWalls). */
+export function wallKeys(road: Road, walls: number[]): [string, boolean][] {
+  if (!WALKABLE.has(road.kind) || CARRIAGEWAY.has(road.kind)) return [];
+  const blocked = new Set(walls);
+  const p = road.points;
+  const out: [string, boolean][] = [];
+  for (let i = 0; i + 3 < p.length; i += 2) out.push([`${p[i]},${p[i + 1]},${p[i + 2]},${p[i + 3]}`, blocked.has(i / 2)]);
+  return out;
 }

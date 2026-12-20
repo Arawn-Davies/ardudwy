@@ -14,6 +14,8 @@ import { mkdirSync, openSync, readFileSync, writeFileSync, writeSync, closeSync 
 import { deflateSync } from "node:zlib";
 import * as THREE from "three";
 import { polyfill } from "../../../src/shared/portWorld";
+import { SOLID_CHUNK, buildObstacleIndex, insideAny } from "../../../src/world/obstacles";
+import { walkWalls } from "../../../src/npc/pedestrians";
 import { parseManifest } from "../../../src/world/manifest";
 import { tileOrigin } from "../../../src/world/tileGrid";
 import { TRIM_RANGE, loadWorld } from "../../../src/world/world";
@@ -527,7 +529,11 @@ if (manifest.sectors) {
       const b = bin(keyOf((v[i] + v[i + 2]) / 2, (v[i + 1] + v[i + 3]) / 2));
       (b.decks[kind] ??= []).push(...v.slice(i, i + 7));
     }
-  for (const r of publicRoads) {
+  // (each road's walls worked out now, against the buildings and the castle down to the ground, as the game's walk
+  // network has them: the ports' network then asks nothing as sectors come)
+  const grounded = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
+  for (const road of publicRoads) {
+    const r = { ...road, walls: walkWalls(road, (x, z) => insideAny(x, z, grounded)) };
     const keys = new Set<string>();
     const p = r.points;
     for (let i = 0; i + 3 < p.length; i += 2) {

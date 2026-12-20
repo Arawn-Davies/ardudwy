@@ -47,8 +47,8 @@ import {
   type Pedestrian,
   type WalkGraph,
   avoidPedestrians,
-  buildWalkGraph,
-  rehome,
+  createWalkNetwork,
+  rehomeStranded,
   pedestrianPose,
   spawnPedestrians,
   stepPedestrians,
@@ -604,7 +604,10 @@ async function start(): Promise<void> {
   let groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
   // (each path's segments, whether they run through a wall, kept: the network made again asks only new roads')
   const walkThrough = new Map<string, boolean>();
-  let walkGraph = buildWalkGraph(publicRoads, (x, z) => insideAny(x, z, groundedIndex), walkThrough);
+  // (the network grows and shrinks road by road as sectors come and go: its points keep their numbers)
+  const walkNetwork = createWalkNetwork((x, z) => insideAny(x, z, groundedIndex), walkThrough);
+  walkNetwork.setRoads(publicRoads);
+  const walkGraph = walkNetwork.graph;
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
   // the region's named characters (Dewi, twice the size, running the whole coast): one more each, after the crowd
   // (and before any police)
@@ -2538,10 +2541,8 @@ async function start(): Promise<void> {
     zone.setInside(land.inReservoir);
     publicRoads = land.publicRoads;
     groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
-    const was = walkGraph;
-    walkGraph = buildWalkGraph(publicRoads, (x, z) => insideAny(x, z, groundedIndex), walkThrough);
-    rehome(pedestrians, was, walkGraph);
-    crowd = { pedestrians, graph: walkGraph };
+    walkNetwork.setRoads(publicRoads);
+    rehomeStranded(pedestrians, walkGraph, walkNetwork.nearest);
     trafficSystem.setRoads(publicRoads);
     roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
     placeLamps();

@@ -145,6 +145,8 @@ class Script {
   void addSector(const std::string& key, const std::vector<uint8_t>& solids, const std::string& decks, const std::string& roads, const std::string& buildings);
   void dropSector(const std::string& key);
   void relayerSectors(float tileSize);
+  /** The sectors read, indexed for up to `ms` (0: all now). True when it's time to relayerSectors. */
+  bool sectorWork(double ms);
 
   /** The buildings (buildings.json's text), for their doors and rooms; returns how many. */
   int setBuildings(const std::string& json);
