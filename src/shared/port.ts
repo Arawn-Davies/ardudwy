@@ -2381,7 +2381,7 @@ export function createTrains(railJson: unknown, hostFloor: FloorAt) {
   if (town && you) {
     busStops = placeBusStops(rail.stations, you.places, town.traffic.driveGraph, ground, () => {}).stops;
     busRoute = stopsInOrder(busStops, rail);
-    coaches = createCoaches(town.traffic.driveGraph, ground, (o) => movers.add(o));
+    coaches = createCoaches(() => town!.traffic.driveGraph, ground, (o) => movers.add(o));
   }
   return rail.stations.length;
 }

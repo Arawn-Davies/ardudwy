@@ -1440,7 +1440,7 @@ async function start(): Promise<void> {
   // Traffic: cars on the roads, more by day and at rush hour, few at night, coming and going out of sight.
   const trafficSystem = createTraffic(publicRoads, (x, z, y) => world.floorHeight(x, z, y)); // no traffic on the private land either
   const traffic = trafficSystem.vehicles;
-  const coachService = createCoaches(trafficSystem.driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
+  const coachService = createCoaches(() => trafficSystem.driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
   for (const m of trafficSystem.meshes) scene.add(m);
 
   // Where you are, by name, from OpenStreetMap's places and named areas.

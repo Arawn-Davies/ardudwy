@@ -335,7 +335,9 @@ export type Coach = {
  * The rail replacement coaches: one sent out by road, station to station, for each train cancelled (a
  * coach is reused once its run is done); each added with `add`.
  */
-export function createCoaches(graph: DriveGraph, ground: (x: number, z: number) => number, add: (o: THREE.Object3D) => void) {
+export function createCoaches(graph: DriveGraph | (() => DriveGraph), ground: (x: number, z: number) => number, add: (o: THREE.Object3D) => void) {
+  // (the roads held now: a getter, as they change with the sectors; a coach already on its way keeps its path)
+  const roads = typeof graph === "function" ? graph : () => graph;
   const coaches: Coach[] = [];
   return {
     coaches,
@@ -349,7 +351,7 @@ export function createCoaches(graph: DriveGraph, ground: (x: number, z: number) 
       const stops: number[] = [];
       const names: string[] = [];
       for (let i = 0; i + 1 < calls.length; i++) {
-        const leg = routeBetween(graph, calls[i], calls[i + 1]);
+        const leg = routeBetween(roads(), calls[i], calls[i + 1]);
         if (!leg) continue;
         if (!path.length) names.push(calls[i].name);
         if (path.length) leg.shift();
