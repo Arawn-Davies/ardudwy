@@ -58,7 +58,8 @@ def _sha256(path: Path) -> str:
 
 
 def _read_window(raster: str | Path, window: tuple[int, int, int, int], dest: str = ""):
-    """Open `window` (e_min, n_min, e_max, n_max) of `raster`; write it to `dest` if given."""
+    """Open `window` (e_min, n_min, e_max, n_max) of `raster`; write it to `dest` if given. Not written, it's a
+    virtual raster over the source, read as it's asked for (a county's window is tens of GB: never held whole)."""
     e_min, n_min, e_max, n_max = window
     path = str(raster)
     if path.startswith(("http://", "https://")):
@@ -66,7 +67,7 @@ def _read_window(raster: str | Path, window: tuple[int, int, int, int], dest: st
     return gdal.Translate(
         dest,
         path,
-        format="GTiff" if dest else "MEM",
+        format="GTiff" if dest else "VRT",
         projWin=(e_min, n_max, e_max, n_min),
         creationOptions=["COMPRESS=DEFLATE", "TILED=YES"] if dest else None,
     )

@@ -174,3 +174,26 @@ def test_fetch_local_repo_file_mismatch_raises_and_keeps_the_file(tmp_path, monk
     with pytest.raises(ChecksumError, match="osm"):
         fetch(Source("osm", "snap.json", "0" * 64, "ODbL-1.0", "x", "osm"), tmp_path / "cache")
     assert f.exists()
+
+
+def test_a_window_checksum_streams_the_window_never_holding_it_whole(plane, monkeypatch):
+    """A county's window is tens of GB: its checksum reads it row by row (a virtual raster), not into memory."""
+    from osgeo import gdal
+
+    from ardudwy_pipeline import fetch
+    from ardudwy_pipeline.fetch import window_sha256
+
+    window = (258000, 331200, 258004, 331203)
+    formats = []
+    translate = gdal.Translate
+
+    def spy(dest, src, **kw):
+        formats.append(kw.get("format"))
+        return translate(dest, src, **kw)
+
+    monkeypatch.setattr(fetch.gdal, "Translate", spy)
+    sha = window_sha256(plane, window)
+    assert formats == ["VRT"]
+    monkeypatch.setattr(fetch.gdal, "Translate", translate)
+    # the same checksum as the pixels read whole
+    assert sha == fetch._pixels_sha256(gdal.Translate("", str(plane), format="MEM", projWin=(window[0], window[3], window[2], window[1])))
