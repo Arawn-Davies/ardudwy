@@ -585,6 +585,12 @@ export function attachControls(
         keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
         clearOut({ x: car.x, y: car.y + 1.2, z: car.z }, p, dt); // (not through a wall, a bank or a bus behind)
       } else if (mode === "fly") {
+        // the arrow keys turn and tilt the view, as on foot
+        const turnX = axis("ArrowRight", "ArrowLeft"), tiltY = axis("ArrowUp", "ArrowDown");
+        if (turnX || tiltY) {
+          yaw -= turnX * KEY_TURN * dt;
+          pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch + tiltY * KEY_TILT * dt));
+        }
         stepFly(
           p,
           yaw,
