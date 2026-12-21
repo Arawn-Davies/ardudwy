@@ -101,3 +101,28 @@ def test_the_lakes_levelled_side_by_side_are_the_ones_levelled_one_after_another
     one = build_water(s, cfg, dtm, workers=1)
     many = build_water(s, cfg, dtm, workers=3)
     assert len(one) >= 3 and many == one
+
+
+def test_a_huge_waters_ground_is_read_on_a_bounded_grid(monkeypatch, tmp_path):
+    # an estuary's outline spans tens of km²: its 1 m grid is hundreds of millions of cells, every one tested
+    # against every edge (half an hour and gigabytes for one body); read on a coarser grid, a million or so
+    from ardudwy_pipeline import water
+
+    seen = []
+    real = water.sample_grid
+
+    def spy(raster, e0, n0, spacing, cols, rows, *a, **k):
+        seen.append((spacing, cols * rows))
+        return real(raster, e0, n0, spacing, cols, rows, *a, **k)
+
+    monkeypatch.setattr(water, "sample_grid", spy)
+    ground = np.full((40, 40), 2.0, dtype=np.float32)
+    flat = write_geotiff(tmp_path / "flat.tif", 258000, 331350, 1.0, ground)
+    small = [(258005.0, 331340.0), (258030.0, 331340.0), (258030.0, 331320.0), (258005.0, 331320.0), (258005.0, 331340.0)]
+    assert water._level(small, flat) == pytest.approx(2.0)
+    assert seen[-1] == (1.0, 25 * 20)  # (a pond: every metre, as before)
+    huge = [(250000.0, 340000.0), (262000.0, 340000.0), (262000.0, 330000.0), (250000.0, 330000.0), (250000.0, 340000.0)]
+    water._level(huge, flat)
+    spacing, cells = seen[-1]
+    assert spacing > 1.0
+    assert cells <= water.MAX_CELLS
