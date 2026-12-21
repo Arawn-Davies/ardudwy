@@ -4,7 +4,7 @@
  * follow camera, the place names, the language, the look), so the two versions can't drift apart.
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
-import { CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, SHOULDER, HOP_CLEAR, WALKER_RADIUS, followCamera, lookDirection, stepWalker, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
+import { CHASE_LIFT, CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, stepWalker, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "../world/obstacles";
 import { type Decks, deckFloor, decksFromJson } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
@@ -25,6 +25,7 @@ import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem
 import { CAR_LENGTH, besideCar, createTrainService } from "../world/trainService";
 import { avoidPedestrians } from "../npc/pedestrians";
 import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate, zoneTest } from "../world/reservoir";
+import { type ReservoirGate, buildReservoirGate, swingGate } from "../world/reservoirGate";
 import { type Water, type WaterIndex, indexWater, parseWater, waterSurface } from "../world/water";
 import { PUBLIC_WAYS, RESERVOIR_WATER } from "../world/publicLand";
 import { scatterIndoors } from "../items/pickups";
@@ -62,7 +63,7 @@ import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "../game/talk";
 import { PRICES, dealerOffer } from "../items/dealers";
 import { type Tree, choose as chooseLine } from "../npc/dialogue";
-import { GOD_DEFAULTS, GOD_KEY, parseGod, type GodState } from "../game/god";
+import { GOD_DEFAULTS, GOD_KEY, keepIntact, keepNitrous, parseGod, type GodState } from "../game/god";
 import { SAVE_KEY, parseSave, serialiseSave, type SaveState } from "../save";
 import { buildGodMode } from "../game/godMenu";
 import { runCommand } from "../game/runCommand";
@@ -277,6 +278,7 @@ const unpiloted = new Set<Aircraft>();
 let waterBodies: Water[] = [];
 let inReservoir: (x: number, z: number) => boolean = () => false;
 const reservoirGate = newGate();
+let gateMesh: ReservoirGate | undefined;
 let gateLeftWarned = false;
 export function setWater(json: unknown): number {
   try {
@@ -933,6 +935,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let burnt = false; // gone up: a shell (a flag, not -1: the clock can be 0 when a wreck's loaded)
   let carShell = false;
   const burn = () => {
+    keepIntact(god, car); // (indestructible: undone before the fire check, not after it)
     if (carShell && car.damage < 100) {
       setWrecked(carMesh, false); // a fresh car: the shell's gone
       carShell = false;
@@ -1488,7 +1491,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // the car's pull (a bicycle's pedals), and God Mode's
       car.tune = (cycling ? (cycling.motor ? MOTORBIKE_POWER : BIKE_POWER) : CAR_KINDS[kind].power) * (god.on ? god.carPower : 1);
-      if (god.on && god.noCarDamage) car.damage = 0;
+      keepIntact(god, car);
+      keepNitrous(god, car);
       // on foot, ZR fights (as the web game's RT); the D-pad goes through the weapon slots
       you!.attack = mode === "walk" && (pad.throttle ?? 0) > 0.5;
       you!.slot = pad.left ? -1 : pad.right ? 1 : 0;
@@ -1592,6 +1596,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // the web pad's flying: the triggers the throttle, the left stick pitch (back lifts the nose: the
         // stick's raw Y here, down positive, where the web pad's is flipped) and roll
         plane.unbreakable = god.on && god.noCarDamage; // (indestructible: aircraft too)
+        keepNitrous(god, plane);
         // on the tug's towbar: where it pulls you, engines idle (as the web game's)
         if (tow) {
           const p = stepTow(tow, dt);
@@ -1653,7 +1658,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         lookRound = lx ? lookRound - lx * speed * dt : lookRound * Math.max(0, 1 - dt * 2);
         pitch = Math.min(0.2, Math.max(-0.7, pitch - ly * speed * dt));
         yaw = car.heading + lookRound;
-        const c = followCamera({ x: car.x, y: car.y, z: car.z } as Walker["pos"], yaw, pitch, CHASE_DISTANCE);
+        const c = chaseCamera(car, yaw, pitch, CHASE_DISTANCE, CHASE_LIFT);
         c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE);
         cam = c;
         const dir = lookDirection(yaw, pitch); // the camera looks where it's turned, as the web game's
@@ -1700,7 +1705,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           c.z = held.z;
           c.y = Math.min(c.y, me.y + INDOOR_HEIGHT);
         } else {
-          c = followCamera(me, yaw, pitch, FOLLOW_DISTANCE, SHOULDER);
+          // (riding a bus or coach: behind and over it, as the web game's; on foot over your shoulder)
+          c = onBus !== undefined ? chaseCamera(me, yaw, pitch, RIDE_DISTANCE, RIDE_LIFT) : followCamera(me, yaw, pitch, FOLLOW_DISTANCE, SHOULDER);
           c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE); // never under the ground
         }
         cam = c;
@@ -1803,7 +1809,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       camera.lookAt(target.x, target.y, target.z);
       camera.updateMatrixWorld();
       const t1 = Date.now();
-      const place = t(districtAt(places, me.x, me.z, me.y));
+      // where you are: flying the free camera, the camera (as the web game's controls.player()): the map, the
+      // world streamed in, the town and the place name follow it, not the figure left standing below
+      const at = mode === "fly" ? { x: flyAt.x, y: floorAt(flyAt.x, flyAt.z), z: flyAt.z } : me;
+      const place = t(districtAt(places, at.x, at.z, at.y));
       const t2 = Date.now();
       prof.move += t1 - t0;
       prof.place += t2 - t1;
@@ -1814,9 +1823,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       // you're where your car is while you drive it (so getting out is a step from there, not from where you got in)
       if (mode === "drive") lastWalkerAt = { x: car.x, z: car.z };
       return {
-        x: me.x,
-        y: me.y,
-        z: me.z,
+        x: at.x,
+        y: at.y,
+        z: at.z,
         yaw,
         pitch,
         camera: { x: cam.x, y: cam.y, z: cam.z },
@@ -2211,6 +2220,9 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
   // packets lie indoors too, a third of the houses with a door (the buildings are read before the town)
   loot = createLoot(people.graph, ground, scatterIndoors(buildings, (b) => floorLevel(b as Building, floorAt), 0.33, 4321));
   airport = createAirport(airfieldData, ground, (o) => movers.add(o), (o) => movers.remove(o), clockNow);
+  // the reservoir's gate, drawn (it was only ever its lock and its gap in the wall here), swung below
+  gateMesh = buildReservoirGate(ground);
+  movers.add(gateMesh.group);
   for (const m of loot.meshes) movers.add(m);
   let dropSeed = 1;
   if (you) {
@@ -2290,6 +2302,7 @@ export function createTown(roads: Road[], hostFloor: FloorAt) {
           const me = you.controls.player();
           loot.collect(me.x, me.z, !!indoors, wallet, (id) => combat!.give(id), (id) => (habit.stash[id] += 1), (text) => you!.say(t(text)));
         }
+        if (gateMesh) swingGate(gateMesh, reservoirGate.open, dt); // (to where it's set, as the web game's)
         // walked off and left the reservoir gate open or unlocked: a reminder, once (as the web game's)
         {
           const me = you.controls.player();

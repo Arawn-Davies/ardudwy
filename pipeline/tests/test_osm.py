@@ -198,6 +198,23 @@ def test_load_snapshot_adds_the_hand_mapped_additions(tmp_path):
     assert [w["id"] for w in snap["ways"]] == [1, -1]
 
 
+def test_load_snapshot_carries_the_hand_mapped_place_names(tmp_path):
+    (tmp_path / "osm-x.json").write_text(json.dumps({"crs": "EPSG:27700", "ways": []}))
+    (tmp_path / "osm-additions.json").write_text(json.dumps({"crs": "EPSG:27700", "ways": [], "places": [{"id": -2, "name": "Tygwyn", "place": "hamlet", "point": [260264, 334944]}]}))
+    assert [p["name"] for p in load_snapshot(tmp_path / "osm-x.json")["places"]] == ["Tygwyn"]
+
+
+def test_the_repo_additions_name_glan_y_wern_and_tygwyn_by_the_a496():
+    from pathlib import Path
+
+    more = json.loads((Path(__file__).parents[1] / "data" / "osm-additions.json").read_text(encoding="utf-8"))
+    at = {p["name"]: p["point"] for p in more["places"]}
+    assert abs(at["Glan-y-Wern"][0] - 260760) < 100 and abs(at["Glan-y-Wern"][1] - 334900) < 100  # (the B4573's junction with the A496)
+    assert abs(at["Tygwyn"][0] - 260264) < 100 and abs(at["Tygwyn"][1] - 334944) < 100  # (by its halt)
+    assert abs(at["Glyn-Cywarch"][0] - 260863) < 100 and abs(at["Glyn-Cywarch"][1] - 334285) < 100  # (the estate's middle, on the B4573)
+    assert all(p["id"] < 0 for p in more["places"])
+
+
 def test_load_snapshot_without_additions_is_the_snapshot(tmp_path):
     (tmp_path / "osm-x.json").write_text(json.dumps({"crs": "EPSG:27700", "ways": [{"id": 1, "points": [[0, 0], [1, 1]], "tags": {}}]}))
     assert [w["id"] for w in load_snapshot(tmp_path / "osm-x.json")["ways"]] == [1]

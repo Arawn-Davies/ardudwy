@@ -20,6 +20,8 @@ export type GodState = {
   wantedLock: number;
   /** Vehicles are indestructible: cars and bikes take no damage, aircraft bump down, stop at walls and float. */
   noCarDamage: boolean;
+  /** The nitrous tank never runs down, in anything you drive or fly. */
+  infiniteNitrous: boolean;
   /** Game time runs at this many times its usual pace; 0 stops the clock. */
   timeScale: number;
   /** Walking and running speed, times. */
@@ -40,6 +42,7 @@ export const GOD_DEFAULTS: GodState = {
   rapidFire: false,
   wantedLock: -1,
   noCarDamage: false,
+  infiniteNitrous: false,
   timeScale: 1,
   walkPace: 1,
   carPower: 1,
@@ -82,10 +85,21 @@ export function parseGod(text: string | null): GodState {
     rapidFire: flag("rapidFire"),
     wantedLock: Math.round(num("wantedLock")),
     noCarDamage: flag("noCarDamage"),
+    infiniteNitrous: flag("infiniteNitrous"),
     timeScale: num("timeScale"),
     walkPace: num("walkPace"),
     carPower: num("carPower"),
     traffic: num("traffic"),
     weather: WEATHERS.includes(o.weather as GodWeather) ? (o.weather as GodWeather) : "any",
   };
+}
+
+/** Infinite nitrous: the tank of what you're driving or flying kept full (God Mode on, and the switch). */
+export function keepNitrous(god: GodState, v: { nitrous?: number } | undefined): void {
+  if (v && god.on && god.infiniteNitrous) v.nitrous = 1;
+}
+
+/** Indestructible vehicles: the car's damage undone; called before the wreck and fire checks read it. */
+export function keepIntact(god: GodState, v: { damage: number } | undefined): void {
+  if (v && god.on && god.noCarDamage) v.damage = 0;
 }

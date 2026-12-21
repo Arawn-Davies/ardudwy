@@ -99,7 +99,7 @@ export const GROUND_SURFACE: Surface = { grip: 0.45, rolling: 1.2 };
 /** Metres: how wide a car is, for keeping clear of walls. */
 export const CAR_RADIUS = 0.9;
 /** Metres the camera trails the car. */
-export const CHASE_DISTANCE = 6.5;
+export const CHASE_DISTANCE = 9.5; // (6.5 was close enough that the bonnet hid the road ahead)
 export const WHEELBASE = 1.9; // metres: a small hatchback
 export const TRACK = 1.13;
 const ENGINE = 5.2; // metres per second squared in low gear: enough to pull up a 45% hill

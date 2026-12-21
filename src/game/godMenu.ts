@@ -72,6 +72,7 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
   ui.toggle("Infinite ammo", () => god().infiniteAmmo, d.set("infiniteAmmo"));
   ui.toggle("Rapid fire", () => god().rapidFire, d.set("rapidFire"));
   ui.toggle("Vehicles are indestructible", () => god().noCarDamage, d.set("noCarDamage"));
+  ui.toggle("Infinite nitrous", () => god().infiniteNitrous, d.set("infiniteNitrous"));
   ui.cycle("Wanted level", [-1, 0, 1, 2, 3, 4, 5], (v) => (v < 0 ? "as the game decides" : `held at ${v} ★`), () => god().wantedLock, d.set("wantedLock"));
   ui.slider("Time speed (x)", LIMITS.timeScale[0], LIMITS.timeScale[1], 0.5, () => god().timeScale, d.set("timeScale"));
   ui.slider("Walking speed (x)", LIMITS.walkPace[0], LIMITS.walkPace[1], 0.25, () => god().walkPace, d.set("walkPace"));

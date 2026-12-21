@@ -76,14 +76,15 @@ import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, readPad 
 import { createMenu } from "./ui/menu";
 import { GRAPHICS_KEY, type Graphics, PRESETS, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
 import { BEACH_CAR_PARK, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
-import { GOD_DEFAULTS, type GodState, parseGod, GOD_KEY } from "./game/god";
+import { GOD_DEFAULTS, type GodState, keepIntact, keepNitrous, parseGod, GOD_KEY } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
 import { nearInstances } from "./world/nearInstances";
 import { createFrameCap } from "./ui/frameCap";
 import { postSolid } from "./world/solids";
-import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./world/reservoir";
+import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./world/reservoir";
+import { buildReservoirGate, swingGate } from "./world/reservoirGate";
 import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, parseRailway, platformEnds, trackAt, trimRailway } from "./world/railway";
 import { CAR_LENGTH, type RunningTrain, besideCar, createTrainService } from "./world/trainService";
 import { signBoard } from "./world/signBoard";
@@ -558,41 +559,9 @@ async function start(): Promise<void> {
   const land = publicLand(world);
   inReservoir = land.inReservoir;
   const publicRoads = land.publicRoads;
-  // the gate (a five-bar farm gate on two posts) and a post-and-wire fence round the private land
-  const gateLeaf = new THREE.Group();
-  {
-    const metal = new THREE.MeshStandardMaterial({ color: 0x6b7378, roughness: 0.5, metalness: 0.6 });
-    const ground = (x: number, z: number) => Math.max(world.groundHeight(x, z), SEA_LEVEL);
-    const y0 = ground(RESERVOIR_GATE.x, RESERVOIR_GATE.z);
-    // the gate hangs in the gap in the boundary wall, lined up with the wall
-    const wallDir = { x: 375.1 - 370.6, z: 181.7 - 182.7 }; // the wall's direction either side of the gateway (OSM way 969279611)
-    const len = Math.hypot(wallDir.x, wallDir.z);
-    const ux = wallDir.x / len, uz = wallDir.z / len;
-    const width = GATEWAY_HALF * 2 - 0.2;
-    const hinge = new THREE.Group();
-    hinge.position.set(RESERVOIR_GATE.x - ux * (width / 2), y0, RESERVOIR_GATE.z - uz * (width / 2));
-    hinge.rotation.y = Math.atan2(-uz, ux);
-    for (const h of [0.25, 0.5, 0.75, 1.0, 1.25]) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(width, 0.06, 0.06), metal);
-      bar.position.set(width / 2, h, 0);
-      gateLeaf.add(bar);
-    }
-    for (const x of [0.03, width / 2, width - 0.03]) {
-      const upright = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.3, 0.06), metal);
-      upright.position.set(x, 0.65, 0);
-      gateLeaf.add(upright);
-    }
-    hinge.add(gateLeaf);
-    scene.add(hinge);
-    const post = (x: number, z: number) => {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.6, 8), new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.9 }));
-      m.position.set(x, ground(x, z) + 0.8, z);
-      m.castShadow = true;
-      scene.add(m);
-    };
-    post(hinge.position.x, hinge.position.z);
-    post(RESERVOIR_GATE.x + ux * (width / 2), RESERVOIR_GATE.z + uz * (width / 2));
-  }
+  // the gate (a five-bar farm gate on two posts), hung in the gateway in the boundary wall (reservoirGate.ts)
+  const gate = buildReservoirGate((x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL));
+  scene.add(gate.group);
   // (no path through a building or the castle's walls: buildings and the castle are what `obstacles` holds now)
   // (the buildings and the castle down to the ground: not its passages, the paths go through those)
   const groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
@@ -2546,6 +2515,7 @@ async function start(): Promise<void> {
         car.crash = 0;
       }
       // smoke when it's badly knocked about; on fire when wrecked, then it goes up
+      keepIntact(god, car); // (indestructible: undone before the fire check, not after it)
       if (car && carShell && car.damage < 100) {
         setWrecked(carMesh, false); // a fresh car: the shell's gone
         carShell = false;
@@ -2562,6 +2532,8 @@ async function start(): Promise<void> {
             carShell = true;
           }
         }
+        // repaired (God Mode, the console) before it went up: the fire's out
+        if (car.damage < 100 && burningSince !== undefined && burningSince >= 0) burningSince = undefined;
         if (car.damage >= 100 && burningSince === undefined) {
           burningSince = combatClock; // (game time: no going up behind the pause menu)
           if (controls.mode() === "drive") overlay.say("The engine's caught fire. Get out!");
@@ -2627,7 +2599,8 @@ async function start(): Promise<void> {
       const car = controls.car();
       if (car) {
         car.tune = (cycling ? (cycling.motor ? MOTORBIKE_POWER : BIKE_POWER) : CAR_KINDS[carKind].power) * (god.on ? god.carPower : 1); // a bicycle has pedal power
-        if (god.on && god.noCarDamage) car.damage = 0;
+        keepIntact(god, car);
+        keepNitrous(god, car);
       }
     }
     combat.setModifiers(high);
@@ -2988,8 +2961,7 @@ async function start(): Promise<void> {
       const car = controls.car();
       lastCarAt = car ? { x: car.x, z: car.z } : undefined;
       // the gate swings to where it's set
-      const want = reservoirGate.open ? -1.75 : 0;
-      gateLeaf.rotation.y += (want - gateLeaf.rotation.y) * Math.min(1, dt * 3);
+      swingGate(gate, reservoirGate.open, dt);
       // leave it open or unlocked and walk off: a reminder, once
       const away = Math.hypot(me.x - RESERVOIR_GATE.x, me.z - RESERVOIR_GATE.z) > 30 && !inReservoir(me.x, me.z);
       if (away && !reservoirGate.locked && !gateLeftWarned) {
@@ -3035,6 +3007,7 @@ async function start(): Promise<void> {
           overlay.say(`${stopName ?? "The end of the route"}. You get off the ${c?.bus ? "bus" : "coach"}.`);
         } else controls.respawn(c.mesh.position.x, c.mesh.position.z, true); // carried along in your seat
       }
+      controls.setRideView(onBus !== undefined); // (behind and over the bus or coach, to see the road ahead)
       // the departure boards, redrawn when what they say changes (checked once a second)
       const boardsDue = now >= boardsAt;
       if (boardsDue) boardsAt = now + 1000;
@@ -3110,6 +3083,7 @@ async function start(): Promise<void> {
       const secs = now / 1000;
       if (controls.mode() === "pilot" && !ownPlane.wrecked) {
         ownPlane.unbreakable = god.on && god.noCarDamage; // (indestructible: aircraft too)
+        keepNitrous(god, ownPlane);
         // on the tug's towbar: where it pulls you, engines idle
         if (tow) {
           const p = stepTow(tow, dt);

@@ -91,6 +91,7 @@ export const CY: Record<string, string> = {
   "Infinite health": "Iechyd diddiwedd",
   "Infinite sanity": "Callineb diddiwedd",
   "Infinite ammo": "Bwledi diddiwedd",
+  "Infinite nitrous": "Nitrws diddiwedd",
   "Rapid fire": "Tanio cyflym",
   "Vehicles are indestructible": "Cerbydau na ellir eu dinistrio",
   nitrous: "nitro",

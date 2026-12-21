@@ -15,6 +15,16 @@ test("the player stands on the ground they're given and walks forward with the s
   expect(v.camera.z).toBeGreaterThan(v.z); // the camera behind
 });
 
+test("flying the free camera, where you are (the map, the streaming, the place) is the camera, as the web game's", () => {
+  const p = createPlayer(0, 0, flat, places);
+  let v = p.step(still, 1 / 60);
+  v = p.step({ ...still, fly: true } as never, 1 / 60);
+  for (let k = 0; k < 300; k++) v = p.step({ ...still, moveY: -1 } as never, 1 / 60);
+  expect(Math.hypot(v.camera.x, v.camera.z)).toBeGreaterThan(20);
+  expect(v.x).toBeCloseTo(v.camera.x, 3);
+  expect(v.z).toBeCloseTo(v.camera.z, 3);
+});
+
 test("the place name and the language are the web game's own", () => {
   expect(createPlayer(0, 0, flat, places).step(still, 0.016).place).toBe("Harlech · Lower Town");
   expect(createPlayer(0, 0, () => 60, places, "cy").step(still, 0.016).place).toBe("Harlech · Y Dref Uchaf");
