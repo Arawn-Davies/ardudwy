@@ -8,13 +8,17 @@ then rebuilds only the tiles those changes touch. The cache lives under data/cac
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 PACKAGE = Path(__file__).parent
 
 
 def _code_key() -> str:
-    # any change to the pipeline's code makes every tile again (safe, and code changes are rare)
+    # any change to the pipeline's code makes every tile again (safe, and code changes are rare); or the key given in
+    # ARDUDWY_CODE_KEY: an earlier run's, to keep its tiles through an edit that doesn't touch how a tile is made
+    if given := os.environ.get("ARDUDWY_CODE_KEY"):
+        return given
     h = hashlib.sha256()
     for f in sorted(PACKAGE.glob("*.py")):
         h.update(f.name.encode())

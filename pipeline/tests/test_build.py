@@ -261,6 +261,30 @@ def test_cached_rebuild_is_identical_and_builds_nothing(tmp_path, rasters, extra
     assert hashes(a) == hashes(b) == hashes(c)
 
 
+def test_the_buildings_are_kept_for_the_same_map_and_lidar(tmp_path, rasters, extras, monkeypatch):
+    # (48 minutes for the six counties, made again on every run that failed after them)
+    from dataclasses import replace
+
+    from ardudwy_pipeline import build
+
+    made = []
+    real = build.build_buildings
+    monkeypatch.setattr(build, "build_buildings", lambda *a, **k: made.append(1) or real(*a, **k))
+    sources = [*SOURCES, Source("d", "u", "s", "OGL-UK-3.0", "Attribution A", "dsm")]
+
+    def world(name, sources, cfg=SMALL):
+        build_world(cfg, rasters[0], rasters[1], sources, tmp_path / name, osm=extras[0], dsm=extras[1], cache=tmp_path / "cache")
+        return len(made)
+
+    assert world("a", sources) == 1
+    assert world("b", sources) == 1
+    assert hashes(tmp_path / "a") == hashes(tmp_path / "b")
+    assert world("c", [*sources[:-1], replace(sources[-1], sha256="s2")]) == 2  # (other LiDAR)
+    assert world("d", sources, replace(SMALL, bounds_e=(257900, 258200))) == 3  # (another region's bounds)
+    extras[0].write_text(extras[0].read_text() + "\n")
+    assert world("e", sources) == 4  # (another map)
+
+
 def test_a_changed_raster_rebuilds_its_tiles(tmp_path, rasters, capsys):
     cache = tmp_path / "cache"
     build_world(SMALL, rasters[0], rasters[1], SOURCES, tmp_path / "a", cache=cache)

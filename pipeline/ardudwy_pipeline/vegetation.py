@@ -134,8 +134,13 @@ def _plant_job(way):
     return kind, out
 
 
-def build_vegetation(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> dict:
-    """{"trees": [(x, z, height)], "bushes": [...]} in world metres, inside the tiles."""
+def _packed_job(way):
+    got = _plant_job(way)
+    return got and (got[0], pack(got[1]))
+
+
+def _planted(job, snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> list:
+    """`job` (_plant_job, or _packed_job) done for each wood and scrub, in the order of their ids."""
     from .parallel import workers_wanted
     from .roofs import _memory_free
 
@@ -144,17 +149,31 @@ def build_vegetation(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> 
     hi_x, hi_z = x_max - EDGE_MARGIN, z_max - EDGE_MARGIN
     # (the tiles' box in BNG: x east is E, z south is N falling)
     bng = (cfg.origin_e + lo_x, cfg.origin_n - hi_z, cfg.origin_e + hi_x, cfg.origin_n - lo_z)
-    out: dict[str, list] = {"trees": [], "bushes": []}
     _PLANT.clear()
     _PLANT.update(cfg=cfg, box=(lo_x, lo_z, hi_x, hi_z), bng=bng, dsm=dsm, dtm=dtm, roads=_road_segments(snapshot))
     ways = [w for w in sorted(snapshot["ways"], key=lambda w: w["id"]) if _kind(w["tags"]) is not None]
     # each wood a read of the LiDAR round it: a region's 45,000 on all the cores memory allows, in order (parallel.py)
     free = _memory_free()
     workers = workers_wanted() if free is None else max(1, min(workers_wanted(), free // WOOD_PEAK))
-    for got in parallel_map(_plant_job, ways, workers, chunksize=16, fork=True):
-        if got is not None:
-            out[got[0]].extend(got[1])
+    return [got for got in parallel_map(job, ways, workers, chunksize=16, fork=True) if got is not None]
+
+
+def build_vegetation(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> dict:
+    """{"trees": [(x, z, height)], "bushes": [...]} in world metres, inside the tiles."""
+    out: dict[str, list] = {"trees": [], "bushes": []}
+    for kind, plants in _planted(_plant_job, snapshot, cfg, dsm, dtm):
+        out[kind].extend(plants)
     return out
+
+
+def packed_vegetation(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> dict[str, bytes]:
+    """build_vegetation's plants as the world's files hold them (`pack`), each wood's packed where it's planted: the
+    six counties' 40 million are 0.5 GB so, and over 5 GB as Python's numbers."""
+    got = _planted(_packed_job, snapshot, cfg, dsm, dtm)
+    return {kind: b"".join(p for k, p in got if k == kind) for kind in ("trees", "bushes")}
+
+
+PLANT_BYTES = 12
 
 
 def pack(plants: list) -> bytes:

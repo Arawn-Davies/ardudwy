@@ -130,3 +130,12 @@ def test_a_wood_wholly_outside_the_detailed_tiles_is_not_read(cfg, rasters, monk
     far = way(9, square(50000, 50000, 70), natural="wood")
     assert build_vegetation(snap(far), cfg, *rasters) == {"trees": [], "bushes": []}
     assert read == []
+
+
+def test_the_plants_packed_as_they_come_are_the_ones_packed_after(cfg, rasters):
+    # (six counties have 40 million: as Python tuples gigabytes, as the file has them 12 bytes each)
+    from ardudwy_pipeline.vegetation import packed_vegetation
+
+    ways = [way(1, square(0, 0, 70), natural="wood"), way(2, square(-60, -60, 40), natural="scrub"), way(4, square(20, 100, 50), natural="wood")]
+    plants = build_vegetation(snap(*ways), cfg, *rasters)
+    assert packed_vegetation(snap(*ways), cfg, *rasters) == {k: pack(v) for k, v in plants.items()}

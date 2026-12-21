@@ -110,3 +110,31 @@ def test_backdrop_low_ground_joined_to_the_sea_goes_under_it():
     out = drown_foreshore(np.tile(row, (3, 1)).astype(np.float32))
     assert (out[1, :4] == SEA_BED).all()  # the foreshore: sea
     assert out[1, 4] == 5.0 and (out[1, 5:] == 0.8).all()  # the dune, and the land behind it, kept
+
+
+def test_backdrop_in_strips_is_the_whole_ones_own(cfg, tmp_path, monkeypatch):
+    """The lowest ground is read a strip of rows at a time (six counties at 4 m were 869 million cells, held several
+    times over: 20 GB, and the build was killed): the same backdrop, whatever the strip."""
+    from ardudwy_pipeline import backdrop
+
+    rng = np.random.default_rng(7)
+    data = 40 + 30 * rng.random((640, 704))
+    data[100:140, 200:260] = -9999.0  # (a gap in the LiDAR: Terrain 50's there)
+    ground, land = dtm(tmp_path, data), t50(tmp_path, 60)
+    cells = []
+    real = backdrop.sample_grid
+
+    def spy(raster, e0, n0, spacing, cols, rows, *a, **k):
+        if spacing == backdrop.FLOOR_CELL:
+            cells.append(cols * rows)
+        return real(raster, e0, n0, spacing, cols, rows, *a, **k)
+
+    monkeypatch.setattr(backdrop, "sample_grid", spy)
+    monkeypatch.setattr(backdrop, "STRIP_ROWS", 10_000)
+    whole = build_backdrop(cfg, land, ground)
+    most = max(cells)
+    for strip in (1, 7):
+        cells.clear()
+        monkeypatch.setattr(backdrop, "STRIP_ROWS", strip)
+        assert np.array_equal(build_backdrop(cfg, land, ground), whole)
+        assert max(cells) < most / 2
