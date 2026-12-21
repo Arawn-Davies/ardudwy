@@ -108,7 +108,10 @@ class Pack {
   bool sectored_ = false;
   // the loader
   std::mutex fileLock_;
-  std::FILE* file_ = nullptr;
+  // pack.bin, in parts (pack.bin, pack.1.bin, ...) each under 4 GB: an SD card's FAT32 holds no bigger file.
+  // Each part's first byte's place in the whole; a block never spans two.
+  std::vector<std::FILE*> parts_;
+  std::vector<uint64_t> partAt_;
   std::FILE* meta_ = nullptr;  // pack-meta.bin (a newer pack's)
   mutable std::mutex lock_;
   std::condition_variable wake_;

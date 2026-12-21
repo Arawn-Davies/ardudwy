@@ -84,7 +84,10 @@ const fetchBuf = (url: string) => {
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 mkdirSync(out, { recursive: true });
-const pack = openSync(out + "pack.bin", "w");
+// the blocks in parts, each under PART_LIMIT: an SD card's FAT32 (the Switch's) holds no file of 4 GB or more
+const PART_LIMIT = Number(process.env.ARDUDWY_PACK_PART ?? 3.5 * 2 ** 30);
+const parts: { file: string; at: number }[] = [{ file: "pack.bin", at: 0 }];
+let pack = openSync(out + "pack.bin", "w");
 let packed = 0;
 let raw = 0;
 const shared = new Map<string, Block>(); // identical blocks are stored once
@@ -93,6 +96,11 @@ const put = (bytes: Uint8Array): Block => {
   const seen = shared.get(key);
   if (seen) return seen;
   const z = deflateSync(bytes, { level: 6 });
+  if (packed > parts[parts.length - 1].at && packed - parts[parts.length - 1].at + z.length > PART_LIMIT) {
+    closeSync(pack);
+    parts.push({ file: `pack.${parts.length}.bin`, at: packed });
+    pack = openSync(out + parts[parts.length - 1].file, "w");
+  }
   writeSync(pack, z);
   const block: Block = [packed, z.length, bytes.length];
   packed += z.length;
@@ -675,6 +683,7 @@ writeFileSync(
     version: 3,
     floor: { file: "floor.bin", step: FLOOR_STEP, samples: per, tileSize: manifest.tileSize, height: manifest.height, tiles: manifest.tiles.map((t) => [t.tx, t.tz]) },
     meta: "pack-meta.bin",
+    parts,
     units: heads,
   }),
 );

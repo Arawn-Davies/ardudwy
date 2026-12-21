@@ -148,8 +148,18 @@ Pack::Pack(const std::string& dir) : dir_(dir) {
     if (!ff.read(reinterpret_cast<char*>(floor_.data()), std::streamsize(floor_.size() * 2))) throw std::runtime_error("can't read the floor");
   }
 
-  file_ = openFile(dir + "pack.bin", "rb");
-  if (!file_) throw std::runtime_error("can't read " + dir + "pack.bin");
+  // the blocks, in one file or in parts (a big world's: "parts" lists each and where it starts)
+  if (j.contains("parts")) {
+    for (const auto& p : j["parts"]) {
+      parts_.push_back(openFile(dir + p["file"].get<std::string>(), "rb"));
+      partAt_.push_back(p["at"].get<uint64_t>());
+      if (!parts_.back()) throw std::runtime_error("can't read " + dir + p["file"].get<std::string>());
+    }
+  } else {
+    parts_.push_back(openFile(dir + "pack.bin", "rb"));
+    partAt_.push_back(0);
+    if (!parts_.back()) throw std::runtime_error("can't read " + dir + "pack.bin");
+  }
   size_t meshes = 0;
   for (const auto& u : units_) meshes += u.meshes.size();
   std::printf("pack: %zu units, %zu meshes, %d floor tiles\n", units_.size(), meshes, k);
@@ -164,7 +174,8 @@ Pack::~Pack() {
   }
   wake_.notify_all();
   if (thread_.joinable()) thread_.join();
-  if (file_) std::fclose(file_);
+  for (std::FILE* p : parts_)
+    if (p) std::fclose(p);
   if (meta_) std::fclose(meta_);
 }
 
@@ -214,12 +225,17 @@ std::vector<uint8_t> Pack::inflate(const PackBlock& b) {
   std::vector<uint8_t> z(b.size), out(b.raw);
   {
     std::lock_guard<std::mutex> g(fileLock_);
+    // (the part it's in: the last starting at or before it)
+    size_t k = partAt_.size() - 1;
+    while (k > 0 && partAt_[k] > b.at) k--;
+    std::FILE* file = parts_[k];
+    const uint64_t at = b.at - partAt_[k];
 #ifdef _WIN32
-    _fseeki64(file_, int64_t(b.at), SEEK_SET);
+    _fseeki64(file, int64_t(at), SEEK_SET);
 #else
-    fseeko(file_, off_t(b.at), SEEK_SET);
+    fseeko(file, off_t(at), SEEK_SET);
 #endif
-    if (std::fread(z.data(), 1, z.size(), file_) != z.size()) throw std::runtime_error("pack.bin: short read");
+    if (std::fread(z.data(), 1, z.size(), file) != z.size()) throw std::runtime_error("pack.bin: short read");
   }
   uLongf len = b.raw;
   if (uncompress(out.data(), &len, z.data(), b.size) != Z_OK || len != b.raw) throw std::runtime_error("pack.bin: bad block");
