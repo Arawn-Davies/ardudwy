@@ -69,3 +69,21 @@ test("the land's names ranked below the towns and villages, each shown out to it
   expect(placeStyle("town")).toEqual({ colour: "#fff4c8", italic: false, mark: "" });
   expect(placeStyle("hamlet")).toEqual({ colour: "#f2f2f2", italic: true, mark: "" });
 });
+
+test("at a landmark you're at it (the Clock Tower); in a city's streets, in the city; a river or a peak isn't where you are", () => {
+  const city = parsePlaces({
+    places: [
+      { name: "Leicester", kind: "city", x: 0, z: 0 },
+      { name: "Braunstone Town", kind: "village", x: -3000, z: 2500 },
+      { name: "Clock Tower", kind: "landmark", x: 40, z: -30 },
+      { name: "River Soar", kind: "river", x: -600, z: 100 },
+      { name: "Bardon Hill", kind: "peak", x: 5000, z: 0 },
+    ],
+    areas: [],
+  });
+  expect(districtAt(city, 50, -20, 60, null)).toBe("Clock Tower");
+  expect(districtAt(city, 600, 400, 60, null)).toBe("Leicester");
+  expect(districtAt(city, -610, 100, 60, null)).toBe("Leicester"); // (on the river's bank: still the city)
+  expect(districtAt(city, 5010, 0, 200, null)).toBe("Near Leicester"); // (on the hill: near the nearest settlement)
+  expect(placeRank("city")).toBe(0);
+});

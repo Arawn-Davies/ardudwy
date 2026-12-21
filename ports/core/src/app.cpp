@@ -1107,7 +1107,7 @@ void App::drawPlaceNames(float cx, float cz, float range, float x0, float y0, fl
   // rivers, woods) among the hamlets and localities, the farms closest in
   auto rank = [](const MapPlace& p) {
     const std::string& k = p.kind;
-    if (k == "town") return 0;
+    if (k == "town" || k == "city") return 0;
     if (k == "village" || k == "aerodrome") return 1;
     if (k == "hamlet" || k == "peak" || k == "water" || k == "island" || k == "bay") return 2;
     if (k == "farm" || k == "isolated_dwelling") return 4;
@@ -1116,7 +1116,7 @@ void App::drawPlaceNames(float cx, float cz, float range, float x0, float y0, fl
   auto reach = [](int k) { return k <= 1 ? 1e30f : k == 2 ? 8000.0f : k == 3 ? 4000.0f : 1500.0f; };
   auto colour = [](const MapPlace& p) {
     const std::string& k = p.kind;
-    if (k == "town") return rgb(0xfff4c8);
+    if (k == "town" || k == "city") return rgb(0xfff4c8);
     if (k == "peak") return rgb(0xf0d9a8);
     if (k == "water" || k == "river" || k == "bay") return rgb(0xa8d4ff);
     if (k == "wood") return rgb(0xbfe3a4);

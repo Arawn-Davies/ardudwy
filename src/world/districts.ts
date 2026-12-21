@@ -13,7 +13,7 @@ export type Place = { name: string; kind: string; x: number; z: number };
 export type Area = { name: string; kind: string; points: number[]; size: number };
 export type Places = { places: Place[]; areas: Area[] };
 
-const REACH: Record<string, number> = { town: 1300, village: 700, suburb: 500, neighbourhood: 350, quarter: 350, hamlet: 350, locality: 250 };
+const REACH: Record<string, number> = { city: 4000, town: 1300, village: 700, suburb: 500, neighbourhood: 350, quarter: 350, hamlet: 350, locality: 250 };
 const TOWN_AREAS = new Set(["residential", "recreation_ground", "park"]); // named after where they are
 
 export function parsePlaces(json: unknown): Places {
@@ -45,10 +45,16 @@ function inside(pts: number[], x: number, z: number): boolean {
   return c;
 }
 
+/** The kinds of place that are where you are (the land's own names, a river or a peak, are on the map, not this). */
+const SETTLEMENTS = new Set(["city", "town", "village", "suburb", "neighbourhood", "quarter", "hamlet", "locality", "aerodrome", "farm", "isolated_dwelling"]);
+/** Within this (metres) of a landmark, you're at it (the Clock Tower). */
+const LANDMARK_REACH = 60;
+
 function settlement(data: Places, x: number, z: number): Place | undefined {
   let best: Place | undefined;
   let bestRatio = 1;
   for (const p of data.places) {
+    if (!SETTLEMENTS.has(p.kind)) continue;
     const r = Math.hypot(p.x - x, p.z - z) / (REACH[p.kind] ?? 250);
     if (r < bestRatio) {
       bestRatio = r;
@@ -63,7 +69,7 @@ function settlement(data: Places, x: number, z: number): Place | undefined {
  * (named closer in). The bigger win any argument over space. (ports/core/src/app.cpp drawPlaceNames: the same.)
  */
 export function placeRank(kind: string): number {
-  if (kind === "town") return 0;
+  if (kind === "town" || kind === "city") return 0;
   if (kind === "village" || kind === "aerodrome") return 1;
   // the land's own names (the pipeline's places.py: its peaks, lakes and the rest) beside the hamlets...
   if (kind === "hamlet" || kind === "peak" || kind === "water" || kind === "island" || kind === "bay") return 2;
@@ -79,7 +85,7 @@ export function placeReach(rank: number): number {
 
 /** How a place's name is written on the map: its colour, in italic or not, and a mark before it (a peak's). */
 export function placeStyle(kind: string): { colour: string; italic: boolean; mark: string } {
-  if (kind === "town") return { colour: "#fff4c8", italic: false, mark: "" };
+  if (kind === "town" || kind === "city") return { colour: "#fff4c8", italic: false, mark: "" };
   if (kind === "village" || kind === "aerodrome") return { colour: "#f2f2f2", italic: false, mark: "" };
   if (kind === "peak") return { colour: "#f0d9a8", italic: true, mark: "▲ " };
   if (kind === "water" || kind === "river" || kind === "bay") return { colour: "#a8d4ff", italic: true, mark: "" };
@@ -90,6 +96,18 @@ export function placeStyle(kind: string): { colour: string; italic: boolean; mar
 /** The name of where (x, z) is, standing on ground `y` metres above sea level; a town split by height as `split` says
  * (the region's, unless given; null: not split). */
 export function districtAt(data: Places, x: number, z: number, y: number, split: RegionLook["districts"] | null = resolvedLook(region()).districts ?? null): string {
+  // at a landmark: it (the Clock Tower), whatever else you're in
+  let mark: Place | undefined;
+  let markD = LANDMARK_REACH;
+  for (const p of data.places) {
+    if (p.kind !== "landmark") continue;
+    const d = Math.hypot(p.x - x, p.z - z);
+    if (d <= markD) {
+      markD = d;
+      mark = p;
+    }
+  }
+  if (mark) return mark.name;
   const near = settlement(data, x, z);
   const area = data.areas.find((a) => inside(a.points, x, z));
   if (area) return TOWN_AREAS.has(area.kind) && near ? `${area.name}, ${near.name}` : area.name;
@@ -98,7 +116,7 @@ export function districtAt(data: Places, x: number, z: number, y: number, split:
     let closest: Place | undefined;
     let d = Infinity;
     for (const p of data.places) {
-      if (p.kind !== "town" && p.kind !== "village" && p.kind !== "hamlet") continue;
+      if (p.kind !== "city" && p.kind !== "town" && p.kind !== "village" && p.kind !== "hamlet") continue;
       const e = Math.hypot(p.x - x, p.z - z);
       if (e < d) {
         d = e;

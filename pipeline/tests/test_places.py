@@ -10,7 +10,7 @@ RAW = {
         {"type": "node", "id": 2, "lat": 52.89, "lon": -4.08, "tags": {"place": "village", "name": "Ynys"}},
         {"type": "node", "id": 1, "lat": 52.85, "lon": -4.10, "tags": {"place": "town", "name": "Harlech", "wikidata": "Q1"}},
         {"type": "node", "id": 3, "lat": 52.8, "lon": -4.0, "tags": {"place": "village"}},  # no name: dropped
-        {"type": "node", "id": 4, "lat": 52.8, "lon": -4.0, "tags": {"place": "city", "name": "Somewhere"}},  # not a place we use
+        {"type": "node", "id": 4, "lat": 52.8, "lon": -4.0, "tags": {"place": "plot", "name": "Somewhere"}},  # not a place we use
     ],
 }
 
@@ -177,3 +177,8 @@ def test_a_plaque_or_a_bench_in_memory_of_someone_is_no_landmark():
         {"type": "node", "id": 42, "lat": 52.6, "lon": -1.1, "tags": {"historic": "memorial", "memorial": "war_memorial", "name": "Harlech War Memorial"}},
     ]}
     assert [p["name"] for p in normalise_places(raw, fake_to_bng, "x")["places"]] == ["Harlech War Memorial"]
+
+
+def test_a_city_is_a_place():
+    raw = {"elements": [{"type": "node", "id": 50, "lat": 52.63, "lon": -1.13, "tags": {"place": "city", "name": "Leicester"}}]}
+    assert [(p["name"], p["place"]) for p in normalise_places(raw, fake_to_bng, "x")["places"]] == [("Leicester", "city")]

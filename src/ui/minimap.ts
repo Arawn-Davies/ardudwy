@@ -664,9 +664,9 @@ export function createMinimap(base: {
         if (px < -60 || py < -20 || px > size + 60 || py > size + 20) continue;
         const style = placeStyle(p.kind);
         const label = style.mark + p.name;
-        g.font = p.kind === "town" ? `bold ${Math.round(16 * k)}px Georgia, serif` : big ? `bold ${Math.round(13 * k)}px Georgia, serif` : `${style.italic ? "italic " : ""}${Math.round(rank === 4 ? 10 * k : 11 * k)}px Georgia, serif`;
+        g.font = (p.kind === "town" || p.kind === "city") ? `bold ${Math.round(16 * k)}px Georgia, serif` : big ? `bold ${Math.round(13 * k)}px Georgia, serif` : `${style.italic ? "italic " : ""}${Math.round(rank === 4 ? 10 * k : 11 * k)}px Georgia, serif`;
         const w = g.measureText(label).width;
-        const h = (p.kind === "town" ? 16 : big ? 13 : 11) * k;
+        const h = ((p.kind === "town" || p.kind === "city") ? 16 : big ? 13 : 11) * k;
         // over its spot, else (a town, a village, the airfield) under it, clear of your arrow (standing on the place)
         if (px - w / 2 < 2 || px + w / 2 > size - 2) continue; // (a name that would run off the edge, left off)
         const at = (big ? [py, py + h + 6 * k, py + h + 18 * k] : [py]).find((y) => y - h > 2 && y < size - 2 && room(px - w / 2, y - h, px + w / 2, y + 3));

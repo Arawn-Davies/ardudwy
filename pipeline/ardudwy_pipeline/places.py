@@ -9,7 +9,7 @@ snapshot. `places` writes both, in world metres, to public/regions/gogledd-cymru
 
 from typing import Callable
 
-PLACE_KINDS = ("town", "village", "hamlet", "locality", "suburb", "neighbourhood", "quarter", "farm", "isolated_dwelling", "island", "islet")
+PLACE_KINDS = ("city", "town", "village", "hamlet", "locality", "suburb", "neighbourhood", "quarter", "farm", "isolated_dwelling", "island", "islet")
 # memorials too small to name on a map: a plaque, a bench, a stone set in the pavement
 SMALL_MEMORIALS = {"plaque", "blue_plaque", "bench", "stolperstein", "ghost_bike", "stone", "tree", "board"}
 # Named features of the land, by their tags: what the map names besides the settlements (the kind it's given)
