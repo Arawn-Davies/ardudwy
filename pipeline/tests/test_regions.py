@@ -15,9 +15,11 @@ from ardudwy_pipeline.__main__ import load_region, main, parse_args
 def test_the_default_region_is_todays_world():
     cfg, pack = load_region("gogledd-cymru")
     assert (cfg.origin_e, cfg.origin_n, cfg.tile_size) == (258100, 331250, 256)
-    # Ardudwy's 34, and Phase 3's: Cadair Idris and Dolgellau
-    assert len(cfg.areas) == 35
-    assert (269000, 310500, 275500, 319500) in cfg.areas
+    # Ardudwy's 34, and Phase 3's: Cadair Idris and Dolgellau, then the north coast (five towns, the A487 and the A55)
+    assert len(cfg.areas) == 52
+    # the whole of Ynys Mon, and Sir Ddinbych's towns (Rhyl to Llangollen)
+    assert (222000, 363000, 266000, 396000) in cfg.areas and (318000, 339000, 324500, 345000) in cfg.areas
+    assert (269000, 310500, 275500, 319500) in cfg.areas and (246000, 360000, 251500, 365500) in cfg.areas
     assert pack == Path("regions/gogledd-cymru")
 
 

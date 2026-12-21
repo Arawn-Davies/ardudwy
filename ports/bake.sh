@@ -39,4 +39,5 @@ npx vite build --config ports/core/js/bake.config.ts >/dev/null
 # (another region's own scenery isn't captured yet: none, rather than Ardudwy's railway and lamps in it)
 EXTRAS=ports/build/extras.json
 [ -n "$REGION" ] && EXTRAS=ports/build/extras-$REGION.json
-ARDUDWY_REGION=$REGION node --max-old-space-size=6144 ports/build/bake.mjs public/ "$OUT" "$EXTRAS" "$TARGET"
+# (a county held whole: Leicestershire, with its far forms, ran out at 6 GB; ARDUDWY_BAKE_HEAP picks another, in MB)
+ARDUDWY_REGION=$REGION node --max-old-space-size=${ARDUDWY_BAKE_HEAP:-12288} ports/build/bake.mjs public/ "$OUT" "$EXTRAS" "$TARGET"

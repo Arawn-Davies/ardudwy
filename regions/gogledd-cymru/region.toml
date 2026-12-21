@@ -3,8 +3,8 @@ origin_n = 331250
 tile_size = 256
 # the whole map, Abermaw to Porthmadog and Maentwrog, and inland to Llyn Celyn, Bala and Llyn Tegid (British
 # National Grid)
-bounds_e = [255200, 293600]
-bounds_n = [310500, 342200]
+bounds_e = [222000, 324500]
+bounds_n = [310500, 396000]
 backdrop_spacing = 100
 backdrop_samples = 801
 # the detailed tiles cover these areas (e_min, n_min, e_max, n_max): the towns, the A496 and the
@@ -45,6 +45,23 @@ areas = [
   [264700, 320800, 267100, 322500],  # between Diffwys and the Llawlech ridge
   [258200, 324600, 260100, 326300],  # the hillside east of Llanbedr, between the airfield, Dyffryn and Cwm Nantcol
   [269000, 310500, 275500, 319500],  # cadair-dolgellau: Dolgellau, Cadair Idris, Llyn Cau, the A470 and A493
+  [246000, 360000, 251500, 365500],  # caernarfon
+  [255000, 369500, 261500, 374500],  # bangor
+  [276000, 375500, 280500, 379500],  # conwy
+  [275500, 379500, 281500, 384500],  # llandudno (meeting Conwy: no strip shut in between)
+  [284000, 376500, 289000, 380000],  # old-colwyn
+  [249000, 340500, 255500, 344500],  # a487-dolbenmaen
+  [246500, 344000, 250000, 354000],  # a487-bryncir-penygroes
+  [245500, 353500, 249500, 360500],  # a487-llanwnda
+  [261000, 371500, 268500, 375500],  # a55-llanfairfechan
+  [268000, 373500, 276500, 377500],  # a55-penmaenmawr
+  [280000, 376500, 284500, 380000],  # a55-colwyn-bay
+  [222000, 363000, 266000, 396000],  # ynys-mon: Ynys Mon, the whole island
+  [298000, 378000, 304000, 383500],  # rhyl
+  [304000, 379000, 309000, 384500],  # prestatyn
+  [302000, 363000, 308000, 369000],  # denbigh
+  [309000, 355000, 315000, 361000],  # ruthin
+  [318000, 339000, 324500, 345000],  # llangollen
 ]
 
 # Who the region is (the game's own side of it is regions/gogledd-cymru/index.ts)
