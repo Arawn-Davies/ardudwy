@@ -351,3 +351,15 @@ def test_a_refresh_stopped_part_way_resumes_from_the_answers_it_kept(tmp_path, m
     assert len(got) == 3 and all("elements" in g for g in got)
     assert len(asked) - first == 2  # (the one that failed, and the one kept broken; not the one kept whole)
     assert json.loads((tmp_path / "pieces" / f"{boxes[0][0]}_{boxes[0][1]}_{boxes[0][2]}_{boxes[0][3]}.json").read_text())["elements"]
+
+
+def test_a_snapshot_too_big_for_the_repository_is_kept_gzipped_and_read_the_same(tmp_path):
+    """Leicestershire's is 171 MB (GitHub refuses a file over 100 MB): kept as .json.gz, read as the plain one."""
+    from ardudwy_pipeline.osm import write_snapshot
+
+    snap = {"crs": "EPSG:27700", "ways": [{"id": 1, "tags": {"highway": "primary"}, "points": [[1.0, 2.0], [3.0, 4.0]]}]}
+    plain, packed = tmp_path / "osm.json", tmp_path / "osm.json.gz"
+    write_snapshot(snap, plain)
+    write_snapshot(snap, packed)
+    assert packed.read_bytes()[:2] == b"\x1f\x8b"  # (gzip's magic)
+    assert load_snapshot(packed) == load_snapshot(plain)

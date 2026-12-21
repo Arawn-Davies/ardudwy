@@ -1,0 +1,35 @@
+# Every dataset this region's pipeline reads (see docs/data-sources.md).
+
+[[source]]
+name = "england-dtm-1m-leicestershire"
+kind = "dtm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+window = [430000, 282000, 490000, 338000]
+sha256 = "f3d33f6812eec6ffa1b78333860ff046220e1c4078a41762488e9043a11d4eb2"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "terrain50"
+kind = "terrain50"
+url = "https://api.os.uk/downloads/v1/products/Terrain50/downloads?area=GB&format=ASCII+Grid+and+GML+%28Grid%29&redirect"
+sha256 = "d03e91d3adcf5927b2f2e2ef0d7b6ccf18a2e63728d6ebef83c6c9aa2a3c64a7"
+licence = "OGL-UK-3.0"
+attribution = "Contains OS data © Crown copyright and database right 2026."
+
+[[source]]
+name = "england-dsm-1m-leicestershire"
+kind = "dsm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+window = [430000, 282000, 490000, 338000]
+sha256 = "16813bb3d3fa64818b2c89d59b4c03f0e774e53f5bc604927a4d1e6b22d31d72"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "osm-leicestershire"
+kind = "osm"
+url = "regions/leicestershire/osm/osm.json.gz"
+sha256 = "5c345a6ee98bf314e573480bd291284f787d8df42b2e0bde4006307402202bfe"
+licence = "ODbL-1.0"
+attribution = "Map data © OpenStreetMap contributors (openstreetmap.org/copyright), under the Open Database Licence (opendatacommons.org/licenses/odbl/1-0)."
