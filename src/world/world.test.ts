@@ -710,3 +710,10 @@ test("a door's floor from a kerb already made (the layout's, shared with the doo
   const kerb = roadRoom([across], 1, "every way");
   expect(floorForDoor([], slope, kerb)(house).floor!, "the kerb given is the one used").toBeCloseTo(floorForDoor([across], slope)(house).floor!, 6);
 });
+
+test("a building a region's landmark replaces isn't drawn as a block (the landmark is drawn instead)", async () => {
+  const { withoutReplaced } = await import("./world");
+  const list = [{ id: 1 }, { id: 233818601 }, { id: 3 }];
+  expect(withoutReplaced(list, [233818601]).map((b) => b.id)).toEqual([1, 3]);
+  expect(withoutReplaced(list, []).length).toBe(3);
+});

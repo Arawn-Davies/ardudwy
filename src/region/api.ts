@@ -87,6 +87,9 @@ export type Region = {
   /** Where a new game's camera starts. */
   start: View;
   /** The regions reached from this one, by air (src/region/travel.ts): past an edge, arriving on approach to theirs. */
+  /** Landmarks drawn from the engine's own models (src/world/landmarks.ts), each where it stands (world metres,
+   * facing `heading`), in place of the map's building(s) `replaces` (OSM ids: their footprints stay solid). */
+  landmarks?: { model: "clockTower"; x: number; z: number; heading?: number; replaces?: number[] }[];
   neighbours?: Neighbour[];
   /** Where the native ports put you down in a new game (a street, not the camera's view): the view's, if not given. */
   walkStart?: { x: number; z: number };

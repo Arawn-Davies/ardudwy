@@ -45,6 +45,13 @@ export { usableAirfield };
  * a path or public steps, as many treads as fit there over that way's edge. Its flight ends at the kerb (doorSteps
  * stops there), never across it, and reaches the ground where it does.
  */
+/** The buildings drawn: all but those a region's landmark replaces (drawn instead; their footprints stay solid). */
+export function withoutReplaced<B extends { id: number }>(list: B[], replaced: number[]): B[] {
+  if (!replaced.length) return list;
+  const gone = new Set(replaced);
+  return list.filter((b) => !gone.has(b.id));
+}
+
 export function floorForDoor(roads: Road[], groundHeight: (x: number, z: number) => number, kerb = roadRoom(roads, 1, "every way")) {
   const onWay = (x: number, z: number) => kerb(x, z).room === 0;
   const reach = MAX_STEPS * STEP_TREAD + STEP_TREAD; // (as far as a flight can ever run)
@@ -1214,7 +1221,8 @@ export async function loadWorld(
           buildingSolids = bs.length;
           buildingList = all;
           yield;
-          const byChunk = groupByChunk(all, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
+          const replaced = (region().landmarks ?? []).flatMap((l) => l.replaces ?? []);
+          const byChunk = groupByChunk(withoutReplaced(all, replaced), (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
           let chunks = 0;
           for (const [key, list] of byChunk) {
             if (++chunks % 60 === 0) yield;

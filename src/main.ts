@@ -14,6 +14,7 @@ import { STARTING_CASH, dropCash } from "./items/cash";
 import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/dealers";
 import { ROUTE_COLOUR, createMinimap, type MapMarker } from "./ui/minimap";
 import { playCrossing } from "./ui/crossingScene";
+import { LANDMARK_MODELS } from "./world/landmarks";
 import { arrived, distanceText, routePoints, strayed, toggleWaypoint } from "./ui/waypoint";
 import { routeBetween } from "./npc/busroute";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as planeInReachOf, spawnPlane } from "./air/airport";
@@ -521,6 +522,17 @@ async function start(): Promise<void> {
   freeze(world.group);
   // everything in range of the start, built before the first frame (shadows are set as each piece is built)
   streamChunks(world.chunks, START.x, START.z, gfx.distance, Infinity);
+  // the region's landmarks, drawn from the engine's models where they stand (Leicester's Clock Tower)
+  for (const l of region().landmarks ?? []) {
+    const make = LANDMARK_MODELS[l.model];
+    if (!make) continue;
+    const o = make();
+    o.position.set(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL), l.z);
+    o.rotation.y = l.heading ?? 0;
+    o.name = `landmark:${l.model}`;
+    scene.add(o);
+    freeze(o);
+  }
   waterIndex = indexWater(world.water);
   // (in the water: wading on the bottom in the shallows, swimming out of your depth; walker.ts swimFloor)
   controls.setSwim((x, z) => (indoors ? { floor: floorAt(x, z), swimming: false } : swimFloor(world.floorHeight(x, z, controls.player().y), surfaceOver(x, z), SEA_LEVEL + floodRise)));
