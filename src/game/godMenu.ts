@@ -17,7 +17,7 @@ export type GodDeps = {
   say: (text: string) => void;
   close: () => void;
   drunk?: { units: number };
-  spawn?: (kind: "car" | "plane" | "jet" | "widebody" | "bike") => string;
+  spawn?: (kind: "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "vtol" | "bike") => string;
   disaster?: () => void;
   repairCar?: () => void;
   teleport?: { targets: () => { name: string; x: number; z: number }[]; go: (t: { name: string; x: number; z: number }) => void };
@@ -40,6 +40,8 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
     ui.action("Spawn a light aircraft in front of you", () => (d.close(), d.say(spawn("plane"))));
     ui.action("Spawn a twin-jet airliner in front of you", () => (d.close(), d.say(spawn("jet"))));
     ui.action("Spawn a tri-jet wide-body in front of you", () => (d.close(), d.say(spawn("widebody"))));
+    ui.action("Spawn a fighter jet in front of you", () => (d.close(), d.say(spawn("fighter"))));
+    ui.action("Spawn a VTOL jump jet in front of you", () => (d.close(), d.say(spawn("vtol"))));
     ui.action("Spawn a bicycle beside you", () => (d.close(), d.say(spawn("bike"))));
   }
   ui.action("Give every weapon (and its ammo)", () => {
@@ -76,7 +78,7 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
   ui.cycle("Wanted level", [-1, 0, 1, 2, 3, 4, 5], (v) => (v < 0 ? "as the game decides" : `held at ${v} ★`), () => god().wantedLock, d.set("wantedLock"));
   ui.slider("Time speed (x)", LIMITS.timeScale[0], LIMITS.timeScale[1], 0.5, () => god().timeScale, d.set("timeScale"));
   ui.slider("Walking speed (x)", LIMITS.walkPace[0], LIMITS.walkPace[1], 0.25, () => god().walkPace, d.set("walkPace"));
-  ui.slider("Car power (x)", LIMITS.carPower[0], LIMITS.carPower[1], 0.25, () => god().carPower, d.set("carPower"));
+  ui.slider("Vehicle power (x)", LIMITS.carPower[0], LIMITS.carPower[1], 0.25, () => god().carPower, d.set("carPower"));
   ui.slider("Traffic (x)", LIMITS.traffic[0], LIMITS.traffic[1], 0.1, () => god().traffic, d.set("traffic"));
   ui.cycle<GodWeather>("Weather", ["any", "clear", "cloudy", "rain", "fog"], (v) => (v === "any" ? "changes as it will" : `held: ${v}`), () => god().weather, d.set("weather"));
   ui.slider("Time of day (hours)", 0, 23.99, 0.25, () => d.clock.minutes / 60, (h) => (d.clock.minutes = h * 60));

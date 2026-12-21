@@ -1,9 +1,10 @@
 /**
  * The kinds of aircraft: a light single-engine high-wing, a narrow-body twin-jet airliner (737-sized)
  * and a wide-body tri-jet (DC-10-sized). Their performance, in game terms: top speed is where thrust
- * and drag balance (√(thrust / drag)), the jets' about 440 knots.
+ * and drag balance (√(thrust / drag)), the jets' about 440 knots. And two fast jets of no particular air force:
+ * a swept-wing fighter, quick and nimble, and a jump jet that lifts straight off and hovers on its nozzles.
  */
-export type AircraftKind = "light" | "twinjet" | "trijet";
+export type AircraftKind = "light" | "twinjet" | "trijet" | "fighter" | "jumpjet";
 
 export type AircraftType = {
   kind: AircraftKind;
@@ -36,6 +37,11 @@ export type AircraftType = {
   climb: number;
   turn: number;
   cruiseHeight: number;
+  /**
+   * A jump jet's nozzles: m/s² straight up at full throttle (more than gravity), turned down when it's slow,
+   * so it lifts off from a standstill and hovers; set only for one that can.
+   */
+  hover?: number;
 };
 
 const KNOT = 0.5144; // m/s
@@ -63,6 +69,21 @@ export const AIRCRAFT: Record<AircraftKind, AircraftType> = {
     liftOff: 84, stall: 68, rollRate: 0.45, maxRoll: 0.7, pitchRate: 0.3, maxPitch: 0.4, yawRate: 0.06,
     gear: 3.8, span: 50, length: 55,
     cruise: 160, climb: 10, turn: 0.045, cruiseHeight: 2000,
+  },
+  fighter: {
+    kind: "fighter", name: "fighter jet",
+    thrust: 25, drag: topSpeedDrag(25, 750), rolling: 0.3, brake: 4,
+    liftOff: 75, stall: 55, rollRate: 4, maxRoll: 1.3, pitchRate: 1.6, maxPitch: 0.8, yawRate: 0.3,
+    gear: 1.6, span: 10, length: 15,
+    cruise: 250, climb: 40, turn: 0.2, cruiseHeight: 1200,
+  },
+  jumpjet: {
+    kind: "jumpjet", name: "jump jet",
+    thrust: 14, drag: topSpeedDrag(14, 560), rolling: 0.3, brake: 4,
+    liftOff: 60, stall: 45, rollRate: 3, maxRoll: 1.2, pitchRate: 1.3, maxPitch: 0.8, yawRate: 0.5,
+    gear: 1.5, span: 9.5, length: 14,
+    cruise: 200, climb: 30, turn: 0.2, cruiseHeight: 1000,
+    hover: 14,
   },
 };
 

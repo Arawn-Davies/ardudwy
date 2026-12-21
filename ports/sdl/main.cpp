@@ -15,6 +15,7 @@
 #if !defined(__SWITCH__) && !defined(_WIN32)
 #include <unistd.h>  // (execv: going to another region)
 #endif
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -31,6 +32,19 @@
 #include "json.hpp"
 #include "splash.h"
 #include "text.h"
+
+/** A number given on the command line (--at, --yaw, --frames): false, having said what's wrong, if it isn't one
+ * (a mistyped check run tells you, rather than the app falling over). */
+static bool numberArg(const char* flag, const char* text, float& out) {
+  char* end = nullptr;
+  const float v = std::strtof(text, &end);
+  if (end == text || *end != '\0' || !std::isfinite(v)) {
+    std::fprintf(stderr, "ardudwy: %s wants a number, not \"%s\"\n", flag, text);
+    return false;
+  }
+  out = v;
+  return true;
+}
 
 #ifdef __SWITCH__
 #include <switch.h>
@@ -278,12 +292,16 @@ int main(int argc, char** argv) {
       cfg.langGiven = true;
     } else if (a == "--save" && k + 1 < argc) cfg.saveDir = argv[++k];
     else if (a == "--command" && k + 1 < argc) cfg.commands.push_back(argv[++k]);
-    else if (a == "--yaw" && k + 1 < argc) cfg.startYaw = std::stof(argv[++k]);
-    else if (a == "--at" && k + 2 < argc) {
-      cfg.startX = std::stof(argv[++k]);
-      cfg.startZ = std::stof(argv[++k]);
+    else if (a == "--yaw" && k + 1 < argc) {
+      if (!numberArg("--yaw", argv[++k], cfg.startYaw)) return 2;
+    } else if (a == "--at" && k + 2 < argc) {
+      if (!numberArg("--at", argv[++k], cfg.startX) || !numberArg("--at", argv[++k], cfg.startZ)) return 2;
     } else if (a == "--shot" && k + 1 < argc) shot = argv[++k];
-    else if (a == "--frames" && k + 1 < argc) frames = std::stoi(argv[++k]);
+    else if (a == "--frames" && k + 1 < argc) {
+      float f = 0;
+      if (!numberArg("--frames", argv[++k], f) || f < 1) return 2;
+      frames = int(f);
+    }
     else if (a == "--press" && k + 1 < argc) presses = argv[++k];
     else if (a == "--splash-shot" && k + 1 < argc) splashShot = argv[++k];
     else if (a == "--time" && k + 1 < argc) {
@@ -524,9 +542,9 @@ int main(int argc, char** argv) {
     bool mouseHeld = false, fireDown = false, aimDown = false, captureClick = false;
     bool freeDrag = false;  // the left button held with the pointer free (the large map's drag)
 #ifdef __SWITCH__
-    bool keyboardLast = false;
+    const bool desktop = false;  // (the Switch: its controllers' buttons, always)
 #else
-    bool keyboardLast = true;  // (a desktop: the keyboard until a controller's used)
+    const bool desktop = true;  // (a desktop: the keys named with no controller connected, its buttons with one)
 #endif
     float pointerX = -1, pointerY = -1;  // the pointer while the mouse is free (drawable pixels): the menu's
     auto toDrawable = [win](float x, float y, float& ox, float& oy) {  // (window points to drawable pixels)
@@ -565,9 +583,6 @@ int main(int argc, char** argv) {
           for (int k = 0; k < SDL_NumJoysticks() && !pad; k++)
             if (SDL_IsGameController(k)) pad = SDL_GameControllerOpen(k);
         }
-        // (which was used last, the keyboard and mouse or a controller: the hints name its keys or buttons)
-        if (e.type == SDL_KEYDOWN || e.type == SDL_MOUSEBUTTONDOWN) keyboardLast = true;
-        if (e.type == SDL_CONTROLLERBUTTONDOWN) keyboardLast = false;
         if (e.type == SDL_CONTROLLERBUTTONDOWN) {
           // pressed this frame: + opens and shuts the menu, the D-pad, A and B work it
           switch (labelled(e.cbutton.button)) {
@@ -705,7 +720,8 @@ int main(int argc, char** argv) {
       in.pointerX = pointerX;
       in.pointerY = pointerY;
       in.drag = freeDrag && !mouseHeld;
-      in.keyboard = keyboardLast;
+      // the hints name the keys with no controller connected, its buttons once one is (and again when it's gone)
+      in.keyboard = desktop && !pad;
       // the large map, as the menu: the mouse freed to point, drag and zoom on it (the cursor shown)
       if (app.bigMapOpen() && mouseHeld) {
         SDL_SetRelativeMouseMode(SDL_FALSE);

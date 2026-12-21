@@ -80,6 +80,10 @@ ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and 
   (`src/input/keymap.ts`): click in the game to capture the mouse, Esc frees it. The menu works with the
   mouse too (hover, click, the wheel; a slider is set where it's clicked), or the arrows, Enter and Esc.
   A controller works too.
+- **The hints name what you've got**, on every desktop (macOS, Linux, Windows): with no controller
+  connected, the keys (E, G, T…); with one connected, its buttons (Y, X, RB…), switching as it's plugged in
+  or taken out (`ports/sdl/main.cpp` sets `keyboard` from whether one's open; the rules word each hint and
+  message from it). The Switch always names its buttons. A new hint that names an input is worded both ways.
 - **Saves and settings** go in the player's own app folder (macOS `~/Library/Application Support/Ardudwy/`,
   Windows `%APPDATA%\Ardudwy\`); a shot or a bench run never touches them.
 - **The console**: `` ` `` or `/`, or the menu's "Command console…", asks for a line at the bottom of the

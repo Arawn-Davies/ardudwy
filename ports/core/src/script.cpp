@@ -348,6 +348,17 @@ View Script::step(const PadInput& pad, float dt) {
     JS_FreeValue(ctx, wh);
   }
   v.roll = float(num(ctx, r, "roll"));
+  {
+    JSValue u = JS_GetPropertyStr(ctx, r, "up");
+    if (JS_IsObject(u)) {
+      v.upX = float(num(ctx, u, "x"));
+      v.upY = float(num(ctx, u, "y"));
+      v.upZ = float(num(ctx, u, "z"));
+    } else {
+      v.upX = v.upY = v.upZ = 0;
+    }
+    JS_FreeValue(ctx, u);
+  }
   v.fovScale = float(num(ctx, r, "fovScale"));
   {
     const double n = num(ctx, r, "near");

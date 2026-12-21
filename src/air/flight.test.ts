@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { type Aircraft, newAircraft, stepAircraft } from "./flight";
+import { AIRCRAFT } from "./types";
+import { type Aircraft, attitude, chaseUp, newAircraft, nozzlesDown, stepAircraft, toggleGear, toggleVtol } from "./flight";
 
 const flat = () => 0;
 const idle = { throttle: 0, pitch: 0, roll: 0, yaw: 0 };
@@ -23,7 +24,9 @@ test("full throttle rolls it down the runway, and pulling back past flying speed
   const a = newAircraft(0, 0, 0, flat);
   run(a, { ...idle, throttle: 1 }, 3);
   expect(a.throttle).toBeCloseTo(1, 2);
-  const events = run(a, { ...idle, pitch: 0.6 }, 20);
+  // pull back to lift off, then let go: it settles into its climb (held back, it would loop: nothing stops it now)
+  const events = run(a, { ...idle, pitch: 0.6 }, 4);
+  events.push(...run(a, idle, 16));
   expect(events).toContain("takeoff");
   expect(a.grounded).toBe(false);
   expect(a.y).toBeGreaterThan(10);
@@ -221,3 +224,228 @@ test("rolling off the runway into the water ditches it too (indestructible, it f
   expect(meetObstacles(flying, undefined, undefined, true), "(over the water in the air: flying)").toBeUndefined();
 });
 
+
+// --- aerobatics: nothing stops it going all the way round ---
+const aloft = () => {
+  const a = newAircraft(0, 1000, 0, flat);
+  a.grounded = false;
+  a.speed = 60;
+  a.throttle = 1;
+  return a;
+};
+
+test("held back on the stick at speed it loops: up through the vertical, over the top upside down, and round", () => {
+  const a = aloft();
+  let up = 0, inverted = 0;
+  for (let i = 0; i < 60 * 12; i++) {
+    stepAircraft(a, { throttle: 1, pitch: 1, roll: 0, yaw: 0 }, 1 / 60, flat);
+    const at = attitude(a);
+    up = Math.max(up, at.forward.y);
+    inverted = Math.min(inverted, at.up.y);
+  }
+  expect(up).toBeGreaterThan(0.95);
+  expect(inverted).toBeLessThan(-0.9);
+  expect(a.wrecked).toBe(false);
+});
+
+test("held over on the stick it rolls right round, through upside down, and back the right way up", () => {
+  const a = aloft();
+  let inverted = 0;
+  for (let i = 0; i < 60 * 3; i++) {
+    stepAircraft(a, { throttle: 1, pitch: 0, roll: 1, yaw: 0 }, 1 / 60, flat);
+    inverted = Math.min(inverted, attitude(a).up.y);
+  }
+  expect(inverted).toBeLessThan(-0.9);
+  for (let i = 0; i < 60 * 1.5; i++) stepAircraft(a, { throttle: 1, pitch: 0, roll: 1, yaw: 0 }, 1 / 60, flat);
+  expect(attitude(a).up.y).toBeGreaterThan(0.5);
+});
+
+test("upside down, hands off, it stays upside down (only a plane about level rights itself)", () => {
+  const a = aloft();
+  for (let i = 0; i < 60 * 2.25; i++) stepAircraft(a, { throttle: 1, pitch: 0, roll: 1, yaw: 0 }, 1 / 60, flat); // (half a roll at 1.4 rad/s)
+  expect(attitude(a).up.y).toBeLessThan(-0.5);
+  for (let i = 0; i < 60; i++) stepAircraft(a, { throttle: 1, pitch: 0, roll: 0, yaw: 0 }, 1 / 60, flat);
+  expect(attitude(a).up.y).toBeLessThan(-0.5);
+});
+
+test("the chase camera's up is never along the nose, even pointing straight up in a loop", () => {
+  const a = aloft();
+  for (let i = 0; i < 60 * 12; i++) {
+    stepAircraft(a, { throttle: 1, pitch: 1, roll: 0, yaw: 0 }, 1 / 60, flat);
+    const along = Math.abs(chaseUp(a).dot(attitude(a).forward));
+    expect(along).toBeLessThan(0.9);
+  }
+});
+
+test("flying level, the chase camera's up is the sky's, banked a quarter as far as the aircraft", () => {
+  const a = aloft();
+  expect(chaseUp(a).y).toBeCloseTo(1, 5);
+});
+
+// --- the fast jets: a swept-wing fighter, and a jump jet that lifts straight up and hovers ---
+test("the fighter is far quicker than an airliner, and rolls far faster than the light aircraft", () => {
+  const f = newAircraft(0, 0, 0, flat, 0, "fighter");
+  const events = run(f, { ...idle, throttle: 1 }, 6);
+  events.push(...run(f, { ...idle, pitch: 0.3 }, 1)); // (a brief pull: held, it would loop)
+  events.push(...run(f, idle, 40));
+  expect(events).toContain("takeoff");
+  expect(f.wrecked).toBe(false);
+  expect(f.speed * 1.944).toBeGreaterThan(500); // knots: an airliner tops out about 440
+  const light = aloft(), fast = aloft();
+  Object.assign(fast, { kind: "fighter", speed: 150 });
+  for (let i = 0; i < 30; i++) {
+    stepAircraft(light, { throttle: 1, pitch: 0, roll: 1, yaw: 0 }, 1 / 60, flat);
+    stepAircraft(fast, { throttle: 1, pitch: 0, roll: 1, yaw: 0 }, 1 / 60, flat);
+  }
+  expect(Math.abs(fast.roll)).toBeGreaterThan(2 * Math.abs(light.roll));
+});
+
+test("the jump jet lifts straight off from a standstill on full throttle, and hovers on part throttle", () => {
+  const j = newAircraft(0, 0, 0, flat, 0, "jumpjet");
+  const events = run(j, { ...idle, throttle: 1 }, 4);
+  expect(events).toContain("takeoff");
+  expect(j.y).toBeGreaterThan(8);
+  expect(Math.hypot(j.x, j.z)).toBeLessThan(60); // (up, not along a runway)
+  // throttle back to the hover: it holds its height
+  run(j, { ...idle, throttle: -1 }, 0.2);
+  for (let k = 0; k < 600 && Math.abs(j.climb) > 0.3; k++) run(j, { ...idle, throttle: j.climb > 0 ? -0.3 : 0.3 }, 1 / 60);
+  const h = j.y;
+  run(j, idle, 2);
+  expect(Math.abs(j.y - h)).toBeLessThan(3);
+  expect(j.wrecked).toBe(false);
+});
+
+test("the jump jet comes down gently and lands, throttled back in the hover", () => {
+  const j = newAircraft(0, 0, 0, flat, 0, "jumpjet");
+  run(j, { ...idle, throttle: 1 }, 3);
+  const events: string[] = [];
+  for (let k = 0; k < 60 * 40 && !events.includes("landed") && !j.wrecked; k++) {
+    // hold a gentle descent: throttle up when sinking faster than 2 m/s, down when not
+    events.push(...run(j, { ...idle, throttle: j.climb < -2 ? 1 : -1 }, 1 / 60));
+  }
+  expect(events).toContain("landed");
+  expect(j.wrecked).toBe(false);
+});
+
+test("an ordinary aircraft at a standstill doesn't lift off however hard the throttle", () => {
+  const a = newAircraft(0, 0, 0, flat);
+  const events = run(a, { ...idle, throttle: 1 }, 2);
+  expect(events).not.toContain("takeoff");
+});
+
+test("a jump jet's nozzles are down in hover mode (once it opens up off the ground) and aft in jet mode; other aircraft have none", () => {
+  const j = newAircraft(0, 0, 0, flat, 0, "jumpjet");
+  expect(nozzlesDown(j)).toBe(0); // (taxiing)
+  run(j, { ...idle, throttle: 1 }, 3);
+  expect(nozzlesDown(j)).toBe(1);
+  Object.assign(j, { speed: 120 });
+  expect(nozzlesDown(j)).toBe(1); // (still the hover: modes, not speed, turn them)
+  toggleVtol(j);
+  expect(nozzlesDown(j)).toBe(0);
+  expect(nozzlesDown(aloft())).toBe(0);
+});
+
+// --- landing gear and the jump jet's two modes ---
+test("the gear comes up in the air (less drag), not on the ground, and never on the light aircraft", () => {
+  const j = aloft();
+  expect(toggleGear(j)).toBe("fixed");
+  const f = newAircraft(0, 0, 0, flat, 0, "fighter");
+  expect(toggleGear(f)).toBe("grounded");
+  expect(f.gearUp).toBeFalsy();
+  Object.assign(f, { grounded: false, y: 1000, speed: 200, throttle: 1 });
+  expect(toggleGear(f)).toBe("up");
+  expect(f.gearUp).toBe(true);
+  const clean = { ...f, q: undefined }, dirty = { ...f, q: undefined, gearUp: false };
+  for (let i = 0; i < 60; i++) {
+    stepAircraft(clean, idle, 1 / 60, flat);
+    stepAircraft(dirty, idle, 1 / 60, flat);
+  }
+  expect(clean.speed).toBeGreaterThan(dirty.speed);
+  expect(toggleGear(f)).toBe("down");
+  expect(f.gearUp).toBe(false);
+});
+
+test("touching down with the gear up is a belly landing: a crash, unless it's indestructible", () => {
+  const f = newAircraft(0, 0, 0, flat, 0, "fighter");
+  Object.assign(f, { grounded: false, y: 3, speed: 70, throttle: 0, gearUp: true });
+  const events = run(f, { ...idle, pitch: -0.2 }, 5);
+  expect(events).toContain("crash");
+  const g = newAircraft(0, 0, 0, flat, 0, "fighter");
+  Object.assign(g, { grounded: false, y: 3, speed: 70, throttle: 0, gearUp: true, unbreakable: true });
+  run(g, { ...idle, pitch: -0.2 }, 5);
+  expect(g.wrecked).toBe(false);
+});
+
+test("the jump jet switches between hover and jet modes; other aircraft have none", () => {
+  const j = newAircraft(0, 0, 0, flat, 0, "jumpjet");
+  expect(j.vtol ?? "hover").toBe("hover");
+  expect(toggleVtol(j)).toBe("jet");
+  expect(j.vtol).toBe("jet");
+  expect(toggleVtol(j)).toBe("hover");
+  expect(toggleVtol(aloft())).toBeUndefined();
+});
+
+test("in jet mode the jump jet can't lift off from a standstill: it needs a runway, like the fighter", () => {
+  const j = newAircraft(0, 0, 0, flat, 0, "jumpjet");
+  toggleVtol(j);
+  expect(run(j, { ...idle, throttle: 1 }, 2)).not.toContain("takeoff");
+  expect(nozzlesDown(j)).toBe(0);
+});
+
+test("in hover mode it stays put hands off, however fast it was going: it hangs there like a helicopter", () => {
+  const j = newAircraft(0, 0, 0, flat, 0, "jumpjet");
+  Object.assign(j, { grounded: false, y: 100, speed: 120, throttle: 0.7 });
+  expect(nozzlesDown(j)).toBe(1);
+  run(j, idle, 20);
+  expect(j.speed).toBeLessThan(5);
+  expect(j.wrecked).toBe(false);
+  expect(j.y).toBeGreaterThan(40);
+});
+
+test("in hover mode the stick tips it but never past half a radian: no flips in the hover", () => {
+  const j = newAircraft(0, 0, 0, flat, 0, "jumpjet");
+  Object.assign(j, { grounded: false, y: 200, speed: 0, throttle: 0.7 });
+  run(j, { ...idle, roll: 1, pitch: -1 }, 3);
+  expect(Math.abs(j.roll)).toBeLessThanOrEqual(0.51);
+  expect(Math.abs(j.pitch)).toBeLessThanOrEqual(0.51);
+  expect(j.speed).toBeGreaterThan(5); // (tipped nose down: it moves off)
+});
+
+test("switched to jet mode at speed it flies on as a jet; switched slow, it drops", () => {
+  const j = newAircraft(0, 0, 0, flat, 0, "jumpjet");
+  Object.assign(j, { grounded: false, y: 300, speed: 150, throttle: 1, vtol: "jet" });
+  run(j, idle, 5);
+  expect(j.speed).toBeGreaterThan(120);
+  const s = newAircraft(0, 0, 0, flat, 0, "jumpjet");
+  Object.assign(s, { grounded: false, y: 300, speed: 0, throttle: 0.7, vtol: "jet" });
+  run(s, idle, 3);
+  expect(s.y).toBeLessThan(280);
+});
+
+test("switched to jet mode in the hover, it goes on into forward flight: the nozzles swing aft as it gathers speed", () => {
+  const j = newAircraft(0, 0, 0, flat, 0, "jumpjet");
+  Object.assign(j, { grounded: false, y: 15, speed: 0, throttle: 1, jetborne: 0 });
+  expect(toggleVtol(j)).toBe("jet");
+  expect(nozzlesDown(j)).toBeGreaterThan(0.5); // (still mostly down at a standstill)
+  let lowest = j.y;
+  const events: string[] = [];
+  for (let k = 0; k < 20 * 60; k++) {
+    const e = stepAircraft(j, { ...idle, throttle: 1 }, 1 / 60, flat);
+    if (e) events.push(e);
+    lowest = Math.min(lowest, j.y);
+  }
+  expect(events).not.toContain("crash");
+  expect(j.wrecked).toBe(false);
+  expect(lowest).toBeGreaterThan(8); // (never dropped onto the ground)
+  expect(j.speed).toBeGreaterThan(AIRCRAFT.jumpjet.liftOff); // (flying on its wings)
+  expect(nozzlesDown(j)).toBe(0); // (fully aft: a jet now, that stalls if slow)
+});
+
+test("God Mode's vehicle power drives aircraft too: more thrust, a higher top speed", () => {
+  const plain = aloft(), strong = { ...aloft(), power: 3 };
+  for (let i = 0; i < 60 * 30; i++) {
+    stepAircraft(plain, { throttle: 1, pitch: 0, roll: 0, yaw: 0 }, 1 / 60, flat);
+    stepAircraft(strong, { throttle: 1, pitch: 0, roll: 0, yaw: 0 }, 1 / 60, flat);
+  }
+  expect(strong.speed).toBeGreaterThan(plain.speed * 1.4);
+});
