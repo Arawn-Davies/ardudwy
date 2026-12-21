@@ -642,7 +642,7 @@ async function start(): Promise<void> {
   const NAMED = new Map<number, Character>();
   CHARACTERS.forEach((c, k) => {
     NAMED.set(pedestrians.length, c);
-    pedestrians.push(makeCharacter(c, spawnPedestrians(walkGraph, 1, 4242 + k)[0] as Actor, walkGraph));
+    pedestrians.push(makeCharacter(c, spawnPedestrians(walkGraph, 1, 4242 + k)[0] as Actor | undefined, walkGraph));
   });
   const figures = createCrowd(pedestrians.length + MAX_POLICE);
   for (const [i, c] of NAMED) figures.dress(i, false, false, i, !!c.hairy);
@@ -656,7 +656,8 @@ async function start(): Promise<void> {
   for (const m of loot.meshes) scene.add(m);
   const cashDrops = loot.cashDrops; // money lying about, and what people drop when knocked out
   let dropSeed = 1;
-  const dealers = chooseDealers(PEDESTRIANS, 31); // (from the crowd: not the named characters)
+  // (from the crowd: not the named characters; the crowd as spawned, fewer than PEDESTRIANS with few paths, or none)
+  const dealers = chooseDealers(pedestrians.length - CHARACTERS.length, 31);
   for (const i of dealers) figures.dress(i, false, true);
   // Dealers work street corners: each stands at their own, facing into the junction.
   const corners = new Map<number, { x: number; z: number; heading: number }>();
@@ -2904,6 +2905,8 @@ async function start(): Promise<void> {
     }
     const focus = controls.player();
     followSun(focus.x, focus.y, focus.z);
+    // the sky round you (a box 70 km across: left at the middle, past 35 km out you'd be outside it, the sky black)
+    sky.position.set(camera.position.x, 0, camera.position.z);
     // build what's come into range (a couple of pieces a frame, nearest first) and free what's far behind
     world.update(camera.position.x, camera.position.z, gfx.distance); // detailed ground fetched near you (as far as things are drawn), dropped far away
     if (!relayerBusy && world.layersVersion() !== seenLayers) void relayer(); // (a sector come or gone: the networks and indices made again)

@@ -3,6 +3,7 @@ import { dewi as DEWI } from "../../regions/gogledd-cymru/content/dewi";
 import type { Actor } from "../npc/behaviour";
 import { mapMarkers } from "../ui/mapMarkers";
 import { characterAttacks, makeCharacter, steerCharacter } from "./characters";
+import type { Character } from "./api";
 
 // Dewi, Gogledd Cymru's: the character the engine was first written for
 const makeDewi = (from: Actor, graph?: Parameters<typeof makeCharacter>[2]) => makeCharacter(DEWI, from, graph);
@@ -137,4 +138,24 @@ test("a character with no haunts is left to wander", () => {
   const p = makeCharacter(roamer, someone());
   steerCharacter(roamer, p, 1000);
   expect(p.home).toBeUndefined();
+});
+
+test("a character not among the crowd just now (made again, fewer, after a long way) is left alone, not a crash every frame", () => {
+  const c = { name: "Dewi", haunts: [{ x: 1, z: 2, r: 5 }], stay: 60, speed: 1, scale: 1, anger: 10 } as unknown as Character;
+  expect(() => steerCharacter(c, undefined, 10)).not.toThrow();
+});
+
+test("a character's haunt is one of theirs whatever the clock reads (before nought, or not yet a number)", () => {
+  const c = { name: "Dewi", haunts: [{ x: 1, z: 2, r: 5 }, { x: 3, z: 4, r: 5 }], stay: 60, speed: 1, scale: 1, anger: 10 } as unknown as Character;
+  const p = {} as Actor;
+  expect(() => steerCharacter(c, p, -30)).not.toThrow();
+  expect(p.home).toEqual({ x: 3, z: 4, r: 5 });
+  expect(() => steerCharacter(c, p, Number.NaN)).not.toThrow();
+});
+
+test("a character is made even with no one in the crowd to make them from (no paths where play starts yet)", () => {
+  const c = { name: "Dewi", haunts: [{ x: 1, z: 2, r: 5 }], stay: 60, speed: 3, scale: 2, anger: 10 } as unknown as Character;
+  const a = makeCharacter(c, undefined);
+  expect(a).toMatchObject({ speed: 3, scale: 2, health: 100, home: { x: 1, z: 2, r: 5 } });
+  expect(Number.isInteger(a.seed)).toBe(true);
 });

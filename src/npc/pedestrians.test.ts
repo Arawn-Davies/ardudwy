@@ -412,3 +412,9 @@ test("a road carrying its walls (the bake's): the walk network uses them, asking
   const fresh = buildWalkGraph(roads, inside);
   for (let n = 0; n < fresh.count; n++) expect(net.graph.neighbours(net.graph.find(fresh.x(n), fresh.z(n))!).length).toBe(fresh.neighbours(n).length);
 });
+
+test("someone with no way yet (no paths where play started: the named character, stranded) stands, not a crash", () => {
+  const graph = buildWalkGraph([]);
+  const p: Pedestrian = { from: 0, to: 0, t: 0, speed: 1, seed: 1 };
+  expect(() => stepPedestrians([p], graph, 0.1)).not.toThrow();
+});

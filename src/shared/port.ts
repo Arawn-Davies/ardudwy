@@ -3062,10 +3062,11 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
   const named = new Map<number, Character>();
   CHARACTERS.forEach((c, k) => {
     named.set(peds.length, c);
-    peds.push(makeCharacter(c, spawnPedestrians(graph, 1, 4242 + k)[0] as Actor, graph));
+    peds.push(makeCharacter(c, spawnPedestrians(graph, 1, 4242 + k)[0] as Actor | undefined, graph));
   });
   const police = new Set<number>(); // actors the combat has put in uniform
-  const dealers = chooseDealers(PEDESTRIANS, 31); // (from the crowd: not the named characters)
+  // (from the crowd: not the named characters; the crowd as spawned, fewer than PEDESTRIANS with few paths, or none)
+  const dealers = chooseDealers(peds.length - CHARACTERS.length, 31);
   const cornerList = dealerCorners(graph, dealers.size, 77);
   const corners = new Map<number, { x: number; z: number; heading: number }>();
   [...dealers].forEach((i, k) => {

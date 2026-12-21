@@ -27,10 +27,15 @@ const pending = new Map();
 ws.addEventListener("message", (m) => {
   const msg = JSON.parse(m.data);
   if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
+  // CONSOLE=1: the page's errors and warnings as they come (what went wrong while it loaded)
+  if (process.env.CONSOLE && msg.method === "Runtime.consoleAPICalled" && ["error", "warning"].includes(msg.params.type))
+    console.log("console." + msg.params.type + ":", msg.params.args.map((a) => a.value ?? a.description ?? "").join(" ").slice(0, 1500));
+  if (process.env.CONSOLE && msg.method === "Runtime.exceptionThrown") console.log("thrown:", (msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text).slice(0, 1500));
 });
 const send = (method, params = {}) => new Promise((r) => { const n = ++id; pending.set(n, r); ws.send(JSON.stringify({ id: n, method, params })); });
 try {
   await send("Page.enable");
+  if (process.env.CONSOLE) await send("Runtime.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
   if (process.env.THROTTLE) await send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.THROTTLE) });
   await send("Page.navigate", { url });

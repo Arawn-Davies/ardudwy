@@ -241,6 +241,7 @@ export function stepPedestrians(
   clear: (x: number, z: number) => { x: number; z: number } = (x, z) => ({ x, z }),
 ): void {
   for (const p of peds) {
+    if (!p.down && !p.free && p.from >= graph.count) continue; // (no way yet: stranded till the paths come, rehomeStranded)
     if (p.down) {
       const rag = p.down.rag;
       if (rag && !rag.settled) {
