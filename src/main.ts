@@ -666,6 +666,7 @@ async function start(): Promise<void> {
     nearbyStreetOf(walkGraph, controls.player(), (x, z) => districtAt(places, x, z, Math.max(world.groundHeight(x, z), SEA_LEVEL)));
   // Going down, you come round at the nearest hospital or health centre
   let hospitalList: WakePlace[] | undefined; // worked out when first wanted (places load later)
+  // (worked out again when the walk network's roads change: the relayer clears it, below)
   const hospitalWake = () => nearestOf((hospitalList ??= hospitalsOf(places, walkGraph)), controls.player());
   const wastedScreen = createWastedScreen();
   /** The combat's clock, in seconds: game time (it stops while paused and slows with the weapon wheel). */
@@ -2668,6 +2669,7 @@ async function start(): Promise<void> {
     () => {
       walkNetwork.setRoads(publicRoads);
       rehomeStranded(pedestrians, walkGraph, walkNetwork.nearest);
+      hospitalList = undefined; // (the hospitals' nearest paths, from the network as it is now)
     },
     () => {
       trafficSystem.setRoads(publicRoads);

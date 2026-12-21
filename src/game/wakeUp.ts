@@ -28,8 +28,10 @@ export function hospitalsOf(places: Places, graph: WalkGraph): WakePlace[] {
           best = k;
         }
       }
-      return best >= 0 ? { name: a.name, x: graph.x(best), z: graph.z(best) } : { name: a.name, x, z };
-    });
+      // (no path near it, its sector not held: not one to wake at; its middle was inside its ward)
+      return best >= 0 ? { name: a.name, x: graph.x(best), z: graph.z(best) } : undefined;
+    })
+    .filter((w): w is WakePlace => w !== undefined);
 }
 
 /** The nearest of `list` to `me`, if there are any. */
