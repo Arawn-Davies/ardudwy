@@ -2,8 +2,8 @@ import * as THREE from "three";
 import { releaseWreck, setWrecked } from "../world/wreck";
 import { inPoly } from "../world/publicLand";
 import type { Airfield } from "../world/world";
-import { type Aircraft, newAircraft } from "./flight";
-import { PLANE_THROWN_OFF, buildPlaneMesh, spinPropeller } from "./planeMesh";
+import { type Aircraft, newAircraft, nozzlesDown } from "./flight";
+import { PLANE_THROWN_OFF, buildPlaneMesh, showGear, spinPropeller, swivelNozzles } from "./planeMesh";
 import { showNitro } from "../player/nitroFx";
 import { AIRFIELD, type Plane, newFlight, stepPlane } from "./planes";
 import { AIRCRAFT, type AircraftKind } from "./types";
@@ -17,7 +17,7 @@ export const RESTOCK_EVERY = 20;
 
 export type Parked = { craft: Aircraft; mesh: THREE.Group; wreckedAt?: number };
 /** A wreck's middle, lying on its belly. */
-const WRECK_LIFT: Record<AircraftKind, number> = { light: -0.3, twinjet: 1.2, trijet: 2 };
+const WRECK_LIFT: Record<AircraftKind, number> = { light: -0.3, twinjet: 1.2, trijet: 2, fighter: 0, jumpjet: 0 };
 
 const lineLength = (p: number[]) => {
   let l = 0;
@@ -86,7 +86,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
       // the biggest first, wherever its wings clear the apron's edges and the others already placed:
       // a wide-body, a twin-jet, then light aircraft
       const c = centroidOf(mainApron);
-      const want: AircraftKind[] = ["trijet", "twinjet", "light", "light", "light"];
+      const want: AircraftKind[] = ["trijet", "twinjet", "fighter", "jumpjet", "light", "light", "light"];
       const placed: { x: number; z: number; r: number }[] = [];
       for (const kind of want) {
         const r = AIRCRAFT[kind].span / 2 + 2;
@@ -198,8 +198,10 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
           continue;
         }
         f.mesh.position.set(a.x, a.y, a.z);
-        f.mesh.rotation.set(a.pitch, a.heading, -a.roll);
+        f.mesh.rotation.set(a.pitch, a.heading, -a.roll, "YXZ"); // (heading, then pitch, then roll: as flight.ts reads them back from its attitude)
         spinPropeller(f.mesh, a.throttle > 0 || a.speed > 1 ? Math.max(0.1, a.throttle) : 0, dt);
+        swivelNozzles(f.mesh, nozzlesDown(a));
+        showGear(f.mesh, !a.gearUp);
         showNitro(f.mesh, !!a.boosting, secs);
       }
     },
@@ -289,7 +291,7 @@ export function buildCanopy(): THREE.Group {
 }
 
 /** God Mode's (and the console's) aircraft, by what you ask for. */
-export const PLANE_SPAWNS: Record<string, AircraftKind> = { plane: "light", jet: "twinjet", widebody: "trijet" };
+export const PLANE_SPAWNS: Record<string, AircraftKind> = { plane: "light", jet: "twinjet", widebody: "trijet", fighter: "fighter", jumpjet: "jumpjet", vtol: "jumpjet" };
 
 /**
  * An aircraft wheeled out ahead of you (at x, z, facing `heading`), far enough off for its size: what to
@@ -301,12 +303,15 @@ export function spawnPlane(
   z: number,
   heading: number,
   what: string,
+  buttons = false, // (a controller connected: its buttons named, Y and RB and X, not the keys)
 ): string | undefined {
   const kind = PLANE_SPAWNS[what];
   if (!kind) return undefined;
   const type = AIRCRAFT[kind];
   const d = Math.round(10 + Math.max(type.length, type.span) / 2);
   wheelOut({ x: x - Math.sin(heading) * d, z: z - Math.cos(heading) * d, heading, kind });
+  const use = buttons ? "Y" : "E";
+  if (type.hover) return `A ${type.name}, ${d} m ahead. Walk up and press ${use}. (Hover mode: full throttle lifts it straight up, nose down to move off. ${buttons ? "RB" : "T"} switches to jet mode, ${buttons ? "X" : "G"} the gear.)`;
   const runway = kind === "light" ? "somewhere open" : `about ${Math.round(type.liftOff ** 2 / (2 * type.thrust * 0.85) / 100) * 100} m of runway`;
-  return `A ${type.name}, ${d} m ahead. Walk up and press E. (It needs ${runway} to take off.)`;
+  return `A ${type.name}, ${d} m ahead. Walk up and press ${use}. (It needs ${runway} to take off.)`;
 }

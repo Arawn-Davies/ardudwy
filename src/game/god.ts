@@ -26,7 +26,7 @@ export type GodState = {
   timeScale: number;
   /** Walking and running speed, times. */
   walkPace: number;
-  /** The car's engine power, times (top speed rises with it). */
+  /** Every vehicle's engine power, times (top speed rises with it): cars, bikes, motorbikes and aircraft. */
   carPower: number;
   /** Traffic on the roads, times the usual for the hour. */
   traffic: number;

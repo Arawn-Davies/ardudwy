@@ -16,7 +16,7 @@ import { createMinimap, type MapMarker } from "./ui/minimap";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as planeInReachOf, spawnPlane } from "./air/airport";
 import { AIRCRAFT } from "./air/types";
 import { setWrecked } from "./world/wreck";
-import { type Aircraft, meetObstacles, stepAircraft } from "./air/flight";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, meetObstacles, stepAircraft, toggleGear, toggleVtol } from "./air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "./air/tug";
 import { AIRFIELD } from "./air/planes";
 import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "./items/bikes";
@@ -49,7 +49,8 @@ import {
   avoidInGrid,
   poseGrid,
 } from "./npc/pedestrians";
-import { GROUND_SURFACE, ROAD_SURFACE, nitrousText } from "./player/car";
+import { CAR_RADIUS, GROUND_SURFACE, ROAD_SURFACE, nitrousText } from "./player/car";
+import { ramTraffic } from "./npc/traffic";
 import { buildCarMesh, setCarPaint, setCarShape } from "./player/carMesh";
 import { nitroFov, showNitro } from "./player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
@@ -334,6 +335,7 @@ async function start(): Promise<void> {
   let hopIndex: ObstacleIndex | undefined; // everything but the fences: what's in your way in a jump
   let buildingIndex: ObstacleIndex | undefined; // the buildings alone (the walking camera keeps out of them)
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
+  let ramming = false; // driving an indestructible car (God Mode): it ploughs through the traffic (ramTraffic), the traffic isn't solid to it
   const clutterSolids: number[][] = [];
   const clutterNear: ReturnType<typeof nearInstances>[] = []; // each kind of clutter, drawn near you only
   const shelterSolids: number[][] = [];
@@ -406,8 +408,8 @@ async function start(): Promise<void> {
         if (wet(clear.x, clear.z) && (!wet(lastDry.x, lastDry.z) || world.groundHeight(clear.x, clear.z) < world.groundHeight(lastDry.x, lastDry.z) - 0.01)) clear = { ...lastDry };
         else lastDry = { x: clear.x, z: clear.z };
       }
-      // the traffic is solid: you and your car are pushed clear of it
-      for (const p of trafficPoses) {
+      // the traffic is solid: you and your car are pushed clear of it (not an indestructible car: it rams them)
+      for (const p of ramming && radius >= ON_FOOT ? [] : trafficPoses) {
         const dx = clear.x - p.x;
         const dz = clear.z - p.z;
         const d = Math.hypot(dx, dz);
@@ -718,7 +720,7 @@ async function start(): Promise<void> {
     if (nearOwnPlane()) {
       ownPlane = planeInReach()!.craft;
       controls.setPiloting();
-      overlay.say("W/S throttle · ↑/↓ pitch · A/D roll and steer · Z/X rudder · E climbs out (bails out in the air)");
+      overlay.say(`W/S throttle · ↑/↓ pitch · A/D roll and steer · Z/X rudder · G gear${AIRCRAFT[ownPlane.kind].hover ? " · T hover/jet mode" : ""} · E climbs out (bails out in the air)`);
       return true;
     }
     const me = controls.player();
@@ -1540,6 +1542,14 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyT") chosen += 1;
     if (e.code === "KeyG" && !e.repeat && (riding || onBus !== undefined)) return skipRide(); // (aboard: skip the ride)
+    // at the controls: G (X) the gear, T (RB) a jump jet's mode; nothing taken while flying
+    if (controls.mode() === "pilot") {
+      if (e.repeat) return;
+      if (e.code === "KeyG") overlay.say(GEAR_SAID[toggleGear(ownPlane)]);
+      const m = e.code === "KeyT" ? toggleVtol(ownPlane) : undefined;
+      if (m) overlay.say(VTOL_SAID[m]);
+      return;
+    }
     if (e.code === "KeyG" && !e.repeat) {
       const have = carried();
       if (have.length === 0) return;
@@ -1949,7 +1959,7 @@ async function start(): Promise<void> {
     ui.cycle<0 | 30 | 60>("Frame rate limit", [0, 60, 30], (v) => (v ? `${v} a second` : "off"), () => gfx.frameCap, set("frameCap"));
   }, { under: "options", label: "Video Settings…" });
   /** A vehicle beside you, there and then (God Mode, and the console's spawn). */
-  const spawn = (kind: "car" | "plane" | "jet" | "widebody" | "bike" | "motorbike"): string => {
+  const spawn = (kind: "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "vtol" | "bike" | "motorbike"): string => {
     const me = controls.player();
     const h = controls.heading();
     const ahead = (d: number) => ({ x: me.x - Math.sin(h) * d, z: me.z - Math.cos(h) * d, heading: h });
@@ -2486,6 +2496,16 @@ async function start(): Promise<void> {
           if (car.impact > 14) overlay.say(car.impact > 22 ? "That landing nearly killed you." : "Oof. That was a hard landing.");
         }
         car.impact = 0;
+      }
+      // indestructible (God Mode): the traffic shoved aside slowly, blown up fast, and you drive on
+      ramming = !!car && controls.mode() === "drive" && god.on && god.noCarDamage;
+      if (ramming && car) {
+        for (const i of ramTraffic(traffic, trafficSystem.driveGraph, car, CAR_RADIUS)) {
+          const p = trafficPoses[i] ?? { x: car.x, z: car.z };
+          explode(p.x, world.groundHeight(p.x, p.z) + 1, p.z, now / 1000);
+          trafficSystem.remove(i);
+        }
+        trafficPoses = trafficSystem.poses();
       }
       // hitting things: hurts in a big crash, and a car you hit in traffic stops
       if (car && car.crash > 0) {
@@ -3066,6 +3086,7 @@ async function start(): Promise<void> {
       const secs = now / 1000;
       if (controls.mode() === "pilot" && !ownPlane.wrecked) {
         ownPlane.unbreakable = god.on && god.noCarDamage; // (indestructible: aircraft too)
+        ownPlane.power = god.on ? god.carPower : 1; // (vehicle power: aircraft too)
         keepNitrous(god, ownPlane);
         // on the tug's towbar: where it pulls you, engines idle
         if (tow) {
@@ -3098,7 +3119,7 @@ async function start(): Promise<void> {
           const back = Math.max(16, AIRCRAFT[ownPlane.kind].length * 1.4), up = Math.max(4.5, AIRCRAFT[ownPlane.kind].length * 0.25);
           camera.position.set(ownPlane.x - fx * back, ownPlane.y + up - fy * back, ownPlane.z - fz * back);
           camera.position.y = Math.max(camera.position.y, airGround(camera.position.x, camera.position.z) + 1.5);
-          camera.up.set(Math.sin(ownPlane.roll) * 0.25 * Math.cos(h), 1, -Math.sin(ownPlane.roll) * 0.25 * Math.sin(h)).normalize();
+          camera.up.copy(chaseUp(ownPlane)); // (banked a quarter as far; its own roof near the vertical, in a loop)
           camera.lookAt(ownPlane.x + fx * 30, ownPlane.y + fy * 30 + 1, ownPlane.z + fz * 30);
           camera.up.set(0, 1, 0);
         }

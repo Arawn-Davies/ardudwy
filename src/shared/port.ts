@@ -22,6 +22,7 @@ import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { makeDewi, steerDewi } from "../npc/dewi";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
+import { ramTraffic } from "../npc/traffic";
 import { CAR_LENGTH, besideCar, createTrainService } from "../world/trainService";
 import { avoidPedestrians } from "../npc/pedestrians";
 import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate, zoneTest } from "../world/reservoir";
@@ -40,7 +41,7 @@ import { SLOTS, WEAPONS, wheelPick } from "../combat/weapons";
 import { mapMarkers } from "../ui/mapMarkers";
 import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach, spawnPlane } from "../air/airport";
-import { type Aircraft, meetObstacles, stepAircraft } from "../air/flight";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, meetObstacles, stepAircraft, toggleGear, toggleVtol } from "../air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
 import { AIRFIELD } from "../air/planes";
 import { AIRCRAFT } from "../air/types";
@@ -159,7 +160,7 @@ export type PadInput = {
   /** The keys and mouse buttons held and pressed this frame, as desktop actions (the native shell's). */
   keysHeld?: string[];
   keysPressed?: string[];
-  /** Whether the keyboard or mouse was used last (not a controller): the hints name the keys (E, not Y). */
+  /** No controller connected, on a desktop (the keyboard and mouse): the hints name the keys (E, not Y). */
   keyboard?: boolean;
 };
 
@@ -195,6 +196,8 @@ export type View = {
   wheel?: { slots: { label: string; weapon: string; more: string; empty: boolean }[]; hover: number; current: string };
   /** What you've taken does to the view: a roll (radians), the field of view's scale, and a colour filter. */
   roll: number;
+  /** The camera's up, when it isn't the sky's (flying: the chase camera through a loop, flight.ts chaseUp). */
+  up?: { x: number; y: number; z: number };
   fovScale: number;
   filter: ColourFilter;
   /** How much you've had to drink, when it's anything. */
@@ -228,7 +231,7 @@ let you:
       /** The aircraft you're flying, if you are. */
       flying: () => Aircraft | undefined;
       /** God Mode: a car or bicycle beside you (aircraft not yet), and mending your car. */
-      spawn: (kind: "car" | "plane" | "jet" | "widebody" | "bike" | "motorbike") => string;
+      spawn: (kind: "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "vtol" | "bike" | "motorbike") => string;
       repairCar: () => void;
       /** Where you are and what you're in, as the web game saves it (indoors: on the doorstep). */
       snapshot: () => Pick<SaveState, "mode" | "camera" | "yaw" | "pitch" | "walker" | "car">;
@@ -272,6 +275,8 @@ const endTalking = () => {
 /** Llanbedr airfield (the bake's airfield.json) and its aircraft, once the town's made. */
 let airfieldData: Airfield | undefined;
 let airport: ReturnType<typeof createAirport> | undefined;
+/** Named in the console's lines: the keys (no controller connected, on a desktop) or the controller's buttons. */
+let consoleKeys = false;
 /** Planes you've bailed out of, flying on till they come down. */
 const unpiloted = new Set<Aircraft>();
 /** The lakes and the reservoir (water.json), and the reservoir's private land and gate (world/reservoir.ts). */
@@ -446,6 +451,7 @@ let townRoads: Road[] = [];
 
 /** The traffic and the roads, once the town's made (for taking cars, and the car's grip on the road). */
 let town: { traffic: ReturnType<typeof createTraffic>; roadIndex: RoadIndex } | undefined;
+let ramming = false; // driving an indestructible car (God Mode): it rams the traffic (ramTraffic), the traffic isn't solid to it
 
 /** Things that move, drawn by the port: built from the web game's own models (your figure, your car). */
 const movers = new THREE.Group();
@@ -642,7 +648,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let parachute = false;
   const canopy = buildCanopy();
   let hint = "";
-  let keyboardLast = false; // (the keyboard or mouse used last: the hints name the keys)
+  let keyboardLast = false; // (no controller connected, on a desktop: the hints name the keys, not the buttons)
   let hintFor = 0;
   const prof = { move: 0, place: 0, coast: 0, walk: 0, n: 0 };
   const say = (text: string) => {
@@ -663,6 +669,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let aimZoom = 1; // the field of view's scale, aiming
   let scope = 0;
   let planeRoll = 0; // the chase camera banks with the aircraft
+  let planeUp: { x: number; y: number; z: number } | undefined; // its up, flying (flight.ts chaseUp)
   // the weapon wheel (LB) and aiming down the sights (LT on foot), as the web game's
   let wheelOpen = false;
   let wheelX = 0, wheelY = 0;
@@ -739,7 +746,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         mesh.rotation.set(0, yaw, STAND_LEAN);
         movers.add(mesh);
         bikes.push({ x: ax, z: az, heading: yaw, mesh, motor: true });
-        return "A motorbike. Y to ride it.";
+        return `A motorbike. ${keyboardLast ? "E" : "Y"} to ride it.`;
       }
       if (what === "bike") {
         const mesh = buildBikeMesh(bikeColourFor({ x: ax, z: az })); // (the paint it'll be ridden in)
@@ -747,17 +754,17 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         mesh.rotation.set(0, yaw, 0.25);
         movers.add(mesh);
         bikes.push({ x: ax, z: az, heading: yaw, mesh });
-        return "A bicycle. Y to ride it.";
+        return `A bicycle. ${keyboardLast ? "E" : "Y"} to ride it.`;
       }
       if (what === "car") {
         if (cycling) getOffBike();
         const at = carSpot(me.x + Math.cos(yaw) * 3, me.z - Math.sin(yaw) * 3, yaw);
         car = newCar(at.x, at.z, yaw);
         stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
-        return "Your car, beside you. Y to get in.";
+        return `Your car, beside you. ${keyboardLast ? "E" : "Y"} to get in.`;
       }
       // an aircraft wheeled out ahead of you, as the web game's (the airport's own fleet, so it flies the same)
-      if (airport) return (spawnPlane(airport.wheelOut, me.x, me.z, yaw, what) ?? "").replace("press E", "press Y");
+      if (airport) return spawnPlane(airport.wheelOut, me.x, me.z, yaw, what, !keyboardLast) ?? "";
       return "There's no airfield in this world to send an aircraft from.";
     },
     repairCar: () => {
@@ -828,8 +835,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     const index = probe === "hop" && hopObstacles ? hopObstacles : obstacles;
     const from = asking ? undefined : radius >= 0.5 ? lastCarAt : lastWalkerAt;
     let clear = index ? moveBody(from, { x: px, z: pz }, radius, index, spans, feet) : { x: px, z: pz };
-    // the traffic is solid too: you and your car are pushed clear of it
-    for (const p of town?.traffic.poses() ?? []) {
+    // the traffic is solid too: you and your car are pushed clear of it (not an indestructible car: it rams them)
+    for (const p of ramming && radius >= 0.5 ? [] : (town?.traffic.poses() ?? [])) {
       const dx = clear.x - p.x, dz = clear.z - p.z;
       const d = Math.hypot(dx, dz);
       const need = radius + TRAFFIC_RADIUS;
@@ -1053,6 +1060,15 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     say(t(fresh ? "Out you get." : `Your car's ${parkNear(walker.pos.x, walker.pos.z, false)}.`));
   };
   const knocks = (driving: boolean) => {
+    // indestructible (God Mode): the traffic shoved aside slowly, blown up fast, and you drive on (as the web game's)
+    ramming = driving && god.on && god.noCarDamage && !!town;
+    if (ramming && town) {
+      for (const i of ramTraffic(town.traffic.vehicles, town.traffic.driveGraph, car, CAR_RADIUS)) {
+        const p = town.traffic.poses()[i] ?? { x: car.x, z: car.z };
+        explosions.explode(p.x, floorAt(p.x, p.z) + 1, p.z, clockNow);
+        town.traffic.remove(i);
+      }
+    }
     if (car.impact > 0) {
       if (driving && car.impact > 10) {
         combat?.hurt((car.impact - 10) * 6, clockNow, "A hard landing");
@@ -1143,7 +1159,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         ownPlane = p.craft;
         mode = "pilot";
         // (the keys you're flying with: the keyboard's, as the web game's, or the controller's)
-        say(keyboardLast ? t("W/S throttle · up/down arrows pitch · A/D roll and steer · Z/X rudder · E climbs out (bails out in the air)") : t("ZR/ZL throttle · left stick pitch and roll · Y climbs out (bails out in the air)"));
+        const vt = ownPlane && AIRCRAFT[ownPlane.kind].hover;
+        say(keyboardLast ? t(`W/S throttle · up/down arrows pitch · A/D roll and steer · Z/X rudder · G gear${vt ? " · T hover/jet mode" : ""} · E climbs out (bails out in the air)`) : t(`ZR/ZL throttle · left stick pitch and roll · X gear${vt ? " · RB hover/jet mode" : ""} · Y climbs out (bails out in the air)`));
         return;
       }
     }
@@ -1250,7 +1267,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         showBikeBody(true);
         mode = "drive";
         lookRound = 0;
-        say(t(best.motor ? "On the motorbike. E to get off." : "On your bike. E to get off.").replace(/\bE\b/, "Y"));
+        const off = t(best.motor ? "On the motorbike. E to get off." : "On your bike. E to get off.");
+        say(keyboardLast ? off : off.replace(/\bE\b/, "Y"));
         return;
       }
     }
@@ -1314,7 +1332,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   return {
     step(pad: PadInput, dt: number): View {
       dt *= slowTime; // the weapon wheel open: time slows, as the web game's
-      if (pad.keyboard !== undefined) keyboardLast = pad.keyboard;
+      if (pad.keyboard !== undefined) keyboardLast = consoleKeys = pad.keyboard;
       const t0 = Date.now();
       burn(); // (a burning car goes up whatever you're doing: flying the free camera, or a plane, too)
       if (mode !== "pilot" || !ownPlane || ownPlane.wrecked) {
@@ -1539,13 +1557,18 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // what you carry: RB chooses, X takes it (a gun in hand: X reloads, unless RB has just chosen), as the web game's pad
       const carried = SUBSTANCES.filter((sub) => habit.stash[sub.id] > 0);
-      if (pad.rb && carried.length) {
+      // at the controls: X the gear, RB a jump jet's mode (hover or jet); nothing taken while flying
+      if (mode === "pilot" && ownPlane) {
+        if (pad.x) say(t(GEAR_SAID[toggleGear(ownPlane)]));
+        const m = pad.rb ? toggleVtol(ownPlane) : undefined;
+        if (m) say(t(VTOL_SAID[m]));
+      } else if (pad.rb && carried.length) {
         chosenSubstance += 1;
         rbChoseAt = clockNow;
         const sub = carried[chosenSubstance % carried.length];
-        say(`${t(sub.name)} (${habit.stash[sub.id]}). X to take it.`);
+        say(`${t(sub.name)} (${habit.stash[sub.id]}). ${keyboardLast ? "G" : "X"} to take it.`);
       }
-      if (pad.x && mode !== "fly") {
+      if (pad.x && mode !== "fly" && mode !== "pilot") {
         // X: take what RB has just chosen; else reload a gun in hand (on foot); else take what you're holding.
         // Driving or flying too: X has no other job there
         const does = padX(clockNow - rbChoseAt, mode === "walk" && !!combat?.current().magazine, carried.length > 0);
@@ -1589,13 +1612,14 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         cam = { x: flyAt.x, y: flyAt.y, z: flyAt.z };
         const dir = lookDirection(yaw, pitch);
         target = { x: flyAt.x + dir.x, y: flyAt.y + dir.y, z: flyAt.z + dir.z };
-        planeRoll = 0;
+        planeRoll = 0; planeUp = undefined;
         if (hintFor <= 0) hint = "";
       } else if (mode === "pilot" && ownPlane && !ownPlane.wrecked) {
         const plane: Aircraft = ownPlane;
         // the web pad's flying: the triggers the throttle, the left stick pitch (back lifts the nose: the
         // stick's raw Y here, down positive, where the web pad's is flipped) and roll
         plane.unbreakable = god.on && god.noCarDamage; // (indestructible: aircraft too)
+        plane.power = god.on ? god.carPower : 1; // (vehicle power: aircraft too)
         keepNitrous(god, plane);
         // on the tug's towbar: where it pulls you, engines idle (as the web game's)
         if (tow) {
@@ -1637,7 +1661,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         cam = { x: plane.x - fx * back, y: plane.y + up - fy * back, z: plane.z - fz * back };
         cam.y = Math.max(cam.y, floorAt(cam.x, cam.z) + 1.5);
         target = { x: plane.x + fx * 30, y: plane.y + fy * 30 + 1, z: plane.z + fz * 30 };
-        planeRoll = plane.roll * 0.25;
+        planeRoll = 0; // (the bank is in planeUp: a quarter as far, the roof near the vertical, as the web game's)
+        planeUp = chaseUp(plane);
         me.x = plane.x;
         me.z = plane.z;
         me.y = plane.y;
@@ -1668,7 +1693,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         me.y = car.y;
         if (hintFor <= 0) hint = "";
       } else {
-        planeRoll = 0;
+        planeRoll = 0; planeUp = undefined;
         const c0 = Date.now();
         coast(car, dt, ground, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
         knocks(false);
@@ -1836,6 +1861,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         nitroTank: mode === "drive" ? (car.nitrous ?? 1) : mode === "pilot" && ownPlane ? (ownPlane.nitrous ?? 1) : -1,
         nitroOn: mode === "drive" ? !!car.boosting : mode === "pilot" ? !!ownPlane?.boosting : false,
         // what you've taken: the view sways, and its colours change (the web game's canvas filter)
+        up: planeUp,
         roll: planeRoll + Math.sin(clockNow * 1.1) * 0.035 * Math.min(1, high.wobble + drunkWobble(drunk)),
         fovScale: (aimZoom + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble + drunkWobble(drunk))) / 60) * nitroZoom,
         scope,
@@ -2020,7 +2046,7 @@ export function command(line: string): string {
     disaster: startDisaster,
     god: { on: () => god.on, set: (on) => (on && setGod("infiniteHealth")(true), setGod("on")(on)) }, // (as the web's: nothing hurts you)
     fly: () => me.fly(),
-    keys: { take: "RB to choose it, X to take it", walk: "− to walk again" },
+    keys: consoleKeys ? { take: "T to choose it, G to take it", walk: "F to walk again" } : { take: "RB to choose it, X to take it", walk: "− to walk again" },
   })
     .map((l) => t(l))
     .join("\n");
