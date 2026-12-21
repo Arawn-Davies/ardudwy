@@ -156,3 +156,25 @@ test("a ChunkList drops a set of chunks at once (a layer's left behind): gone fr
   expect(list.near(3000, 0, 50).has(cs[4]), "out of the index too").toBe(false);
   expect(list.near(0, 0, 50).has(cs[0])).toBe(true);
 });
+
+test("a chunk with a far form: in full near, its far form (built when first wanted) beyond, nothing past that", async () => {
+  const { ChunkList } = await import("./chunks");
+  const parent = new THREE.Group();
+  let nears = 0, fars = 0;
+  const c = { x: 0, z: 0, range: 500, parent, build: () => (nears++, new THREE.Object3D()), far: { range: 3000, build: () => (fars++, new THREE.Object3D()) } } as Chunk;
+  const list = new ChunkList();
+  list.push(c);
+  streamChunks(list, 0, 200, 1, 10); // near: the full one, no far form made
+  expect([nears, fars, c.object?.visible]).toEqual([1, 0, true]);
+  streamChunks(list, 0, 1500, 1, 10); // beyond its range: its far form made and shown, the full one hidden
+  expect([fars, c.far!.object?.visible, c.object?.visible ?? false]).toEqual([1, true, false]); // (hidden, or let go)
+  streamChunks(list, 0, 2000, 1, 10); // still far: the same far form, not made again
+  expect(fars).toBe(1);
+  streamChunks(list, 0, 3500, 1, 10); // past the far range: hidden
+  expect(c.far!.object?.visible ?? false).toBe(false);
+  streamChunks(list, 0, 20000, 1, 10); // well past: let go
+  expect(c.far!.object).toBeUndefined();
+  // coming back from far off: the far form shows until the full one is made (a budget of none here)
+  streamChunks(list, 0, 1500, 1, 10);
+  expect(c.far!.object?.visible).toBe(true);
+});

@@ -49,3 +49,24 @@ export class SectorSet {
     return this.list.filter((s) => this.held.has(`${s[0]}_${s[1]}`));
   }
 }
+
+/** A sample stride by distance from `bands` ([edge, stride] in order; `beyond` past the last), changed from `current`
+ * only once `margin` metres clearly past the edge between them (no flicker at an edge). */
+function banded(d: number, bands: [number, number][], beyond: number, margin: number, current?: number): number {
+  const at = (dist: number) => bands.find(([edge]) => dist <= edge)?.[1] ?? beyond;
+  const wanted = at(d);
+  if (current === undefined || wanted === current) return wanted;
+  return at(wanted > current ? d - margin : d + margin) === wanted ? wanted : current;
+}
+
+/** The far ground: within 6 km at its full 16 m, within 12 km at every other sample (32 m), beyond at every
+ * fourth (64 m). A county of land out to 20 km at 16 m was millions of triangles of distant fields. */
+export function farStride(d: number, current?: number): number {
+  return banded(d, [[6000, 1], [12000, 2]], 4, 500, current);
+}
+
+/** The 4 m ground (a sector's, by its middle's distance): in full in the sectors round you, every other sample (8 m)
+ * further off (within 1.6 km the 1 m and 2 m tiles are drawn anyway). */
+export function groundStride(d: number, current?: number): number {
+  return banded(d, [[3000, 1]], 2, 500, current);
+}

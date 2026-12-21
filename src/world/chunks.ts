@@ -71,6 +71,9 @@ export type Chunk = {
   /** Every tile it stands on, where that's more than one (a building across a tile's edge): rebuilt when any
    * of their detailed heights come. */
   tiles?: Set<string>;
+  /** A cheaper form shown beyond `range`, out to its own: made when first wanted, let go well past it (a city's
+   * buildings as plain blocks: windows and doors a kilometre off were millions of triangles nobody could see). */
+  far?: { build: () => THREE.Object3D; range: number; object?: THREE.Object3D };
 };
 
 /**
@@ -92,10 +95,21 @@ const FREE_MARGIN = 150;
 
 export function free(c: Chunk): void {
   const o = c.object;
-  if (!o) return;
-  c.parent.remove(o);
-  o.traverse((n) => (n as THREE.Mesh).geometry?.dispose());
-  c.object = undefined;
+  if (o) {
+    c.parent.remove(o);
+    o.traverse((n) => (n as THREE.Mesh).geometry?.dispose());
+    c.object = undefined;
+  }
+  freeFar(c);
+}
+
+/** Let go of a chunk's far form. */
+function freeFar(c: Chunk): void {
+  const f = c.far?.object;
+  if (!f || !c.far) return;
+  c.parent.remove(f);
+  f.traverse((n) => (n as THREE.Mesh).geometry?.dispose());
+  c.far.object = undefined;
 }
 
 /** Metres on a side of the index's cells. */
@@ -129,7 +143,7 @@ export class ChunkList extends Array<Chunk> {
     if (cell) cell.add(c);
     else this.cells.set(k, new Set([c]));
     this.order.set(c, this.added++);
-    this.maxRange = Math.max(this.maxRange, c.range);
+    this.maxRange = Math.max(this.maxRange, c.range, c.far?.range ?? 0);
     if (c.object) this.live.add(c);
   }
   private drop(c: Chunk): void {
@@ -205,6 +219,7 @@ function streamIndexed(chunks: ChunkList, viewerX: number, viewerZ: number, dist
   // (nothing further than this is shown, or kept: a chunk past it that's built is in `live`)
   const looked = chunks.near(viewerX, viewerZ, chunks.maxRange * distance * FREE_FACTOR + FREE_MARGIN);
   const wanted: { c: Chunk; d: number }[] = [];
+  const farWanted: { c: Chunk; d: number }[] = [];
   for (const c of looked) {
     const d = Math.hypot(c.x - viewerX, c.z - viewerZ);
     const reach = c.range * distance;
@@ -213,10 +228,18 @@ function streamIndexed(chunks: ChunkList, viewerX: number, viewerZ: number, dist
       else if (!c.ready || c.ready()) wanted.push({ c, d });
     } else if (c.object) {
       if (d > reach * FREE_FACTOR + FREE_MARGIN) {
-        free(c);
-        chunks.live.delete(c);
+        const o = c.object;
+        c.parent.remove(o);
+        o.traverse((n) => (n as THREE.Mesh).geometry?.dispose());
+        c.object = undefined;
       } else c.object.visible = false;
     }
+    if (c.far) {
+      const farReach = c.far.range * distance;
+      if (d > reach && d <= farReach && !c.far.object && (!c.ready || c.ready())) farWanted.push({ c, d });
+      else if (c.far.object && d > farReach * FREE_FACTOR + FREE_MARGIN) freeFar(c);
+    }
+    if (!c.object && !c.far?.object) chunks.live.delete(c);
   }
   // nearest first; at the same distance, in the order they were added (as the list's own order)
   wanted.sort((a, b) => a.d - b.d || chunks.order.get(a.c)! - chunks.order.get(b.c)!);
@@ -229,8 +252,22 @@ function streamIndexed(chunks: ChunkList, viewerX: number, viewerZ: number, dist
     chunks.live.add(c);
     built++;
   }
-  // (a stand-in's shown wherever its chunk isn't: only those looked at can have changed)
-  for (const c of looked) if (c.standIn) c.standIn.visible = !(c.object && c.object.visible);
+  // the far forms wanted, nearest first, in what's left of the budget
+  farWanted.sort((a, b) => a.d - b.d || chunks.order.get(a.c)! - chunks.order.get(b.c)!);
+  for (const { c } of farWanted) {
+    if (built >= budget) break;
+    c.far!.object = c.far!.build();
+    c.parent.add(c.far!.object);
+    freeze(c.far!.object);
+    chunks.live.add(c);
+    built++;
+  }
+  // (a stand-in's shown wherever its chunk isn't: only those looked at can have changed; a far form wherever its
+  // chunk isn't shown in full and it's within its own range)
+  for (const c of looked) {
+    if (c.standIn) c.standIn.visible = !(c.object && c.object.visible);
+    if (c.far?.object) c.far.object.visible = !(c.object && c.object.visible) && Math.hypot(c.x - viewerX, c.z - viewerZ) <= c.far.range * distance;
+  }
   return built;
 }
 

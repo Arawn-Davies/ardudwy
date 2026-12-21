@@ -39,3 +39,22 @@ test("a teleport fetches what's round the new place and drops what's round the o
   expect(drop).toEqual([[0, 0]]);
   expect(set.loaded().map((s) => s.join("_"))).toEqual(["8_0"]);
 });
+
+test("the far ground coarser with distance: 16 m near, 32 m, then 64 m; changed only clearly past a band's edge", async () => {
+  const { farStride } = await import("./sectors");
+  expect([1000, 5000, 7000, 11000, 13000, 19000].map((d) => farStride(d))).toEqual([1, 1, 2, 2, 4, 4]);
+  // (no flicker at an edge: a sector held at 1 stays 1 until well past 6 km, and back the same)
+  expect(farStride(6200, 1)).toBe(1);
+  expect(farStride(6600, 1)).toBe(2);
+  expect(farStride(5800, 2)).toBe(2);
+  expect(farStride(5400, 2)).toBe(1);
+});
+
+test("the 4 m ground: in full in the sectors near you, every other sample (8 m) further off; no flicker at the edge", async () => {
+  const { groundStride } = await import("./sectors");
+  expect([0, 2000, 2600, 3100, 6000].map((d) => groundStride(d))).toEqual([1, 1, 1, 2, 2]);
+  expect(groundStride(3200, 1)).toBe(1);
+  expect(groundStride(3600, 1)).toBe(2);
+  expect(groundStride(2600, 2)).toBe(2);
+  expect(groundStride(2200, 2)).toBe(1);
+});

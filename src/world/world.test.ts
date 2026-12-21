@@ -288,7 +288,8 @@ test("loadWorld splits roads, buildings and plants by chunk and gives each a dra
   expect(group.getObjectByName("vegetation:trees:1_0")).toBeDefined();
   const byName = new Map(chunks.map((c) => [c.object?.name, c]));
   expect(byName.get("buildings:-1_0")).toMatchObject({ x: -2, z: 2 }); // the chunk's centre
-  expect(byName.get("vegetation:trees:0_0")!.range).toBeLessThan(byName.get("buildings:0_0")!.range);
+  // (the buildings seen further off than the trees: in full near, as plain blocks out past the trees' range)
+  expect(byName.get("vegetation:trees:0_0")!.range).toBeLessThan(byName.get("buildings:0_0")!.far!.range);
   expect(chunks.every((c) => Number.isFinite(c.range) && c.range > 0)).toBe(true);
 });
 

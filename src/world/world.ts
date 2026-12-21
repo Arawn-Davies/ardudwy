@@ -21,7 +21,7 @@ import { roadRoom } from "./roadRoom";
 import { recentred } from "./recentre";
 import { cutBox, cutPlanes } from "./groundCut";
 import { mergePlants } from "./mergePlants";
-import { SectorSet } from "./sectors";
+import { SectorSet, farStride, groundStride } from "./sectors";
 import { splitTerraces } from "./terraces";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
@@ -163,6 +163,9 @@ const BUILDING_FOOTING = 2.5; // deeper for buildings, which are also seen on co
 // How far away each kind of detail is still drawn, in metres.
 const ROAD_RANGE = 1200; // roads are draped on fine terrain; beyond this the terrain is too coarse for them
 const BUILDING_RANGE = 3500;
+/** Within this the buildings are drawn in full (windows, doors, glass, chimneys); beyond it, out to BUILDING_RANGE,
+ * as plain walls and roofs (a city's windows a kilometre off were millions of triangles nobody could see). */
+export const BUILDING_FULL_RANGE = 700;
 export const TRIM_RANGE = 450; // metres: window frames and doors drawn within this of you (chunk centre)
 const TREE_RANGE = 1500;
 const BUSH_RANGE = 700;
@@ -285,6 +288,7 @@ export async function loadWorld(
     return { x: o.x + tileSize / 2, z: o.z + tileSize / 2 };
   };
   const levelMesh = (heights: Float32Array, n: number, step: number, stride: number, colour?: (i: number, j: number, out: number[]) => void) => {
+    while (stride > 1 && (n - 1) % stride !== 0) stride = Math.floor(stride / 2); // (a stride the tile's cells divide by)
     const m = new THREE.Mesh(
       buildTerrainGeometry(heights, n, step, stride, { skirt: step * stride * SKIRT_PER_STRIDE, colour }),
       colour ? coveredMaterial : tileMaterial,
@@ -428,13 +432,13 @@ export async function loadWorld(
   const farStandIns = new Map<string, THREE.Object3D>();
   const farTiles: StandIns = [];
   /** A tile's far stand-in (its 16 m ground), into `list` for batching; hidden where its 4 m is held. */
-  const farStandIn = (t: { tx: number; tz: number }, list: StandIns): THREE.Object3D => {
+  const farStandIn = (t: { tx: number; tz: number }, list: StandIns, stride = 1): THREE.Object3D => {
     const key = tileKey(t.tx, t.tz);
     const n = farLevel!.samples;
     const fc = farLevel!.cover;
     const cov = farCovers.get(key);
     const colour = cov && fc && manifest.cover ? coverColourer(cov, fc.samples, (n - 1) / (fc.samples - 1), manifest.cover.classes, COVER_VARIATION) : undefined;
-    const standIn = coarseMesh(t, levelMesh(farHeights.get(key)!, n, tileSize / (n - 1), 1, colour), "far", list);
+    const standIn = coarseMesh(t, levelMesh(farHeights.get(key)!, n, tileSize / (n - 1), stride, colour), "far", list);
     group.add(standIn);
     farStandIns.set(key, standIn);
     if (coarseHeights.has(key)) standIn.visible = false;
@@ -557,7 +561,13 @@ export async function loadWorld(
   const tileAt = new Map(manifest.tiles.map((t) => [tileKey(t.tx, t.tz), t] as const));
   const groundSet = farLevel && sectoredGround && manifest.sectors ? new SectorSet(manifest.sectors.size, manifest.sectors.list, opts.sectorRadius ?? Infinity) : undefined;
   type Ground = { tiles: [number, number][]; heights: ArrayBuffer; covers?: Uint8Array };
-  const groundHeld = new Map<string, { keys: string[]; objects: THREE.Object3D[] }>();
+  const groundHeld = new Map<string, { keys: string[]; objects: THREE.Object3D[]; g: Ground; stride: number }>();
+  /** How far a ground sector's middle is from (x, z). */
+  const groundDistance = (key: string, x: number, z: number) => {
+    const [sx, sz] = key.split("_").map(Number);
+    return Math.hypot((sx + 0.5) * groundSet!.size - x, (sz + 0.5) * groundSet!.size - z);
+  };
+  let groundCheckedAt = { x: Infinity, z: Infinity };
   const fetchGround = async (key: string): Promise<Ground | undefined> => {
     try {
       const tiles = (JSON.parse(new TextDecoder().decode(await fetchBuf(`${baseUrl}sectors/${key}/tiles.json`))) as { tiles: [number, number][] }).tiles;
@@ -580,7 +590,7 @@ export async function loadWorld(
       return undefined;
     }
   };
-  const holdGround = (key: string, g: Ground) => {
+  const holdGround = (key: string, g: Ground, stride = 1) => {
     const c = manifest.coarse!;
     const per = c.samples * c.samples * 2;
     const cc = c.cover;
@@ -602,7 +612,7 @@ export async function loadWorld(
         coverSamples = cc.samples;
       }
       const colour = cov && cc && manifest.cover ? coverColourer(cov, cc.samples, (c.samples - 1) / (cc.samples - 1), manifest.cover.classes, COVER_VARIATION) : undefined;
-      const standIn = coarseMesh(t, levelMesh(h, c.samples, step, Math.max(1, coarsest.stride / c.stride), colour), "coarse", list);
+      const standIn = coarseMesh(t, levelMesh(h, c.samples, step, Math.max(1, coarsest.stride / c.stride) * stride, colour), "coarse", list);
       group.add(standIn);
       objects.push(standIn);
       coarseStandIns.set(tkey, standIn);
@@ -610,7 +620,7 @@ export async function loadWorld(
       if (f) f.visible = false;
     });
     objects.push(...batchCoarse(list, "tile:coarse"));
-    groundHeld.set(key, { keys, objects });
+    groundHeld.set(key, { keys, objects, g, stride });
   };
   const dropGround = (key: string) => {
     const held = groundHeld.get(key);
@@ -633,6 +643,16 @@ export async function loadWorld(
   /** The 4 m ground of the sectors round (x, z): fetched as they come near, let go well behind. */
   const streamGround = (x: number, z: number) => {
     if (!groundSet || groundBusy) return;
+    // (moved a way: the held sectors whose step should change (sectors.ts groundStride), made again at it)
+    if (Math.hypot(x - groundCheckedAt.x, z - groundCheckedAt.z) >= 250) {
+      groundCheckedAt = { x, z };
+      for (const [key, held] of [...groundHeld]) {
+        const want = groundStride(groundDistance(key, x, z), held.stride);
+        if (want === held.stride) continue;
+        dropGround(key);
+        holdGround(key, held.g, want);
+      }
+    }
     const { fetch, drop } = groundSet.update(x, z);
     if (!fetch.length && !drop.length) return;
     for (const [sx, sz] of drop) dropGround(`${sx}_${sz}`);
@@ -640,7 +660,7 @@ export async function loadWorld(
     groundBusy = true;
     void Promise.all(fetch.map(async ([sx, sz]) => [`${sx}_${sz}`, await fetchGround(`${sx}_${sz}`)] as const))
       .then((got) => {
-        for (const [key, g] of got) if (g) holdGround(key, g);
+        for (const [key, g] of got) if (g) holdGround(key, g, groundStride(groundDistance(key, x, z)));
       })
       .finally(() => (groundBusy = false));
   };
@@ -654,10 +674,17 @@ export async function loadWorld(
       tilesOfSector.set(sk, [...(tilesOfSector.get(sk) ?? []), t]);
     }
   const farHeld = new Map<string, THREE.Object3D[]>();
-  const holdFar = (sk: string) => {
+  // each held sector's far ground at a step for its distance (sectors.ts farStride): coarser further off
+  const farStrides = new Map<string, number>();
+  const sectorDistance = (sk: string, x: number, z: number) => {
+    const [sx, sz] = sk.split("_").map(Number);
+    return Math.hypot((sx + 0.5) * farSet!.size - x, (sz + 0.5) * farSet!.size - z);
+  };
+  const holdFar = (sk: string, stride = 1) => {
     const list: StandIns = [];
-    const objects = (tilesOfSector.get(sk) ?? []).map((t) => farStandIn(t, list));
+    const objects = (tilesOfSector.get(sk) ?? []).map((t) => farStandIn(t, list, stride));
     farHeld.set(sk, [...objects, ...batchCoarse(list, "tile:far")]);
+    farStrides.set(sk, stride);
   };
   const dropFar = (sk: string) => {
     for (const t of tilesOfSector.get(sk) ?? []) farStandIns.delete(tileKey(t.tx, t.tz));
@@ -667,19 +694,30 @@ export async function loadWorld(
       else o.traverse((m) => (m as THREE.Mesh).geometry?.dispose());
     }
     farHeld.delete(sk);
+    farStrides.delete(sk);
   };
+  let farCheckedAt = { x: Infinity, z: Infinity };
   const streamFar = (x: number, z: number) => {
     if (!farSet) return;
     const { fetch, drop } = farSet.update(x, z);
     for (const [sx, sz] of drop) dropFar(`${sx}_${sz}`);
-    for (const [sx, sz] of fetch) holdFar(`${sx}_${sz}`);
+    for (const [sx, sz] of fetch) holdFar(`${sx}_${sz}`, farStride(sectorDistance(`${sx}_${sz}`, x, z)));
+    // (moved a way: the held sectors whose step should change, made again at it; a few at most, past a band's edge)
+    if (Math.hypot(x - farCheckedAt.x, z - farCheckedAt.z) < 250) return;
+    farCheckedAt = { x, z };
+    for (const [sk, stride] of [...farStrides]) {
+      const want = farStride(sectorDistance(sk, x, z), stride);
+      if (want === stride) continue;
+      dropFar(sk);
+      holdFar(sk, want);
+    }
   };
   streamFar(near?.x ?? 0, near?.z ?? 0);
   // (the start's own, before its detailed tiles are fetched: they're fetched only where the 4 m ground is held)
   if (groundSet) {
     const keys = groundSet.update(near?.x ?? 0, near?.z ?? 0).fetch.map(([sx, sz]) => `${sx}_${sz}`);
     const got = await Promise.all(keys.map(fetchGround));
-    keys.forEach((k, i) => got[i] && holdGround(k, got[i]!));
+    keys.forEach((k, i) => got[i] && holdGround(k, got[i]!, groundStride(groundDistance(k, near?.x ?? 0, near?.z ?? 0))));
   }
   // Detailed tiles fetched near the viewer and dropped far away (coarse worlds only)
   const FINE_LOAD = 1600; // metres (times the distance setting, when that's more: the ground under what's drawn)
@@ -1213,7 +1251,18 @@ export async function loadWorld(
             // other tile's ground too: rebuilt when that one's detailed heights come, or a door sat up to 1.2 m off)
             const tiles = new Set<string>();
             for (const b of list) for (let k = 0; k < b.points.length; k += 2) tiles.add(tileKey(Math.floor(b.points[k] / tileSize), Math.floor(b.points[k + 1] / tileSize)));
-            put("buildings", key, list.map((b) => `${b.id}`).join(","), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: buildingGroup, ...chunkCentre(key), range: BUILDING_RANGE, tile: key, tiles });
+            // beyond the full range: the plain blocks, walls and roofs only, casting no shadow
+            const farBuild = () => {
+              const { walls, roofs } = buildBuildingGeometries(list, BUILDING_FOOTING);
+              const g = new THREE.Group();
+              g.name = `buildings:far:${key}`;
+              g.add(new THREE.Mesh(walls, wallMaterial), new THREE.Mesh(roofs, roofMaterial));
+              return g;
+            };
+            put("buildings", key, list.map((b) => `${b.id}`).join(","), {
+              build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: buildingGroup, ...chunkCentre(key), range: BUILDING_FULL_RANGE, tile: key, tiles,
+              far: { build: recentred(farBuild, chunkCentre(key).x, chunkCentre(key).z), range: BUILDING_RANGE },
+            });
           }
         } catch (e) {
           failed.push({ key: "buildings", reason: reasonOf(e) });
