@@ -376,6 +376,8 @@ try {
   const f32 = (b: string) => (b ? new Float32Array(Uint8Array.from(Buffer.from(b, "base64")).buffer) : undefined);
   const u32 = (b: string) => (b ? new Uint32Array(Uint8Array.from(Buffer.from(b, "base64")).buffer) : undefined);
   for (const e of list) {
+    // (the street lamps the port draws itself, near you, from the roads: lampPools.ts; not the capture's few)
+    if (e.name === "lamps" || e.name.startsWith("lamps:")) continue;
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(f32(e.position)!, 3));
     const n = f32(e.normal);

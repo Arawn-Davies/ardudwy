@@ -9,7 +9,7 @@ test("after dark, the lamps near you each have a pool of light on the ground ben
   const pools = createLampPools((o) => added.push(o), () => 2);
   pools.setRoads([road([0, 0, 300, 0])]); // lamps every 35 m along it
   pools.update(0, 0, true);
-  const rings = added as THREE.InstancedMesh[];
+  const rings = added.filter((o) => o.name === "lamps:pools") as THREE.InstancedMesh[];
   expect(rings.length, "rings of light, faintest outermost").toBeGreaterThan(1);
   expect(rings.every((r) => r.visible)).toBe(true);
   expect(rings[0].count).toBeGreaterThan(5);
@@ -27,7 +27,7 @@ test("only the lamps within reach are pooled (the rest of the county's would cos
   const pools = createLampPools((o) => added.push(o), () => 0);
   pools.setRoads([road([0, 0, 300, 0]), { ...road([5000, 0, 5300, 0]), id: "2:0" }]);
   pools.update(0, 0, true);
-  const ring = added[0] as THREE.InstancedMesh;
+  const ring = added.find((o) => o.name === "lamps:pools") as THREE.InstancedMesh;
   const near = ring.count;
   const m = new THREE.Matrix4();
   for (let k = 0; k < ring.count; k++) {
@@ -38,4 +38,32 @@ test("only the lamps within reach are pooled (the rest of the county's would cos
   expect(ring.count).toBe(near);
   ring.getMatrixAt(0, m);
   expect(m.elements[12]).toBeGreaterThan(4900);
+});
+
+test("natively the lamps near you are drawn too, their posts and heads (the heads glowing after dark), by day and by night", () => {
+  const added: THREE.Object3D[] = [];
+  const pools = createLampPools((o) => added.push(o), () => 2);
+  pools.setRoads([road([0, 0, 300, 0])]);
+  pools.update(0, 0, false);
+  const post = added.find((o) => o.name === "lamps:posts") as THREE.InstancedMesh;
+  const head = added.find((o) => o.name === "lamps:heads") as THREE.InstancedMesh;
+  expect(post.visible && head.visible, "by day: the posts and heads").toBe(true);
+  expect(post.count).toBeGreaterThan(5);
+  expect(head.count).toBe(post.count);
+  expect((head.material as THREE.MeshStandardMaterial).emissive.getHex()).not.toBe(0);
+  const pool = added.find((o) => o.name === "lamps:pools") as THREE.InstancedMesh;
+  expect(pool.visible, "no pools by day").toBe(false);
+});
+
+test("natively a lamp's head has a glow round it after dark (the web game's glow), none by day", () => {
+  const added: THREE.Object3D[] = [];
+  const pools = createLampPools((o) => added.push(o), () => 2);
+  pools.setRoads([road([0, 0, 300, 0])]);
+  pools.update(0, 0, true);
+  const glow = added.find((o) => o.name === "lamps:glow") as THREE.InstancedMesh;
+  expect(glow.visible).toBe(true);
+  expect(glow.count).toBeGreaterThan(5);
+  expect((glow.material as THREE.MeshBasicMaterial).transparent).toBe(true);
+  pools.update(0, 0, false);
+  expect(glow.visible).toBe(false);
 });
