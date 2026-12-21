@@ -10,7 +10,7 @@ from .geometry import area as _area
 from .grid import _areas, bng_to_world, on_tiles
 from .roads import CARRIAGEWAYS, EDGE_MARGIN, road_kind, tile_extent
 from .parallel import parallel_map
-from .roofs import find_unmapped_buildings_in_pieces
+from .roofs import find_unmapped_buildings_in_areas
 from .geometry import inside as _inside
 from .terrain import sample_grid
 
@@ -245,13 +245,14 @@ def build_buildings(
         # each detailed area's own window (within the tiles), not one box round them all (the coast to Bala is a
         # billion 1 m cells); what one area finds counts as mapped for the next, so a roof in two areas' overlap is
         # found once; then north to south and west to east over them all, as one window would have them
-        found: list = []
+        windows = []
         for a_e0, a_n0, a_e1, a_n1 in _areas(cfg):
             w = (max(window[0], a_e0), max(window[1], a_n0), min(window[2], a_e1), min(window[3], a_n1))
-            if w[2] - w[0] < 1 or w[3] - w[1] < 1:
-                continue
-            # (a big area, a county, a piece at a time: as one window it was billions of cells, more than memory)
-            found += find_unmapped_buildings_in_pieces(dsm, dtm, w, mapped + found, woodland)
+            if w[2] - w[0] >= 1 and w[3] - w[1] >= 1:
+                windows.append(w)
+        # (a big area, a county, a piece at a time: as one window it was billions of cells, more than memory; every
+        # area's pieces side by side on all the cores, roofs.py find_unmapped_buildings_in_areas)
+        found = find_unmapped_buildings_in_areas(dsm, dtm, windows, mapped, woodland)
         # (not one standing on a road: a lorry, a van, a tree over it)
         carriageways = [
             (*a, *b, drawn[1] / 2)

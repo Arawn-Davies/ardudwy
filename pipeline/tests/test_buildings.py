@@ -184,6 +184,7 @@ def test_recovery_searches_each_detailed_area_not_the_box_round_them_all(cfg, ra
         return real(dsm, dtm, window, mapped, avoid, inner)
 
     monkeypatch.setattr(roofs, "find_unmapped_buildings", spy)
+    monkeypatch.setenv("ARDUDWY_WORKERS", "1")  # (the spy sees the searches in this process, not in forked workers)
     e0, n0 = cfg.origin_e, cfg.origin_n
     split = replace(cfg, areas=((e0 - 300, n0 - 300, e0 + 8, n0 + 300), (e0 - 2, n0 - 300, e0 + 300, n0 + 300)))
     out = build_buildings(snap(way(8, square(40, 40), building="yes")), split, *rasters, recover=True)

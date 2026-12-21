@@ -164,7 +164,25 @@ def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=()
     return found
 
 
-PIECE, PIECE_OVERLAP = 6000, 200  # metres: a piece of a big area read at once, and how far pieces overlap
+PIECE, PIECE_OVERLAP = 4000, 200  # metres: a piece of a big area read at once, and how far pieces overlap
+PIECE_PEAK = int(1.25 * 2**30)  # bytes a piece holds at its peak (a 6 km piece was about 2.5 GB: it goes as the area)
+
+
+def roof_workers(wanted: int, available: int | None) -> int:
+    """How many pieces to search at once: the workers wanted, as many as the memory free holds (at least one)."""
+    if available is None:
+        return wanted
+    return max(1, min(wanted, available // PIECE_PEAK))
+
+
+def _memory_free() -> int | None:
+    try:
+        for line in open("/proc/meminfo"):
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) * 1024
+    except OSError:
+        pass
+    return None
 
 
 def _piece(args):
@@ -180,31 +198,33 @@ def _overlaps(a, b) -> bool:
     return min(ae) - m <= max(be) and max(ae) + m >= min(be) and min(an) - m <= max(bn) and max(an) + m >= min(bn)
 
 
-def find_unmapped_buildings_in_pieces(dsm: Path, dtm: Path, window, mapped: list, avoid=(), piece=PIECE, overlap=PIECE_OVERLAP, workers=None) -> list:
-    """find_unmapped_buildings over a window of any size, a piece at a time (a
-    county at 1 m is billions of cells: one window ran out of memory), the
-    pieces searched side by side on `workers` processes. Pieces overlap by more
-    than any roof found is across; a roof at a cut is left to the piece across
-    it, which sees it whole; the pieces' finds are joined in order, a roof
-    already found by an earlier piece (in an overlap) not taken again. The same
-    result as one window."""
+def _pieces_of(dsm: Path, dtm: Path, window, mapped: list, boxes, avoid, piece: int, overlap: int) -> list:
+    """One window's pieces, north to south then west to east (a window no bigger than a piece is one, with no cuts)."""
     e_min, n_min, e_max, n_max = window
+    near_of = lambda p: [mapped[k] for k in (np.nonzero((boxes[:, 0] <= p[2]) & (boxes[:, 2] >= p[0]) & (boxes[:, 1] <= p[3]) & (boxes[:, 3] >= p[1]))[0] if len(boxes) else [])]
     if e_max - e_min <= piece and n_max - n_min <= piece:
-        return find_unmapped_buildings(dsm, dtm, window, mapped, avoid)
-    # the outlines' boxes, once: each piece is given only the ones that reach it
-    boxes = np.array([(min(q[0] for q in o), min(q[1] for q in o), max(q[0] for q in o), max(q[1] for q in o)) for o in mapped]) if mapped else np.zeros((0, 4))
+        return [(dsm, dtm, tuple(window), near_of(window), list(avoid), (False, False, False, False))]
     step = piece - overlap
     starts = lambda lo, hi: [lo + k * step for k in range(max(1, math.ceil((hi - lo - overlap) / step)))]
     jobs = []
     for top in sorted({min(n_max, s + piece) for s in starts(n_min, n_max)}, reverse=True):
         for west in starts(e_min, e_max):
             p = (west, max(n_min, top - piece), min(e_max, west + piece), top)
-            near = np.nonzero((boxes[:, 0] <= p[2]) & (boxes[:, 2] >= p[0]) & (boxes[:, 1] <= p[3]) & (boxes[:, 3] >= p[1]))[0] if len(boxes) else []
             inner = (p[0] > e_min, p[1] > n_min, p[2] < e_max, p[3] < n_max)
-            jobs.append((dsm, dtm, p, [mapped[k] for k in near], list(avoid), inner))
+            jobs.append((dsm, dtm, p, near_of(p), list(avoid), inner))
+    return jobs
+
+
+def _outline_boxes(mapped: list):
+    return np.array([(min(q[0] for q in o), min(q[1] for q in o), max(q[0] for q in o), max(q[1] for q in o)) for o in mapped]) if mapped else np.zeros((0, 4))
+
+
+def _search(jobs: list, workers) -> list:
+    """The pieces searched side by side on `workers` processes, their finds joined in order: a roof already found by
+    an earlier piece (in an overlap, of the same window or an earlier one) not taken again."""
     from .parallel import workers_wanted
 
-    n = workers if workers is not None else workers_wanted()
+    n = workers if workers is not None else roof_workers(workers_wanted(), _memory_free())
     if n > 1 and len(jobs) > 1:
         from concurrent.futures import ProcessPoolExecutor
 
@@ -232,3 +252,27 @@ def find_unmapped_buildings_in_pieces(dsm: Path, dtm: Path, window, mapped: list
                 cells.setdefault(k, []).append(o)
     found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
     return found
+
+
+def find_unmapped_buildings_in_pieces(dsm: Path, dtm: Path, window, mapped: list, avoid=(), piece=PIECE, overlap=PIECE_OVERLAP, workers=None) -> list:
+    """find_unmapped_buildings over a window of any size, a piece at a time (a
+    county at 1 m is billions of cells: one window ran out of memory), the
+    pieces searched side by side on `workers` processes. Pieces overlap by more
+    than any roof found is across; a roof at a cut is left to the piece across
+    it, which sees it whole; the pieces' finds are joined in order, a roof
+    already found by an earlier piece (in an overlap) not taken again. The same
+    result as one window."""
+    e_min, n_min, e_max, n_max = window
+    if e_max - e_min <= piece and n_max - n_min <= piece:
+        return find_unmapped_buildings(dsm, dtm, window, mapped, avoid)
+    return _search(_pieces_of(dsm, dtm, window, mapped, _outline_boxes(mapped), avoid, piece, overlap), workers)
+
+
+def find_unmapped_buildings_in_areas(dsm: Path, dtm: Path, windows: list, mapped: list, avoid=(), piece=PIECE, overlap=PIECE_OVERLAP, workers=None) -> list:
+    """find_unmapped_buildings_in_pieces over a region's every detailed area at once: all the areas' pieces in one
+    list on all the cores (area after area, a small area was one core's work and a 10 km square four's, the rest
+    idle), joined in the areas' order, a roof an earlier area found (in two areas' overlap) not taken again: what
+    the areas one after another found, each counting the ones before it as mapped."""
+    boxes = _outline_boxes(mapped)
+    jobs = [j for w in windows for j in _pieces_of(dsm, dtm, w, mapped, boxes, avoid, piece, overlap)]
+    return _search(jobs, workers)

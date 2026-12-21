@@ -150,3 +150,41 @@ def test_in_pieces_side_by_side_the_roofs_are_the_ones_found_one_piece_after_ano
     one = find_unmapped_buildings_in_pieces(dsm, dtm, WINDOW, mapped=[], piece=80, overlap=40, workers=1)
     many = find_unmapped_buildings_in_pieces(dsm, dtm, WINDOW, mapped=[], piece=80, overlap=40, workers=4)
     assert len(one) == 4 and many == one
+
+
+def test_all_the_areas_pieces_side_by_side_find_what_the_areas_one_after_another_did(tmp_path):
+    """A region's detailed areas (overlapping, some small, some 10 km squares) read as one list of pieces on all the
+    cores, not area after area (a small area was one core's work, a 10 km square four's): the same roofs, a roof in
+    two areas' overlap once."""
+    from ardudwy_pipeline.roofs import find_unmapped_buildings_in_areas, find_unmapped_buildings_in_pieces
+
+    def paint(s):
+        gable(s, 50, 60, 8, 12)
+        gable(s, 120, 74, 10, 14)  # in both areas' overlap
+        gable(s, 30, 150, 9, 11)
+        gable(s, 150, 30, 12, 9)
+        gable(s, 170, 170, 9, 9)
+
+    dsm, dtm = rasters(tmp_path, paint)
+    e0, n0, e1, n1 = WINDOW
+    areas = [(e0, n0, e0 + 140, n1), (e0 + 100, n0, e1, n1), (e0 + 20, n0 + 20, e0 + 60, n0 + 60)]
+    serial: list = []
+    for a in areas:
+        serial += find_unmapped_buildings_in_pieces(dsm, dtm, a, [] + serial, piece=80, overlap=40, workers=1)
+    serial.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
+    one = find_unmapped_buildings_in_areas(dsm, dtm, areas, [], piece=80, overlap=40, workers=1)
+    many = find_unmapped_buildings_in_areas(dsm, dtm, areas, [], piece=80, overlap=40, workers=4)
+    assert len(serial) == 5
+    assert one == serial and many == serial
+
+
+def test_the_roof_pieces_searched_at_once_are_as_many_as_memory_holds():
+    # a 4 km piece holds about 1.2 GB at its peak: as many at once as the memory free holds, at most the workers
+    from ardudwy_pipeline.roofs import PIECE, PIECE_PEAK, roof_workers
+
+    assert PIECE == 4000
+    assert PIECE_PEAK < 1.5 * 2**30
+    assert roof_workers(16, 6 * PIECE_PEAK + 1) == 6
+    assert roof_workers(4, 100 * PIECE_PEAK) == 4
+    assert roof_workers(8, 0) == 1  # (one, however little is free)
+    assert roof_workers(8, None) == 8  # (memory unknown: the workers asked for)
