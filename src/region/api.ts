@@ -33,8 +33,9 @@ export type RegionLook = {
   step?: number;
   /** A terraced house's width along its row, and the depths [shallow, deep] a row of them is taken to have. */
   terraceHouse?: { width: number; depth: [number, number] };
-  /** Towns split by height: above `splitAbove` metres the `upper` part, else the `lower`. */
-  districts?: { splitAbove: number; upper: string; lower: string };
+  /** A town split by height (`town`: Harlech's Upper and Lower Town; none named, every town): above `splitAbove`
+   * metres the `upper` part, else the `lower`. */
+  districts?: { town?: string; splitAbove: number; upper: string; lower: string };
   /** The big map's widest zoom, metres across. */
   mapRange?: number;
   /** The buildings' walls (multiplying their photo: Gwynedd's stone, Leicestershire's red brick) and roofs (slate,

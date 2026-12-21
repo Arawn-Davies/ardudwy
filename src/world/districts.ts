@@ -125,6 +125,6 @@ export function districtAt(data: Places, x: number, z: number, y: number, split:
     }
     return closest ? `Near ${closest.name}` : "Open country";
   }
-  if (near.kind === "town" && split) return `${near.name} · ${y >= split.splitAbove ? split.upper : split.lower}`;
+  if (near.kind === "town" && split && (!split.town || split.town === near.name)) return `${near.name} · ${y >= split.splitAbove ? split.upper : split.lower}`;
   return near.name;
 }

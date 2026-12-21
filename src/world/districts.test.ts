@@ -87,3 +87,10 @@ test("at a landmark you're at it (the Clock Tower); in a city's streets, in the 
   expect(districtAt(city, 5010, 0, 200, null)).toBe("Near Leicester"); // (on the hill: near the nearest settlement)
   expect(placeRank("city")).toBe(0);
 });
+
+test("a town split into upper and lower is the town the region names (Harlech), not every town", () => {
+  const two = parsePlaces({ places: [{ name: "Harlech", kind: "town", x: 0, z: 0 }, { name: "Caernarfon", kind: "town", x: 30000, z: 0 }], areas: [] });
+  const split = { town: "Harlech", splitAbove: 40, upper: "Upper Town", lower: "Lower Town" };
+  expect(districtAt(two, 10, 0, 60, split)).toBe("Harlech · Upper Town");
+  expect(districtAt(two, 30010, 0, 10, split)).toBe("Caernarfon");
+});
