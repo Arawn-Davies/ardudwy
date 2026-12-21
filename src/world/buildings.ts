@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { ROOF_COLOUR, WALL_COLOUR } from "../shared/look";
+import { region } from "../region/active";
+import { resolvedLook } from "../region/look";
 
 export type Building = {
   id: number;
@@ -78,8 +80,8 @@ function hashed(id: number, salt: number): number {
   h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0;
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
-// painted houses (Harlech's are as often painted as bare stone): cream, white, pale grey, and a few pastels
-const PAINTS = [0xeae3d2, 0xf2efe8, 0xdcd8cf, 0xe8dcc0, 0xd9e2e3, 0xe9d7cf, 0xe2e6d3];
+// painted houses: the region's paints (regions/<id>: as often painted as bare stone round Harlech)
+const PAINTS = resolvedLook(region()).paints;
 
 /**
  * A building's walls' colour (multiplying their photo): mostly its stone (WALL_COLOUR) a shade lighter or darker,
@@ -141,6 +143,38 @@ function turned(rect: ReturnType<typeof rectangleOf>): ReturnType<typeof rectang
 }
 
 /** How a building's roof sits: its footprint rectangle, whether it is gabled, the rise, and the eaves height. */
+/** What OpenStreetMap maps as a roof on posts, with no walls (a filling station's canopy, a carport): driven under. */
+const CANOPIES = new Set(["roof", "carport"]);
+const CANOPY_CLEAR = 2.6; // metres under a canopy above its floor, at least: a car's and a walker's headroom
+const CANOPY_DEPTH = 0.6; // metres from a canopy's underside to its top
+const POST = 0.3; // a canopy's posts: this square, standing just inside each corner
+const POST_INSET = 0.1;
+
+export const isCanopy = (b: { kind?: string }) => !!b.kind && CANOPIES.has(b.kind);
+
+/**
+ * A canopy's blocks: its roof, from its underside to its top (walked and driven under), then a post at each
+ * corner of it, from the ground to the underside. Nothing for any other building.
+ */
+export function canopySolids(b: Building): { points: number[]; bottom: number; top: number }[] {
+  if (!isCanopy(b)) return [];
+  const floor = b.floor ?? b.base;
+  const top = Math.max(b.top, floor + CANOPY_CLEAR + CANOPY_DEPTH);
+  const under = top - CANOPY_DEPTH;
+  const { rect } = roofOf(b);
+  const { a0, a1, b0, b1, at } = rect;
+  const posts = [
+    [a0 + POST_INSET, b0 + POST_INSET],
+    [a1 - POST_INSET - POST, b0 + POST_INSET],
+    [a1 - POST_INSET - POST, b1 - POST_INSET - POST],
+    [a0 + POST_INSET, b1 - POST_INSET - POST],
+  ].map(([a, bb]) => {
+    const points = [at(a, bb, 0), at(a + POST, bb, 0), at(a + POST, bb + POST, 0), at(a, bb + POST, 0)].flatMap((q) => [q[0], q[2]]);
+    return { points, bottom: -Infinity, top: under };
+  });
+  return [{ points: b.points, bottom: under, top }, ...posts];
+}
+
 export function roofOf(b: Building) {
   const n = b.points.length / 2;
   const px = (i: number) => b.points[(i % n) * 2];
@@ -211,6 +245,38 @@ export function buildBuildingGeometries(
     const lo = b.base - footing;
     const { rect, depth, gabled, rise, eaves } = roofOf(b);
     const wallHoles = holes?.(b);
+
+    const canopy = canopySolids(b);
+    if (canopy.length) {
+      // a roof on posts: its edge from its underside up, its top and underside, and the posts
+      const [{ bottom: under, top }, ...posts] = canopy;
+      const face = (pos: number[], nor: number[], a: V, b1: V, c: V, d: V, normal: V) => {
+        tri(pos, nor, a, b1, c, normal);
+        tri(pos, nor, a, c, d, normal);
+      };
+      for (let i = 0; i < n; i++) {
+        const dx = px(i + 1) - px(i), dz = pz(i + 1) - pz(i), len = Math.hypot(dx, dz);
+        if (len === 0) continue;
+        const normal: V = [(sign * dz) / len, 0, (-sign * dx) / len];
+        face(wallPos, wallNor, [px(i), under, pz(i)], [px(i + 1), under, pz(i + 1)], [px(i + 1), top, pz(i + 1)], [px(i), top, pz(i)], normal);
+      }
+      for (const post of posts) {
+        const q = post.points;
+        const cx = (q[0] + q[2] + q[4] + q[6]) / 4, cz = (q[1] + q[3] + q[5] + q[7]) / 4;
+        for (let k = 0; k < 4; k++) {
+          const x0 = q[k * 2], z0 = q[k * 2 + 1], x1 = q[((k + 1) % 4) * 2], z1 = q[((k + 1) % 4) * 2 + 1];
+          const mx = (x0 + x1) / 2 - cx, mz = (z0 + z1) / 2 - cz, m = Math.hypot(mx, mz) || 1;
+          face(wallPos, wallNor, [x0, lo, z0], [x1, lo, z1], [x1, under, z1], [x0, under, z0], [mx / m, 0, mz / m]);
+        }
+      }
+      const contour = Array.from({ length: n }, (_, i) => new THREE.Vector2(px(i), pz(i)));
+      for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, [])) {
+        const at = (y: number, m: number): V => [contour[m].x, y, contour[m].y];
+        tri(roofPos, roofNor, at(top, i), at(top, j), at(top, k), [0, 1, 0]);
+        tri(roofPos, roofNor, at(under, i), at(under, j), at(under, k), [0, -1, 0]);
+      }
+      continue;
+    }
 
     for (let i = 0; i < n; i++) {
       const dx = px(i + 1) - px(i);

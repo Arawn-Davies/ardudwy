@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { GATEWAY_HALF, RESERVOIR_GATE } from "./reservoir";
+import type { PrivateZone } from "../region/api";
 
 /** The reservoir gate's meshes: all of it (`group`), and the leaf that swings on its hinge (`leaf`). */
 export type ReservoirGate = { group: THREE.Group; leaf: THREE.Group };
@@ -12,12 +12,14 @@ const SWING = 3;
  * The gate (a five-bar farm gate on two posts), hung in the gap in the reservoir's boundary wall and lined up
  * with it, on the ground `ground` gives. The web game and the ports both draw it.
  */
-export function buildReservoirGate(ground: (x: number, z: number) => number): ReservoirGate {
+export function buildReservoirGate(ground: (x: number, z: number) => number, zone: PrivateZone): ReservoirGate {
+  const { gate: RESERVOIR_GATE, gatewayHalf: GATEWAY_HALF } = zone;
   const group = new THREE.Group();
   const leaf = new THREE.Group();
   const metal = new THREE.MeshStandardMaterial({ color: 0x6b7378, roughness: 0.5, metalness: 0.6 });
   const y0 = ground(RESERVOIR_GATE.x, RESERVOIR_GATE.z);
-  const wallDir = { x: 375.1 - 370.6, z: 181.7 - 182.7 }; // the wall's direction either side of the gateway (OSM way 969279611)
+  const [x0, z0, x1, z1] = zone.wall;
+  const wallDir = { x: x1 - x0, z: z1 - z0 }; // the wall's direction either side of the gateway
   const len = Math.hypot(wallDir.x, wallDir.z);
   const ux = wallDir.x / len, uz = wallDir.z / len;
   const width = GATEWAY_HALF * 2 - 0.2;

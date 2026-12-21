@@ -288,7 +288,8 @@ test("loadWorld splits roads, buildings and plants by chunk and gives each a dra
   expect(group.getObjectByName("vegetation:trees:1_0")).toBeDefined();
   const byName = new Map(chunks.map((c) => [c.object?.name, c]));
   expect(byName.get("buildings:-1_0")).toMatchObject({ x: -2, z: 2 }); // the chunk's centre
-  expect(byName.get("vegetation:trees:0_0")!.range).toBeLessThan(byName.get("buildings:0_0")!.range);
+  // (the buildings seen further off than the trees: in full near, as plain blocks out past the trees' range)
+  expect(byName.get("vegetation:trees:0_0")!.range).toBeLessThan(byName.get("buildings:0_0")!.far!.range);
   expect(chunks.every((c) => Number.isFinite(c.range) && c.range > 0)).toBe(true);
 });
 
@@ -539,4 +540,173 @@ test("going somewhere fetches its detailed tiles, and leaving drops them back to
   expect(world.groundHeight(4001, 1)).toBeCloseTo(100, 1);
   // the near tiles, now 4 km behind, are dropped
   expect(world.groundHeight(1, 1)).toBeCloseTo(60, 1);
+});
+
+test("a canopy's roof is a block raised off the ground, on posts that stand on it", async () => {
+  const canopy = JSON.stringify({ buildings: [{ id: 7, base: 0, top: 5, kind: "roof", points: [0, 0, 3, 0, 3, 3, 0, 3] }] });
+  const { solid, solidBottoms } = await loadNear({ ...manifest, buildings: { file: "buildings.json" } }, "world/", async (url) =>
+    url.endsWith("buildings.json") ? text(canopy) : grid(5),
+  );
+  expect(solid.length).toBe(5);
+  expect(solidBottoms[0]).toBeGreaterThan(2);
+  expect(solidBottoms.slice(1)).toEqual([-Infinity, -Infinity, -Infinity, -Infinity]);
+});
+
+test("an airfield with no runways is no airfield (a region without one: no fleet parked at its start)", async () => {
+  const { usableAirfield } = await import("./world");
+  expect(usableAirfield({ runways: [], taxiways: [], aprons: [], hangars: [] })).toBeUndefined();
+  expect(usableAirfield(null)).toBeUndefined();
+  const one = { runways: [{ points: [0, 0, 0, 100], width: 30 }], taxiways: [], aprons: [], hangars: [] };
+  expect(usableAirfield(one)).toBe(one);
+  const empty = JSON.stringify({ runways: [], taxiways: [], aprons: [], hangars: [] });
+  const world = await loadNear({ ...manifest }, "world/", async (url) => (url.endsWith("airfield.json") ? text(empty) : grid(5)));
+  expect(world.airfield).toBeUndefined();
+});
+
+test("a door up a slope above a lane falling away: its flight ends at the lane's edge, not out across it", async () => {
+  const { doorSteps } = await import("./facades");
+  // the ground falling away from the house (z 0 to 8) down to the lane in front (z < 0)
+  const slope = (_x: number, z: number) => 0.375 * z;
+  const house = { id: 1, base: 0, top: 9, kind: "house", door: [5, 0] as [number, number], points: [0, 0, 10, 0, 10, 8, 0, 8] };
+  const lane = { id: "9:0", kind: "residential", width: 5, points: [-20, -6.5, 30, -6.5] };
+  const { roadRoom } = await import("./roadRoom");
+  const { floorForDoor } = await import("./world");
+  const placed = floorForDoor([lane], slope)(house);
+  // the lane's edge 4 m in front of the door, 1.5 m below it: the flight (as the world lays it, stopping at the kerb)
+  // ends there, its last step no more than a step off the ground
+  const kerb = roadRoom([lane], 1, "every way");
+  const steps = doorSteps(placed, slope, (x, z) => kerb(x, z).room === 0);
+  const reach = roadRoom([lane], 10)(5, 0).room;
+  expect(reach).toBeCloseTo(4, 6);
+  expect(steps.length * 0.28).toBeLessThanOrEqual(reach + 1e-6);
+  const last = steps[steps.length - 1];
+  expect(last.top - slope(5, Math.min(...last.points.filter((_, i) => i % 2 === 1)))).toBeLessThanOrEqual(0.45);
+});
+
+test("a flight of steps stops at a footway too, and a door with a footway at it is level with it", async () => {
+  const { doorSteps } = await import("./facades");
+  const { floorForDoor } = await import("./world");
+  const slope = (_x: number, z: number) => 0.375 * z;
+  const house: import("./buildings").Building = { id: 1, base: 0, top: 9, kind: "house", door: [5, 0], points: [0, 0, 10, 0, 10, 8, 0, 8] };
+  // a pavement along the front, its edge 0.5 m out (z -0.5)
+  const pavement = { id: "8:0", kind: "footway", width: 2, points: [-20, -1.5, 30, -1.5] };
+  const placed = floorForDoor([pavement], slope)(house);
+  expect(placed.floor!).toBeLessThanOrEqual(slope(5, -0.5) + 0.2 + 1e-6); // (one tread fits: no more than a riser above the pavement's edge)
+  expect(doorSteps(placed, slope).length).toBeLessThanOrEqual(2);
+});
+
+test("a door's height comes from the room straight out in front of it, not from a way off to its side", async () => {
+  const { floorForDoor } = await import("./world");
+  const slope = (_x: number, z: number) => 0.375 * z;
+  const house: import("./buildings").Building = { id: 1, base: 0, top: 9, kind: "house", door: [5, 0], points: [0, 0, 10, 0, 10, 8, 0, 8] };
+  // a footpath 2.3 m to the side of the door (x 2.7 to the edge), running out past the front: clear of the flight
+  const beside = { id: "7:0", kind: "footway", width: 1, points: [2.2, -10, 2.2, 0] };
+  expect(floorForDoor([beside], slope)(house).floor!).toBeCloseTo(floorForDoor([], slope)(house).floor!, 6);
+  // the same path across the front, 2 m out: the door's no higher than the steps in those 2 m (7 treads)
+  const across = { id: "7:0", kind: "footway", width: 1, points: [-10, -2.5, 20, -2.5] };
+  expect(floorForDoor([across], slope)(house).floor!).toBeLessThanOrEqual(slope(5, -2) + 7 * 0.2 + 1e-6);
+});
+
+test("held by sector: only the sectors near you are in the world, and they come and go as you move", async () => {
+  const S = 4096;
+  const sectored: WorldManifest = {
+    ...manifest,
+    roads: { file: "roads.json" },
+    buildings: { file: "buildings.json" },
+    sectors: { size: S, layers: ["roads", "buildings"], list: [[0, 0], [1, 0], [2, 0]] },
+  };
+  const road = (id: string, n: number, x: number) => ({ id, kind: "residential", width: 4, points: [x, 100, x + 50, 100], n });
+  const house = (id: number, n: number, x: number) => ({ id, base: 0, top: 6, points: [x, 200, x + 8, 200, x + 8, 208, x, 208], n });
+  const files: Record<string, string> = {
+    "sectors/0_0/roads.json": JSON.stringify({ roads: [road("1:0", 0, 1000)] }),
+    "sectors/1_0/roads.json": JSON.stringify({ roads: [road("2:0", 1, S + 1000)] }),
+    "sectors/2_0/roads.json": JSON.stringify({ roads: [road("3:0", 2, 2 * S + 1000)] }),
+    "sectors/0_0/buildings.json": JSON.stringify({ buildings: [house(10, 0, 1200)] }),
+    "sectors/1_0/buildings.json": JSON.stringify({ buildings: [house(11, 1, S + 1200)] }),
+    "sectors/2_0/buildings.json": JSON.stringify({ buildings: [house(12, 2, 2 * S + 1200)] }),
+  };
+  const fetchIt = async (url: string) => {
+    const f = Object.keys(files).find((k) => url.endsWith(k));
+    return f ? text(files[f]) : grid(5);
+  };
+  const world = await loadWorld(sectored, "world/", fetchIt, { x: 1000, z: 100 }, { sectorRadius: 500 });
+  expect(world.roads.map((r) => r.id)).toEqual(["1:0"]);
+  expect(world.buildings.map((b) => b.id)).toEqual([10]);
+  const v0 = world.layersVersion();
+  // into the next sector: it's fetched and laid out (the first still held, within a sector's width)
+  // (laid out a layer at a time as you go: waited for till it's done, the game asking each frame)
+  const laidOut = async (x: number, z: number, after: number) => {
+    for (let i = 0; i < 200 && world.layersVersion() <= after; i++) {
+      world.update(x, z);
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
+  await laidOut(S + 1000, 100, v0);
+  expect(world.layersVersion()).toBeGreaterThan(v0);
+  expect(world.roads.map((r) => r.id)).toEqual(["1:0", "2:0"]);
+  // on to the third: the first, now well behind, is dropped, with its chunks
+  await laidOut(2 * S + 1000, 100, world.layersVersion());
+  expect(world.roads.map((r) => r.id)).toEqual(["2:0", "3:0"]);
+  expect(world.buildings.map((b) => b.id)).toEqual([11, 12]);
+  // (the dropped sector's roads and buildings, not the ground: tiles stream by their own rule)
+  expect(world.chunks.filter((c) => c.parent.name === "roads" || c.parent.name === "buildings").some((c) => c.x < S)).toBe(false);
+  expect(world.chunks.filter((c) => c.parent.name === "roads").length).toBeGreaterThan(0);
+});
+
+test("a path built before the railway's platforms come is built again on them (as it is if they came first)", async () => {
+  // a footway along x on tile 0, built on the ground; then a platform laid under it: the path is lifted onto it
+  const footway = JSON.stringify({ roads: [{ id: "5:0", kind: "footway", width: 2, points: [0.5, 2, 3.5, 2] }] });
+  const fetchIt = async (url: string) => (url.endsWith("roads.json") ? text(footway) : grid(5));
+  const world = await loadNear({ ...manifest, roads: { file: "roads.json" } }, "world/", fetchIt);
+  const top = () => {
+    let y = -Infinity;
+    world.group.traverse((o) => {
+      if (/^roads:/.test(o.name) && (o as THREE.Mesh).isMesh) {
+        o.updateMatrixWorld(true);
+        const p = (o as THREE.Mesh).geometry.getAttribute("position");
+        for (let i = 0; i < p.count; i++) y = Math.max(y, new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).y);
+      }
+    });
+    return y;
+  };
+  const before = top();
+  world.setPlatforms([[0, 2, 4, 2]], [3]);
+  streamChunks(world.chunks, 0, 0, 1, Infinity);
+  expect(top()).toBeGreaterThan(before + 0.5);
+});
+
+test("indoors, the ground inside the room (above its floor, within its walls) is cut away, and back on leaving", async () => {
+  const world = await loadNear(manifest, "world/", okFetch);
+  const mats = new Set<THREE.Material>();
+  world.group.traverse((o) => {
+    if (/^tile:/.test(o.name) || /^tile:/.test(o.parent?.name ?? "")) (o as THREE.Mesh).material && mats.add((o as THREE.Mesh).material as THREE.Material);
+  });
+  expect(mats.size).toBeGreaterThan(0);
+  // a room 4 m by 2 m, turned 30 degrees, its floor at 3 m
+  const a = Math.PI / 6, c = Math.cos(a), s = Math.sin(a);
+  const corner = (u: number, v: number) => [u * c - v * s, u * s + v * c];
+  world.setGroundCut({ points: [...corner(0, 0), ...corner(4, 0), ...corner(4, 2), ...corner(0, 2)], floor: 3 });
+  const clipped = (x: number, y: number, z: number) => {
+    const m = [...mats][0];
+    const p = new THREE.Vector3(x, y, z);
+    return m.clipIntersection === true && (m.clippingPlanes ?? []).length === 5 && m.clippingPlanes!.every((pl) => pl.distanceToPoint(p) < 0);
+  };
+  const [mx, mz] = corner(2, 1);
+  expect(clipped(mx, 4, mz)).toBe(true); // in the room, above its floor
+  expect(clipped(mx, 2, mz)).toBe(false); // under its floor
+  const [ox, oz] = corner(2, 3);
+  expect(clipped(ox, 4, oz)).toBe(false); // outside its walls
+  for (const m of mats) expect(m.clippingPlanes).toEqual(mats.values().next().value!.clippingPlanes);
+  world.setGroundCut(undefined);
+  for (const m of mats) expect(m.clippingPlanes ?? []).toEqual([]);
+});
+
+test("a door's floor from a kerb already made (the layout's, shared with the doors' steps) is as from the roads", async () => {
+  const { floorForDoor } = await import("./world");
+  const { roadRoom } = await import("./roadRoom");
+  const slope = (_x: number, z: number) => 0.375 * z;
+  const house: import("./buildings").Building = { id: 1, base: 0, top: 9, kind: "house", door: [5, 0], points: [0, 0, 10, 0, 10, 8, 0, 8] };
+  const across = { id: "7:0", kind: "footway", width: 1, points: [-10, -2.5, 20, -2.5] };
+  const kerb = roadRoom([across], 1, "every way");
+  expect(floorForDoor([], slope, kerb)(house).floor!, "the kerb given is the one used").toBeCloseTo(floorForDoor([across], slope)(house).floor!, 6);
 });

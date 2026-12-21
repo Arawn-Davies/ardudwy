@@ -207,7 +207,7 @@ def test_load_snapshot_carries_the_hand_mapped_place_names(tmp_path):
 def test_the_repo_additions_name_glan_y_wern_and_tygwyn_by_the_a496():
     from pathlib import Path
 
-    more = json.loads((Path(__file__).parents[1] / "data" / "osm-additions.json").read_text(encoding="utf-8"))
+    more = json.loads((Path(__file__).parents[2] / "regions" / "gogledd-cymru" / "osm" / "osm-additions.json").read_text(encoding="utf-8"))
     at = {p["name"]: p["point"] for p in more["places"]}
     assert abs(at["Glan-y-Wern"][0] - 260760) < 100 and abs(at["Glan-y-Wern"][1] - 334900) < 100  # (the B4573's junction with the A496)
     assert abs(at["Tygwyn"][0] - 260264) < 100 and abs(at["Tygwyn"][1] - 334944) < 100  # (by its halt)
@@ -223,10 +223,131 @@ def test_load_snapshot_without_additions_is_the_snapshot(tmp_path):
 def test_the_repo_additions_hold_penyrhwylfas_car_park():
     from pathlib import Path
 
-    more = json.loads((Path(__file__).parents[1] / "data" / "osm-additions.json").read_text(encoding="utf-8"))
+    more = json.loads((Path(__file__).parents[2] / "regions" / "gogledd-cymru" / "osm" / "osm-additions.json").read_text(encoding="utf-8"))
     assert more["crs"] == "EPSG:27700"
     park = [w for w in more["ways"] if w["tags"].get("amenity") == "parking"]
     assert park and all(w["id"] < 0 for w in more["ways"])
     e = sum(p[0] for p in park[0]["points"]) / len(park[0]["points"])
     n = sum(p[1] for p in park[0]["points"]) / len(park[0]["points"])
     assert abs(e - 258248) < 30 and abs(n - 331900) < 30
+
+
+def test_area_coverages_are_each_detailed_areas_own_box_plus_a_margin(cfg):
+    # the map's places far apart (Harlech and Bala): asked of the map one at a time, not as one box over the miles
+    # of open hill between them
+    from dataclasses import replace
+
+    from ardudwy_pipeline.osm import area_coverages
+
+    two = replace(cfg, areas=((256800, 330200, 257300, 332400), (291000, 335000, 292000, 336000)))
+    assert area_coverages(two, margin=50) == [(256750, 330150, 257350, 332450), (290950, 334950, 292050, 336050)]
+    # no areas: the bounds' tiles, as before
+    assert area_coverages(replace(cfg, areas=()), margin=50) == [coverage_for_all(cfg)]
+
+
+def coverage_for_all(cfg):
+    from ardudwy_pipeline.osm import coverage_for
+
+    return coverage_for(cfg, margin=50)
+
+
+def test_merging_responses_keeps_each_element_once():
+    from ardudwy_pipeline.osm import merge_responses
+
+    a = {"elements": [{"type": "way", "id": 1}, {"type": "way", "id": 2}, {"type": "relation", "id": 2}]}
+    b = {"elements": [{"type": "way", "id": 2}, {"type": "way", "id": 3}]}
+    merged = merge_responses([a, b])
+    assert [(e["type"], e["id"]) for e in merged["elements"]] == [("way", 1), ("way", 2), ("relation", 2), ("way", 3)]
+
+
+def test_fetching_from_overpass_tries_again_when_it_is_busy(monkeypatch):
+    # asked for one area after another, Overpass sometimes answers 502 or 429 (busy): try again after a pause
+    import io
+    import urllib.error
+
+    from ardudwy_pipeline import osm
+
+    calls = []
+
+    def urlopen(req, timeout):
+        calls.append(1)
+        if len(calls) < 3:
+            raise urllib.error.HTTPError(req.full_url, 502 if len(calls) == 1 else 429, "busy", {}, io.BytesIO(b""))
+        return io.BytesIO(b'{"elements": [{"type": "way", "id": 7}]}')
+
+    monkeypatch.setattr(osm.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(osm.time, "sleep", lambda s: None)
+    assert osm.fetch_overpass(52.0, -4.0, 52.1, -3.9) == {"elements": [{"type": "way", "id": 7}]}
+    assert len(calls) == 3
+
+
+def test_a_county_sized_area_is_asked_of_overpass_in_pieces_no_bigger_than_8_km():
+    from types import SimpleNamespace
+
+    from ardudwy_pipeline.osm import OSM_PIECE, area_coverages
+
+    cfg = SimpleNamespace(areas=((213000, 295000, 296000, 374000), (256800, 330200, 259200, 332400)))
+    boxes = area_coverages(cfg, margin=0)
+    assert OSM_PIECE == 8000
+    assert all(e1 - e0 <= 8000 and n1 - n0 <= 8000 for e0, n0, e1, n1 in boxes)
+    # the big one covered exactly, the small one as it was
+    big = [b for b in boxes if b != (256800, 330200, 259200, 332400)]
+    assert sum((e1 - e0) * (n1 - n0) for e0, n0, e1, n1 in big) == 83000 * 79000
+    assert (256800, 330200, 259200, 332400) in boxes
+
+
+def test_overpass_failing_any_way_is_asked_again(monkeypatch):
+    import http.client
+    import io
+    import urllib.error
+
+    from ardudwy_pipeline import osm
+
+    answers = [urllib.error.URLError("no route"), TimeoutError(), http.client.IncompleteRead(b"{"), b"not json", b'{"elements": []}']
+    waits = []
+
+    class Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def urlopen(req, timeout=0):
+        a = answers.pop(0)
+        if isinstance(a, BaseException):
+            raise a
+        return Reply(a)
+
+    monkeypatch.setattr(osm.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(osm.time, "sleep", waits.append)
+    assert osm.fetch_overpass(52.8, -4.2, 52.9, -4.1) == {"elements": []}
+    assert answers == [] and len(waits) == 4
+
+
+def test_a_refresh_stopped_part_way_resumes_from_the_answers_it_kept(tmp_path, monkeypatch):
+    import json
+
+    from ardudwy_pipeline import osm
+
+    asked = []
+
+    def fetch(s, w, n, e):
+        asked.append((s, w, n, e))
+        if len(asked) == 2 and not hasattr(fetch, "mended"):
+            raise OSError("down")
+        return {"elements": [{"type": "node", "id": len(asked)}]}
+
+    monkeypatch.setattr(osm, "fetch_overpass", fetch)
+    boxes = [(258000, 331000, 259000, 332000), (259000, 331000, 260000, 332000), (260000, 331000, 261000, 332000)]
+    import pytest
+
+    with pytest.raises(OSError):
+        osm.fetch_areas(boxes, tmp_path / "pieces")
+    (tmp_path / "pieces" / f"{boxes[2][0]}_{boxes[2][1]}_{boxes[2][2]}_{boxes[2][3]}.json").write_text("{cut sh")
+    fetch.mended = True
+    first = len(asked)
+    got = osm.fetch_areas(boxes, tmp_path / "pieces")
+    assert len(got) == 3 and all("elements" in g for g in got)
+    assert len(asked) - first == 2  # (the one that failed, and the one kept broken; not the one kept whole)
+    assert json.loads((tmp_path / "pieces" / f"{boxes[0][0]}_{boxes[0][1]}_{boxes[0][2]}_{boxes[0][3]}.json").read_text())["elements"]

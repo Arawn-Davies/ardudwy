@@ -1,3 +1,5 @@
+import { region } from "../region/active";
+
 /**
  * The interface in English or Welsh (Cymraeg), chosen under Options and kept between visits. Text is
  * written in English throughout the game and passed through t() where it's shown: in Welsh it's
@@ -32,7 +34,8 @@ export function setLang(l: Lang): void {
 export const useLang = (l: Lang) => (current = l);
 
 // Exact text: English to Welsh
-export const CY: Record<string, string> = {
+/** The game's own Welsh (a region adds its own, for its places: `CY`). */
+const ENGINE_CY: Record<string, string> = {
   // the menu
   "Game Menu": "Dewislen y Gêm",
   "Back to Game": "Yn ôl i'r Gêm",
@@ -217,14 +220,16 @@ export const CY: Record<string, string> = {
   "Footpath or track": "Llwybr troed neu drac",
   Building: "Adeilad",
   Water: "Dŵr",
-  "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom)":
-    "Allwedd y map   (M i gau · llusgo, WASD neu'r saethau i symud · sgrolio neu + / - i chwyddo)",
+  "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter: waypoint)":
+    "Allwedd y map   (M i gau · llusgo, WASD neu'r saethau i symud · sgrolio neu + / - i chwyddo · Enter: cyfeirbwynt)",
   "⌖ Back to you": "⌖ Yn ôl atoch chi",
-  "drag to move · scroll to zoom · double-click to go there": "llusgo i symud · sgrolio i chwyddo · clic dwbl i fynd yno",
+  "drag to move · scroll to zoom · double-click to go there · right-click: waypoint": "llusgo i symud · sgrolio i chwyddo · clic dwbl i fynd yno · clic de: cyfeirbwynt",
+  Waypoint: "Cyfeirbwynt",
+  "You've reached your waypoint.": "Rydych chi wedi cyrraedd eich cyfeirbwynt.",
+  "Your way to the waypoint": "Eich ffordd i'r cyfeirbwynt",
   "Map key   (Map to close · drag to move · pinch to zoom · double-tap to go there)": "Allwedd y map   (Map i gau · llusgo i symud · pinsio i chwyddo · tapio dwbl i fynd yno)",
   // where you are, the weather and the moon
   "Open country": "Cefn gwlad",
-  "Llanbedr Airfield": "Maes Awyr Llanbedr",
   Clear: "Clir",
   Cloudy: "Cymylog",
   Rain: "Glaw",
@@ -265,8 +270,6 @@ export const CY: Record<string, string> = {
   "You shut the gate. E again to lock it.": "Rydych chi'n cau'r giât. E eto i'w chloi.",
   "You lock the gate.": "Rydych chi'n cloi'r giât.",
   "You open the gate.": "Rydych chi'n agor y giât.",
-  "You've left the reservoir gate open.": "Rydych chi wedi gadael giât y gronfa ddŵr ar agor.",
-  "You've left the reservoir gate unlocked.": "Rydych chi wedi gadael giât y gronfa ddŵr heb ei chloi.",
   "The engine's caught fire. Get out!": "Mae'r injan ar dân. Allan!",
   "That landing nearly killed you.": "Bu bron i'r glanio yna eich lladd.",
   "Oof. That was a hard landing.": "Aw. Glanio caled oedd hwnna.",
@@ -285,12 +288,12 @@ export const CY: Record<string, string> = {
   "Get off the motorbike first (E).": "Dewch oddi ar y beic modur yn gyntaf (E).",
   "Hold on: one disaster at a time.": "Arhoswch: un trychineb ar y tro.",
   "Your heart's hammering and the edges are going dark. Any more and you'll overdose.": "Mae'ch calon yn curo'n wyllt ac mae'r ymylon yn tywyllu. Rhagor ac fe gewch chi orddos.",
-  "Dewi (even odds: a gift, or a beating)": "Dewi (hanner a hanner: rhodd, neu gweir)",
-  "Dewi's in no mood to chat.": "Dydy Dewi ddim yn yr hwyl i sgwrsio.",
-  "Dewi doesn't like the look of you. He's coming for you.": "Dydy Dewi ddim yn hoffi golwg arnoch chi. Mae e'n dod amdanoch chi.",
   "On the bus": "Ar y bws",
   "On the coach": "Ar y coets",
 };
+
+/** Welsh for the game's words: its own, with the region's for its places and people. */
+export const CY: Record<string, string> = { ...ENGINE_CY, ...(region().text?.cy ?? {}) };
 
 const DAYS: Record<string, string> = { Sun: "Sul", Mon: "Llun", Tue: "Maw", Wed: "Mer", Thu: "Iau", Fri: "Gwe", Sat: "Sad" };
 const MONTHS: Record<string, string> = {

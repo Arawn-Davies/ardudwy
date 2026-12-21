@@ -17,11 +17,19 @@ MIN_HEIGHT = 1.5
 CELL = 1
 
 
-def castle_polygon(snapshot: dict) -> list[tuple[float, float]] | None:
-    for way in sorted(snapshot["ways"], key=lambda w: w["id"]):
-        if way["tags"].get("historic") == "castle" and len(way["points"]) >= 4:
-            return [tuple(p) for p in way["points"]]
-    return None
+def castle_polygon(snapshot: dict, near: tuple[float, float] | None = None) -> list[tuple[float, float]] | None:
+    """The castle the structure is built for: with `near` (the region's origin, its own castle there: Harlech's),
+    the one nearest it; else the first on the map. (The north coast brought Conwy's and Caernarfon's, mapped first.)"""
+    castles = [w for w in sorted(snapshot["ways"], key=lambda w: w["id"]) if w["tags"].get("historic") == "castle" and len(w["points"]) >= 4]
+    if not castles:
+        return None
+    if near is not None:
+        def dist(w):
+            es, ns = [p[0] for p in w["points"]], [p[1] for p in w["points"]]
+            return math.hypot(sum(es) / len(es) - near[0], sum(ns) / len(ns) - near[1])
+
+        castles.sort(key=dist)
+    return [tuple(p) for p in castles[0]["points"]]
 
 
 def structure_window(polygon, pad: float = 6) -> tuple[int, int, int, int]:

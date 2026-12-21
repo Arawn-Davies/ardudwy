@@ -6,10 +6,15 @@ export type Road = {
   width: number;
   name?: string;
   nameCy?: string;
+  /** Its number (A496, B4573), for the map's shields. */
+  ref?: string;
   /** Carried over what it crosses (Pont Briwet over the Dwyryd). */
   bridge?: boolean;
   /** World coordinates, flattened: x0, z0, x1, z1, ... */
   points: number[];
+  /** Fitted between the buildings either side (pipeline roads.py fit_roads): its half-widths, left and right, at
+   * each point: l0, r0, l1, r1, ... (left: towards -z of a road running +x). Else `width` / 2 either side. */
+  edges?: number[];
 };
 
 export type Surface = "paved" | "track" | "path";
@@ -48,7 +53,14 @@ export function parseRoads(json: unknown): Road[] {
     const road: Road = { id: o.id, kind: o.kind, width: o.width, points: pts as number[] };
     if (typeof o.name === "string") road.name = o.name;
     if (typeof o.nameCy === "string") road.nameCy = o.nameCy;
+    if (typeof o.ref === "string") road.ref = o.ref;
     if (o.bridge === true) road.bridge = true;
+    if (o.edges !== undefined) {
+      const e = o.edges;
+      if (!Array.isArray(e) || e.length !== pts.length || !e.every((v) => typeof v === "number" && v >= 0))
+        throw new Error(`${path}.edges must be a half-width left and right for each point`);
+      road.edges = e as number[];
+    }
     return road;
   });
 }
@@ -56,18 +68,22 @@ export function parseRoads(json: unknown): Road[] {
 const STEP = 2; // metres between cross-sections
 
 /** Centre line resampled so no two cross-sections are more than STEP apart. */
-function centreLine(points: number[]): { x: number; z: number; dx: number; dz: number }[] {
+function centreLine(points: number[], edges?: number[]): { x: number; z: number; dx: number; dz: number; l: number; r: number }[] {
   const pts: [number, number][] = [];
+  const sides: [number, number][] = []; // (each point's half-widths, where the road has its own: else 0)
   for (let i = 0; i < points.length; i += 2) {
     const last = pts[pts.length - 1];
-    if (!last || last[0] !== points[i] || last[1] !== points[i + 1]) pts.push([points[i], points[i + 1]]);
+    if (!last || last[0] !== points[i] || last[1] !== points[i + 1]) {
+      pts.push([points[i], points[i + 1]]);
+      sides.push(edges ? [edges[i], edges[i + 1]] : [0, 0]);
+    }
   }
   if (pts.length < 2) return [];
   const dirs = pts.slice(1).map((q, i) => {
     const len = Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]);
     return { dx: (q[0] - pts[i][0]) / len, dz: (q[1] - pts[i][1]) / len, len };
   });
-  const out: { x: number; z: number; dx: number; dz: number }[] = [];
+  const out: { x: number; z: number; dx: number; dz: number; l: number; r: number }[] = [];
   const corner = (i: number) => {
     // direction at original vertex i: mean of the segments either side
     const a = dirs[Math.max(i - 1, 0)];
@@ -75,7 +91,7 @@ function centreLine(points: number[]): { x: number; z: number; dx: number; dz: n
     const len = Math.hypot(a.dx + b.dx, a.dz + b.dz);
     return len < 1e-6 ? { dx: b.dx, dz: b.dz } : { dx: (a.dx + b.dx) / len, dz: (a.dz + b.dz) / len };
   };
-  out.push({ x: pts[0][0], z: pts[0][1], ...corner(0) });
+  out.push({ x: pts[0][0], z: pts[0][1], ...corner(0), l: sides[0][0], r: sides[0][1] });
   dirs.forEach((d, i) => {
     const steps = Math.max(1, Math.ceil(d.len / STEP));
     for (let s = 1; s < steps; s++) {
@@ -85,9 +101,11 @@ function centreLine(points: number[]): { x: number; z: number; dx: number; dz: n
         z: pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t,
         dx: d.dx,
         dz: d.dz,
+        l: sides[i][0] + (sides[i + 1][0] - sides[i][0]) * t,
+        r: sides[i][1] + (sides[i + 1][1] - sides[i][1]) * t,
       });
     }
-    out.push({ x: pts[i + 1][0], z: pts[i + 1][1], ...corner(i + 1) });
+    out.push({ x: pts[i + 1][0], z: pts[i + 1][1], ...corner(i + 1), l: sides[i + 1][0], r: sides[i + 1][1] });
   });
   return out;
 }
@@ -104,15 +122,17 @@ export function buildRoadGeometry(
   const positions: number[] = [];
   const index: number[] = [];
   for (const road of roads) {
-    const line = centreLine(road.points);
+    const line = centreLine(road.points, road.edges);
     if (line.length < 2) continue;
     const half = road.width / 2;
     const base = positions.length / 3;
     for (const c of line) {
-      const lx = c.x + c.dz * half;
-      const lz = c.z - c.dx * half;
-      const rx = c.x - c.dz * half;
-      const rz = c.z + c.dx * half;
+      // (its own half-widths where it's fitted between houses; its kind's width else)
+      const left = road.edges ? c.l : half, right = road.edges ? c.r : half;
+      const lx = c.x + c.dz * left;
+      const lz = c.z - c.dx * left;
+      const rx = c.x - c.dz * right;
+      const rz = c.z + c.dx * right;
       positions.push(lx, groundHeight(lx, lz) + lift, lz, rx, groundHeight(rx, rz) + lift, rz);
     }
     for (let i = 0; i < line.length - 1; i++) {

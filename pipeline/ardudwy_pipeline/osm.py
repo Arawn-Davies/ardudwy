@@ -1,6 +1,6 @@
 """OpenStreetMap snapshot: fetched once from Overpass, normalised, committed.
 
-The snapshot (pipeline/data/osm-harlech.json) holds ways in British National
+The snapshot (a region pack's osm/, e.g. regions/gogledd-cymru/osm/osm-harlech.json) holds ways in British National
 Grid metres, so builds are reproducible and need neither the network nor
 PROJ's OSTN15 grid. `refresh` rewrites it from live OpenStreetMap.
 """
@@ -8,7 +8,9 @@ PROJ's OSTN15 grid. `refresh` rewrites it from live OpenStreetMap.
 import json
 import os
 import urllib.parse
+import urllib.error
 import urllib.request
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -36,11 +38,30 @@ def overpass_query(south: float, west: float, north: float, east: float) -> str:
     )
 
 
-def fetch_overpass(south: float, west: float, north: float, east: float) -> dict:
-    data = urllib.parse.urlencode({"data": overpass_query(south, west, north, east)}).encode()
-    req = urllib.request.Request(OVERPASS_URL, data=data, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=180) as resp:
-        return json.load(resp)
+BUSY = (429, 502, 503, 504)  # Overpass too busy for us just now: worth asking again after a pause
+
+
+def fetch_overpass(south: float, west: float, north: float, east: float, tries: int = 8) -> dict:
+    """Overpass's answer for the box's ways (overpass)."""
+    return overpass(overpass_query(south, west, north, east), tries)
+
+
+def overpass(query: str, tries: int = 8) -> dict:
+    """Overpass's answer to `query`: asked again, a while on, whatever goes wrong (busy, a dropped connection, a
+    timeout, an answer cut short or not JSON), up to `tries` times."""
+    data = urllib.parse.urlencode({"data": query}).encode()
+    for attempt in range(tries):
+        req = urllib.request.Request(OVERPASS_URL, data=data, headers={"User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                return json.loads(resp.read())
+        except Exception as e:
+            if isinstance(e, urllib.error.HTTPError) and e.code not in BUSY and e.code < 500:
+                raise  # (a bad query: asking again won't mend it)
+            if attempt == tries - 1:
+                raise
+            time.sleep(min(300, 30 * (attempt + 1)))
+    raise AssertionError("unreachable")
 
 
 def normalise(
@@ -237,6 +258,59 @@ def coverage_for(cfg, margin: int = 50) -> tuple[int, int, int, int]:
         int(cfg.origin_e + x_max + margin),
         int(cfg.origin_n - z_min + margin),
     )
+
+
+# The biggest box asked of Overpass at once, metres: a county's area asked whole times out or is refused.
+OSM_PIECE = 8000
+
+
+def _pieces(box: tuple[int, int, int, int]) -> list[tuple[int, int, int, int]]:
+    e0, n0, e1, n1 = box
+    return [(e, n, min(e + OSM_PIECE, e1), min(n + OSM_PIECE, n1)) for n in range(n0, n1, OSM_PIECE) for e in range(e0, e1, OSM_PIECE)]
+
+
+def area_coverages(cfg, margin: int = 50) -> list[tuple[int, int, int, int]]:
+    """Each detailed area's own box plus a margin, in BNG: the map's places asked of OpenStreetMap one at a time,
+    not as one box over all the open hill between them (Harlech to Bala); no areas, the tiles' box. One bigger than
+    OSM_PIECE is asked in pieces that size."""
+    if not cfg.areas:
+        return _pieces(coverage_for(cfg, margin))
+    return [p for e0, n0, e1, n1 in cfg.areas for p in _pieces((int(e0 - margin), int(n0 - margin), int(e1 + margin), int(n1 + margin)))]
+
+
+def fetch_areas(boxes: list[tuple[int, int, int, int]], keep: Path) -> list[dict]:
+    """Overpass's answer for each box (BNG), each kept in `keep` as it comes: a refresh that stops part way resumes
+    from those, and one kept broken (cut short) is asked for again."""
+    keep.mkdir(parents=True, exist_ok=True)
+    out = []
+    for box in boxes:
+        f = keep / ("_".join(map(str, box)) + ".json")
+        if f.exists():
+            try:
+                out.append(json.loads(f.read_text(encoding="utf-8")))
+                continue
+            except Exception:
+                f.unlink()
+        answer = fetch_overpass(*bbox_lonlat(box))
+        half = f.with_name(f.name + ".part")
+        half.write_text(json.dumps(answer), encoding="utf-8")
+        half.replace(f)
+        out.append(answer)
+    return out
+
+
+def merge_responses(responses: list[dict]) -> dict:
+    """Overpass responses as one: each element once (a way crossing two areas comes back from both), in order."""
+    seen: set[tuple[str, int]] = set()
+    elements = []
+    for r in responses:
+        for el in r.get("elements", []):
+            key = (el.get("type"), el.get("id"))
+            if key in seen:
+                continue
+            seen.add(key)
+            elements.append(el)
+    return {"elements": elements}
 
 
 def bbox_lonlat(coverage: tuple[int, int, int, int]) -> tuple[float, float, float, float]:

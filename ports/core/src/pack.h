@@ -47,7 +47,10 @@ struct PackUnit {
   enum Kind { Always, Chunk, StandIn } kind = Always;
   float x = 0, z = 0, range = 0;
   int standIn = -1;  // the coarse ground this chunk replaces
-  std::vector<PackMesh> meshes;
+  std::vector<PackMesh> meshes;  // (a newer pack's: only while the unit's loaded, from pack-meta.bin)
+  bool lazy = false;              // its meshes in pack-meta.bin, read when it's loaded
+  uint64_t metaAt = 0;
+  uint32_t metaSize = 0;
 };
 
 /** A unit's meshes, inflated and ready to upload. */
@@ -56,6 +59,7 @@ struct LoadedUnit {
   std::vector<Geometry> geometry;
   std::vector<Geometry> far;  // a cheap shape for far away (trees), or empty
   std::vector<std::vector<float>> instances, tints;
+  std::vector<PackMesh> meshes;  // what they are (for a unit whose meshes are read when it's loaded)
 };
 
 class Pack {
@@ -67,14 +71,25 @@ class Pack {
   /** Ask for a unit's meshes (they come back through take()). */
   void request(int unit);
   bool take(LoadedUnit& out);
+  /** A unit loaded: its meshes kept with it (from `l`, for a unit whose meshes are read as it's loaded); on the
+   * main thread, as it's uploaded. And let go again when it's freed. */
+  void adopt(LoadedUnit& l);
+  void forget(int unit);
   /** Load a unit now, on this thread (the start). */
   LoadedUnit loadNow(int unit);
-  /** The web game's floor (decks included) at (x, z), or NaN off the tiles. */
+  /** The web game's floor (decks included) at (x, z), or NaN off the tiles (or off the sectors held). */
   float floorAt(float x, float z) const;
+  /** Whether the world is in sectors (sectors.json): its floor then comes and goes with them (addFloor, dropFloor). */
+  bool sectored() const { return sectored_; }
+  /** A sector's tiles' floor (each floorSamples² u16, in the order given), held; or let go. */
+  void addFloor(const std::vector<std::pair<int, int>>& tiles, const std::vector<uint16_t>& heights);
+  void dropFloor(const std::vector<std::pair<int, int>>& tiles);
   std::string error() const;
 
  private:
   LoadedUnit load(int unit);
+  /** A unit's meshes: those kept, or (a newer pack's) read from pack-meta.bin. */
+  std::vector<PackMesh> meshesOf(int unit);
   std::vector<uint8_t> inflate(const PackBlock& b);
   void run();
 
@@ -85,9 +100,16 @@ class Pack {
   int floorSamples_ = 0, tx0_ = 0, tz0_ = 0, tw_ = 0, th_ = 0;
   std::vector<int> tileIndex_;  // (tz - tz0) * tw + (tx - tx0) -> tile, or -1
   std::vector<uint16_t> floor_;
+ public:
+  /** Bytes of the 2 m floor held. */
+  size_t floorBytes() const { return floor_.capacity() * 2; }
+ private:
+  std::vector<int> freeFloor_;  // slots in floor_ let go, to be used again
+  bool sectored_ = false;
   // the loader
   std::mutex fileLock_;
   std::FILE* file_ = nullptr;
+  std::FILE* meta_ = nullptr;  // pack-meta.bin (a newer pack's)
   mutable std::mutex lock_;
   std::condition_variable wake_;
   std::deque<int> todo_;

@@ -88,3 +88,17 @@ test("a game saved while you were down says so (you come round at a health centr
   expect(parseSave(serialiseSave(state))?.down).toBeUndefined();
   expect(parseSave(JSON.stringify({ ...state, down: "yes" }))?.down).toBeUndefined();
 });
+
+test("saved in a boat: the boat and where it is come back; a damaged one is dropped, not the save", () => {
+  const inBoat = { ...state, boat: { mooring: 2, x: -1120, z: -7100, heading: 1.2 } };
+  expect(parseSave(serialiseSave(inBoat))).toEqual(inBoat);
+  const bad = parseSave(JSON.stringify({ ...state, boat: { mooring: "x", x: 1 } }));
+  expect(bad).toBeDefined();
+  expect(bad?.boat).toBeUndefined();
+});
+
+test("each region keeps its own save; the default region's is where saves always were", async () => {
+  const { saveKey } = await import("./save");
+  expect(saveKey("gogledd-cymru")).toBe("ardudwy.save");
+  expect(saveKey("test-dolgellau")).toBe("ardudwy.save.test-dolgellau");
+});

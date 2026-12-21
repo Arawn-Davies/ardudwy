@@ -117,3 +117,36 @@ def test_nothing_is_recovered_inside_mapped_woodland(tmp_path):
     wood = [ring(E0 + 40, N0 - 30, 60, 50)]
     assert find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[], avoid=wood) == []
     assert len(find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[], avoid=[])) == 1
+
+
+def test_in_pieces_the_roofs_found_are_the_whole_windows_own_even_one_across_a_cut(tmp_path):
+    """A county is too big to read as one window (billions of 1 m cells): it's read in overlapping pieces, and finds
+    what the one window would, a roof across a cut whole and once."""
+    from ardudwy_pipeline.roofs import find_unmapped_buildings_in_pieces
+
+    def paint(s):
+        gable(s, 50, 60, 8, 12)
+        gable(s, 120, 74, 10, 14)  # across the cut at 80 m east (the first piece ends there)
+        gable(s, 30, 150, 9, 11)
+
+    dsm, dtm = rasters(tmp_path, paint)
+    whole = find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[])
+    pieces = find_unmapped_buildings_in_pieces(dsm, dtm, WINDOW, mapped=[], piece=80, overlap=40)
+    assert len(whole) == 3
+    assert pieces == whole
+
+
+def test_in_pieces_side_by_side_the_roofs_are_the_ones_found_one_piece_after_another(tmp_path):
+    """The pieces searched at once on several cores, then joined in order: the same roofs, in the same order."""
+    from ardudwy_pipeline.roofs import find_unmapped_buildings_in_pieces
+
+    def paint(s):
+        gable(s, 50, 60, 8, 12)
+        gable(s, 120, 74, 10, 14)
+        gable(s, 30, 150, 9, 11)
+        gable(s, 150, 30, 12, 9)
+
+    dsm, dtm = rasters(tmp_path, paint)
+    one = find_unmapped_buildings_in_pieces(dsm, dtm, WINDOW, mapped=[], piece=80, overlap=40, workers=1)
+    many = find_unmapped_buildings_in_pieces(dsm, dtm, WINDOW, mapped=[], piece=80, overlap=40, workers=4)
+    assert len(one) == 4 and many == one

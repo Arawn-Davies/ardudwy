@@ -130,3 +130,13 @@ test("resolve: two passing through each other on single track, caught in sight (
   resolve(line, inLoop, [8000, 12000]);
   expect(inLoop[1].t.along).toBe(10000);
 });
+
+test("an oncoming train far out of sight isn't held: the one in sight is gone long before it could get there", () => {
+  // the up train past the loop, in sight; the down train 6 km beyond the edge of sight. Held there, it'd stand
+  // miles off for nothing, and once it had stood a while be put on past what you can see: never seen at all
+  // (Harlech's down trains, held from beyond Barmouth by each up train leaving Harlech's loop)
+  const ls = limits(line, [train(10500, 1), train(18000, -1)], [8000, 12000]);
+  expect(ls).toEqual([undefined, undefined]);
+  // coming up to the edge of sight, it's held as before
+  expect(limits(line, [train(10500, 1), train(13000, -1)], [8000, 12000])[1]).toBe(13000);
+});

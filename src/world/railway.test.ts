@@ -179,14 +179,14 @@ test("trimRailway keeps a loop whole", () => {
 });
 
 // the built world's railway (public/world is built by the pipeline, not kept in git: checked where it's there)
-const realRailway = Object.values(import.meta.glob("../../public/world/railway.json", { eager: true, import: "default" }))[0];
-test.skipIf(!realRailway)("the real railway: Harlech's and Porthmadog's loops, about 3.4 m apart, down trains on the Down Loop", () => {
+const realRailway = Object.values(import.meta.glob("../../public/regions/gogledd-cymru/railway.json", { eager: true, import: "default" }))[0];
+test.skipIf(!realRailway)("the real railway: Porthmadog's, Harlech's and Barmouth's loops, about 3.4 m apart, down trains on the Down Loop", () => {
   const r = parseRailway(realRailway);
-  expect(r.loops).toHaveLength(2);
+  expect(r.loops).toHaveLength(3);
   expect(r.sidings.length).toBeGreaterThanOrEqual(1);
   for (const [k, l] of r.loops.entries()) {
     expect(l.length).toBeGreaterThan(330);
-    expect(l.length).toBeLessThan(420);
+    expect(l.length).toBeLessThan(k === 2 ? 560 : 420); // (Barmouth's is the long one, ≈540 m)
     const mid = roadAt(r, (l.from + l.to) / 2, k), main = trackAt(r, (l.from + l.to) / 2);
     expect(Math.hypot(mid.x - main.x, mid.z - main.z)).toBeGreaterThan(2.5);
     expect(Math.hypot(mid.x - main.x, mid.z - main.z)).toBeLessThan(5);
@@ -215,4 +215,12 @@ test("a limit beyond the next station changes nothing; one at the train's own pl
   expect(b.along).toBeCloseTo(a.along, 5);
   expect(held.along).toBe(10);
   expect(held.speed).toBe(0);
+});
+
+test("a region with no railway (its file's line empty, as the pipeline writes it) has none: not a broken file", async () => {
+  const { hasRailway } = await import("./railway");
+  expect(hasRailway({ line: [], stations: [], platforms: [] })).toBe(false);
+  expect(hasRailway({})).toBe(false);
+  expect(hasRailway(null)).toBe(false);
+  expect(hasRailway({ line: [0, 0, 100, 0], stations: [] })).toBe(true);
 });

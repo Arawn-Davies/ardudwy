@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { createPlayer, goneDown, look } from "./port";
+import { createPlayer, goneDown, look, teleport } from "./port";
 
 const places = { places: [{ name: "Harlech", kind: "town", x: 0, z: 0 }], areas: [] };
 const flat = () => 10;
@@ -310,4 +310,114 @@ test("your car is parked on dry ground, never in a lake beside you (the reservoi
   expect(car, "your car's on the map").toBeDefined();
   expect(car![0], "west of the lake's edge, with room for its length across it").toBeLessThan(1 - 0.9);
   setWater({ water: [] });
+});
+
+test("natively, a carriage's ceiling lights and lit window band glow after dark even if first seen by day", async () => {
+  const THREE = await import("three");
+  const { meshShape } = await import("./port");
+  const { buildTrainCar } = await import("../world/trainService");
+  const car = buildTrainCar(false); // (as built: by day, nothing emissive)
+  for (const name of ["ceilingLights", "trainWindows"]) expect(meshShape(car.getObjectByName(name) as InstanceType<typeof THREE.Mesh>).glow, name).toBe(1);
+  expect(meshShape(car.getObjectByName("trainWindowsInside") as InstanceType<typeof THREE.Mesh>).glow).toBe(0); // (the glass from inside: never)
+});
+
+test("natively, a building behind you stops the camera this side of its wall, as the web game's", async () => {
+  const { setSolids } = await import("./port");
+  setSolids(blocksBin([{ f: square(-10, 1.5, 10, 12), top: 30 }]), 64);
+  const p = createPlayer(0, 0, flat, places);
+  let v = p.step(still, 1 / 60);
+  for (let k = 0; k < 30; k++) v = p.step(still, 1 / 60);
+  expect(v.camera.z).toBeLessThan(1.5);
+  setSolids(blocksBin([]), 64);
+});
+
+test("natively, you get into a boat from the bank, it goes where you steer it, and you get out over the side", async () => {
+  // the sea west of x = -1291 by Harlech beach, its dinghies moored there (boats/moorings.json)
+  const shore = (x: number) => (x < -1291 ? -3 : 2);
+  const p = createPlayer(-1289.5, -174.5, shore, places);
+  for (let k = 0; k < 10; k++) p.step(still, 1 / 60);
+  expect(p.step(still, 1 / 60).hint).toMatch(/boat|dinghy/i);
+  let v = p.step({ ...still, use: true }, 1 / 60);
+  for (let k = 0; k < 5; k++) v = p.step(still, 1 / 60);
+  const at = { x: v.x, z: v.z };
+  expect(Math.hypot(at.x + 1293.5, at.z + 174.5)).toBeLessThan(2.5); // (sat in it)
+  // W, turned out to sea (A/D steers): it goes, and you with it, sat in it, the camera behind it
+  for (let k = 0; k < 60 * 6; k++) v = p.step({ ...still, moveY: -1, moveX: k < 120 ? -1 : 0 }, 1 / 60);
+  expect(Math.hypot(v.x - at.x, v.z - at.z)).toBeGreaterThan(8);
+  expect(v.x).toBeLessThan(-1291);
+  expect(Math.hypot(v.camera.x - v.x, v.camera.z - v.z)).toBeGreaterThan(4);
+  // out: no dry land beside it out there, so over the side, swimming
+  v = p.step({ ...still, use: true }, 1 / 60);
+  for (let k = 0; k < 30; k++) v = p.step(still, 1 / 60);
+  expect(v.x).toBeLessThan(-1291);
+  v = p.step({ ...still, moveY: -1 }, 1 / 60);
+  expect(v.mode).toBe("walk");
+});
+
+test("natively, teleported (the console, the map, the menu, coming round) from a boat, you're out of it and there", () => {
+  const shore = (x: number) => (x < -1291 ? -3 : 2);
+  const p = createPlayer(-1290.5, -180.5, shore, places); // (by the second dinghy: earlier tests left a car by the first)
+  for (let k = 0; k < 10; k++) p.step(still, 1 / 60);
+  let v = p.step({ ...still, use: true }, 1 / 60);
+  for (let k = 0; k < 5; k++) v = p.step(still, 1 / 60);
+  expect(v.hint).toMatch(/go and steer/i); // (sat in it)
+  teleport(-1200, -150);
+  for (let k = 0; k < 10; k++) v = p.step(still, 1 / 60);
+  expect(Math.hypot(v.x + 1200, v.z + 150)).toBeLessThan(1);
+  // and walking off from there on foot, not steering a boat
+  for (let k = 0; k < 60; k++) v = p.step({ ...still, moveY: -1 }, 1 / 60);
+  expect(Math.hypot(v.x + 1200, v.z + 150)).toBeGreaterThan(1);
+  expect(Math.hypot(v.x + 1200, v.z + 150)).toBeLessThan(12);
+});
+
+test("natively, in the yacht A takes the sail down, once a press, and sets it again", () => {
+  // Porthmadog harbour, the yacht moored at (-1215, -7086) (boats/moorings.json); the quay east of x = -1212
+  const harbour = (x: number) => (x < -1212 ? -3 : 2);
+  const p = createPlayer(-1210.5, -7086, harbour, places);
+  for (let k = 0; k < 10; k++) p.step(still, 1 / 60);
+  expect(p.step(still, 1 / 60).hint).toMatch(/yacht/i);
+  let v = p.step({ ...still, use: true }, 1 / 60);
+  for (let k = 0; k < 300; k++) v = p.step(still, 1 / 60); // (the hint of getting in gone)
+  v = p.step({ ...still, jump: true }, 1 / 60);
+  v = p.step({ ...still, jump: true }, 1 / 60); // (held: still only the once)
+  expect(v.hint).toMatch(/sail down/i);
+  v = p.step(still, 1 / 60);
+  v = p.step({ ...still, jump: true }, 1 / 60);
+  expect(v.hint).toMatch(/set the sail/i);
+});
+
+test("natively, a waypoint set on the big map is shown with the way there and its distance; again on it clears it; reaching it clears it", async () => {
+  const { waypointAt, mapWay, hud } = await import("./port");
+  const p = createPlayer(0, 0, flat, places);
+  const v = p.step(still, 1 / 60); // (wherever you've been put: an earlier test's save may move you)
+  const x = Math.round(v.x) + 300, z = Math.round(v.z);
+  waypointAt(x, z, 10);
+  p.step(still, 1 / 60);
+  const w = JSON.parse(mapWay()) as { at: number[] | null; route: number[] };
+  expect(w.at).toEqual([x, z]);
+  expect(w.route.slice(-2), "the way there ends at it").toEqual([x, z]);
+  expect(JSON.parse(hud()).waypoint).toBe("Waypoint 300 m");
+  waypointAt(x + 2, z + 1, 10);
+  expect(JSON.parse(mapWay()).at, "a second click on it clears it").toBeNull();
+  expect(JSON.parse(hud()).waypoint).toBe("");
+  waypointAt(Math.round(v.x) + 5, z, 1);
+  p.step(still, 1 / 60);
+  expect(JSON.parse(mapWay()).at, "standing at it: arrived").toBeNull();
+});
+
+test("natively, the big map's road labels are the web map's (roadLabels.ts), for the roads the port holds", async () => {
+  const { mapRoadLabels } = await import("./port");
+  const labels = JSON.parse(mapRoadLabels(0, 0, 1000, 1000, 7)) as unknown[];
+  expect(Array.isArray(labels)).toBe(true);
+});
+
+test("natively, the flight between regions is the web game's (crossing.ts): its fade, its scene, its clouds", async () => {
+  const { crossingFrame } = await import("./port");
+  const { crossingAt, cloudsAt } = await import("../region/crossing");
+  const f = JSON.parse(crossingFrame(2.5, 1280, 1)) as { black: number; scene: number; go: boolean; clouds: number[] };
+  const want = crossingAt(2.5);
+  expect([f.black, f.scene, f.go]).toEqual([want.black, want.scene, want.go]);
+  const c = cloudsAt(1, 1, 1280);
+  expect(f.clouds.length).toBe(c.length * 4);
+  expect(f.clouds[0]).toBeCloseTo(c[0].x, 0);
 });

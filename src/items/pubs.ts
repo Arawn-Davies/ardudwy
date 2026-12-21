@@ -1,17 +1,13 @@
+import { region } from "../region/active";
+
 /**
- * Pubs and bars. They stand where OpenStreetMap has a pub or bar in Harlech
- * (amenity=pub/bar, plus the restaurant-bar on Ffordd Newydd), identified by
- * the OSM id of the building they occupy; the names are made up.
+ * Pubs and bars: the region's (each the OpenStreetMap id of the building it's in, and its name), none if it has
+ * none.
  */
 
 export type Pub = { building: number; name: string };
 
-export const PUBS: Pub[] = [
-  { building: 967247967, name: "Yr Hebog" }, // at the crossroads
-  { building: 1530802130, name: "Tafarn y Graig" }, // down at the bottom of the hill
-  { building: 967401077, name: "Y Llong Lwyd" },
-  { building: 967351694, name: "Bar y Seren" },
-];
+export const PUBS: Pub[] = region().pubs ?? [];
 
 export type Drink = { id: string; name: string; price: number; units: number };
 

@@ -1,13 +1,45 @@
+import { region } from "../region/active";
+import type { Circuit } from "../region/api";
 import { AIRCRAFT, type AircraftKind } from "./types";
 
 /**
- * Aircraft from Llanbedr airfield (light aircraft mostly, now and then an airliner): they take off northwards, fly a
- * circuit over Harlech and the bay, and come back to land. One flight in a
+ * Aircraft from the region's airfield (light aircraft mostly, now and then an airliner): they take off, fly a
+ * circuit over the town and out, and come back to land. One flight in a
  * hundred is different: it dives on wherever you are.
  */
 
-/** Llanbedr airfield, about 5 km south of the castle, in world metres; runway roughly 350 degrees. */
-export const AIRFIELD = { x: -980, z: 5340, heading: 0.17 };
+/** The region's airfield, in world metres (its runway's heading; airport.ts sets it from the built airfield):
+ * where a new game starts if the region has none. */
+export const AIRFIELD = { ...(region().airfield?.at ?? { x: region().start.x, z: region().start.z, heading: 0 }) };
+/** A circuit laid round an airfield at `at` as Llanbedr's is round it: for a region with an airfield but no circuit
+ * of its own. */
+const circuitRound = (at: { x: number; z: number }): Circuit => ({
+  over: { x: [at.x + 380, at.x + 1380], z: [at.z - 5740, at.z - 4740] },
+  out: { x: [at.x - 3020, at.x - 1020], z: [at.z - 8340, at.z - 4340] },
+  roundX: [at.x - 1520, at.x - 520],
+});
+
+/**
+ * A flight's waypoints from the airfield at `at` (`rand` in [0, 1)): over the town, out (over the sea), round at the
+ * far end, the final approach, and down. The region's own `circuit` is in world metres, a jet's widened about the
+ * origin (as Llanbedr's always was); without one, a circuit round the airfield, a jet's widened about the airfield.
+ */
+export function circuitPoints(circuit: Circuit | undefined, at: { x: number; z: number; heading: number }, jet: boolean, rand: () => number): { x: number; z: number }[] {
+  const r = (lo: number, hi: number) => lo + rand() * (hi - lo);
+  const c = circuit ?? circuitRound(at);
+  const about = circuit ? { x: 0, z: 0 } : at;
+  // the jets fly a far wider circuit (they turn much more slowly), with a long final approach
+  const wide = jet ? 3 : 1;
+  const final = jet ? 9000 : 2500;
+  const widen = (x: number, z: number) => ({ x: about.x + (x - about.x) * wide, z: about.z + (z - about.z) * wide });
+  return [
+    widen(r(...c.over.x), r(...c.over.z)), // over the town (or further, for a jet)
+    widen(r(...c.out.x), r(...c.out.z)), // out (over the sea)
+    { x: widen(r(...c.roundX), 0).x, z: at.z + final + r(1000, 3000) }, // round to the far end
+    { x: at.x - Math.sin(at.heading) * -final, z: at.z + Math.cos(at.heading) * final }, // final approach
+    { x: at.x, z: at.z },
+  ];
+}
 export const CRASH_CHANCE = 0.01;
 
 // cruise, climb, turn and height by kind: see types.ts
@@ -38,18 +70,7 @@ export function flightKind(r: number): AircraftKind {
 /** A new flight starting on the runway; `rand` gives numbers in [0, 1). */
 export function newFlight(seed: number, rand: () => number, kind: AircraftKind = flightKind(rand())): Plane {
   const crash = rand() < CRASH_CHANCE;
-  const r = (lo: number, hi: number) => lo + rand() * (hi - lo);
-  // the jets fly a far wider circuit (they turn much more slowly), with a long final approach
-  const jet = kind !== "light";
-  const wide = jet ? 3 : 1;
-  const final = jet ? 9000 : 2500;
-  const route = [
-    { x: r(-600, 400) * wide, z: r(-400, 600) * wide }, // over the town (or the bay, for a jet)
-    { x: r(-4000, -2000) * wide, z: r(-3000, 1000) * wide }, // out over the bay
-    { x: r(-2500, -1500) * wide, z: AIRFIELD.z + final + r(1000, 3000) }, // round to the south
-    { x: AIRFIELD.x - Math.sin(AIRFIELD.heading) * -final, z: AIRFIELD.z + Math.cos(AIRFIELD.heading) * final }, // final approach, from the south
-    { x: AIRFIELD.x, z: AIRFIELD.z },
-  ];
+  const route = circuitPoints(region().airfield?.circuit, AIRFIELD, kind !== "light", rand);
   void seed;
   return { kind, x: AIRFIELD.x, y: 0, z: AIRFIELD.z, heading: AIRFIELD.heading, speed: 0, phase: "roll", route, leg: 0, crash };
 }

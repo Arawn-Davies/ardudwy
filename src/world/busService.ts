@@ -7,6 +7,8 @@ import type { Places } from "./districts";
 import { nearestAlong, PLATFORM_WIDTH, type Railway, type Station, stationSpot } from "./railway";
 import { signBoard } from "./signBoard";
 import { boardFor, hhmm } from "./timetable";
+import { region } from "../region/active";
+import type { BusEncounter } from "../region/api";
 
 /**
  * The buses: a stop at every station (where the rail replacement coach calls) and on the main road
@@ -17,16 +19,8 @@ import { boardFor, hhmm } from "./timetable";
 
 export type BusStop = { x: number; z: number; name: string; station?: string; waiting: ReturnType<typeof buildHumanFigure>[]; spokeHour: number };
 
-export const ENCOUNTERS: { say: string; cash?: number; sanity?: number }[] = [
-  { say: "Bus is forty minutes late. Again. I could've walked to Porthmadog by now." },
-  { say: "Want half my pasty? I can't finish it.", sanity: 4 },
-  { say: "Got fifty pee for the bus? I'm short.", cash: -1 },
-  { say: "Rail replacement bus, is it? I'll believe it when I see it." },
-  { say: "Found this on the seat. Not mine. Have it.", cash: 5 },
-  { say: "My nain waited here in 1974. Same bus, I reckon." },
-  { say: "You look like you need a lift. My cousin's got a van. Don't ask what's in the back." },
-  { say: "Sheep got on the bus last week. Driver let it ride to Talsarnau." },
-];
+/** What people waiting at a stop say or do (the region's; a plain one if it has none). */
+export const ENCOUNTERS: BusEncounter[] = region().busEncounters ?? [{ say: "Bus is late again." }];
 
 /** m/s: how fast a replacement coach goes. */
 export const COACH_SPEED = 12;
@@ -341,7 +335,9 @@ export type Coach = {
  * The rail replacement coaches: one sent out by road, station to station, for each train cancelled (a
  * coach is reused once its run is done); each added with `add`.
  */
-export function createCoaches(graph: DriveGraph, ground: (x: number, z: number) => number, add: (o: THREE.Object3D) => void) {
+export function createCoaches(graph: DriveGraph | (() => DriveGraph), ground: (x: number, z: number) => number, add: (o: THREE.Object3D) => void) {
+  // (the roads held now: a getter, as they change with the sectors; a coach already on its way keeps its path)
+  const roads = typeof graph === "function" ? graph : () => graph;
   const coaches: Coach[] = [];
   return {
     coaches,
@@ -355,7 +351,7 @@ export function createCoaches(graph: DriveGraph, ground: (x: number, z: number) 
       const stops: number[] = [];
       const names: string[] = [];
       for (let i = 0; i + 1 < calls.length; i++) {
-        const leg = routeBetween(graph, calls[i], calls[i + 1]);
+        const leg = routeBetween(roads(), calls[i], calls[i + 1]);
         if (!leg) continue;
         if (!path.length) names.push(calls[i].name);
         if (path.length) leg.shift();

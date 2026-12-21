@@ -65,3 +65,14 @@ test("airliners fly their wider circuit and come back to land too", () => {
     expect(top).toBeGreaterThan(140); // a jet's cruise, not a light aircraft's
   }
 });
+
+test("a circuit round an airfield far from the origin stays round it, a jet's widened about the airfield", async () => {
+  const { circuitPoints } = await import("./planes");
+  const at = { x: 20000, z: -30000, heading: 0 };
+  const mid = () => 0.5;
+  for (const jet of [false, true]) {
+    const route = circuitPoints(undefined, at, jet, mid);
+    // every waypoint within the circuit's reach of the airfield (a jet's three times as wide), none near the origin
+    for (const p of route) expect(Math.hypot(p.x - at.x, p.z - at.z)).toBeLessThan(jet ? 30000 : 12000);
+  }
+});

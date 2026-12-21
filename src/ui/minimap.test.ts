@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { toMap } from "./minimap";
+import { BAKE_PIXELS, mapImageFits, toMap } from "./minimap";
 
 test("the player is at the middle of the map", () =>
   expect(toMap(100, -50, { x: 100, z: -50 }, 300, 200)).toEqual({ px: 100, py: 100 }));
@@ -26,4 +26,14 @@ test("the large map zooms in and out between a street and the whole coast, a ste
   expect(BIG_RANGE_MIN).toBeLessThanOrEqual(250); // close enough to pick out each house
   expect(BIG_RANGE_MAX).toBeGreaterThanOrEqual(10000); // far enough to see Llanbedr and Talsarnau
   expect(BIG_DETAIL_BELOW).toBeGreaterThan(BIG_RANGE_MIN);
+});
+
+// --- the whole region's map picture (the bake's map.png) ---
+test("the bake's map picture is used only if it is of this world's extent, at the bake's scale (a stale one is left)", () => {
+  const extent = { x0: -2048, z0: -1024, x1: 2048, z1: 1024 }; // 4096 x 2048 m: under the pixel budget, 1 px/m
+  expect(mapImageFits({ width: 4096, height: 2048 }, extent)).toBe(true);
+  expect(mapImageFits({ width: 4096, height: 1800 }, extent)).toBe(false); // (before an area was added)
+  const big = { x0: 0, z0: 0, x1: 40000, z1: 30000 }; // over the budget: the scale comes down to fit
+  const s = Math.sqrt(BAKE_PIXELS / (40000 * 30000));
+  expect(mapImageFits({ width: Math.ceil(40000 * s), height: Math.ceil(30000 * s) }, big)).toBe(true);
 });

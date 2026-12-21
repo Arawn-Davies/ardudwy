@@ -81,3 +81,11 @@ test("parseManifest reads the optional barriers file", () => {
   expect(parseManifest({ ...good, barriers: { file: "barriers.json" } }).barriers).toEqual({ file: "barriers.json" });
   expect(parseManifest(good).barriers).toBeUndefined();
 });
+
+test("parseManifest keeps the far level (its file, samples and cover), and rejects one without samples", () => {
+  const far = { file: "far.bin", samples: 17, cover: { file: "far_cover.bin", samples: 17 } };
+  expect(parseManifest({ ...good, far }).far).toEqual(far);
+  expect(parseManifest({ ...good, far: { file: "far.bin", samples: 17 } }).far).toEqual({ file: "far.bin", samples: 17 });
+  expect(parseManifest(good).far).toBeUndefined();
+  expect(() => parseManifest({ ...good, far: { file: "far.bin" } })).toThrow(/far/);
+});

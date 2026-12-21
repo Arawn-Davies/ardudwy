@@ -33,7 +33,7 @@ test("a departure board stands beside the line, on the station's side, and faces
   expect(Math.cos(spot.facing)).toBeCloseTo(0, 5);
 });
 
-const realRail = Object.values(import.meta.glob("../../public/world/railway.json", { eager: true, import: "default" }))[0];
+const realRail = Object.values(import.meta.glob("../../public/regions/gogledd-cymru/railway.json", { eager: true, import: "default" }))[0];
 test.skipIf(!realRail)("a departure board stands on its platform, not on the track", () => {
   const r = parseRailway(realRail);
   for (const b of boardSpots(r)) {
@@ -42,4 +42,16 @@ test.skipIf(!realRail)("a departure board stands on its platform, not on the tra
       expect(Math.hypot(b.x - p.x, b.z - p.z), b.name).toBeGreaterThanOrEqual(2.5);
     }
   }
+});
+
+test("a coach sent after the roads held have changed (you've gone on to another sector) goes by the new roads", async () => {
+  const { createCoaches } = await import("./busService");
+  const { buildDriveGraph } = await import("../npc/traffic");
+  const road = (id: string, points: number[]) => ({ id, kind: "primary", width: 7, points });
+  let graph = buildDriveGraph([road("1:0", [0, 0, 500, 0])]); // the start: a road here only
+  const coaches = createCoaches(() => graph, () => 0, () => {});
+  graph = buildDriveGraph([road("2:0", [5000, 0, 5800, 0])]); // gone east: the roads there
+  coaches.sendVia([{ x: 5000, z: 0, name: "A" }, { x: 5800, z: 0, name: "B" }], "test", false);
+  expect(coaches.coaches.length, "sent: by the roads held now").toBe(1);
+  expect(coaches.coaches[0].path.at(-1)!.x).toBeGreaterThan(5700);
 });

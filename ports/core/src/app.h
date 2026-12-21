@@ -4,6 +4,7 @@
 // A port's shell (ports/sdl/) gives it a GL context, the controller and the time, and calls frame().
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -23,9 +24,10 @@
 struct AppConfig {
   std::string worldDir;     // the baked world (pack.json, pack.bin, floor.bin) and places.json, ending in '/'
   std::string logicSource;  // the logic bundle's text
+  std::string region;       // the region played (its pack's id: the logic's ?region=); empty: the default
   std::string fontFile;     // a TrueType font for the HUD
   std::string lang = "en";
-  float startX = 109, startZ = 140;  // Harlech
+  float startX = NAN, startZ = NAN;  // where a new game starts (not given: the region's)
   float startYaw = NAN;              // facing (radians), if given
   float startMinutes = -1;           // the time of day to start at (-1: mid-morning)
   /** Where the game, the settings and God Mode are kept, ending in '/' (empty: nothing kept, as in shots). */
@@ -59,7 +61,10 @@ class App {
   /** The ground round the start is read before play, so the world is always ready. */
   bool worldReady() const { return true; }
   /** Quit Game was chosen in the menu. */
-  bool quit() const { return menu_.quit; }
+  bool quit() const { return menu_.quit || !travelTo_.empty(); }
+  /** Flown past this region's edge: the region to go to (the host starts it, what you carry left for it in the
+   * save folder's travel.json); empty otherwise. */
+  const std::string& travelTo() const { return travelTo_; }
 
  private:
   struct Drawn {
@@ -76,12 +81,27 @@ class App {
   void upload(LoadedUnit& u);
   void stream(float x, float z);
   float floorAt(float x, float z) const;
+  /** A world in sectors: hold those round (x, z) (read the new ones, let the far ones go, and the script merges them). */
+  void holdSectors(float x, float z, bool now);
+  /** Whether a unit is read in and let go by how far you are from it (else it's there from the start). */
+  static bool byDistance(const PackUnit& u);
+  /** The sectors read indexed for up to `ms` (0: all), and the held sectors laid out again once they're done. */
+  void relayerIfReady(double ms);
+ public:
+  /** What's held just now, MB: the script's heap, the GPU's buffers, the 2 m floor (the bench prints it). */
+  std::string memoryReport() const;
+ private:
+  static constexpr double SECTOR_WORK_MS = 4;
   void hud(int width, int height);
   void drawMenu(int width, int height);
   void drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels);
   /** The places named on the large map, as the web game's: the towns and villages always, the rest closer in,
    * none over another, outlined to read over anything. */
   void drawPlaceNames(float cx, float cz, float range, float x0, float y0, float w, float h);
+  /** The way to the waypoint and its flag (on the round corner map, pinned to the rim when off it). */
+  void drawWay(float cx, float cz, float range, float x0, float y0, float w, float h, bool round);
+  /** The roads' names along them and their numbers' shields (src/ui/roadLabels.ts), where there's room. */
+  void drawRoadLabels(float cx, float cz, float range, float x0, float y0, float w, float h);
   /** The markers' names on the large map, after the places', wherever there's room (none over another). */
   void drawMarkNames(float cx, float cz, float range, float x0, float y0, float w, float h);
   std::vector<glm::vec4> taken_;  // (the large map's names: each one's box, so none is drawn over another)
@@ -106,16 +126,41 @@ class App {
   std::unique_ptr<MapView> map_;
   PostFX post_;
   std::vector<Unit> units_;
+  // the world held by sector (sectors.json): its folder, each held sector's tiles (its floor), and when last looked
+  std::string worldDir_;
+  std::string saveDir_;           // (travel.json kept there between regions)
+  std::string travelGoing_;       // the region you're flying to, while its name shows
+  float travelClock_ = 0;         // how long it's shown
+  std::string travelTo_;          // set once it's shown: time to go
+  float fade_ = 0;                // the screen faded to black (0 to 1): in from black as you arrive
+  Script::Crossing crossing_;     // the flight between regions, as you leave (src/region/crossing.ts)
+  int screenW_ = 1280;
+  void drawCrossing(int width, int height);
+  bool sectored_ = false;
+  std::unordered_map<std::string, std::vector<std::pair<int, int>>> sectorTiles_;
+  float sinceSectors_ = 0;
+  // the chunk units by where they are (UNIT_CELL metres square), so each frame looks only at those near the camera
+  // and those read in or shown, never every unit in the map; and the stand-ins hidden last frame, to show again
+  std::unordered_map<int64_t, std::vector<int>> unitCells_;
+  float maxUnitRange_ = 0;
+  std::vector<int> activeUnits_;
+  std::vector<int> hiddenStandIns_;
+  std::vector<int> fixedUnits_;  // the units there from the start (not by distance), in the pack's order
+  std::vector<int> drawOrder_;   // this frame's: those and the stream's active ones, merged
   Mesh sea_;
   std::unordered_map<int, Mesh> moverShapes_;     // your figure's and your car's pieces, by id
   std::unordered_map<int, Instanced> movers_;     // and where each is this frame
   std::vector<Mesh> townShapes_;  // the people's body parts and the cars' pieces
   std::vector<Instanced> town_;   // and everyone and everything near, a shape at a time
   float seaLevel_ = 0;
+  std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();  // the water's clock
+  bool groundFilled_ = false;  // the water's ground window, and where it was filled round
+  glm::vec2 groundAt_{0};
   View view_;
   Sky sky_;
   MenuView menu_;
   std::vector<Script::Mark> marks_;  // the maps' markers, refreshed a few times a second
+  Script::Way way_;                  // the waypoint and the way there (src/ui/waypoint.ts), with the markers
   float marksAge_ = 1;
   std::vector<Script::Board> boards_;  // the departure boards near you, refreshed each second
   float boardsAge_ = 1;

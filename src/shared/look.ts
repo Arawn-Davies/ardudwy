@@ -1,10 +1,16 @@
+import { region } from "../region/active";
+
 /**
  * How the world looks and where the sea is: shared by the web game and the Switch port (which reads
  * them through the logic bundle), so the two can't drift apart.
  */
 
-/** Metres above ordnance datum: the sea's surface. */
-export const SEA_LEVEL = 0.4;
+/** Metres above ordnance datum: the sea's surface (the region's). */
+export const SEA_LEVEL = region().seaLevel;
+/** The water's depth is read from a window of ground heights round the camera (world/waterLook.ts): this many
+ * on a side, this many metres apart (4 km across). */
+export const WATER_WINDOW_SIZE = 128;
+export const WATER_WINDOW_STEP = 32;
 
 /** Ground colours by land-cover class name (sRGB). Unknown classes are drawn as grass. */
 export const COVER_COLOURS: Record<string, number> = {

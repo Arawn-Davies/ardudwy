@@ -80,15 +80,24 @@ def prepare_areas(ways: list) -> list:
     return out
 
 
-def areas_on_tile(areas: list, tx: int, tz: int, cfg: WorldConfig) -> list:
-    """The prepared areas touching tile (tx, tz), in the order they're painted."""
+def area_index(areas: list, cfg: WorldConfig) -> dict:
+    """The prepared areas by the tiles they reach (grid.tile_index), for areas_on_tile."""
+    from .grid import tile_index
+
+    return tile_index([(e0 - cfg.origin_e, cfg.origin_n - n1, e1 - cfg.origin_e, cfg.origin_n - n0) for e0, e1, n0, n1 in (a[4] for a in areas)], cfg.tile_size)
+
+
+def areas_on_tile(areas: list, tx: int, tz: int, cfg: WorldConfig, index: dict | None = None) -> list:
+    """The prepared areas touching tile (tx, tz), in the order they're painted. With `index` (area_index), only
+    the areas listed on the tile are looked at."""
     e0, n0 = tile_origin_bng(tx, tz, cfg)
     span = cfg.tile_size
-    hits = [a for a in areas if not (a[4][1] < e0 or a[4][0] > e0 + span or a[4][3] < n0 - span or a[4][2] > n0)]
+    pool = areas if index is None else [areas[k] for k in index.get((tx, tz), ())]
+    hits = [a for a in pool if not (a[4][1] < e0 or a[4][0] > e0 + span or a[4][3] < n0 - span or a[4][2] > n0)]
     return sorted((a[0], a[1], a[2], a[3], a[5] if len(a) > 5 else []) for a in hits)
 
 
-def build_landcover(tx: int, tz: int, cfg: WorldConfig, heights: np.ndarray, ways: list | None = None, areas: list | None = None) -> np.ndarray:
+def build_landcover(tx: int, tz: int, cfg: WorldConfig, heights: np.ndarray, ways: list | None = None, areas: list | None = None, index: dict | None = None) -> np.ndarray:
     """uint8 (129, 129): sample (j, i) is at tile sample (2 j, 2 i).
 
     `heights` is the tile's 257 x 257 grid in metres; `ways` the snapshot's ways, or `areas` the same
@@ -101,7 +110,7 @@ def build_landcover(tx: int, tz: int, cfg: WorldConfig, heights: np.ndarray, way
 
     if areas is None:
         areas = prepare_areas(ways or [])
-    for _, _, cls, ring, holes in areas_on_tile(areas, tx, tz, cfg):
+    for _, _, cls, ring, holes in areas_on_tile(areas, tx, tz, cfg, index):
         cover[inside_area(ring, holes, ee, nn)] = cls  # (a clearing keeps what's under it)
 
     h = np.asarray(heights, dtype=np.float64)

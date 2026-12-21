@@ -175,7 +175,7 @@ JSValue storageRemove(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv
 
 }  // namespace
 
-Script::Script(const std::string& source, std::function<float(float, float)> floor, const std::string& storage) : floorAt(std::move(floor)), impl_(new Impl) {
+Script::Script(const std::string& source, std::function<float(float, float)> floor, const std::string& storage, const std::string& region) : floorAt(std::move(floor)), impl_(new Impl) {
   storageDir = storage;
   impl_->rt = JS_NewRuntime();
   impl_->ctx = JS_NewContext(impl_->rt);
@@ -190,6 +190,13 @@ Script::Script(const std::string& source, std::function<float(float, float)> flo
     JS_SetPropertyStr(impl_->ctx, ls, "setItem", JS_NewCFunction(impl_->ctx, storageSet, "setItem", 2));
     JS_SetPropertyStr(impl_->ctx, ls, "removeItem", JS_NewCFunction(impl_->ctx, storageRemove, "removeItem", 1));
     JS_SetPropertyStr(impl_->ctx, global, "localStorage", ls);
+    // the region played, as the web game's address names it (src/region/active.ts reads location.search as the
+    // logic loads)
+    if (!region.empty()) {
+      JSValue loc = JS_NewObject(impl_->ctx);
+      JS_SetPropertyStr(impl_->ctx, loc, "search", JS_NewString(impl_->ctx, ("?region=" + region).c_str()));
+      JS_SetPropertyStr(impl_->ctx, global, "location", loc);
+    }
     JS_FreeValue(impl_->ctx, global);
   }
   JSValue r = JS_Eval(impl_->ctx, source.c_str(), source.size(), "logic.js", JS_EVAL_TYPE_GLOBAL);
@@ -354,6 +361,10 @@ View Script::step(const PadInput& pad, float dt) {
   }
   v.fovScale = float(num(ctx, r, "fovScale"));
   {
+    const double n = num(ctx, r, "near");
+    v.nearPlane = n > 0 ? float(n) : 0.5f;  // (an older logic bundle without it: as before)
+  }
+  {
     JSValue f = JS_GetPropertyStr(ctx, r, "filter");
     auto read = [&](const char* name, float* out, int n) {
       JSValue a = JS_GetPropertyStr(ctx, f, name);
@@ -453,6 +464,100 @@ int Script::setSolids(const std::vector<uint8_t>& bytes, float tileSize) {
   JS_ToInt32(ctx, &n, r);
   JS_FreeValue(ctx, r);
   return n;
+}
+
+int Script::setSectors(const std::string& json, float radius) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[2] = {JS_NewString(ctx, json.c_str()), JS_NewFloat64(ctx, radius)};
+  JSValue r = callMethod(ctx, impl_->game, "setSectors", 2, args);
+  int32_t n = 0;
+  JS_ToInt32(ctx, &n, r);
+  JS_FreeValue(ctx, r);
+  return n;
+}
+
+std::string Script::travelPending() {
+  JSContext* ctx = impl_->ctx;
+  JSValue r = callMethod(ctx, impl_->game, "travelPending", 0, nullptr);
+  const char* s = JS_ToCString(ctx, r);
+  std::string out = s ? s : "";
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, r);
+  return out;
+}
+
+bool Script::arrive(const std::string& text) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[1] = {JS_NewString(ctx, text.c_str())};
+  JSValue r = callMethod(ctx, impl_->game, "arrive", 1, args);  // (its arguments freed by callMethod)
+  const bool ok = JS_ToBool(ctx, r) > 0;
+  JS_FreeValue(ctx, r);
+  return ok;
+}
+
+bool Script::groundCut(float out[7]) {
+  JSContext* ctx = impl_->ctx;
+  JSValue r = callMethod(ctx, impl_->game, "groundCut", 0, nullptr);
+  const char* s = JS_ToCString(ctx, r);
+  const std::string text = s ? s : "";
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, r);
+  if (text.empty()) return false;
+  return std::sscanf(text.c_str(), "%f,%f,%f,%f,%f,%f,%f", &out[0], &out[1], &out[2], &out[3], &out[4], &out[5], &out[6]) == 7;
+}
+
+std::string Script::sectorUpdate(float x, float z) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[2] = {JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z)};
+  JSValue r = callMethod(ctx, impl_->game, "sectorUpdate", 2, args);
+  const char* s = JS_ToCString(ctx, r);
+  std::string out = s ? s : "";
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, r);
+  return out;
+}
+
+void Script::addSector(const std::string& key, const std::vector<uint8_t>& solids, const std::string& decks, const std::string& roads, const std::string& buildings) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[5] = {JS_NewString(ctx, key.c_str()), JS_NewArrayBufferCopy(ctx, solids.data(), solids.size()), JS_NewString(ctx, decks.c_str()), JS_NewString(ctx, roads.c_str()), JS_NewString(ctx, buildings.c_str())};
+  JS_FreeValue(ctx, callMethod(ctx, impl_->game, "addSector", 5, args));
+}
+
+void Script::dropSector(const std::string& key) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[1] = {JS_NewString(ctx, key.c_str())};
+  JS_FreeValue(ctx, callMethod(ctx, impl_->game, "dropSector", 1, args));
+}
+
+void Script::relayerSectors(float tileSize) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[1] = {JS_NewFloat64(ctx, tileSize)};
+  JS_FreeValue(ctx, callMethod(ctx, impl_->game, "relayerSectors", 1, args));
+}
+
+size_t Script::heapBytes() const {
+  JSMemoryUsage u;
+  JS_ComputeMemoryUsage(impl_->rt, &u);
+  return size_t(u.malloc_size);
+}
+
+std::string Script::heapReport() const {
+  JSMemoryUsage u;
+  JS_ComputeMemoryUsage(impl_->rt, &u);
+  char out[320];
+  std::snprintf(out, sizeof out, "objects %lldk (%lld MB), strings %lldk (%lld MB), arrays %lldk with %lldk elements, binary %lld MB, props %lld MB, shapes %lld MB",
+                (long long)u.obj_count / 1000, (long long)u.obj_size >> 20, (long long)u.str_count / 1000, (long long)u.str_size >> 20, (long long)u.array_count / 1000,
+                (long long)u.fast_array_elements / 1000, (long long)u.binary_object_size >> 20, (long long)u.prop_size >> 20, (long long)u.shape_size >> 20);
+  return out;
+}
+
+bool Script::sectorWork(double ms) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[1] = {JS_NewFloat64(ctx, ms)};
+  JSValue r = callMethod(ctx, impl_->game, "sectorWork", 1, args);
+  const bool ready = JS_ToBool(ctx, r) > 0;
+  JS_FreeValue(ctx, r);
+  return ready;
 }
 
 int Script::setBuildings(const std::string& json) {
@@ -572,6 +677,57 @@ std::vector<Script::Mark> Script::mapMarks() {
   return out;
 }
 
+Script::Crossing Script::crossingFrame(float t, float width) {
+  JSValue args[2] = {JS_NewFloat64(impl_->ctx, t), JS_NewFloat64(impl_->ctx, width)};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "crossingFrame", 2, args);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const nlohmann::json j = nlohmann::json::parse(s ? s : "{}");
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  Crossing c;
+  c.black = j.value("black", 0.0f);
+  c.scene = j.value("scene", 0.0f);
+  c.go = j.value("go", false);
+  c.dir = j.value("dir", 1.0f);
+  c.since = j.value("since", 0.0f);
+  c.text = j.value("text", "");
+  for (const auto& v : j.value("clouds", nlohmann::json::array())) c.clouds.push_back(v.get<float>());
+  return c;
+}
+
+void Script::waypointAt(float x, float z, float near) {
+  JSValue args[3] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z), JS_NewFloat64(impl_->ctx, near)};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "waypointAt", 3, args));
+}
+
+Script::Way Script::mapWay() {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "mapWay", 0, nullptr);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const nlohmann::json j = nlohmann::json::parse(s ? s : "{}");
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  Way w;
+  if (j.contains("at") && j["at"].is_array()) {
+    w.set = true;
+    w.x = j["at"][0].get<float>();
+    w.z = j["at"][1].get<float>();
+    for (const auto& v : j.value("route", nlohmann::json::array())) w.route.push_back(v.get<float>());
+  }
+  return w;
+}
+
+std::vector<Script::RoadLabel> Script::mapRoadLabels(float cx, float cz, float range, float size, float letter) {
+  JSValue args[5] = {JS_NewFloat64(impl_->ctx, cx), JS_NewFloat64(impl_->ctx, cz), JS_NewFloat64(impl_->ctx, range), JS_NewFloat64(impl_->ctx, size), JS_NewFloat64(impl_->ctx, letter)};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "mapRoadLabels", 5, args);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const nlohmann::json j = nlohmann::json::parse(s ? s : "[]");
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  std::vector<RoadLabel> out;
+  for (const auto& l : j) out.push_back({l[0].get<std::string>(), l[4].get<std::string>(), l[1].get<float>(), l[2].get<float>(), l[3].get<float>()});
+  return out;
+}
+
 std::string Script::loadSettings() {
   JSValue r = callMethod(impl_->ctx, impl_->game, "loadSettings", 0, nullptr);
   const char* s = JS_ToCString(impl_->ctx, r);
@@ -579,6 +735,13 @@ std::string Script::loadSettings() {
   JS_FreeCString(impl_->ctx, s);
   JS_FreeValue(impl_->ctx, r);
   return out;
+}
+
+void Script::regionStart(float& x, float& z) {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "regionStart", 0, nullptr);  // [x, z]
+  x = float(num(impl_->ctx, r, "0"));
+  z = float(num(impl_->ctx, r, "1"));
+  JS_FreeValue(impl_->ctx, r);
 }
 
 bool Script::loadGame(float& x, float& z) {
@@ -670,6 +833,7 @@ HudView Script::hud() {
   h.weapon = j.value("weapon", "");
   h.word = j.value("word", "");
   h.cause = j.value("cause", "");
+  h.waypoint = j.value("waypoint", "");
   return h;
 }
 

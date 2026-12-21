@@ -354,11 +354,16 @@ export function stepTrain(t: Train, r: Railway, dt: number, limit?: number): { a
   return undefined;
 }
 
+/** Metres of line kept past the first and last stations in the built world, as the pipeline's railway.py RUN_ON:
+ * out of sight from them (signalling.ts SIGHT and its edge), so trains come and go unseen, and the signals
+ * have line to hold one on out of sight (at 1500 m four trains locked round Porthmadog's loop). */
+export const RUN_ON = 3000;
+
 /**
  * The line cut down to the stations `keep` accepts (those in the built world), running `beyond` metres
  * past the first and last of them, so trains and timetables never set off into the unbuilt distance.
  */
-export function trimRailway(r: Railway, keep: (x: number, z: number) => boolean, beyond = 300): Railway {
+export function trimRailway(r: Railway, keep: (x: number, z: number) => boolean, beyond = RUN_ON): Railway {
   const kept = r.stations.filter((s) => keep(s.x, s.z));
   if (kept.length < 2) return r;
   let from = Math.max(0, kept[0].along - beyond);
@@ -389,4 +394,10 @@ export function trimRailway(r: Railway, keep: (x: number, z: number) => boolean,
       return a >= from && a <= to;
     })())).map((sd) => sd.points),
   });
+}
+
+/** Whether a railway file has a line at all (a region without one has its file, its line empty). */
+export function hasRailway(json: unknown): boolean {
+  const line = (json as { line?: unknown } | null)?.line;
+  return Array.isArray(line) && line.length >= 4;
 }

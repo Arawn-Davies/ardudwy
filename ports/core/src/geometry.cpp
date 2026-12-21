@@ -43,7 +43,7 @@ Geometry seaMesh(float half, float level) {
   const glm::vec3 c = rgb(LOOK.sea), up(0, 1, 0);
   const int n = 16;  // a grid, so no triangle is enormous
   for (int j = 0; j <= n; j++)
-    for (int i = 0; i <= n; i++) push(g, {-half + 2 * half * i / n, level - 0.2f, -half + 2 * half * j / n}, up, c);
+    for (int i = 0; i <= n; i++) push(g, {-half + 2 * half * i / n, level, -half + 2 * half * j / n}, up, c);  // (at the level the game uses, as the web game's)
   for (int j = 0; j < n; j++)
     for (int i = 0; i < n; i++) {
       const uint32_t a = j * (n + 1) + i, b = a + 1, c2 = a + n + 1, d = c2 + 1;

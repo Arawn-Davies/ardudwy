@@ -11,6 +11,10 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cerrno>
+#if !defined(__SWITCH__) && !defined(_WIN32)
+#include <unistd.h>  // (execv: going to another region)
+#endif
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -19,6 +23,9 @@
 #include <algorithm>
 #include <memory>
 #include <vector>
+#if !defined(__SWITCH__) && !defined(_WIN32)
+#include <csignal>
+#endif
 
 #include "app.h"
 #include "gl.h"
@@ -111,6 +118,12 @@ float axis(SDL_GameController* pad, SDL_GameControllerAxis a) {
   const float v = SDL_GameControllerGetAxis(pad, a) / 32767.0f;
   return v;  // (the dead zone is the shared settings', applied by the logic bundle)
 }
+
+#if !defined(__SWITCH__) && !defined(_WIN32)
+/** Set by SIGUSR1: the running game writes its next frame to its save folder (frame.ppm, and frame.txt for where). */
+volatile std::sig_atomic_t frameWanted = 0;
+extern "C" void wantFrame(int) { frameWanted = 1; }
+#endif
 
 /** The frame as a binary PPM (for checking a build without a screen). */
 void savePpm(const std::string& path, int w, int h) {
@@ -217,6 +230,7 @@ int runBench(App& app, SDL_Window* win, const std::string& viewsFile, const std:
     csv.flush();
     std::printf("bench: %s %dx%d %zu frames, mean %.2f ms (%.0f fps), 95th %.2f ms\n", name.c_str(), w, h, ms.size(), mean,
                 mean > 0 ? 1000 / mean : 0, p95);
+    std::printf("memory: %s %s\n", name.c_str(), app.memoryReport().c_str());
   }
   return 0;
 }
@@ -271,6 +285,7 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (a == "--world" && k + 1 < argc) cfg.worldDir = argv[++k];
+    else if (a == "--region" && k + 1 < argc) cfg.region = argv[++k];  // (its world baked by ports/bake.sh --region)
     else if (a == "--logic" && k + 1 < argc) logic = argv[++k];
     else if (a == "--lang" && k + 1 < argc) {
       cfg.lang = argv[++k];
@@ -316,6 +331,9 @@ int main(int argc, char** argv) {
   // saves and settings: in the player's own app folder (macOS ~/Library/Application Support/Ardudwy, Windows
   // %APPDATA%\Ardudwy), unless --save gave somewhere; not for a check run (a shot or the bench), which
   // mustn't move where the player's game resumes
+#if !defined(__SWITCH__) && !defined(_WIN32)
+  std::signal(SIGUSR1, wantFrame);
+#endif
   if (cfg.saveDir.empty() && shot.empty() && bench.empty())
     if (char* pref = SDL_GetPrefPath("Ardudwy", "Ardudwy")) {
       cfg.saveDir = pref;
@@ -456,6 +474,7 @@ int main(int argc, char** argv) {
 #endif
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 
+  std::string travelTo;  // (flown past this region's edge: the region to start once this one's closed)
   try {
     // the logo while the world loads, with the web game's bar and its line of what's going on, redrawn as
     // the start gets on (App tells us how far, and which line)
@@ -603,6 +622,10 @@ int main(int argc, char** argv) {
             pressed.click = true;  // (the menu's: it's used with the pointer free)
             if (e.button.clicks >= 2) pressed.doubleClick = true;  // (the large map's "go there", as the web game's)
           }
+          if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && app.bigMapOpen() && e.button.button == SDL_BUTTON_RIGHT) {
+            toDrawable(float(e.button.x), float(e.button.y), pointerX, pointerY);
+            pressed.rightClick = true;  // (the large map's waypoint, as the web game's)
+          }
           if (e.type == SDL_MOUSEBUTTONDOWN && !mouseHeld && e.button.button == SDL_BUTTON_LEFT) freeDrag = true;
           if (e.type == SDL_MOUSEBUTTONDOWN) {
             if (!mouseHeld && !app.menuOpen() && !app.bigMapOpen()) {  // (not while the menu or map's up: used with the pointer free)
@@ -722,6 +745,15 @@ int main(int argc, char** argv) {
       }
       app.frame(in, dt, w, h);
       if (app.quit()) running = false;
+      if (!app.travelTo().empty()) travelTo = app.travelTo();
+#if !defined(__SWITCH__) && !defined(_WIN32)
+      if (frameWanted) {  // (kill -USR1: the frame as the player sees it, read back from the game itself)
+        frameWanted = 0;
+        const std::string dir = cfg.saveDir;
+        savePpm(dir + "frame.ppm", w, h);
+        std::ofstream(filePath(dir + "frame.txt")) << app.view().x << " " << app.view().z << " " << app.view().place << "\n";
+      }
+#endif
       if (!shot.empty() && app.worldReady()) shotFrames++;  // (counted once the world is up)
       if (!shot.empty() && shotFrames >= frames) {
         savePpm(shot, w, h);
@@ -746,6 +778,34 @@ int main(int argc, char** argv) {
   SDL_Quit();
 #ifdef __SWITCH__
   romfsExit();
+#endif
+#if !defined(__SWITCH__) && !defined(_WIN32)
+  // flown to another region: this one closed (and not saved again), the game started again in that one, its world
+  // beside this one's (world/ for the default region, world-<id>/ for another), what you carry left in travel.json
+  if (!travelTo.empty()) {
+    std::string base = cfg.worldDir;
+    while (!base.empty() && base.back() == '/') base.pop_back();
+    base = base.substr(0, base.find_last_of('/') + 1);
+    const std::string world = base + (travelTo == "gogledd-cymru" ? "world/" : "world-" + travelTo + "/");
+    std::vector<std::string> args{argv[0]};
+    for (int k = 1; k < argc; k++) {
+      const std::string a = argv[k];
+      if ((a == "--region" || a == "--world") && k + 1 < argc) {
+        k++;
+        continue;
+      }
+      args.push_back(a);
+    }
+    for (const std::string& a : {std::string("--region"), travelTo, std::string("--world"), world}) args.push_back(a);
+    std::vector<char*> cargs;
+    for (std::string& a : args) cargs.push_back(a.data());
+    cargs.push_back(nullptr);
+    std::printf("travel: to %s (%s)\n", travelTo.c_str(), world.c_str());
+    std::fflush(stdout);
+    execv(argv[0], cargs.data());
+    std::fprintf(stderr, "travel: couldn't start %s: %s\n", argv[0], std::strerror(errno));
+    return 1;
+  }
 #endif
   return 0;
 }

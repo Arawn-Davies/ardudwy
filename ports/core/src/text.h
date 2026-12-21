@@ -18,7 +18,9 @@ class Text {
    * clip space (a sign standing where it's put, seen in perspective, not turned to face you). */
   void beginPlane(const glm::mat4& plane);
   /** Write `utf8` at (x, y) pixels from the top left, `size` px tall; `align` 0 left, 1 right, 0.5 centred. */
-  void write(const std::string& utf8, float x, float y, float size, glm::vec3 colour = glm::vec3(1), float align = 0, float alpha = 1);
+  void write(const std::string& utf8, float x, float y, float size, glm::vec3 colour = glm::vec3(1), float align = 0, float alpha = 1, float angle = 0);
+  /** A straight line `width` pixels wide from (ax, ay) to (bx, by), drawn in order with the text. */
+  void line(float ax, float ay, float bx, float by, float width, glm::vec3 colour, float alpha = 1);
   /** A filled panel, `w` x `h` pixels from (x, y), drawn in order with the text. */
   void rect(float x, float y, float w, float h, glm::vec3 colour, float alpha = 1);
   /** How wide `utf8` is at `size` px. */

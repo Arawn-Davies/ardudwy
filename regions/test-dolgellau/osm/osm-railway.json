@@ -1,0 +1,12 @@
+{
+ "crossings": [],
+ "crs": "EPSG:27700",
+ "licence": "ODbL-1.0",
+ "osm_base": "2026-12-19T21:17:47Z",
+ "platforms": [],
+ "rails": [],
+ "retrieved": "2026-12-19",
+ "sidings": [],
+ "source": "OpenStreetMap, via the Overpass API",
+ "stations": []
+}

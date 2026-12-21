@@ -7,15 +7,20 @@ import numpy as np
 
 from .config import WorldConfig
 from .geometry import area as _area
-from .grid import bng_to_world, on_tiles
-from .roads import EDGE_MARGIN, road_kind, tile_extent
-from .roofs import find_unmapped_buildings
+from .grid import _areas, bng_to_world, on_tiles
+from .roads import CARRIAGEWAYS, EDGE_MARGIN, road_kind, tile_extent
+from .parallel import parallel_map
+from .roofs import find_unmapped_buildings_in_pieces
 from .geometry import inside as _inside
 from .terrain import sample_grid
 
 DEFAULT_HEIGHT = 5.0  # metres, where the surface model has no data at all
 MIN_HEIGHT = 2.2
 MAX_HEIGHT = 25.0
+# metres the ground under an outline may fall from its typical level to its lowest: a building is drawn as one
+# block from its lowest ground, so one running far down a hillside (Maentwrog's hydro pipes, mapped as buildings,
+# 350 m down the hill) stood as a slab 100 m tall
+MAX_FALL = 25.0
 STANDING = 1.0  # a cell counts as building if the surface is this far above ground
 HEIGHT_PERCENTILE = 80
 
@@ -64,7 +69,30 @@ MIN_DOOR_DEPTH = 1.2  # metres: as thin as a building with a door may be (its ar
 DOOR_SEARCH = 40.0  # metres: roads further than this do not decide the door
 
 
-def _door(world: list[tuple[float, float]], roads: np.ndarray) -> list[float] | None:
+class RoadSegments:
+    """Road pieces (x0, z0, x1, z1 in world metres) gridded by where they reach, so a building's door is looked for
+    among the pieces near it, not all of a county's million (the rows near kept in their own order)."""
+
+    CELL = 64.0
+
+    def __init__(self, arr: np.ndarray):
+        self.arr = arr
+        cells: dict[tuple[int, int], list[int]] = {}
+        for k, (x0, z0, x1, z1) in enumerate(arr.tolist()):
+            for i in range(math.floor(min(x0, x1) / self.CELL), math.floor(max(x0, x1) / self.CELL) + 1):
+                for j in range(math.floor(min(z0, z1) / self.CELL), math.floor(max(z0, z1) / self.CELL) + 1):
+                    cells.setdefault((i, j), []).append(k)
+        self.cells = cells
+
+    def near(self, x0: float, z0: float, x1: float, z1: float) -> np.ndarray:
+        ks: set[int] = set()
+        for i in range(math.floor(x0 / self.CELL), math.floor(x1 / self.CELL) + 1):
+            for j in range(math.floor(z0 / self.CELL), math.floor(z1 / self.CELL) + 1):
+                ks.update(self.cells.get((i, j), ()))
+        return self.arr[sorted(ks)] if ks else self.arr[:0]
+
+
+def _door(world: list[tuple[float, float]], roads) -> list[float] | None:
     """The middle of the wall facing the nearest road, or of the longest wall.
 
     `roads` is an (n, 4) array of x0, z0, x1, z1 road segments in world metres.
@@ -82,6 +110,8 @@ def _door(world: list[tuple[float, float]], roads: np.ndarray) -> list[float] | 
         return None
     xs = [w[0] for w in walls]
     zs = [w[1] for w in walls]
+    if isinstance(roads, RoadSegments):
+        roads = roads.near(min(xs) - DOOR_SEARCH, min(zs) - DOOR_SEARCH, max(xs) + DOOR_SEARCH, max(zs) + DOOR_SEARCH)
     near = roads[
         (np.minimum(roads[:, 0], roads[:, 2]) <= max(xs) + DOOR_SEARCH)
         & (np.maximum(roads[:, 0], roads[:, 2]) >= min(xs) - DOOR_SEARCH)
@@ -102,6 +132,71 @@ def _door(world: list[tuple[float, float]], roads: np.ndarray) -> list[float] | 
         mx, mz, _ = max(walls, key=lambda w: w[2])
         best = (mx, mz)
     return [round(best[0], 2) + 0.0, round(best[1], 2) + 0.0]
+
+
+ON_ROAD_SHARE = 1 / 3  # a recovered roof this much of which stands on a carriageway is no building
+
+
+class CarriagewayIndex:
+    """Carriageway pieces (e0, n0, e1, n1, half) gridded by where they reach, so a roof is tested only against the
+    ones near it (a county's roofs against all of its roads, each time, never finished)."""
+
+    CELL = 100.0
+
+    def __init__(self, pieces):
+        self.pieces = list(pieces)
+        self.cells: dict[tuple[int, int], list[int]] = {}
+        for k, (e0, n0, e1, n1, half) in enumerate(self.pieces):
+            for i in range(math.floor((min(e0, e1) - half) / self.CELL), math.floor((max(e0, e1) + half) / self.CELL) + 1):
+                for j in range(math.floor((min(n0, n1) - half) / self.CELL), math.floor((max(n0, n1) + half) / self.CELL) + 1):
+                    self.cells.setdefault((i, j), []).append(k)
+
+    def near(self, lo_e, hi_e, lo_n, hi_n):
+        """The pieces whose reach overlaps the box, in their own order (each once)."""
+        ks: set[int] = set()
+        for i in range(math.floor(lo_e / self.CELL), math.floor(hi_e / self.CELL) + 1):
+            for j in range(math.floor(lo_n / self.CELL), math.floor(hi_n / self.CELL) + 1):
+                ks.update(self.cells.get((i, j), ()))
+        return [self.pieces[k] for k in sorted(ks)]
+
+
+def _on_carriageway(outline, carriageways) -> bool:
+    """Whether a third or more of the outline (a closed ring, BNG), or its middle, stands on a carriageway
+    (e0, n0, e1, n1, half), or a carriageway's middle runs through it."""
+    es, ns = [p[0] for p in outline], [p[1] for p in outline]
+    lo_e, hi_e, lo_n, hi_n = min(es), max(es), min(ns), max(ns)
+    pool = carriageways.near(lo_e, hi_e, lo_n, hi_n) if isinstance(carriageways, CarriagewayIndex) else carriageways
+    near = [c for c in pool if min(c[0], c[2]) - c[4] <= hi_e and max(c[0], c[2]) + c[4] >= lo_e and min(c[1], c[3]) - c[4] <= hi_n and max(c[1], c[3]) + c[4] >= lo_n]
+    if not near:
+        return False
+    ee, nn = np.meshgrid(np.arange(lo_e + 0.25, hi_e, 0.5), np.arange(lo_n + 0.25, hi_n, 0.5))
+    pts = np.c_[ee.ravel(), nn.ravel()]
+    pts = pts[_inside([tuple(p) for p in outline], pts[:, 0], pts[:, 1])]
+    if not len(pts):
+        return False
+    middle = pts.mean(axis=0)
+    on = np.zeros(len(pts), bool)
+    middle_on = False
+    for e0, n0, e1, n1, half in near:
+        d = np.array([e1 - e0, n1 - n0])
+        length2 = float(d @ d) or 1e-9
+        for q, store in ((pts, None), (middle[None, :], "m")):
+            t = np.clip(((q - [e0, n0]) @ d) / length2, 0, 1)
+            within = np.hypot(*(q - ([e0, n0] + np.outer(t, d))).T) < half
+            if store:
+                middle_on |= bool(within[0])
+            else:
+                on |= within
+    if middle_on or on.mean() >= ON_ROAD_SHARE:
+        return True
+    # (or a road's middle runs through it: however little of it that puts on the road, no house stands there)
+    ring = [tuple(p) for p in outline]
+    for e0, n0, e1, n1, _ in near:
+        steps = max(1, int(math.hypot(e1 - e0, n1 - n0) / 0.5))
+        t = np.linspace(0, 1, steps + 1)
+        if _inside(ring, e0 + (e1 - e0) * t, n0 + (n1 - n0) * t).any():
+            return True
+    return False
 
 
 def build_buildings(
@@ -147,36 +242,70 @@ def build_buildings(
             and len(w["points"]) >= 4
             and w["points"][0] == w["points"][-1]
         ]
-        for k, outline in enumerate(find_unmapped_buildings(dsm, dtm, window, mapped, woodland)):
+        # each detailed area's own window (within the tiles), not one box round them all (the coast to Bala is a
+        # billion 1 m cells); what one area finds counts as mapped for the next, so a roof in two areas' overlap is
+        # found once; then north to south and west to east over them all, as one window would have them
+        found: list = []
+        for a_e0, a_n0, a_e1, a_n1 in _areas(cfg):
+            w = (max(window[0], a_e0), max(window[1], a_n0), min(window[2], a_e1), min(window[3], a_n1))
+            if w[2] - w[0] < 1 or w[3] - w[1] < 1:
+                continue
+            # (a big area, a county, a piece at a time: as one window it was billions of cells, more than memory)
+            found += find_unmapped_buildings_in_pieces(dsm, dtm, w, mapped + found, woodland)
+        # (not one standing on a road: a lorry, a van, a tree over it)
+        carriageways = [
+            (*a, *b, drawn[1] / 2)
+            for w in ways
+            if (drawn := road_kind(w["tags"].get("highway"))) is not None and drawn[0] in CARRIAGEWAYS
+            for a, b in zip(w["points"], w["points"][1:])
+        ]
+        index = CarriagewayIndex(carriageways)
+        found = [o for o in found if not _on_carriageway(o, index)]
+        found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
+        for k, outline in enumerate(found):
             ways.append({"id": -(k + 1), "tags": {"building": "yes"}, "points": outline, "lidar": True})
-    for way in ways:
-        if "building" not in way["tags"]:
-            continue
-        pts = [tuple(p) for p in way["points"]]
-        if len(pts) < 4 or pts[0] != pts[-1] or abs(_area(pts)) < 1.0:
-            continue
-        world = [bng_to_world(e, n, cfg) for e, n in pts[:-1]]
-        if not all(lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg) for x, z in world):
-            continue
-        base, typical, height = _measure(pts, dsm, dtm, coarse)
-        if height is None:
-            if way["tags"]["building"] == "ruins":
-                continue  # a ruin with nothing left standing is an outline on the ground
-            height = MIN_HEIGHT
-        building = {
-            "id": way["id"],
-            "kind": way["tags"]["building"],
-            "base": round(base, 2),
-            "top": round(typical + height, 2),
-            "points": [round(v, 2) + 0.0 for xz in world for v in xz],
-        }
-        if way.get("lidar"):
-            building["origin"] = "lidar"
-        if way["tags"].get("name"):
-            building["name"] = way["tags"]["name"]  # (a shop's name goes on a sign over its door)
-        if way["tags"]["building"] not in NO_DOOR and abs(_area(pts)) >= MIN_DOOR_AREA:
-            door = _door(world, roads)
-            if door is not None:
-                building["door"] = door
-        out.append(building)
+    # each building measured on the LiDAR and given its door: on all the cores (a county's 425,000 one after
+    # another was the better part of an hour), forked with what they read (parallel.py); the same, in order
+    _BUILD.clear()
+    _BUILD.update(cfg=cfg, box=(lo_x, lo_z, hi_x, hi_z), dsm=dsm, dtm=dtm, coarse=coarse, roads=RoadSegments(roads))
+    candidates = [w for w in ways if "building" in w["tags"]]
+    made = parallel_map(_one_building, candidates, chunksize=256, fork=True)
+    out.extend(b for b in made if b is not None)
     return out
+
+
+_BUILD: dict = {}
+
+
+def _one_building(way):
+    c = _BUILD
+    cfg, (lo_x, lo_z, hi_x, hi_z), dsm, dtm, coarse, roads = c["cfg"], c["box"], c["dsm"], c["dtm"], c["coarse"], c["roads"]
+    pts = [tuple(p) for p in way["points"]]
+    if len(pts) < 4 or pts[0] != pts[-1] or abs(_area(pts)) < 1.0:
+        return None
+    world = [bng_to_world(e, n, cfg) for e, n in pts[:-1]]
+    if not all(lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg) for x, z in world):
+        return None
+    base, typical, height = _measure(pts, dsm, dtm, coarse)
+    if typical - base > MAX_FALL:
+        return None  # (a pipe or a wall mapped as a building down a hillside: no block stands on that)
+    if height is None:
+        if way["tags"]["building"] == "ruins":
+            return None  # a ruin with nothing left standing is an outline on the ground
+        height = MIN_HEIGHT
+    building = {
+        "id": way["id"],
+        "kind": way["tags"]["building"],
+        "base": round(base, 2),
+        "top": round(typical + height, 2),
+        "points": [round(v, 2) + 0.0 for xz in world for v in xz],
+    }
+    if way.get("lidar"):
+        building["origin"] = "lidar"
+    if way["tags"].get("name"):
+        building["name"] = way["tags"]["name"]  # (a shop's name goes on a sign over its door)
+    if way["tags"]["building"] not in NO_DOOR and abs(_area(pts)) >= MIN_DOOR_AREA:
+        door = _door(world, roads)
+        if door is not None:
+            building["door"] = door
+    return building

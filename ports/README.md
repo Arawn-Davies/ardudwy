@@ -11,7 +11,7 @@ saves, weather, fog, disasters and sound.
 
 | Layer | Where | Shared by |
 |---|---|---|
-| The world: terrain, roads, buildings, water, places | `public/world/`, from the pipeline, baked for the ports by `ports/bake.sh` | the web game and every port |
+| The world: terrain, roads, buildings, water, places | `public/regions/gogledd-cymru/`, from the pipeline, baked for the ports by `ports/bake.sh` | the web game and every port |
 | The scenery `main.ts` builds (railway, platforms, lamps, clutter, bus stops, signs) | captured from a dev build in headless Chrome by `ports/capture.sh` | baked in with the world |
 | The rules: everything that plays | `src/` (TypeScript), entered through `src/shared/port.ts` | the web game directly; each port runs them as one bundle (`ports/build/logic.js`) in [QuickJS](https://github.com/quickjs-ng/quickjs) |
 | The look: colours, sea level, the fog's GLSL | `src/shared/look.ts`, `src/world/fog.ts` | the web game imports them; the ports read them from the bundle |

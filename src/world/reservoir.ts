@@ -123,9 +123,6 @@ export function roadsOutside(roads: Road[], inZone: (x: number, z: number) => bo
   return out;
 }
 
-/** The gate in the reservoir's boundary wall, where the access track meets it, and half the gateway's width. */
-export const RESERVOIR_GATE = { x: 372.9, z: 182.2 };
-export const GATEWAY_HALF = 1.9;
 
 /** A wall or fence line with the stretch within `half` metres of `at` taken out: the pieces left. */
 export function cutGateway(points: number[], at: Pt, half: number): number[][] {

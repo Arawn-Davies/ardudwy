@@ -1,3 +1,4 @@
+import { DEFAULT_REGION, region } from "./region/active";
 import { SUBSTANCE_IDS } from "./items/substances";
 
 /** What is kept between visits, in the browser's local storage. */
@@ -31,9 +32,15 @@ export type SaveState = {
   weather?: "clear" | "cloudy" | "rain" | "fog";
   /** Saved while down (the Wasted screen up): you come round at a health centre, not where you fell. */
   down?: boolean;
+  /** Saved in a boat: which mooring's boat (boats/moorings.json), and where it lay. */
+  boat?: { mooring: number; x: number; z: number; heading: number };
 };
 
-export const SAVE_KEY = "ardudwy.save";
+/** Where a region's game is kept (localStorage, or a file natively): the default region's where saves always were,
+ * any other's its own, so a game made in one region never loads in another. */
+export const saveKey = (regionId: string) => (regionId === DEFAULT_REGION ? "ardudwy.save" : `ardudwy.save.${regionId}`);
+/** The region being played's. */
+export const SAVE_KEY = saveKey(region().id);
 
 export function serialiseSave(s: SaveState): string {
   return JSON.stringify(s);
@@ -68,6 +75,10 @@ export function parseSave(text: string | null): SaveState | undefined {
     wanted: Math.min(5, Math.max(0, Math.round(o.wanted as number))),
     weapon: o.weapon as number,
   };
+  if (point(o.boat, ["mooring", "x", "z", "heading"])) {
+    const b = o.boat as { mooring: number; x: number; z: number; heading: number };
+    s.boat = { mooring: Math.trunc(b.mooring), x: b.x, z: b.z, heading: b.heading }; // (a damaged one: left out, the rest loads)
+  }
   if (o.car !== undefined) {
     const c = o.car as { x: number; z: number; heading: number; speed: number; damage?: unknown };
     s.car = { x: c.x, z: c.z, heading: c.heading, speed: Math.max(-20, Math.min(80, c.speed)) }; // no car goes faster

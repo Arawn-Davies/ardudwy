@@ -11,15 +11,17 @@ from .barriers import build_barriers
 from .buildings import build_buildings
 from .config import WorldConfig
 from .fetch import Source
-from .grid import slice_tiles, tile_origin_bng, world_to_bng
-from .landcover import CLASSES, STEP, areas_on_tile, build_landcover, prepare_areas
+from .grid import slice_tiles, tile_index, tile_origin_bng, world_to_bng
+from .landcover import CLASSES, STEP, area_index, areas_on_tile, build_landcover, prepare_areas
+from .parallel import parallel_map
 from .osm import load_snapshot
-from .roads import build_roads
+from .levelling import level_tile, road_corridors, smooth_centres
+from .roads import build_roads, fit_roads
 from .structures import CELL, build_structure, castle_polygon, structure_window
 from .vegetation import build_vegetation, pack
 from .water import build_water
 from .tilecache import TileCache, key as cache_key
-from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, build_tile, decode_heights
+from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, build_tile, decode_heights, encode_heights
 
 MANIFEST_VERSION = 1
 BACKDROP_FILE = "backdrop/height.bin"
@@ -38,6 +40,17 @@ COARSE_STRIDE = 4
 # all the distant stand-ins use; without it they were one flat green, paler than the grass beside them
 COARSE_COVER_STRIDE = 4
 COARSE_COVER_FILE = "coarse_cover.bin"
+
+
+def _bilinear(metres, x: float, z: float) -> float:
+    """A tile's height (metres, (j, i) at (i, j) from its corner) between its samples at (x, z) from its corner."""
+    n = metres.shape[0] - 1
+    x, z = min(max(x, 0.0), float(n)), min(max(z, 0.0), float(n))
+    i, j = min(int(x), n - 1), min(int(z), n - 1)
+    fx, fz = x - i, z - j
+    top = metres[j, i] * (1 - fx) + metres[j, i + 1] * fx
+    bottom = metres[j + 1, i] * (1 - fx) + metres[j + 1, i + 1] * fx
+    return float(top * (1 - fz) + bottom * fz)
 
 
 def _write_heights(path: Path, values) -> None:
@@ -106,21 +119,119 @@ def _rasters_under(tx: int, tz: int, cfg: WorldConfig, sources: list[Source]) ->
     return out
 
 
-def _carve_on_tile(tx: int, tz: int, cfg: WorldConfig, carve: list) -> list:
+def _carve_on_tile(tx: int, tz: int, cfg: WorldConfig, carve: list, index: dict | None = None) -> list:
     e0, n0 = tile_origin_bng(tx, tz, cfg)
     n = cfg.tile_size
+    pool = carve if index is None else [carve[k] for k in index.get((tx, tz), ())]
     return [
-        entry for entry in carve
+        entry for entry in pool
         for outline in [entry[0]]
         if not (max(p[0] for p in outline) < e0 or min(p[0] for p in outline) > e0 + n
                 or min(p[1] for p in outline) > n0 or max(p[1] for p in outline) < n0 - n)
     ]
 
 
+# the read-only context the tile workers are forked with (_write_world sets it before each pool)
+_TILES: dict = {}
+
+
+def _carve_index(carve: list, cfg: WorldConfig) -> dict:
+    """The water to carve by the tiles it reaches (grid.tile_index)."""
+    boxes = []
+    for entry in carve:
+        es, ns = [p[0] for p in entry[0]], [p[1] for p in entry[0]]
+        boxes.append((min(es) - cfg.origin_e, cfg.origin_n - max(ns), max(es) - cfg.origin_e, cfg.origin_n - min(ns)))
+    return tile_index(boxes, cfg.tile_size)
+
+
+def _measure_tile(job):
+    """One tile's heights (from the cache, or built) and land cover written, and what's gathered from it: its
+    height key, the heights under the road middles on it, its manifest entry, its coarse cover strip, and the
+    cache's hits and misses."""
+    tx, tz, points = job
+    c = _TILES
+    cfg, out_dir = c["cfg"], c["out_dir"]
+    cache = TileCache(c["cache_root"])
+    rel = f"tiles/{tx}_{tz}/height.bin"
+    carved = _carve_on_tile(tx, tz, cfg, c["carve"], c["carve_index"])
+    height_key = cache_key("height", tx, tz, cfg.tile_size, cfg.origin_e, cfg.origin_n, _rasters_under(tx, tz, cfg, c["sources"]), carved)
+    hit = cache.get(height_key)
+    if hit is not None:
+        encoded = np.frombuffer(hit, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
+    else:
+        encoded = build_tile(tx, tz, cfg, c["dtm"], c["terrain50"], water=carved)
+        cache.put(height_key, np.ascontiguousarray(encoded, dtype="<u2").tobytes())
+    _write_heights(out_dir / rel, encoded)
+    raw = []
+    if points:
+        metres = decode_heights(encoded)
+        x0, z0 = tx * cfg.tile_size, tz * cfg.tile_size
+        raw = [_bilinear(metres, x - x0, z - z0) for x, z in points]
+    entry = {"file": rel, "tx": tx, "tz": tz}
+    strip = None
+    if c["covered"]:
+        cover_rel = f"tiles/{tx}_{tz}/cover.bin"
+        cover_key = cache_key("cover", height_key, areas_on_tile(c["areas"], tx, tz, cfg, c["area_index"]))
+        cover_bytes = cache.get(cover_key)
+        if cover_bytes is None:
+            cover_bytes = build_landcover(tx, tz, cfg, decode_heights(encoded), areas=c["areas"], index=c["area_index"]).tobytes()
+            cache.put(cover_key, cover_bytes)
+        (out_dir / cover_rel).write_bytes(cover_bytes)
+        n = cfg.tile_size // STEP + 1
+        strip = np.frombuffer(cover_bytes, np.uint8).reshape(n, n)[::COARSE_COVER_STRIDE, ::COARSE_COVER_STRIDE].tobytes()
+        entry["cover"] = cover_rel
+    return height_key, raw, entry, strip, cache.hits, cache.misses
+
+
+def _level_tile_job(job):
+    """One tile's ground levelled across the roads reaching it (from the cache, or done), and its coarse strip,
+    whether it was levelled, and the cache's hits and misses."""
+    tx, tz = job
+    c = _TILES
+    cfg, out_dir = c["cfg"], c["out_dir"]
+    cache = TileCache(c["cache_root"])
+    rel = f"tiles/{tx}_{tz}/height.bin"
+    x0, z0 = tx * cfg.tile_size, tz * cfg.tile_size
+    x1, z1 = x0 + cfg.tile_size, z0 + cfg.tile_size
+    pool = [c["corridors"][k] for k in c["corridor_index"].get((tx, tz), ())]
+    near = [r for r in pool if r["box"][2] >= x0 and r["box"][0] <= x1 and r["box"][3] >= z0 and r["box"][1] <= z1]
+    encoded = np.fromfile(out_dir / rel, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
+    did = 0
+    if near:
+        level_key = cache_key("level", c["height_keys"][(tx, tz)], [
+            [[round(v, 2) for p in r["points"] for v in p], [round(v, 2) for e in r["sides"] for v in e], [round(v, 2) for v in r["heights"]]]
+            for r in near
+        ])
+        hit = cache.get(level_key)
+        if hit is not None:
+            encoded = np.frombuffer(hit, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
+        else:
+            encoded = encode_heights(level_tile(decode_heights(encoded), x0, z0, near))
+            cache.put(level_key, np.ascontiguousarray(encoded, dtype="<u2").tobytes())
+        _write_heights(out_dir / rel, encoded)
+        did = 1
+    return encoded[::COARSE_STRIDE, ::COARSE_STRIDE].astype("<u2").tobytes(), did, cache.hits, cache.misses
+
+
+def _stage(name: str, since: list) -> None:
+    """A line in the build's log as each stage ends, with how long it took (a county's build is hours: where it
+    is must be visible)."""
+    import time
+
+    now = time.monotonic()
+    print(f"stage: {name} ({now - since[0]:.0f} s)", flush=True)
+    since[0] = now
+
+
 def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCache | None = None) -> None:
+    import time
+
+    since = [time.monotonic()]
     cache = cache or TileCache(None)
     snapshot = load_snapshot(osm) if osm is not None else None
+    _stage(f"OpenStreetMap read ({len(snapshot['ways']) if snapshot else 0} ways)", since)
     water_bodies = build_water(snapshot, cfg, dtm) if snapshot is not None else []
+    _stage(f"water ({len(water_bodies)} bodies)", since)
     carve = []
     for body in water_bodies:
         pts = body["points"]
@@ -132,35 +243,58 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
         carve.append((ring + ring[:1], body["level"], holes) if holes else (ring + ring[:1], body["level"]))
 
     areas = prepare_areas(snapshot["ways"]) if snapshot is not None else []
+    # the buildings, then the roads fitted between them (roads.py fit_roads), then the ground levelled across
+    # the roads (levelling.py): first the tiles as the LiDAR has them, each road's middle measured on them;
+    # then each tile levelled across the roads that reach it
+    built = build_buildings(snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50) if snapshot is not None and dsm is not None else None
+    _stage(f"buildings ({len(built or [])})", since)
+    fitted = fit_roads(build_roads(snapshot, cfg), built or []) if snapshot is not None else []
+    _stage(f"roads fitted ({len(fitted)})", since)
+    corridors = road_corridors(fitted)
+    on_tile: dict[tuple[int, int], list[tuple[dict, int]]] = {}
+    for c in corridors:
+        for k, (x, z) in enumerate(c["points"]):
+            on_tile.setdefault((int(x // cfg.tile_size), int(z // cfg.tile_size)), []).append((c, k))
+    height_keys = {}
     tiles = []
     coarse = []  # every tile on a 4 m grid, in one file: the game's heights everywhere from the start
     coarse_cover = []  # and its land cover, coarser still
-    for tx, tz in slice_tiles(cfg):
-        rel = f"tiles/{tx}_{tz}/height.bin"
-        carved = _carve_on_tile(tx, tz, cfg, carve)
-        height_key = cache_key("height", tx, tz, cfg.tile_size, cfg.origin_e, cfg.origin_n,
-                               _rasters_under(tx, tz, cfg, sources), carved)
-        hit = cache.get(height_key)
-        if hit is not None:
-            encoded = np.frombuffer(hit, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
-        else:
-            encoded = build_tile(tx, tz, cfg, dtm, terrain50, water=carved)
-            cache.put(height_key, np.ascontiguousarray(encoded, dtype="<u2").tobytes())
-        _write_heights(out_dir / rel, encoded)
-        coarse.append(encoded[::COARSE_STRIDE, ::COARSE_STRIDE].astype("<u2").tobytes())
-        entry = {"file": rel, "tx": tx, "tz": tz}
-        if snapshot is not None:
-            cover_rel = f"tiles/{tx}_{tz}/cover.bin"
-            cover_key = cache_key("cover", height_key, areas_on_tile(areas, tx, tz, cfg))
-            cover_bytes = cache.get(cover_key)
-            if cover_bytes is None:
-                cover_bytes = build_landcover(tx, tz, cfg, decode_heights(encoded), areas=areas).tobytes()
-                cache.put(cover_key, cover_bytes)
-            (out_dir / cover_rel).write_bytes(cover_bytes)
-            n = cfg.tile_size // STEP + 1
-            coarse_cover.append(np.frombuffer(cover_bytes, np.uint8).reshape(n, n)[::COARSE_COVER_STRIDE, ::COARSE_COVER_STRIDE].tobytes())
-            entry["cover"] = cover_rel
+    _stage(f"road corridors ({len(corridors)})", since)
+    every = slice_tiles(cfg)
+    # each tile's heights and land cover, then (below) the ground levelled across the roads: tile by tile, on all
+    # the cores (parallel.py). The tiles are independent: each writes its own files and cache entries; what was
+    # gathered across them (the roads' middles measured, the coarse grids) comes back with each and is joined here
+    # in the tiles' order. The rest (the water to carve, the fields and woods, the roads) is indexed by tile, for
+    # each tile's own instead of a search of a county's every one for every tile.
+    _TILES.clear()
+    _TILES.update(
+        cfg=cfg, dtm=dtm, terrain50=terrain50, sources=sources, out_dir=out_dir, cache_root=cache.root,
+        carve=carve, carve_index=_carve_index(carve, cfg), areas=areas, area_index=area_index(areas, cfg) if areas else {},
+        covered=snapshot is not None,
+    )
+    jobs = [(tx, tz, [tuple(c["points"][k]) for c, k in on_tile.get((tx, tz), ())]) for tx, tz in every]
+    measured = parallel_map(_measure_tile, jobs, chunksize=32, fork=True, progress=lambda n: print(f"tiles: {n} of {len(every)} measured", flush=True))
+    for (tx, tz), (height_key, raw, entry, cover_strip, hits, misses) in zip(every, measured):
+        height_keys[(tx, tz)] = height_key
+        for (c, k), v in zip(on_tile.get((tx, tz), ()), raw):
+            c["raw"][k] = v
+        if cover_strip is not None:
+            coarse_cover.append(cover_strip)
         tiles.append(entry)
+        cache.hits += hits
+        cache.misses += misses
+
+    _stage("tiles measured", since)
+    smooth_centres(corridors)
+    _TILES.update(corridors=corridors, corridor_index=tile_index([c["box"] for c in corridors], cfg.tile_size), height_keys=height_keys)
+    levels = parallel_map(_level_tile_job, every, chunksize=32, fork=True, progress=lambda n: print(f"tiles: {n} of {len(every)} levelled", flush=True))
+    levelled = 0
+    for strip, did, hits, misses in levels:
+        coarse.append(strip)
+        levelled += did
+        cache.hits += hits
+        cache.misses += misses
+    print(f"the ground levelled across {len(corridors)} roads on {levelled} tiles")
 
     if cache.root is not None:
         print(f"tiles: {cache.hits} from the cache, {cache.misses} built")
@@ -194,7 +328,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
         roads = {
             "licence": OSM_LICENCE,
             "source": OSM_SOURCE,
-            "roads": build_roads(snapshot, cfg),
+            "roads": fitted,
         }
         (out_dir / ROADS_FILE).write_text(
             json.dumps(roads, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
@@ -226,14 +360,14 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
             "licence": OSM_LICENCE,
             "source": OSM_SOURCE
             + "; buildings marked origin=lidar and all heights are from Welsh Government LiDAR (OGL v3)",
-            "buildings": build_buildings(snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50),
+            "buildings": built,
         }
         (out_dir / BUILDINGS_FILE).write_text(
             json.dumps(buildings, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
             encoding="utf-8",
         )
         manifest["buildings"] = {"file": BUILDINGS_FILE}
-    polygon = castle_polygon(snapshot) if snapshot is not None else None
+    polygon = castle_polygon(snapshot, (cfg.origin_e, cfg.origin_n)) if snapshot is not None else None
     if polygon is not None and dsm is not None:
         window = structure_window(polygon)
         grid = build_structure(polygon, dsm, dtm, window)

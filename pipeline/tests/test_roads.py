@@ -1,3 +1,5 @@
+import pytest
+
 from ardudwy_pipeline.roads import build_roads
 
 
@@ -85,3 +87,52 @@ def test_trunk_roads_and_link_roads_are_drawn(cfg):
     roads = build_roads(snap(way(9, [(0, 0), (100, 0)], highway="trunk", ref="A487"), way(10, [(0, 10), (50, 10)], highway="primary_link")), cfg)
     assert [r["kind"] for r in roads] == ["trunk", "primary"]  # a slip road is its road's kind (the game knows those)
     assert roads[0]["width"] >= 6.5 and roads[1]["width"] < 6.5
+
+
+def _edges_at(road, x):
+    """The road's (left, right) half-widths at the point nearest x along it (it runs along +x)."""
+    pts, edges = road["points"], road["edges"]
+    k = min(range(len(pts) // 2), key=lambda i: abs(pts[2 * i] - x))
+    return edges[2 * k], edges[2 * k + 1]
+
+
+def test_a_road_is_fitted_between_the_houses_either_side_of_it_never_into_them():
+    from ardudwy_pipeline.roads import FIT_MARGIN, fit_roads
+
+    # a 5 m street running east along z = 0 (left, -z, is north); a house on its north side whose wall is 1.5 m
+    # from the middle, from x 40 to 60; open ground elsewhere
+    street = {"id": "1:0", "kind": "residential", "width": 5.0, "points": [0.0, 0.0, 100.0, 0.0]}
+    house = {"points": [40.0, -1.5, 60.0, -1.5, 60.0, -12.0, 40.0, -12.0]}
+    [fitted] = fit_roads([street], [house])
+    assert _edges_at(fitted, 10) == pytest.approx((2.5, 2.5))  # (clear of it: as wide as ever)
+    left, right = _edges_at(fitted, 50)
+    assert left == pytest.approx(1.5 - FIT_MARGIN, abs=0.05)  # (up to the wall, not into it)
+    assert left + right >= 3.0 - 1e-6  # (still a road a car fits along: wider on the open side)
+    assert right <= 2.5 + 0.5 + 1e-6
+    # the line itself unchanged: the same ends, the points along it
+    assert fitted["points"][:2] == [0.0, 0.0] and fitted["points"][-2:] == [100.0, 0.0]
+    assert all(abs(z) < 1e-9 for z in fitted["points"][1::2])
+
+
+def test_a_road_no_house_crowds_is_left_as_it_was():
+    from ardudwy_pipeline.roads import fit_roads
+
+    street = {"id": "1:0", "kind": "residential", "width": 5.0, "points": [0.0, 0.0, 100.0, 0.0]}
+    house = {"points": [40.0, -4.0, 60.0, -4.0, 60.0, -12.0, 40.0, -12.0]}  # (its wall 1.5 m off the kerb)
+    assert fit_roads([street], [house]) == [street]
+
+
+def test_a_lane_squeezed_narrower_than_a_car_keeps_the_room_there_is_between_the_walls():
+    from ardudwy_pipeline.roads import FIT_MARGIN, fit_roads
+
+    lane = {"id": "1:0", "kind": "unclassified", "width": 4.5, "points": [0.0, 0.0, 100.0, 0.0]}
+    north = {"points": [40.0, -1.2, 60.0, -1.2, 60.0, -9.0, 40.0, -9.0]}
+    south = {"points": [40.0, 1.2, 60.0, 1.2, 60.0, 9.0, 40.0, 9.0]}
+    left, right = _edges_at(fit_roads([lane], [north, south])[0], 50)
+    assert left == pytest.approx(1.2 - FIT_MARGIN, abs=0.05) and right == pytest.approx(1.2 - FIT_MARGIN, abs=0.05)
+
+
+def test_a_road_keeps_its_number_for_the_map(cfg):
+    r = build_roads(snap(way(6, [(0, 0), (9, 0)], highway="primary", ref="A496", name="Ffordd Harlech")), cfg)[0]
+    assert r["ref"] == "A496" and r["name"] == "Ffordd Harlech"
+    assert "ref" not in build_roads(snap(way(7, [(0, 0), (9, 0)], highway="residential")), cfg)[0]

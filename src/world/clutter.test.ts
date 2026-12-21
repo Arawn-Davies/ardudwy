@@ -53,3 +53,12 @@ test("every kind of thing has a model of a sensible size, standing on the ground
     expect(g.getAttribute("color"), c.id).toBeDefined();
   }
 });
+
+test("what's outside a house is its own: the same whichever other houses are loaded with it (a sector come or gone)", () => {
+  const house = (id: number, x: number) => ({ id, base: 0, top: 6, kind: "house", door: [x + 5, 0] as [number, number], points: [x, 0, x + 10, 0, x + 10, 8, x, 8] });
+  const street = Array.from({ length: 40 }, (_, i) => house(1000 + i, i * 20));
+  const all = placeClutter(street, 2026);
+  const some = placeClutter(street.filter((_, i) => i % 3 === 0), 2026);
+  for (const p of some) expect(all.find((q) => q.building === p.building)).toEqual(p);
+  expect(some.length).toBeGreaterThan(0);
+});

@@ -105,6 +105,8 @@ export type Vehicle = {
   kind?: import("../player/carKinds").CarKind;
   /** Seconds left standing still (parked or broken down); 0 when driving. */
   parked: number;
+  /** The height it was drawn at last (for the floor at its own height: a bridge's deck over a lane). */
+  y?: number;
   /** Shoved off its lane (rammed by an indestructible car): metres east and south of where it should be. */
   off?: { x: number; z: number };
 };

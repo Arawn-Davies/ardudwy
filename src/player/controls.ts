@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { EYE_CLEARANCE, flyInput, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
 import { keepInside } from "../world/interiors";
+import { type Probe, clearView, easeReach } from "../camera/clearView";
 import { coast, driveStep } from "./drive";
 import { CHASE_LIFT, CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, stepWalker, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
 
@@ -41,7 +42,8 @@ export function attachControls(
   figure: THREE.Object3D,
   carMesh: THREE.Object3D,
   start: { yaw: number; pitch: number },
-  floorAt: (x: number, z: number) => number,
+  /** The floor at (x, z); for someone at height `y`, a bridge's deck over a way passing under it if they're up on it. */
+  floorAt: (x: number, z: number, y?: number) => number,
   /** Where a body of `radius` asked to be at (x, z) can actually be, given what is solid. */
   /** Where a body of `radius` may stand near (x, z); `probe` only asks (walls and traffic: a parking spot,
    * a place to put you), moving nothing on and judging no boundary. */
@@ -64,6 +66,15 @@ export function attachControls(
   respawn(x: number, z: number, exact?: boolean): void;
   /** Riding a bus or coach (or not): the camera behind and over it, not over your shoulder. */
   setRideView(on: boolean): void;
+  /**
+   * Sat in a seat (riding a train): put at `at` each frame (its heading the way you face), carried, not walking
+   * (the movement keys and jump do nothing; the look keys and the mouse still look round), the camera where
+   * `camera` puts it from your feet, the yaw and the pitch. `undefined`: up again, on your feet.
+   */
+  seatAt(
+    at: { x: number; y: number; z: number; heading: number } | undefined,
+    camera?: (feet: THREE.Vector3, yaw: number, pitch: number) => { x: number; y: number; z: number },
+  ): void;
   /** Turn to look along `yaw` and `pitch`. */
   look(yaw: number, pitch: number): void;
   /** Everything needed to put you back where you were. */
@@ -78,6 +89,8 @@ export function attachControls(
   setUse(fn: () => boolean): void;
   /** The footprint you are inside, which the camera stays within, or undefined outdoors. */
   setIndoors(points: number[] | undefined): void;
+  /** What can be in the camera's way about here (the world's solids and the vehicles near you), for it to stop short of. */
+  setCameraProbe(probe: () => Probe): void;
   /** While true the mouse does not turn the view (something else, such as the weapon wheel, has it). */
   holdLook(held: boolean): void;
   /** Analogue input from a controller: stick movement (-1 to 1) and triggers (0 to 1), added to the keys. */
@@ -127,6 +140,15 @@ export function attachControls(
   let use: () => boolean = () => false;
   let pace = 1;
   let indoors: number[] | undefined;
+  let cameraProbe: () => Probe = () => ({});
+  /** The camera out from `pivot` towards where it is (`p`), as far as the first thing in the way allows, eased. */
+  const clearOut = (pivot: { x: number; y: number; z: number }, p: THREE.Vector3, dt: number) => {
+    const reach = clearView(pivot, p, { ...cameraProbe(), ground: floorAt });
+    camReach = easeReach(camReach, reach, dt);
+    p.x = pivot.x + (p.x - pivot.x) * camReach;
+    p.y = pivot.y + (p.y - pivot.y) * camReach;
+    p.z = pivot.z + (p.z - pivot.z) * camReach;
+  };
   let lookHeld = false;
   let tell: (text: string) => void = () => {};
   let summonGuard: () => boolean = () => false;
@@ -262,6 +284,23 @@ export function attachControls(
     return "right beside you";
   };
   let rideView = false; // (riding a bus or coach: the chase camera)
+  // (riding a train: sat in your seat, carried)
+  /** Sat: you, your figure and the camera where the seat is now. */
+  const sitNow = () => {
+    if (!seated) return;
+    mode = "walk"; // (sat on the train: not flying (F) or driving off (E by your car) from your seat)
+    figure.visible = true;
+    walker.pos.set(seated.at.x, seated.at.y, seated.at.z);
+    walker.vy = 0;
+    walker.grounded = true;
+    swimNow = false;
+    figure.position.copy(walker.pos);
+    figure.rotation.y = seated.at.heading;
+    const c = seated.camera(walker.pos, yaw, pitch);
+    camera.position.set(c.x, c.y, c.z);
+    camera.rotation.set(pitch, yaw, 0);
+  };
+  let seated: { at: { x: number; y: number; z: number; heading: number }; camera: (feet: THREE.Vector3, yaw: number, pitch: number) => { x: number; y: number; z: number } } | undefined;
   let camReach = 1; // how far out the walking camera is, of its full distance (drawn in by a building behind you)
   let startView = true; // still on the view the game starts on (no save, not yet walked)
   const startWalking = (x: number, y: number, z: number, exact = false) => {
@@ -420,6 +459,9 @@ export function attachControls(
     holdLook: (h: boolean) => {
       lookHeld = h;
     },
+    setCameraProbe: (probe: () => Probe) => {
+      cameraProbe = probe;
+    },
     setIndoors: (points: number[] | undefined) => {
       indoors = points;
     },
@@ -453,6 +495,11 @@ export function attachControls(
     },
     setRideView: (on: boolean) => {
       rideView = on;
+    },
+    seatAt: (at, cam) => {
+      seated = at ? { at, camera: cam ?? ((feet, y, pt) => followCamera(feet, y, pt, INDOOR_DISTANCE, 0)) } : undefined;
+      walker.vy = 0;
+      if (seated) sitNow(); // (now, not next frame: the train has moved on since this frame's update)
     },
     respawn: (x: number, z: number, exact = false) => {
       if (car) car.speed = 0;
@@ -511,18 +558,21 @@ export function attachControls(
         lastMode = mode;
       }
       if (car) {
+        // (the floor under the car at its own height: on a bridge's deck it stays on it, over a lane passing under)
+        const c = car;
+        const carFloor = (x: number, z: number) => floorAt(x, z, c.y);
         if (mode === "drive") {
           driveStep(
             car,
             { throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake), steer: impairment.steer(axis("KeyD", "KeyA"), dt), handbrake: held.has("Space"), nitro: shift() },
             dt,
-            floorAt,
+            carFloor,
             solidAt,
             CAR_RADIUS,
             surfaceAt,
           );
         } else {
-          coast(car, dt, floorAt, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
+          coast(car, dt, carFloor, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
         }
         carMesh.position.set(car.x, car.y, car.z);
         carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean)); // the body on its springs
@@ -533,7 +583,14 @@ export function attachControls(
         pitch = Math.min(0.2, Math.max(-0.7, pitch));
         p.copy(chaseCamera(car, yaw, pitch, CHASE_DISTANCE, CHASE_LIFT));
         keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
+        clearOut({ x: car.x, y: car.y + 1.2, z: car.z }, p, dt); // (not through a wall, a bank or a bus behind)
       } else if (mode === "fly") {
+        // the arrow keys turn and tilt the view, as on foot
+        const turnX = axis("ArrowRight", "ArrowLeft"), tiltY = axis("ArrowUp", "ArrowDown");
+        if (turnX || tiltY) {
+          yaw -= turnX * KEY_TURN * dt;
+          pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch + tiltY * KEY_TILT * dt));
+        }
         stepFly(
           p,
           yaw,
@@ -551,6 +608,10 @@ export function attachControls(
           yaw -= turnX * KEY_TURN * dt;
           pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch + tiltY * KEY_TILT * dt));
         }
+        if (seated) {
+          sitNow(); // (sat in your seat: carried there, the camera from it; nothing you press moves you)
+          return;
+        }
         swimNow = swimAt ? swimAt(walker.pos.x, walker.pos.z).swimming : false;
         const [right, forward] = impairment.move(axis("KeyD", "KeyA"), axis("KeyW", "KeyS"), dt);
         stepWalker(
@@ -559,7 +620,7 @@ export function attachControls(
           yaw,
           dt,
           // (up on a wall: the castle's wall-walk; in the water, wading or swimming)
-          (x, z) => Math.max(swimAt ? swimAt(x, z).floor : floorAt(x, z), topAt(x, z, walker.pos.y)),
+          (x, z) => Math.max(swimAt ? swimAt(x, z).floor : floorAt(x, z, walker.pos.y), topAt(x, z, walker.pos.y)),
         );
         // under a parachute: a gentle fall, until you're down
         if (parachute) {
@@ -583,34 +644,13 @@ export function attachControls(
         } else {
           // (riding a bus or coach: behind and over it, as the chase camera; on foot over your shoulder)
           p.copy(rideView ? chaseCamera(walker.pos, yaw, pitch, RIDE_DISTANCE, RIDE_LIFT) : followCamera(walker.pos, yaw, pitch, FOLLOW_DISTANCE, SHOULDER));
-          // not inside a building behind you (it swung in through the wall, and showed the room within): out from
-          // your head along the line to it, as far as the first building, and its height drawn in with it. Only
-          // buildings (a tree, a lamp or a car behind you made it jump in and out); eased back out, not snapped;
-          // not under a parachute (whatever's far below isn't behind you)
+          // not through what's behind you (a building, a wall or a fence higher than the line, the ground, a car):
+          // out from your head as far as the first of them, 0.3 m short; in at once, eased back out; not under a
+          // parachute (whatever's far below isn't behind you)
           const head = { x: walker.pos.x, y: walker.pos.y + 1.6, z: walker.pos.z };
-          let reach = 1;
-          const blocked = (t: number) => {
-            const qx = head.x + (p.x - head.x) * t, qz = head.z + (p.z - head.z) * t;
-            const c = solidAt(qx, qz, 0.12, "buildings"); // (narrower than you: hugging a wall isn't "blocked")
-            return Math.hypot(c.x - qx, c.z - qz) > 0.01;
-          };
-          if (!parachute)
-            for (let k = 1; k <= 20; k++) {
-              if (!blocked(k / 20)) continue; // (in twentieths: a corner cut short could fall between tenths)
-              // the last clear point before it, to a centimetre or so (a floor here put the camera past the wall)
-              let lo = (k - 1) / 20, hi = k / 20;
-              for (let i = 0; i < 6; i++) {
-                const mid = (lo + hi) / 2;
-                if (blocked(mid)) hi = mid;
-                else lo = mid;
-              }
-              reach = lo;
-              break;
-            }
-          camReach = reach < camReach ? reach : Math.min(reach, camReach + 2.4 * dt); // in at once, out over half a second
-          p.x = head.x + (p.x - head.x) * camReach;
-          p.y = head.y + (p.y - head.y) * camReach;
-          p.z = head.z + (p.z - head.z) * camReach;
+          keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE); // (where it wants to be: never under the ground)
+          if (!parachute) clearOut(head, p, dt);
+          else camReach = 1;
           // and held off any wall it's come up against (right up to one, its near edge cut into the room)
           if (!parachute && camReach < 1) {
             const off = solidAt(p.x, p.z, 0.4, "buildings");

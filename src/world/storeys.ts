@@ -46,11 +46,14 @@ const ROOM_HEIGHT = 2.6;
  * headroom (half the buildings with doors had under 2.3 m). Raised by its floor's height over its base; its base,
  * and so its walls' foot, stays where it is, the downhill side showing the extra storey a house on a slope has.
  */
-export function buildingOnFloor<B extends Building>(b: B, groundHeight: (x: number, z: number) => number): B {
-  // its highest ground, but no more than a flight of steps above the street at its door (on a very steep plot the
-  // ground behind rises above its floor, as a house's back wall holds back the hill)
+export function buildingOnFloor<B extends Building>(b: B, groundHeight: (x: number, z: number) => number, doorTopAt?: (x: number, z: number) => number): B {
+  // its highest ground, but no more than a flight of steps above the street at its door, and no higher than
+  // `doorTopAt` allows there (the steps that fit before the road, over the road's edge: a flight running out across
+  // the road blocked it). On a steep plot the ground behind rises above its floor, as a house's back wall holds back
+  // the hill.
   const street = b.door ? Math.max(b.base, groundHeight(b.door[0], b.door[1])) : Infinity;
-  const floor = Math.min(floorLevel(b, groundHeight) - 0.03, street + MAX_FLIGHT);
+  const most = b.door && doorTopAt ? doorTopAt(b.door[0], b.door[1]) : Infinity;
+  const floor = Math.min(floorLevel(b, groundHeight) - 0.03, street + MAX_FLIGHT, most);
   const lift = Math.max(0, floor - b.base);
   // (one you go in by is a room's height over its floor at least, however short it's mapped: 2.6 m to its top)
   const top = Math.max(b.top + lift, b.door ? floor + ROOM_HEIGHT : -Infinity);

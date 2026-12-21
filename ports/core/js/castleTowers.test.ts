@@ -1,12 +1,12 @@
 /** Harlech's drawn towers (src/world/castleDrawing.ts) against the survey's own castle, where it's been fetched
- * (public/world isn't kept in git). */
+ * (public/regions isn't kept in git). */
 import { existsSync, readFileSync } from "fs";
 import { describe, expect, test } from "vitest";
 import { refine } from "../../../src/world/castlePlan";
-import { HARLECH_TOWERS } from "../../../src/world/castleDrawing";
+import { harlechTowers as HARLECH_TOWERS } from "../../../regions/gogledd-cymru/content/structures";
 
-// (the survey's own castle, where it's been fetched: public/world isn't kept in git)
-const SURVEY = "public/world/structures/castle.bin";
+// (the survey's own castle, where it's been fetched: public/regions isn't kept in git)
+const SURVEY = "public/regions/gogledd-cymru/structures/castle.bin";
 describe.skipIf(!existsSync(SURVEY))("Harlech's towers on the survey", () => {
   test("each drum's wall stands on the survey's masonry over most of its ring", () => {
     const b = readFileSync(SURVEY);

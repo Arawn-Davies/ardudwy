@@ -1,3 +1,4 @@
+import { nearestNodeFinder } from "./pedestrians";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CAR_KINDS, carKindFor } from "../player/carKinds";
@@ -21,16 +22,22 @@ export type TrafficPose = { x: number; z: number; heading: number };
  * of sight, drawn as four instanced meshes (body, cabin, wheels, lamps). The web game and the native
  * ports both drive it, so the two keep the same traffic.
  */
-export function createTraffic(roads: Road[], groundHeight: (x: number, z: number) => number) {
-  const driveGraph = buildDriveGraph(roads);
-  const driveNodes = Array.from({ length: driveGraph.count }, (_, n) => n).filter((n) => driveGraph.neighbours(n).length > 0);
+/** `groundHeight` takes a car's own height (as it was drawn last): on a bridge's deck over a lane it stays on it. */
+export function createTraffic(roads: Road[], groundHeight: (x: number, z: number, y?: number) => number) {
+  let driveGraph = buildDriveGraph(roads);
+  let driveNodes: number[] = [];
   const driveNodesByTile = new Map<string, number[]>(); // the road points, by 256 m tile, for spawning near you
-  for (const n of driveNodes) {
-    const key = `${Math.floor(driveGraph.x(n) / 256)}_${Math.floor(driveGraph.z(n) / 256)}`;
-    const list = driveNodesByTile.get(key);
-    if (list) list.push(n);
-    else driveNodesByTile.set(key, [n]);
-  }
+  const index = () => {
+    driveNodes = Array.from({ length: driveGraph.count }, (_, n) => n).filter((n) => driveGraph.neighbours(n).length > 0);
+    driveNodesByTile.clear();
+    for (const n of driveNodes) {
+      const key = `${Math.floor(driveGraph.x(n) / 256)}_${Math.floor(driveGraph.z(n) / 256)}`;
+      const list = driveNodesByTile.get(key);
+      if (list) list.push(n);
+      else driveNodesByTile.set(key, [n]);
+    }
+  };
+  index();
   const vehicles: Vehicle[] = [];
   let poses: TrafficPose[] = [];
   // the player's hatchback's shapes (player/carMesh.ts), a little bigger: the traffic's are family cars
@@ -72,7 +79,44 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
   const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), ONE = new THREE.Vector3(1, 1, 1), UP = new THREE.Vector3(0, 1, 0), POS = new THREE.Vector3(), COLOUR = new THREE.Color();
 
   return {
-    driveGraph,
+    /** The roads driven, as a graph (made anew by setRoads). */
+    get driveGraph() {
+      return driveGraph;
+    },
+    /**
+     * The roads given again (a sector of the map come or gone): the graph made anew, and each car put on the new
+     * roads' nearest point to where it was, heading on along them (it moves no more than a road point's spacing).
+     */
+    setRoads(next: Road[]) {
+      const was = driveGraph;
+      driveGraph = buildDriveGraph(next);
+      index();
+      const nearest = nearestNodeFinder(driveGraph);
+      for (let i = vehicles.length - 1; i >= 0; i--) {
+        const v = vehicles[i];
+        const at = vehiclePose(v, was);
+        const n = nearest(at.x, at.z);
+        const on = n === undefined ? [] : driveGraph.neighbours(n);
+        if (n === undefined || !on.length) {
+          vehicles.splice(i, 1);
+          continue;
+        }
+        // (on towards the neighbour most nearly the way it was heading)
+        const fx = -Math.sin(at.heading), fz = -Math.cos(at.heading);
+        let to = on[0], best = -Infinity;
+        for (const m of on) {
+          const dx = driveGraph.x(m) - driveGraph.x(n), dz = driveGraph.z(m) - driveGraph.z(n), l = Math.hypot(dx, dz) || 1;
+          if ((dx * fx + dz * fz) / l > best) {
+            best = (dx * fx + dz * fz) / l;
+            to = m;
+          }
+        }
+        v.from = n;
+        v.to = to;
+        v.along = 0;
+      }
+      poses = vehicles.map((v) => vehiclePose(v, driveGraph));
+    },
     vehicles,
     meshes,
     headlightMat,
@@ -136,7 +180,9 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
       poses.forEach((p, i) => {
         Q.setFromAxisAngle(UP, p.heading);
         const sc = CAR_KINDS[vehicles[i].kind ?? "hatchback"].scale;
-        M4.compose(POS.set(p.x, Math.max(groundHeight(p.x, p.z), SEA_LEVEL), p.z), Q, ONE.set(sc[0], sc[1], sc[2]));
+        const y = Math.max(groundHeight(p.x, p.z, vehicles[i].y), SEA_LEVEL);
+        vehicles[i].y = y;
+        M4.compose(POS.set(p.x, y, p.z), Q, ONE.set(sc[0], sc[1], sc[2]));
         for (const m of meshes) m.setMatrixAt(i, M4);
         body.setColorAt(i, COLOUR.setHex(vehicles[i].colour));
       });

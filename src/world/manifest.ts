@@ -37,7 +37,13 @@ export type WorldManifest = {
     /** Their land cover, coarser still (every other coarse sample), in one file, in tile order. */
     cover?: { file: string; samples: number };
   };
+  /** The ground at 16 m (17 x 17 a tile, in tile order) for the whole region: what's drawn beyond the held sectors,
+   * whose tiles' 4 m ground comes with them (each sector's coarse.bin, its tiles in its tiles.json). */
+  far?: { file: string; samples: number; cover?: { file: string; samples: number } };
   vegetation?: { trees: PlantFile; bushes: PlantFile };
+  /** The world cut into sectors (`size` metres square): each listed one's files under sectors/<sx>_<sz>/, for the
+   * layers named (pipeline sectors.py). */
+  sectors?: { size: number; layers: string[]; list: [number, number][] };
   structures: StructureEntry[];
 };
 
@@ -108,6 +114,27 @@ export function parseManifest(json: unknown): WorldManifest {
     return { file: str(o, "file", `vegetation.${key}`), count: num(o, "count", `vegetation.${key}`) };
   };
   const veg = m.vegetation === undefined ? undefined : obj(m.vegetation, "vegetation");
+  const farBlock = m.far === undefined ? undefined : obj(m.far, "far");
+  const far = farBlock
+    ? {
+        file: str(farBlock, "file", "far"),
+        samples: num(farBlock, "samples", "far"),
+        ...(farBlock.cover === undefined
+          ? {}
+          : { cover: { file: str(obj(farBlock.cover, "far.cover"), "file", "far.cover"), samples: num(obj(farBlock.cover, "far.cover"), "samples", "far.cover") } }),
+      }
+    : undefined;
+  const sec = m.sectors === undefined ? undefined : obj(m.sectors, "sectors");
+  const sectors = sec
+    ? {
+        size: num(sec, "size", "sectors"),
+        layers: arr(sec, "layers").map((l) => String(l)),
+        list: arr(sec, "list").map((e, i) => {
+          if (!Array.isArray(e) || e.length !== 2 || !e.every((v) => Number.isInteger(v))) throw new Error(`sectors.list[${i}] must be [sx, sz]`);
+          return [e[0], e[1]] as [number, number];
+        }),
+      }
+    : undefined;
   const vegetation = veg ? { trees: plantFile(veg, "trees"), bushes: plantFile(veg, "bushes") } : undefined;
   const structures = (m.structures === undefined ? [] : arr(m, "structures")).map((s, i) => {
     const path = `structures[${i}]`;
@@ -146,8 +173,10 @@ export function parseManifest(json: unknown): WorldManifest {
     ...(water ? { water } : {}),
     ...(cover ? { cover } : {}),
     ...(coarse ? { coarse } : {}),
+    ...(far ? { far } : {}),
     ...(barriers ? { barriers } : {}),
     ...(vegetation ? { vegetation } : {}),
+    ...(sectors ? { sectors } : {}),
     structures,
   };
 }

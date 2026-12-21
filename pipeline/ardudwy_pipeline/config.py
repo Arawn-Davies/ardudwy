@@ -1,4 +1,4 @@
-"""World configuration loaded from world.toml."""
+"""World configuration loaded from a region pack's region.toml (regions/<id>/)."""
 
 import tomllib
 from dataclasses import dataclass

@@ -35,6 +35,7 @@ struct PadInput {
   bool click = false;
   bool drag = false;  // the left button held with the pointer free (the large map: dragged round)
   bool doubleClick = false;  // a left double-click with the pointer free, this frame (the large map: go there)
+  bool rightClick = false;   // a right click with the pointer free, this frame (the large map: a waypoint there)
   bool keyboard = false;  // a desktop with no controller connected (the hints name the keys, not the buttons)
   bool cornerMap = false;
 };
@@ -45,6 +46,7 @@ struct HudView {
   int wanted = 0, maxWanted = 5;
   double cash = 0;  // pounds and pence (as an int, a £4.20 pint left £95 showing for £95.80)
   std::string weapon, word, cause;
+  std::string waypoint;  // "Waypoint 1.2 km" (empty: none set), under the place name
 };
 
 /** The pause menu's page showing, from the shared menu (src/ui/menuModel.ts). */
@@ -90,6 +92,7 @@ struct View {
   int talkPick = -1;
   // what you've taken does to the view: a roll, the field of view's scale, a colour matrix and a blur
   float roll = 0, fovScale = 1, blur = 0, scope = 0;
+  float nearPlane = 0.5f;  // the camera's near plane (m): in close while riding in a carriage
   // the camera's up, when the rules give one (flying: the aircraft's chase camera through a loop); else the sky's
   float upX = 0, upY = 0, upZ = 0;
   std::string panel;  // text over the game (the timetable), or empty
@@ -114,7 +117,7 @@ class Script {
  public:
   /** Run the bundle `source`; `floorAt` is the ground the player walks on. Throws if the bundle fails. */
   /** `storageDir` (ending in '/', or empty for none) backs the JS side's localStorage: a file a key. */
-  Script(const std::string& source, std::function<float(float, float)> floorAt, const std::string& storageDir = "");
+  Script(const std::string& source, std::function<float(float, float)> floorAt, const std::string& storageDir = "", const std::string& region = "");
   /** Your settings and God Mode as you left them; the language kept ("en" or "cy"). */
   std::string loadSettings();
   /** Carry on where you left off: true (and where you are) if there was a game saved. */
@@ -140,6 +143,24 @@ class Script {
 
   /** Everything solid (solids.bin's bytes), for walking round; returns how many footprints. */
   int setSolids(const std::vector<uint8_t>& bytes, float tileSize);
+  // The world held by sector (port.ts): which to hold round (x, z), a sector read, one let go, and all merged again
+  int setSectors(const std::string& json, float radius);
+  std::string sectorUpdate(float x, float z);  // JSON {fetch: [keys], drop: [keys]}
+  void addSector(const std::string& key, const std::vector<uint8_t>& solids, const std::string& decks, const std::string& roads, const std::string& buildings);
+  void dropSector(const std::string& key);
+  void relayerSectors(float tileSize);
+  /** The sectors read, indexed for up to `ms` (0: all now). True when it's time to relayerSectors. */
+  bool sectorWork(double ms);
+  /** Indoors, the room's box the ground isn't drawn in (cx, cz, ux, uz, hu, hv, floor); false outdoors. */
+  bool groundCut(float out[7]);
+  /** Going to another region (flown past this one's edge): what you carry (its "to" the region), once; else "". */
+  std::string travelPending();
+  /** Arriving from another region: what was carried taken up, you on approach; false if it wasn't for here. */
+  bool arrive(const std::string& text);
+  /** Bytes the script's heap has from malloc just now. */
+  size_t heapBytes() const;
+  /** What the heap holds, counted (objects, strings, arrays and their elements, binary buffers). */
+  std::string heapReport() const;
 
   /** The buildings (buildings.json's text), for their doors and rooms; returns how many. */
   int setBuildings(const std::string& json);
@@ -191,6 +212,33 @@ class Script {
     std::string shape, label;
   };
   std::vector<Mark> mapMarks();
+  /** The waypoint (src/ui/waypoint.ts): set at (x, z), or cleared if one's within `near` metres of it. */
+  void waypointAt(float x, float z, float near);
+  /** The flight between regions `t` seconds in (src/region/crossing.ts): the black, the scene over it, whether
+   * it's time to go, and the clouds (x, y 0 to 1, r, shade) for a view `width` pixels across. */
+  struct Crossing {
+    float black = 0, scene = 0;
+    bool go = false;
+    float dir = 1, since = 0;  // which way (1 east, -1 west), and seconds into the scene
+    std::string text;          // what's said: where you're going
+    std::vector<float> clouds;
+  };
+  Crossing crossingFrame(float t, float width);
+  /** The waypoint for the maps: whether there's one, where, and the way there (x, z pairs). */
+  struct Way {
+    bool set = false;
+    float x = 0, z = 0;
+    std::vector<float> route;
+  };
+  Way mapWay();
+  /** The large map's road names and numbers (src/ui/roadLabels.ts), in its pixels from its top left. */
+  struct RoadLabel {
+    std::string text, shield;  // shield: "" (a name along the road), "green" or "white"
+    float px, py, angle;
+  };
+  std::vector<RoadLabel> mapRoadLabels(float cx, float cz, float range, float size, float letter);
+  /** Where a new game starts in the region (world metres). */
+  void regionStart(float& x, float& z);
   /** The departure boards near (x, z): where each stands, its station, its next departures. */
   struct Board {
     float x, y, z;

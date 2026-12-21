@@ -285,3 +285,130 @@ test("a body thrown while paused is lifted onto the ground once, not again every
   for (let k = 0; k < 5; k++) stepPedestrians([p], g, 0, () => 40);
   expect(p.down!.rag!.y).toBeLessThan(42);
 });
+
+test("the walk network made anew (a sector come or gone): everyone on it stays where they were", async () => {
+  const { buildWalkGraph, spawnPedestrians, pedestrianPose, rehome } = await import("./pedestrians");
+  const street = (id: string, x0: number) => ({ id, kind: "footway", width: 2, points: Array.from({ length: 21 }, (_, i) => [x0, -10 * i]).flat() });
+  const g1 = buildWalkGraph([street("1:0", 0)]);
+  const people = spawnPedestrians(g1, 12, 7);
+  const before = people.map((p) => pedestrianPose(p, g1));
+  const g2 = buildWalkGraph([street("2:0", 500), street("1:0", 0)]);
+  rehome(people, g1, g2);
+  people.forEach((p, i) => {
+    const at = pedestrianPose(p, g2);
+    expect(Math.hypot(at.x - before[i].x, at.z - before[i].z)).toBeLessThan(11);
+  });
+});
+
+test("the nearest node by its grid: the same as looking at every node, for points near and far", async () => {
+  const { buildWalkGraph, nearestNode, nearestNodeFinder } = await import("./pedestrians");
+  const roads = Array.from({ length: 30 }, (_, k) => ({ id: `${k}:0`, kind: "footway", width: 2, points: [k * 37, 0, k * 37 + 20, 300 + k * 11, k * 37 + 60, 520] }));
+  const g = buildWalkGraph(roads);
+  const find = nearestNodeFinder(g);
+  let s = 3;
+  const r = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+  for (let i = 0; i < 300; i++) {
+    const x = (r() - 0.3) * 3000, z = (r() - 0.3) * 2000;
+    const a = nearestNode(g, x, z)!, b = find(x, z)!;
+    expect(Math.hypot(g.x(b) - x, g.z(b) - z)).toBeCloseTo(Math.hypot(g.x(a) - x, g.z(a) - z), 9);
+  }
+});
+
+test("the walk network made again with a cache asks no segment twice whether it runs through a building", async () => {
+  const { buildWalkGraph } = await import("./pedestrians");
+  const roads = Array.from({ length: 10 }, (_, k) => ({ id: `${k}:0`, kind: "footway", width: 2, points: [k * 50, 0, k * 50, 100, k * 50 + 30, 160] }));
+  let asked = 0;
+  const inside = (x: number) => (asked++, x > 210 && x < 215);
+  const cache = new Map<string, boolean>();
+  const a = buildWalkGraph(roads, inside, cache);
+  const first = asked;
+  const b = buildWalkGraph([...roads, { id: "99:0", kind: "footway", width: 2, points: [600, 0, 600, 50] }], inside, cache);
+  expect(asked - first).toBeLessThan(first / 5); // (only the new road's segments asked)
+  for (let n = 0; n < a.count; n++) expect(b.neighbours(b.find(a.x(n), a.z(n))!).length).toBe(a.neighbours(n).length);
+});
+
+test("a walk network grown and shrunk road by road is the network of what it holds, its points' numbers kept", async () => {
+  const { buildWalkGraph, createWalkNetwork } = await import("./pedestrians");
+  const road = (id: string, pts: number[], kind = "footway") => ({ id, kind, width: 2, points: pts });
+  const a = road("1:0", [0, 0, 0, 50, 0, 100]);
+  const b = road("2:0", [0, 50, 40, 50, 80, 60], "residential");
+  const c = road("3:0", [0, 100, 30, 130]);
+  const d = road("4:0", [500, 0, 500, 40]);
+  const net = createWalkNetwork();
+  net.setRoads([a, b, c]);
+  const shape = (g: { count: number; x(n: number): number; z(n: number): number; neighbours(n: number): number[]; side(a: number, b: number): number }) => {
+    const out: string[] = [];
+    for (let n = 0; n < g.count; n++)
+      for (const m of g.neighbours(n)) out.push(`${g.x(n)},${g.z(n)}>${g.x(m)},${g.z(m)}:${g.side(n, m)}`);
+    return out.sort();
+  };
+  expect(shape(net.graph)).toEqual(shape(buildWalkGraph([a, b, c])));
+  const kept = net.graph.find(0, 50);
+  // a road gone, another come: the same as built from scratch, and the points still there keep their numbers
+  net.setRoads([a, c, d]);
+  expect(shape(net.graph)).toEqual(shape(buildWalkGraph([a, c, d])));
+  expect(net.graph.find(0, 50)).toBe(kept);
+  expect(net.graph.streets.every((n) => net.graph.neighbours(n).length > 0)).toBe(true);
+});
+
+test("a road's walls worked out beforehand (the bake's): the network built from them is the one that asks as it goes", async () => {
+  const { buildWalkGraph, createWalkNetwork, walkWalls, wallKeys } = await import("./pedestrians");
+  const roads = [
+    { id: "1:0", kind: "footway", width: 2, points: [0, 0, 10, 0, 20, 0, 30, 0] },
+    { id: "2:0", kind: "residential", width: 4, points: [0, 5, 30, 5] },
+    { id: "3:0", kind: "path", width: 1, points: [12, -5, 12, 10] },
+  ];
+  const inside = (x: number, z: number) => x > 14 && x < 16 && z > -1 && z < 1; // (a wall across the footway)
+  const ahead = new Map<string, boolean>();
+  for (const r of roads) for (const [k, v] of wallKeys(r, walkWalls(r, inside))) ahead.set(k, v);
+  let asked = 0;
+  const net = createWalkNetwork(() => (asked++, false), ahead);
+  net.setRoads(roads);
+  expect(asked).toBe(0);
+  const fresh = buildWalkGraph(roads, inside);
+  for (let n = 0; n < fresh.count; n++) expect(net.graph.neighbours(net.graph.find(fresh.x(n), fresh.z(n))!).length).toBe(fresh.neighbours(n).length);
+});
+
+test("the network finds its nearest held point itself, kept up to date as roads come and go", async () => {
+  const { createWalkNetwork, nearestNode } = await import("./pedestrians");
+  const road = (id: string, x: number) => ({ id, kind: "footway", width: 2, points: [x, 0, x, 50, x + 20, 80] });
+  const net = createWalkNetwork();
+  net.setRoads([road("1:0", 0), road("2:0", 300)]);
+  net.setRoads([road("2:0", 300), road("3:0", 900)]); // (the first gone: its points kept, but no way on from them)
+  for (const [x, z] of [[1, 2], [310, 60], [880, -40], [-500, 10]]) {
+    const n = net.nearest(x, z)!;
+    expect(net.graph.neighbours(n).length).toBeGreaterThan(0);
+    expect(n).toBe(nearestNode(net.graph, x, z));
+  }
+});
+
+test("the network's nearest point from far off (kilometres from anything held) is still the nearest, found quickly", async () => {
+  const { createWalkNetwork, nearestNode } = await import("./pedestrians");
+  const road = (id: string, x: number, z: number) => ({ id, kind: "footway", width: 2, points: [x, z, x, z + 50, x + 20, z + 80] });
+  const net = createWalkNetwork();
+  net.setRoads([road("1:0", 0, 0), road("2:0", 30000, 20000), road("3:0", 2100, -900)]);
+  net.setRoads([road("3:0", 2100, -900), road("4:0", 5000, 4000)]);
+  const t = Date.now();
+  for (const [x, z] of [[29000, 19000], [-8000, 3000], [15000, 15000], [2000, -1000]]) expect(net.nearest(x, z)).toBe(nearestNode(net.graph, x, z));
+  for (let i = 0; i < 2000; i++) net.nearest(30000 - i, 20000);
+  expect(Date.now() - t).toBeLessThan(300);
+});
+
+test("a road carrying its walls (the bake's): the walk network uses them, asking nothing and keeping nothing", async () => {
+  const { buildWalkGraph, createWalkNetwork, walkWalls } = await import("./pedestrians");
+  const roads = [
+    { id: "1:0", kind: "footway", width: 2, points: [0, 0, 10, 0, 20, 0, 30, 0] },
+    { id: "2:0", kind: "residential", width: 4, points: [0, 5, 30, 5] },
+    { id: "3:0", kind: "path", width: 1, points: [12, -5, 12, 10] },
+  ];
+  const inside = (x: number, z: number) => x > 14 && x < 16 && z > -1 && z < 1;
+  const carried = roads.map((r) => ({ ...r, walls: walkWalls(r, inside) }));
+  let asked = 0;
+  const cache = new Map<string, boolean>();
+  const net = createWalkNetwork(() => (asked++, false), cache);
+  net.setRoads(carried);
+  expect(asked).toBe(0);
+  expect(cache.size).toBe(0);
+  const fresh = buildWalkGraph(roads, inside);
+  for (let n = 0; n < fresh.count; n++) expect(net.graph.neighbours(net.graph.find(fresh.x(n), fresh.z(n))!).length).toBe(fresh.neighbours(n).length);
+});

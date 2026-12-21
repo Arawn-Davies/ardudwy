@@ -3,7 +3,8 @@ import { expect, test } from "vitest";
 import { CAR_LENGTH, JUMP_AFTER, buildTrainCar, createTrainService } from "./trainService";
 import { alongAfter, servicesFor } from "./timetable";
 import { type Train, parseRailway, trackAt } from "./railway";
-import { sightWindow } from "./signalling";
+import { SIGHT, SIGHT_EDGE, sightWindow } from "./signalling";
+import { SEAT_HEIGHT, seatsIn } from "./carriage";
 
 const rail = {
   points: [0, 0, 10000, 0],
@@ -122,7 +123,7 @@ test("a train stopping at a station inside a loop stands on its own road there",
 });
 
 // --- the signals, given where you are (signalling.ts) ---
-const realRail = Object.values(import.meta.glob("../../public/world/railway.json", { eager: true, import: "default" }))[0];
+const realRail = Object.values(import.meta.glob("../../public/regions/gogledd-cymru/railway.json", { eager: true, import: "default" }))[0];
 
 /** Oncoming pairs both in sight on single track, no loop between them: what must never be seen. */
 const conflicts = (r: ReturnType<typeof parseRailway>, s: ReturnType<typeof createTrainService>, window: [number, number] | undefined) => {
@@ -272,4 +273,62 @@ test.skipIf(!realRail)("standing at Harlech all day you see trains both ways, an
   expect(seen.up.size).toBeGreaterThanOrEqual(4);
   expect(seen.down.size).toBeGreaterThanOrEqual(4);
   expect(crossings).toBeGreaterThanOrEqual(1);
+});
+
+test("a carriage is hollow: from a seat you see out through the window band, not into the body", () => {
+  const car = buildTrainCar(false);
+  car.updateMatrixWorld(true);
+  const lit = new THREE.Raycaster();
+  for (const seat of seatsIn(false).filter((s) => Math.abs(s.x) > 0.9)) {
+    // (from a window seat at a sitter's camera height, straight out of the side)
+    lit.set(new THREE.Vector3(seat.x, SEAT_HEIGHT + 1.2, seat.z), new THREE.Vector3(Math.sign(seat.x), 0, 0));
+    const hit = lit.intersectObject(car, true)[0];
+    expect(hit.object.name).toBe("trainWindowsInside"); // (the glass's inside face: see-through, never lit)
+    const m = (hit.object as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    expect(m.transparent).toBe(true);
+    expect(m.opacity).toBeLessThan(0.6);
+    expect(m.emissive.getHex()).toBe(0);
+    // from outside, looking in at the same seat, it's the lit band you see
+    lit.set(new THREE.Vector3(seat.x + Math.sign(seat.x) * 3, SEAT_HEIGHT + 1.2, seat.z), new THREE.Vector3(-Math.sign(seat.x), 0, 0));
+    expect(lit.intersectObject(car, true)[0].object.name).toBe("trainWindows");
+  }
+  // and nothing across the aisle at that height: no slab through the middle of the car
+  lit.set(new THREE.Vector3(0, SEAT_HEIGHT + 1.2, 0), new THREE.Vector3(0, -1, 0));
+  expect(lit.intersectObject(car, true)[0]?.object.name).toBe("carFloor");
+});
+
+test("inside: seats, racks and ceiling lights, one mesh each, and the lights come on with the street lamps", () => {
+  const car = buildTrainCar(false);
+  for (const n of ["seats", "racks", "ceilingLights"]) expect(car.getObjectByName(n)).toBeInstanceOf(THREE.Mesh);
+  const day = 3;
+  const svc = servicesFor(day, rail).find((s) => !s.replaced && s.dir === 1)!;
+  const service = createTrainService(rail, () => 0, () => {});
+  service.dispatch(day, svc.depart + svc.delay + 1);
+  const cars = service.trains[0].cars;
+  const lit = () => cars.map((c) => ((c.getObjectByName("ceilingLights") as THREE.Mesh).material as THREE.MeshStandardMaterial).emissive.getHex() !== 0);
+  service.step(0.1, false, () => true);
+  expect(lit()).toEqual([false, false]);
+  service.step(0.1, true, () => true);
+  expect(lit()).toEqual([true, true]);
+  service.step(0.1, false, () => true);
+  expect(lit()).toEqual([false, false]);
+});
+
+test("boarding, you're in the car you were beside: the front one by the front, the back one by the back", async () => {
+  const { carBeside } = await import("./trainService");
+  const cars = [{ x: 0, z: -11.5, heading: 0 }, { x: 0, z: 11.5, heading: 0 }]; // (front car ahead, at -z)
+  expect(carBeside(cars, 2.5, -14)).toBe(0);
+  expect(carBeside(cars, 2.5, 15)).toBe(1);
+  expect(carBeside(cars, 2.5, 0.5)).toBe(1); // (at the join: the nearer middle)
+  expect(carBeside(cars, 30, 0)).toBe(-1);
+});
+
+test.skipIf(!realRail)("the line the game runs (trimmed to the built world) runs on out of sight past its end stations, as the pipeline cut it", async () => {
+  const { RUN_ON, trimRailway } = await import("./railway");
+  const r = parseRailway(realRail);
+  const t = trimRailway(r, () => true);
+  // (the pipeline's RUN_ON, 3 km: past SIGHT and its edge, so trains come and go unseen; and the whole day's
+  // signalling above holds on the line the game runs, not just the one in the file)
+  expect(RUN_ON).toBeGreaterThan(SIGHT + SIGHT_EDGE);
+  expect(t.length).toBeGreaterThan(r.length - 1);
 });

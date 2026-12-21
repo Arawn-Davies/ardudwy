@@ -1,10 +1,12 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { RESERVOIR_GATE } from "./reservoir";
+import { gogleddCymru } from "../../regions/gogledd-cymru";
 import { buildReservoirGate, swingGate } from "./reservoirGate";
 
 test("the reservoir gate: a five-bar leaf on its hinge in the gateway, and a post either side, on the ground", () => {
-  const g = buildReservoirGate(() => 40);
+  const zone = gogleddCymru.privateZones![0];
+  const RESERVOIR_GATE = zone.gate;
+  const g = buildReservoirGate(() => 40, zone);
   const posts = g.group.children.filter((c) => (c as THREE.Mesh).geometry instanceof THREE.CylinderGeometry);
   expect(posts).toHaveLength(2);
   for (const p of posts) expect(p.position.y).toBeCloseTo(40.8, 5);
@@ -16,7 +18,7 @@ test("the reservoir gate: a five-bar leaf on its hinge in the gateway, and a pos
 });
 
 test("the gate swings open towards its set angle, and shut again", () => {
-  const g = buildReservoirGate(() => 0);
+  const g = buildReservoirGate(() => 0, gogleddCymru.privateZones![0]);
   for (let i = 0; i < 120; i++) swingGate(g, true, 1 / 30);
   expect(g.leaf.rotation.y).toBeCloseTo(-1.75, 2);
   for (let i = 0; i < 120; i++) swingGate(g, false, 1 / 30);

@@ -10,6 +10,8 @@ test("parseRoads accepts the pipeline format", () => {
   });
   expect(roads).toEqual([{ id: "5:0", kind: "path", width: 1, nameCy: "Llwybr", points: [0, 0, 9, 0] }]);
 });
+test("parseRoads keeps a road's number (A496) for the map", () =>
+  expect(parseRoads({ roads: [{ id: "6:0", kind: "primary", width: 7, ref: "A496", points: [0, 0, 9, 0] }] })[0].ref).toBe("A496"));
 test("parseRoads rejects a road with an odd number of coordinates", () =>
   expect(() => parseRoads({ roads: [{ id: "5:0", kind: "path", width: 1, points: [0, 0, 9] }] })).toThrow(
     /roads\[0\]\.points/,
@@ -63,4 +65,21 @@ test("surfaceOf groups road kinds", () => {
   expect(surfaceOf("track")).toBe("track");
   expect(surfaceOf("steps")).toBe("path");
   expect(surfaceOf("footway")).toBe("path");
+});
+
+test("a road fitted between houses is drawn to its own half-widths either side (the pipeline's edges), not its kind's width", () => {
+  // running +x: its left towards -z; at x 0 a metre left and two right, at x 10 two and a half either side
+  const fitted = parseRoads({ roads: [{ id: "1:0", kind: "residential", width: 5, points: [0, 0, 10, 0], edges: [1, 2, 2.5, 2.5] }] })[0];
+  expect(fitted.edges).toEqual([1, 2, 2.5, 2.5]);
+  const pos = buildRoadGeometry([fitted], flat, 0).getAttribute("position");
+  const at = (k: number) => ({ x: pos.getX(k), z: pos.getZ(k) });
+  expect(at(0)).toEqual({ x: 0, z: -1 }); // (left, at the start)
+  expect(at(1)).toEqual({ x: 0, z: 2 });
+  const last = pos.count - 2;
+  expect(at(last)).toEqual({ x: 10, z: -2.5 });
+  expect(at(last + 1)).toEqual({ x: 10, z: 2.5 });
+  // and between, between (the cross-section at x 4: its left 1 + 1.5 × 0.4 out)
+  const k = [...Array(pos.count / 2).keys()].find((i) => Math.abs(at(i * 2).x - 4) < 1e-6)!;
+  expect(at(k * 2).z).toBeCloseTo(-1.6);
+  expect(() => parseRoads({ roads: [{ id: "x", kind: "residential", width: 5, points: [0, 0, 10, 0], edges: [1, 2] }] })).toThrow(/edges/);
 });

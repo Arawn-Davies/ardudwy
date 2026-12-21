@@ -28,9 +28,13 @@ struct Geometry {
 };
 
 /** A mesh on the GPU, with the box round it for culling. */
+/** Bytes of static vertex, index and instance buffers held on the GPU just now (Mesh and Instanced uploads). */
+extern long long gpuBytes;
+
 struct Mesh {
   unsigned vao = 0, vbo = 0, ibo = 0;
   int count = 0;
+  size_t bytes = 0;  // its buffers' size (counted in gpuBytes)
   std::vector<std::pair<int, int>> lods;  // coarser versions: offsets and counts in the index buffer
   float gridStep = 0;                     // their grid's spacing at full detail (m)
   glm::vec3 lo{0}, hi{0};
@@ -41,13 +45,15 @@ struct Mesh {
 };
 
 struct Frame {
-  glm::mat4 viewProj;
+  glm::mat4 viewProj;     // world to clip (for culling, and what's drawn in world coordinates: text)
+  glm::mat4 viewProjRel;  // the same with the camera at the origin: meshes are drawn camera-relative (relative())
   glm::vec3 eye;
   glm::vec3 sunDir;  // towards the sun
   glm::vec3 sky;     // fog and sky colour
   float fogBeta = 0, fogHeight = 1000;  // the fog (world/fog.ts): extinction at sea level, how fast it thins with height
   float seaLevel = 0;
   float sun = 1, ambient = 0.6f, night = 0;  // from the shared sky (lightingAt)
+  float time = 0;                            // seconds, for the water's waves
 };
 
 /** Many copies of one shape (plants): a matrix and a colour each. */
@@ -55,6 +61,7 @@ struct Instanced {
   Mesh shape;  // shared, not owned
   unsigned vao = 0, instances = 0;
   int count = 0;
+  size_t bytes = 0;  // its instance buffer's size (counted in gpuBytes)
   glm::vec3 lo{0}, hi{0};
   void upload(const Mesh& shape, const std::vector<float>& matrices, const std::vector<float>& colours);
   /** New matrices and colours for things that move (people): the same buffer, refilled. */
@@ -64,8 +71,12 @@ struct Instanced {
 
 class Renderer {
  public:
-  /** `fogGlsl`: the fog's function (world/fog.ts's FOG_GLSL, from the bundle). */
-  explicit Renderer(const std::string& fogGlsl);
+  /** `fogGlsl`: the fog's function (world/fog.ts's FOG_GLSL, from the bundle); `waterGlsl`: the water's look
+   * (world/waterLook.ts's WATER_GLSL), the same both renderers. */
+  Renderer(const std::string& fogGlsl, const std::string& waterGlsl);
+  /** The ground heights round the camera, for the water's depth (waterLook.ts groundWindow): `size` by `size`,
+   * `step` metres apart from (x0, z0). */
+  void setGround(const std::vector<float>& heights, int size, float x0, float z0, float step);
   void begin(const Frame& f, int width, int height);
   /** Draw calls and triangles since begin(): the stats box. */
   int draws = 0;
@@ -74,6 +85,10 @@ class Renderer {
   /** `lod` above 0: a coarser version of it, if it has one (1 the first). */
   /** `look`: what it's made of (Looks' index; -1 plain). */
   void draw(const Mesh& m, const glm::mat4& model = glm::mat4(1), bool offset = false, int lod = 0, int look = -1);
+  /** Indoors: the room's box (cx, cz, ux, uz, hu, hv, floor) the ground isn't drawn in; outdoors, none. */
+  void setCut(bool indoors, const float box[7]);
+  /** Whether what's drawn next is the ground (cut, indoors) or not. */
+  void cutGround(bool ground);
   /** `alpha` below 1: see-through (draw it after the solid things); `unlit`: its own colour, as a flame. */
   void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false, int look = -1);
   /** The world's looks (their photos and details), for draws that name one; none: everything plain. */
@@ -86,12 +101,21 @@ class Renderer {
     unsigned id = 0;
     int viewProj = -1, model = -1, sun = -1, sky = -1, eye = -1, fog = -1, light = -1, mat = -1;
     int photo = -1, photoTone = -1, photoK = -1, detail = -1, detailK = -1;
+    int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1;
   };
+  unsigned ground_ = 0;          // the ground window's texture (unit 4)
+  bool cutOn_ = false;           // indoors: the ground cut from the room (setCut)
+  float cut_[7] = {0, 0, 1, 0, 0, 0, 0};
+  int cutting_ = -1;             // what the programs have been told (0, 1; -1: not yet)
+  float groundK_[4] = {0, 0, 1, 1};  // its west and north edges, 1/step, size
   const Looks* looks_ = nullptr;
   int plainLook_ = -1;  // the look the plain program has set
   void look(const Program& p, int k);
   Program plain_, instanced_;
   void use(const Program& p);
+  /** A model matrix with the camera's position taken out (in double precision): drawn with viewProjRel, every
+   * vertex is a small number however far from the world's origin (float32 steps are 4-8 mm 40-130 km out). */
+  glm::mat4 relative(const glm::mat4& model) const;
   Frame frame_{};
 };
 

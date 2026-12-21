@@ -31,3 +31,13 @@ def flat50(tmp_path):
     """50 m raster, E 257800-258700, N 330800-331500, value 7.0."""
     data = np.full((14, 18), 7.0)
     return write_geotiff(tmp_path / "flat50.tif", 257800, 331500, 50.0, data)
+
+
+@pytest.fixture(autouse=True)
+def _no_waiting(monkeypatch):
+    """The pipeline's waits between tries (a busy server, a dropped download) are skipped in tests: the tries are
+    still made, at once."""
+    from ardudwy_pipeline import fetch, osm
+
+    monkeypatch.setattr(fetch.time, "sleep", lambda s: None)
+    monkeypatch.setattr(osm.time, "sleep", lambda s: None)

@@ -50,14 +50,14 @@ See `README.md` and `docs/gameplay.md` for the whole of it. In short:
 
 ```
 world.toml                 origin (E 258100, N 331250), bounds, tile size, backdrop size, the detailed areas
-pipeline/sources.toml      every dataset: url, sha256, licence, attribution
-pipeline/data/             the OpenStreetMap snapshot (committed, ODbL)
+regions/gogledd-cymru/sources.toml      every dataset: url, sha256, licence, attribution
+regions/gogledd-cymru/osm/             the OpenStreetMap snapshot (committed, ODbL)
 pipeline/ardudwy_pipeline/ Python + GDAL, run only inside Docker
   fetch.py   osm.py        verified downloads; snapshot refresh (OSTN15 grid)
   terrain.py backdrop.py   tiles (with water carving) and the backdrop
   roads.py   buildings.py  roofs.py   water.py   vegetation.py   structures.py
   landcover.py barriers.py places.py railway.py airfield.py tilecache.py
-  build.py   __main__.py   writes public/world/; commands fetch, build, places, railway, airfield,
+  build.py   __main__.py   writes public/regions/gogledd-cymru/; commands fetch, build, places, railway, airfield,
                            coverage, refresh-osm, refresh-places, refresh-railway
 src/world/                 loading and geometry (world.ts is the loader)
 src/player/                walker, car model, drive step, controls
@@ -75,9 +75,9 @@ Conventions worth knowing before touching anything:
   smooth blend. Things are draped on that surface.
 - **Builds are deterministic.** Same inputs, byte-identical outputs; there
   are tests for it.
-- **Generated output (`public/world/`) and downloads (`data/`) are
+- **Generated output (`public/regions/gogledd-cymru/`) and downloads (`data/`) are
   git-ignored.** The `.gitignore` patterns are anchored (`/data/`); an
-  unanchored `data/` once hid `pipeline/data/` and kept the snapshot out of
+  unanchored `data/` once hid `regions/gogledd-cymru/osm/` and kept the snapshot out of
   the repo.
 
 ## Decisions that differ from the design, and why
@@ -204,15 +204,15 @@ Left alone deliberately; none blocks play.
 - **The dev server** must be started with `--host 0.0.0.0` to be reachable
   from another machine on the network; Vite allows only one per project.
 - **Rebuilding the world** takes a few minutes from nothing; tiles whose inputs haven't changed are
-  copied from `data/cache/tiles/`. It swaps `public/world/` in only when complete, and remakes the
+  copied from `data/cache/tiles/`. It swaps `public/regions/gogledd-cymru/` in only when complete, and remakes the
   place names, railway and airfield.
 
 ## Place names (districts)
 
 `docker compose run --rm -e PROJ_NETWORK=ON pipeline python -m ardudwy_pipeline refresh-places`
-refreshes `pipeline/data/osm-places.json` (OSM place nodes within 3 km of the
+refreshes `regions/gogledd-cymru/osm/osm-places.json` (OSM place nodes within 3 km of the
 detailed tiles); `docker compose run --rm pipeline python -m ardudwy_pipeline places`
-writes `public/world/places.json` from it and the named areas in the main
+writes `public/regions/gogledd-cymru/places.json` from it and the named areas in the main
 snapshot. Neither needs a full world rebuild.
 
 ## Servers: playing and developing apart

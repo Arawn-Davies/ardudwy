@@ -1,3 +1,4 @@
+import { boatControl, triggersFight } from "./boats/boatInput";
 import * as THREE from "three";
 import { SEA_LEVEL } from "./shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -9,21 +10,28 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { clockText, holdWeather, lightingAt, newWeather, placeStreetLights, stepClock, stepWeather, sunAt } from "./world/sky";
 import { parseStartView } from "./camera/startView";
 import { SAVE_KEY, parseSave, serialiseSave } from "./save";
-import { scatterIndoors } from "./items/pickups";
 import { STARTING_CASH, dropCash } from "./items/cash";
 import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/dealers";
-import { createMinimap, type MapMarker } from "./ui/minimap";
+import { ROUTE_COLOUR, createMinimap, type MapMarker } from "./ui/minimap";
+import { playCrossing } from "./ui/crossingScene";
+import { arrived, distanceText, routePoints, strayed, toggleWaypoint } from "./ui/waypoint";
+import { routeBetween } from "./npc/busroute";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as planeInReachOf, spawnPlane } from "./air/airport";
 import { AIRCRAFT } from "./air/types";
 import { setWrecked } from "./world/wreck";
 import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, meetObstacles, stepAircraft, toggleGear, toggleVtol } from "./air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "./air/tug";
 import { AIRFIELD } from "./air/planes";
-import { BIKE_COLOURS, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, placeBikes } from "./items/bikes";
+import { BIKE_COLOURS, BIKES_PER_KM, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, bikesByRoad } from "./items/bikes";
 import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_POWER, MOTORBIKE_SEED, MOTORBIKE_TOP, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "./items/motorbikes";
 import { buildMotorbikeMesh, turnMotorbike } from "./items/motorbikeMesh";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "./items/bikeMesh";
 import { alarm, damage } from "./npc/behaviour";
+import { vehiclePose } from "./npc/traffic";
+import { createDryKeeper } from "./world/keepDry";
+import { BOATS, stepAshore } from "./boats/boat";
+import { createBoats } from "./boats/boatSystem";
+import { type GroundWindow, WATER, addWaterLook, groundWindow, setGroundWindow, windowStale } from "./world/waterLook";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
@@ -34,14 +42,15 @@ import { runCommand } from "./game/runCommand";
 import { MAX_POLICE, createCombat } from "./combat/session";
 import { CRIME } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
-import { SWIM_LIFT, buildHumanFigure, createCrowd, strideAfter } from "./npc/human";
+import { SEATED_DROP, SWIM_LIFT, buildHumanFigure, createCrowd, strideAfter } from "./npc/human";
 import {
   PEDESTRIANS,
   PEDESTRIAN_RANGE,
   type Pedestrian,
   type WalkGraph,
   avoidPedestrians,
-  buildWalkGraph,
+  createWalkNetwork,
+  rehomeStranded,
   pedestrianPose,
   spawnPedestrians,
   stepPedestrians,
@@ -63,7 +72,7 @@ import { createExplosions } from "./world/explosions";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
-import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "./world/obstacles";
+import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "./world/obstacles";
 import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import { type Building, isShopName } from "./world/buildings";
@@ -76,7 +85,7 @@ import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, readPad } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
 import { GRAPHICS_KEY, type Graphics, PRESETS, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
-import { BEACH_CAR_PARK, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
+import { CAR_POUND, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
 import { GOD_DEFAULTS, type GodState, keepIntact, keepNitrous, parseGod, GOD_KEY } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
@@ -84,13 +93,17 @@ import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
 import { nearInstances } from "./world/nearInstances";
 import { createFrameCap } from "./ui/frameCap";
 import { postSolid } from "./world/solids";
-import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./world/reservoir";
-import { buildReservoirGate, swingGate } from "./world/reservoirGate";
-import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, parseRailway, platformEnds, stationSpot, trimRailway } from "./world/railway";
+import { swingGate } from "./world/reservoirGate";
+import { regionZone } from "./region/zones";
+import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, hasRailway, parseRailway, platformEnds, stationSpot, trimRailway } from "./world/railway";
 import { trackGeometry } from "./world/trackMesh";
-import { CAR_LENGTH, type RunningTrain, besideCar, createTrainService } from "./world/trainService";
+import { CAR_LENGTH, type RunningTrain, besideCar, carBeside, createTrainService } from "./world/trainService";
+import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, clearView, easeReach } from "./camera/clearView";
+import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "./world/carriage";
+import { createPassengers } from "./world/passengers";
 import { signBoard } from "./world/signBoard";
-import { makeDewi, steerDewi } from "./npc/dewi";
+import { CHARACTERS, makeCharacter, steerCharacter } from "./region/characters";
+import type { Character } from "./region/api";
 import { type Sheep, createFlockMesh, placeSheep, sheepNear, stepSheep } from "./world/sheep";
 
 const SHEEP_RANGE = 260; // metres: sheep further off aren't walked or drawn
@@ -112,13 +125,20 @@ import { buildGodMode as buildGodModePage } from "./game/godMenu";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "./game/talk";
 import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf } from "./game/wakeUp";
 import { loadWorld } from "./world/world";
+import { region } from "./region/active";
+import { type Neighbour, TRAVEL_KEY, approach, carried as carriedHere, carry, leaving } from "./region/travel";
 
-const WORLD_URL = "world/";
+const WORLD_URL = region().worldPath; // (the region's world, under public/regions/)
 const MAX_RENDER_WIDTH = 1920;
+// metres round you whose sectors of the map are held: past where anything's drawn (buildings, 3.5 km), and a
+// minute's warning of the next at a jet's speed
+// metres round you whose sectors of the map are held: the furthest anything's drawn (buildings, 3.5 km) and a
+// margin to fetch ahead in (budget: 1.5 GB of heap at Harlech; 6 km held 1.62 GB)
+const SECTOR_RADIUS = 4000;
 const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
-// Start south-west of the castle, level with its towers, looking north-east at it.
-const DEFAULT_START = { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 };
+// where a new game starts: the region's
+const DEFAULT_START = region().start;
 
 // the splash's bar: the manifest, then the world's files as they come in, then setting everything up
 const progress = createSplashProgress();
@@ -172,6 +192,7 @@ async function start(): Promise<void> {
   // by each pixel's own shader, which turns off the graphics card's early depth test: every surface behind
   // another was shaded in full anyway, four times over with anti-aliasing (a third of the frame, high preset).
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true, reversedDepthBuffer: !graphicsWanted().direct });
+  renderer.localClippingEnabled = true; // (the ground cut from the room you're in: world.setGroundCut)
   // Lost the graphics (usually out of memory on a console or a small graphics card): save a lighter preset
   // and restart on it, rather than sitting on a blank screen until the browser switches 3D off for the page
   canvas.addEventListener("webglcontextlost", (e) => {
@@ -288,14 +309,18 @@ async function start(): Promise<void> {
     new THREE.PlaneGeometry(SEA_HALF * 2, SEA_HALF * 2, 32, 32),
     new THREE.MeshStandardMaterial({ color: 0x4d6f86, roughness: 0.6 }),
   );
+  // the boats at their moorings (boats/moorings.json): the reservoir's, Porthmadog harbour's, Harlech beach's
+  const boats = createBoats((o) => scene.add(o));
   sea.name = "sea";
+  sea.material.name = "water";
+  addWaterLook(sea.material, WATER); // (waves, the sky reflected, the sun's glint, deeper darker: waterLook.ts, as natively)
   sea.rotation.x = -Math.PI / 2;
   sea.position.y = SEA_LEVEL;
   scene.add(sea);
 
   const camera = new THREE.PerspectiveCamera(60, 1, 1, 80000);
   // The floor is solid: the terrain, or the sea where the terrain is under water.
-  let floorAt = (_x: number, _z: number) => SEA_LEVEL;
+  let floorAt = (_x: number, _z: number, _y?: number) => SEA_LEVEL;
   // The player is a figure like everyone else, in clothes of their own.
   const player = buildHumanFigure(4242);
   const figure = player.group;
@@ -330,6 +355,11 @@ async function start(): Promise<void> {
   carMesh.add(driver.group);
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
+  let waterWindow: GroundWindow | undefined; // the ground heights round the camera, for the water's depth
+  let boating = -1; // the boat you're in (boats/boatSystem.ts), or -1
+  let padBoat = { throttle: 0, steer: 0 }; // a controller's (or touch screen's) drive for it, this frame
+  let boatReach = 1; // how far out its camera is (drawn in by what's behind it)
+  let planeReach = 1; // how far out the plane's chase camera is, of its full distance (drawn in by a hangar behind it)
   let airTops: TopIndex | undefined;
   let spans: Spans = new Map(); // the buildings' and the castle's blocks: each one's bottom and top
   let hopIndex: ObstacleIndex | undefined; // everything but the fences: what's in your way in a jump
@@ -339,19 +369,21 @@ async function start(): Promise<void> {
   const clutterSolids: number[][] = [];
   const clutterNear: ReturnType<typeof nearInstances>[] = []; // each kind of clutter, drawn near you only
   const shelterSolids: number[][] = [];
-  let inReservoir: (x: number, z: number) => boolean = () => false;
-  const reservoirGate = newGate();
+  // the region's private land and its gate (the reservoir: you hold the key), as the ports run it too
+  const zone = regionZone();
+  const inReservoir = (x: number, z: number) => zone.inside(x, z);
   let lastWalkerAt: { x: number; z: number } | undefined;
   let lastCarAt: { x: number; z: number } | undefined;
-  let gateLeftWarned = false;
   let solidRebuild: (() => void) | undefined;
-  let lastDry = { x: 0, z: 0 };
+  const keepDry = createDryKeeper();
   let waterIndex: WaterIndex = [];
   /** Water a car can't drive into: a lake or the reservoir, or the sea where the ground is below it. */
   // (water.ts waterSurface, as the ports': the sea, or a storm surge over the low ground; a lake, but not its
   // island or banks)
   const surfaceOver = (x: number, z: number) => (onDeck(x, z) || !groundAt ? undefined : waterSurface(x, z, groundAt(x, z), SEA_LEVEL + floodRise, waterIndex));
   const wet = (x: number, z: number) => surfaceOver(x, z) !== undefined; // (a bridge carries you over)
+  // (a boat goes under a bridge, as the ports': the water under the deck, not the deck's "dry")
+  const waterUnder = (x: number, z: number) => (groundAt ? waterSurface(x, z, groundAt(x, z), SEA_LEVEL + floodRise, waterIndex) : undefined);
   let groundAt: ((x: number, z: number) => number) | undefined;
   let floodRise = 0; // metres the sea stands above its usual level in a storm surge
   let onDeck: (x: number, z: number) => boolean = () => false;
@@ -372,7 +404,7 @@ async function start(): Promise<void> {
     figure,
     carMesh,
     START,
-    (x, z) => floorAt(x, z),
+    (x, z, y) => floorAt(x, z, y),
     (x, z, radius, probe, feet) => {
       if (probe === "buildings") return buildingIndex ? resolve(x, z, radius, buildingIndex) : { x, z };
       if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
@@ -401,12 +433,13 @@ async function start(): Promise<void> {
       // the frame before it, and judged a step across the fence, you or the car snapped back. A walker never moves
       // 5 m in a step, nor a car 25 m in a frame)
       const jumped = was !== undefined && Math.hypot(clear.x - was.x, clear.z - was.z) > (radius >= ON_FOOT ? 25 : 5);
-      if (was && !jumped && !canCross(was, clear, inReservoir, reservoirGate, RESERVOIR_GATE)) clear = { ...was };
+      if (was && !jumped && !zone.canCross(was, clear)) clear = { ...was };
       // no driving into water: the car stops at the bank of a lake, the reservoir or the sea
       if (radius >= ON_FOOT) {
         // (stranded in water by a surge: only out, never deeper, as the Switch's; it was frozen till it went down)
-        if (wet(clear.x, clear.z) && (!wet(lastDry.x, lastDry.z) || world.groundHeight(clear.x, clear.z) < world.groundHeight(lastDry.x, lastDry.z) - 0.01)) clear = { ...lastDry };
-        else lastDry = { x: clear.x, z: clear.z };
+        // (a new, stolen or summoned car starts its last dry spot where it is: keepDry.ts, as the port's)
+        const mine = controls.car();
+        if (mine) clear = keepDry(mine, clear, wet, (x, z) => world.groundHeight(x, z));
       }
       // the traffic is solid: you and your car are pushed clear of it (not an indestructible car: it rams them)
       for (const p of ramming && radius >= ON_FOOT ? [] : trafficPoses) {
@@ -480,7 +513,7 @@ async function start(): Promise<void> {
   window.addEventListener("resize", resize);
   resize();
 
-  const world = await loadWorld(manifest, WORLD_URL, fetchBuf, { x: START.x, z: START.z }, { batchCoarse: true });
+  const world = await loadWorld(manifest, WORLD_URL, fetchBuf, { x: START.x, z: START.z }, { batchCoarse: true, sectorRadius: SECTOR_RADIUS });
   progress.set(0.85);
   scene.add(world.group);
   // the scenery never moves: placed once, and skipped by the scene's update each frame (chunks built later
@@ -490,66 +523,82 @@ async function start(): Promise<void> {
   streamChunks(world.chunks, START.x, START.z, gfx.distance, Infinity);
   waterIndex = indexWater(world.water);
   // (in the water: wading on the bottom in the shallows, swimming out of your depth; walker.ts swimFloor)
-  controls.setSwim((x, z) => (indoors ? { floor: floorAt(x, z), swimming: false } : swimFloor(world.floorHeight(x, z), surfaceOver(x, z), SEA_LEVEL + floodRise)));
+  controls.setSwim((x, z) => (indoors ? { floor: floorAt(x, z), swimming: false } : swimFloor(world.floorHeight(x, z, controls.player().y), surfaceOver(x, z), SEA_LEVEL + floodRise)));
   groundAt = world.groundHeight;
   onDeck = world.onBridge;
-  floorAt = (x, z) => (indoors ? floorUnder(indoors.plan, x, z, controls.player().y) : Math.max(world.floorHeight(x, z), SEA_LEVEL));
+  floorAt = (x, z, y) => (indoors ? floorUnder(indoors.plan, x, z, controls.player().y) : Math.max(world.floorHeight(x, z, y), SEA_LEVEL));
   // The pubs and bars, where OpenStreetMap has them, under made-up names, with a sign over the door.
-  const pubNames = pubNamesOf(world.buildings);
+  let pubNames = pubNamesOf(world.buildings); // (and the buildings marked as pubs: again when they're laid out again)
   const signs: THREE.Object3D[] = [];
-  for (const pub of PUBS) {
-    const b = world.buildings.find((x) => x.id === pub.building);
-    if (!b?.door) continue;
-    const sign = document.createElement("canvas");
-    sign.width = 512;
-    sign.height = 128;
-    const g = sign.getContext("2d")!;
-    g.fillStyle = "#1d2a1f";
-    g.fillRect(0, 0, 512, 128);
-    g.strokeStyle = "#c9a24a";
-    g.lineWidth = 8;
-    g.strokeRect(6, 6, 500, 116);
-    g.fillStyle = "#e8c66a";
-    g.font = "bold 64px Georgia, serif";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText(pub.name, 256, 68);
-    const out = stepOutside(b); // just outside the door: hang the sign out over the pavement, square to the wall
-    const ox = (out.x - b.door[0]) / 1.2;
-    const oz = (out.z - b.door[1]) / 1.2;
-    const sprite = signBoard(new THREE.CanvasTexture(sign), 2.4, 0.6, { facing: Math.atan2(oz, -ox), bottom: 0, posts: false });
-    sprite.position.set(b.door[0] + ox * 0.9, Math.max(world.groundHeight(b.door[0], b.door[1]), b.base) + 2.6, b.door[1] + oz * 0.9);
-    sprite.name = `sign:${pub.name}`;
-    scene.add(sprite);
-    signs.push(sprite);
-  }
-  // the shops, by their own names, on a sign over the door (white, dark letters: not a pub's)
-  for (const b of world.buildings) {
-    if (!b.door || !isShopName(b.name)) continue;
-    const c = document.createElement("canvas");
-    c.width = 1024;
-    c.height = 128;
-    const g = c.getContext("2d")!;
-    g.fillStyle = "#f3f1ea";
-    g.fillRect(0, 0, 1024, 128);
-    g.fillStyle = "#1b4f8a";
-    g.fillRect(0, 108, 1024, 20);
-    g.fillStyle = "#1d1d1d";
-    let px = 64;
-    g.font = `bold ${px}px Helvetica, Arial, sans-serif`;
-    while (g.measureText(b.name).width > 980 && px > 28) g.font = `bold ${(px -= 4)}px Helvetica, Arial, sans-serif`;
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText(b.name, 512, 56);
-    const out = stepOutside(b);
-    const ox = (out.x - b.door[0]) / 1.2, oz = (out.z - b.door[1]) / 1.2;
-    // flat on the wall above the door, facing out
-    const sign = signBoard(new THREE.CanvasTexture(c), 4, 0.5, { facing: Math.atan2(ox, oz), bottom: 0, posts: false });
-    sign.position.set(b.door[0] + ox * 0.08, Math.max(world.groundHeight(b.door[0], b.door[1]), b.base) + 2.5, b.door[1] + oz * 0.08);
-    sign.name = `sign:${b.name}`;
-    scene.add(sign);
-    signs.push(sign);
-  }
+  // (placed again when a sector of the map comes or goes: the pubs' and shops' that are loaded)
+  const placeSigns = () => {
+    for (const sg of signs) {
+      scene.remove(sg);
+      // (each sign's board, edge and posts are its own: geometry, material and the painted name, all let go)
+      sg.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose();
+        const mat = m.material as THREE.MeshBasicMaterial | undefined;
+        mat?.map?.dispose();
+        mat?.dispose?.();
+      });
+    }
+    signs.length = 0;
+    for (const pub of PUBS) {
+      const b = world.buildings.find((x) => x.id === pub.building);
+      if (!b?.door) continue;
+      const sign = document.createElement("canvas");
+      sign.width = 512;
+      sign.height = 128;
+      const g = sign.getContext("2d")!;
+      g.fillStyle = "#1d2a1f";
+      g.fillRect(0, 0, 512, 128);
+      g.strokeStyle = "#c9a24a";
+      g.lineWidth = 8;
+      g.strokeRect(6, 6, 500, 116);
+      g.fillStyle = "#e8c66a";
+      g.font = "bold 64px Georgia, serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(pub.name, 256, 68);
+      const out = stepOutside(b); // just outside the door: hang the sign out over the pavement, square to the wall
+      const ox = (out.x - b.door[0]) / 1.2;
+      const oz = (out.z - b.door[1]) / 1.2;
+      const sprite = signBoard(new THREE.CanvasTexture(sign), 2.4, 0.6, { facing: Math.atan2(oz, -ox), bottom: 0, posts: false });
+      sprite.position.set(b.door[0] + ox * 0.9, Math.max(world.groundHeight(b.door[0], b.door[1]), b.base) + 2.6, b.door[1] + oz * 0.9);
+      sprite.name = `sign:${pub.name}`;
+      scene.add(sprite);
+      signs.push(sprite);
+    }
+    // the shops, by their own names, on a sign over the door (white, dark letters: not a pub's)
+    for (const b of world.buildings) {
+      if (!b.door || !isShopName(b.name)) continue;
+      const c = document.createElement("canvas");
+      c.width = 1024;
+      c.height = 128;
+      const g = c.getContext("2d")!;
+      g.fillStyle = "#f3f1ea";
+      g.fillRect(0, 0, 1024, 128);
+      g.fillStyle = "#1b4f8a";
+      g.fillRect(0, 108, 1024, 20);
+      g.fillStyle = "#1d1d1d";
+      let px = 64;
+      g.font = `bold ${px}px Helvetica, Arial, sans-serif`;
+      while (g.measureText(b.name).width > 980 && px > 28) g.font = `bold ${(px -= 4)}px Helvetica, Arial, sans-serif`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(b.name, 512, 56);
+      const out = stepOutside(b);
+      const ox = (out.x - b.door[0]) / 1.2, oz = (out.z - b.door[1]) / 1.2;
+      // flat on the wall above the door, facing out
+      const sign = signBoard(new THREE.CanvasTexture(c), 4, 0.5, { facing: Math.atan2(ox, oz), bottom: 0, posts: false });
+      sign.position.set(b.door[0] + ox * 0.08, Math.max(world.groundHeight(b.door[0], b.door[1]), b.base) + 2.5, b.door[1] + oz * 0.08);
+      sign.name = `sign:${b.name}`;
+      scene.add(sign);
+      signs.push(sign);
+    }
+  };
+  placeSigns();
   obstacles = buildObstacleIndex(world.solid, SOLID_CHUNK);
   // what an aircraft flies into: buildings and the castle, to the height of their tops (not every fence,
   // tree and lamppost under 14 m, as a flat footprint: low over a field was a crash)
@@ -560,29 +609,41 @@ async function start(): Promise<void> {
 
   // The private reservoir (you hold the key to its gate) and the airfield's airside: no place for walkers or traffic
   const land = publicLand(world);
-  inReservoir = land.inReservoir;
-  const publicRoads = land.publicRoads;
+  zone.setInside(land.inReservoir);
+  let publicRoads = land.publicRoads;
   // the gate (a five-bar farm gate on two posts), hung in the gateway in the boundary wall (reservoirGate.ts)
-  const gate = buildReservoirGate((x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL));
-  scene.add(gate.group);
+  const gate = zone.buildGate((x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL));
+  if (gate) scene.add(gate.group);
   // (no path through a building or the castle's walls: buildings and the castle are what `obstacles` holds now)
   // (the buildings and the castle down to the ground: not its passages, the paths go through those)
-  const groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
-  const walkGraph = buildWalkGraph(publicRoads, (x, z) => insideAny(x, z, groundedIndex));
+  let groundedIndex = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
+  // (each path's segments, whether they run through a wall, kept: the network made again asks only new roads')
+  const walkThrough = new Map<string, boolean>();
+  // (the network grows and shrinks road by road as sectors come and go: its points keep their numbers)
+  const walkNetwork = createWalkNetwork((x, z) => insideAny(x, z, groundedIndex), walkThrough);
+  walkNetwork.setRoads(publicRoads);
+  const walkGraph = walkNetwork.graph;
   const pedestrians: Actor[] = spawnPedestrians(walkGraph, PEDESTRIANS, 2026).map((p) => ({ ...p, health: 100 }));
-  // Dewi: one more, after the crowd (and before any police), twice the size, running the whole coast
-  const DEWI = pedestrians.length;
-  pedestrians.push(makeDewi(spawnPedestrians(walkGraph, 1, 4242)[0] as Actor, walkGraph));
+  // the region's named characters (Dewi, twice the size, running the whole coast): one more each, after the crowd
+  // (and before any police)
+  const NAMED = new Map<number, Character>();
+  CHARACTERS.forEach((c, k) => {
+    NAMED.set(pedestrians.length, c);
+    pedestrians.push(makeCharacter(c, spawnPedestrians(walkGraph, 1, 4242 + k)[0] as Actor, walkGraph));
+  });
   const figures = createCrowd(pedestrians.length + MAX_POLICE);
-  figures.dress(DEWI, false, false, DEWI, true);
+  for (const [i, c] of NAMED) figures.dress(i, false, false, i, !!c.hairy);
   // Money, and the dealers among the crowd.
   const wallet = { cash: STARTING_CASH };
   // what lies about to be picked up: packets (outdoors and in), cash, weapon crates
-  const loot = createLoot(walkGraph, (x, z) => world.groundHeight(x, z), scatterIndoors(world.buildings, (b) => floorLevel(b as Building, world.groundHeight), 0.33, 4321));
+  const loot = createLoot((x, z) => world.groundHeight(x, z));
+  // (on the streets held and in their houses: each road's and building's own, held again as sectors come and go)
+  const holdLoot = () => loot.hold(publicRoads, world.buildings, (b) => floorLevel(b as Building, world.groundHeight));
+  holdLoot();
   for (const m of loot.meshes) scene.add(m);
   const cashDrops = loot.cashDrops; // money lying about, and what people drop when knocked out
   let dropSeed = 1;
-  const dealers = chooseDealers(PEDESTRIANS, 31); // (from the crowd: not Dewi)
+  const dealers = chooseDealers(PEDESTRIANS, 31); // (from the crowd: not the named characters)
   for (const i of dealers) figures.dress(i, false, true);
   // Dealers work street corners: each stands at their own, facing into the junction.
   const corners = new Map<number, { x: number; z: number; heading: number }>();
@@ -639,6 +700,16 @@ async function start(): Promise<void> {
       overlay.say("You cut away the parachute.");
       return true;
     }
+    if (boating >= 0) {
+      // out of the boat: onto dry land beside it, or over the side into the water
+      const b = boats.list[boating].boat;
+      const out = stepAshore(b, (x, z) => waterUnder(x, z) === undefined);
+      boating = -1;
+      controls.seatAt(undefined);
+      controls.respawn(out.x, out.z, true);
+      overlay.say(out.swimming ? "You go over the side." : "You step ashore.");
+      return true;
+    }
     if (controls.mode() === "pilot") {
       // climbing out: once it's stopped on the ground; in the air, bailing out under a parachute
       if (ownPlane.grounded && ownPlane.speed < 3) {
@@ -657,6 +728,18 @@ async function start(): Promise<void> {
       return true;
     }
     if (controls.mode() !== "walk") return false;
+    // a boat within reach (not from indoors, nor riding a train): aboard
+    if (!indoors && !riding) {
+      const me = controls.player();
+      const i = boats.near(me.x, me.z);
+      if (i >= 0) {
+        boating = i;
+        boatReach = 1;
+        const kind = boats.list[i].boat.kind;
+        overlay.say(`In the ${BOATS[kind].name}. W/S: ${kind === "rowing" ? "row" : kind === "yacht" ? "sail" : "throttle"}, A/D: steer, E: get out.`);
+        return true;
+      }
+    }
     if (indoors) {
       // indoors, E is only ever the door
       const me = controls.player();
@@ -724,9 +807,8 @@ async function start(): Promise<void> {
       return true;
     }
     const me = controls.player();
-    if (Math.hypot(me.x - RESERVOIR_GATE.x, me.z - RESERVOIR_GATE.z) < 3.5) {
-      overlay.say(operateGate(reservoirGate));
-      gateLeftWarned = false;
+    if (zone.nearGate(me.x, me.z)) {
+      overlay.say(zone.operate());
       return true;
     }
     const k = boardableTrain();
@@ -735,8 +817,9 @@ async function start(): Promise<void> {
       const to = nextStation({ ...t, along: t.along + t.dir * 2 });
       if (pay(wallet, TRAIN_FARE)) overlay.say(`You buy a ticket (£${TRAIN_FARE.toFixed(2)}) and get on. Next stop: ${to?.name ?? "the end of the line"}.`);
       else overlay.say(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`);
-      riding = { train: k, from: t.at ?? "" };
-      figure.visible = false;
+      // (sat in the car you were beside: placed in your seat each frame, below)
+      const me = controls.player();
+      riding = { train: k, from: t.at ?? "", car: Math.max(0, carBeside([0, 1].map((c) => trainPose(k, c)), me.x, me.z)) };
       return true;
     }
     // a bus or coach standing at a stop: on, to the next stop
@@ -787,6 +870,8 @@ async function start(): Promise<void> {
     const plan = furnished.plan;
     indoors = { building: b, room, plan, people: furnished.people, pub: furnished.pub };
     controls.setIndoors(b.points);
+    // (the hill a house on a steep plot holds back: not drawn up through its rooms)
+    world.setGroundCut({ points: b.points, floor: plan?.floor0 ?? (b as { floor?: number }).floor ?? b.base });
     const at = stepInside(b);
     controls.respawn(at.x, at.z);
     overlay.say(furnished.arrival);
@@ -925,21 +1010,33 @@ async function start(): Promise<void> {
   };
   const nearOwnPlane = () => planeInReach() !== undefined;
   // Bicycles about the towns: E to ride one (it goes where you leave it); your car waits where it was
-  const bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean }[] = placeBikes(publicRoads, 90, 11).map((b) => {
-    const mesh = buildBikeMesh(bikeColourFor(b));
-    mesh.position.set(b.x, airGround(b.x, b.z), b.z);
-    mesh.rotation.set(0, b.heading, 0.25); // leaning on its stand
-    scene.add(mesh);
-    return { ...b, mesh };
-  });
-  // and motorbikes, fewer, on their stands (items/motorbikes.ts): E to ride one, as a bicycle
-  for (const b of placeBikes(publicRoads, MOTORBIKES, MOTORBIKE_SEED)) {
-    const mesh = buildMotorbikeMesh(motorbikeColourFor(b));
-    mesh.position.set(b.x, airGround(b.x, b.z), b.z);
-    mesh.rotation.set(0, b.heading, STAND_LEAN);
-    scene.add(mesh);
-    bikes.push({ ...b, mesh, motor: true });
-  }
+  // (each road's own, by its id: a sector come or gone moves none of them; one ridden and left, or ordered, is kept
+  // wherever it is: `key` and `home` say which were placed, and where)
+  const bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean; key?: string; home?: { x: number; z: number } }[] = [];
+  /** The bicycles and motorbikes parked on the roads held: those of roads come added, those of roads gone taken
+   * away (unless ridden, or moved from where they were parked). */
+  const placeBikesNow = () => {
+    const want = new Map<string, { b: { x: number; z: number; heading: number }; motor: boolean }>();
+    for (const b of bikesByRoad(publicRoads, BIKES_PER_KM, 11)) want.set(b.key, { b, motor: false });
+    // and motorbikes, fewer, on their stands (items/motorbikes.ts): E to ride one, as a bicycle
+    for (const b of bikesByRoad(publicRoads, MOTORBIKES / 525, MOTORBIKE_SEED)) want.set(`m:${b.key}`, { b, motor: true });
+    for (let i = bikes.length - 1; i >= 0; i--) {
+      const k = bikes[i];
+      const parked = k.key && k.home && k.mesh.visible && k.x === k.home.x && k.z === k.home.z;
+      if (parked && !want.has(k.key!)) {
+        scene.remove(k.mesh);
+        bikes.splice(i, 1);
+      } else if (k.key) want.delete(k.key);
+    }
+    for (const [key, { b, motor }] of want) {
+      const mesh = motor ? buildMotorbikeMesh(motorbikeColourFor(b)) : buildBikeMesh(bikeColourFor(b));
+      mesh.position.set(b.x, airGround(b.x, b.z), b.z);
+      mesh.rotation.set(0, b.heading, motor ? STAND_LEAN : 0.25); // leaning on its stand
+      scene.add(mesh);
+      bikes.push({ x: b.x, z: b.z, heading: b.heading, mesh, ...(motor ? { motor: true } : {}), key, home: { x: b.x, z: b.z } });
+    }
+  };
+  placeBikesNow();
   // one ridden bike in each paint a parked bike may have, the one you got on shown (it was always blue)
   const riderBikes = new Map<number, THREE.Group>(BIKE_COLOURS.map((c) => [c, buildBikeMesh(c, true)]));
   // the ridden motorbike, in each paint one may have (keyed apart from the bicycles': the paint, negated)
@@ -1019,6 +1116,17 @@ async function start(): Promise<void> {
     explosions.explode(x, y, z, at, light);
   };
 
+  // The waypoint you set on the big map (waypoint.ts), and the way there by road
+  let waypoint: { x: number; z: number } | undefined;
+  let wayRoute: number[] = [];
+  let wayGraph: unknown;
+  let wayAt = -Infinity;
+  const setWaypoint = (at: { x: number; z: number } | undefined) => {
+    waypoint = at;
+    wayRoute = [];
+    wayGraph = undefined;
+    wayAt = -Infinity;
+  };
   // The mini-map, toggled with M.
   const txs = manifest.tiles.map((t) => t.tx);
   const tzs = manifest.tiles.map((t) => t.tz);
@@ -1029,16 +1137,22 @@ async function start(): Promise<void> {
       x1: (Math.max(...txs) + 1) * manifest.tileSize,
       z1: (Math.max(...tzs) + 1) * manifest.tileSize,
     },
-    roads: world.roads,
-    buildings: world.buildings,
+    // (live: the roads and buildings held now, as sectors come and go; world.roads is a getter)
+    get roads() {
+      return world.roads;
+    },
+    get buildings() {
+      return world.buildings;
+    },
     water: [],
     airfield: world.airfield,
+    image: WORLD_URL + "map.png", // (the whole region: the bake's)
     key: [
       ...SUBSTANCES.map((sub) => ({ colour: `#${PACKET_COLOURS[sub.id].toString(16).padStart(6, "0")}`, shape: "dot" as const, text: `${sub.name} (packet)` })),
       { colour: "#7ee07a", shape: "square" as const, text: "Cash dropped" },
       { colour: "#c8ff3c", shape: "diamond" as const, text: "Dealer" },
       { colour: "#1c3fb0", shape: "pig" as const, text: "Police officer" },
-      { colour: "#8a5228", shape: "footprint" as const, text: "Dewi (even odds: a gift, or a beating)" },
+      ...CHARACTERS.map((c) => ({ colour: c.map.colour, shape: "footprint" as const, text: c.map.key })),
       { colour: "#e0a020", shape: "pint" as const, text: "Pub or bar" },
       { colour: "#ff3b3b", shape: "weapon" as const, text: "Weapon" },
       { colour: "#ffffff", shape: "plane" as const, text: "Aircraft (flying)" },
@@ -1052,6 +1166,7 @@ async function start(): Promise<void> {
       { colour: "#ffffff", shape: "square" as const, text: "Station" },
       { line: "#2a2a2a", width: 3, text: "Railway" },
       { line: "#d9d6cf", width: 5, text: "Road" },
+      { line: ROUTE_COLOUR, width: 4, text: "Your way to the waypoint" },
       { line: "#b9ad8a", width: 2, text: "Footpath or track" },
       { area: "#8a857c", text: "Building" },
       { area: "#3d6a8a", text: "Water" },
@@ -1066,12 +1181,25 @@ async function start(): Promise<void> {
   });
 
   // Time of day and weather: two real seconds to a game minute.
-  // Things outside people's front doors, from the everyday to the bizarre; none left in the road.
-  {
+  // Things outside people's front doors, from the everyday to the bizarre; none left in the road. (Placed again
+  // when a sector of the map comes or goes: each house's own, the same whichever others are loaded.)
+  let clutterMeshes: THREE.InstancedMesh[] = [];
+  const placeClutterNow = () => {
+    // (each placing's geometries are its own: let go on the GPU too, or every sector change kept a set)
+    for (const m of clutterMeshes) {
+      scene.remove(m);
+      m.geometry.dispose();
+      m.dispose();
+    }
+    clutterMeshes = [];
+    clutterSolids.length = 0;
+    clutterNear.length = 0;
     const roads = buildRoadIndex(world.roads, manifest.tileSize);
     const placed = placeClutter(world.buildings, 2026).filter((p) => {
       if (onRoad(p.x, p.z, roads)) return false;
-      const free = obstacles ? resolve(p.x, p.z, 0.4, obstacles) : p; // not inside a wall or a neighbour's house
+      // not inside a wall or a neighbour's house: the buildings alone (as when first placed), never the clutter
+      // placed before, which each piece would otherwise find itself inside
+      const free = buildingIndex ? resolve(p.x, p.z, 0.4, buildingIndex) : p;
       return Math.hypot(free.x - p.x, free.z - p.z) < 0.05;
     });
     const clutterMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
@@ -1093,9 +1221,11 @@ async function start(): Promise<void> {
       mesh.receiveShadow = true;
       mesh.name = `clutter:${kind.id}`;
       scene.add(mesh);
+      clutterMeshes.push(mesh);
       clutterNear.push(nearInstances(mesh));
     }
-  }
+  };
+  placeClutterNow();
 
   // The railway: the Cambrian Line from OpenStreetMap, its stations, and two trains running it.
   let rail: Railway | undefined;
@@ -1110,18 +1240,20 @@ async function start(): Promise<void> {
   const buildStops = () => {
     if (stopsBuilt || !rail || !places.places.length) return;
     stopsBuilt = true;
-    const placed = placeBusStops(rail.stations, places, driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
+    const placed = placeBusStops(rail.stations, places, trafficSystem.driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
     busStops = placed.stops;
     busRoute = stopsInOrder(busStops, rail);
     if (placed.poles && placed.flags) scene.add(placed.poles, placed.flags);
   };
-  let riding: { train: number; from: string } | undefined;
+  let riding: { train: number; from: string; car: number } | undefined;
+  let passengers: ReturnType<typeof createPassengers> | undefined; // (made with the first trains)
   let onBus: number | undefined; // the coach or bus you're riding (its index)
   let busRoute: BusStop[] = []; // the stops in the order the coast road passes them
   let busesSentTo = -1; // minutes into the day the bus timetable has been sent out up to
   fetch(`${WORLD_URL}railway.json`)
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`railway.json: ${r.status}`))))
     .then((j) => {
+      if (!hasRailway(j)) return; // (a region with no railway: its file's line empty)
       // only the stations in the built world (the line runs on south, to Dyffryn and beyond, off the map)
       const built = new Set(manifest.tiles.map((t) => `${t.tx}_${t.tz}`));
       const r = trimRailway(parseRailway(j), (x, z) => built.has(`${Math.floor(x / manifest.tileSize)}_${Math.floor(z / manifest.tileSize)}`));
@@ -1273,6 +1405,7 @@ async function start(): Promise<void> {
     const vehicle = riding ? "train" : coachService.coaches[onBus!]?.bus ? "bus" : "coach";
     riding = undefined;
     onBus = undefined;
+    controls.seatAt(undefined);
     figure.visible = true;
     controls.respawn(at.x, at.z);
     overlay.say(`You skip the ride (£${SKIP_FARE}): ${next}. You get off the ${vehicle}.`);
@@ -1320,10 +1453,9 @@ async function start(): Promise<void> {
   };
 
   // Traffic: cars on the roads, more by day and at rush hour, few at night, coming and going out of sight.
-  const trafficSystem = createTraffic(publicRoads, (x, z) => world.groundHeight(x, z)); // no traffic on the private land either
+  const trafficSystem = createTraffic(publicRoads, (x, z, y) => world.floorHeight(x, z, y)); // no traffic on the private land either
   const traffic = trafficSystem.vehicles;
-  const driveGraph = trafficSystem.driveGraph;
-  const coachService = createCoaches(driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
+  const coachService = createCoaches(() => trafficSystem.driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
   for (const m of trafficSystem.meshes) scene.add(m);
 
   // Where you are, by name, from OpenStreetMap's places and named areas.
@@ -1438,83 +1570,101 @@ async function start(): Promise<void> {
   const fogColour = new THREE.Color();
 
   // Street lamps: posts along the lit roads; their heads glow at night and the nearest few really light the street.
-  const lamps = placeStreetLights(world.roads);
+  // (placed again along the roads loaded when a sector of the map comes or goes)
+  let lamps: ReturnType<typeof placeStreetLights> = [];
   const postGeo = new THREE.CylinderGeometry(0.07, 0.09, 6, 6).translate(0, 3, 0);
-  const posts = new THREE.InstancedMesh(postGeo, new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.7 }), lamps.length);
+  const postMaterial = new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.7 });
   const headMaterial = new THREE.MeshStandardMaterial({ color: 0x777064, emissive: 0x000000 });
   headMaterial.userData.glowsAfterDark = true; // (dark by day: the ports' capture marks the heads to light up at night)
-  const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.15, 0.25).translate(0, 6, 0), headMaterial, lamps.length);
-  heads.name = "lamps:heads";
-  const m4 = new THREE.Matrix4();
-  lamps.forEach((l, i) => {
-    m4.makeTranslation(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL), l.z);
-    posts.setMatrixAt(i, m4);
-    heads.setMatrixAt(i, m4);
-  });
-  posts.castShadow = true;
-  posts.name = "lamps";
-  scene.add(posts, heads);
-  // Every lamp's pool of light on the ground beneath it, and a glow round its head, after dark: drawn all
-  // at once and cheaply (only the nearest few lamps have a real light; each real light costs every pixel)
-  const pools = (() => {
-    const c = document.createElement("canvas");
-    c.width = c.height = 128;
-    const g = c.getContext("2d")!;
-    const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grad.addColorStop(0, "rgba(255,255,255,1)");
-    grad.addColorStop(0.35, "rgba(255,255,255,0.55)");
-    grad.addColorStop(1, "rgba(255,255,255,0)");
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 128, 128);
-    const tex = new THREE.CanvasTexture(c);
-    // the pool on the road: a small grid laid over the ground (on a slope a flat square would cut into it)
-    const ground = (() => {
-      const N = 5, SIZE = 16;
-      const pos = new Float32Array(lamps.length * (N + 1) * (N + 1) * 3);
-      const uv = new Float32Array(lamps.length * (N + 1) * (N + 1) * 2);
-      const idx: number[] = [];
-      lamps.forEach((l, k) => {
-        const base = k * (N + 1) * (N + 1);
-        for (let j = 0; j <= N; j++)
-          for (let i = 0; i <= N; i++) {
-            const x = l.x + (i / N - 0.5) * SIZE, z = l.z + (j / N - 0.5) * SIZE;
-            const v = base + j * (N + 1) + i;
-            pos.set([x, Math.max(world.groundHeight(x, z), SEA_LEVEL) + 0.18, z], v * 3);
-            uv.set([i / N, j / N], v * 2);
-          }
-        for (let j = 0; j < N; j++)
-          for (let i = 0; i < N; i++) {
-            const a = base + j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1;
-            idx.push(a, c, b, b, c, d);
-          }
-      });
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-      g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-      g.setIndex(idx);
-      g.computeBoundingSphere();
-      const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0xffc070, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 });
-      const mesh = new THREE.Mesh(g, mat);
-      mesh.frustumCulled = false;
-      mesh.visible = false;
-      scene.add(mesh);
-      return { mesh, mat };
-    })();
-    const at = new Float32Array(lamps.length * 3);
+  let posts: THREE.InstancedMesh | undefined;
+  let heads: THREE.InstancedMesh | undefined;
+  let pools: { ground: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }; glow: { mesh: THREE.Points; mat: THREE.PointsMaterial } } | undefined;
+  const placeLamps = () => {
+    for (const o of [posts, heads, pools?.ground.mesh, pools?.glow.mesh]) {
+      if (!o) continue;
+      scene.remove(o);
+      // (the posts share one geometry, kept; the heads' and the pools' are each placing's own)
+      if (o !== posts) (o as THREE.Mesh).geometry.dispose();
+      if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
+    }
+    lamps = placeStreetLights(world.roads);
+    const postMesh = new THREE.InstancedMesh(postGeo, postMaterial, lamps.length);
+    const headMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.15, 0.25).translate(0, 6, 0), headMaterial, lamps.length);
+    headMesh.name = "lamps:heads";
+    const m4 = new THREE.Matrix4();
     lamps.forEach((l, i) => {
-      const y = Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL);
-      at.set([l.x, y + 5.85, l.z], i * 3);
+      m4.makeTranslation(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL), l.z);
+      postMesh.setMatrixAt(i, m4);
+      headMesh.setMatrixAt(i, m4);
     });
-    // round each head, a glow that always faces you (points, drawn all at once)
-    const glowGeo = new THREE.BufferGeometry();
-    glowGeo.setAttribute("position", new THREE.BufferAttribute(at, 3));
-    const glowMat = new THREE.PointsMaterial({ map: tex, color: 0xffc070, size: 2.4, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    const glowPoints = new THREE.Points(glowGeo, glowMat);
-    glowPoints.frustumCulled = false;
-    glowPoints.visible = false;
-    scene.add(glowPoints);
-    return { ground, glow: { mesh: glowPoints, mat: glowMat } };
-  })();
+    postMesh.castShadow = true;
+    postMesh.name = "lamps";
+    scene.add(postMesh, headMesh);
+    posts = postMesh;
+    heads = headMesh;
+    // Every lamp's pool of light on the ground beneath it, and a glow round its head, after dark: drawn all
+    // at once and cheaply (only the nearest few lamps have a real light; each real light costs every pixel)
+    pools = (() => {
+      const c = document.createElement("canvas");
+      c.width = c.height = 128;
+      const g = c.getContext("2d")!;
+      const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0, "rgba(255,255,255,1)");
+      grad.addColorStop(0.35, "rgba(255,255,255,0.55)");
+      grad.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 128, 128);
+      const tex = new THREE.CanvasTexture(c);
+      // the pool on the road: a small grid laid over the ground (on a slope a flat square would cut into it)
+      const ground = (() => {
+        const N = 5, SIZE = 16;
+        const pos = new Float32Array(lamps.length * (N + 1) * (N + 1) * 3);
+        const uv = new Float32Array(lamps.length * (N + 1) * (N + 1) * 2);
+        const idx: number[] = [];
+        lamps.forEach((l, k) => {
+          const base = k * (N + 1) * (N + 1);
+          for (let j = 0; j <= N; j++)
+            for (let i = 0; i <= N; i++) {
+              const x = l.x + (i / N - 0.5) * SIZE, z = l.z + (j / N - 0.5) * SIZE;
+              const v = base + j * (N + 1) + i;
+              pos.set([x, Math.max(world.groundHeight(x, z), SEA_LEVEL) + 0.18, z], v * 3);
+              uv.set([i / N, j / N], v * 2);
+            }
+          for (let j = 0; j < N; j++)
+            for (let i = 0; i < N; i++) {
+              const a = base + j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1;
+              idx.push(a, c, b, b, c, d);
+            }
+        });
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+        g.setIndex(idx);
+        g.computeBoundingSphere();
+        const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0xffc070, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 });
+        const mesh = new THREE.Mesh(g, mat);
+        mesh.frustumCulled = false;
+        mesh.visible = false;
+        scene.add(mesh);
+        return { mesh, mat };
+      })();
+      const at = new Float32Array(lamps.length * 3);
+      lamps.forEach((l, i) => {
+        const y = Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL);
+        at.set([l.x, y + 5.85, l.z], i * 3);
+      });
+      // round each head, a glow that always faces you (points, drawn all at once)
+      const glowGeo = new THREE.BufferGeometry();
+      glowGeo.setAttribute("position", new THREE.BufferAttribute(at, 3));
+      const glowMat = new THREE.PointsMaterial({ map: tex, color: 0xffc070, size: 2.4, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+      const glowPoints = new THREE.Points(glowGeo, glowMat);
+      glowPoints.frustumCulled = false;
+      glowPoints.visible = false;
+      scene.add(glowPoints);
+      return { ground, glow: { mesh: glowPoints, mat: glowMat } };
+    })();
+  };
+  placeLamps();
   const lampLights = pointPool;
   const headlight = new THREE.SpotLight(0xfff2d8, 0, 60, 0.55, 0.5, 1.2);
   headlight.position.set(0, 0.7, -1.5);
@@ -1574,6 +1724,16 @@ async function start(): Promise<void> {
   // Carry on where you left off, unless the address asks to start somewhere.
   const asked = /[?&](e|n)=/.test(window.location.search);
   const saved = asked ? undefined : parseSave(localStorage.getItem(SAVE_KEY));
+  // arriving from another region, by air (src/region/travel.ts): what you carry, taken up once
+  const arriving = (() => {
+    try {
+      const c = carriedHere(sessionStorage.getItem(TRAVEL_KEY), region().id, Date.now());
+      sessionStorage.removeItem(TRAVEL_KEY);
+      return c;
+    } catch {
+      return undefined;
+    }
+  })();
   if (saved) {
     controls.restore(saved);
     combat.restore(saved);
@@ -1583,6 +1743,14 @@ async function start(): Promise<void> {
     if (saved.minutes !== undefined) clock.minutes = saved.minutes;
     if (saved.day !== undefined) clock.day = saved.day;
     if (saved.weather) weather.kind = weather.next = saved.weather;
+    // saved in a boat: back in it, where it was
+    if (saved.boat && boats.list[saved.boat.mooring]) {
+      const b = boats.list[saved.boat.mooring].boat;
+      b.x = saved.boat.x;
+      b.z = saved.boat.z;
+      b.heading = saved.boat.heading;
+      boating = saved.boat.mooring;
+    }
     // saved while you were down (closed or reloaded on the Wasted screen): come round at a health centre, clean,
     // as the screen would have had you, not where you fell (the health centres come with the place names)
     if (saved.down)
@@ -1597,13 +1765,17 @@ async function start(): Promise<void> {
   // unless the address asks for a height to look from (?h=: a view, not a game)
   if (!/[?&]h=/.test(window.location.search) && controls.mode() === "fly") controls.respawn(camera.position.x, camera.position.z);
   // a new game starts at the health centre (the start view's spot was the castle's ward, the car parked in it)
-  if (!saved && !asked)
+  if (!saved && !asked && !arriving)
     void placesReady.then(() => {
       const start = hospitalWake() ?? nearbyStreet();
       controls.respawn(start.x, start.z);
       controls.bringCar(); // (and your car with you, on the road there: not left where the start view was)
     });
+  // on your way to another region: this one isn't saved again (you'd come back in the air past its edge; its last
+  // save stands, and what you carry goes with you)
+  let travelling = false;
   const save = () => {
+    if (travelling) return;
     try {
       localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...savedControls(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash, minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next }));
     } catch {
@@ -1636,7 +1808,7 @@ async function start(): Promise<void> {
     settings: { ...settings },
     controllerName: () => connectedPad()?.id,
     about:
-      "An open world set in and around Harlech, Gwynedd.\n" +
+      `${region().about ?? `An open world: ${region().names.en}.`}\n` +
       "The ground is real (Welsh Government 1 m LiDAR, OS Terrain 50); roads, buildings, the railway and place names come from OpenStreetMap; everything else is made up.\n\n" +
       manifest.attribution.join("\n"),
     onChange: (next) => {
@@ -1658,6 +1830,13 @@ async function start(): Promise<void> {
     if (document.pointerLockElement) document.exitPointerLock();
     menu.open();
   };
+  // in the yacht, Space (A on a controller) takes the sail down, to motor (astern too, or up into the wind), and
+  // sets it again
+  window.addEventListener("keydown", (e) => {
+    if (e.code !== "Space" || e.repeat || boating < 0 || menu.isOpen()) return;
+    const up = boats.toggleSail(boating);
+    if (up !== undefined) overlay.say(up ? "You set the sail." : "You take the sail down: under motor.");
+  });
   window.addEventListener("keydown", (e) => {
     if (e.code !== "Escape" || e.repeat) return;
     if (menu.isOpen()) menu.back();
@@ -1692,6 +1871,12 @@ async function start(): Promise<void> {
     (e) => {
       if (!minimap.bigOpen() || MAP_PASS.has(e.code)) return;
       if (e.code === "Space" || e.code === "KeyC") minimap.recentreBig();
+      // a waypoint at the map's middle (Enter; E, the pad's Y / triangle, as the native ports'), or cleared if it's
+      // there already
+      if ((e.code === "Enter" || e.code === "KeyE") && !e.repeat) {
+        const v = minimap.bigView();
+        setWaypoint(toggleWaypoint(waypoint, v, v.near));
+      }
       mapKeys.add(e.code);
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -1700,6 +1885,8 @@ async function start(): Promise<void> {
   );
   window.addEventListener("keyup", (e) => mapKeys.delete(e.code), { capture: true });
   window.addEventListener("blur", () => mapKeys.clear());
+  // A right-click on the big map sets a waypoint there (waypoint.ts), or clears it
+  minimap.onWaypoint((x, z, near) => setWaypoint(toggleWaypoint(waypoint, { x, z }, near)));
   // Picking somewhere on the big map takes you there (in the car, if you were driving)
   minimap.setTeleport((x, z) => {
     let tx = x;
@@ -1732,7 +1919,7 @@ async function start(): Promise<void> {
       spots: () => [
         ...places.places,
         ...(rail?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
-        { name: "Llanbedr Airfield", x: airport.apron.x, z: airport.apron.z },
+        ...(world.airfield ? [{ name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
       ],
       spawn,
       combat,
@@ -1794,6 +1981,7 @@ async function start(): Promise<void> {
   /** Read the controller once a frame: menu navigation when paused, otherwise the game. */
   const pollPad = (_now: number, dt: number) => {
     // the touch screen's controller works whatever the controller setting says (it's the only way to play)
+    padBoat = { throttle: 0, steer: 0 }; // (none this frame unless the pad says so below)
     const gp = settings.controller ? connectedPad() : touch?.pad();
     // what's been dragged on the touch screen, taken every frame (so a drag while something else has the
     // controls doesn't pile up and jerk the view later)
@@ -1870,11 +2058,14 @@ async function start(): Promise<void> {
         }
       }
     }
-    // the triggers are throttle and brake in a car or an aircraft; on foot, LT aims down the sights
+    // the triggers are throttle and brake in a car or an aircraft; on foot, LT aims down the sights; in a boat
+    // the triggers or the stick drive it (boats/boatInput.ts), and you don't fight with them
     const driving = controls.mode() === "drive" || controls.mode() === "pilot";
     controls.setPad({ x: st.move.x, y: st.move.y, throttle: driving ? st.throttle : 0, brake: driving ? st.brake : 0 });
-    padAiming = !driving && st.brake > 0.5;
-    if (!driving && controls.mode() === "walk" && st.throttle > 0.5) combat.attack(combatClock);
+    padBoat = boatControl({ moveX: st.move.x, moveY: st.move.y, throttle: st.throttle, brake: st.brake });
+    const fights = triggersFight(controls.mode(), boating);
+    padAiming = !driving && fights && st.brake > 0.5;
+    if (!driving && fights && st.throttle > 0.5) combat.attack(combatClock);
     if (wheel.isOpen()) wheel.move(st.look.x * 14, st.look.y * 14);
     else controls.lookBy(st.look.x * 900 * dt, st.look.y * 600 * dt);
     // dragging on the right of a touch screen looks about (or points the weapon wheel)
@@ -1906,7 +2097,7 @@ async function start(): Promise<void> {
     saveGod();
   };
   const teleportTargets = () => [
-    { name: "Castell Harlech", x: 0, z: 30 },
+    ...(region().spots ?? []),
     ...places.places.filter((p) => p.kind === "town" || p.kind === "village" || p.kind === "hamlet").map((p) => ({ name: p.name, x: p.x, z: p.z })),
     ...(rail?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
     ...PUBS.map((pub) => {
@@ -2096,7 +2287,7 @@ async function start(): Promise<void> {
     mind: () => ({ drunk: drunkWobble(drunk), on: habit.active.filter((h) => !h.down).map((h) => h.id) }),
     now: () => combatClock,
     books: dealerBooks,
-    dewi: DEWI,
+    named: NAMED,
   };
   const endTalk = () => {
     if (talk && !talk.indoor) endStreetTalk(street, talk.who); // back to watching the corner, or on their way
@@ -2155,6 +2346,10 @@ async function start(): Promise<void> {
       snap.walker = { x: out.x, y: Math.max(world.groundHeight(out.x, out.z), SEA_LEVEL), z: out.z };
       snap.mode = "walk";
     }
+    if (boating >= 0) {
+      const b = boats.list[boating].boat; // (saved in a boat: the boat and where it is)
+      return { ...snap, boat: { mooring: boating, x: b.x, z: b.z, heading: b.heading } };
+    }
     return snap;
   };
   leaveIndoors = () => {
@@ -2164,11 +2359,16 @@ async function start(): Promise<void> {
     scene.remove(indoors.room);
     disposeTree(indoors.room);
     indoors = undefined;
+    world.setGroundCut(undefined);
     controls.setIndoors(undefined);
     roomLights.forEach((l) => (l.intensity = 0));
   };
   leaveEverything = () => {
     leaveIndoors();
+    if (boating >= 0) {
+      boating = -1; // (respawned, or come round: out of the boat, which stays where it is)
+      controls.seatAt(undefined);
+    }
     if (recovering) {
       recovering = false; // (the garage's offer goes with you: it was still payable from the Wasted screen)
       overlay.setDialogue(undefined);
@@ -2180,6 +2380,7 @@ async function start(): Promise<void> {
     }
     if (riding) {
       riding = undefined;
+      controls.seatAt(undefined);
       figure.visible = true;
     }
     if (cycling) getOffBike();
@@ -2252,7 +2453,7 @@ async function start(): Promise<void> {
       if (car) car.damage = 0;
       overlay.say(`Repaired and delivered: £${DELIVER_COST}.`);
     } else {
-      controls.parkCarAt(BEACH_CAR_PARK.x, BEACH_CAR_PARK.z, BEACH_CAR_PARK.heading);
+      controls.parkCarAt(CAR_POUND.x, CAR_POUND.z, CAR_POUND.heading);
       overlay.say(`Repaired: £${COLLECT_COST}. It's waiting at the beach car park (the red square on the map).`);
     }
   };
@@ -2342,12 +2543,14 @@ async function start(): Promise<void> {
     // for checking things by hand while developing: where everyone is, as grid references
     (window as unknown as { ardudwyDebug: unknown }).ardudwyDebug = {
       scene,
+      minimap,
       renderer,
       figures,
       camera,
       buildings: () => world.buildings,
       habit: () => habit,
       wallet: () => wallet,
+      ownPlane: () => ownPlane,
       dealers: () => [...dealers],
       pickups: () => pickups,
       clock: () => clock,
@@ -2360,6 +2563,8 @@ async function start(): Promise<void> {
       trains: () => trains,
       rail: () => rail,
       riding: () => riding,
+      boats: () => boats,
+      boating: () => boating,
       traffic: () => traffic,
       trafficPoses: () => trafficPoses,
       bikes: () => bikes,
@@ -2412,10 +2617,108 @@ async function start(): Promise<void> {
   const solidThings = () => {
     const parts = worldSolidParts(world, manifest.tileSize);
     obstacles = buildObstacleIndex([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids], SOLID_CHUNK);
-    hopIndex = buildObstacleIndex([...parts.buildings, ...parts.rest, ...clutterSolids, ...shelterSolids], SOLID_CHUNK);
+    hopIndex = { ...obstacles, except: new Set(parts.fences) }; // (the same cells, the fences passed over)
   };
   solidThings();
   solidRebuild = solidThings;
+  /** A frame drawn (the relayer's steps, and an index made a slice at a time, wait for one between). */
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+  /** An obstacle index of `footprints` made a slice a frame (a county's 800,000 in one frame was most of a second):
+   * the old one stays in use till this one's whole. */
+  const indexSpread = async (footprints: number[][]) => {
+    const next = buildObstacleIndex([], SOLID_CHUNK);
+    for (let i = 0; i < footprints.length; i += SLICE) {
+      addToIndex(next, footprints.slice(i, i + SLICE));
+      if (i + SLICE < footprints.length) await nextFrame();
+    }
+    return next;
+  };
+  const SLICE = 60000;
+  /** solidThings, its index made a slice a frame. */
+  const solidThingsSpread = async () => {
+    const parts = worldSolidParts(world, manifest.tileSize);
+    await nextFrame();
+    const next = await indexSpread([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids]);
+    obstacles = next;
+    hopIndex = { ...next, except: new Set(parts.fences) }; // (the same cells, the fences passed over)
+  };
+  // a sector of the map come or gone (world.ts lays its layers out again): what's made from them, made again; the
+  // people and the traffic put on the new networks where they were
+  let seenLayers = world.layersVersion();
+  // (a step a frame, not seconds in one: see relayer)
+  const relayerSteps: (() => void | Promise<void>)[] = [
+    () => {
+      seenLayers = world.layersVersion();
+      clutterSolids.length = 0; // (placed again below, and added to the obstacles then: placeClutterNow)
+      airTops = buildTopIndex(world.solid, world.solidTops, SOLID_CHUNK);
+      spans = new Map(world.solid.map((f, k) => [f, { bottom: world.solidBottoms[k], top: world.solidTops[k] }]));
+    },
+    async () => {
+      buildingIndex = await indexSpread(world.solid);
+    },
+    () => solidThingsSpread(), // (the obstacles you walk and drive into, with the shelters; the clutter's added below)
+    () => {
+      const land = publicLand(world);
+      zone.setInside(land.inReservoir);
+      publicRoads = land.publicRoads;
+    },
+    async () => {
+      groundedIndex = await indexSpread(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity));
+    },
+    () => {
+      walkNetwork.setRoads(publicRoads);
+      rehomeStranded(pedestrians, walkGraph, walkNetwork.nearest);
+    },
+    () => {
+      trafficSystem.setRoads(publicRoads);
+      roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
+    },
+    () => placeLamps(),
+    () => placeBikesNow(),
+    () => holdLoot(),
+    () => {
+      placeClutterNow();
+      if (obstacles) addToIndex(obstacles, clutterSolids); // (the clutter's solids, placed again: the jump's index shares the cells)
+    },
+    () => {
+      pubNames = pubNamesOf(world.buildings);
+      placeSigns();
+    },
+  ];
+  /** A sector come or gone (world.ts laid its layers out again): what's made from them made again, a step a frame
+   * (each a fraction of a second, where all at once stalled the game for one or two); the people and traffic put on
+   * the new networks where they were. One at a time: a newer change is taken up when this one's done. */
+  let relayerBusy = false;
+  const relayer = async () => {
+    relayerBusy = true;
+    try {
+      for (const step of relayerSteps) {
+        await step();
+        await nextFrame();
+      }
+    } catch (e) {
+      console.error("relayer", e);
+      seenLayers = -1; // (tried again next frame)
+    } finally {
+      relayerBusy = false;
+    }
+  };
+  // what the third-person camera stops short of: the solids, with their heights, and the vehicles near you
+  controls.setCameraProbe(() => {
+    const me = controls.player(), near = (x: number, z: number) => Math.abs(x - me.x) < CAMERA_NEAR && Math.abs(z - me.z) < CAMERA_NEAR;
+    const boxes: Box[] = [];
+    for (const v of traffic) {
+      const at = vehiclePose(v, trafficSystem.driveGraph);
+      if (near(at.x, at.z)) boxes.push({ ...at, y: world.groundHeight(at.x, at.z), ...CAR_BOX });
+    }
+    const mine = controls.car();
+    if (mine && near(mine.x, mine.z)) boxes.push({ x: mine.x, y: mine.y, z: mine.z, heading: mine.heading, ...CAR_BOX });
+    for (const c of coachService.coaches)
+      if (near(c.mesh.position.x, c.mesh.position.z)) boxes.push({ ...carPose(c.mesh), ...COACH_BOX });
+    for (const tr of trains)
+      for (const car of tr.cars) if (near(car.position.x, car.position.z)) boxes.push({ ...carPose(car), ...TRAIN_BOX });
+    return { solids: obstacles ? { index: obstacles, spans } : undefined, boxes };
+  });
   // compile an interior's shaders now, on a sample room, so the first door you go through doesn't stall
   {
     const sample = world.buildings.find((b) => b.door && occupantKind(b.kind) === "resident");
@@ -2424,7 +2727,7 @@ async function start(): Promise<void> {
       room.add(buildHumanFigure(1).group);
       scene.add(room);
       // and the lamps' pools and glows, which only show after dark (compiled now, not at dusk)
-      pools.ground.mesh.visible = pools.glow.mesh.visible = true;
+      if (pools) pools.ground.mesh.visible = pools.glow.mesh.visible = true;
       renderer.compile(scene, camera);
       // and the night's glow (bloom), drawn once now so its shaders are ready before dark
       if (gfx.bloom && !gfx.direct) {
@@ -2433,7 +2736,7 @@ async function start(): Promise<void> {
         composer.render();
         bloom.enabled = was;
       }
-      pools.ground.mesh.visible = pools.glow.mesh.visible = false;
+      if (pools) pools.ground.mesh.visible = pools.glow.mesh.visible = false;
       scene.remove(room);
       disposeTree(room);
     }
@@ -2572,6 +2875,7 @@ async function start(): Promise<void> {
     followSun(focus.x, focus.y, focus.z);
     // build what's come into range (a couple of pieces a frame, nearest first) and free what's far behind
     world.update(camera.position.x, camera.position.z, gfx.distance); // detailed ground fetched near you (as far as things are drawn), dropped far away
+    if (!relayerBusy && world.layersVersion() !== seenLayers) void relayer(); // (a sector come or gone: the networks and indices made again)
     streamChunks(world.chunks, camera.position.x, camera.position.z, gfx.distance, CHUNKS_PER_FRAME);
     // what you have taken, and what you pick up
     stepHabit(habit, dt);
@@ -2726,12 +3030,12 @@ async function start(): Promise<void> {
         cash: cashDrops,
         bikes: bikes.map((b) => ({ x: b.x, z: b.z, shown: b.mesh.visible })),
         busStops,
-        airfield: { x: airport.apron.x, z: airport.apron.z - 60 },
+        airfield: world.airfield ? { x: airport.apron.x, z: airport.apron.z - 60 } : undefined,
         parkedAircraft: fleet.filter((f) => !f.craft.wrecked && f.craft.grounded).map((f) => f.craft),
         coaches: coachService.running(),
         dealers: [...dealers].map((i) => pedestrians[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, walkGraph)),
         police: pedestrians.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, walkGraph)),
-        dewi: pedestrians[DEWI] && !pedestrians[DEWI].down ? pedestrianPose(pedestrians[DEWI], walkGraph) : undefined,
+        named: [...NAMED].filter(([i]) => pedestrians[i] && !pedestrians[i].down).map(([i, c]) => ({ at: pedestrianPose(pedestrians[i], walkGraph), name: c.name, colour: c.map.colour })),
         stations: rail?.stations,
         trains: rail ? trains.map((tr, k) => (tr.done ? undefined : trainPose(k, 0))).filter((p): p is { x: number; z: number; heading: number } => !!p) : [],
         traffic: trafficPoses,
@@ -2744,6 +3048,17 @@ async function start(): Promise<void> {
       const mapHeading = Math.hypot(MAP_LOOK.x, MAP_LOOK.z) > 0.05 ? Math.atan2(-MAP_LOOK.x, -MAP_LOOK.z) : controls.heading();
       // and centre on you: in the air that's the aircraft, not the chase camera behind it
       const me = controls.mode() === "pilot" ? { x: ownPlane.x, y: ownPlane.y, z: ownPlane.z } : controls.player();
+      // the waypoint: cleared when you're there; the way there by road worked out again when you leave it (a
+      // second apart at most: the road graph's search is a whole-graph one), or when the roads held change
+      if (waypoint && arrived(waypoint, me)) {
+        setWaypoint(undefined);
+        overlay.say(t("You've reached your waypoint."));
+      } else if (waypoint && now - wayAt > 1000 && (strayed(wayRoute, me) || trafficSystem.driveGraph !== wayGraph)) {
+        wayAt = now;
+        wayGraph = trafficSystem.driveGraph;
+        wayRoute = routePoints(routeBetween(trafficSystem.driveGraph, me, waypoint), me, waypoint);
+      }
+      minimap.setWaypoint(waypoint, wayRoute);
       minimap.draw(me, mapHeading, marks);
       minimap.drawBig(me, mapHeading, marks);
     }
@@ -2765,7 +3080,7 @@ async function start(): Promise<void> {
         .concat(nearOwnPlane() ? "E: fly your aircraft" : "")
         .concat(nearestBike() ? "E: ride the bicycle" : "")
         .concat(controls.mode() === "walk" && !indoors && trafficPoses.some((p) => Math.hypot(p.x - controls.player().x, p.z - controls.player().z) < STEAL_REACH) ? "E: take the car (a crime if seen)" : "")
-        .concat(controls.mode() === "walk" && Math.hypot(controls.player().x - RESERVOIR_GATE.x, controls.player().z - RESERVOIR_GATE.z) < 3.5 ? gateHint(reservoirGate) : "")
+        .concat(controls.mode() === "walk" && zone.nearGate(controls.player().x, controls.player().z) ? zone.hint() : "")
         .concat((() => {
           const k = boardableTrain();
           const next = nextRideStop();
@@ -2837,6 +3152,15 @@ async function start(): Promise<void> {
     bloom.enabled = gfx.bloom && light.night > 0.55; // by day the bright sky would bloom the whole screen; glows are for the dark
     scene.environmentIntensity = (0.01 + 0.05 * (1 - light.night)) * (1 - light.cover * 0.35); // the sky is very bright in HDR: a little goes a long way
     skyLight.intensity = light.ambient * 0.5;
+    // the water's light and time, and the ground under it round the camera (for its depth)
+    WATER.uTime.value = now / 1000; // (seconds, as the native clock and the boats)
+    WATER.uWaterSun.value.set(SUN_DIR.x, Math.max(SUN_DIR.y, 0.05), SUN_DIR.z).normalize();
+    WATER.uWaterSky.value.copy(fogColour);
+    WATER.uWaterLight.value.set(sun.intensity, light.ambient);
+    if (windowStale(waterWindow, camera.position.x, camera.position.z)) {
+      waterWindow = groundWindow(camera.position.x, camera.position.z, (x, z) => world.groundHeight(x, z));
+      setGroundWindow(WATER, waterWindow);
+    }
     fogColour.copy(daySky).lerp(greySky, Math.min(1, light.fog * 900)).lerp(nightSky, light.night);
     setFog(scene.fog as THREE.Fog, fogModel(light.fog, light.night), fogColour);
     renderer.toneMappingExposure = (0.9 + 0.2 * light.night) * (now < lightningUntil ? 3.5 : 1); // let the eye adjust a little at night; lightning lights everything
@@ -2866,11 +3190,12 @@ async function start(): Promise<void> {
       ? `\nYour ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - airGround(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`
       : controls.mode() === "drive" && myCar ? `\n${carYear} ${cycling ? (cycling.motor ? "motorbike" : "bicycle") : CAR_KINDS[carKind].name} · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
     const gauge = controls.mode() === "pilot" ? nitrousText(ownPlane, t) : controls.mode() === "drive" && myCar ? nitrousText(myCar, t) : "";
-    clockEl.textContent = `${t(district)}${tLines(carLine)}${gauge}\n${t(dateText(clock.day))}\n${clockText(clock.minutes)} · ${t({ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next])}${light.night > 0.5 ? `\n${t(lunar.name)}` : ""}`;
+    const wayLine = waypoint ? `\n${t("Waypoint")} ${distanceText(Math.hypot(waypoint.x - controls.player().x, waypoint.z - controls.player().z))}` : "";
+    clockEl.textContent = `${t(district)}${wayLine}${tLines(carLine)}${gauge}\n${t(dateText(clock.day))}\n${clockText(clock.minutes)} · ${t({ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next])}${light.night > 0.5 ? `\n${t(lunar.name)}` : ""}`;
 
-    pools.ground.mesh.visible = pools.glow.mesh.visible = light.lampsOn && !indoors;
-    if (light.lampsOn) {
-      pools.ground.mat.opacity = 0.25 + 0.3 * light.night;
+    if (pools) {
+      pools.ground.mesh.visible = pools.glow.mesh.visible = light.lampsOn && !indoors;
+      if (light.lampsOn) pools.ground.mat.opacity = 0.25 + 0.3 * light.night;
     }
     headMaterial.emissive.setHex(light.lampsOn ? 0xffc070 : 0x000000);
     headMaterial.emissiveIntensity = light.lampsOn ? 2 : 0;
@@ -2962,13 +3287,10 @@ async function start(): Promise<void> {
       const car = controls.car();
       lastCarAt = car ? { x: car.x, z: car.z } : undefined;
       // the gate swings to where it's set
-      swingGate(gate, reservoirGate.open, dt);
+      if (gate) swingGate(gate, zone.gate.open, dt);
       // leave it open or unlocked and walk off: a reminder, once
-      const away = Math.hypot(me.x - RESERVOIR_GATE.x, me.z - RESERVOIR_GATE.z) > 30 && !inReservoir(me.x, me.z);
-      if (away && !reservoirGate.locked && !gateLeftWarned) {
-        gateLeftWarned = true;
-        overlay.say(reservoirGate.open ? "You've left the reservoir gate open." : "You've left the reservoir gate unlocked.");
-      }
+      const left = zone.leftBehind(me.x, me.z);
+      if (left) overlay.say(left);
     }
 
     // bus stops, and whoever's waiting at the one you've come to
@@ -3041,9 +3363,37 @@ async function start(): Promise<void> {
     }
 
     // trains
+    // the boats: the one you're in by W/S and A/D (as an aircraft's throttle and roll), the rest at their moorings
+    {
+      const input = boating >= 0 ? controls.flightInput(dt) : undefined;
+      // (the keys, and a controller's triggers or stick or a touch screen's stick: boats/boatInput.ts)
+      const drive = { throttle: Math.max(-1, Math.min(1, (input?.throttle ?? 0) + padBoat.throttle)), steer: Math.max(-1, Math.min(1, (input?.roll ?? 0) + padBoat.steer)) };
+      boats.step(dt, now / 1000, clock.minutes, waterUnder, boating, boating >= 0 ? drive : { throttle: 0, steer: 0 }); // (aground at the shore, it stops)
+      if (boating >= 0) {
+        const i = boating;
+        const seat = boats.seat(i);
+        const b = boats.list[i].boat;
+        controls.seatAt({ ...seat, y: seat.y - SEATED_DROP }, (_feet, yaw, pitch) => {
+          // behind and over it; not through a quay, a wall or a bank behind it (camera/clearView.ts)
+          const c = boats.camera(i, yaw, pitch);
+          const over = { x: b.x, y: b.y + 1.5, z: b.z };
+          boatReach = easeReach(boatReach, clearView(over, c, { solids: obstacles ? { index: obstacles, spans } : undefined, ground: (x, z) => world.groundHeight(x, z) }), dt);
+          return { x: over.x + (c.x - over.x) * boatReach, y: over.y + (c.y - over.y) * boatReach, z: over.z + (c.z - over.z) * boatReach };
+        });
+      }
+    }
     if (rail) {
       const me = controls.player();
       const events = trainService!.step(dt, light.lampsOn, (k) => riding?.train === k, riding ? trainService!.pose(riding.train, 0) : controls.player());
+      // riding, the camera close in a carriage: its near plane in too (at a metre, the wall beside you vanished)
+      const near = riding ? RIDING_NEAR : 1;
+      if (camera.near !== near) {
+        camera.near = near;
+        camera.updateProjectionMatrix();
+      }
+      // the passengers sat in the cars near the view (placed as the cars are now)
+      passengers ??= createPassengers(scene, 32);
+      passengers.update(trains, (k, c) => carPose(trains[k].cars[c]), camera.position);
       trains.forEach((tr, k) => {
         const { t } = tr;
         if (tr.done) return;
@@ -3057,12 +3407,15 @@ async function start(): Promise<void> {
             const rz = -Math.sin(p.heading);
             const side = Math.sign((st.x - p.x) * rx + (st.z - p.z) * rz) || 1;
             riding = undefined;
+            controls.seatAt(undefined);
             figure.visible = true;
             controls.respawn(p.x + rx * side * 3.2, p.z + rz * side * 3.2);
             overlay.say(`${ev.arrived}. You get off the train.`);
           } else {
-            const p = trainPose(k, 1);
-            controls.respawn(p.x, p.z, true); // you ride in the back car (exactly there: no push-out each frame)
+            // sat in your seat in the car you boarded, carried with it; the camera inside it
+            const car = carPose(tr.cars[riding.car]);
+            const seat = seatInWorld(car, seatsIn(riding.car === 0)[PLAYER_SEAT]);
+            controls.seatAt({ ...seat, y: seat.y - SEATED_DROP }, (_feet, yaw, pitch) => ridingCamera(car, seat, yaw, pitch));
           }
         } else if (controls.mode() === "walk" && t.speed > 2) {
           // standing on the line in front of a moving train is the end of you
@@ -3119,6 +3472,10 @@ async function start(): Promise<void> {
           const back = Math.max(16, AIRCRAFT[ownPlane.kind].length * 1.4), up = Math.max(4.5, AIRCRAFT[ownPlane.kind].length * 0.25);
           camera.position.set(ownPlane.x - fx * back, ownPlane.y + up - fy * back, ownPlane.z - fz * back);
           camera.position.y = Math.max(camera.position.y, airGround(camera.position.x, camera.position.z) + 1.5);
+          // (not through a hangar or a hill behind it: in from over the plane as far as the first, eased back out)
+          const over = { x: ownPlane.x, y: ownPlane.y + 2, z: ownPlane.z };
+          planeReach = easeReach(planeReach, clearView(over, camera.position, { solids: obstacles ? { index: obstacles, spans } : undefined, ground: airGround }), dt);
+          camera.position.set(over.x + (camera.position.x - over.x) * planeReach, over.y + (camera.position.y - over.y) * planeReach, over.z + (camera.position.z - over.z) * planeReach);
           camera.up.copy(chaseUp(ownPlane)); // (banked a quarter as far; its own roof near the vertical, in a loop)
           camera.lookAt(ownPlane.x + fx * 30, ownPlane.y + fy * 30 + 1, ownPlane.z + fz * 30);
           camera.up.set(0, 1, 0);
@@ -3194,7 +3551,7 @@ async function start(): Promise<void> {
     for (const c of clutterNear) c.update(camera.position.x, camera.position.z, CLUTTER_RANGE * gfx.distance);
     stepSheep(nearSheep, dt, (x, z) => (obstacles ? resolve(x, z, 0.4, obstacles) : { x, z }));
     flockMesh.update(nearSheep, (x, z) => Math.max(world.floorHeight(x, z), SEA_LEVEL));
-    steerDewi(pedestrians[DEWI], combatClock); // (the castle for a while, then the beach)
+    for (const [i, c] of NAMED) steerCharacter(c, pedestrians[i], combatClock); // (each haunt for a while, in turn)
     stepPedestrians(pedestrians, walkGraph, dt, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (x, z) => (obstacles ? resolve(x, z, 0.3, obstacles) : { x, z }));
     pedGrid = poseGrid(pedestrians, walkGraph, pedGrid); // where everyone is, once a frame (its arrays reused)
     const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(figure.position.x - lastFigure.x, figure.position.z - lastFigure.z);
@@ -3205,6 +3562,8 @@ async function start(): Promise<void> {
       stroke += dt * (moved > 1e-4 ? 4 : 1.5);
       figure.position.y += SWIM_LIFT; // (the controls put it at your feet each frame)
       player.swim(stroke);
+    } else if (riding || boating >= 0) {
+      player.seat(); // (sat in your seat on the train, or in a boat)
     } else {
       player.animate(moved > 1e-4 ? stride : 0);
     }
@@ -3248,8 +3607,51 @@ async function start(): Promise<void> {
   // the splash (index.html) fades out once the world is up and the first frame is drawn
   const splash = document.getElementById("splash");
   let splashGone = false;
+  // Arriving from another region: what you carried, and you in the air on approach to its airfield (else, with no
+  // runway, at its start)
+  if (arriving)
+    try {
+    wallet.cash = arriving.cash;
+    combat.setWanted(arriving.wanted);
+    clock.minutes = arriving.minutes;
+    clock.day = arriving.day;
+    weather.kind = weather.next = arriving.weather as typeof weather.kind;
+    const a = approach(world.airfield?.runways ?? [], arriving.out, arriving.height);
+    const kind = (arriving.kind in AIRCRAFT ? arriving.kind : "light") as Aircraft["kind"];
+    if (a) {
+      wheelOut({ x: a.x, z: a.z, heading: a.heading, kind });
+      const craft = fleet[fleet.length - 1].craft;
+      Object.assign(craft, { y: airGround(a.x, a.z) + a.height, grounded: false, speed: AIRCRAFT[kind].stall * 1.5, throttle: 0.7, pitch: 0, roll: 0, climb: 0 });
+      ownPlane = craft;
+      controls.setPiloting();
+      overlay.say(`${region().names.en}: on approach. W/S throttle · ↑/↓ pitch · A/D roll and steer`);
+    } else controls.respawn(region().start.x, region().start.z);
+    } catch (e) {
+      // (an arrival that goes wrong never stops the game: you're put down at the region's start)
+      console.error("arriving", e);
+      (window as unknown as { __arrivalError?: string }).__arrivalError = String(e);
+      controls.respawn(region().start.x, region().start.z);
+    }
+  /** Past this region's edge towards a neighbour, in the air: the screen fades, where you're going said, and the
+   * other region opened, what you carry handed over. */
+  const leaveFor = (n: Neighbour) => {
+    travelling = true;
+    try {
+      sessionStorage.setItem(TRAVEL_KEY, carry({ from: region().id, to: n.region, cash: wallet.cash, wanted: combat.view().wanted, minutes: clock.minutes, day: clock.day ?? 0, weather: weather.blend >= 1 ? weather.kind : weather.next, kind: ownPlane.kind, out: n.arrive.out, height: n.arrive.height }, Date.now()));
+    } catch {
+      // (no session storage: you arrive with nothing carried, a new game there)
+    }
+    // the fade, the flight between over the clouds (crossing.ts), then the other region
+    playCrossing((lang() === "cy" && n.scene.cy) || n.scene.en, n.leave.edge === "west" ? -1 : 1, () =>
+      window.location.assign(`${window.location.pathname}?region=${encodeURIComponent(n.region)}`),
+    );
+  };
   const frameDue = createFrameCap();
   renderer.setAnimationLoop((now) => {
+    if (!travelling && controls.mode() === "pilot" && !ownPlane.grounded && !ownPlane.wrecked) {
+      const n = leaving(region().neighbours ?? [], ownPlane.x, ownPlane.z, true);
+      if (n) leaveFor(n);
+    }
     if (!splashGone && splash) {
       splashGone = true;
       requestAnimationFrame(() => {

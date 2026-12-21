@@ -39,7 +39,7 @@ const centroidOf = (p: number[]) => {
 };
 
 /**
- * Llanbedr airfield as mapped, and its aircraft: the flights in and out (rolling from the end of its
+ * The region's airfield as mapped, and its aircraft (none without one): the flights in and out (rolling from the end of its
  * longest runway), the fleet parked on its main apron and outside its hangars (wheeled out again as
  * they're taken), and the wrecks of those that come down. The web game and the native ports both run it;
  * each draws explosions and fire its own way (`onCrash`).
@@ -72,7 +72,8 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
     add(mesh);
     return mesh;
   };
-  for (let k = 0; k < FLIGHTS; k++) {
+  // (none with no airfield: a region without one has nothing flying from it)
+  for (let k = 0; k < (field ? FLIGHTS : 0); k++) {
     const plane = newFlight(k, Math.random);
     flights.push({ plane, mesh: flightMesh({ plane }), waitUntil: nowSeconds + k * 25 });
   }
@@ -111,7 +112,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
       const x = hc.x + (dx / l) * out, z = hc.z + (dz / l) * out;
       parkingSlots.push({ x, z, heading: Math.atan2(dx / l, dz / l) + Math.PI, kind: "light" }); // nose out of the hangar
     }
-    if (!parkingSlots.length) parkingSlots.push({ x: apron.x, z: apron.z, heading: AIRFIELD.heading, kind: "light" });
+    if (!parkingSlots.length && field) parkingSlots.push({ x: apron.x, z: apron.z, heading: AIRFIELD.heading, kind: "light" });
   }
   // one at every spot to begin with
   const fleet: Parked[] = [];

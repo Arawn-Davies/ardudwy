@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { region } from "../region/active";
 
 export type Barrier = { id: string; kind: string; points: number[] };
 
@@ -156,14 +157,8 @@ export function buildBarrierGeometry(
   return g;
 }
 
-/**
- * The long boundaries along the lane up to the reservoir: mapped as walls, but barbed-wire fences on the
- * ground (OSM ways, by id).
- */
-export const BARBED_WIRE = new Set([
-  "360086821", "969279641", "969280874", "969298783", "969298786",
-  "969298789", "969298792", "969298795", "969325804", "969580168",
-]);
+/** Ways mapped as walls that are barbed-wire fences on the ground (OSM ids): the region's. */
+export const BARBED_WIRE = new Set(region().barbedWire ?? []);
 
 /** Barriers with those ways turned into barbed wire (kind "barbed"); the rest unchanged. */
 export function withBarbedWire(barriers: Barrier[]): Barrier[] {
@@ -284,12 +279,27 @@ const CROSSING = Math.cos((25 * Math.PI) / 180); // more than 25 degrees off the
  * Walls, fences and hedges with a gap wherever they cross a road you can drive (a gateway, where the map
  * draws the line straight across): never blocking a road. One running alongside a road is left whole.
  */
+/** A grid cell's key: a number (a string made for every half-metre along every wall was most of laying them out). */
+const cellKey = (cx: number, cz: number) => (cx + 1048576) * 2097152 + (cz + 1048576);
+
 export function openAtRoads(
   barriers: Barrier[],
   roads: { kind: string; width: number; points: number[] }[],
   /** Areas no wall or fence may stand in at all (an airfield's aprons), as flat x, z outlines. */
   clearAreas: number[][] = [],
 ): Barrier[] {
+  const one = roadOpener(roads, clearAreas);
+  const out: Barrier[] = [];
+  for (const b of barriers) one(b, out);
+  return out;
+}
+
+/** openAtRoads one barrier at a time (the roads' cells made once): its pieces added to `out`, in order. The
+ * layout runs it over a county's barriers a slice a frame. */
+export function roadOpener(
+  roads: { kind: string; width: number; points: number[] }[],
+  clearAreas: number[][] = [],
+): (b: Barrier, out: Barrier[]) => void {
   const inArea = (x: number, z: number) =>
     clearAreas.some((p) => {
       let inside = false;
@@ -300,7 +310,7 @@ export function openAtRoads(
     });
   const CELL = 32;
   type Seg = { ax: number; az: number; ux: number; uz: number; len: number; half: number };
-  const cells = new Map<string, Seg[]>();
+  const cells = new Map<number, Seg[]>();
   for (const r of roads) {
     if (!OPEN_FOR.has(r.kind)) continue;
     for (let i = 0; i + 3 < r.points.length; i += 2) {
@@ -312,7 +322,7 @@ export function openAtRoads(
       const z0 = Math.floor((Math.min(az, bz) - seg.half) / CELL), z1 = Math.floor((Math.max(az, bz) + seg.half) / CELL);
       for (let x = x0; x <= x1; x++)
         for (let z = z0; z <= z1; z++) {
-          const key = `${x}_${z}`;
+          const key = cellKey(x, z);
           const list = cells.get(key);
           if (list) list.push(seg);
           else cells.set(key, [seg]);
@@ -321,16 +331,32 @@ export function openAtRoads(
   }
   // is (x, z), on a line heading (dx, dz), where it crosses a road?
   const crossing = (x: number, z: number, dx: number, dz: number) =>
-    (cells.get(`${Math.floor(x / CELL)}_${Math.floor(z / CELL)}`) ?? []).some((s) => {
+    (cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []).some((s) => {
       const t = Math.max(0, Math.min(s.len, (x - s.ax) * s.ux + (z - s.az) * s.uz));
       const d = Math.hypot(s.ax + s.ux * t - x, s.az + s.uz * t - z);
       if (d > s.half) return false;
       if (d <= s.half - GAP_MARGIN) return true; // in the carriageway itself: never, whatever its angle
       return Math.abs(dx * s.ux + dz * s.uz) < CROSSING; // at the verge: only where it crosses, not alongside
     });
-  const out: Barrier[] = [];
-  for (const b of barriers) {
+  // (a wall nowhere near a road's cells or a clear area can't be cut: passed on as it is, not sampled)
+  const areaBoxes = clearAreas.map((a) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < a.length; i += 2) (x0 = Math.min(x0, a[i])), (x1 = Math.max(x1, a[i])), (z0 = Math.min(z0, a[i + 1])), (z1 = Math.max(z1, a[i + 1]));
+    return [x0, z0, x1, z1];
+  });
+  const nearAny = (p: number[]) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < p.length; i += 2) (x0 = Math.min(x0, p[i])), (x1 = Math.max(x1, p[i])), (z0 = Math.min(z0, p[i + 1])), (z1 = Math.max(z1, p[i + 1]));
+    if (areaBoxes.some(([a0, b0, a1, b1]) => x0 <= a1 && x1 >= a0 && z0 <= b1 && z1 >= b0)) return true;
+    for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) for (let z = Math.floor(z0 / CELL); z <= Math.floor(z1 / CELL); z++) if (cells.has(cellKey(x, z))) return true;
+    return false;
+  };
+  return (b: Barrier, out: Barrier[]) => {
     const p = b.points;
+    if (!nearAny(p)) {
+      out.push(b);
+      return;
+    }
     const runs: number[][] = [];
     let run: number[] = [];
     let last: [number, number] | undefined; // the last open sample, to close a run on
@@ -361,8 +387,7 @@ export function openAtRoads(
     if (run.length >= 4) runs.push(run);
     if (!anyCut) out.push(b);
     else runs.forEach((pts, k) => out.push({ ...b, id: `${b.id}~${k}`, points: pts }));
-  }
-  return out;
+  };
 }
 
 const GATE = 4; // metres: a field gateway, wide enough for a car
@@ -375,12 +400,20 @@ const TWO_GATES = 150; // metres: and two once it's this long
  * a road or path (as a real field gate does), or failing that in the middle.
  */
 export function addGates(barriers: Barrier[], roads: { kind: string; width: number; points: number[] }[]): Barrier[] {
+  const one = gateAdder(roads);
+  const out: Barrier[] = [];
+  for (const b of barriers) one(b, out);
+  return out;
+}
+
+/** addGates one barrier at a time (the roads' points gridded once): its pieces added to `out`, in order. */
+export function gateAdder(roads: { kind: string; width: number; points: number[] }[]): (b: Barrier, out: Barrier[]) => void {
   const roadPts: [number, number][] = [];
   for (const r of roads) if (OPEN_FOR.has(r.kind)) for (let i = 0; i + 1 < r.points.length; i += 2) roadPts.push([r.points[i], r.points[i + 1]]);
   const CELL = 64;
-  const grid = new Map<string, [number, number][]>();
+  const grid = new Map<number, [number, number][]>();
   for (const p of roadPts) {
-    const key = `${Math.floor(p[0] / CELL)}_${Math.floor(p[1] / CELL)}`;
+    const key = cellKey(Math.floor(p[0] / CELL), Math.floor(p[1] / CELL));
     const list = grid.get(key);
     if (list) list.push(p);
     else grid.set(key, [p]);
@@ -388,22 +421,24 @@ export function addGates(barriers: Barrier[], roads: { kind: string; width: numb
   const roadDist = (x: number, z: number) => {
     let best = Infinity;
     const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
-    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) for (const [px, pz] of grid.get(`${i}_${j}`) ?? []) best = Math.min(best, Math.hypot(px - x, pz - z));
+    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) for (const [px, pz] of grid.get(cellKey(i, j)) ?? []) best = Math.min(best, Math.hypot(px - x, pz - z));
     return best;
   };
-  const out: Barrier[] = [];
-  for (const b of barriers) {
+  return (b: Barrier, out: Barrier[]) => {
     const p = b.points;
     const along = [0];
     for (let i = 2; i < p.length; i += 2) along.push(along[along.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
     const total = along[along.length - 1];
     if (total < GATE_FROM) {
       out.push(b);
-      continue;
+      return;
     }
+    // (asked in order along the line, mostly: carries on from where it was, not from the start each time)
+    let from = 1;
     const at = (d: number): [number, number] => {
-      let k = 1;
+      let k = from > 1 && along[from - 1] < d ? from : 1;
       while (k < along.length - 1 && along[k] < d) k++;
+      from = k;
       const t = (d - along[k - 1]) / (along[k] - along[k - 1] || 1);
       return [p[(k - 1) * 2] + (p[k * 2] - p[(k - 1) * 2]) * t, p[(k - 1) * 2 + 1] + (p[k * 2 + 1] - p[(k - 1) * 2 + 1]) * t];
     };
@@ -435,6 +470,5 @@ export function addGates(barriers: Barrier[], roads: { kind: string; width: numb
       pts.push(...at(to));
       out.push({ ...b, id: `${b.id}^${k++}`, points: pts });
     }
-  }
-  return out;
+  };
 }

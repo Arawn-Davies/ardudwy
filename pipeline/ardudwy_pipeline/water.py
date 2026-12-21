@@ -5,6 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .parallel import parallel_map
+
 from .geometry import area as _area
 from .config import WorldConfig
 from .grid import bng_to_world, on_tiles
@@ -43,16 +45,23 @@ def _level(polygon, dtm: Path) -> float | None:
 
     ee, nn = np.meshgrid(e_min + 0.5 + np.arange(cols), n_max - 0.5 - np.arange(rows))
     within = _inside(polygon, ee, nn) & ~np.isnan(ground)
-    if within.any() and float(ground[within].max()) - level > MAX_FALL:
+    # (the 99th percentile, not the highest: an islet, or a bank the outline overlaps, is a few cells of a
+    # reservoir; an outline across a slope has a good share of its ground high above its lowest point)
+    if within.any() and float(np.percentile(ground[within], 99)) - level > MAX_FALL:
         return None
     return level
 
 
-def build_water(snapshot: dict, cfg: WorldConfig, dtm: Path) -> list[dict]:
+def _level_of(args) -> float | None:
+    pts, dtm = args
+    return _level(pts, dtm)
+
+
+def build_water(snapshot: dict, cfg: WorldConfig, dtm: Path, workers: int | None = None) -> list[dict]:
     x_min, z_min, x_max, z_max = tile_extent(cfg)
     lo_x, lo_z = x_min + EDGE_MARGIN, z_min + EDGE_MARGIN
     hi_x, hi_z = x_max - EDGE_MARGIN, z_max - EDGE_MARGIN
-    out = []
+    found = []
     for way in sorted(snapshot["ways"], key=lambda w: w["id"]):
         if way["tags"].get("natural") != "water":
             continue
@@ -64,7 +73,11 @@ def build_water(snapshot: dict, cfg: WorldConfig, dtm: Path) -> list[dict]:
             continue
         # its islands (a multipolygon's inner rings): left dry, not drowned and drawn over
         holes = [[bng_to_world(e, n, cfg) for e, n in h[:-1]] for h in way.get("holes", []) if len(h) >= 4]
-        level = _level(pts, dtm)
+        found.append((way, pts, world, holes))
+    # each body's level a read of the LiDAR round it: thousands in a county, read side by side (parallel.py)
+    levels = parallel_map(_level_of, [(pts, dtm) for _, pts, _, _ in found], workers, chunksize=8)
+    out = []
+    for (way, pts, world, holes), level in zip(found, levels):
         if level is None:
             continue
         body = {

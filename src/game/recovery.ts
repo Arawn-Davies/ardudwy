@@ -1,3 +1,5 @@
+import { region } from "../region/active";
+
 /**
  * Getting your car back after it's written off: pay to have it repaired and
  * delivered to you, or pay less for the repair and collect it yourself from
@@ -7,11 +9,8 @@
 export const DELIVER_COST = 30;
 export const COLLECT_COST = 10;
 
-/**
- * Harlech's beach car park (OpenStreetMap way 71230319, the public pay car
- * park at the end of the road by the dunes), in world metres.
- */
-export const BEACH_CAR_PARK = { x: -647.3, z: -479.3, heading: Math.PI / 2 };
+/** Where a lost car is brought to (the region's car pound; where a new game starts if it names none), world metres. */
+export const CAR_POUND = region().carPound ?? { x: region().start.x, z: region().start.z, heading: 0 };
 
 /** What the garage offers, given what you've got. */
 export function recoveryLines(cash: number): string[] {

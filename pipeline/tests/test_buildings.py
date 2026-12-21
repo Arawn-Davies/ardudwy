@@ -167,3 +167,116 @@ def test_a_sliver_of_a_building_gets_no_door(cfg, rasters):
     sliver = [(0, 0), (10, 0), (10, 0.6), (0, 0.6), (0, 0)]
     b = build_buildings(snap(way(9, sliver, building="yes")), cfg, *rasters)[0]
     assert "door" not in b
+
+
+def test_recovery_searches_each_detailed_area_not_the_box_round_them_all(cfg, rasters, monkeypatch):
+    # areas miles apart (the coast and Bala): one window round them all is a billion 1 m cells; each area's own
+    # window (within the tiles) is searched instead, and a roof in two areas' overlap is found once
+    from dataclasses import replace
+
+    from ardudwy_pipeline import roofs
+
+    windows = []
+    real = roofs.find_unmapped_buildings
+
+    def spy(dsm, dtm, window, mapped, avoid=(), inner=(False, False, False, False)):
+        windows.append(window)
+        return real(dsm, dtm, window, mapped, avoid, inner)
+
+    monkeypatch.setattr(roofs, "find_unmapped_buildings", spy)
+    e0, n0 = cfg.origin_e, cfg.origin_n
+    split = replace(cfg, areas=((e0 - 300, n0 - 300, e0 + 8, n0 + 300), (e0 - 2, n0 - 300, e0 + 300, n0 + 300)))
+    out = build_buildings(snap(way(8, square(40, 40), building="yes")), split, *rasters, recover=True)
+    assert len(windows) == 2 and all(w[2] - w[0] < 400 for w in windows)
+    assert [b["id"] for b in out] == [8, -1]  # the fixture's block, across both areas' overlap: once
+
+
+def test_a_roof_the_lidar_shows_standing_on_a_road_is_not_a_building(cfg, rasters):
+    # the fixture's 8 m block on X 0..10, Z 0..10, a road straight through it: a van, a lorry, a tree over the
+    # road, not a house (a building beside the road, its edge 3 m off, is still recovered)
+    through = way(20, [(-30, 5), (40, 5)], highway="primary")
+    assert [b["id"] for b in build_buildings(snap(through), cfg, *rasters, recover=True)] == []
+    beside = way(20, [(-30, 16), (40, 16)], highway="primary")  # (6.5 m wide: its edge at Z 12.75)
+    assert [b["id"] for b in build_buildings(snap(beside), cfg, *rasters, recover=True)] == [-1]
+    path = way(20, [(-30, 5), (40, 5)], highway="footway")  # (a path through a building is mapped under it)
+    assert [b["id"] for b in build_buildings(snap(path), cfg, *rasters, recover=True)] == [-1]
+
+
+def test_a_roof_the_lidar_shows_across_the_middle_of_a_road_is_not_a_building_however_little_of_it_is_on_it(cfg, rasters):
+    # a lane's middle half a metre inside the roof recovered from the fixture's block (found as X 1..9, Z 1..9):
+    # a quarter of it on the lane, but no house stands across the middle of a road
+    lane = way(20, [(-30, 1.5), (40, 1.5)], highway="service")
+    assert [b["id"] for b in build_buildings(snap(lane), cfg, *rasters, recover=True)] == []
+
+
+def test_an_outline_running_far_down_a_hillside_isnt_drawn_as_one_block(cfg, tmp_path):
+    # the hydro station's pipes at Maentwrog, mapped as building=yes: 350 m down the hill, drawn from the
+    # bottom of it to the middle as one slab 100 m tall. Ground rising 0.5 m a metre to -z here; a pipe 2 m wide
+    # running 150 m up it (75 m of fall), and a house beside it
+    rows = cols = 200  # X -100..100, Z -100..100
+    z_centres = -100 + np.arange(rows) + 0.5
+    ground = np.tile((80.0 - 0.5 * (z_centres + 100))[:, None], (1, cols))
+    surface = ground + 3.0
+    dtm = write_geotiff(tmp_path / "dtm.tif", 258000, 331350, 1.0, ground)
+    dsm = write_geotiff(tmp_path / "dsm.tif", 258000, 331350, 1.0, surface)
+    pipe = way(1, [(0, -80), (2, -80), (2, 70), (0, 70), (0, -80)], building="yes")
+    house = way(2, square(20, 0), building="house")
+    assert [b["id"] for b in build_buildings(snap(pipe, house), cfg, dsm, dtm)] == [2]
+
+
+def test_a_roof_on_a_carriageway_is_judged_the_same_from_the_roads_indexed_as_from_the_whole_list():
+    """A county's roofs each tested against every carriageway piece was ~10^11 steps (a build stuck for hours): the
+    pieces are gridded and only those near a roof tested. The answer must not change."""
+    import random
+
+    from ardudwy_pipeline.buildings import CarriagewayIndex, _on_carriageway
+
+    rnd = random.Random(7)
+    ways = []
+    for _ in range(300):
+        e0, n0 = rnd.uniform(0, 2000), rnd.uniform(0, 2000)
+        ways.append((e0, n0, e0 + rnd.uniform(-120, 120), n0 + rnd.uniform(-120, 120), rnd.choice([2.5, 3.5, 5.0])))
+    index = CarriagewayIndex(ways)
+    roofs = []
+    for _ in range(400):
+        e, n, w, h = rnd.uniform(0, 2000), rnd.uniform(0, 2000), rnd.uniform(4, 20), rnd.uniform(4, 20)
+        roofs.append([(e, n), (e + w, n), (e + w, n - h), (e, n - h), (e, n)])
+    brute = [_on_carriageway(r, ways) for r in roofs]
+    assert sum(brute) > 10  # (some do stand on a road)
+    assert [_on_carriageway(r, index) for r in roofs] == brute
+
+
+def test_a_door_faces_the_same_road_found_among_the_roads_near_as_among_them_all():
+    """Each of a county's 425,000 buildings searched a million road pieces for its door: they're gridded, and only
+    those near looked at (in their order: a tie goes the same way)."""
+    import random
+
+    from ardudwy_pipeline.buildings import RoadSegments, _door
+
+    rnd = random.Random(5)
+    segs = []
+    for _ in range(2000):
+        x, z = rnd.uniform(0, 3000), rnd.uniform(0, 3000)
+        segs.append((x, z, x + rnd.uniform(-60, 60), z + rnd.uniform(-60, 60)))
+    arr = np.array(segs, dtype=np.float64)
+    index = RoadSegments(arr)
+    doors = 0
+    for _ in range(500):
+        x, z, w, h = rnd.uniform(0, 3000), rnd.uniform(0, 3000), rnd.uniform(6, 25), rnd.uniform(6, 25)
+        ring = [(x, z), (x + w, z), (x + w, z + h), (x, z + h)]
+        want = _door(ring, arr)
+        doors += want is not None
+        assert _door(ring, index) == want
+    assert doors > 100
+
+
+def test_the_buildings_made_on_several_cores_are_the_ones_made_on_one(cfg, rasters, monkeypatch):
+    s = snap(
+        *[way(100 + k, square(5 + 40 * (k % 4), 5 + 40 * (k // 4)), building="house") for k in range(8)],
+        way(200, [(-30, 2), (200, 2)], highway="residential"),
+    )
+    out = {}
+    for n in (1, 3):
+        monkeypatch.setenv("ARDUDWY_WORKERS", str(n))
+        out[n] = build_buildings(s, cfg, *rasters)
+    assert len(out[1]) >= 2 and out[3] == out[1]

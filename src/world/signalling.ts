@@ -21,6 +21,8 @@ export const SIGHT = 2000;
 export const LOOP_MARGIN = 30;
 /** Metres short of the edge of sight that a second train going the same way is stood (one each way in sight). */
 export const SIGHT_EDGE = 50;
+/** Metres beyond the edge of sight within which a train coming at one in sight on single track is held. */
+export const HOLD_REACH = 1500;
 /** Metres past the edge of sight that a train moved out of it is put. */
 const OUT_OF_SIGHT = 100;
 
@@ -122,7 +124,11 @@ export function limits(r: Railway, trains: Running[], window: [number, number] |
         const ia = inside(a.t.along, window), ib = inside(b.t.along, window);
         if (ia && ib) continue; // (both in sight: resolve's)
         const held = ia ? j : ib ? i : a.order >= b.order ? i : j;
-        out[held] = trains[held].t.along;
+        // (one in sight holds only a train coming up to the edge of sight: one miles off couldn't get there
+        // before it's gone, and held there it'd stand for nothing, then be put on past unseen)
+        const h = trains[held].t.along;
+        if ((ia || ib) && (h < window[0] - HOLD_REACH || h > window[1] + HOLD_REACH)) continue;
+        out[held] = h;
       }
     }
   }

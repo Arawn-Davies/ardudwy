@@ -22,6 +22,8 @@ void Geometry::add(const Geometry& o) {
   for (uint32_t k : o.i) i.push_back(base + k);
 }
 
+long long gpuBytes = 0;
+
 void Mesh::upload(const Geometry& g) {
   free();
   if (g.empty()) return;
@@ -38,6 +40,8 @@ void Mesh::upload(const Geometry& g) {
   glGenBuffers(1, &ibo);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(g.i.size() * sizeof(uint32_t)), g.i.data(), GL_STATIC_DRAW);
+  bytes = g.v.size() * sizeof(Vertex) + g.i.size() * sizeof(uint32_t);
+  gpuBytes += (long long)bytes;
   lods = g.lods;
   gridStep = g.gridStep;
   for (int a = 0; a < 3; a++) {
@@ -56,6 +60,8 @@ void Mesh::free() {
   if (ibo) glDeleteBuffers(1, &ibo);
   vao = vbo = ibo = 0;
   count = 0;
+  gpuBytes -= (long long)bytes;
+  bytes = 0;
 }
 
 namespace {
@@ -75,6 +81,7 @@ layout(location = 8) in vec3 aTint;
 #endif
 uniform mat4 uViewProj;
 uniform mat4 uModel;
+uniform vec3 uEye;
 out vec3 vNormal;
 out vec3 vColour;
 out vec3 vWorld;
@@ -87,8 +94,8 @@ void main() {
   mat4 m = uModel;
   vColour = aColour;
 #endif
-  vec4 w = m * vec4(aPos, 1.0);
-  vWorld = w.xyz;
+  vec4 w = m * vec4(aPos, 1.0);  // (relative to the camera: uModel has the camera taken out, Renderer::relative)
+  vWorld = w.xyz + uEye;
   vNormal = mat3(m) * aNormal;
   vGlow = aGlow;
   gl_Position = uViewProj * w;
@@ -116,6 +123,13 @@ uniform sampler2D uPhotoNormal;
 uniform int uDetail;
 uniform vec2 uDetailK;    // 1/metres, strength
 uniform sampler2D uDetailMap;
+// the water (world/waterLook.ts): 1 for the sea and the lakes; the time; the ground under it round the camera
+uniform int uWater;
+uniform float uTime;
+uniform highp sampler2D uGround;
+uniform vec4 uGroundK;
+uniform vec4 uCutA;  // indoors, the room the ground isn't drawn in: its middle (x, z) and its long wall's way (x, z)
+uniform vec4 uCutB;  // its half length and width, its floor, and 1 while it's cut (the ground's meshes only)
 out vec4 outColour;
 // a map sampled from above, or blended across the three axes by which way the surface faces
 vec4 laid(sampler2D m, vec3 p, vec3 w, int from) {
@@ -123,6 +137,10 @@ vec4 laid(sampler2D m, vec3 p, vec3 w, int from) {
   return texture(m, p.zy) * w.x + texture(m, p.xz) * w.y + texture(m, p.xy) * w.z;
 }
 void main() {
+  if (uCutB.w > 0.5) {
+    vec2 d = vWorld.xz - uCutA.xy;
+    if (abs(dot(d, uCutA.zw)) < uCutB.x && abs(dot(d, vec2(-uCutA.w, uCutA.z))) < uCutB.y && vWorld.y > uCutB.z) discard;
+  }
   vec3 n = normalize(vNormal);
   if (!gl_FrontFacing) n = -n;  // (a two-sided surface seen from behind, lit as three.js lights it)
   vec3 base = vColour;
@@ -165,6 +183,7 @@ void main() {
   vec3 lit = base * (vec3(1.0, 0.96, 0.88) * sun + uSky * skyLight * 0.9 + vec3(0.03));
   // lit windows after dark
   lit += vGlow * uLight.z * vec3(1.0, 0.72, 0.38) * 0.9;
+  if (uWater == 1) lit = waterShade(vColour, vWorld, uEye, uSun, uSky, uLight.x, uLight.y, uTime, vWorld.y - groundUnder(uGround, uGroundK, vWorld.xz));
   if (uMat.y > 0.5) lit = vColour;
   // haze and fog as the air makes them (world/fog.ts): thicker low down, exponential with distance
   float fog = fogAmount(uFog.x, uFog.y, length(vWorld - uEye), uEye.y - uFog.z, vWorld.y - uFog.z);
@@ -190,8 +209,8 @@ unsigned compile(unsigned kind, const char* src, bool instanced = false) {
 
 }  // namespace
 
-Renderer::Renderer(const std::string& fogGlsl) {
-  const std::string fs = fogGlsl + FS;
+Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl) {
+  const std::string fs = fogGlsl + waterGlsl + FS;
   auto make = [&fs](bool instanced) {
     Program p;
     p.id = glCreateProgram();
@@ -214,12 +233,19 @@ Renderer::Renderer(const std::string& fogGlsl) {
     p.photoK = glGetUniformLocation(p.id, "uPhotoK");
     p.detail = glGetUniformLocation(p.id, "uDetail");
     p.detailK = glGetUniformLocation(p.id, "uDetailK");
+    p.water = glGetUniformLocation(p.id, "uWater");
+    p.time = glGetUniformLocation(p.id, "uTime");
+    p.groundK = glGetUniformLocation(p.id, "uGroundK");
+    p.cutA = glGetUniformLocation(p.id, "uCutA");
+    p.cutB = glGetUniformLocation(p.id, "uCutB");
     glUseProgram(p.id);
     glUniform2f(p.mat, 1.0f, 0.0f);  // opaque and lit, unless a draw says otherwise
     // the look's textures on their own units (the colour 1, the relief 2, the detail 3); plain to begin with
     glUniform1i(glGetUniformLocation(p.id, "uPhotoColour"), 1);
     glUniform1i(glGetUniformLocation(p.id, "uPhotoNormal"), 2);
     glUniform1i(glGetUniformLocation(p.id, "uDetailMap"), 3);
+    glUniform1i(glGetUniformLocation(p.id, "uGround"), 4);
+    glUniform1i(p.water, 0);
     glUniform1i(p.photo, 0);
     glUniform1i(p.detail, 0);
     return p;
@@ -235,6 +261,7 @@ void Renderer::look(const Program& p, int k) {
   const SurfaceLook* l = looks_ && k >= 0 ? &looks_->at(k) : nullptr;
   glUniform1i(p.photo, l ? l->photo : 0);
   glUniform1i(p.detail, l ? l->detail : 0);
+  glUniform1i(p.water, l && l->water ? 1 : 0);
   if (!l) return;
   if (l->photo) {
     glUniform1i(p.photoTone, l->brightness ? 1 : 0);
@@ -251,14 +278,44 @@ void Renderer::look(const Program& p, int k) {
   glActiveTexture(GL_TEXTURE0);
 }
 
+glm::mat4 Renderer::relative(const glm::mat4& model) const {
+  glm::dmat4 d(model);
+  d[3][0] -= double(frame_.eye.x);
+  d[3][1] -= double(frame_.eye.y);
+  d[3][2] -= double(frame_.eye.z);
+  return glm::mat4(d);
+}
+
 void Renderer::use(const Program& p) {
   glUseProgram(p.id);
-  glUniformMatrix4fv(p.viewProj, 1, GL_FALSE, glm::value_ptr(frame_.viewProj));
+  glUniformMatrix4fv(p.viewProj, 1, GL_FALSE, glm::value_ptr(frame_.viewProjRel));
   glUniform3fv(p.sun, 1, glm::value_ptr(frame_.sunDir));
   glUniform3fv(p.sky, 1, glm::value_ptr(frame_.sky));
   glUniform3fv(p.eye, 1, glm::value_ptr(frame_.eye));
   glUniform3f(p.fog, frame_.fogBeta, frame_.fogHeight, frame_.seaLevel);
   glUniform3f(p.light, frame_.sun, frame_.ambient, frame_.night);
+  glUniform1f(p.time, frame_.time);
+  glUniform4fv(p.groundK, 1, groundK_);
+  glActiveTexture(GL_TEXTURE4);
+  glBindTexture(GL_TEXTURE_2D, ground_);
+  glActiveTexture(GL_TEXTURE0);
+}
+
+void Renderer::setGround(const std::vector<float>& heights, int size, float x0, float z0, float step) {
+  if (!ground_) glGenTextures(1, &ground_);
+  glActiveTexture(GL_TEXTURE4);
+  glBindTexture(GL_TEXTURE_2D, ground_);
+  // (one float a texel, read with texelFetch and blended in the shader: no float filtering needed)
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, size, size, 0, GL_RED, GL_FLOAT, heights.data());
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glActiveTexture(GL_TEXTURE0);
+  groundK_[0] = x0;
+  groundK_[1] = z0;
+  groundK_[2] = 1.0f / step;
+  groundK_[3] = float(size);
 }
 
 void Renderer::begin(const Frame& f, int width, int height) {
@@ -279,6 +336,27 @@ void Renderer::begin(const Frame& f, int width, int height) {
   plainLook_ = -1;
 }
 
+void Renderer::setCut(bool indoors, const float box[7]) {
+  cutOn_ = indoors;
+  if (indoors) std::copy(box, box + 7, cut_);
+  cutting_ = -1;  // (set again on the next ground drawn)
+}
+
+void Renderer::cutGround(bool ground) {
+  const int want = cutOn_ && ground ? 1 : 0;
+  if (want == cutting_) return;
+  cutting_ = want;
+  GLint was = 0;
+  glGetIntegerv(GL_CURRENT_PROGRAM, &was);  // (put back as it was: whoever's drawing goes on with their own)
+  for (const Program* p : {&plain_, &instanced_}) {
+    if (p->cutB < 0) continue;
+    glUseProgram(p->id);
+    glUniform4f(p->cutA, cut_[0], cut_[1], cut_[2], cut_[3]);
+    glUniform4f(p->cutB, cut_[4], cut_[5], cut_[6], float(want));
+  }
+  glUseProgram(GLuint(was));
+}
+
 void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod, int lk) {
   if (!m.ready()) return;
   if (lk != plainLook_) {
@@ -290,7 +368,8 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod,
     glPolygonOffset(4, 4);
   }
   if (m.twoSided) glDisable(GL_CULL_FACE);
-  glUniformMatrix4fv(plain_.model, 1, GL_FALSE, glm::value_ptr(model));
+  const glm::mat4 rel = relative(model);
+  glUniformMatrix4fv(plain_.model, 1, GL_FALSE, glm::value_ptr(rel));
   glBindVertexArray(m.vao);
   const bool coarse = lod > 0 && lod <= int(m.lods.size());
   const int n = coarse ? m.lods[size_t(lod - 1)].second : m.count;
@@ -336,6 +415,8 @@ void Instanced::upload(const Mesh& s, const std::vector<float>& matrices, const 
   glGenBuffers(1, &instances);
   glBindBuffer(GL_ARRAY_BUFFER, instances);
   glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STATIC_DRAW);
+  bytes = data.size() * sizeof(float);
+  gpuBytes += (long long)bytes;
   for (int c = 0; c < 5; c++) {
     glEnableVertexAttribArray(4 + c);
     glVertexAttribPointer(4 + c, c < 4 ? 4 : 3, GL_FLOAT, GL_FALSE, 19 * sizeof(float), reinterpret_cast<void*>(uintptr_t(c * 16)));
@@ -354,6 +435,8 @@ void Instanced::update(const Mesh& s, const std::vector<float>& matrices, const 
   }
   glBindBuffer(GL_ARRAY_BUFFER, instances);
   glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STREAM_DRAW);
+  gpuBytes += (long long)(data.size() * sizeof(float)) - (long long)bytes;
+  bytes = data.size() * sizeof(float);
 }
 
 void Instanced::free() {
@@ -361,6 +444,8 @@ void Instanced::free() {
   if (vao) glDeleteVertexArrays(1, &vao);
   instances = vao = 0;
   count = 0;
+  gpuBytes -= (long long)bytes;
+  bytes = 0;
 }
 
 void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, bool unlit, int lk) {
@@ -368,7 +453,8 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
   use(instanced_);
   look(instanced_, lk);
   plainLook_ = -2;  // (its textures are bound now: the plain program's look, cached, binds its own again)
-  glUniformMatrix4fv(instanced_.model, 1, GL_FALSE, glm::value_ptr(model));
+  const glm::mat4 rel = relative(model);
+  glUniformMatrix4fv(instanced_.model, 1, GL_FALSE, glm::value_ptr(rel));
   const bool see = alpha < 1;
   if (see || unlit) glUniform2f(instanced_.mat, alpha, unlit ? 1.0f : 0.0f);
   if (see) {

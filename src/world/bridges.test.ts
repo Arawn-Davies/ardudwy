@@ -95,6 +95,14 @@ describe("the decks you stand on, as one (deckFloor), and carried to the ports (
     expect(deckFloor({ road: over, level }, 10, -5)).toBeUndefined();
     expect(deckFloor({ road: over, level }, 10, 5)).toBeCloseTo(4, 5);
   });
+  it("carries whoever's up on a bridge over a way passing under it (a car on the deck doesn't fall through)", () => {
+    // the same road bridge, 4 m up, over a lane at ground level: driving across it at deck height, the deck holds
+    const over = buildBridges([{ points: [10, -10, 10, 10], width: 3 }], () => 4, -100);
+    expect(deckFloor({ road: over, level }, 10, -5, 4)).toBeCloseTo(4, 5);
+    expect(deckFloor({ road: over, level }, 10, -5, 3.2)).toBeCloseTo(4, 5); // (a step below it, coming up the ramp)
+    // on the lane underneath, the deck is overhead: the ground
+    expect(deckFloor({ road: over, level }, 10, -5, 0)).toBeUndefined();
+  });
   it("comes back the same from its JSON (to the nearest centimetre)", () => {
     const back = decksFromJson(JSON.parse(JSON.stringify(decksToJson({ road: foot, level }))));
     for (const [x, z] of [[5, 0], [5, 0.7], [5, 1.2], [19.9, 0]]) expect(deckFloor(back, x, z)).toEqual(deckFloor({ road: foot, level }, x, z));

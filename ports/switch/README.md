@@ -18,11 +18,11 @@ the world.
 
 ```
 sd:/switch/ardudwy/ardudwy.nro    ports/switch/out/ardudwy.nro
-sd:/switch/ardudwy/world/         ports/build/world/, the baked world (about 290 MB)
+sd:/switch/ardudwy/world/         ports/build/world-switch/, the Switch's baked world (the ground beyond the towns at half the detail)
 ```
 
 To carry the world over, pack it as one file and unpack it on the card's side:
-`COPYFILE_DISABLE=1 tar -czf ardudwy-world.tar.gz -C ports/build world` (one file also keeps macOS's
+`COPYFILE_DISABLE=1 tar -czf ardudwy-world.tar.gz -C ports/build world-switch` (unpacked, rename `world-switch` to `world`) (one file also keeps macOS's
 `._` files off a network share). The game's rules, font, logo and sounds are inside the `.nro`; the
 world is read from the card. The game keeps its save, settings and God Mode in
 `sd:/switch/ardudwy/save/`, and its log in `sd:/switch/ardudwy/ardudwy.log`.
