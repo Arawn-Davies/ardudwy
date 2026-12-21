@@ -67,3 +67,22 @@ test("natively a lamp's head has a glow round it after dark (the web game's glow
   pools.update(0, 0, false);
   expect(glow.visible).toBe(false);
 });
+
+test("natively, with more lamps near than it can draw, the nearest are drawn (not the first along the roads)", () => {
+  const added: THREE.Object3D[] = [];
+  const pools = createLampPools((o) => added.push(o), () => 2);
+  // roads from far (z -440) to near (z 0): road order would fill the cap before reaching the near ones
+  const roads = Array.from({ length: 45 }, (_, k) => ({ ...road([-440, -440 + k * 10, 440, -440 + k * 10]), id: `${k}:0` }));
+  pools.setRoads(roads);
+  pools.update(0, 0, false);
+  const post = added.find((o) => o.name === "lamps:posts") as THREE.InstancedMesh;
+  const m = new THREE.Matrix4(), p = new THREE.Vector3();
+  let nearest = Infinity;
+  for (let i = 0; i < post.count; i++) {
+    post.getMatrixAt(i, m);
+    p.setFromMatrixPosition(m);
+    nearest = Math.min(nearest, Math.hypot(p.x, p.z));
+  }
+  expect(post.count).toBe(600);
+  expect(nearest).toBeLessThan(40);
+});

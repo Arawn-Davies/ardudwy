@@ -30,6 +30,7 @@ export function createLampPools(add: (o: THREE.Object3D) => void, ground: (x: nu
     mesh.visible = false;
     mesh.frustumCulled = false;
     mesh.userData.cullRadius = 1e9; // (the port's movers: never left out as a whole; each copy is near you)
+    mesh.userData.still = true;
     add(mesh);
     return mesh;
   });
@@ -50,6 +51,7 @@ export function createLampPools(add: (o: THREE.Object3D) => void, ground: (x: nu
     m.count = 0;
     m.frustumCulled = false;
     m.userData.cullRadius = 1e9;
+    m.userData.still = true; // (the ports send their copies again only when placed again: port.ts moversFrame)
     add(m);
   }
   let lamps: { x: number; z: number }[] = [];
@@ -68,9 +70,11 @@ export function createLampPools(add: (o: THREE.Object3D) => void, ground: (x: nu
       if (Math.hypot(x - at.x, z - at.z) < REPICK) return;
       at = { x, z };
       let n = 0;
-      for (const l of lamps) {
+      // the ones in reach, nearest first (more than it can draw, in a dense town: the far ones go)
+      const near = lamps.filter((l) => Math.hypot(l.x - x, l.z - z) <= POOL_REACH);
+      if (near.length > CAPACITY) near.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+      for (const l of near) {
         if (n >= CAPACITY) break;
-        if (Math.hypot(l.x - x, l.z - z) > POOL_REACH) continue;
         // (over the natively draped road and ground, which stand a little above the ground's own height)
         const y = ground(l.x, l.z);
         m.makeTranslation(l.x, y + POOL_LIFT, l.z);

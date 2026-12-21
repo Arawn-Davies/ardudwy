@@ -636,6 +636,7 @@ export function moversFrame(camX = NaN, camZ = NaN) {
   const by = new Map<number, number[]>();
   const tints = new Map<number, number[]>();
   const looks = new Map<number, { alpha: number; unlit: boolean }>();
+  const still = new Map<number, { matrices: Float32Array<ArrayBuffer>; colours: Float32Array<ArrayBuffer> }>();
   const one = new THREE.Matrix4(), each = new THREE.Matrix4(), c = new THREE.Color();
   // (a loop, not a closure calling itself: in QuickJS such a closure holds itself, and with it this frame's
   // maps and matrices, past the call; only the full collector frees that cycle, a 160 ms stop each time)
@@ -661,7 +662,20 @@ export function moversFrame(camX = NaN, camZ = NaN) {
         const list = by.get(id) ?? [];
         const cols = tints.get(id) ?? [];
         const inst = m as THREE.InstancedMesh;
-        if (inst.isInstancedMesh) {
+        if (inst.isInstancedMesh && inst.userData.still) {
+          // copies that don't move (the lamps): worked out again only when they're placed again
+          const held = inst.userData.held as { version: number; count: number; matrices: Float32Array<ArrayBuffer>; colours: Float32Array<ArrayBuffer> } | undefined;
+          if (!held || held.version !== inst.instanceMatrix.version || held.count !== inst.count) {
+            const ms = new Float32Array(inst.count * 16);
+            for (let k = 0; k < inst.count; k++) {
+              inst.getMatrixAt(k, one);
+              each.multiplyMatrices(m.matrixWorld, one);
+              ms.set(each.elements, k * 16);
+            }
+            inst.userData.held = { version: inst.instanceMatrix.version, count: inst.count, matrices: ms, colours: new Float32Array(inst.count * 3).fill(1) };
+          }
+          still.set(id, inst.userData.held);
+        } else if (inst.isInstancedMesh) {
           // each copy: the mesh's place times the copy's own, in its own colour
           for (let k = 0; k < inst.count; k++) {
             inst.getMatrixAt(k, one);
@@ -682,8 +696,10 @@ export function moversFrame(camX = NaN, camZ = NaN) {
           if (base && now && !base.equals(now)) cols.push(base.r ? now.r / base.r : 1, base.g ? now.g / base.g : 1, base.b ? now.b / base.b : 1);
           else cols.push(1, 1, 1);
         }
-        by.set(id, list);
-        tints.set(id, cols);
+        if (!still.has(id)) {
+          by.set(id, list);
+          tints.set(id, cols);
+        }
       }
       for (let k = o.children.length - 1; k >= 0; k--) stack.push(o.children[k]); // (in the order the tree has them)
     }
@@ -718,7 +734,9 @@ export function moversFrame(camX = NaN, camZ = NaN) {
       removed.push(id);
     }
   }
-  return { added, removed, draws: [...by].map(([id, list]) => ({ id, matrices: new Float32Array(list), colours: new Float32Array(tints.get(id) ?? []), ...looks.get(id) })) };
+  const draws = [...by].map(([id, list]) => ({ id, matrices: new Float32Array(list), colours: new Float32Array(tints.get(id) ?? []), ...looks.get(id) }));
+  for (const [id, h] of still) draws.push({ id, matrices: h.matrices, colours: h.colours, ...looks.get(id) });
+  return { added, removed, draws };
 }
 
 /** Everything solid (the bake's solids.bin), once it's read: the walls you and everyone walk round. */

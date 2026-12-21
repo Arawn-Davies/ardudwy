@@ -7,9 +7,9 @@
   const d = window.ardudwyDebug;
   await wait(6000);
   const heap = () => { window.gc?.(); window.gc?.(); return Math.round((performance.memory?.usedJSHeapSize ?? 0) / 1e6); };
-  // (the buses still on their runs: the timetable sends one every so often, each ~15 geometries, reused once its
-  // run is done: live, not leaked)
-  const buses = () => d.coaches().filter((c) => !c.done).length;
+  // (the buses' slots: the timetable sends one every so often, each ~16 geometries kept by its slot, which a
+  // later bus of its kind reuses: held, not leaked)
+  const buses = () => d.coaches().length;
   const held = () => ({ geometries: d.renderer.info.memory.geometries, textures: d.renderer.info.memory.textures, buses: buses(), heapMB: heap() });
   const out = [held()];
   for (let trip = 0; trip < 3; trip++) {

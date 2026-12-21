@@ -7,7 +7,6 @@
   for (let k = 0; k < 180 && !window.ardudwyDebug; k++) await wait(1000);
   await wait(20000); // the railway and the rest load after the world
   const d = window.ardudwyDebug;
-  d.allLamps?.(); // (the game draws only the lamps near the camera: the bake takes every one)
   const scene = d.scene;
   const b64 = (a) => {
     const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);

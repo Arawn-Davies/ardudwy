@@ -1597,13 +1597,27 @@ async function start(): Promise<void> {
   const LAMP_REACH = 1000;
   const LAMP_REPICK = 300;
   let allLamps: ReturnType<typeof placeStreetLights> = [];
-  let lampReach = LAMP_REACH;
   let lampsAt = { x: Infinity, z: Infinity };
   const placeLamps = () => {
     allLamps = placeStreetLights(world.roads);
     lampsAt = { x: Infinity, z: Infinity };
     drawLampsNear(camera.position.x, camera.position.z);
   };
+  // the pools' and glows' texture and materials: made once, every placing's (made per placing they leaked)
+  const poolTex = (() => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const g = c.getContext("2d")!;
+    const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, "rgba(255,255,255,1)");
+    grad.addColorStop(0.35, "rgba(255,255,255,0.55)");
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  })();
+  const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, color: 0xffc070, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 });
+  const glowMat = new THREE.PointsMaterial({ map: poolTex, color: 0xffc070, size: 2.4, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const drawLampsNear = (cx: number, cz: number) => {
     lampsAt = { x: cx, z: cz };
     for (const o of [posts, heads, pools?.ground.mesh, pools?.glow.mesh]) {
@@ -1613,7 +1627,7 @@ async function start(): Promise<void> {
       if (o !== posts) (o as THREE.Mesh).geometry.dispose();
       if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
     }
-    lamps = allLamps.filter((l) => Math.abs(l.x - cx) <= lampReach && Math.abs(l.z - cz) <= lampReach);
+    lamps = allLamps.filter((l) => Math.abs(l.x - cx) <= LAMP_REACH && Math.abs(l.z - cz) <= LAMP_REACH);
     const postMesh = new THREE.InstancedMesh(postGeo, postMaterial, lamps.length);
     const headMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.15, 0.25).translate(0, 6, 0), headMaterial, lamps.length);
     headMesh.name = "lamps:heads";
@@ -1631,16 +1645,6 @@ async function start(): Promise<void> {
     // Every lamp's pool of light on the ground beneath it, and a glow round its head, after dark: drawn all
     // at once and cheaply (only the nearest few lamps have a real light; each real light costs every pixel)
     pools = (() => {
-      const c = document.createElement("canvas");
-      c.width = c.height = 128;
-      const g = c.getContext("2d")!;
-      const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-      grad.addColorStop(0, "rgba(255,255,255,1)");
-      grad.addColorStop(0.35, "rgba(255,255,255,0.55)");
-      grad.addColorStop(1, "rgba(255,255,255,0)");
-      g.fillStyle = grad;
-      g.fillRect(0, 0, 128, 128);
-      const tex = new THREE.CanvasTexture(c);
       // the pool on the road: a small grid laid over the ground (on a slope a flat square would cut into it)
       const ground = (() => {
         const N = 5, SIZE = 16;
@@ -1667,7 +1671,7 @@ async function start(): Promise<void> {
         g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
         g.setIndex(idx);
         g.computeBoundingSphere();
-        const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0xffc070, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 });
+        const mat = poolMat;
         const mesh = new THREE.Mesh(g, mat);
         mesh.frustumCulled = false;
         mesh.visible = false;
@@ -1682,7 +1686,6 @@ async function start(): Promise<void> {
       // round each head, a glow that always faces you (points, drawn all at once)
       const glowGeo = new THREE.BufferGeometry();
       glowGeo.setAttribute("position", new THREE.BufferAttribute(at, 3));
-      const glowMat = new THREE.PointsMaterial({ map: tex, color: 0xffc070, size: 2.4, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
       const glowPoints = new THREE.Points(glowGeo, glowMat);
       glowPoints.frustumCulled = false;
       glowPoints.visible = false;
@@ -2570,11 +2573,6 @@ async function start(): Promise<void> {
     (window as unknown as { ardudwyDebug: unknown }).ardudwyDebug = {
       scene,
       minimap,
-      /** Every lamp drawn, however far (the ports' capture takes them all: capture.js). */
-      allLamps: () => {
-        lampReach = Infinity;
-        drawLampsNear(camera.position.x, camera.position.z);
-      },
       renderer,
       figures,
       camera,
