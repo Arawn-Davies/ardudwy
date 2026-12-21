@@ -28,7 +28,7 @@ function outside(pts: number[], x: number, z: number) {
   return inside ? 0 : d;
 }
 
-describe.skipIf(!baked)("every Harlech room, against its building (the baked world)", () => {
+describe.skipIf(!baked)("every Harlech room, against its building (the baked world)", { timeout: 60_000 }, () => {
   it("has its ceiling, its walls up to it, and nothing outside its building", () => {
     const ground = bakedFloor();
     const all = parseBuildings(JSON.parse(readFileSync(WORLD + "buildings.json", "utf8")));

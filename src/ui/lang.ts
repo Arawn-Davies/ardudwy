@@ -102,6 +102,7 @@ const ENGINE_CY: Record<string, string> = {
   "as the game decides": "fel mae'r gêm yn penderfynu",
   "Time speed (x)": "Cyflymder amser (x)",
   "Walking speed (x)": "Cyflymder cerdded (x)",
+  "Fly speed (x)": "Cyflymder hedfan (x)",
   "Vehicle power (x)": "Pŵer y cerbyd (x)",
   "Traffic (x)": "Traffig (x)",
   Weather: "Tywydd",

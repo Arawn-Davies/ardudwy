@@ -13,7 +13,7 @@ test("north is up and east is right", () => {
 });
 
 // --- zooming the large map ---
-import { BIG_DETAIL_BELOW, BIG_RANGE_MAX, BIG_RANGE_MIN, zoomRange } from "./minimap";
+import { BIG_DETAIL_BELOW, BIG_RANGE_MAX, BIG_RANGE_MIN, bigRangeMax, zoomRange } from "./minimap";
 
 test("the large map zooms in and out between a street and the whole coast, a step at a time", () => {
   expect(zoomRange(1800, 1)).toBeLessThan(1800); // in
@@ -36,4 +36,12 @@ test("the bake's map picture is used only if it is of this world's extent, at th
   const big = { x0: 0, z0: 0, x1: 40000, z1: 30000 }; // over the budget: the scale comes down to fit
   const s = Math.sqrt(BAKE_PIXELS / (40000 * 30000));
   expect(mapImageFits({ width: Math.ceil(40000 * s), height: Math.ceil(30000 * s) }, big)).toBe(true);
+});
+
+test("the large map zooms out to the whole region, however big (a county: Gogledd Cymru 135 km across)", () => {
+  const extent = { x0: -43000, z0: -65000, x1: 92000, z1: 38000 };
+  let r = 1800;
+  for (let i = 0; i < 80; i++) r = zoomRange(r, -1, bigRangeMax(extent));
+  expect(r).toBeGreaterThanOrEqual(135000);
+  expect(bigRangeMax({ x0: 0, z0: 0, x1: 3000, z1: 3000 })).toBe(BIG_RANGE_MAX); // (a small one: the region's own)
 });

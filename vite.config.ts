@@ -17,7 +17,8 @@ export default defineConfig({
   server: { https, watch: { ignored: unwatched } },
   preview: { https },
   // (not the scratch under .superpowers: probes against a built world that moves)
-  test: { environment: "node", exclude: [...configDefaults.exclude, ".superpowers/**"] },
+  // (the castle and room sweeps read the baked world's solids and decks whole: a county's are hundreds of MB)
+  test: { environment: "node", exclude: [...configDefaults.exclude, ".superpowers/**"], execArgv: ["--max-old-space-size=8192"] },
   plugins: [
     {
       // a version.json stamped with the build time, so a running game can tell when a newer build is ready

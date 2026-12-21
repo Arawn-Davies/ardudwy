@@ -47,7 +47,8 @@ function bakedBlocks() {
   return { buffer, footprints, spans, cells, index: buildObstacleIndex(footprints.slice(0, built), 32) };
 }
 
-describe.skipIf(!baked)("the castle, swept (the baked world)", () => {
+// (each sweep looks the castle up in the whole baked world: a county's takes seconds)
+describe.skipIf(!baked)("the castle, swept (the baked world)", { timeout: 60_000 }, () => {
   const still = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, run: false, jump: false };
   const places = { places: [{ name: "Harlech", kind: "town", x: 0, z: 0 }], areas: [] };
   const blocks = baked ? bakedBlocks() : undefined;

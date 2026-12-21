@@ -56,3 +56,10 @@ test("indestructible vehicles: the damage is undone (before anything reads it: n
   keepIntact({ ...GOD_DEFAULTS, on: true, noCarDamage: true }, car);
   expect(car.damage).toBe(0);
 });
+
+test("God Mode's fly speed: once by default, kept within its limits", () => {
+  expect(GOD_DEFAULTS.flySpeed).toBe(1);
+  expect(parseGod(JSON.stringify({ flySpeed: 999 })).flySpeed).toBe(LIMITS.flySpeed[1]);
+  expect(parseGod(JSON.stringify({ flySpeed: 4 })).flySpeed).toBe(4);
+  expect(LIMITS.flySpeed[1]).toBeGreaterThanOrEqual(10);
+});

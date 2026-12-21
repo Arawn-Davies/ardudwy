@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
-export type FlyInput = { forward: number; right: number; up: number; boost: boolean };
+/** `pace`: the speed, times (God Mode's fly speed). */
+export type FlyInput = { forward: number; right: number; up: number; boost: boolean; pace?: number };
 
 /** Metres the flying camera stays above the floor. */
 export const EYE_CLEARANCE = 1.7;
@@ -38,7 +39,7 @@ export function stepFly(
   /** Carried from frame to frame, the camera eases up to speed (and stops at once); without it, it moves at once. */
   velocity?: THREE.Vector3,
 ): void {
-  const speed = SPEED * (input.boost ? BOOST : 1);
+  const speed = SPEED * (input.boost ? BOOST : 1) * (input.pace ?? 1);
   const cp = Math.cos(pitch);
   const tx = (-Math.sin(yaw) * cp * input.forward + Math.cos(yaw) * input.right) * speed;
   const ty = (Math.sin(pitch) * input.forward + input.up) * speed;

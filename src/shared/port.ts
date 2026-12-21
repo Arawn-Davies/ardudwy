@@ -2049,7 +2049,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // the free camera, as the web game's: the left stick moves, A rises and B sinks, L3 is fast
         yaw -= lx * speed * dt;
         pitch = Math.max(-1.5, Math.min(1.5, pitch - ly * speed * dt));
-        stepFly(flyAt, yaw, pitch, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), up: (pad.jump ? 1 : 0) - (pad.sink ? 1 : 0), boost: pad.run }, dt, flyVelocity);
+        stepFly(flyAt, yaw, pitch, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), up: (pad.jump ? 1 : 0) - (pad.sink ? 1 : 0), boost: pad.run, pace: god.on ? god.flySpeed : 1 }, dt, flyVelocity);
         keepAboveGround(flyAt, floorAt(flyAt.x, flyAt.z), EYE_CLEARANCE);
         cam = { x: flyAt.x, y: flyAt.y, z: flyAt.z };
         const dir = lookDirection(yaw, pitch);

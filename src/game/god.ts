@@ -26,6 +26,8 @@ export type GodState = {
   timeScale: number;
   /** Walking and running speed, times. */
   walkPace: number;
+  /** The free camera's flying speed (fly mode), times. */
+  flySpeed: number;
   /** Every vehicle's engine power, times (top speed rises with it): cars, bikes, motorbikes and aircraft. */
   carPower: number;
   /** Traffic on the roads, times the usual for the hour. */
@@ -45,6 +47,7 @@ export const GOD_DEFAULTS: GodState = {
   infiniteNitrous: false,
   timeScale: 1,
   walkPace: 1,
+  flySpeed: 1,
   carPower: 1,
   traffic: 1,
   weather: "any",
@@ -53,6 +56,7 @@ export const GOD_DEFAULTS: GodState = {
 export const LIMITS = {
   timeScale: [0, 60],
   walkPace: [0.25, 8],
+  flySpeed: [0.25, 20],
   carPower: [0.25, 8],
   traffic: [0, 3],
   wantedLock: [-1, 5],
@@ -88,6 +92,7 @@ export function parseGod(text: string | null): GodState {
     infiniteNitrous: flag("infiniteNitrous"),
     timeScale: num("timeScale"),
     walkPace: num("walkPace"),
+    flySpeed: num("flySpeed"),
     carPower: num("carPower"),
     traffic: num("traffic"),
     weather: WEATHERS.includes(o.weather as GodWeather) ? (o.weather as GodWeather) : "any",

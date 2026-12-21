@@ -81,6 +81,8 @@ export function attachControls(
   snapshot(): ControlState;
   /** Multiply walking and running speed. */
   setPace(p: number): void;
+  /** The free camera's speed, times (God Mode's fly speed). */
+  setFlyPace(p: number): void;
   /** Where the water is, for walking (walker.ts swimFloor): the floor you stand on (or swim at), and whether you swim. */
   setSwim(fn: (x: number, z: number) => { floor: number; swimming: boolean }): void;
   /** Swimming now (out of your depth, on foot). */
@@ -139,6 +141,7 @@ export function attachControls(
   const held = new Set<string>();
   let use: () => boolean = () => false;
   let pace = 1;
+  let flyPace = 1;
   let indoors: number[] | undefined;
   let cameraProbe: () => Probe = () => ({});
   /** The camera out from `pivot` towards where it is (`p`), as far as the first thing in the way allows, eased. */
@@ -412,6 +415,9 @@ export function attachControls(
       return { x: p.x, y: floorAt(p.x, p.z), z: p.z };
     },
     heading: () => yaw,
+    setFlyPace: (p: number) => {
+      flyPace = p;
+    },
     setPace: (p: number) => {
       pace = p;
     },
@@ -595,7 +601,7 @@ export function attachControls(
           p,
           yaw,
           pitch,
-          flyInput(held, pad, fromPad), // (the stick too; the pad's buttons as they were)
+          { ...flyInput(held, pad, fromPad), pace: flyPace }, // (the stick too; the pad's buttons as they were)
           dt,
           flyVelocity,
         );

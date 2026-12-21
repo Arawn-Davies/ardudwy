@@ -2926,6 +2926,7 @@ async function start(): Promise<void> {
     }
     // wading through floodwater is slow going
     const wading = controls.mode() === "walk" && floodRise > 0.2 && (groundAt?.(controls.player().x, controls.player().z) ?? 99) < SEA_LEVEL + floodRise - 0.3;
+    controls.setFlyPace(god.on ? god.flySpeed : 1);
     controls.setPace(high.pace * (god.on ? god.walkPace : 1) * (wading && !controls.swimming() ? 0.45 : 1)); // (swimming has its own pace, as the ports')
     combat.setRapidFire(god.on && god.rapidFire);
     combat.setInfiniteAmmo(god.on && god.infiniteAmmo); combat.setInvincible(god.on && god.infiniteHealth);

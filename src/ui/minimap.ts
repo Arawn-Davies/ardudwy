@@ -181,13 +181,18 @@ export const BIG_DETAIL_BELOW = 900;
 const BIG_RANGE_START = 1800;
 
 /** One step of zoom: in (dir > 0) or out (dir < 0), within the limits. */
-export function zoomRange(range: number, dir: number): number {
-  return Math.min(BIG_RANGE_MAX, Math.max(BIG_RANGE_MIN, range * (dir > 0 ? 0.8 : 1.25)));
+export function zoomRange(range: number, dir: number, max = BIG_RANGE_MAX): number {
+  return Math.min(max, Math.max(BIG_RANGE_MIN, range * (dir > 0 ? 0.8 : 1.25)));
+}
+
+/** How far the large map zooms out: the whole world's extent (a county's, 100 km and more), or the region's own if more. */
+export function bigRangeMax(e: { x0: number; z0: number; x1: number; z1: number }): number {
+  return Math.max(BIG_RANGE_MAX, e.x1 - e.x0, e.z1 - e.z0);
 }
 
 /** A round length for the scale bar, about a quarter of the map across. */
 function scaleLength(range: number): number {
-  for (const m of [50, 100, 250, 500, 1000, 2000, 5000]) if (m >= range / 5) return m;
+  for (const m of [50, 100, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000]) if (m >= range / 5) return m;
   return 5000;
 }
 export const BAKE_MAX = 1; // pixels per metre on the baked map, at most
@@ -245,6 +250,7 @@ export function createMinimap(base: {
   // as fine as the size of the world allows (close up, the big map draws the buildings themselves)
   BAKE = bakeScale(base.extent);
   const baked = document.createElement("canvas");
+  const bigMax = bigRangeMax(base.extent); // (zoomed out: the whole world)
   baked.width = Math.ceil((x1 - x0) * BAKE);
   baked.height = Math.ceil((z1 - z0) * BAKE);
   const b = baked.getContext("2d")!;
@@ -438,7 +444,7 @@ export function createMinimap(base: {
     if (e.touches.length === 2 && pinch !== undefined) {
       const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
       if (Math.abs(d - pinch) > 40) {
-        bigRange = zoomRange(bigRange, d > pinch ? 1 : -1);
+        bigRange = zoomRange(bigRange, d > pinch ? 1 : -1, bigMax);
         pinch = d;
       }
       return;
@@ -530,7 +536,7 @@ export function createMinimap(base: {
     },
     /** Zoom the large map in (dir > 0) or out. */
     zoomBig(dir: number) {
-      bigRange = zoomRange(bigRange, dir);
+      bigRange = zoomRange(bigRange, dir, bigMax);
     },
     /** Open or close the large map. */
     toggleBig() {
