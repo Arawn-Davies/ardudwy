@@ -324,14 +324,27 @@ const bakeChunk = (c: Chunk) => {
     if (doneStandIns.has(c.standIn)) return;
     doneStandIns.add(c.standIn);
   }
+  // a chunk's far form (the buildings as plain blocks beyond their full range): a stand-in of its own, out to the far
+  // range, drawn where the chunk isn't (as the ground's levels are)
+  let farUnit: number | undefined;
+  if (c.far) {
+    const fo = c.far.build();
+    c.parent.add(fo);
+    fo.updateMatrixWorld(true);
+    const fu: Unit = { kind: "standin", key: `far:${c.x}_${c.z}`, x: c.x, z: c.z, range: c.far.range, meshes: [] };
+    walk(fo, fu.meshes, { x: c.x, z: c.z });
+    farUnit = units.length;
+    units.push(fu);
+    c.parent.remove(fo);
+    fo.traverse((n) => (n as THREE.Mesh).geometry?.dispose());
+  }
   const o = c.build();
   c.parent.add(o);
   c.object = o;
   o.updateMatrixWorld(true);
-  // (a chunk with a far form, the web's plain buildings beyond its full range: natively baked in full out to the far
-  // range, as before; the native ports' own far forms are to come)
-  const u: Unit = { kind: "chunk", x: c.x, z: c.z, range: c.far ? Math.max(c.range, c.far.range) : c.range, meshes: [] };
+  const u: Unit = { kind: "chunk", x: c.x, z: c.z, range: c.range, meshes: [] };
   if (c.standIn) u.standIn = standIns.get(c.standIn);
+  else if (farUnit !== undefined) u.standIn = farUnit;
   walk(o, u.meshes, { x: c.x, z: c.z });
   units.push(u);
   free(c);
