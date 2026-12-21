@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DWELL, LINE_SPEED, newTrain, parseRailway, stepTrain, trackAt } from "./railway";
+import { DWELL, LINE_SPEED, newTrain, parseRailway, roadAt, roadOf, stationSpot, stepTrain, trackAt, trimRailway } from "./railway";
 
 // a straight line 3 km long, north to south, stations at 500 m and 2000 m
 const rail = parseRailway({
@@ -62,7 +62,6 @@ test("at the end of the line it turns back", () => {
   expect(turned).toBe(true);
 });
 
-import { trimRailway } from "./railway";
 
 test("the line is trimmed to the stations in the world, and a little beyond the end ones", () => {
   const r = parseRailway({
@@ -112,4 +111,108 @@ test("a platform mapped as an outline becomes a line down its middle, as wide as
   const t = trimRailway(r, () => true);
   expect(t.platformWidths[0]).toBeCloseTo(4, 1);
   expect(t.platforms[0]).toEqual(r.platforms[0]);
+});
+
+// a straight line running north (z falling) with a loop 3.4 m to its east between along 100 and 300, and a siding
+const looped = {
+  line: [0, 0, 0, -400],
+  stations: [{ name: "A", x: -5, z: -200 }, { name: "B", x: -5, z: -380 }],
+  loops: [{ points: [0, -100, 3.4, -120, 3.4, -280, 0, -300], ref: "Down Loop" }],
+  sidings: [[0, -350, 10, -390]],
+};
+
+test("a loop is read with its junctions along the line, its length and its ref", () => {
+  const r = parseRailway(looped);
+  expect(r.loops).toHaveLength(1);
+  expect(r.loops[0].from).toBeCloseTo(100, 0);
+  expect(r.loops[0].to).toBeCloseTo(300, 0);
+  expect(r.loops[0].ref).toBe("Down Loop");
+  expect(r.loops[0].length).toBeGreaterThan(200);
+  expect(r.sidings).toHaveLength(1);
+});
+
+test("a loop drawn the other way round is read the same", () => {
+  const back = { ...looped, loops: [{ points: [0, -300, 3.4, -280, 3.4, -120, 0, -100], ref: "" }] };
+  const r = parseRailway(back);
+  expect(r.loops[0].from).toBeCloseTo(100, 0);
+  expect(roadAt(r, 101, 0).z).toBeCloseTo(-101, 0);
+});
+
+test("trains keep left: each direction takes its own road through a loop", () => {
+  const r = parseRailway(looped);
+  // running north (dir 1 here), east is on the right: the loop is the other direction's
+  expect(r.loops[0].left).toBe(-1);
+  expect(roadOf(r, 200, -1)).toBe(0);
+  expect(roadOf(r, 200, 1)).toBe(-1);
+  expect([roadOf(r, 50, 1), roadOf(r, 50, -1)]).toEqual([-1, -1]);
+});
+
+test("a train switches onto a loop road and back without a jump", () => {
+  const r = parseRailway(looped);
+  const road = (a: number) => (a > 100 && a < 300 ? 0 : -1); // (on the loop road between the junctions)
+  for (const a of [99, 99.5, 100, 100.5, 101, 299, 299.5, 300, 300.5, 301]) {
+    const p = roadAt(r, a, road(a)), q = roadAt(r, a + 0.5, road(a + 0.5));
+    expect(Math.hypot(p.x - q.x, p.z - q.z)).toBeLessThan(1);
+  }
+  expect(roadAt(r, 200, 0).x).toBeCloseTo(3.4, 1);
+  expect(roadAt(r, 200, -1).x).toBeCloseTo(0, 5);
+});
+
+test("a platform beside the loop road is cleared from that road, not from the main line", () => {
+  const r = parseRailway({ ...looped, platforms: [[5.5, -150, 5.5, -250]] });
+  for (let i = 0; i < r.platforms[0].length; i += 2) expect(r.platforms[0][i] - 3.4).toBeGreaterThanOrEqual(1.45 + 1.2 - 0.01);
+});
+
+test("stationSpot stands on the station's platform, its side away from the track", () => {
+  const r = parseRailway({ ...looped, platforms: [[-4, -150, -4, -250]] });
+  const s = stationSpot(r, r.stations[0]);
+  expect(s.x).toBeLessThan(-2.5);
+  expect(s.side).toBe(-1);
+});
+
+test("trimRailway keeps a loop whole", () => {
+  const r = parseRailway(looped);
+  const t = trimRailway(r, (_x, z) => z < -190, 20); // (A at along 200 and B at 380: from 180, inside the loop)
+  expect(t.loops).toHaveLength(1);
+  expect(t.loops[0].length).toBeCloseTo(r.loops[0].length, 0);
+  expect(t.sidings).toHaveLength(1);
+});
+
+// the built world's railway (public/world is built by the pipeline, not kept in git: checked where it's there)
+const realRailway = Object.values(import.meta.glob("../../public/world/railway.json", { eager: true, import: "default" }))[0];
+test.skipIf(!realRailway)("the real railway: Harlech's and Porthmadog's loops, about 3.4 m apart, down trains on the Down Loop", () => {
+  const r = parseRailway(realRailway);
+  expect(r.loops).toHaveLength(2);
+  expect(r.sidings.length).toBeGreaterThanOrEqual(1);
+  for (const [k, l] of r.loops.entries()) {
+    expect(l.length).toBeGreaterThan(330);
+    expect(l.length).toBeLessThan(420);
+    const mid = roadAt(r, (l.from + l.to) / 2, k), main = trackAt(r, (l.from + l.to) / 2);
+    expect(Math.hypot(mid.x - main.x, mid.z - main.z)).toBeGreaterThan(2.5);
+    expect(Math.hypot(mid.x - main.x, mid.z - main.z)).toBeLessThan(5);
+    // the loop road is used by the direction it's on the left of; down trains (towards Pwllheli: dir -1) on the Down Loop
+    expect(l.ref === "Down Loop" ? l.left : -l.left).toBe(-1);
+  }
+});
+
+test("a train brakes to a stand at its limit, and goes on when the limit moves", () => {
+  const r = parseRailway({ line: [0, 0, 0, -5000], stations: [{ name: "A", x: 0, z: 0 }, { name: "B", x: 0, z: -5000 }] });
+  const t = newTrain(10, 1);
+  for (let i = 0; i < 4000; i++) stepTrain(t, r, 0.1, 1000);
+  expect(t.along).toBeLessThanOrEqual(1000);
+  expect(t.along).toBeGreaterThan(990);
+  expect(t.speed).toBe(0);
+  expect(t.at).toBeUndefined();
+  expect(t.waiting).toBe(0);
+  for (let i = 0; i < 600; i++) stepTrain(t, r, 0.1, 4000);
+  expect(t.along).toBeGreaterThan(1050);
+});
+
+test("a limit beyond the next station changes nothing; one at the train's own place holds it there", () => {
+  const r = parseRailway({ line: [0, 0, 0, -5000], stations: [{ name: "A", x: 0, z: 0 }, { name: "B", x: 0, z: -5000 }] });
+  const a = newTrain(10, 1), b = newTrain(10, 1), held = newTrain(10, 1);
+  for (let i = 0; i < 600; i++) (stepTrain(a, r, 0.1), stepTrain(b, r, 0.1, 6000), stepTrain(held, r, 0.1, 10));
+  expect(b.along).toBeCloseTo(a.along, 5);
+  expect(held.along).toBe(10);
+  expect(held.speed).toBe(0);
 });

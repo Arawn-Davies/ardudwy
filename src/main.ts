@@ -85,7 +85,8 @@ import { createFrameCap } from "./ui/frameCap";
 import { postSolid } from "./world/solids";
 import { RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./world/reservoir";
 import { buildReservoirGate, swingGate } from "./world/reservoirGate";
-import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, parseRailway, platformEnds, trackAt, trimRailway } from "./world/railway";
+import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, parseRailway, platformEnds, stationSpot, trimRailway } from "./world/railway";
+import { trackGeometry } from "./world/trackMesh";
 import { CAR_LENGTH, type RunningTrain, besideCar, createTrainService } from "./world/trainService";
 import { signBoard } from "./world/signBoard";
 import { makeDewi, steerDewi } from "./npc/dewi";
@@ -1131,52 +1132,29 @@ async function start(): Promise<void> {
       const bridgesOfLine = (j as { bridges?: number[][] }).bridges ?? [];
       if (bridgesOfLine.length) world.addBridges(bridgesOfLine.map((points) => ({ points, width: 6 })), "rail");
       world.setRailLine(r.points); // (a footbridge or a road over the line: lifted clear of the trains)
-      // the track: ballast, sleepers and two rails, sampled every few metres along the line
-      const STEP = 3;
-      const ballast: number[] = [];
-      const rails: number[] = [];
-      const strip = (out: number[], a: { x: number; z: number; heading: number }, b: { x: number; z: number; heading: number }, off: number, half: number, lift: number) => {
-        const corner = (p: { x: number; z: number; heading: number }, side: number) => {
-          const rx = Math.cos(p.heading);
-          const rz = -Math.sin(p.heading);
-          const x = p.x + rx * (off + side * half);
-          const z = p.z + rz * (off + side * half);
-          // (at the line's own height across its width, as the sleepers and rails: taken from the ground at each
-          // edge, the ballast rose with the ground by the platforms and covered the track)
-          return [x, ground(p.x, p.z) + lift, z];
-        };
-        const [a0, a1, b0, b1] = [corner(a, -1), corner(a, 1), corner(b, -1), corner(b, 1)];
-        out.push(...a0, ...b0, ...a1, ...a1, ...b0, ...b1);
-      };
-      for (let s = 0; s + STEP <= r.length; s += STEP) {
-        const a = trackAt(r, s);
-        const b = trackAt(r, s + STEP);
-        strip(ballast, a, b, 0, 1.6, 0.12);
-        strip(rails, a, b, -0.72, 0.04, 0.32);
-        strip(rails, a, b, 0.72, 0.04, 0.32);
-      }
-      const mesh = (pos: number[], colour: number, rough: number, metal = 0) => {
+      // the track (trackMesh.ts): ballast, sleepers and two rails along every road: the line, each passing
+      // loop's other road, the sidings
+      const track = trackGeometry([r, ...r.loops, ...r.sidings], ground);
+      const mesh = (pos: Float32Array, colour: number, rough: number, metal = 0) => {
         const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+        g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
         g.computeVertexNormals();
         const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: colour, roughness: rough, metalness: metal, side: THREE.DoubleSide }));
         m.receiveShadow = true;
         m.name = "railway";
         scene.add(m);
       };
-      mesh(ballast, 0x6f6a62, 1);
-      mesh(rails, 0x8c8f93, 0.3, 0.8);
-      const sleeperCount = Math.floor(r.length / 0.7);
-      const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 0.14, 0.26), new THREE.MeshStandardMaterial({ color: 0x4a3a2c, roughness: 0.9 }), sleeperCount);
+      mesh(track.ballast, 0x6f6a62, 1);
+      mesh(track.rails, 0x8c8f93, 0.3, 0.8);
+      const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 0.14, 0.26), new THREE.MeshStandardMaterial({ color: 0x4a3a2c, roughness: 0.9 }), track.sleepers.length);
       const m4 = new THREE.Matrix4();
       const q = new THREE.Quaternion();
       const up = new THREE.Vector3(0, 1, 0);
       const one = new THREE.Vector3(1, 1, 1);
-      for (let i = 0; i < sleeperCount; i++) {
-        const p = trackAt(r, i * 0.7);
-        q.setFromAxisAngle(up, p.heading);
-        sleepers.setMatrixAt(i, m4.compose(new THREE.Vector3(p.x, ground(p.x, p.z) + 0.2, p.z), q, one));
-      }
+      track.sleepers.forEach((sl, i) => {
+        q.setFromAxisAngle(up, sl.heading);
+        sleepers.setMatrixAt(i, m4.compose(new THREE.Vector3(sl.x, sl.y, sl.z), q, one));
+      });
       sleepers.receiveShadow = true;
       scene.add(sleepers);
       // platforms and stations: a raised slab, a shelter and the name on a sign
@@ -1219,12 +1197,15 @@ async function start(): Promise<void> {
         scene.add(m);
       }
       for (const st of r.stations) {
-        const p = trackAt(r, st.along);
+        // on the station's platform (railway.ts stationSpot): the shelter 1.2 m in from its back edge, the
+        // nameboard along its back edge beside it (clear of a train's side at the front edge)
+        const p = stationSpot(r, st);
         const rx = Math.cos(p.heading);
         const rz = -Math.sin(p.heading);
-        const side = Math.sign((st.x - p.x) * rx + (st.z - p.z) * rz) || 1;
-        const sx = p.x + rx * side * 5.5;
-        const sz = p.z + rz * side * 5.5;
+        const side = p.side;
+        const fx = -Math.sin(p.heading), fz = -Math.cos(p.heading); // (along the platform)
+        const sx = p.x + rx * side * (PLATFORM_WIDTH / 2 - 1.2) + fx * 4;
+        const sz = p.z + rz * side * (PLATFORM_WIDTH / 2 - 1.2) + fz * 4;
         const shelter = new THREE.Mesh(new THREE.BoxGeometry(3, 2.4, 1.4), new THREE.MeshStandardMaterial({ color: 0x2f4a3a, roughness: 0.6, transparent: true, opacity: 0.85 }));
         shelter.position.set(sx, stand(sx, sz) + 1.2, sz);
         shelter.rotation.y = p.heading;
@@ -1245,7 +1226,7 @@ async function start(): Promise<void> {
         g.fillText(st.name, 256, 72);
         // the nameboard, on posts on the platform, along its edge: read from the platform and from the train
         const along = Math.atan2(rx * side, rz * side);
-        const nx = sx + rx * side * 1.5, nz = sz + rz * side * 1.5;
+        const nx = p.x + rx * side * (PLATFORM_WIDTH / 2 - 0.2) - fx * 4, nz = p.z + rz * side * (PLATFORM_WIDTH / 2 - 0.2) - fz * 4;
         const sign = signBoard(new THREE.CanvasTexture(c), 4, 1, { facing: along, bottom: 2.6 });
         sign.position.set(nx, stand(nx, nz), nz);
         scene.add(sign);
@@ -2982,7 +2963,9 @@ async function start(): Promise<void> {
     // the timetable: send out what's due; coaches for the cancelled ones
     if (rail) {
       const day = clock.day ?? 0;
-      for (const { svc, minutesIn } of trainService!.dispatch(day, clock.minutes)) {
+      // (the signals work from where you are: the train you're riding, else you; signalling.ts)
+      const viewer = riding ? trainService!.pose(riding.train, 0) : controls.player();
+      for (const { svc, minutesIn } of trainService!.dispatch(day, clock.minutes, viewer)) {
         if (minutesIn < 30) coachService.send(rail.stations, svc.dir, svc.id); // a rail replacement coach, by road
       }
       // the regular bus, both ways along the coast road every hour (only what's just due: a jump in the
@@ -3040,7 +3023,7 @@ async function start(): Promise<void> {
     // trains
     if (rail) {
       const me = controls.player();
-      const events = trainService!.step(dt, light.lampsOn, (k) => riding?.train === k);
+      const events = trainService!.step(dt, light.lampsOn, (k) => riding?.train === k, riding ? trainService!.pose(riding.train, 0) : controls.player());
       trains.forEach((tr, k) => {
         const { t } = tr;
         if (tr.done) return;
