@@ -74,3 +74,19 @@ def test_structure_rows_run_north_to_south_and_columns_west_to_east(tmp_path):
     filled = np.argwhere(s > 0)
     assert filled[:, 0].min() == 3 and filled[:, 0].max() == 4  # rows: N 331267 down to 331265
     assert filled[:, 1].min() == 20 and filled[:, 1].max() == 25  # cols: E 258100 to 258106
+
+
+def test_the_castle_built_is_the_regions_own_the_nearest_its_origin_not_the_first_on_the_map():
+    """With the north coast came Conwy's and Caernarfon's castles, mapped before Harlech's: the structure built is the
+    one nearest the region's origin (Harlech's, the world is centred on it)."""
+    from ardudwy_pipeline.structures import castle_polygon
+
+    def ring(e, n):
+        return [[e, n], [e + 50, n], [e + 50, n + 50], [e, n + 50], [e, n]]
+
+    snap = {"ways": [
+        {"id": 1, "tags": {"historic": "castle", "name": "Conwy"}, "points": ring(278000, 377400)},
+        {"id": 9, "tags": {"historic": "castle", "name": "Harlech"}, "points": ring(258080, 331220)},
+    ]}
+    got = castle_polygon(snap, (258100, 331250))
+    assert got[0] == (258080, 331220)

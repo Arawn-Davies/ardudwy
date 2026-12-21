@@ -238,6 +238,12 @@ const t0 = Date.now();
 const manifest = parseManifest(JSON.parse(readFileSync(root + WORLD + "manifest.json", "utf8")));
 const first = manifest.tiles[0];
 const world = await loadWorld(manifest, WORLD, fetchBuf, { x: 0, z: 0 }, { farStandIns: true });
+// a layer that failed to load (the web game shows it and plays on) is a failed bake: never a world baked without
+// its buildings, walls or water (a county's buildings once overflowed the stack, and baked as none)
+if (world.failed.length) {
+  for (const f of world.failed) console.error(`bake: the world's ${f.key} failed to load: ${f.reason}`);
+  process.exit(3);
+}
 console.log(`loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 world.group.updateMatrixWorld(true);
 
@@ -322,7 +328,9 @@ const bakeChunk = (c: Chunk) => {
   c.parent.add(o);
   c.object = o;
   o.updateMatrixWorld(true);
-  const u: Unit = { kind: "chunk", x: c.x, z: c.z, range: c.range, meshes: [] };
+  // (a chunk with a far form, the web's plain buildings beyond its full range: natively baked in full out to the far
+  // range, as before; the native ports' own far forms are to come)
+  const u: Unit = { kind: "chunk", x: c.x, z: c.z, range: c.far ? Math.max(c.range, c.far.range) : c.range, meshes: [] };
   if (c.standIn) u.standIn = standIns.get(c.standIn);
   walk(o, u.meshes, { x: c.x, z: c.z });
   units.push(u);

@@ -367,7 +367,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
             encoding="utf-8",
         )
         manifest["buildings"] = {"file": BUILDINGS_FILE}
-    polygon = castle_polygon(snapshot) if snapshot is not None else None
+    polygon = castle_polygon(snapshot, (cfg.origin_e, cfg.origin_n)) if snapshot is not None else None
     if polygon is not None and dsm is not None:
         window = structure_window(polygon)
         grid = build_structure(polygon, dsm, dtm, window)
