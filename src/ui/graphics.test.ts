@@ -96,3 +96,11 @@ test("nothing is lighter than ultra low, with or without direct rendering (so a 
     for (const k of Object.keys(g) as (keyof typeof g)[]) expect(l[k]).toBe(g[k]);
   }
 });
+
+test("a frame rate limit (30 or 60, else none): off in every preset, kept when set, and not what makes a preset custom", () => {
+  for (const name of PRESET_NAMES) expect(PRESETS[name].frameCap).toBe(0);
+  expect(parseGraphics(JSON.stringify({ ...PRESETS.high, frameCap: 30 })).frameCap).toBe(30);
+  expect(parseGraphics(JSON.stringify({ ...PRESETS.high, frameCap: 45 })).frameCap).toBe(0);
+  expect(presetOf({ ...PRESETS.medium, frameCap: 30 })).toBe("medium");
+  expect(lighterThan({ ...PRESETS.high, frameCap: 30 }).frameCap).toBe(30);
+});

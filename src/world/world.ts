@@ -183,6 +183,9 @@ export async function loadWorld(
   fetchBuf: (url: string) => Promise<ArrayBuffer>,
   /** Where play starts: the detailed ground round it is fetched before the world is handed back. */
   near?: { x: number; z: number },
+  /** Draw every tile's coarse ground as one batch (the web game). Off for the native bake, which exports each
+   * tile's stand-in as its own unit and knows nothing of batches. */
+  opts: { batchCoarse?: boolean } = {},
 ): Promise<LoadResult> {
   const group = new THREE.Group();
   const failed: LoadResult["failed"] = [];
@@ -238,14 +241,69 @@ export async function loadWorld(
     m.position.set(-tileSize / 2, 0, -tileSize / 2);
     return m;
   };
-  // the coarsest ground stays for the whole game (it is small), shown wherever the finer levels aren't
-  const coarseMesh = (t: Tile, mesh: THREE.Mesh) => {
-    const coarse = new THREE.Group();
-    coarse.add(mesh);
-    coarse.name = `tile:${tileKey(t.tx, t.tz)}:coarse`;
+  // The coarsest ground stays for the whole game (it is small), shown wherever the finer levels aren't.
+  // Every tile's is drawn in one go (batchCoarse, below: one draw for all of them, each tile culled and
+  // hidden on its own), where a mesh a tile was 500 draws a frame. A tile's stand-in is a marker in its
+  // place whose `visible` shows or hides its part of the batch.
+  const coarseTiles: { marker: THREE.Object3D; mesh: THREE.Mesh; bind: (batch: THREE.BatchedMesh, id: number) => void }[] = [];
+  const coarseMesh = (t: Tile, mesh: THREE.Mesh): THREE.Object3D => {
+    if (!opts.batchCoarse) {
+      const coarse = new THREE.Group();
+      coarse.add(mesh);
+      coarse.name = `tile:${tileKey(t.tx, t.tz)}:coarse`;
+      const c = centreOf(t);
+      coarse.position.set(c.x, 0, c.z);
+      coarse.userData.triangles = (mesh.geometry.index?.count ?? 0) / 3;
+      return shade(coarse);
+    }
+    const marker = new THREE.Object3D();
+    marker.name = `tile:${tileKey(t.tx, t.tz)}:coarse`;
     const c = centreOf(t);
-    coarse.position.set(c.x, 0, c.z);
-    return shade(coarse);
+    marker.position.set(c.x, 0, c.z);
+    marker.userData.triangles = (mesh.geometry.index?.count ?? 0) / 3;
+    let shown = true;
+    let batch: THREE.BatchedMesh | undefined;
+    let id = -1;
+    Object.defineProperty(marker, "visible", {
+      get: () => shown,
+      set: (v: boolean) => {
+        shown = v;
+        if (batch && id >= 0) batch.setVisibleAt(id, v);
+      },
+    });
+    coarseTiles.push({
+      marker,
+      mesh,
+      bind: (b, i) => {
+        batch = b;
+        id = i;
+        marker.userData.instance = i;
+        b.setVisibleAt(i, shown);
+      },
+    });
+    return marker;
+  };
+  const batchCoarse = () => {
+    const byMaterial = new Map<THREE.Material, typeof coarseTiles>();
+    for (const c of coarseTiles) {
+      const m = c.mesh.material as THREE.Material;
+      byMaterial.set(m, [...(byMaterial.get(m) ?? []), c]);
+    }
+    const at = new THREE.Matrix4();
+    for (const [material, list] of byMaterial) {
+      const vertices = list.reduce((n, c) => n + c.mesh.geometry.getAttribute("position").count, 0);
+      const indices = list.reduce((n, c) => n + (c.mesh.geometry.index?.count ?? 0), 0);
+      const batch = new THREE.BatchedMesh(list.length, vertices, indices, material);
+      batch.name = "tile:coarse";
+      for (const c of list) {
+        const id = batch.addInstance(batch.addGeometry(c.mesh.geometry));
+        // the tile's corner at its origin: the marker at its centre, the mesh back half a tile from that
+        batch.setMatrixAt(id, at.makeTranslation(c.marker.position.x + c.mesh.position.x, c.mesh.position.y, c.marker.position.z + c.mesh.position.z));
+        c.bind(batch, id);
+        c.mesh.geometry.dispose(); // (copied into the batch)
+      }
+      group.add(shade(batch));
+    }
   };
   // the finer levels are built when you come near and freed when you leave
   const fineBuild = (t: Tile, heights: Float32Array, colour?: (i: number, j: number, out: number[]) => void) => () => {
@@ -356,6 +414,7 @@ export async function loadWorld(
       failed.push({ key: tileKey(t.tx, t.tz), reason: reasonOf(r.reason) });
     }
   });
+  batchCoarse();
   let far: { heights: Float32Array; half: number } | undefined;
   if (backdrop[0].status === "fulfilled") {
     group.add(backdrop[0].value.mesh);

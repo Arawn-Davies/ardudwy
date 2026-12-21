@@ -54,7 +54,7 @@ import { buildCarMesh, setCarPaint, setCarShape } from "./player/carMesh";
 import { nitroFov, showNitro } from "./player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
 import { PAD_KEY, attachControls } from "./player/controls";
-import { streamChunks } from "./world/chunks";
+import { freeze, streamChunks } from "./world/chunks";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "./world/fares";
 import { type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "./world/busService";
 import { type Disaster, createDisasterRun } from "./world/disasters";
@@ -80,6 +80,8 @@ import { GOD_DEFAULTS, type GodState, parseGod, GOD_KEY } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
+import { nearInstances } from "./world/nearInstances";
+import { createFrameCap } from "./ui/frameCap";
 import { postSolid } from "./world/solids";
 import { GATEWAY_HALF, RESERVOIR_GATE, canCross, gateHint, newGate, operateGate } from "./world/reservoir";
 import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, parseRailway, platformEnds, trackAt, trimRailway } from "./world/railway";
@@ -89,6 +91,7 @@ import { makeDewi, steerDewi } from "./npc/dewi";
 import { type Sheep, createFlockMesh, placeSheep, sheepNear, stepSheep } from "./world/sheep";
 
 const SHEEP_RANGE = 260; // metres: sheep further off aren't walked or drawn
+const CLUTTER_RANGE = 600; // metres (times the distance setting): the bins, bikes and gnomes by the houses drawn within this of you
 const SHEEP_DRAWN = 600;
 import { STEAL_REACH, TRAFFIC_NEAR, TRAFFIC_RADIUS, createTraffic } from "./npc/trafficSystem";
 import { buildWeaponMesh } from "./combat/weaponMesh";
@@ -159,8 +162,13 @@ async function start(): Promise<void> {
   // ?e=&n=&h=&heading=&pitch= in the address starts the camera somewhere else
   const START = parseStartView(window.location.search, manifest.origin, DEFAULT_START);
   const canvas = document.getElementById("view") as HTMLCanvasElement;
-  // anti-aliasing is done after the scene (the effect composer's samples, set by the graphics settings), not on the canvas too
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true });
+  // anti-aliasing is done after the scene (the effect composer's samples, set by the graphics settings), not on the canvas too.
+  // Depth: reversed, into the effects pass's float depth buffer, wherever the browser can (it keeps the
+  // precision 80 km off that the view needs); logarithmic only where it can't, or when the scene is drawn
+  // straight to the screen (a fixed-point depth buffer, no better reversed). Logarithmic depth is written
+  // by each pixel's own shader, which turns off the graphics card's early depth test: every surface behind
+  // another was shaded in full anyway, four times over with anti-aliasing (a third of the frame, high preset).
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true, reversedDepthBuffer: !graphicsWanted().direct });
   // Lost the graphics (usually out of memory on a console or a small graphics card): save a lighter preset
   // and restart on it, rather than sitting on a blank screen until the browser switches 3D off for the page
   canvas.addEventListener("webglcontextlost", (e) => {
@@ -325,6 +333,7 @@ async function start(): Promise<void> {
   let buildingIndex: ObstacleIndex | undefined; // the buildings alone (the walking camera keeps out of them)
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
   const clutterSolids: number[][] = [];
+  const clutterNear: ReturnType<typeof nearInstances>[] = []; // each kind of clutter, drawn near you only
   const shelterSolids: number[][] = [];
   let inReservoir: (x: number, z: number) => boolean = () => false;
   const reservoirGate = newGate();
@@ -444,7 +453,8 @@ async function start(): Promise<void> {
   const maxSamples = renderer.capabilities.maxSamples ?? 0;
   const composer = new EffectComposer(
     renderer,
-    new THREE.WebGLRenderTarget(1, 1, { type: floatTargets ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: Math.min(4, maxSamples) }),
+    // (a float depth buffer: reversed depth needs one)
+    new THREE.WebGLRenderTarget(1, 1, { type: floatTargets ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: Math.min(4, maxSamples), depthTexture: new THREE.DepthTexture(1, 1, THREE.FloatType) }),
   );
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.45, 0.92);
@@ -466,9 +476,12 @@ async function start(): Promise<void> {
   window.addEventListener("resize", resize);
   resize();
 
-  const world = await loadWorld(manifest, WORLD_URL, fetchBuf, { x: START.x, z: START.z });
+  const world = await loadWorld(manifest, WORLD_URL, fetchBuf, { x: START.x, z: START.z }, { batchCoarse: true });
   progress.set(0.85);
   scene.add(world.group);
+  // the scenery never moves: placed once, and skipped by the scene's update each frame (chunks built later
+  // are placed as they're built)
+  freeze(world.group);
   // everything in range of the start, built before the first frame (shadows are set as each piece is built)
   streamChunks(world.chunks, START.x, START.z, gfx.distance, Infinity);
   waterIndex = indexWater(world.water);
@@ -1108,6 +1121,7 @@ async function start(): Promise<void> {
       mesh.receiveShadow = true;
       mesh.name = `clutter:${kind.id}`;
       scene.add(mesh);
+      clutterNear.push(nearInstances(mesh));
     }
   }
 
@@ -1968,7 +1982,7 @@ async function start(): Promise<void> {
     // cycles through the five presets; from custom settings it starts again at ultra low
     ui.cycle<PresetName | "custom">("Preset", [...PRESET_NAMES], (v) => v, () => presetOf(gfx), (v) => {
       if (v === "custom") return;
-      gfx = { ...PRESETS[v] };
+      gfx = { ...PRESETS[v], frameCap: gfx.frameCap }; // (the frame rate limit stays as it was)
       applyGraphics();
     });
     ui.note("A preset sets everything below; change any one and it becomes custom.");
@@ -1982,6 +1996,7 @@ async function start(): Promise<void> {
     ui.cycle<Surfaces>("Surfaces (after a reload)", ["plain", "detail", "photos"], (v) => ({ plain: "plain colour", detail: "made-up detail", photos: "photographed" })[v], () => gfx.surfaces, set("surfaces"));
     ui.cycle<"standard" | "high">("Tree detail (after a reload)", ["standard", "high"], (v) => v, () => gfx.trees, set("trees"));
     ui.toggle("Rendering: direct (compatibility)", () => gfx.direct, set("direct"));
+    ui.cycle<0 | 30 | 60>("Frame rate limit", [0, 60, 30], (v) => (v ? `${v} a second` : "off"), () => gfx.frameCap, set("frameCap"));
   }, { under: "options", label: "Video Settings…" });
   /** A vehicle beside you, there and then (God Mode, and the console's spawn). */
   const spawn = (kind: "car" | "plane" | "jet" | "widebody" | "bike" | "motorbike"): string => {
@@ -3198,6 +3213,7 @@ async function start(): Promise<void> {
       sheepSince = 0;
       nearSheep = sheepNear(flocks, camera.position.x, camera.position.z, SHEEP_RANGE, SHEEP_DRAWN);
     }
+    for (const c of clutterNear) c.update(camera.position.x, camera.position.z, CLUTTER_RANGE * gfx.distance);
     stepSheep(nearSheep, dt, (x, z) => (obstacles ? resolve(x, z, 0.4, obstacles) : { x, z }));
     flockMesh.update(nearSheep, (x, z) => Math.max(world.floorHeight(x, z), SEA_LEVEL));
     steerDewi(pedestrians[DEWI], combatClock); // (the castle for a while, then the beach)
@@ -3254,6 +3270,7 @@ async function start(): Promise<void> {
   // the splash (index.html) fades out once the world is up and the first frame is drawn
   const splash = document.getElementById("splash");
   let splashGone = false;
+  const frameDue = createFrameCap();
   renderer.setAnimationLoop((now) => {
     if (!splashGone && splash) {
       splashGone = true;
@@ -3264,6 +3281,8 @@ async function start(): Promise<void> {
         setTimeout(() => splash.remove(), 900);
       });
     }
+    // (the frame rate limit: a refresh it skips is simply not drawn; the next frame's step covers the time)
+    if (!frameDue(now, gfx.frameCap)) return;
     try {
       frame(now);
     } catch (e) {

@@ -68,10 +68,25 @@ test("the crowd draws one figure per person near the viewer and none for those f
   const drawn = crowd.update(people, g, () => 0, 0, -10, 50, 1 / 60);
   expect(drawn).toBe(2); // the third is 80 m off
   const head = crowd.group.getObjectByName("crowd:head") as THREE.InstancedMesh;
-  expect(head.count).toBe(3);
+  // only those drawn go to the graphics card: the rest aren't drawn shrunk to nothing (the web game's
+  // 1,400 people were 650,000 triangles a pass, for the 80 or so near you)
+  expect(head.count).toBe(2);
   const m = new THREE.Matrix4();
-  head.getMatrixAt(2, m);
-  expect(new THREE.Vector3().setFromMatrixScale(m).x).toBe(0); // hidden
+  head.getMatrixAt(1, m);
+  expect(new THREE.Vector3().setFromMatrixScale(m).x).toBeGreaterThan(0);
+});
+
+test("everyone keeps their own clothes whichever of the drawn places they're in", () => {
+  const crowd = createCrowd(3);
+  crowd.dress(2, true); // the third in uniform
+  const people = [walker(0.9), walker(0.1), walker(0.2)]; // the first 80 m off
+  expect(crowd.update(people, g, () => 0, 0, -10, 50, 1 / 60)).toBe(2);
+  const torso = crowd.group.getObjectByName("crowd:torso") as THREE.InstancedMesh;
+  const c = new THREE.Color();
+  torso.getColorAt(1, c); // the second drawn is the third person
+  expect(c.getHexString()).toBe(new THREE.Color(0x16213d).getHexString());
+  torso.getColorAt(0, c);
+  expect(c.getHexString()).not.toBe(new THREE.Color(0x16213d).getHexString());
 });
 
 test("someone knocked down is drawn lying on the ground", () => {
@@ -88,6 +103,7 @@ test("someone knocked down is drawn lying on the ground", () => {
 test("people can be dressed as police", () => {
   const crowd = createCrowd(2);
   crowd.dress(1, true);
+  crowd.update([walker(0.1), walker(0.1)], g, () => 0, 0, -10, 50, 1 / 60);
   const torso = crowd.group.getObjectByName("crowd:torso") as THREE.InstancedMesh;
   const c = new THREE.Color();
   torso.getColorAt(1, c);
@@ -97,6 +113,7 @@ test("people can be dressed as police", () => {
 test("dealers can be told apart by their dark clothes", () => {
   const crowd = createCrowd(3);
   crowd.dress(2, false, true);
+  crowd.update([walker(0.1), walker(0.1), walker(0.1)], g, () => 0, 0, -10, 50, 1 / 60);
   const torso = crowd.group.getObjectByName("crowd:torso") as THREE.InstancedMesh;
   const c = new THREE.Color();
   torso.getColorAt(2, c);

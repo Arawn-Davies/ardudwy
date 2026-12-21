@@ -41,6 +41,19 @@ export type Chunk = {
   tiles?: Set<string>;
 };
 
+/**
+ * Scenery that never moves (the ground, the buildings, the roads): its matrices worked out once, here, and
+ * the scene's update each frame skips it. Left to three.js, every one of the 6,000 objects in the world
+ * had its matrices rebuilt and multiplied out every frame, for nothing (a tenth of the frame).
+ */
+export function freeze(o: THREE.Object3D): void {
+  o.updateMatrixWorld(true);
+  o.traverse((n) => {
+    n.matrixAutoUpdate = false;
+  });
+  o.matrixWorldAutoUpdate = false;
+}
+
 /** Past range by this factor, plus this many metres, a hidden chunk is freed (so a quick turn back is free). */
 const FREE_FACTOR = 1.3;
 const FREE_MARGIN = 150;
@@ -76,6 +89,7 @@ export function streamChunks(chunks: Chunk[], viewerX: number, viewerZ: number, 
     if (built >= budget) break;
     c.object = c.build();
     c.parent.add(c.object);
+    freeze(c.object);
     built++;
   }
   for (const c of chunks) if (c.standIn) c.standIn.visible = !(c.object && c.object.visible);
