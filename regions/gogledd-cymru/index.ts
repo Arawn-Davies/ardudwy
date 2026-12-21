@@ -34,5 +34,7 @@ export const gogleddCymru: Region = {
   spots,
   about,
   look,
+  // the Maid of Harlech, the P-38 in the sands of Morfa Harlech, where Cadw schedules her (ME269, SH 55998 32744)
+  landmarks: [{ model: "maidOfHarlech", x: 255998 - 258100, z: 331250 - 332744, heading: 0.6 }],
   structures: { "Castell Harlech": { plan: harlechPlan, towers: harlechTowers } },
 };
