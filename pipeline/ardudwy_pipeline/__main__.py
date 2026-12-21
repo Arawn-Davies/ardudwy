@@ -335,5 +335,32 @@ def main(argv: list[str]) -> int:
     return 0
 
 
+# A failure that running again can't change (a mistake in the code or the data, a world over its budgets, a
+# missing input) exits with this, and scripts/until-done.sh stops at once rather than running it again and again;
+# a network or input/output failure (a dropped download, a busy disk) exits 1, worth trying again.
+EXIT_FIXED = 3
+
+
+def exit_status_of(error: BaseException) -> int:
+    if isinstance(error, FileNotFoundError):
+        return EXIT_FIXED
+    if isinstance(error, OSError):  # (urllib's URLError, timeouts and dropped connections are OSErrors)
+        return 1
+    return EXIT_FIXED
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except SystemExit as e:
+        if e.code is None or isinstance(e.code, int):
+            raise
+        print(e.code, file=sys.stderr)
+        sys.exit(exit_status_of(e))
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except BaseException as e:  # noqa: BLE001 (every failure gets its status)
+        import traceback
+
+        traceback.print_exc()
+        sys.exit(exit_status_of(e))

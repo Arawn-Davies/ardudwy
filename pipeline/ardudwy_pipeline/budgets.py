@@ -13,8 +13,10 @@ MB = 1024 * 1024
 
 def _sector_file() -> dict[str, int]:
     return {
-        "roads.json": 4 * MB,
-        "buildings.json": 4 * MB,
+        # (a city's centre: Leicester's packs 5 MB of buildings into a sector; parsing 8 MB is still well under a
+        # frame's stall, and the sector's total, what's held in memory, is unchanged)
+        "roads.json": 8 * MB,
+        "buildings.json": 8 * MB,
         "barriers.json": 4 * MB,
         "water.json": 2 * MB,
         "trees.bin": 24 * MB,

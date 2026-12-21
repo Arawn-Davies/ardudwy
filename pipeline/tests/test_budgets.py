@@ -48,3 +48,13 @@ def test_todays_budgets_hold_todays_biggest_files_with_room():
     # a full sector's 4 m ground: 16 x 16 tiles of 65 x 65 heights (u16), and their 33 x 33 cover
     assert b.sector_file["coarse.bin"] >= 256 * 65 * 65 * 2
     assert b.sector_file["coarse_cover.bin"] >= 256 * 33 * 33
+
+
+def test_a_city_centre_sector_has_room_for_its_buildings_and_roads():
+    """Leicester's centre packs 5 MB of buildings into one sector (Gwynedd's biggest is a fraction): a city's files
+    get 8 MB; the sector's total (what's held in memory) stays as it was."""
+    from ardudwy_pipeline.budgets import Budgets
+
+    b = Budgets()
+    assert b.sector_file["buildings.json"] == 8 * 1024 * 1024 and b.sector_file["roads.json"] == 8 * 1024 * 1024
+    assert b.sector_total == 48 * 1024 * 1024
