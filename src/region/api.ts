@@ -37,6 +37,10 @@ export type RegionLook = {
   districts?: { splitAbove: number; upper: string; lower: string };
   /** The big map's widest zoom, metres across. */
   mapRange?: number;
+  /** The buildings' walls (multiplying their photo: Gwynedd's stone, Leicestershire's red brick) and roofs (slate,
+   * clay tile), sRGB. */
+  wall?: number;
+  roof?: number;
 };
 
 /** Private land round a water body, reached through one gate you hold the key to: the water's OSM way, the gate,

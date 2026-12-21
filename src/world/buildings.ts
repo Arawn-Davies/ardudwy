@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { ROOF_COLOUR, WALL_COLOUR } from "../shared/look";
 import { region } from "../region/active";
 import { resolvedLook } from "../region/look";
 
@@ -81,17 +80,18 @@ function hashed(id: number, salt: number): number {
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
 // painted houses: the region's paints (regions/<id>: as often painted as bare stone round Harlech)
-const PAINTS = resolvedLook(region()).paints;
+const REGION_LOOK = resolvedLook(region());
 
 /**
  * A building's walls' colour (multiplying their photo): mostly its stone (WALL_COLOUR) a shade lighter or darker,
  * a third of them painted; and its roof's, the slate a shade either way. Each house its own, so a row of them
  * reads as houses, not one block.
  */
-export function buildingColours(b: Building): { wall: THREE.Color; roof: THREE.Color } {
+export function buildingColours(b: Building, look: { paints: number[]; wall: number; roof: number } = REGION_LOOK): { wall: THREE.Color; roof: THREE.Color } {
   const shade = 0.86 + 0.22 * hashed(b.id, 1);
-  const wall = hashed(b.id, 2) < 0.33 ? new THREE.Color(PAINTS[Math.floor(hashed(b.id, 3) * PAINTS.length)]) : new THREE.Color(WALL_COLOUR).multiplyScalar(shade);
-  const roof = new THREE.Color(ROOF_COLOUR).multiplyScalar(0.85 + 0.3 * hashed(b.id, 4));
+  const paints = look.paints;
+  const wall = paints.length && hashed(b.id, 2) < 0.33 ? new THREE.Color(paints[Math.floor(hashed(b.id, 3) * paints.length)]) : new THREE.Color(look.wall).multiplyScalar(shade);
+  const roof = new THREE.Color(look.roof).multiplyScalar(0.85 + 0.3 * hashed(b.id, 4));
   for (const c of [wall, roof]) (c.r = Math.min(1, c.r)), (c.g = Math.min(1, c.g)), (c.b = Math.min(1, c.b));
   return { wall, roof };
 }

@@ -1,3 +1,4 @@
+import { ROOF_COLOUR, WALL_COLOUR } from "../shared/look";
 import type { Region, RegionLook } from "./api";
 
 /**
@@ -14,6 +15,8 @@ export const ENGINE_LOOK: Required<Omit<RegionLook, "districts">> & Pick<RegionL
   // (a LiDAR footprint takes in the back extensions: up to 12.5 m deep)
   terraceHouse: { width: 5.5, depth: [5, 12.5] },
   mapRange: 12000,
+  wall: WALL_COLOUR,
+  roof: ROOF_COLOUR,
   districts: undefined,
 };
 
