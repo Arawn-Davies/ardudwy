@@ -18,8 +18,8 @@ from typing import Callable
 OVERPASS_URL = os.environ.get("OVERPASS_URL", "https://overpass-api.de/api/interpreter")
 USER_AGENT = "ardudwy-pipeline"
 ALLOWED_TAGS = (
-    "access", "aeroway", "amenity", "barrier", "bridge", "building", "foot", "footway", "golf", "highway", "historic",
-    "landuse", "lanes", "layer", "leisure", "name", "name:cy", "name:en", "natural", "oneway", "ref", "service",
+    "access", "aeroway", "amenity", "area", "barrier", "bridge", "building", "foot", "footway", "golf", "highway", "historic",
+    "landuse", "lanes", "layer", "leisure", "name", "name:cy", "name:en", "natural", "oneway", "place", "ref", "service",
     "step_count", "surface", "tracktype", "tunnel", "water", "width",
 )  # fmt: skip
 
@@ -28,10 +28,10 @@ def overpass_query(south: float, west: float, north: float, east: float) -> str:
     bbox = f"{south:.5f},{west:.5f},{north:.5f},{east:.5f}"
     return (
         "[out:json][timeout:90];"
-        f'(way["highway"]({bbox});way["historic"="castle"]({bbox});way["building"]({bbox});way["natural"]({bbox});way["landuse"]({bbox});way["leisure"]({bbox});way["golf"]({bbox});way["barrier"]({bbox});way["aeroway"]({bbox});way["amenity"="hospital"]({bbox});way["amenity"="parking"]({bbox});'
+        f'(way["highway"]({bbox});way["historic"="castle"]({bbox});way["building"]({bbox});way["natural"]({bbox});way["landuse"]({bbox});way["leisure"]({bbox});way["golf"]({bbox});way["barrier"]({bbox});way["aeroway"]({bbox});way["amenity"="hospital"]({bbox});way["amenity"="parking"]({bbox});way["amenity"="marketplace"]({bbox});way["place"="square"]({bbox});'
         # areas mapped as multipolygon relations (woods, lakes, the golf club, big buildings): their member
         # ways carry no tags of their own, so only the relation brings them
-        f'relation["type"="multipolygon"]["natural"]({bbox});relation["type"="multipolygon"]["landuse"]({bbox});relation["type"="multipolygon"]["amenity"="parking"]({bbox});'
+        f'relation["type"="multipolygon"]["natural"]({bbox});relation["type"="multipolygon"]["landuse"]({bbox});relation["type"="multipolygon"]["amenity"="parking"]({bbox});relation["type"="multipolygon"]["amenity"="marketplace"]({bbox});relation["type"="multipolygon"]["place"="square"]({bbox});'
         f'relation["type"="multipolygon"]["leisure"]({bbox});relation["type"="multipolygon"]["building"]({bbox});'
         f'relation["type"="multipolygon"]["water"]({bbox}););'
         "out geom;"

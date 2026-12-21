@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from ardudwy_pipeline.osm import load_snapshot, normalise
+from ardudwy_pipeline.osm import load_snapshot, normalise, overpass_query
 
 RAW = {
     "osm3s": {"timestamp_osm_base": "2026-12-12T19:00:00Z"},
@@ -363,3 +363,17 @@ def test_a_snapshot_too_big_for_the_repository_is_kept_gzipped_and_read_the_same
     write_snapshot(snap, packed)
     assert packed.read_bytes()[:2] == b"\x1f\x8b"  # (gzip's magic)
     assert load_snapshot(packed) == load_snapshot(plain)
+
+
+def test_paved_ground_tags_are_kept_and_fetched():
+    # the paved land cover's squares and pedestrian areas (landcover.py) need place= and area= kept, and asked for
+    raw = {"elements": [{"type": "way", "id": 1, "tags": {"highway": "pedestrian", "area": "yes", "place": "square"},
+                         "geometry": [{"lat": 1.0, "lon": 2.0}]}]}  # fmt: skip
+    assert normalise(raw, fake_to_bng, "2026-12-12")["ways"][0]["tags"] == {
+        "area": "yes",
+        "highway": "pedestrian",
+        "place": "square",
+    }
+    q = overpass_query(1, 2, 3, 4)
+    assert 'way["place"="square"]' in q
+    assert 'way["amenity"="marketplace"]' in q

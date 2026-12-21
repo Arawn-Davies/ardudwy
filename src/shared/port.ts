@@ -51,7 +51,7 @@ import { MAX_POLICE, createCombat } from "../combat/session";
 import { MAX_LEVEL as MAX_WANTED } from "../combat/wanted";
 import type { Actor } from "../npc/behaviour";
 import { STARTING_CASH } from "../items/cash";
-import { hospitalsOf, nearbyStreet, nearestOf } from "../game/wakeUp";
+import { nearbyStreet, nearestOf, wakeHospitals } from "../game/wakeUp";
 import { PACKET_COLOURS, createLoot } from "../game/loot";
 import { SLOTS, WEAPONS, wheelPick } from "../combat/weapons";
 import { mapMarkers } from "../ui/mapMarkers";
@@ -2729,10 +2729,12 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
   if (gateMesh) movers.add(gateMesh.group);
   for (const m of loot.meshes) movers.add(m);
   let dropSeed = 1;
+  let resetHospitals = () => {};
   if (you) {
     const me = you;
-    const hospitals = hospitalsOf(me.places, people.graph);
-    wakePoint = () => nearestOf(hospitals, me.controls.player()) ?? nearbyStreet(people.graph, me.controls.player(), (x, z) => t(districtAt(me.places, x, z, ground(x, z))));
+    const hospitals = wakeHospitals(me.places, people.graph);
+    resetHospitals = hospitals.reset;
+    wakePoint = () => nearestOf(hospitals.list(), me.controls.player()) ?? nearbyStreet(people.graph, me.controls.player(), (x, z) => t(districtAt(me.places, x, z, ground(x, z))));
     combat = createCombat({
       scene: movers as unknown as THREE.Scene, // the shot tracers go in with the movers
       camera: me.camera,
@@ -2774,6 +2776,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
     townRoads = next;
     buildReservoirZone();
     people.setRoads(next);
+    resetHospitals(); // (the sectors held changed: their hospitals with them)
     traffic.setRoads(next);
     placeBikesNow(next, ground);
     pools.setRoads(next);

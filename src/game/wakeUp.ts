@@ -22,6 +22,7 @@ export function hospitalsOf(places: Places, graph: WalkGraph): WakePlace[] {
       // the nearest point people walk to, so you're not put inside a ward
       let best = -1, bestD = 300;
       for (let k = 0; k < graph.count; k++) {
+        if (graph.neighbours(k).length === 0) continue; // (a dropped sector's point, kept with no way on)
         const d = Math.hypot(graph.x(k) - x, graph.z(k) - z);
         if (d < bestD) {
           bestD = d;
@@ -32,6 +33,17 @@ export function hospitalsOf(places: Places, graph: WalkGraph): WakePlace[] {
       return best >= 0 ? { name: a.name, x: graph.x(best), z: graph.z(best) } : undefined;
     })
     .filter((w): w is WakePlace => w !== undefined);
+}
+
+/** The hospitals to wake at, worked out when first wanted and again after `reset` (call it when the roads change). */
+export function wakeHospitals(places: Places, graph: WalkGraph): { list(): WakePlace[]; reset(): void } {
+  let held: WakePlace[] | undefined;
+  return {
+    list: () => (held ??= hospitalsOf(places, graph)),
+    reset: () => {
+      held = undefined;
+    },
+  };
 }
 
 /** The nearest of `list` to `me`, if there are any. */
