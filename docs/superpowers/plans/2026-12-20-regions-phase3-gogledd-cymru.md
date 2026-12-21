@@ -75,8 +75,11 @@ The whole island in Gogledd Cymru (one region: driven to over the Menai bridges)
 - The Menai Suspension Bridge and the Britannia Bridge: driven across (the bridge drive covers them).
 - Big area: built with the LiDAR roofs read in pieces (the county-scale fix).
 
-Note (2026-12-20): Denbighshire is in the roadmap's scope but no task here covers it yet (Denbigh, Ruthin,
-Llangollen, Rhyl, Prestatyn): a task of its own after Anglesey.
+### Task 2c: Sir Ddinbych (Denbighshire)
+
+Its towns as areas: Rhyl `[298000, 378000, 304000, 383500]`, Prestatyn `[304000, 379000, 309000, 384500]`,
+Denbigh `[302000, 363000, 308000, 369000]`, Ruthin `[309000, 355000, 315000, 361000]`, Llangollen
+`[318000, 339000, 324500, 345000]`. Fetched after Anglesey's data, built with it in one build.
 
 ### Task 3: The towns' life
 
