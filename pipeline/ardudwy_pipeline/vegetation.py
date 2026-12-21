@@ -11,6 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .parallel import parallel_map
+
 from .config import WorldConfig
 from .grid import bng_to_world, on_tiles
 from .roads import EDGE_MARGIN, road_kind, tile_extent
@@ -107,23 +109,51 @@ def _clear_of_roads(e: np.ndarray, n: np.ndarray, segs: np.ndarray, clearance: f
     return keep
 
 
+# bytes one wood's reading holds at its biggest (a forest's box at 1 m: two rasters and the canopy, about 2 GB for the
+# largest, 72 km²): as many read at once as the memory free holds
+WOOD_PEAK = 2 * 2**30
+_PLANT: dict = {}
+
+
+def _plant_job(way):
+    c = _PLANT
+    cfg, (lo_x, lo_z, hi_x, hi_z), (lo_e, lo_n, hi_e, hi_n) = c["cfg"], c["box"], c["bng"]
+    kind = _kind(way["tags"])
+    pts = [tuple(p) for p in way["points"]]
+    if kind is None or len(pts) < 4 or pts[0] != pts[-1]:
+        return None
+    es, ns = [p[0] for p in pts], [p[1] for p in pts]
+    if max(es) < lo_e or min(es) > hi_e or max(ns) < lo_n or min(ns) > hi_n:
+        return None  # (wholly outside the tiles: every plant would be dropped, so the LiDAR round it isn't read)
+    rule = TREE if kind == "trees" else BUSH
+    out = []
+    for e, n, h in _plant(way["id"], pts, rule, c["dsm"], c["dtm"], c["roads"], [[tuple(p) for p in h] for h in way.get("holes", [])]):
+        x, z = bng_to_world(e, n, cfg)
+        if lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg):
+            out.append((round(x, 2), round(z, 2), round(h, 2)))
+    return kind, out
+
+
 def build_vegetation(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> dict:
     """{"trees": [(x, z, height)], "bushes": [...]} in world metres, inside the tiles."""
+    from .parallel import workers_wanted
+    from .roofs import _memory_free
+
     x_min, z_min, x_max, z_max = tile_extent(cfg)
     lo_x, lo_z = x_min + EDGE_MARGIN, z_min + EDGE_MARGIN
     hi_x, hi_z = x_max - EDGE_MARGIN, z_max - EDGE_MARGIN
+    # (the tiles' box in BNG: x east is E, z south is N falling)
+    bng = (cfg.origin_e + lo_x, cfg.origin_n - hi_z, cfg.origin_e + hi_x, cfg.origin_n - lo_z)
     out: dict[str, list] = {"trees": [], "bushes": []}
-    roads = _road_segments(snapshot)
-    for way in sorted(snapshot["ways"], key=lambda w: w["id"]):
-        kind = _kind(way["tags"])
-        pts = [tuple(p) for p in way["points"]]
-        if kind is None or len(pts) < 4 or pts[0] != pts[-1]:
-            continue
-        rule = TREE if kind == "trees" else BUSH
-        for e, n, h in _plant(way["id"], pts, rule, dsm, dtm, roads, [[tuple(p) for p in h] for h in way.get("holes", [])]):
-            x, z = bng_to_world(e, n, cfg)
-            if lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg):
-                out[kind].append((round(x, 2), round(z, 2), round(h, 2)))
+    _PLANT.clear()
+    _PLANT.update(cfg=cfg, box=(lo_x, lo_z, hi_x, hi_z), bng=bng, dsm=dsm, dtm=dtm, roads=_road_segments(snapshot))
+    ways = [w for w in sorted(snapshot["ways"], key=lambda w: w["id"]) if _kind(w["tags"]) is not None]
+    # each wood a read of the LiDAR round it: a region's 45,000 on all the cores memory allows, in order (parallel.py)
+    free = _memory_free()
+    workers = workers_wanted() if free is None else max(1, min(workers_wanted(), free // WOOD_PEAK))
+    for got in parallel_map(_plant_job, ways, workers, chunksize=16, fork=True):
+        if got is not None:
+            out[got[0]].extend(got[1])
     return out
 
 
