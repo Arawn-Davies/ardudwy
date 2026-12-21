@@ -12,7 +12,8 @@
  */
 import "./regionArg"; // (first: the region baked, before anything reads it)
 import { createHash } from "node:crypto";
-import { mkdirSync, openSync, readFileSync, writeFileSync, writeSync, closeSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync, writeSync, closeSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { deflateSync } from "node:zlib";
 import * as THREE from "three";
 import { polyfill } from "../../../src/shared/portWorld";
@@ -34,6 +35,7 @@ import { free } from "../../../src/world/chunks";
 import { LOOKS, type Look, lookOf } from "../../../src/world/materials";
 import { region } from "../../../src/region/active";
 import { makeDetail } from "../../../src/world/surfaces";
+import { bandOf, mergeShard, shardOf, type ShardOut } from "./bakeShards";
 
 const [root, out] = [process.argv[2] ?? "public/", process.argv[3] ?? "ports/build/world/"];
 /** The region's world, under the root (public/regions/<id>/). */
@@ -87,8 +89,14 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 mkdirSync(out, { recursive: true });
 // the blocks in parts, each under PART_LIMIT: an SD card's FAT32 (the Switch's) holds no file of 4 GB or more
 const PART_LIMIT = Number(process.env.ARDUDWY_PACK_PART ?? 3.5 * 2 ** 30);
-const parts: { file: string; at: number }[] = [{ file: "pack.bin", at: 0 }];
-let pack = openSync(out + "pack.bin", "w");
+// (in shards, bakeShards.ts: this process's band of the map; a later shard's files are its own, never pack.bin)
+const SHARD = shardOf(process.env.ARDUDWY_BAKE_SHARD);
+const partName = (i: number) => (SHARD.k === 0 ? (i === 0 ? "pack.bin" : `pack.${i}.bin`) : i === 0 ? `pack.s${SHARD.k}.bin` : `pack.s${SHARD.k}.${i}.bin`);
+const parts: { file: string; at: number }[] = [{ file: partName(0), at: 0 }];
+let pack = SHARD.k === 0 ? openSync(out + parts[0].file, "w") : -1;
+// a later shard builds the shared start (the ground, what's always drawn) as the first does, counting its blocks the
+// same, but the first alone writes them
+let discard = SHARD.k > 0;
 let packed = 0;
 let raw = 0;
 const shared = new Map<string, Block>(); // identical blocks are stored once
@@ -97,12 +105,14 @@ const put = (bytes: Uint8Array): Block => {
   const seen = shared.get(key);
   if (seen) return seen;
   const z = deflateSync(bytes, { level: 6 });
-  if (packed > parts[parts.length - 1].at && packed - parts[parts.length - 1].at + z.length > PART_LIMIT) {
-    closeSync(pack);
-    parts.push({ file: `pack.${parts.length}.bin`, at: packed });
-    pack = openSync(out + parts[parts.length - 1].file, "w");
+  if (!discard) {
+    if (packed > parts[parts.length - 1].at && packed - parts[parts.length - 1].at + z.length > PART_LIMIT) {
+      closeSync(pack);
+      parts.push({ file: partName(parts.length), at: packed });
+      pack = openSync(out + parts[parts.length - 1].file, "w");
+    }
+    writeSync(pack, z);
   }
-  writeSync(pack, z);
   const block: Block = [packed, z.length, bytes.length];
   packed += z.length;
   raw += bytes.length;
@@ -319,6 +329,18 @@ for (const child of world.group.children) {
 }
 if (farUnits.size) console.log(`ground: ${farUnits.size} tiles' 8 m within ${GROUND_RANGE} m, 16 m within ${FAR_RANGE} m`);
 
+// the shared start, as every shard builds it; a later shard writes from here on, into its own files
+const preUnits = units.length;
+const preBytes = packed;
+if (discard) {
+  discard = false;
+  parts[0].at = packed;
+  pack = openSync(out + parts[0].file, "w");
+}
+// this shard's tile rows, and the chunks whose middles are in them (every chunk, in one shard: bakeShards.ts)
+const band = bandOf(manifest.tiles.map((t) => t.tz), SHARD.n);
+const mine = (c: { z: number }) => band(Math.floor(c.z / manifest.tileSize)) === SHARD.k;
+if (SHARD.n > 1) console.log(`shard ${SHARD.k} of ${SHARD.n}: ${manifest.tiles.filter((t) => band(t.tz) === SHARD.k).length} tiles`);
 // every chunk, built once and freed: walk the tiles so the detailed ground near each is loaded first
 const done = new Set<Chunk>();
 const doneStandIns = new Set<THREE.Object3D>(); // a tile's detailed ground, once (it's dropped and fetched again as we move)
@@ -359,18 +381,37 @@ const bakeChunk = (c: Chunk) => {
   free(c);
 };
 let n = 0;
+// (a shard walks the rows before its own first, baking nothing there: what's loaded round its first rows is then
+// what it was for the one process walking them all; the detailed ground is dropped 2.3 km behind, nine rows)
+const WALK_BEFORE = 10;
+const ownFirst = Math.min(...manifest.tiles.filter((t) => band(t.tz) === SHARD.k).map((t) => t.tz));
 for (const t of order) {
+  const walkOnly = band(t.tz) !== SHARD.k;
+  if (walkOnly && !(t.tz < ownFirst && t.tz >= ownFirst - WALK_BEFORE)) continue;
   const { x, z } = centre(t);
   for (let k = 0; k < 50; k++) {
     world.update(x, z);
     await settle();
     if (world.chunks.every((c) => done.has(c) || Math.hypot(c.x - x, c.z - z) > manifest.tileSize * 1.5 || !c.ready || c.ready())) break;
   }
-  for (const c of world.chunks) if (!done.has(c) && Math.hypot(c.x - x, c.z - z) <= manifest.tileSize * 1.5 && (!c.ready || c.ready())) bakeChunk(c);
+  if (walkOnly) continue;
+  for (const c of world.chunks) if (!done.has(c) && mine(c) && Math.hypot(c.x - x, c.z - z) <= manifest.tileSize * 1.5 && (!c.ready || c.ready())) bakeChunk(c);
   if (++n % 100 === 0) console.log(`${n}/${order.length} tiles, ${units.length} units, ${(packed / 1048576).toFixed(0)} MB`);
 }
-const left = world.chunks.filter((c) => !done.has(c));
+const left = world.chunks.filter((c) => !done.has(c) && mine(c));
 for (const c of left) bakeChunk(c);
+
+// a later shard: its own units (one JSON line each: a county's are hundreds of MB, never one string) and where its
+// blocks are, for the first to join on; the rest (the extras, the floor, the map...) is the first's
+if (SHARD.k > 0) {
+  closeSync(pack);
+  const fd = openSync(out + `shard-${SHARD.k}.units`, "w");
+  for (const u of units.slice(preUnits)) writeSync(fd, JSON.stringify(u) + "\n");
+  closeSync(fd);
+  writeFileSync(out + `shard-${SHARD.k}.json`, JSON.stringify({ pre: preUnits, preBytes, parts, packed }));
+  console.log(`shard ${SHARD.k}: ${units.length - preUnits} units, ${((packed - preBytes) / 1048576).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  process.exit(0);
+}
 
 // what main.ts adds beside the world (ports/capture.sh): the railway, platforms, street lamps, doorstep
 // clutter, bus stops, signs. Instanced sets split by tile, each tile's part drawn within EXTRA_RANGE;
@@ -663,6 +704,21 @@ for (const f of ["places.json", "railway.json", "airfield.json", "water.json"]) 
     const t = makeDetail(kind);
     writeFileSync(`${out}textures/detail-${kind}.rgba`, new Uint8Array((t.image.data as Uint8Array).buffer.slice(0)));
   }
+}
+
+// the other shards' units joined on, as each finishes (its .json is written last)
+for (let k = 1; k < SHARD.n; k++) {
+  const head = out + `shard-${k}.json`;
+  while (!existsSync(head)) await new Promise((r) => setTimeout(r, 2000));
+  const shard = JSON.parse(readFileSync(head, "utf8")) as ShardOut;
+  shard.units = [];
+  for await (const line of createInterface({ input: createReadStream(out + `shard-${k}.units`), crlfDelay: Infinity })) if (line) shard.units.push(JSON.parse(line));
+  const got = mergeShard(units, shard, { pre: preUnits, preBytes }, packed);
+  parts.push(...got.parts);
+  packed = got.packed;
+  unlinkSync(head);
+  unlinkSync(out + `shard-${k}.units`);
+  console.log(`shard ${k} joined: ${shard.units.length} units`);
 }
 
 const meshes = units.reduce((s, u) => s + u.meshes.length, 0);

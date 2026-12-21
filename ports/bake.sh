@@ -40,4 +40,30 @@ npx vite build --config ports/core/js/bake.config.ts >/dev/null
 EXTRAS=ports/build/extras.json
 [ -n "$REGION" ] && EXTRAS=ports/build/extras-$REGION.json
 # (a county held whole: Leicestershire, with its far forms, ran out at 6 GB; ARDUDWY_BAKE_HEAP picks another, in MB)
-ARDUDWY_REGION=$REGION node --max-old-space-size=${ARDUDWY_BAKE_HEAP:-12288} ports/build/bake.mjs public/ "$OUT" "$EXTRAS" "$TARGET"
+# ARDUDWY_BAKE_SHARDS=n: n processes, a band of the map's tile rows each, the first joining the others' on
+# (ports/core/js/bakeShards.ts): a county's 139,000 tiles one after another was hours on one core
+SHARDS=${ARDUDWY_BAKE_SHARDS:-1}
+if [ "$SHARDS" -le 1 ]; then
+  ARDUDWY_REGION=$REGION node --max-old-space-size=${ARDUDWY_BAKE_HEAP:-12288} ports/build/bake.mjs public/ "$OUT" "$EXTRAS" "$TARGET"
+  exit 0
+fi
+mkdir -p "$OUT"
+# (a shard's files from an earlier bake: never taken for this one's)
+for f in "$OUT"shard-* "$OUT"pack.s*.bin; do [ -e "$f" ] && rm -f -- "$f"; done
+pids=
+k=1
+while [ "$k" -lt "$SHARDS" ]; do
+  ARDUDWY_BAKE_SHARD=$k/$SHARDS ARDUDWY_REGION=$REGION node --max-old-space-size=${ARDUDWY_BAKE_HEAP:-12288} ports/build/bake.mjs public/ "$OUT" "$EXTRAS" "$TARGET" > "${OUT%/}.shard-$k.log" 2>&1 &
+  pids="$pids $!"
+  k=$((k + 1))
+done
+ARDUDWY_BAKE_SHARD=0/$SHARDS ARDUDWY_REGION=$REGION node --max-old-space-size=${ARDUDWY_BAKE_HEAP:-12288} ports/build/bake.mjs public/ "$OUT" "$EXTRAS" "$TARGET" &
+first=$!
+for p in $pids; do
+  if ! wait "$p"; then
+    echo "bake: a shard failed (its log: ${OUT%/}.shard-*.log); stopping"
+    kill "$first" $pids 2>/dev/null || true
+    exit 1
+  fi
+done
+wait "$first"
