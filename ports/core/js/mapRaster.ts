@@ -14,6 +14,9 @@ export function rasterMap(o: {
   water: { points: number[]; holes?: number[][] }[];
   airfield?: Parameters<typeof airfieldMap>[0];
   lines?: { points: number[]; colour: string; width: number }[];
+  /** The ground's height, and the sea's: where it's at or below, the sea, drawn as water (no polygon holds it). */
+  ground?: (x: number, z: number) => number;
+  seaLevel?: number;
 }) {
   const { x0, z0, x1, z1 } = o.extent;
   const scale = Math.min(BAKE_MAX, Math.sqrt(BAKE_PIXELS / Math.max(1, (x1 - x0) * (z1 - z0))));
@@ -73,6 +76,11 @@ export function rasterMap(o: {
   };
 
   const water = rgb(MAP_STYLE.water);
+  if (o.ground) {
+    const sea = o.seaLevel ?? 0;
+    for (let row = 0; row < h; row++)
+      for (let col = 0; col < w; col++) if (o.ground(x0 + (col + 0.5) / scale, z0 + (row + 0.5) / scale) <= sea) img.set(water, (row * w + col) * 3);
+  }
   for (const wa of o.water) fill(wa.points, water);
   for (const wa of o.water) for (const h of wa.holes ?? []) fill(h, land); // (islands: land again)
   // the airfield: aprons, then the runways and taxiways over them (as the web game's map)

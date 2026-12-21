@@ -359,18 +359,17 @@ def build_vrt(kind: str, files: list[Path], out: Path) -> Path:
 
 
 def terrain50_members(zip_path: Path, cfg) -> list[str]:
-    """GDAL paths of the OS Terrain 50 grids under the backdrop, read in place."""
+    """GDAL paths of the OS Terrain 50 grids under the backdrop and the region's bounds, read in place."""
     import io
     import zipfile
 
     from .grid import grid_ref_10km
 
     half = (cfg.backdrop_samples - 1) // 2 * cfg.backdrop_spacing
-    wanted = {
-        grid_ref_10km(e10 * 10000, n10 * 10000)
-        for e10 in range((cfg.origin_e - half) // 10000, (cfg.origin_e + half) // 10000 + 1)
-        for n10 in range((cfg.origin_n - half) // 10000, (cfg.origin_n + half) // 10000 + 1)
-    }
+    # the backdrop's square and the region's bounds both (a county reaches past the backdrop: its far ground)
+    e0, e1 = min(cfg.origin_e - half, cfg.bounds_e[0]), max(cfg.origin_e + half, cfg.bounds_e[1])
+    n0, n1 = min(cfg.origin_n - half, cfg.bounds_n[0]), max(cfg.origin_n + half, cfg.bounds_n[1])
+    wanted = {grid_ref_10km(e10 * 10000, n10 * 10000) for e10 in range(e0 // 10000, e1 // 10000 + 1) for n10 in range(n0 // 10000, n1 // 10000 + 1)}
     out = []
     with zipfile.ZipFile(zip_path) as outer:
         for member in sorted(outer.namelist()):

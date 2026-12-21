@@ -21,6 +21,7 @@ import { walkWalls } from "../../../src/npc/pedestrians";
 import { inTowns, terrainLevels } from "./switchTerrain";
 import { parseManifest } from "../../../src/world/manifest";
 import { tileOrigin } from "../../../src/world/tileGrid";
+import { SEA_LEVEL } from "../../../src/shared/look";
 import { TRIM_RANGE, loadWorld } from "../../../src/world/world";
 import { publicLand } from "../../../src/world/publicLand";
 import { worldSolidParts, worldSolids } from "../../../src/world/worldSolids";
@@ -556,6 +557,8 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
     water: world.water,
     airfield: world.airfield,
     lines: rail ? [{ points: rail.points, colour: "#2a2a2a", width: 3 }] : [],
+    ground: (x, z) => world.groundHeight(x, z), // (the sea: below its level)
+    seaLevel: SEA_LEVEL,
   });
   writeFileSync(out + "map.bin", deflateSync(map.image, { level: 6 }));
   writeFileSync(out + "map.json", JSON.stringify({ file: "map.bin", width: map.width, height: map.height, scale: map.scale, x0: map.x0, z0: map.z0 }));
