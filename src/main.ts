@@ -1580,7 +1580,20 @@ async function start(): Promise<void> {
   let posts: THREE.InstancedMesh | undefined;
   let heads: THREE.InstancedMesh | undefined;
   let pools: { ground: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }; glow: { mesh: THREE.Points; mat: THREE.PointsMaterial } } | undefined;
+  // every lamp along the roads held (allLamps), and the ones drawn: those within LAMP_REACH of the camera, picked
+  // again as you go (a county's lamps, posts and pools, were over a million triangles, most of them too far to see)
+  const LAMP_REACH = 1000;
+  const LAMP_REPICK = 300;
+  let allLamps: ReturnType<typeof placeStreetLights> = [];
+  let lampReach = LAMP_REACH;
+  let lampsAt = { x: Infinity, z: Infinity };
   const placeLamps = () => {
+    allLamps = placeStreetLights(world.roads);
+    lampsAt = { x: Infinity, z: Infinity };
+    drawLampsNear(camera.position.x, camera.position.z);
+  };
+  const drawLampsNear = (cx: number, cz: number) => {
+    lampsAt = { x: cx, z: cz };
     for (const o of [posts, heads, pools?.ground.mesh, pools?.glow.mesh]) {
       if (!o) continue;
       scene.remove(o);
@@ -1588,7 +1601,7 @@ async function start(): Promise<void> {
       if (o !== posts) (o as THREE.Mesh).geometry.dispose();
       if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
     }
-    lamps = placeStreetLights(world.roads);
+    lamps = allLamps.filter((l) => Math.abs(l.x - cx) <= lampReach && Math.abs(l.z - cz) <= lampReach);
     const postMesh = new THREE.InstancedMesh(postGeo, postMaterial, lamps.length);
     const headMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.15, 0.25).translate(0, 6, 0), headMaterial, lamps.length);
     headMesh.name = "lamps:heads";
@@ -2545,6 +2558,11 @@ async function start(): Promise<void> {
     (window as unknown as { ardudwyDebug: unknown }).ardudwyDebug = {
       scene,
       minimap,
+      /** Every lamp drawn, however far (the ports' capture takes them all: capture.js). */
+      allLamps: () => {
+        lampReach = Infinity;
+        drawLampsNear(camera.position.x, camera.position.z);
+      },
       renderer,
       figures,
       camera,
@@ -3195,6 +3213,8 @@ async function start(): Promise<void> {
     const wayLine = waypoint ? `\n${t("Waypoint")} ${distanceText(Math.hypot(waypoint.x - controls.player().x, waypoint.z - controls.player().z))}` : "";
     clockEl.textContent = `${t(district)}${wayLine}${tLines(carLine)}${gauge}\n${t(dateText(clock.day))}\n${clockText(clock.minutes)} · ${t({ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next])}${light.night > 0.5 ? `\n${t(lunar.name)}` : ""}`;
 
+    // (moved a way: the lamps near drawn again)
+    if (Math.hypot(camera.position.x - lampsAt.x, camera.position.z - lampsAt.z) > LAMP_REPICK) drawLampsNear(camera.position.x, camera.position.z);
     if (pools) {
       pools.ground.mesh.visible = pools.glow.mesh.visible = light.lampsOn && !indoors;
       if (light.lampsOn) pools.ground.mat.opacity = 0.25 + 0.3 * light.night;
