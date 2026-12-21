@@ -18,6 +18,7 @@ import { LANDMARK_MODELS } from "./world/landmarks";
 import { arrived, distanceText, routePoints, strayed, toggleWaypoint } from "./ui/waypoint";
 import { routeBetween } from "./npc/busroute";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as planeInReachOf, spawnPlane } from "./air/airport";
+import { homeField } from "./air/homeField";
 import { AIRCRAFT } from "./air/types";
 import { setWrecked } from "./world/wreck";
 import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, meetObstacles, stepAircraft, toggleGear, toggleVtol } from "./air/flight";
@@ -3648,7 +3649,8 @@ async function start(): Promise<void> {
     clock.minutes = arriving.minutes;
     clock.day = arriving.day;
     weather.kind = weather.next = arriving.weather as typeof weather.kind;
-    const a = approach(world.airfield?.runways ?? [], arriving.out, arriving.height);
+    const home = world.airfield && region().airfield ? homeField(world.airfield, region().airfield!.at) : world.airfield;
+    const a = approach(home?.runways ?? [], arriving.out, arriving.height); // (the region's own airfield: Llanbedr, not RAF Valley)
     const kind = (arriving.kind in AIRCRAFT ? arriving.kind : "light") as Aircraft["kind"];
     if (a) {
       wheelOut({ x: a.x, z: a.z, heading: a.heading, kind });

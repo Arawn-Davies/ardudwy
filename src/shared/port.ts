@@ -57,6 +57,7 @@ import { SLOTS, WEAPONS, wheelPick } from "../combat/weapons";
 import { mapMarkers } from "../ui/mapMarkers";
 import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach, spawnPlane } from "../air/airport";
+import { homeField } from "../air/homeField";
 import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, meetObstacles, stepAircraft, toggleGear, toggleVtol } from "../air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
 import { AIRFIELD } from "../air/planes";
@@ -1391,7 +1392,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   };
   arriveFlying = (c: Carried) => {
     if (!airport || !airfieldData) return false;
-    const a = approach(airfieldData.runways, c.out, c.height);
+    const home = region().airfield ? homeField(airfieldData, region().airfield!.at) : airfieldData; // (Llanbedr, not RAF Valley)
+    const a = approach(home.runways, c.out, c.height);
     if (!a) return false;
     const kind = (c.kind in AIRCRAFT ? c.kind : "light") as Aircraft["kind"];
     const entry = airport.wheelOut({ x: a.x, z: a.z, heading: a.heading, kind });
