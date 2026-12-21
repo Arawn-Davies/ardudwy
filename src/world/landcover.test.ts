@@ -54,3 +54,9 @@ test("an unknown class falls back to grass", () => {
   grass(0, 0, b);
   expect(a).toEqual(b);
 });
+
+test("a town's paved ground has its own colour (stone grey), not grass", async () => {
+  const { COVER_COLOURS } = await import("../shared/look");
+  expect(COVER_COLOURS.paved).toBeDefined();
+  expect(COVER_COLOURS.paved).not.toBe(COVER_COLOURS.grass);
+});
