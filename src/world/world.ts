@@ -6,6 +6,7 @@ import { BARRIER_KINDS, type Barrier, buildBarbedWire, buildBarrierGeometry, bui
 import { type Building, buildBuildingGeometries, canopySolids, parseBuildings } from "./buildings";
 import { type Chunk, ChunkList, free, groupByChunk, groupPointsByChunk, splitAtTiles } from "./chunks";
 import { type LayoutStep, runSteps, spreadSteps } from "./layoutRun";
+import { replaceFront } from "./arrays";
 import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildSurface, deckAt, upOnDeck } from "./bridges";
 import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
@@ -1169,9 +1170,9 @@ export async function loadWorld(
               bTops.push(st.top);
             }
           }
-          solid.splice(0, buildingSolids, ...bs);
-          solidTops.splice(0, buildingSolids, ...bTops);
-          solidBottoms.splice(0, buildingSolids, ...bBottoms);
+          replaceFront(solid, buildingSolids, bs);
+          replaceFront(solidTops, buildingSolids, bTops);
+          replaceFront(solidBottoms, buildingSolids, bBottoms); // (not spread into a call: a county's overflowed the stack)
           buildingSolids = bs.length;
           buildingList = all;
           yield;
