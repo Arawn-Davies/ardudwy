@@ -14,7 +14,7 @@ import "./regionArg"; // (first: the region baked, before anything reads it)
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync, writeSync, closeSync } from "node:fs";
 import { createInterface } from "node:readline";
-import { deflateSync } from "node:zlib";
+import { deflate, deflateSync } from "node:zlib";
 import * as THREE from "three";
 import { polyfill } from "../../../src/shared/portWorld";
 import { SOLID_CHUNK, buildObstacleIndex, insideAny } from "../../../src/world/obstacles";
@@ -32,7 +32,7 @@ import { hasRailway, parseRailway, trackAt, trimRailway } from "../../../src/wor
 import { encodePng } from "./mapPng";
 import { rasterMap } from "./mapRaster";
 import type { Chunk } from "../../../src/world/chunks";
-import { free } from "../../../src/world/chunks";
+import { ChunkList, free } from "../../../src/world/chunks";
 import { LOOKS, type Look, lookOf } from "../../../src/world/materials";
 import { region } from "../../../src/region/active";
 import { makeDetail } from "../../../src/world/surfaces";
@@ -100,24 +100,39 @@ let discard = SHARD.k > 0;
 let packed = 0;
 let raw = 0;
 const shared = new Map<string, Block>(); // identical blocks are stored once
+// Each block's deflated on libuv's threads (zlib's own, as deflateSync: the same bytes), and written, and given its
+// place, strictly in the order put() was called (drain): the pack is what it was deflated one at a time, on one core.
+// A block's place is known once drained, so nothing reads one before (the shards' start, closing the pack).
+const queue: { z: Promise<Buffer>; block: Block; discard: boolean }[] = [];
 const put = (bytes: Uint8Array): Block => {
   const key = createHash("sha1").update(bytes).digest("hex");
   const seen = shared.get(key);
   if (seen) return seen;
-  const z = deflateSync(bytes, { level: 6 });
-  if (!discard) {
-    if (packed > parts[parts.length - 1].at && packed - parts[parts.length - 1].at + z.length > PART_LIMIT) {
-      closeSync(pack);
-      parts.push({ file: partName(parts.length), at: packed });
-      pack = openSync(out + parts[parts.length - 1].file, "w");
-    }
-    writeSync(pack, z);
-  }
-  const block: Block = [packed, z.length, bytes.length];
-  packed += z.length;
+  const block: Block = [0, 0, bytes.length];
+  const z = new Promise<Buffer>((ok, fail) => deflate(bytes, { level: 6 }, (e, b) => (e ? fail(e) : ok(b))));
+  queue.push({ z, block, discard });
   raw += bytes.length;
   shared.set(key, block);
   return block;
+};
+/** Write blocks out, in order, until at most `keep` are still being deflated. */
+const drain = async (keep: number) => {
+  while (queue.length > keep) {
+    const { z: pending, block, discard: dropped } = queue[0];
+    const z = await pending;
+    queue.shift();
+    if (!dropped) {
+      if (packed > parts[parts.length - 1].at && packed - parts[parts.length - 1].at + z.length > PART_LIMIT) {
+        closeSync(pack);
+        parts.push({ file: partName(parts.length), at: packed });
+        pack = openSync(out + parts[parts.length - 1].file, "w");
+      }
+      writeSync(pack, z);
+    }
+    block[0] = packed;
+    block[1] = z.length;
+    packed += z.length;
+  }
 };
 
 /** A mesh's arrays, each a deflated block (see MeshEntry), and its place in the world. */
@@ -325,6 +340,7 @@ if (SHARD.k === 0) for (const child of world.group.children) if (!farGround(chil
 // the shared start, the first's (a later shard's: none, every block of its own); a later shard writes from here
 // on, into its own files
 const preUnits = units.length;
+await drain(0);
 const preBytes = packed;
 if (discard) {
   discard = false;
@@ -400,7 +416,16 @@ const bakeChunk = (c: Chunk) => {
   units.push(u);
   free(c);
 };
+// the chunks within a tile and a half of (x, z), in the list's order (the order they're baked in, and so the
+// pack's): through its index, not every chunk in a county twice a step for each of its 100,000 tiles
+const nearTile = (x: number, z: number): Chunk[] => {
+  const reach = manifest.tileSize * 1.5;
+  const list = world.chunks;
+  if (!(list instanceof ChunkList)) return list.filter((c) => Math.hypot(c.x - x, c.z - z) <= reach);
+  return [...list.near(x, z, reach)].filter((c) => list.order.has(c) && Math.hypot(c.x - x, c.z - z) <= reach).sort((a, b) => list.order.get(a)! - list.order.get(b)!);
+};
 let n = 0;
+const DEFLATING = 512; // blocks left deflating as the walk goes on (the threads' work in hand)
 // (a shard walks the rows before its own first, baking nothing there: what's loaded round its first rows is then
 // what it was for the one process walking them all; the detailed ground is dropped 2.3 km behind, nine rows)
 const WALK_BEFORE = 10;
@@ -412,10 +437,11 @@ for (const t of order) {
   for (let k = 0; k < 50; k++) {
     world.update(x, z);
     await settle();
-    if (world.chunks.every((c) => done.has(c) || Math.hypot(c.x - x, c.z - z) > manifest.tileSize * 1.5 || !c.ready || c.ready())) break;
+    if (nearTile(x, z).every((c) => done.has(c) || !c.ready || c.ready())) break;
   }
   if (walkOnly) continue;
-  for (const c of world.chunks) if (!done.has(c) && mine(c) && Math.hypot(c.x - x, c.z - z) <= manifest.tileSize * 1.5 && (!c.ready || c.ready())) bakeChunk(c);
+  for (const c of nearTile(x, z)) if (!done.has(c) && mine(c) && (!c.ready || c.ready())) bakeChunk(c);
+  await drain(DEFLATING);
   if (++n % 100 === 0) console.log(`${n}/${order.length} tiles, ${units.length} units, ${(packed / 1048576).toFixed(0)} MB`);
 }
 const left = world.chunks.filter((c) => !done.has(c) && mine(c));
@@ -423,6 +449,7 @@ for (const c of left) bakeChunk(c);
 
 // a later shard: its own units (one JSON line each: a county's are hundreds of MB, never one string) and where its
 // blocks are, for the first to join on; the rest (the extras, the floor, the map...) is the first's
+await drain(0);
 if (SHARD.k > 0) {
   closeSync(pack);
   const fd = openSync(out + `shard-${SHARD.k}.units`, "w");
@@ -522,6 +549,7 @@ try {
   console.log(`extras: none (${extrasFile}: ${(e as Error).message}); run ports/capture.sh for the railway, lamps and the rest`);
 }
 if (extras) console.log(`extras: ${extras} from ${extrasFile}`);
+await drain(0);
 closeSync(pack);
 
 /**
