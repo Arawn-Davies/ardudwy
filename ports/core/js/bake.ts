@@ -36,6 +36,7 @@ import { ChunkList, free } from "../../../src/world/chunks";
 import { LOOKS, type Look, lookOf } from "../../../src/world/materials";
 import { region } from "../../../src/region/active";
 import { makeDetail } from "../../../src/world/surfaces";
+import { WIDE, piecesByTile, tooWide } from "./pieces";
 import { bandOf, mergeShard, shardHold, shardOf, type ShardOut } from "./bakeShards";
 
 const [root, out] = [process.argv[2] ?? "public/", process.argv[3] ?? "ports/build/world/"];
@@ -136,33 +137,6 @@ const drain = async (keep: number) => {
 };
 
 /** A mesh's arrays, each a deflated block (see MeshEntry), and its place in the world. */
-/** `g`'s triangles in a geometry for each tile their middles are in (positions and normals; unindexed). */
-function piecesByTile(g: THREE.BufferGeometry, tileSize: number): THREE.BufferGeometry[] {
-  const flat = g.index ? g.toNonIndexed() : g;
-  const pos = flat.getAttribute("position"), nor = flat.getAttribute("normal");
-  const byTile = new Map<string, number[]>();
-  for (let t = 0; t + 2 < pos.count; t += 3) {
-    const x = (pos.getX(t) + pos.getX(t + 1) + pos.getX(t + 2)) / 3, z = (pos.getZ(t) + pos.getZ(t + 1) + pos.getZ(t + 2)) / 3;
-    const key = `${Math.floor(x / tileSize)}_${Math.floor(z / tileSize)}`;
-    (byTile.get(key) ?? byTile.set(key, []).get(key)!).push(t);
-  }
-  return [...byTile.values()].map((tris) => {
-    const p = new Float32Array(tris.length * 9), n = new Float32Array(tris.length * 9);
-    tris.forEach((t, k) => {
-      for (let v = 0; v < 3; v++)
-        for (let c = 0; c < 3; c++) {
-          p[k * 9 + v * 3 + c] = pos.getComponent(t + v, c);
-          if (nor) n[k * 9 + v * 3 + c] = nor.getComponent(t + v, c);
-        }
-    });
-    const piece = new THREE.BufferGeometry();
-    piece.setAttribute("position", new THREE.BufferAttribute(p, 3));
-    if (nor) piece.setAttribute("normal", new THREE.BufferAttribute(n, 3));
-    else piece.computeVertexNormals();
-    return piece;
-  });
-}
-
 function packMesh(m: THREE.Mesh, extra: Partial<MeshEntry>): MeshEntry | undefined {
   const g = m.geometry as THREE.BufferGeometry;
   const pos = g?.getAttribute("position");
@@ -254,8 +228,22 @@ function walk(o: THREE.Object3D, into: MeshEntry[], at: { x: number; z: number }
     if (lod) extra.lod = lod;
     if (/:trim:/.test(o.name) && at) extra.near = [at.x, at.z, TRIM_RANGE];
     else if (!o.visible) extra.hidden = true;
-    const e = packMesh(o as THREE.Mesh, extra);
-    if (e) into.push(e);
+    const m = o as THREE.Mesh;
+    // (the county's bridges and its water, each one mesh: in pieces, or their positions' steps were a metre: pieces.ts)
+    if (/^(bridges|water)$/.test(m.name) && tooWide(m.geometry))
+      for (const g of piecesByTile(m.geometry, WIDE)) {
+        const piece = new THREE.Mesh(g, m.material);
+        piece.name = m.name;
+        piece.matrixAutoUpdate = false;
+        piece.matrix.copy(m.matrixWorld);
+        const e = packMesh(piece, extra);
+        if (e) into.push(e);
+        g.dispose();
+      }
+    else {
+      const e = packMesh(m, extra);
+      if (e) into.push(e);
+    }
   }
   for (const c of o.children) walk(c, into, at, lod);
 }

@@ -897,6 +897,12 @@ export async function loadWorld(
     const pl = platforms ? deckAt(platforms, x, z) : undefined;
     return pl !== undefined && pl > top ? pl : top;
   };
+  /** The height a road's bridge carries it at: its deck, whatever passes under it (groundHeight there is the way's). */
+  const bridgeHeight = (x: number, z: number) => {
+    const g = terrainHeight(x, z);
+    const d = roadBridges ? deckAt(roadBridges, x, z) : undefined;
+    return d !== undefined && d > g ? d : g;
+  };
   /** The height the railway runs at: the terrain, or a railway bridge's deck (never a road bridge's). */
   const railHeight = (x: number, z: number) => {
     const g = terrainHeight(x, z);
@@ -1124,7 +1130,7 @@ export async function loadWorld(
             const material = roadMaterials[surface];
             for (const [key, list] of byTile(some)) {
               const build = () => {
-                const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT), material);
+                const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT, bridgeHeight), material);
                 mesh.name = `roads:${surface}:${key}`;
                 return shade(mesh);
               };

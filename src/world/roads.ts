@@ -112,12 +112,15 @@ function centreLine(points: number[], edges?: number[]): { x: number; z: number;
 
 /**
  * One merged ribbon geometry for `roads`, in world coordinates. Each edge
- * vertex sits `lift` metres above the ground beneath it.
+ * vertex sits `lift` metres above the ground beneath it; a bridge's, above
+ * its deck (`deckHeight`), over whatever passes under it: by the ground's
+ * height there, which is the way's underneath, the bridge's road fell to it.
  */
 export function buildRoadGeometry(
   roads: Road[],
   groundHeight: (x: number, z: number) => number,
   lift: number,
+  deckHeight = groundHeight,
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const index: number[] = [];
@@ -126,6 +129,7 @@ export function buildRoadGeometry(
     if (line.length < 2) continue;
     const half = road.width / 2;
     const base = positions.length / 3;
+    const height = road.bridge ? deckHeight : groundHeight;
     for (const c of line) {
       // (its own half-widths where it's fitted between houses; its kind's width else)
       const left = road.edges ? c.l : half, right = road.edges ? c.r : half;
@@ -133,7 +137,7 @@ export function buildRoadGeometry(
       const lz = c.z - c.dx * left;
       const rx = c.x - c.dz * right;
       const rz = c.z + c.dx * right;
-      positions.push(lx, groundHeight(lx, lz) + lift, lz, rx, groundHeight(rx, rz) + lift, rz);
+      positions.push(lx, height(lx, lz) + lift, lz, rx, height(rx, rz) + lift, rz);
     }
     for (let i = 0; i < line.length - 1; i++) {
       const l0 = base + i * 2;

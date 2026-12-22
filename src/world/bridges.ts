@@ -228,6 +228,11 @@ export function bridgeGeometry(b: Bridges, ground: (x: number, z: number) => num
     // the slab, a little short of the deck's top so the road shows on it
     const top = (s.ya + s.yb) / 2 - 0.05;
     const slab = new THREE.BoxGeometry(len + 0.2, SLAB, s.half * 2);
+    // (sloping as the deck does: flat at its middle's height, a long slab hid the road at its low end and hung under it
+    // at the high one)
+    const p = slab.getAttribute("position");
+    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + ((s.yb - s.ya) * p.getX(i)) / len);
+    slab.computeVertexNormals();
     slab.rotateY(angle);
     slab.translate((s.ax + s.bx) / 2, top - SLAB / 2, (s.az + s.bz) / 2);
     parts.push(slab);

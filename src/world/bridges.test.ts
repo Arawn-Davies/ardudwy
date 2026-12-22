@@ -40,6 +40,19 @@ test("a bridge is drawn as a deck slab under the road with piers down to the gro
   expect(box.min.y).toBeLessThanOrEqual(0.01);
 });
 
+test("a sloping deck's slab slopes with it: just under the deck at both ends, not flat at its middle's height", () => {
+  // 5 m up at the west end to 11 m at the east: a flat slab stood 3 m over the road at one end and 3 m under it at the other
+  const g = bridgeGeometry(buildBridges([{ points: [0, 0, 60, 0], width: 7 }], (x) => (x <= 0 ? 5 : x >= 60 ? 11 : 4), 0), () => 4);
+  const p = g.getAttribute("position");
+  const topNear = (x: number) => {
+    let top = -Infinity;
+    for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i) - x) < 0.5) top = Math.max(top, p.getY(i));
+    return top;
+  };
+  expect(topNear(0)).toBeCloseTo(5 - 0.05, 1);
+  expect(topNear(60)).toBeCloseTo(11 - 0.05, 1);
+});
+
 test("a footbridge over the railway clears the trains, and comes down either side", async () => {
   const { buildBridges, deckAt } = await import("./bridges");
   // a 40 m footbridge, ground 10 m at both ends, over a railway running across its middle (rails at 10 m)
