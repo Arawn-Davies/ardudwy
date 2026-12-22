@@ -22,6 +22,7 @@ import { walkWalls } from "../../../src/npc/pedestrians";
 import { inTowns, terrainLevels } from "./switchTerrain";
 import { parseManifest } from "../../../src/world/manifest";
 import { tileOrigin } from "../../../src/world/tileGrid";
+import { tileExtent } from "../../../src/world/tileExtent";
 import { SEA_LEVEL } from "../../../src/shared/look";
 import { TRIM_RANGE, loadWorld } from "../../../src/world/world";
 import { publicLand } from "../../../src/world/publicLand";
@@ -384,7 +385,7 @@ let n = 0;
 // (a shard walks the rows before its own first, baking nothing there: what's loaded round its first rows is then
 // what it was for the one process walking them all; the detailed ground is dropped 2.3 km behind, nine rows)
 const WALK_BEFORE = 10;
-const ownFirst = Math.min(...manifest.tiles.filter((t) => band(t.tz) === SHARD.k).map((t) => t.tz));
+const ownFirst = tileExtent(manifest.tiles.filter((t) => band(t.tz) === SHARD.k)).tz0; // (no spread: see tileExtent)
 for (const t of order) {
   const walkOnly = band(t.tz) !== SHARD.k;
   if (walkOnly && !(t.tz < ownFirst && t.tz >= ownFirst - WALK_BEFORE)) continue;
@@ -582,16 +583,16 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
 // the map, as the web game's corner map draws it (land, water, roads, buildings, the railway): RGB,
 // deflated, with where it lies in map.json
 {
-  const txs = manifest.tiles.map((t) => t.tx), tzs = manifest.tiles.map((t) => t.tz);
+  const span = tileExtent(manifest.tiles); // (not Math.min(...): a whole region's tiles overflow the stack)
   const railBytes = read(WORLD + "railway.json");
   const railJson = railBytes ? JSON.parse(new TextDecoder().decode(railBytes)) : undefined;
   const rail = hasRailway(railJson) ? parseRailway(railJson) : undefined; // (none in a region without a railway)
   const map = rasterMap({
     extent: {
-      x0: Math.min(...txs) * manifest.tileSize,
-      z0: Math.min(...tzs) * manifest.tileSize,
-      x1: (Math.max(...txs) + 1) * manifest.tileSize,
-      z1: (Math.max(...tzs) + 1) * manifest.tileSize,
+      x0: span.tx0 * manifest.tileSize,
+      z0: span.tz0 * manifest.tileSize,
+      x1: (span.tx1 + 1) * manifest.tileSize,
+      z1: (span.tz1 + 1) * manifest.tileSize,
     },
     roads: world.roads,
     buildings: world.buildings,

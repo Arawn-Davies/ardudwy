@@ -1,4 +1,5 @@
 import { boatControl, triggersFight } from "./boats/boatInput";
+import { tileExtent } from "./world/tileExtent";
 import * as THREE from "three";
 import { SEA_LEVEL } from "./shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -1148,14 +1149,13 @@ async function start(): Promise<void> {
     wayAt = -Infinity;
   };
   // The mini-map, toggled with M.
-  const txs = manifest.tiles.map((t) => t.tx);
-  const tzs = manifest.tiles.map((t) => t.tz);
+  const span = tileExtent(manifest.tiles); // (not Math.min(...): a whole region's tiles overflow the stack)
   const minimap = createMinimap({
     extent: {
-      x0: Math.min(...txs) * manifest.tileSize,
-      z0: Math.min(...tzs) * manifest.tileSize,
-      x1: (Math.max(...txs) + 1) * manifest.tileSize,
-      z1: (Math.max(...tzs) + 1) * manifest.tileSize,
+      x0: span.tx0 * manifest.tileSize,
+      z0: span.tz0 * manifest.tileSize,
+      x1: (span.tx1 + 1) * manifest.tileSize,
+      z1: (span.tz1 + 1) * manifest.tileSize,
     },
     // (live: the roads and buildings held now, as sectors come and go; world.roads is a getter)
     get roads() {

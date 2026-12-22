@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { tileExtent } from "./tileExtent";
 import { COVER_COLOURS, SEA_LEVEL, STRUCTURE_COLOUR } from "../shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { cutGateway } from "./reservoir";
@@ -884,14 +885,13 @@ export async function loadWorld(
     return d !== undefined && d > g ? d : g;
   };
 
-  const txs = manifest.tiles.map((t) => t.tx);
-  const tzs = manifest.tiles.map((t) => t.tz);
+  const span = tileExtent(manifest.tiles); // (not Math.min(...): a whole region's tiles overflow the stack)
   const edge = 1e-6; // stay just inside the last tile when clamping onto its far edge
   const extent = {
-    x0: Math.min(...txs) * tileSize,
-    x1: (Math.max(...txs) + 1) * tileSize - edge,
-    z0: Math.min(...tzs) * tileSize,
-    z1: (Math.max(...tzs) + 1) * tileSize - edge,
+    x0: span.tx0 * tileSize,
+    x1: (span.tx1 + 1) * tileSize - edge,
+    z0: span.tz0 * tileSize,
+    z1: (span.tz1 + 1) * tileSize - edge,
   };
   const floorHeight = (x: number, z: number, y?: number) => {
     // the stations' platforms: stood on (walking goes by this, not groundHeight: they were walked through)
