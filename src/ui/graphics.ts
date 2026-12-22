@@ -33,17 +33,23 @@ export type Graphics = {
   frameCap: 0 | 30 | 60;
   /** Which renderer draws the world. Needs a reload; not part of a preset (as the frame rate limit isn't). */
   engine: Engine;
+  /** ERYRI: its scans loaded at full size, half or a quarter (1, 2 or 4): graphics memory. Needs a reload. */
+  eryriTextures: 1 | 2 | 4;
+  /** ERYRI: the grass and flowers round you. Needs a reload. */
+  eryriGrass: "off" | "standard" | "dense";
+  /** ERYRI: how near trees and bushes are drawn in branches and leaves, metres (0 never). Needs a reload. */
+  eryriTrees: 0 | 310 | 500;
 };
 
 export const PRESET_NAMES = ["ultra low", "low", "medium", "high", "ultra"] as const;
 export type PresetName = (typeof PRESET_NAMES)[number];
 
 export const PRESETS: Record<PresetName, Graphics> = {
-  "ultra low": { resolution: 0.5, distance: 0.5, shadows: "off", surfaces: "plain", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard", direct: false, frameCap: 0, engine: "classic" },
-  low: { resolution: 0.75, distance: 0.75, shadows: "off", surfaces: "detail", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard", direct: false, frameCap: 0, engine: "classic" },
-  medium: { resolution: 1, distance: 1, shadows: "low", surfaces: "detail", antialias: 2, bloom: true, skyLight: true, rooms: 6, trees: "standard", direct: false, frameCap: 0, engine: "classic" },
-  high: { resolution: 1, distance: 1, shadows: "medium", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 12, trees: "standard", direct: false, frameCap: 0, engine: "classic" },
-  ultra: { resolution: 1.25, distance: 1.5, shadows: "ultra", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 20, trees: "high", direct: false, frameCap: 0, engine: "classic" },
+  "ultra low": { resolution: 0.5, distance: 0.5, shadows: "off", surfaces: "plain", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard", direct: false, frameCap: 0, engine: "classic", eryriTextures: 4, eryriGrass: "off", eryriTrees: 0 },
+  low: { resolution: 0.75, distance: 0.75, shadows: "off", surfaces: "detail", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard", direct: false, frameCap: 0, engine: "classic", eryriTextures: 4, eryriGrass: "off", eryriTrees: 0 },
+  medium: { resolution: 1, distance: 1, shadows: "low", surfaces: "detail", antialias: 2, bloom: true, skyLight: true, rooms: 6, trees: "standard", direct: false, frameCap: 0, engine: "classic", eryriTextures: 2, eryriGrass: "standard", eryriTrees: 310 },
+  high: { resolution: 1, distance: 1, shadows: "medium", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 12, trees: "standard", direct: false, frameCap: 0, engine: "classic", eryriTextures: 1, eryriGrass: "standard", eryriTrees: 310 },
+  ultra: { resolution: 1.25, distance: 1.5, shadows: "ultra", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 20, trees: "high", direct: false, frameCap: 0, engine: "classic", eryriTextures: 1, eryriGrass: "dense", eryriTrees: 500 },
 };
 
 /** Shadow map size in pixels for each shadow setting. */
@@ -87,6 +93,9 @@ export function parseGraphics(text: string | null): Graphics {
     direct: typeof o.direct === "boolean" ? o.direct : false,
     frameCap: o.frameCap === 30 || o.frameCap === 60 ? o.frameCap : 0,
     engine: o.engine === "eryri" ? "eryri" : "classic",
+    eryriTextures: o.eryriTextures === 1 || o.eryriTextures === 2 || o.eryriTextures === 4 ? o.eryriTextures : d.eryriTextures,
+    eryriGrass: pick(o.eryriGrass, ["off", "standard", "dense"] as const, d.eryriGrass),
+    eryriTrees: o.eryriTrees === 0 || o.eryriTrees === 310 || o.eryriTrees === 500 ? o.eryriTrees : d.eryriTrees,
   };
 }
 
@@ -135,6 +144,9 @@ export function lighterThan(g: Graphics): Graphics {
     direct: p.direct || g.direct,
     frameCap: g.frameCap,
     engine: "classic",
+    eryriTextures: Math.max(p.eryriTextures, g.eryriTextures) as Graphics["eryriTextures"],
+    eryriGrass: g.eryriGrass === "off" || p.eryriGrass === "off" ? "off" : g.eryriGrass === "standard" ? "standard" : p.eryriGrass,
+    eryriTrees: Math.min(p.eryriTrees, g.eryriTrees) as Graphics["eryriTrees"],
   };
 }
 

@@ -13,20 +13,44 @@ export type PhotoSet = { color: THREE.Texture; normal: THREE.Texture; roughness:
 const loader = new THREE.TextureLoader();
 const sets = new Map<string, PhotoSet>();
 
+type Sized = { image?: unknown };
+/** The graphics memory of these sets' maps, estimated: pixels × 4 bytes, and a third more for the mipmaps. */
+export function photoBytes(list: Iterable<{ color: Sized; normal: Sized; roughness: Sized }>): number {
+  let px = 0;
+  for (const set of list)
+    for (const t of [set.color, set.normal, set.roughness]) {
+      const img = t.image as { width?: number; height?: number } | undefined | null;
+      px += (img?.width ?? 0) * (img?.height ?? 0);
+    }
+  return Math.round(px * 4 * (4 / 3));
+}
+/** The graphics memory of every photograph loaded so far (the debug overlay's figure). */
+export const photoMemory = () => photoBytes(sets.values());
+
 /** Load the maps of a set in public/textures/<name>/. */
-export function loadPhotoSet(name: string, base = "textures/", failed?: (url: string) => void): PhotoSet {
-  const hit = sets.get(name);
+export function loadPhotoSet(name: string, base = "textures/", failed?: (url: string) => void, shrink = 1): PhotoSet {
+  const hit = sets.get(`${name}/${shrink}`);
   if (hit) return hit;
   const load = (file: string, colour: boolean) => {
     const url = `${base}${name}/${file}`;
-    const t = loader.load(url, undefined, undefined, failed && (() => failed(url)));
+    // (ERYRI's Texture quality: drawn smaller before it goes to the graphics card, a quarter or a sixteenth the memory)
+    const smaller = shrink > 1 ? (t: THREE.Texture) => {
+      const img = t.image as HTMLImageElement;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width / shrink));
+      canvas.height = Math.max(1, Math.round(img.height / shrink));
+      canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+      t.image = canvas;
+      t.needsUpdate = true;
+    } : undefined;
+    const t = loader.load(url, smaller, undefined, failed && (() => failed(url)));
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 8;
     t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     return t;
   };
   const set = { color: load("color.jpg", true), normal: load("normal.jpg", false), roughness: load("roughness.jpg", false) };
-  sets.set(name, set);
+  sets.set(`${name}/${shrink}`, set);
   return set;
 }
 

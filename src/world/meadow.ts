@@ -44,7 +44,8 @@ type Ground = {
 };
 
 /** Recycle a fixed ring of small patches instead of rebuilding every frame or carpeting the county. */
-export function meadow(scene: THREE.Scene, world: Ground, blocked: (x: number, z: number) => boolean) {
+/** `thickness`: tufts per patch, times the standard (Video Settings: Ground cover, dense 1.7). */
+export function meadow(scene: THREE.Scene, world: Ground, blocked: (x: number, z: number) => boolean, thickness = 1) {
   const blades = tuft(false), herbs = tuft(true);
   const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, vertexColors: true, roughness: 0.91 });
   material.onBeforeCompile = shader => {
@@ -59,7 +60,7 @@ export function meadow(scene: THREE.Scene, world: Ground, blocked: (x: number, z
   };
   const cells = new Map<string, ReturnType<typeof patch>>();
   const pool: ReturnType<typeof patch>[] = [];
-  const capacity = 420;
+  const capacity = Math.round(420 * thickness);
   const patch = () => {
     const grass = new THREE.InstancedMesh(blades, material, capacity);
     const plants = new THREE.InstancedMesh(herbs, material, 56);

@@ -61,3 +61,10 @@ test("ERYRI's scans: weathered, steep ground in cliff rock (three ways), occlusi
   expect(compile(walls).fragmentShader).toMatch(/weathering/); // (weathering alone, a wall's)
   expect(compile(walls).fragmentShader).not.toMatch(/cliffColor/);
 });
+
+test("the photographs' graphics memory: each loaded map's pixels, four bytes, a third more for its smaller copies", async () => {
+  const { photoBytes } = await import("./photo");
+  const sized = (w: number, h: number) => ({ image: { width: w, height: h } });
+  expect(photoBytes([{ color: sized(4096, 4096), normal: sized(2048, 2048), roughness: sized(1024, 1024) }])).toBe(Math.round((4096 * 4096 + 2048 * 2048 + 1024 * 1024) * 4 * (4 / 3)));
+  expect(photoBytes([{ color: sized(0, 0), normal: { image: undefined }, roughness: sized(1, 1) }])).toBe(Math.round(4 * (4 / 3))); // (not loaded yet: none)
+});

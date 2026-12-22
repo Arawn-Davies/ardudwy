@@ -131,3 +131,15 @@ test("ERYRI failing to start: saved back on Classic, and the reason told once on
   expect(takeFallbackNote(store(session))).toBe("a scan wouldn't load");
   expect(takeFallbackNote(store(session)), "told once").toBeUndefined();
 });
+
+test("ERYRI's own settings: scan size, ground cover and detailed trees, set by the presets and read back", () => {
+  expect(PRESETS["ultra low"]).toMatchObject({ eryriTextures: 4, eryriGrass: "off", eryriTrees: 0 });
+  expect(PRESETS.medium).toMatchObject({ eryriTextures: 2, eryriGrass: "standard", eryriTrees: 310 });
+  expect(PRESETS.ultra).toMatchObject({ eryriTextures: 1, eryriGrass: "dense", eryriTrees: 500 });
+  const g = parseGraphics(JSON.stringify({ ...PRESETS.high, eryriTextures: 4, eryriGrass: "off", eryriTrees: 0 }));
+  expect(g).toMatchObject({ eryriTextures: 4, eryriGrass: "off", eryriTrees: 0 });
+  expect(presetOf(g)).toBe("custom");
+  expect(parseGraphics(JSON.stringify({ ...PRESETS.high, eryriTextures: 3, eryriGrass: "jungle", eryriTrees: 9000 }))).toMatchObject({ eryriTextures: 1, eryriGrass: "standard", eryriTrees: 310 });
+  // (a lighter preset never asks more of them than these settings did)
+  expect(lighterThan({ ...PRESETS.high, eryriTextures: 4 }).eryriTextures).toBe(4);
+});

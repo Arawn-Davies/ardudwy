@@ -43,3 +43,10 @@ test("the patches are kept and reused as you move, not made anew", () => {
   grow(step, new THREE.Vector3(0, 8, 0));
   expect(scene.children.length).toBe(made);
 });
+
+test("dense ground cover grows more than standard (Video Settings: Ground cover)", () => {
+  const standard = new THREE.Scene(), dense = new THREE.Scene();
+  grow(meadow(standard, flat, () => false), new THREE.Vector3(0, 8, 0));
+  grow(meadow(dense, flat, () => false, 1.7), new THREE.Vector3(0, 8, 0));
+  expect(count(dense)).toBeGreaterThan(count(standard) * 1.5);
+});

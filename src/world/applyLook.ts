@@ -34,12 +34,14 @@ export function lookPhoto(look: Look, photos: boolean, scans: boolean): { set: s
  * Give a material its look (materials.ts): its photograph when photos are wanted and it has one (ERYRI's scan of
  * it with `scans`), else its surface detail; and name it by the look, for the native bake to tag its meshes with.
  */
-export function applyLook(material: THREE.MeshStandardMaterial, look: Look, photos: boolean, scans = false): void {
+/** `shrink`: ERYRI's scans loaded at 1/shrink their size (Video Settings: Texture quality). */
+export function applyLook(material: THREE.MeshStandardMaterial, look: Look, photos: boolean, scans = false, shrink = 1): void {
   material.name = look;
   const spec = LOOKS[look];
   const photo = lookPhoto(look, photos, scans);
   // (a scan that won't load: ERYRI can't start, and it's back to Classic: render/eryri.ts)
   const failed = scans ? (url: string) => eryriFailed(`${url} wouldn't load`) : undefined;
-  if (photo) addPhoto(material, loadPhotoSet(photo.set, undefined, failed), { ...photo.opts, ...(photo.cliff ? { cliff: loadPhotoSet(photo.cliff, undefined, failed) } : {}) });
+  const size = scans ? shrink : 1;
+  if (photo) addPhoto(material, loadPhotoSet(photo.set, undefined, failed, size), { ...photo.opts, ...(photo.cliff ? { cliff: loadPhotoSet(photo.cliff, undefined, failed, size) } : {}) });
   else if (spec.detail) addDetail(material, makeDetail(spec.detail.kind), spec.detail.metres, spec.detail.strength, spec.detail.from);
 }

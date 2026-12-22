@@ -90,6 +90,7 @@ import { createMenu } from "./ui/menu";
 import { eryri, eryriFailed } from "./render/eryri";
 import { ERYRI_SHADOW, cloudsFor, skyLightScale } from "./render/atmosphere";
 import { meadow } from "./world/meadow";
+import { photoMemory } from "./world/photo";
 import { windTime } from "./world/grove";
 import { type Engine, GRAPHICS_KEY, type Graphics, PRESETS, takeFallbackNote, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
 import { CAR_POUND, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
@@ -2219,6 +2220,9 @@ async function start(): Promise<void> {
       setTimeout(() => location.reload(), 600);
     });
     ui.note("Enhanced environmental detail, physically based materials, cinematic lighting and improved vegetation. Requires more powerful graphics hardware.");
+    ui.cycle<1 | 2 | 4>("Texture quality (ERYRI, after a reload)", [1, 2, 4], (v) => ({ 1: "full", 2: "half", 4: "quarter" })[v], () => gfx.eryriTextures, set("eryriTextures"));
+    ui.cycle<"off" | "standard" | "dense">("Ground cover (ERYRI, after a reload)", ["off", "standard", "dense"], (v) => v, () => gfx.eryriGrass, set("eryriGrass"));
+    ui.cycle<0 | 310 | 500>("Detailed trees (ERYRI, after a reload)", [0, 310, 500], (v) => (v ? `within ${v} m` : "off"), () => gfx.eryriTrees, set("eryriTrees"));
     ui.cycle<0 | 30 | 60>("Frame rate limit", [0, 60, 30], (v) => (v ? `${v} a second` : "off"), () => gfx.frameCap, set("frameCap"));
   }, { under: "options", label: "Video Settings…" });
   /** A vehicle beside you, there and then (God Mode, and the console's spawn). */
@@ -2676,7 +2680,7 @@ async function start(): Promise<void> {
   roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
   // ERYRI: grass and flowers round you on the grassy ground (meadow.ts), off the roads and out of buildings;
   // not made at all on Classic
-  const groundCover = eryri() ? meadow(scene, world, (x, z) => !!(roadIndex && onRoad(x, z, roadIndex)) || !!(obstacles && insideAny(x, z, obstacles))) : undefined;
+  const groundCover = eryri() && gfx.eryriGrass !== "off" ? meadow(scene, world, (x, z) => !!(roadIndex && onRoad(x, z, roadIndex)) || !!(obstacles && insideAny(x, z, obstacles)), gfx.eryriGrass === "dense" ? 1.7 : 1) : undefined;
   // sheep in the fields: flocks over the farmland and meadows, not on a road, in a building or in water
   const flocks = placeSheep(manifest.tiles, manifest.tileSize, world.coverAt, (x, z) =>
     wet(x, z) || (roadIndex ? onRoad(x, z, roadIndex) : false) || (obstacles ? insideAny(x, z, obstacles) : false));
@@ -3715,7 +3719,9 @@ async function start(): Promise<void> {
       const ms = (now - windowStart) / frames;
       const { e, n } = worldToBng(camera.position.x, camera.position.z, manifest.origin);
       overlay.setCombat({ ...combat.view(), sanity: habit.sanity, cash: wallet.cash });
-      overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles, controls.mph(), peopleNear, controls.mode() === "drive" ? controls.car() : controls.player());
+      overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles, controls.mph(), peopleNear, controls.mode() === "drive" ? controls.car() : controls.player(), {
+        calls: renderer.info.render.calls, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length ?? 0, photoMB: photoMemory() / 2 ** 20,
+      });
       frames = 0;
       windowStart = now;
     }

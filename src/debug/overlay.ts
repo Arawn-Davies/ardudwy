@@ -21,7 +21,7 @@ export function showFatal(message: string): void {
 }
 
 export function createOverlay(attribution: string[]): {
-  setStats(fps: number, ms: number, e: number, n: number, height: number, mode: string, triangles: number, mph: number, people: number, at?: { x: number; y: number; z: number }): void;
+  setStats(fps: number, ms: number, e: number, n: number, height: number, mode: string, triangles: number, mph: number, people: number, at?: { x: number; y: number; z: number }, gpu?: { calls: number; geometries: number; textures: number; programs: number; photoMB: number }): void;
   showError(message: string): void;
   /** Health, wanted level, weapon, and the crosshair while on foot. */
   setCombat(view: { health: number; wanted: number; weapon: string; aiming: boolean; sanity?: number; cash?: number }): void;
@@ -83,9 +83,10 @@ export function createOverlay(attribution: string[]): {
       if (noticeTimer) clearTimeout(noticeTimer);
       noticeTimer = setTimeout(() => (notice.style.display = "none"), 4000);
     },
-    setStats(fps, ms, e, n, height, mode, triangles, mph, people, at) {
+    setStats(fps, ms, e, n, height, mode, triangles, mph, people, at, gpu) {
       stats.textContent =
         `${fps.toFixed(0)} fps  ${ms.toFixed(1)} ms  ${(triangles / 1e6).toFixed(2)}M triangles\n` +
+        (gpu ? `${gpu.calls} draws  ${gpu.programs} shaders  ${gpu.geometries} meshes  ${gpu.textures} textures  photos ~${gpu.photoMB.toFixed(0)} MB\n` : "") +
         `E ${e.toFixed(0)}  N ${n.toFixed(0)}\n` +
         (at ? `x ${at.x.toFixed(1)}  y ${at.y.toFixed(1)}  z ${at.z.toFixed(1)}\n` : "") +
         `height ${height.toFixed(0)} m  ` +
