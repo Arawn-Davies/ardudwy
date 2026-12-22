@@ -6,6 +6,8 @@
 
 export type Shadows = "off" | "low" | "medium" | "high" | "ultra";
 export type Surfaces = "plain" | "detail" | "photos";
+/** The renderer: Classic, or ERYRI (experimental: scanned materials, ground cover, weather-driven sky; docs/eryri.md). */
+export type Engine = "classic" | "eryri";
 
 export type Graphics = {
   /** Share of the screen's resolution the game renders at, 0.5 to 1.25 (above 1 is sharper than the screen). */
@@ -29,17 +31,19 @@ export type Graphics = {
   direct: boolean;
   /** Frames drawn a second at most: 30 or 60, or 0 for as many as the screen shows. Steadier than a rate that wanders. */
   frameCap: 0 | 30 | 60;
+  /** Which renderer draws the world. Needs a reload; not part of a preset (as the frame rate limit isn't). */
+  engine: Engine;
 };
 
 export const PRESET_NAMES = ["ultra low", "low", "medium", "high", "ultra"] as const;
 export type PresetName = (typeof PRESET_NAMES)[number];
 
 export const PRESETS: Record<PresetName, Graphics> = {
-  "ultra low": { resolution: 0.5, distance: 0.5, shadows: "off", surfaces: "plain", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard", direct: false, frameCap: 0 },
-  low: { resolution: 0.75, distance: 0.75, shadows: "off", surfaces: "detail", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard", direct: false, frameCap: 0 },
-  medium: { resolution: 1, distance: 1, shadows: "low", surfaces: "detail", antialias: 2, bloom: true, skyLight: true, rooms: 6, trees: "standard", direct: false, frameCap: 0 },
-  high: { resolution: 1, distance: 1, shadows: "medium", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 12, trees: "standard", direct: false, frameCap: 0 },
-  ultra: { resolution: 1.25, distance: 1.5, shadows: "ultra", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 20, trees: "high", direct: false, frameCap: 0 },
+  "ultra low": { resolution: 0.5, distance: 0.5, shadows: "off", surfaces: "plain", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard", direct: false, frameCap: 0, engine: "classic" },
+  low: { resolution: 0.75, distance: 0.75, shadows: "off", surfaces: "detail", antialias: 0, bloom: false, skyLight: false, rooms: 0, trees: "standard", direct: false, frameCap: 0, engine: "classic" },
+  medium: { resolution: 1, distance: 1, shadows: "low", surfaces: "detail", antialias: 2, bloom: true, skyLight: true, rooms: 6, trees: "standard", direct: false, frameCap: 0, engine: "classic" },
+  high: { resolution: 1, distance: 1, shadows: "medium", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 12, trees: "standard", direct: false, frameCap: 0, engine: "classic" },
+  ultra: { resolution: 1.25, distance: 1.5, shadows: "ultra", surfaces: "photos", antialias: 4, bloom: true, skyLight: true, rooms: 20, trees: "high", direct: false, frameCap: 0, engine: "classic" },
 };
 
 /** Shadow map size in pixels for each shadow setting. */
@@ -52,7 +56,7 @@ export function presetOf(g: Graphics): PresetName | "custom" {
   for (const name of PRESET_NAMES) {
     const p = PRESETS[name];
     // (the frame rate limit is kept whatever the preset: it's not part of one)
-    if ((Object.keys(p) as (keyof Graphics)[]).every((k) => k === "frameCap" || p[k] === g[k])) return name;
+    if ((Object.keys(p) as (keyof Graphics)[]).every((k) => k === "frameCap" || k === "engine" || p[k] === g[k])) return name;
   }
   return "custom";
 }
@@ -82,6 +86,7 @@ export function parseGraphics(text: string | null): Graphics {
     trees: pick(o.trees, ["standard", "high"] as const, d.trees),
     direct: typeof o.direct === "boolean" ? o.direct : false,
     frameCap: o.frameCap === 30 || o.frameCap === 60 ? o.frameCap : 0,
+    engine: o.engine === "eryri" ? "eryri" : "classic",
   };
 }
 
@@ -102,6 +107,7 @@ export function startingPreset(userAgent: string, deviceMemory: number | undefin
 
 /** One preset lighter than these settings (a custom set counts as the heaviest preset it reaches). */
 export function lighterThan(g: Graphics): Graphics {
+  if (g.engine === "eryri") return { ...g, engine: "classic" }; // (ERYRI's scans first: the heaviest thing there is)
   const now = presetOf(g);
   let at: number;
   if (now !== "custom") at = PRESET_NAMES.indexOf(now);
@@ -128,7 +134,31 @@ export function lighterThan(g: Graphics): Graphics {
     trees: g.trees === "standard" ? "standard" : p.trees,
     direct: p.direct || g.direct,
     frameCap: g.frameCap,
+    engine: "classic",
   };
+}
+
+type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+const FALLBACK_KEY = "ardudwy-eryri-fallback";
+
+/** ERYRI couldn't start (`reason`): the settings saved back on Classic, and the reason kept to tell on the next start. */
+export function fallBackToClassic(local: Store, session: Store, reason: string): Graphics {
+  const g = { ...parseGraphics(local.getItem(GRAPHICS_KEY)), engine: "classic" as const };
+  try {
+    local.setItem(GRAPHICS_KEY, JSON.stringify(g));
+    session.setItem(FALLBACK_KEY, reason);
+  } catch {
+    /* not kept */
+  }
+  return g;
+}
+
+/** Why ERYRI fell back to Classic last time, once (undefined if it didn't). */
+export function takeFallbackNote(session: Store): string | undefined {
+  const note = session.getItem(FALLBACK_KEY);
+  if (note === null) return undefined;
+  session.removeItem(FALLBACK_KEY);
+  return note;
 }
 
 /** The graphics settings as saved, readable from anywhere (high where there's no storage). */

@@ -87,7 +87,8 @@ import { cheer, prepare as preparePubSounds, smash } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, readPad } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
-import { GRAPHICS_KEY, type Graphics, PRESETS, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
+import { eryri, eryriFailed } from "./render/eryri";
+import { type Engine, GRAPHICS_KEY, type Graphics, PRESETS, takeFallbackNote, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
 import { CAR_POUND, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
 import { GOD_DEFAULTS, type GodState, keepIntact, keepNitrous, parseGod, GOD_KEY } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
@@ -213,7 +214,7 @@ async function start(): Promise<void> {
     } catch {
       /* not kept */
     }
-    showFatal(`The graphics ran out of memory. Restarting on the "${presetOf(lighter)}" preset…`);
+    showFatal(gfx.engine === "eryri" ? "The graphics ran out of memory. Restarting on the Classic renderer…" : `The graphics ran out of memory. Restarting on the "${presetOf(lighter)}" preset…`);
     setTimeout(() => location.reload(), 2500);
   });
   // a minute without losing it: the earlier loss no longer explains anything
@@ -230,6 +231,7 @@ async function start(): Promise<void> {
   // a shader this device can't compile (a custom surface): fall back to plain surfaces after a reload, once
   renderer.debug.onShaderError = (gl, _program, vs, fs) => {
     console.error("shader failed:", gl.getShaderInfoLog(vs) || gl.getShaderInfoLog(fs));
+    if (eryri()) return eryriFailed("a shader this device can't compile"); // (Classic first, before plain surfaces)
     if (gfx.surfaces !== "plain" && !sessionStorage.getItem("ardudwy-shader-fallback")) {
       sessionStorage.setItem("ardudwy-shader-fallback", "1");
       gfx = { ...gfx, surfaces: "plain" };
@@ -465,6 +467,13 @@ async function start(): Promise<void> {
   );
   const overlay = createOverlay(manifest.attribution);
   controls.setTell((text) => overlay.say(text));
+  {
+    const why = takeFallbackNote(sessionStorage);
+    if (why !== undefined) {
+      console.warn("ERYRI fell back to Classic:", why);
+      overlay.say(t("ERYRI couldn't start on this device, so the game is back on the Classic renderer."));
+    }
+  }
   // A newer build ready? Say so quietly; never reload the page from under you.
   {
     const note = document.createElement("div");
@@ -2187,6 +2196,16 @@ async function start(): Promise<void> {
     ui.cycle<Surfaces>("Surfaces (after a reload)", ["plain", "detail", "photos"], (v) => ({ plain: "plain colour", detail: "made-up detail", photos: "photographed" })[v], () => gfx.surfaces, set("surfaces"));
     ui.cycle<"standard" | "high">("Tree detail (after a reload)", ["standard", "high"], (v) => v, () => gfx.trees, set("trees"));
     ui.toggle("Rendering: direct (compatibility)", () => gfx.direct, set("direct"));
+    // the renderer: switched by saving and reloading (the game's kept on leaving: pagehide), as nothing of the
+    // other is loaded until it's chosen
+    ui.cycle<Engine>("Rendering Engine", ["classic", "eryri"], (v) => (v === "eryri" ? "ERYRI (Experimental)" : "Classic (Default)"), () => gfx.engine, (v) => {
+      if (v === gfx.engine) return;
+      gfx = { ...gfx, engine: v };
+      applyGraphics();
+      overlay.say(t("Switching the renderer: reloading…"));
+      setTimeout(() => location.reload(), 600);
+    });
+    ui.note("Enhanced environmental detail, physically based materials, cinematic lighting and improved vegetation. Requires more powerful graphics hardware.");
     ui.cycle<0 | 30 | 60>("Frame rate limit", [0, 60, 30], (v) => (v ? `${v} a second` : "off"), () => gfx.frameCap, set("frameCap"));
   }, { under: "options", label: "Video Settings…" });
   /** A vehicle beside you, there and then (God Mode, and the console's spawn). */

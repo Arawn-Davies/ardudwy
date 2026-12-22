@@ -87,6 +87,14 @@ const ENGINE_CY: Record<string, string> = {
   standard: "safonol",
   "Rendering: direct (compatibility)": "Rendro: uniongyrchol (cydnawsedd)",
   "Frame rate limit": "Terfyn cyfradd fframiau",
+  "Rendering Engine": "Peiriant Rendro",
+  "Classic (Default)": "Clasurol (Diofyn)",
+  "ERYRI (Experimental)": "ERYRI (Arbrofol)",
+  "Enhanced environmental detail, physically based materials, cinematic lighting and improved vegetation. Requires more powerful graphics hardware.":
+    "Manylder amgylcheddol gwell, defnyddiau ffisegol, goleuo sinematig a llystyfiant gwell. Mae angen caledwedd graffeg mwy pwerus.",
+  "Switching the renderer: reloading…": "Newid y rendrwr: ail-lwytho…",
+  "ERYRI couldn't start on this device, so the game is back on the Classic renderer.":
+    "Methodd ERYRI â chychwyn ar y ddyfais hon, felly mae'r gêm yn ôl ar y rendrwr Clasurol.",
   // god mode
   "God Mode": "Modd Duw",
   "God Mode…": "Modd Duw…",
