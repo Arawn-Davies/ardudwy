@@ -354,6 +354,11 @@ async function start(): Promise<void> {
   driver.sit();
   driver.group.position.set(...driverPlace([1, 1, 1]));
   driver.group.visible = false;
+  // your eyes, seated, over where the figure's put (the top of its head, less 10 cm), a little ahead of its face:
+  // the first-person view from your seat (controls.ts)
+  const EYES_UP = new THREE.Box3().setFromObject(driver.group).max.y - 0.1 - driver.group.position.y;
+  const seatEye = new THREE.Vector3();
+  const SEAT_NEAR = 0.05; // (the camera's near plane from your seat: the dashboard half a metre off)
   carMesh.add(driver.group);
   carMesh.traverse((o) => (o.castShadow = true));
   let obstacles: ObstacleIndex | undefined;
@@ -2269,10 +2274,18 @@ async function start(): Promise<void> {
   document.addEventListener("mousemove", (e) => {
     if (wheel.isOpen()) wheel.move(e.movementX, e.movementY);
   });
+  let wheelRolled = 0; // (a trackpad's many small rolls, added up to a mouse wheel's clicks)
   window.addEventListener("wheel", (e) => {
     if (minimap.bigOpen()) minimap.zoomBig(e.deltaY < 0 ? 1 : -1);
     const slot = wheel.isOpen() ? wheel.hovered() : undefined;
     if (slot) combat.cycle(slot, e.deltaY > 0 ? 1 : -1);
+    // otherwise the camera's zoom: driving, nearer or farther (and nearest, into your seat); flying, the view's width
+    if (minimap.bigOpen() || wheel.isOpen() || menu.isOpen()) return;
+    wheelRolled += e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    while (Math.abs(wheelRolled) >= 100) {
+      controls.zoomBy(wheelRolled < 0 ? 1 : -1);
+      wheelRolled -= Math.sign(wheelRolled) * 100;
+    }
   });
   // Weapons lying about, marked on the map with a red star.
   const weaponPickups = loot.weaponPickups;
@@ -2794,7 +2807,14 @@ async function start(): Promise<void> {
     last = now;
     pollPad(now, real);
     controls.update(dt);
-    driver.group.visible = controls.mode() === "drive";
+    driver.group.visible = controls.mode() === "drive" && !controls.firstPerson(); // (from your seat, not your own head)
+    if (!rail) {
+      const near = controls.firstPerson() ? SEAT_NEAR : 1; // (with a railway, set with the carriages' below)
+      if (camera.near !== near) {
+        camera.near = near;
+        camera.updateProjectionMatrix();
+      }
+    }
     // on a bicycle you sit on its saddle (in the middle, over the back wheel), not in the car's
     // right-hand-drive seat that the same figure uses when driving
     // (pedalling: the cranks turned by the distance ridden, the rider's feet on them; bikeMesh.ts)
@@ -2805,6 +2825,7 @@ async function start(): Promise<void> {
       spokes = wheelAfter(spokes, ridden);
       const shown = riderBikes.get(riderPaint);
       driver.group.position.set(0, BIKE_SEAT.y, BIKE_SEAT.z);
+      controls.setSeatEye(undefined); // (no first-person view on a bike)
       if (cycling.motor) {
         // on a motorbike: feet on the pegs, the wheels turning, leaning into the turns (items/motorbikes.ts)
         if (shown) turnMotorbike(shown, spokes);
@@ -2821,6 +2842,8 @@ async function start(): Promise<void> {
     } else {
       driver.group.position.set(...driverPlace(CAR_KINDS[carKind].scale));
       driver.sit();
+      const at = driver.group.position;
+      controls.setSeatEye(seatEye.set(at.x, at.y + EYES_UP, at.z - 0.12));
     }
     {
       // coming down hard off a crest, a wall or a cliff hurts whoever is driving
@@ -3037,10 +3060,10 @@ async function start(): Promise<void> {
     if (sway > 0) {
       const t = now / 1000;
       camera.rotation.z += Math.sin(t * 1.1) * 0.035 * sway;
-      camera.fov = (baseFov * aimZoom + Math.sin(t * 0.6) * 5 * sway) * nitroZoom;
+      camera.fov = (baseFov * aimZoom + Math.sin(t * 0.6) * 5 * sway) * nitroZoom * controls.fovScale();
       camera.updateProjectionMatrix();
-    } else if (camera.fov !== baseFov * aimZoom * nitroZoom) {
-      camera.fov = baseFov * aimZoom * nitroZoom;
+    } else if (camera.fov !== baseFov * aimZoom * nitroZoom * controls.fovScale()) {
+      camera.fov = baseFov * aimZoom * nitroZoom * controls.fovScale(); // (flying, narrowed by the mouse wheel)
       camera.updateProjectionMatrix();
     }
     if (wheel.isOpen()) wheel.draw(combat.slots(), combat.current().id);
@@ -3423,7 +3446,8 @@ async function start(): Promise<void> {
       const me = controls.player();
       const events = trainService!.step(dt, light.lampsOn, (k) => riding?.train === k, riding ? trainService!.pose(riding.train, 0) : controls.player());
       // riding, the camera close in a carriage: its near plane in too (at a metre, the wall beside you vanished)
-      const near = riding ? RIDING_NEAR : 1;
+      // (and from your seat in a car, the dashboard half a metre off: controls.ts)
+      const near = riding ? RIDING_NEAR : controls.firstPerson() ? SEAT_NEAR : 1;
       if (camera.near !== near) {
         camera.near = near;
         camera.updateProjectionMatrix();

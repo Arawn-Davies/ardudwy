@@ -5,6 +5,7 @@ import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } f
 import { keepInside } from "../world/interiors";
 import { type Probe, clearView, easeReach } from "../camera/clearView";
 import { coast, driveStep } from "./drive";
+import { createZoom } from "../camera/zoom";
 import { CHASE_LIFT, CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, stepWalker, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive" | "pilot";
@@ -99,6 +100,15 @@ export function attachControls(
   setPad(p: { x: number; y: number; throttle: number; brake: number }): void;
   /** Turn the view by (dx, dy), in the same units as mouse movement. */
   lookBy(dx: number, dy: number): void;
+  /** The mouse wheel: +1 a click in, -1 out. Driving, the chase camera nearer or farther (and, nearest, into your
+   * seat); flying, the view narrower or wider. */
+  zoomBy(steps: number): void;
+  /** Flying, how much narrower than usual the view is (1: as usual). */
+  fovScale(): number;
+  /** Driving, from your seat. */
+  firstPerson(): boolean;
+  /** Your eyes at the wheel, in the car's own frame, for the first-person view; none (a bike) for none. */
+  setSeatEye(eye: THREE.Vector3 | undefined): void;
   /** Look speed and whether up is down, for mouse and controller alike. */
   setLook(sensitivity: number, invertY: boolean): void;
   restore(state: ControlState): void;
@@ -163,6 +173,10 @@ export function attachControls(
   let invert = 1;
   let car: Car | undefined;
   let look = 0; // how far the chase camera is swung round from the car's heading
+  // the mouse wheel's zoom: driving, on the chase camera's distance (and into your seat); flying, on the view's width
+  const driveZoom = createZoom({ min: 0.4, max: 2.5, firstPerson: true });
+  const flyZoom = createZoom({ min: 0.15, max: 1 });
+  let seatEye: THREE.Vector3 | undefined = new THREE.Vector3(0.36, 1.2, 0.1);
   camera.rotation.order = "YXZ";
   figure.visible = false;
   carMesh.visible = false;
@@ -437,6 +451,16 @@ export function attachControls(
     lookBy: (dx, dy) => {
       if (!lookHeld) turn(dx, dy, 1); // a controller's reading has already had invert applied
     },
+    zoomBy: (steps: number) => {
+      if (mode === "drive") driveZoom.by(steps);
+      else if (mode === "fly") flyZoom.by(steps);
+    },
+    fovScale: () => (mode === "fly" ? flyZoom.now() : 1),
+    firstPerson: () => mode === "drive" && driveZoom.firstPerson(),
+    setSeatEye: (eye: THREE.Vector3 | undefined) => {
+      seatEye = eye;
+      driveZoom.allowFirstPerson(!!eye);
+    },
     setLook: (s, inv) => {
       sensitivity = s;
       invert = inv ? -1 : 1;
@@ -584,12 +608,28 @@ export function attachControls(
         carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean)); // the body on its springs
       }
       if (mode === "pilot") return; // the game flies the aircraft and its camera
+      const inside = mode === "drive" && !!car && driveZoom.firstPerson() && !!seatEye; // (the near plane in: main.ts)
+      const zoomed = driveZoom.step(dt);
+      flyZoom.step(dt);
       if (mode === "drive" && car) {
+        // the arrow keys swing the camera round the car and tilt it (as the mouse does; they don't steer)
+        const turnX = axis("ArrowRight", "ArrowLeft"), tiltY = axis("ArrowUp", "ArrowDown");
+        if (turnX || tiltY) {
+          look -= turnX * KEY_TURN * dt;
+          pitch += tiltY * KEY_TILT * dt;
+        }
         yaw = car.heading + look;
-        pitch = Math.min(0.2, Math.max(-0.7, pitch));
-        p.copy(chaseCamera(car, yaw, pitch, CHASE_DISTANCE, CHASE_LIFT));
-        keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
-        clearOut({ x: car.x, y: car.y + 1.2, z: car.z }, p, dt); // (not through a wall, a bank or a bus behind)
+        if (inside) {
+          // from your seat: your eyes, where the car's carried them
+          pitch = Math.min(0.6, Math.max(-0.9, pitch));
+          carMesh.updateMatrixWorld();
+          p.copy(carMesh.localToWorld(seatEye!.clone()));
+        } else {
+          pitch = Math.min(0.2, Math.max(-0.7, pitch));
+          p.copy(chaseCamera(car, yaw, pitch, CHASE_DISTANCE * zoomed, CHASE_LIFT));
+          keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
+          clearOut({ x: car.x, y: car.y + 1.2, z: car.z }, p, dt); // (not through a wall, a bank or a bus behind)
+        }
       } else if (mode === "fly") {
         // the arrow keys turn and tilt the view, as on foot
         const turnX = axis("ArrowRight", "ArrowLeft"), tiltY = axis("ArrowUp", "ArrowDown");
