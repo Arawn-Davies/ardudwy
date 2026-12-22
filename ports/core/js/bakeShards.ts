@@ -1,11 +1,12 @@
 /**
- * The native bake in shards: several processes, each the whole world loaded, each baking the chunks of a band of the
- * map's tile rows (one process baked a county's 139,000 tiles one after another, on one core, for hours).
+ * The native bake in shards: several processes, each the whole world loaded but only its own tiles' ground stand-ins
+ * built, each baking a band of the map's tile rows (one process baked a county's 139,000 tiles one after another, on
+ * one core, for hours; and every tile's stand-in in every shard ran a 32 GB Mac out of memory at four).
  *
- * Every shard builds the same first units (the ground's stand-ins, the backdrop, what's always drawn: `pre` of them,
- * `preBytes` of pack), the first shard alone writing them; then each its own chunks, into its own pack files. The
- * first shard joins the others' on (mergeShard): their files are more parts of the one pack (no bytes copied), their
- * units' blocks past the shared start moved after what's packed before them, their own stand-ins renumbered.
+ * Every shard builds the same first units (what's always drawn, the backdrop, water: `pre` of them, `preBytes` of
+ * pack), the first shard alone writing them; then each its own tiles' stand-ins and chunks, into its own pack files.
+ * The first shard joins the others' on (mergeShard): their files are more parts of the one pack (no bytes copied),
+ * their units' blocks past the shared start moved after what's packed before them, their own stand-ins renumbered.
  */
 
 type Block = [number, number, number];

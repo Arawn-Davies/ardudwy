@@ -247,6 +247,10 @@ export async function loadWorld(
     farStandIns?: boolean;
     /** Metres round you the far level's stand-ins are built (beyond: the backdrop). 20 km if not given. */
     farRange?: number;
+    /** The tiles whose stand-ins (4 m and far) are built, every sector held (a native bake's shard: its own band's,
+     * each stand-in a mesh of its own and every tile's held a county's gigabytes). All of them if not given. Every
+     * tile's heights are held either way. */
+    standInTiles?: (tx: number, tz: number) => boolean;
   } = {},
 ): Promise<LoadResult> {
   const group = new THREE.Group();
@@ -475,7 +479,7 @@ export async function loadWorld(
         const cov = covers?.subarray(k * cper, (k + 1) * cper);
         if (cov) farCovers.set(key, cov);
         // (the bake's: every tile's stand-in now; the web game's: those within the far range, as you go, farSet)
-        if (!sectoredGround) farStandIn(t, farTiles);
+        if (!sectoredGround && (!opts.standInTiles || opts.standInTiles(t.tx, t.tz))) farStandIn(t, farTiles);
       });
     } catch (e) {
       // (said so, and the whole 4 m file read instead, as a world without a far level: no ground lost)
@@ -518,6 +522,7 @@ export async function loadWorld(
           coarseCovers.set(key, covers.subarray(k * per2, (k + 1) * per2));
           coverSamples = cc.samples;
         }
+        if (opts.standInTiles && !opts.standInTiles(t.tx, t.tz)) return;
         const colour =
           covers && cc && manifest.cover
             ? coverColourer(covers.subarray(k * per2, (k + 1) * per2), cc.samples, (c.samples - 1) / (cc.samples - 1), manifest.cover.classes, COVER_VARIATION)

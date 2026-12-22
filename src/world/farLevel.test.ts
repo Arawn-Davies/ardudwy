@@ -116,6 +116,19 @@ test("for the native bake (every sector held, farStandIns): the whole 4 m file a
   }
 });
 
+test("a bake shard's world (standInTiles): only its own tiles' stand-ins, both levels, but every tile's heights", async () => {
+  const world = await loadWorld(far, "world/", farFetch([]), { x: 0, z: 0 }, { farStandIns: true, standInTiles: (tx) => tx < 10 });
+  for (const k of ["0_0", "1_0"]) {
+    expect(world.group.getObjectByName(`tile:${k}:coarse`)).toBeDefined();
+    expect(world.group.getObjectByName(`tile:${k}:far`)).toBeDefined();
+  }
+  for (const k of ["10_0", "16_0", "1000_0"]) {
+    expect(world.group.getObjectByName(`tile:${k}:coarse`)).toBeUndefined();
+    expect(world.group.getObjectByName(`tile:${k}:far`)).toBeUndefined();
+  }
+  expect(world.groundHeight(4001, 1)).toBeCloseTo(60, 1); // (a tile without its stand-in: its 4 m heights still held)
+});
+
 test("the far level is built only within its range of you (the rest is the backdrop's), and follows you", async () => {
   const world = await loadWorld(far, "world/", farFetch([]), { x: 0, z: 0 }, { sectorRadius: 0, farRange: 1000 });
   expect(world.group.getObjectByName("tile:1000_0:far")).toBeUndefined(); // (4 km off)

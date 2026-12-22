@@ -257,7 +257,13 @@ if (process.argv[5] === "switch") {
 const t0 = Date.now();
 const manifest = parseManifest(JSON.parse(readFileSync(root + WORLD + "manifest.json", "utf8")));
 const first = manifest.tiles[0];
-const world = await loadWorld(manifest, WORLD, fetchBuf, { x: 0, z: 0 }, { farStandIns: true });
+// this shard's tile rows (bakeShards.ts), and only their ground's stand-ins built: every tile's, in every shard,
+// were each a mesh of its own (a county's 139,000 tiles: gigabytes a shard, and four shards ran a 32 GB Mac out)
+const band = bandOf(manifest.tiles.map((t) => t.tz), SHARD.n);
+const world = await loadWorld(manifest, WORLD, fetchBuf, { x: 0, z: 0 }, {
+  farStandIns: true,
+  ...(SHARD.n > 1 ? { standInTiles: (_tx: number, tz: number) => band(tz) === SHARD.k } : {}),
+});
 // a layer that failed to load (the web game shows it and plays on) is a failed bake: never a world baked without
 // its buildings, walls or water (a county's buildings once overflowed the stack, and baked as none)
 if (world.failed.length) {
@@ -295,12 +301,25 @@ world.group.updateMatrixWorld(true);
 }
 
 
-// what's there from the start: the coarse ground (each tile's stand-in), the backdrop, water, bridges...
+// what's there from the start: the backdrop, water, bridges... (the shared start, the same in every shard); then the
+// coarse ground, each of this shard's tiles' stand-in a unit of its own (bakeShards.ts)
 const units: Unit[] = [];
 const standIns = new Map<THREE.Object3D, number>();
 for (const c of world.chunks) if (c.standIn && !standIns.has(c.standIn)) standIns.set(c.standIn, -1);
 const always: Unit = { kind: "always", meshes: [] };
 units.push(always);
+const farGround = (o: THREE.Object3D) => /^tile:.*:far$/.test(o.name);
+const ground = (o: THREE.Object3D) => standIns.has(o) || /^tile:.*:coarse$/.test(o.name);
+for (const child of world.group.children) if (!farGround(child) && !ground(child)) walk(child, always.meshes, undefined);
+
+// the shared start, as every shard builds it; a later shard writes from here on, into its own files
+const preUnits = units.length;
+const preBytes = packed;
+if (discard) {
+  discard = false;
+  parts[0].at = packed;
+  pack = openSync(out + parts[0].file, "w");
+}
 // The ground beyond the chunks, by distance (a world with a far level): each tile's 8 m stand-in within GROUND_RANGE
 // of you, its 16 m one within FAR_RANGE (hidden where the 8 m one is), the backdrop beyond. Without a far level, the
 // 8 m everywhere, always (an older world). The Switch's nearer, for its memory.
@@ -312,34 +331,23 @@ const tileCentre = (name: string) => {
 };
 const farUnits = new Map<string, number>(); // each tile's far stand-in's unit, by tile key
 for (const child of world.group.children)
-  if (/^tile:.*:far$/.test(child.name)) {
+  if (farGround(child)) {
     const u: Unit = { kind: "standin", key: child.name, ...tileCentre(child.name), range: FAR_RANGE, meshes: [] };
     walk(child, u.meshes, undefined);
     farUnits.set(child.name.split(":")[1], units.length);
     units.push(u);
   }
-for (const child of world.group.children) {
-  if (/^tile:.*:far$/.test(child.name)) continue;
-  if (standIns.has(child) || /^tile:.*:coarse$/.test(child.name)) {
+for (const child of world.group.children)
+  if (!farGround(child) && ground(child)) {
     const far = farUnits.get(child.name.split(":")[1]);
     const u: Unit = far === undefined ? { kind: "standin", key: child.name, meshes: [] } : { kind: "standin", key: child.name, ...tileCentre(child.name), range: GROUND_RANGE, standIn: far, meshes: [] };
     walk(child, u.meshes, undefined);
     standIns.set(child, units.length);
     units.push(u);
-  } else walk(child, always.meshes, undefined);
-}
+  }
 if (farUnits.size) console.log(`ground: ${farUnits.size} tiles' 8 m within ${GROUND_RANGE} m, 16 m within ${FAR_RANGE} m`);
 
-// the shared start, as every shard builds it; a later shard writes from here on, into its own files
-const preUnits = units.length;
-const preBytes = packed;
-if (discard) {
-  discard = false;
-  parts[0].at = packed;
-  pack = openSync(out + parts[0].file, "w");
-}
-// this shard's tile rows, and the chunks whose middles are in them (every chunk, in one shard: bakeShards.ts)
-const band = bandOf(manifest.tiles.map((t) => t.tz), SHARD.n);
+// the chunks whose middles are in this shard's rows (every chunk, in one shard)
 const mine = (c: { z: number }) => band(Math.floor(c.z / manifest.tileSize)) === SHARD.k;
 if (SHARD.n > 1) console.log(`shard ${SHARD.k} of ${SHARD.n}: ${manifest.tiles.filter((t) => band(t.tz) === SHARD.k).length} tiles`);
 // every chunk, built once and freed: walk the tiles so the detailed ground near each is loaded first
