@@ -241,3 +241,24 @@ def test_a_square_house_with_a_porch_gets_a_rectangle_along_its_walls(tmp_path):
     (e0, n0), (e1, n1) = found[:2]
     turned = np.degrees(np.arctan2(n1 - n0, e1 - e0)) % 90
     assert min(turned, 90 - turned) < 7
+
+
+def test_a_pieces_grids_are_let_go_when_its_done(tmp_path):
+    """A county is 240 pieces of 4 km, gigabytes of grids each few: held after (by a function that calls itself, which
+    Python only frees when it next looks for such loops), they filled the machine by the eightieth."""
+    import gc
+    import tracemalloc
+
+    dsm, dtm = rasters(tmp_path, lambda s: gable(s, 50, 60, 8, 12))
+    find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[])  # (what's kept for good, kept)
+    gc.collect()
+    gc.disable()
+    try:
+        tracemalloc.start()
+        for _ in range(3):
+            assert len(find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[])) == 1
+        held = tracemalloc.get_traced_memory()[0]
+    finally:
+        tracemalloc.stop()
+        gc.enable()
+    assert held < 200 * 200 * 8  # less than one of its grids

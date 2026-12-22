@@ -170,33 +170,7 @@ def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=()
     found = []
     cut_w, cut_s, cut_e, cut_n = inner
 
-    def judge(cells: list, splits: int) -> None:
-        if not MIN_AREA <= len(cells) <= MAX_AREA:
-            return
-        js = np.array([c[0] for c in cells])
-        is_ = np.array([c[1] for c in cells])
-        outline, fill = _rectangle(ee[js, is_], nn[js, is_])
-        if fill < MIN_FILL:
-            for part in _pull_apart(cells) if splits else ():
-                judge(part, splits - 1)
-            return
-        j0, j1 = max(0, js.min() - 2), min(rows, js.max() + 3)
-        i0, i1 = max(0, is_.min() - 2), min(cols, is_.max() + 3)
-        box = (slice(j0, j1), slice(i0, i1))
-        standing = inside(outline, ee[box], nn[box]) & tall[box]
-        if not standing.any():
-            return
-        if float(np.median(above[box][standing])) > MAX_HEIGHT:
-            return
-        if float((curve[box][standing] < FLAT_CURVE).mean()) < MIN_FLAT:
-            return
-        ce = sum(q[0] for q in outline[:4]) / 4
-        cn = sum(q[1] for q in outline[:4]) / 4
-        if any(e0 <= ce <= e1 and n0 <= cn <= n1 and inside_area(a, holes, np.array([ce]), np.array([cn]))[0]
-               for e0, e1, n0, n1, a, holes in boxed):
-            return
-        found.append(outline)
-
+    groups = []  # to judge, and how many times over each may still be pulled apart
     for cells in _components(roof):
         if not MIN_AREA <= len(cells) <= MAX_AREA:
             continue
@@ -204,7 +178,33 @@ def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=()
         is_ = [c[1] for c in cells]
         if (cut_w and min(is_) == 0) or (cut_e and max(is_) == cols - 1) or (cut_n and min(js) == 0) or (cut_s and max(js) == rows - 1):
             continue
-        judge(cells, SPLITS)
+        groups.append((cells, SPLITS))
+    while groups:
+        cells, splits = groups.pop()
+        if not MIN_AREA <= len(cells) <= MAX_AREA:
+            continue
+        js = np.array([c[0] for c in cells])
+        is_ = np.array([c[1] for c in cells])
+        outline, fill = _rectangle(ee[js, is_], nn[js, is_])
+        if fill < MIN_FILL:
+            groups += [(part, splits - 1) for part in _pull_apart(cells)] if splits else []
+            continue
+        j0, j1 = max(0, js.min() - 2), min(rows, js.max() + 3)
+        i0, i1 = max(0, is_.min() - 2), min(cols, is_.max() + 3)
+        box = (slice(j0, j1), slice(i0, i1))
+        standing = inside(outline, ee[box], nn[box]) & tall[box]
+        if not standing.any():
+            continue
+        if float(np.median(above[box][standing])) > MAX_HEIGHT:
+            continue
+        if float((curve[box][standing] < FLAT_CURVE).mean()) < MIN_FLAT:
+            continue
+        ce = sum(q[0] for q in outline[:4]) / 4
+        cn = sum(q[1] for q in outline[:4]) / 4
+        if any(e0 <= ce <= e1 and n0 <= cn <= n1 and inside_area(a, holes, np.array([ce]), np.array([cn]))[0]
+               for e0, e1, n0, n1, a, holes in boxed):
+            continue
+        found.append(outline)
     found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
     return found
 
