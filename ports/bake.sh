@@ -36,6 +36,8 @@ if [ -z "$FORCE" ] && [ -f "$OUT/pack.json" ] && [ -z "$(find "$WORLD" ports/cor
   exit 0
 fi
 npx vite build --config ports/core/js/bake.config.ts >/dev/null
+# the meshes are deflated on libuv's threads (bake.ts, put): eight, not its four
+export UV_THREADPOOL_SIZE=${UV_THREADPOOL_SIZE:-8}
 # (another region's own scenery isn't captured yet: none, rather than Ardudwy's railway and lamps in it)
 EXTRAS=ports/build/extras.json
 [ -n "$REGION" ] && EXTRAS=ports/build/extras-$REGION.json

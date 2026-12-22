@@ -762,7 +762,8 @@ export async function loadWorld(
         const chunk: Chunk = { build: fineBuild(t, heights, colour), parent: group, ...centreOf(t), range: fineRange, standIn: coarseStandIns.get(key) };
         // whatever was built on this tile's coarse heights meanwhile (far-off buildings, or roads and walls
         // after a failed fetch) is built again on the detailed ones
-        for (const c of chunks) if ((c.tile === key || c.tiles?.has(key)) && c.object) free(c);
+        // (only the built ones can need it: the list's `live`, not every chunk in a county, a fetch at a time)
+        for (const c of (chunks as ChunkList).live) if ((c.tile === key || c.tiles?.has(key)) && c.object) free(c);
         chunks.push(chunk);
         fineChunks.set(key, chunk);
       })
@@ -895,6 +896,12 @@ export async function loadWorld(
     const top = d !== undefined && d > g ? d : g;
     const pl = platforms ? deckAt(platforms, x, z) : undefined;
     return pl !== undefined && pl > top ? pl : top;
+  };
+  /** The height a road's bridge carries it at: its deck, whatever passes under it (groundHeight there is the way's). */
+  const bridgeHeight = (x: number, z: number) => {
+    const g = terrainHeight(x, z);
+    const d = roadBridges ? deckAt(roadBridges, x, z) : undefined;
+    return d !== undefined && d > g ? d : g;
   };
   /** The height the railway runs at: the terrain, or a railway bridge's deck (never a road bridge's). */
   const railHeight = (x: number, z: number) => {
@@ -1123,7 +1130,7 @@ export async function loadWorld(
             const material = roadMaterials[surface];
             for (const [key, list] of byTile(some)) {
               const build = () => {
-                const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT), material);
+                const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT, bridgeHeight), material);
                 mesh.name = `roads:${surface}:${key}`;
                 return shade(mesh);
               };

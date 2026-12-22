@@ -12,9 +12,9 @@
  */
 import "./regionArg"; // (first: the region baked, before anything reads it)
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync, writeSync, closeSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync, writeFileSync, writeSync, closeSync } from "node:fs";
 import { createInterface } from "node:readline";
-import { deflateSync } from "node:zlib";
+import { deflate, deflateSync } from "node:zlib";
 import * as THREE from "three";
 import { polyfill } from "../../../src/shared/portWorld";
 import { SOLID_CHUNK, buildObstacleIndex, insideAny } from "../../../src/world/obstacles";
@@ -33,11 +33,12 @@ import { encodePng } from "./mapPng";
 import { rasterMap } from "./mapRaster";
 import { writeMapShapes } from "./mapShapes";
 import type { Chunk } from "../../../src/world/chunks";
-import { free } from "../../../src/world/chunks";
+import { ChunkList, free } from "../../../src/world/chunks";
 import { LOOKS, type Look, lookOf } from "../../../src/world/materials";
 import { region } from "../../../src/region/active";
 import { makeDetail } from "../../../src/world/surfaces";
 import { eryriLookTable } from "../../../src/world/applyLook";
+import { WIDE, piecesByTile, tooWide } from "./pieces";
 import { bandOf, mergeShard, shardHold, shardOf, type ShardOut } from "./bakeShards";
 
 const [root, out] = [process.argv[2] ?? "public/", process.argv[3] ?? "ports/build/world/"];
@@ -127,54 +128,42 @@ let discard = SHARD.k > 0;
 let packed = 0;
 let raw = 0;
 const shared = new Map<string, Block>(); // identical blocks are stored once
+// Each block's deflated on libuv's threads (zlib's own, as deflateSync: the same bytes), and written, and given its
+// place, strictly in the order put() was called (drain): the pack is what it was deflated one at a time, on one core.
+// A block's place is known once drained, so nothing reads one before (the shards' start, closing the pack).
+const queue: { z: Promise<Buffer>; block: Block; discard: boolean }[] = [];
 const put = (bytes: Uint8Array): Block => {
   const key = createHash("sha1").update(bytes).digest("hex");
   const seen = shared.get(key);
   if (seen) return seen;
-  const z = deflateSync(bytes, { level: 6 });
-  if (!discard) {
-    if (packed > parts[parts.length - 1].at && packed - parts[parts.length - 1].at + z.length > PART_LIMIT) {
-      closeSync(pack);
-      parts.push({ file: partName(parts.length), at: packed });
-      pack = openSync(out + parts[parts.length - 1].file, "w");
-    }
-    writeSync(pack, z);
-  }
-  const block: Block = [packed, z.length, bytes.length];
-  packed += z.length;
+  const block: Block = [0, 0, bytes.length];
+  const z = new Promise<Buffer>((ok, fail) => deflate(bytes, { level: 6 }, (e, b) => (e ? fail(e) : ok(b))));
+  queue.push({ z, block, discard });
   raw += bytes.length;
   shared.set(key, block);
   return block;
 };
+/** Write blocks out, in order, until at most `keep` are still being deflated. */
+const drain = async (keep: number) => {
+  while (queue.length > keep) {
+    const { z: pending, block, discard: dropped } = queue[0];
+    const z = await pending;
+    queue.shift();
+    if (!dropped) {
+      if (packed > parts[parts.length - 1].at && packed - parts[parts.length - 1].at + z.length > PART_LIMIT) {
+        closeSync(pack);
+        parts.push({ file: partName(parts.length), at: packed });
+        pack = openSync(out + parts[parts.length - 1].file, "w");
+      }
+      writeSync(pack, z);
+    }
+    block[0] = packed;
+    block[1] = z.length;
+    packed += z.length;
+  }
+};
 
 /** A mesh's arrays, each a deflated block (see MeshEntry), and its place in the world. */
-/** `g`'s triangles in a geometry for each tile their middles are in (positions and normals; unindexed). */
-function piecesByTile(g: THREE.BufferGeometry, tileSize: number): THREE.BufferGeometry[] {
-  const flat = g.index ? g.toNonIndexed() : g;
-  const pos = flat.getAttribute("position"), nor = flat.getAttribute("normal");
-  const byTile = new Map<string, number[]>();
-  for (let t = 0; t + 2 < pos.count; t += 3) {
-    const x = (pos.getX(t) + pos.getX(t + 1) + pos.getX(t + 2)) / 3, z = (pos.getZ(t) + pos.getZ(t + 1) + pos.getZ(t + 2)) / 3;
-    const key = `${Math.floor(x / tileSize)}_${Math.floor(z / tileSize)}`;
-    (byTile.get(key) ?? byTile.set(key, []).get(key)!).push(t);
-  }
-  return [...byTile.values()].map((tris) => {
-    const p = new Float32Array(tris.length * 9), n = new Float32Array(tris.length * 9);
-    tris.forEach((t, k) => {
-      for (let v = 0; v < 3; v++)
-        for (let c = 0; c < 3; c++) {
-          p[k * 9 + v * 3 + c] = pos.getComponent(t + v, c);
-          if (nor) n[k * 9 + v * 3 + c] = nor.getComponent(t + v, c);
-        }
-    });
-    const piece = new THREE.BufferGeometry();
-    piece.setAttribute("position", new THREE.BufferAttribute(p, 3));
-    if (nor) piece.setAttribute("normal", new THREE.BufferAttribute(n, 3));
-    else piece.computeVertexNormals();
-    return piece;
-  });
-}
-
 function packMesh(m: THREE.Mesh, extra: Partial<MeshEntry>): MeshEntry | undefined {
   const g = m.geometry as THREE.BufferGeometry;
   const pos = g?.getAttribute("position");
@@ -266,8 +255,22 @@ function walk(o: THREE.Object3D, into: MeshEntry[], at: { x: number; z: number }
     if (lod) extra.lod = lod;
     if (/:trim:/.test(o.name) && at) extra.near = [at.x, at.z, TRIM_RANGE];
     else if (!o.visible) extra.hidden = true;
-    const e = packMesh(o as THREE.Mesh, extra);
-    if (e) into.push(e);
+    const m = o as THREE.Mesh;
+    // (the county's bridges and its water, each one mesh: in pieces, or their positions' steps were a metre: pieces.ts)
+    if (/^(bridges|water)$/.test(m.name) && tooWide(m.geometry))
+      for (const g of piecesByTile(m.geometry, WIDE)) {
+        const piece = new THREE.Mesh(g, m.material);
+        piece.name = m.name;
+        piece.matrixAutoUpdate = false;
+        piece.matrix.copy(m.matrixWorld);
+        const e = packMesh(piece, extra);
+        if (e) into.push(e);
+        g.dispose();
+      }
+    else {
+      const e = packMesh(m, extra);
+      if (e) into.push(e);
+    }
   }
   for (const c of o.children) walk(c, into, at, lod);
 }
@@ -352,6 +355,7 @@ if (SHARD.k === 0) for (const child of world.group.children) if (!farGround(chil
 // the shared start, the first's (a later shard's: none, every block of its own); a later shard writes from here
 // on, into its own files
 const preUnits = units.length;
+await drain(0);
 const preBytes = packed;
 if (discard) {
   discard = false;
@@ -389,7 +393,9 @@ if (farUnits.size) console.log(`ground: ${farUnits.size} tiles' 8 m within ${GRO
 const mine = (c: { z: number }) => band(Math.floor(c.z / manifest.tileSize)) === SHARD.k;
 if (SHARD.n > 1) console.log(`shard ${SHARD.k} of ${SHARD.n}: ${manifest.tiles.filter((t) => band(t.tz) === SHARD.k).length} tiles`);
 // every chunk, built once and freed: walk the tiles so the detailed ground near each is loaded first
-const done = new Set<Chunk>();
+// (weakly: a chunk dropped from the world, its detailed tile gone behind, is never baked again, and was kept, with
+// its heights, for the rest of the bake: a county's were tens of GB)
+const done = new WeakSet<Chunk>();
 const doneStandIns = new Set<THREE.Object3D>(); // a tile's detailed ground, once (it's dropped and fetched again as we move)
 const order = [...manifest.tiles].sort((a, b) => a.tz - b.tz || (a.tz % 2 ? b.tx - a.tx : a.tx - b.tx));
 const centre = (t: { tx: number; tz: number }) => {
@@ -427,7 +433,44 @@ const bakeChunk = (c: Chunk) => {
   units.push(u);
   free(c);
 };
+// the chunks within a tile and a half of (x, z), in the list's order (the order they're baked in, and so the
+// pack's): through its index, not every chunk in a county twice a step for each of its 100,000 tiles
+const nearTile = (x: number, z: number): Chunk[] => {
+  const reach = manifest.tileSize * 1.5;
+  const list = world.chunks;
+  if (!(list instanceof ChunkList)) return list.filter((c) => Math.hypot(c.x - x, c.z - z) <= reach);
+  return [...list.near(x, z, reach)].filter((c) => list.order.has(c) && Math.hypot(c.x - x, c.z - z) <= reach).sort((a, b) => list.order.get(a)! - list.order.get(b)!);
+};
 let n = 0;
+// (what the process holds, by kind: the heap's objects, the buffers outside it, all resident)
+const memory = () => {
+  const m = process.memoryUsage();
+  const g = (b: number) => (b / 1073741824).toFixed(1);
+  return `; heap ${g(m.heapUsed)} GB, buffers ${g(m.arrayBuffers)} GB, external ${g(m.external)} GB, resident ${g(m.rss)} GB`;
+};
+// the floor, on a 2 m grid over each tile, as the tiles' heights are encoded: taken as the walk stands on each of
+// the shard's own tiles, its detailed ground there already (a walk of the whole county again afterwards, in one
+// process, for its 139,000 tiles' heights, was the bake's longest part), into floor-sK.bin: a u32 tile (its place in
+// the manifest's list) and its per x per u16 heights, a tile after another
+const per = manifest.tileSize / FLOOR_STEP + 1;
+const tileIndex = new Map(manifest.tiles.map((t, k) => [t, k] as const));
+const floorOf = (t: (typeof manifest.tiles)[number]) => {
+  const o = tileOrigin(t.tx, t.tz, manifest.tileSize);
+  const f = new Uint16Array(per * per);
+  for (let j = 0; j < per; j++)
+    for (let i = 0; i < per; i++) {
+      // (the last row and column from this tile's own heights: at o + tileSize exactly they'd be the
+      // neighbour's, perhaps still coarse, or the backdrop 5 m below at the edge of the detailed areas)
+      const edge = manifest.tileSize - 1e-3;
+      const h = world.floorHeight(o.x + Math.min(i * FLOOR_STEP, edge), o.z + Math.min(j * FLOOR_STEP, edge));
+      f[j * per + i] = Math.max(0, Math.min(65535, Math.round((h - manifest.height.offset) / manifest.height.scale)));
+    }
+  return f;
+};
+const floorFile = (k: number) => out + `floor-s${k}.bin`;
+const floorOut = openSync(floorFile(SHARD.k), "w");
+let floors = 0;
+const DEFLATING = 512; // blocks left deflating as the walk goes on (the threads' work in hand)
 // (a shard walks the rows before its own first, baking nothing there: what's loaded round its first rows is then
 // what it was for the one process walking them all; the detailed ground is dropped 2.3 km behind, nine rows)
 const WALK_BEFORE = 10;
@@ -439,17 +482,27 @@ for (const t of order) {
   for (let k = 0; k < 50; k++) {
     world.update(x, z);
     await settle();
-    if (world.chunks.every((c) => done.has(c) || Math.hypot(c.x - x, c.z - z) > manifest.tileSize * 1.5 || !c.ready || c.ready())) break;
+    if (nearTile(x, z).every((c) => done.has(c) || !c.ready || c.ready())) break;
   }
   if (walkOnly) continue;
-  for (const c of world.chunks) if (!done.has(c) && mine(c) && Math.hypot(c.x - x, c.z - z) <= manifest.tileSize * 1.5 && (!c.ready || c.ready())) bakeChunk(c);
-  if (++n % 100 === 0) console.log(`${n}/${order.length} tiles, ${units.length} units, ${(packed / 1048576).toFixed(0)} MB`);
+  for (const c of nearTile(x, z)) if (!done.has(c) && mine(c) && (!c.ready || c.ready())) bakeChunk(c);
+  // (not yet detailed here: left for the end, which waits for it)
+  if (world.detailed(t.tx, t.tz)) {
+    writeSync(floorOut, new Uint32Array([tileIndex.get(t)!]));
+    writeSync(floorOut, floorOf(t));
+    floors++;
+  }
+  await drain(DEFLATING);
+  if (++n % 100 === 0) console.log(`${n}/${order.length} tiles, ${units.length} units, ${(packed / 1048576).toFixed(0)} MB${memory()}`);
 }
 const left = world.chunks.filter((c) => !done.has(c) && mine(c));
 for (const c of left) bakeChunk(c);
 
 // a later shard: its own units (one JSON line each: a county's are hundreds of MB, never one string) and where its
 // blocks are, for the first to join on; the rest (the extras, the floor, the map...) is the first's
+await drain(0);
+closeSync(floorOut);
+console.log(`floor: ${floors} tiles taken on the walk`);
 if (SHARD.k > 0) {
   closeSync(pack);
   const fd = openSync(out + `shard-${SHARD.k}.units`, "w");
@@ -549,6 +602,7 @@ try {
   console.log(`extras: none (${extrasFile}: ${(e as Error).message}); run ports/capture.sh for the railway, lamps and the rest`);
 }
 if (extras) console.log(`extras: ${extras} from ${extrasFile}`);
+await drain(0);
 closeSync(pack);
 
 /**
@@ -586,10 +640,26 @@ function encodeSolids(solids: number[][], built: number, fenced: number, tops: n
   return buf;
 }
 
-// the floor, on a 2 m grid over each tile, as the tiles' heights are encoded
-const per = manifest.tileSize / FLOOR_STEP + 1;
+// the floor: each shard's, as their walks took it (a shard's once its .json is there, written after its floor), then
+// the tiles none did, their detailed ground waited for here
 const floor = new Uint16Array(manifest.tiles.length * per * per);
+const floored = new Uint8Array(manifest.tiles.length);
+for (let k = 0; k < SHARD.n; k++) {
+  if (k > 0) while (!existsSync(out + `shard-${k}.json`)) await new Promise((r) => setTimeout(r, 2000));
+  const fd = openSync(floorFile(k), "r");
+  const rec = new Uint8Array(4 + per * per * 2);
+  while (readSync(fd, rec, 0, rec.length, null) === rec.length) {
+    const at = new DataView(rec.buffer).getUint32(0, true);
+    floor.set(new Uint16Array(rec.buffer, 4, per * per), at * per * per);
+    floored[at] = 1;
+  }
+  closeSync(fd);
+  unlinkSync(floorFile(k));
+}
+let late = 0;
 for (const [k, t] of manifest.tiles.entries()) {
+  if (floored[k]) continue;
+  late++;
   const o = tileOrigin(t.tx, t.tz, manifest.tileSize);
   // the tile's detailed heights first (read straight away, most tiles gave the coarse 4 m ones: the Switch
   // walked on a different ground from the one it drew, and rooms' doors sat up to 2.4 m off the outside's)
@@ -598,16 +668,16 @@ for (const [k, t] of manifest.tiles.entries()) {
     if (world.detailed(t.tx, t.tz)) break;
     await (tries < 20 ? settle() : new Promise((r) => setTimeout(r, 5))); // (a read from disk: up to ~2 s)
   }
-  for (let j = 0; j < per; j++)
-    for (let i = 0; i < per; i++) {
-      // (the last row and column from this tile's own heights: at o + tileSize exactly they'd be the
-      // neighbour's, perhaps still coarse, or the backdrop 5 m below at the edge of the detailed areas)
-      const edge = manifest.tileSize - 1e-3;
-      const h = world.floorHeight(o.x + Math.min(i * FLOOR_STEP, edge), o.z + Math.min(j * FLOOR_STEP, edge));
-      floor[k * per * per + j * per + i] = Math.max(0, Math.min(65535, Math.round((h - manifest.height.offset) / manifest.height.scale)));
-    }
+  floor.set(floorOf(t), k * per * per);
 }
-writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
+// (in pieces: one write takes at most 2 GB, and a county's floor is 4.6)
+{
+  const fd = openSync(out + "floor.bin", "w");
+  const bytes = new Uint8Array(floor.buffer);
+  for (let at = 0; at < bytes.length; at += 1 << 30) writeSync(fd, bytes, at, Math.min(1 << 30, bytes.length - at));
+  closeSync(fd);
+}
+console.log(`floor: ${manifest.tiles.length - late} tiles from the walks, ${late} after`);
 
 // everything solid (buildings, walls, fences, hedges, trunks, lampposts): a u32 count, then each
 // footprint as a u32 number of values and that many f32 x, z pairs
@@ -679,7 +749,9 @@ if (manifest.sectors) {
     for (let i = 0; i < n; i++) (x += f[i * 2]), (z += f[i * 2 + 1]);
     return keyOf(x / n, z / n);
   };
-  type Bin = { solids: { f: number[]; kind: number; top: number; bottom: number }[]; decks: Record<string, number[]>; roads: unknown[]; buildings: unknown[]; tiles: number[] };
+  // (a bin's solids as indices into solids, pushed in order: the buildings and the castle, the fences and the rest
+  // come in that order already. A county has tens of millions: an object each ran the heap out.)
+  type Bin = { solids: number[]; decks: Record<string, number[]>; roads: unknown[]; buildings: unknown[]; tiles: number[] };
   const bins = new Map<string, Bin>();
   const bin = (k: string) => {
     let b = bins.get(k);
@@ -687,9 +759,10 @@ if (manifest.sectors) {
     return b;
   };
   for (const [sx, sz] of manifest.sectors.list) bin(`${sx}_${sz}`);
-  const solids = worldSolids(world, manifest.tileSize);
-  const built = world.solid.length, fenced = worldSolidParts(world, manifest.tileSize).fences.length;
-  solids.forEach((f, k) => bin(middle(f)).solids.push({ f, kind: k < built ? 0 : k < built + fenced ? 1 : 2, top: world.solidTops[k] ?? 0, bottom: world.solidBottoms[k] ?? -Infinity }));
+  const solidParts = worldSolidParts(world, manifest.tileSize);
+  const solids = [...solidParts.buildings, ...solidParts.fences, ...solidParts.rest];
+  const built = world.solid.length, fenced = solidParts.fences.length;
+  solids.forEach((f, k) => bin(middle(f)).solids.push(k));
   for (const [kind, v] of Object.entries(decksToJson(world.decks())))
     for (let i = 0; i + 6 < v.length; i += 7) {
       const b = bin(keyOf((v[i] + v[i + 2]) / 2, (v[i + 1] + v[i + 3]) / 2));
@@ -713,9 +786,8 @@ if (manifest.sectors) {
   for (const [key, b] of bins) {
     const dir = `${out}sectors/${key}/`;
     mkdirSync(dir, { recursive: true });
-    const ordered = [0, 1, 2].flatMap((kind) => b.solids.filter((s) => s.kind === kind));
-    const nBuilt = ordered.filter((s) => s.kind === 0).length, nFenced = ordered.filter((s) => s.kind === 1).length;
-    writeFileSync(dir + "solids.bin", new Uint8Array(encodeSolids(ordered.map((s) => s.f), nBuilt, nFenced, ordered.map((s) => s.top), ordered.map((s) => s.bottom))));
+    const nBuilt = b.solids.filter((k) => k < built).length, nFenced = b.solids.filter((k) => k >= built && k < built + fenced).length;
+    writeFileSync(dir + "solids.bin", new Uint8Array(encodeSolids(b.solids.map((k) => solids[k]), nBuilt, nFenced, b.solids.map((k) => world.solidTops[k] ?? 0), b.solids.map((k) => world.solidBottoms[k] ?? -Infinity))));
     writeFileSync(dir + "decks.json", JSON.stringify(b.decks));
     writeFileSync(dir + "roads-public.json", JSON.stringify(b.roads));
     writeFileSync(dir + "buildings.json", JSON.stringify({ buildings: b.buildings }));
