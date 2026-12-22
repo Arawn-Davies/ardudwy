@@ -37,7 +37,10 @@ constexpr float SECTOR_RADIUS = 4000;
 inline int64_t unitCell(float x, float z) {
   return (int64_t(std::floor(x / UNIT_CELL)) << 32) ^ int64_t(uint32_t(int32_t(std::floor(z / UNIT_CELL))));
 }
-constexpr int UPLOADS_PER_FRAME = 2;  // units uploaded a frame (the rest wait their turn)
+constexpr int UPLOADS_PER_FRAME = 2;  // units uploaded a frame at least, and more while there's time (the rest wait their turn)
+constexpr double UPLOAD_MS = 2;       // that time, a frame; and while what's round you is missing (a jump)
+constexpr double UPLOAD_NEAR_MS = 8;
+constexpr float NEAR_YOU = 600;       // metres: what's round you, timed as it's read in after a jump
 constexpr float BIG = 20000;          // metres across: the backdrop, pushed back in depth
 
 std::string readText(const std::string& path) {
@@ -330,9 +333,11 @@ void App::stream(float x, float z) {
   // a few milliseconds a frame indexing the sectors read
   if (sectored_) relayerIfReady(SECTOR_WORK_MS);
   // what the loader has read since
+  pack_->around(x, z);
   LoadedUnit l;
   const auto t0 = std::chrono::steady_clock::now();
-  for (int n = 0; n < UPLOADS_PER_FRAME && pack_->take(l); n++) {
+  const double budget = missingNear_ > 0 ? UPLOAD_NEAR_MS : UPLOAD_MS;
+  for (int n = 0; (n < UPLOADS_PER_FRAME || std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < budget) && pack_->take(l); n++) {
     upload(l);
     uploads_++;
   }
@@ -355,6 +360,7 @@ void App::stream(float x, float z) {
     look.erase(std::unique(look.begin(), look.end()), look.end());
   }
   activeUnits_.clear();
+  int missing = 0, missingNear = 0;  // units in range not read in yet, and those of them round you
   for (int ki : look) {
     const size_t k = size_t(ki);
     const PackUnit& pu = units[k];
@@ -366,6 +372,7 @@ void App::stream(float x, float z) {
         pack_->request(int(k));
       }
       u.shown = u.state == Unit::In;
+      if (!u.shown) missing++, missingNear += d <= NEAR_YOU;
     } else {
       u.shown = false;
       if (u.state == Unit::In && d > pu.range * FREE_FACTOR + FREE_MARGIN) {
@@ -378,9 +385,18 @@ void App::stream(float x, float z) {
         u.drawn.clear();
         pack_->forget(int(k));
         u.state = Unit::Out;
-      }
+      } else if (u.state == Unit::Loading && d > pu.range * FREE_FACTOR + FREE_MARGIN && pack_->cancel(int(k)))
+        u.state = Unit::Out;
     }
     if (u.state != Unit::Out || u.shown) activeUnits_.push_back(ki);
+  }
+  missingNear_ = missingNear;
+  // how long the world took to come in after a jump, to the log
+  if (jumped_ == std::chrono::steady_clock::time_point{} && missing > 200) jumped_ = std::chrono::steady_clock::now(), nearIn_ = false;
+  if (jumped_ != std::chrono::steady_clock::time_point{}) {
+    const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - jumped_).count();
+    if (!nearIn_ && missingNear == 0) nearIn_ = true, std::printf("streamed: all within %.0f m in %.1f s\n", NEAR_YOU, s);
+    if (missing == 0) std::printf("streamed: all in range in %.1f s\n", s), jumped_ = {};
   }
   // a tile's coarser ground shows wherever its finer doesn't: a unit read in and in range hides what it stands over,
   // and what that stands over (a chunk read before its tile's 8 m ground hides the 16 m under it too)

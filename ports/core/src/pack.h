@@ -6,10 +6,11 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
-#include <deque>
+#include <cmath>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -68,8 +69,12 @@ class Pack {
   explicit Pack(const std::string& dir);
   ~Pack();
   const std::vector<PackUnit>& units() const { return units_; }
+  /** Where you are: what's asked for is read, and handed back, nearest first. */
+  void around(float x, float z);
   /** Ask for a unit's meshes (they come back through take()). */
   void request(int unit);
+  /** Don't, after all (you've gone from there): whether it hadn't been read yet. */
+  bool cancel(int unit);
   bool take(LoadedUnit& out);
   /** A unit loaded: its meshes kept with it (from `l`, for a unit whose meshes are read as it's loaded); on the
    * main thread, as it's uploaded. And let go again when it's freed. */
@@ -115,8 +120,10 @@ class Pack {
   std::FILE* meta_ = nullptr;  // pack-meta.bin (a newer pack's)
   mutable std::mutex lock_;
   std::condition_variable wake_;
-  std::deque<int> todo_;
-  std::deque<LoadedUnit> done_;
+  std::unordered_set<int> todo_;
+  std::vector<LoadedUnit> done_;
+  float aroundX_ = 0, aroundZ_ = 0;
+  float awayFrom(int unit) const { return std::hypot(units_[size_t(unit)].x - aroundX_, units_[size_t(unit)].z - aroundZ_); }
   std::string error_;
   std::atomic<bool> stop_{false};
   std::thread thread_;

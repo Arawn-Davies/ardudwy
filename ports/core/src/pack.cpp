@@ -2,6 +2,7 @@
 #include "files.h"
 
 #include <cmath>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -334,19 +335,32 @@ LoadedUnit Pack::load(int unit) {
 
 LoadedUnit Pack::loadNow(int unit) { return load(unit); }
 
+void Pack::around(float x, float z) {
+  std::lock_guard<std::mutex> g(lock_);
+  aroundX_ = x;
+  aroundZ_ = z;
+}
+
 void Pack::request(int unit) {
   {
     std::lock_guard<std::mutex> g(lock_);
-    todo_.push_back(unit);
+    todo_.insert(unit);
   }
   wake_.notify_one();
+}
+
+bool Pack::cancel(int unit) {
+  std::lock_guard<std::mutex> g(lock_);
+  return todo_.erase(unit) > 0;
 }
 
 bool Pack::take(LoadedUnit& out) {
   std::lock_guard<std::mutex> g(lock_);
   if (done_.empty()) return false;
-  out = std::move(done_.front());
-  done_.pop_front();
+  const auto next = std::min_element(done_.begin(), done_.end(), [this](const LoadedUnit& a, const LoadedUnit& b) { return awayFrom(a.unit) < awayFrom(b.unit); });
+  out = std::move(*next);
+  if (&*next != &done_.back()) *next = std::move(done_.back());
+  done_.pop_back();
   return true;
 }
 
@@ -367,8 +381,10 @@ void Pack::run() {
       std::unique_lock<std::mutex> g(lock_);
       wake_.wait(g, [this] { return stop_.load() || !todo_.empty(); });
       if (stop_) return;
-      unit = todo_.front();
-      todo_.pop_front();
+      // (nearest first: in the pack's order, a jump's far hills came in before the road you'd landed on)
+      const auto next = std::min_element(todo_.begin(), todo_.end(), [this](int a, int b) { return awayFrom(a) < awayFrom(b); });
+      unit = *next;
+      todo_.erase(next);
     }
     try {
       LoadedUnit u = load(unit);

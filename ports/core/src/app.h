@@ -182,6 +182,9 @@ class App {
   } perf_;
   std::string perfText_;
   int uploads_ = 0;        // units uploaded this frame
+  std::chrono::steady_clock::time_point jumped_{};  // when much of the world round you was last found missing (a jump)
+  int missingNear_ = 0;    // units round you not read in yet
+  bool nearIn_ = false;    // and whether what's nearest has come in since
   double uploadMs_ = 0;    // and what it cost
   double moversScriptMs_ = 0;  // the game's movers this frame, read from the script
   int moversAdded_ = 0;        // and how many shapes were new
