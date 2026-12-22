@@ -3,7 +3,8 @@
 A roof is smooth and stands clear of the ground; a tree is rough. Cells that
 stand at least TALL above the ground and whose surface curves gently are
 grouped, and each group that is big enough and fills a rectangle well is
-reported as that rectangle.
+reported as that rectangle; one that doesn't is pulled apart where it's
+narrow, and its parts judged the same way (a row of houses, joined).
 """
 
 import math
@@ -66,26 +67,60 @@ def _components(mask: np.ndarray):
         yield cells
 
 
+TURNS = np.radians(np.arange(0, 90, 3))  # the angles a rectangle is tried at
+
+
 def _rectangle(e: np.ndarray, n: np.ndarray):
-    """Oriented rectangle round a group of cell centres: (corners, filled share)."""
+    """The smallest rectangle round a group of cell centres, at any angle: (corners, filled share)."""
     ce, cn = e.mean(), n.mean()
-    de, dn = e - ce, n - cn
-    cov = np.array([[np.mean(de * de), np.mean(de * dn)], [np.mean(de * dn), np.mean(dn * dn)]])
-    values, vectors = np.linalg.eigh(cov)
-    axis = vectors[:, int(np.argmax(values))]
-    if axis[0] < 0 or (axis[0] == 0 and axis[1] < 0):
-        axis = -axis  # a fixed sense, so the same roof always gives the same corners
-    ux, uy = float(axis[0]), float(axis[1])
-    along = de * ux + dn * uy
-    across = -de * uy + dn * ux
-    a0, a1 = along.min() - 0.5, along.max() + 0.5
-    c0, c1 = across.min() - 0.5, across.max() + 0.5
-    fill = e.size / ((a1 - a0) * (c1 - c0))
+    ux, uy = np.cos(TURNS)[:, None], np.sin(TURNS)[:, None]
+    along = (e - ce) * ux + (n - cn) * uy
+    across = -(e - ce) * uy + (n - cn) * ux
+    half = ((ux + uy) / 2)[:, 0]  # (half a cell, seen at that angle)
+    a0, a1 = along.min(axis=1) - half, along.max(axis=1) + half
+    c0, c1 = across.min(axis=1) - half, across.max(axis=1) + half
+    area = (a1 - a0) * (c1 - c0)
+    k = int(np.argmin(area))
+    x, y = float(ux[k, 0]), float(uy[k, 0])
     corners = [
-        (round(float(ce + a * ux - c * uy), 2), round(float(cn + a * uy + c * ux), 2))
-        for a, c in ((a0, c0), (a1, c0), (a1, c1), (a0, c1))
+        (round(float(ce + a * x - c * y), 2), round(float(cn + a * y + c * x), 2))
+        for a, c in ((a0[k], c0[k]), (a1[k], c0[k]), (a1[k], c1[k]), (a0[k], c1[k]))
     ]
-    return corners + corners[:1], fill
+    return corners + corners[:1], min(1.0, float(e.size / area[k]))
+
+
+SPLITS = 4  # how many times over a group is pulled apart
+MIN_CORE = 6  # cells left of a part once it's worn down, to be one
+
+
+def _pull_apart(cells: list) -> list:
+    """A group of cells that's no rectangle, as the parts it falls into where it's narrow (houses joined by a garage,
+    a hedge, a tree against the wall): worn down a cell at a time until it's in more than one, and each part grown
+    back within the group. [] where it never comes apart."""
+    js = np.array([c[0] for c in cells])
+    is_ = np.array([c[1] for c in cells])
+    j0, i0 = js.min() - 1, is_.min() - 1
+    whole = np.zeros((js.max() - j0 + 2, is_.max() - i0 + 2), dtype=bool)
+    whole[js - j0, is_ - i0] = True
+    core = whole
+    for worn in range(1, 4):
+        core = _erode(core)
+        parts = [p for p in _components(core) if len(p) >= MIN_CORE]
+        if not parts:
+            return []
+        if len(parts) == 1:
+            continue
+        label = np.zeros(whole.shape, dtype=np.int32)
+        for k, part in enumerate(parts):
+            for j, i in part:
+                label[j, i] = k + 1
+        for _ in range(worn + 1):
+            grown = label.copy()
+            for shifted in (np.roll(label, 1, 0), np.roll(label, -1, 0), np.roll(label, 1, 1), np.roll(label, -1, 1)):
+                grown = np.where((grown == 0) & whole, shifted, grown)  # (the group's border is empty: nothing rolls round)
+            label = grown
+        return [[(int(j + j0), int(i + i0)) for j, i in zip(*np.nonzero(label == k + 1))] for k in range(len(parts))]
+    return []
 
 
 def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=(), inner=(False, False, False, False)) -> list:
@@ -134,32 +169,42 @@ def find_unmapped_buildings(dsm: Path, dtm: Path, window, mapped: list, avoid=()
 
     found = []
     cut_w, cut_s, cut_e, cut_n = inner
-    for cells in _components(roof):
+
+    def judge(cells: list, splits: int) -> None:
         if not MIN_AREA <= len(cells) <= MAX_AREA:
-            continue
+            return
         js = np.array([c[0] for c in cells])
         is_ = np.array([c[1] for c in cells])
-        if (cut_w and is_.min() == 0) or (cut_e and is_.max() == cols - 1) or (cut_n and js.min() == 0) or (cut_s and js.max() == rows - 1):
-            continue
         outline, fill = _rectangle(ee[js, is_], nn[js, is_])
         if fill < MIN_FILL:
-            continue
+            for part in _pull_apart(cells) if splits else ():
+                judge(part, splits - 1)
+            return
         j0, j1 = max(0, js.min() - 2), min(rows, js.max() + 3)
         i0, i1 = max(0, is_.min() - 2), min(cols, is_.max() + 3)
         box = (slice(j0, j1), slice(i0, i1))
         standing = inside(outline, ee[box], nn[box]) & tall[box]
         if not standing.any():
-            continue
+            return
         if float(np.median(above[box][standing])) > MAX_HEIGHT:
-            continue
+            return
         if float((curve[box][standing] < FLAT_CURVE).mean()) < MIN_FLAT:
-            continue
+            return
         ce = sum(q[0] for q in outline[:4]) / 4
         cn = sum(q[1] for q in outline[:4]) / 4
         if any(e0 <= ce <= e1 and n0 <= cn <= n1 and inside_area(a, holes, np.array([ce]), np.array([cn]))[0]
                for e0, e1, n0, n1, a, holes in boxed):
-            continue
+            return
         found.append(outline)
+
+    for cells in _components(roof):
+        if not MIN_AREA <= len(cells) <= MAX_AREA:
+            continue
+        js = [c[0] for c in cells]
+        is_ = [c[1] for c in cells]
+        if (cut_w and min(is_) == 0) or (cut_e and max(is_) == cols - 1) or (cut_n and min(js) == 0) or (cut_s and max(js) == rows - 1):
+            continue
+        judge(cells, SPLITS)
     found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
     return found
 
@@ -191,11 +236,14 @@ def _piece(args):
 
 
 def _overlaps(a, b) -> bool:
-    """Whether two outlines' boxes meet (within the margin kept round a mapped building)."""
-    m = MAPPED_MARGIN
-    ae, an = [q[0] for q in a], [q[1] for q in a]
-    be, bn = [q[0] for q in b], [q[1] for q in b]
-    return min(ae) - m <= max(be) and max(ae) + m >= min(be) and min(an) - m <= max(bn) and max(an) + m >= min(bn)
+    """Whether two rectangles (closed rings) cover any of the same ground: apart along no side of either."""
+    for ring in (a, b):
+        for (e0, n0), (e1, n1) in zip(ring[:2], ring[1:3]):
+            x, y = n0 - n1, e1 - e0
+            p, q = [e * x + n * y for e, n in a], [e * x + n * y for e, n in b]
+            if max(p) <= min(q) or max(q) <= min(p):
+                return False
+    return True
 
 
 def _pieces_of(dsm: Path, dtm: Path, window, mapped: list, boxes, avoid, piece: int, overlap: int) -> list:
@@ -241,15 +289,16 @@ def _search(jobs: list, workers) -> list:
     found: list = []
     cells: dict = {}  # (the roofs taken so far, gridded: an overlap's roof looked for among its neighbours only)
     CELL = 256
-    for got in results:
+    for piece, got in enumerate(results):
         for o in got:
             es, ns = [q[0] for q in o], [q[1] for q in o]
             keys = [(i, j) for i in range(int(min(es) // CELL), int(max(es) // CELL) + 1) for j in range(int(min(ns) // CELL), int(max(ns) // CELL) + 1)]
-            if any(_overlaps(o, other) for k in keys for other in cells.get(k, ())):
+            # (only another piece's: a piece finds a roof once, and the houses either side of it aren't it again)
+            if any(by != piece and _overlaps(o, other) for k in keys for by, other in cells.get(k, ())):
                 continue
             found.append(o)
             for k in keys:
-                cells.setdefault(k, []).append(o)
+                cells.setdefault(k, []).append((piece, o))
     found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
     return found
 

@@ -188,3 +188,56 @@ def test_the_roof_pieces_searched_at_once_are_as_many_as_memory_holds():
     assert roof_workers(4, 100 * PIECE_PEAK) == 4
     assert roof_workers(8, 0) == 1  # (one, however little is free)
     assert roof_workers(8, None) == 8  # (memory unknown: the workers asked for)
+
+
+def slanted_street(s, houses=6, apart=2.0, turn=0.6):
+    """Houses 9 x 7 m in a row along a road at an angle, `apart` metres between them."""
+    rr, cc = np.mgrid[0:200, 0:200]
+    ux, uy = np.cos(turn), np.sin(turn)
+    for k in range(houses):
+        d = 40 + k * (9 + apart)
+        x, y = 20 + d * ux, 30 + d * uy
+        u, v = (cc - x) * ux + (rr - y) * uy, -(cc - x) * uy + (rr - y) * ux
+        on = (np.abs(u) <= 4.5) & (np.abs(v) <= 3.5)
+        s[on] += 4.0 + 0.6 * (3.5 - np.abs(v[on]))
+
+
+def test_close_neighbours_in_a_street_are_all_kept_when_a_county_is_searched_in_pieces(tmp_path):
+    """Two metres apart on a slanting road, each house's box meets the next's: joining the pieces took the second for
+    the first found again, and a suburb lost a third of its houses (Northdene Road, Leicester)."""
+    from ardudwy_pipeline.roofs import find_unmapped_buildings_in_pieces
+
+    dsm, dtm = rasters(tmp_path, slanted_street)
+    assert len(find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[])) == 6
+    assert len(find_unmapped_buildings_in_pieces(dsm, dtm, WINDOW, mapped=[], piece=120, overlap=60, workers=1)) == 6
+
+
+def test_houses_joined_by_their_garages_are_found_one_by_one(tmp_path):
+    """A crescent's houses, their lean-tos touching: one shape, no rectangle, and the whole row was thrown away."""
+
+    def crescent(s):
+        for k in range(4):
+            gable(s, 40 + k * 7, 40 + k * 14, 10, 10)
+            if k < 3:
+                s[40 + k * 7 + 7 : 40 + k * 7 + 10, 40 + k * 14 + 10 : 40 + k * 14 + 14] += 4.3
+
+    dsm, dtm = rasters(tmp_path, crescent)
+    found = find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[])
+    assert len(found) == 4
+    for o in found:
+        assert max(q[0] for q in o) - min(q[0] for q in o) < 16
+
+
+def test_a_square_house_with_a_porch_gets_a_rectangle_along_its_walls(tmp_path):
+    """A square has no longest way: by its cells' spread a porch at one corner turned the rectangle to the diagonal,
+    a diamond round the house."""
+
+    def house(s):
+        s[50:65, 60:75] += 5.0
+        s[61:69, 71:79] += 5.0
+
+    dsm, dtm = rasters(tmp_path, house)
+    (found,) = find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[])
+    (e0, n0), (e1, n1) = found[:2]
+    turned = np.degrees(np.arctan2(n1 - n0, e1 - e0)) % 90
+    assert min(turned, 90 - turned) < 7
