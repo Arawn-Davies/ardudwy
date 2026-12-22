@@ -79,7 +79,7 @@ test("the follow camera sits behind and above the walker, looking where they fac
   const cam = followCamera(new THREE.Vector3(100, 10, 50), 0, 0, 5);
   expect(cam.x).toBeCloseTo(100);
   expect(cam.z).toBeCloseTo(55); // 5 m south of a walker facing north
-  expect(cam.y).toBeCloseTo(11.3); // just above head height
+  expect(cam.y).toBeCloseTo(11.6); // at a life-size walker's eyes, 1.6 m
 });
 
 test("looking down raises the follow camera above the walker", () => {

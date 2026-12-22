@@ -112,7 +112,7 @@ export type Vehicle = {
 };
 
 /** Metres: a car in the traffic, seen as a circle (you and your car are pushed clear of it). */
-export const TRAFFIC_RADIUS = 1.3;
+export const TRAFFIC_RADIUS = 1.6; // (a 4.3 m family car: 1.3 was the 3.3 m one's)
 /** Metres a second (about 30 mph): rammed faster than this by an indestructible car, a car is wrecked. */
 export const RAM_FAST = 13.4;
 /** Seconds a shoved car stands where it was shoved before it drives on. */

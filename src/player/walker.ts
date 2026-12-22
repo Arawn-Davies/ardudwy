@@ -13,12 +13,12 @@ export const fallDamage = (speed: number): number => (speed <= SAFE_LANDING ? 0 
 export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number; swimming?: boolean };
 
 /**
- * Swimming, your feet this far under the water's surface: your head and shoulders out. (The people are drawn at
- * 0.6 of life size, npc/human.ts FIGURE_SCALE: about 1.07 m tall, so these are theirs.)
+ * Swimming, your feet this far under the water's surface: your head and shoulders out. (The people are life-size,
+ * npc/human.ts FIGURE_SCALE: 1.77 m tall, so these are theirs.)
  */
-export const SWIM_SINK = 0.75;
+export const SWIM_SINK = 1.25;
 /** Water deeper than this, metres, and you swim (up to your chest); shallower, you wade on the bottom. */
-export const WADE_DEPTH = 0.6;
+export const WADE_DEPTH = 1.0;
 /** Your pace swimming, a share of walking's. */
 export const SWIM_PACE = 0.35;
 
@@ -44,7 +44,7 @@ const JUMP_SPEED = 6; // about 0.9 m high
 const STEP_DOWN = 0.6; // metres the walker will step down without falling
 const MAX_CLIMB = 1.1; // rise over run (about 48 degrees): steeper than this is a cliff you can't walk up
 const LOOK_AHEAD = 0.6; // metres ahead the slope is judged over, so a kerb or a stair isn't taken for a cliff
-const HEAD_HEIGHT = 1.3; // where the follow camera looks from, a little above the figure
+const HEAD_HEIGHT = 1.6; // where the follow camera looks from, about the figure's eyes
 
 /**
  * Advance a walker one frame. `pos` is where their feet are. Heading 0 faces
@@ -70,7 +70,7 @@ export function lookDirection(yaw: number, pitch: number): { x: number; y: numbe
 export const CHUTE_FALL = 5;
 
 /** Metres: how wide a body on foot is, for keeping clear of walls. */
-export const WALKER_RADIUS = 0.22;
+export const WALKER_RADIUS = 0.25; // (an adult's shoulders, about 0.5 m across: room for a 0.5 m stair tread against a wall, as the castle's)
 /** How far off the ground you are, mid-jump, before a fence is under you (you hop it). */
 export const HOP_CLEAR = 0.3;
 

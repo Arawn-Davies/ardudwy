@@ -12,7 +12,7 @@ test("a shot hits the first person along its line", () => {
     { x: 5, z: -5, y: 0 },
   ];
   const hit = firstHit({ x: 0, y: 0.8, z: 0 }, { x: 0, y: 0, z: -1 }, 50, people, flat, undefined);
-  expect(hit).toEqual({ kind: "person", index: 1, distance: expect.closeTo(9.78, 1) });
+  expect(hit).toEqual({ kind: "person", index: 1, distance: expect.closeTo(9.65, 1) }); // (10 m off, less a life-size body's 0.35 m)
 });
 
 test("a shot over someone's head misses them", () => {

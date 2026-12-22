@@ -23,6 +23,24 @@ export type TrafficPose = { x: number; z: number; heading: number };
  * ports both drive it, so the two keep the same traffic.
  */
 /** `groundHeight` takes a car's own height (as it was drawn last): on a bridge's deck over a lane it stays on it. */
+/** A family car in the traffic, life-size (about 4.3 x 1.8 m): the player's hatchback's shapes (player/carMesh.ts, a
+ * Micra's 3.8 x 1.67 m) stretched, with its wheels (a 2.65 m wheelbase) and headlamps. */
+export function trafficShapes(): { body: THREE.BufferGeometry; glass: THREE.BufferGeometry; wheels: THREE.BufferGeometry; lamps: THREE.BufferGeometry } {
+  const stretch = [1.8 / 1.67, 1.0, 4.3 / 3.8] as const;
+  const body = carBodyGeometry().scale(...stretch);
+  body.computeBoundingBox();
+  const nose = body.boundingBox!.min.z;
+  const TYRE = 0.31, AXLE = 2.65 / 2;
+  const w = new THREE.CylinderGeometry(TYRE, TYRE, 1.62, 12).rotateZ(Math.PI / 2);
+  const l = new THREE.BoxGeometry(0.32, 0.14, 0.05);
+  return {
+    body,
+    glass: carGlassGeometry().scale(...stretch),
+    wheels: mergeGeometries([w.clone().translate(0, TYRE, -AXLE), w.clone().translate(0, TYRE, AXLE)])!,
+    lamps: mergeGeometries([l.clone().translate(-0.6, 0.64, nose + 0.01), l.clone().translate(0.6, 0.64, nose + 0.01)])!,
+  };
+}
+
 export function createTraffic(roads: Road[], groundHeight: (x: number, z: number, y?: number) => number) {
   let driveGraph = buildDriveGraph(roads);
   let driveNodes: number[] = [];
@@ -40,34 +58,12 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
   index();
   const vehicles: Vehicle[] = [];
   let poses: TrafficPose[] = [];
-  // the player's hatchback's shapes (player/carMesh.ts), a little bigger: the traffic's are family cars
-  const body = new THREE.InstancedMesh(
-    carBodyGeometry().scale(1.45 / 1.28, 1.0, 3.3 / 2.93),
-    new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.4 }),
-    MAX_TRAFFIC,
-  );
-  const cabin = new THREE.InstancedMesh(
-    carGlassGeometry().scale(1.45 / 1.28, 1.0, 3.3 / 2.93),
-    new THREE.MeshStandardMaterial({ color: 0x1c2630, roughness: 0.1, metalness: 0.5 }),
-    MAX_TRAFFIC,
-  );
-  const wheels = new THREE.InstancedMesh(
-    (() => {
-      const w = new THREE.CylinderGeometry(0.3, 0.3, 1.5, 12).rotateZ(Math.PI / 2);
-      return mergeGeometries([w.clone().translate(0, 0.3, -1.05), w.clone().translate(0, 0.3, 1.05)])!;
-    })(),
-    new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 }),
-    MAX_TRAFFIC,
-  );
+  const shapes = trafficShapes();
+  const body = new THREE.InstancedMesh(shapes.body, new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.4 }), MAX_TRAFFIC);
+  const cabin = new THREE.InstancedMesh(shapes.glass, new THREE.MeshStandardMaterial({ color: 0x1c2630, roughness: 0.1, metalness: 0.5 }), MAX_TRAFFIC);
+  const wheels = new THREE.InstancedMesh(shapes.wheels, new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 }), MAX_TRAFFIC);
   const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0x000000 });
-  const lamps = new THREE.InstancedMesh(
-    (() => {
-      const l = new THREE.BoxGeometry(0.3, 0.14, 0.05);
-      return mergeGeometries([l.clone().translate(-0.5, 0.62, -1.66), l.clone().translate(0.5, 0.62, -1.66)])!;
-    })(),
-    headlightMat,
-    MAX_TRAFFIC,
-  );
+  const lamps = new THREE.InstancedMesh(shapes.lamps, headlightMat, MAX_TRAFFIC);
   const meshes = [body, cabin, wheels, lamps];
   for (const m of meshes) {
     m.count = 0;

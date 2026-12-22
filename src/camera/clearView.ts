@@ -19,7 +19,7 @@ type V3 = { x: number; y: number; z: number };
 /** Vehicles nearer you than this, across and along, are looked for in the camera's way, metres. */
 export const CAMERA_NEAR = 60;
 /** The vehicles' blocks, as drawn (a car; a coach or bus, 11.5 by 2.5 by 3.2; a train's car, 23 m and its roof at 3.7). */
-export const CAR_BOX = { halfW: 0.9, halfL: 2.1, height: 1.5 };
+export const CAR_BOX = { halfW: 1.0, halfL: 2.4, height: 1.75 }; // (the SUV's, the larger kind: 4.6 m long)
 export const COACH_BOX = { halfW: 1.25, halfL: 5.75, height: 3.2 };
 export const TRAIN_BOX = { halfW: 1.4, halfL: 11.5, height: 3.7 };
 

@@ -62,7 +62,7 @@ import {
 } from "./npc/pedestrians";
 import { CAR_RADIUS, GROUND_SURFACE, ROAD_SURFACE, nitrousText } from "./player/car";
 import { ramTraffic } from "./npc/traffic";
-import { buildCarMesh, setCarPaint, setCarShape } from "./player/carMesh";
+import { buildCarMesh, driverPlace, setCarPaint, setCarShape } from "./player/carMesh";
 import { nitroFov, showNitro } from "./player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
 import { PAD_KEY, attachControls } from "./player/controls";
@@ -352,7 +352,7 @@ async function start(): Promise<void> {
   // You, at the wheel: right-hand drive, seen through the glass while driving.
   const driver = buildHumanFigure(4242);
   driver.sit();
-  driver.group.position.set(0.3, 0.38, 0.25);
+  driver.group.position.set(...driverPlace([1, 1, 1]));
   driver.group.visible = false;
   carMesh.add(driver.group);
   carMesh.traverse((o) => (o.castShadow = true));
@@ -2819,7 +2819,7 @@ async function start(): Promise<void> {
         driver.ride(riderTargets(pedals));
       }
     } else {
-      driver.group.position.set(0.3, 0.38 + (CAR_KINDS[carKind].scale[1] - 1) * 0.9, 0.25);
+      driver.group.position.set(...driverPlace(CAR_KINDS[carKind].scale));
       driver.sit();
     }
     {

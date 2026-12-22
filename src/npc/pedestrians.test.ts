@@ -123,7 +123,7 @@ const lone = () => {
 test("a walker cannot stand inside a pedestrian", () => {
   const { g, p } = lone();
   const out = avoidPedestrians(0.2, -10, 0.35, [p], g);
-  expect(Math.hypot(out.x - 0, out.z + 10)).toBeCloseTo(0.35 + 0.2);
+  expect(Math.hypot(out.x - 0, out.z + 10)).toBeCloseTo(0.35 + 0.3); // (the walker's radius and a pedestrian's, life-size)
   expect(out.x).toBeGreaterThan(0);
   expect(avoidPedestrians(5, -10, 0.35, [p], g)).toEqual({ x: 5, z: -10 });
 });

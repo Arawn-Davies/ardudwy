@@ -3,23 +3,24 @@ import { expect, test } from "vitest";
 import { TRACK, WHEELBASE } from "./car";
 import { buildCarMesh } from "./carMesh";
 
-test("the car is a small city car: about 2.9 m long, 1.3 m wide and 1.45 m tall", () => {
+test("the car is a life-size small hatchback, a Micra's size: about 3.8 m long, 1.67 m wide and 1.5 m tall", () => {
   // (what's drawn: not the nitrous flames, hidden until it burns)
   const car = buildCarMesh();
   car.updateMatrixWorld(true);
   const box = new THREE.Box3();
   car.traverseVisible((o) => (o as THREE.Mesh).isMesh && box.expandByObject(o, false));
   const size = box.getSize(new THREE.Vector3());
-  expect(size.z).toBeCloseTo(2.93, 1);
-  expect(size.x).toBeGreaterThan(1.2);
-  expect(size.x).toBeLessThan(1.45);
-  expect(size.y).toBeGreaterThan(1.38);
-  expect(size.y).toBeLessThan(1.52); // a person of 1.77 m stands a head above it
+  expect(size.z).toBeGreaterThan(3.7);
+  expect(size.z).toBeLessThan(3.9);
+  expect(size.x).toBeGreaterThan(1.62);
+  expect(size.x).toBeLessThan(1.95); // (its mirrors out past the body: a Micra is about 1.9 m across them)
+  expect(size.y).toBeGreaterThan(1.45);
+  expect(size.y).toBeLessThan(1.58); // a person of 1.77 m stands a head above it
 });
 
 test("its wheels are where the car model steers from", () => {
-  expect(WHEELBASE).toBeCloseTo(1.9, 1);
-  expect(TRACK).toBeCloseTo(1.13, 1);
+  expect(WHEELBASE).toBeCloseTo(2.43, 1);
+  expect(TRACK).toBeCloseTo(1.47, 1);
 });
 
 test("it's modelled, not two boxes: sloped bonnet, lights front and back, plates, mirrors, wheels with rims", () => {
@@ -28,14 +29,15 @@ test("it's modelled, not two boxes: sloped bonnet, lights front and back, plates
   let rims = 0;
   car.traverse((o) => o.name.startsWith("rim") && rims++);
   expect(rims).toBe(4);
-  // the bonnet slopes down to the nose: the body's top is lower at the front than at the windscreen's foot
+  // the bonnet slopes down to the nose: the body's top is lower at the front than at the windscreen's foot (at life
+  // size: the nose ahead of z -1.7, the windscreen's foot about z -0.8)
   const body = car.getObjectByName("shell")!.children[0] as THREE.Mesh;
   body.geometry.computeBoundingBox();
   const p = body.geometry.getAttribute("position");
   let noseTop = -Infinity, scuttle = -Infinity;
   for (let k = 0; k < p.count; k++) {
-    if (p.getZ(k) < -1.3) noseTop = Math.max(noseTop, p.getY(k));
-    if (Math.abs(p.getZ(k) + 0.6) < 0.1) scuttle = Math.max(scuttle, p.getY(k));
+    if (p.getZ(k) < -1.7) noseTop = Math.max(noseTop, p.getY(k));
+    if (Math.abs(p.getZ(k) + 0.8) < 0.1) scuttle = Math.max(scuttle, p.getY(k));
   }
   expect(noseTop).toBeLessThan(scuttle - 0.1);
 });
@@ -101,4 +103,24 @@ test("no two parts of the car have faces in one plane, facing the same way and o
       if (spans >= 2) fights.add([s.part, t.part].sort().join(" | "));
     }
   expect([...fights].sort()).toEqual([]);
+});
+
+test("a life-size driver sits in the driver's seat: on the cushion, head under the roof, inside the doors, feet on the floor", async () => {
+  const { DRIVER_SEAT } = await import("./carMesh");
+  const { buildHumanFigure, SEATED_DROP } = await import("../npc/human");
+  const car = buildCarMesh();
+  const driver = buildHumanFigure(1);
+  driver.sit();
+  driver.group.position.set(DRIVER_SEAT.x, DRIVER_SEAT.y - SEATED_DROP, DRIVER_SEAT.z);
+  car.add(driver.group);
+  car.updateMatrixWorld(true);
+  const who = new THREE.Box3().setFromObject(driver.group);
+  const roof = new THREE.Box3().setFromObject(car.getObjectByName("roof")!);
+  const body = new THREE.Box3().setFromObject(car.getObjectByName("body")!);
+  const head = new THREE.Box3().setFromObject(driver.group.getObjectByName("head")!);
+  expect(head.max.y).toBeLessThan(roof.min.y - 0.03);
+  expect(who.min.y).toBeGreaterThan(0.12); // (feet on the floor, not through it)
+  expect(who.max.x).toBeLessThan(body.max.x - 0.05);
+  expect(who.min.x).toBeGreaterThan(0); // (right-hand drive: on the right)
+  expect(DRIVER_SEAT.x).toBeGreaterThan(0.25);
 });

@@ -71,8 +71,9 @@ function colourFor(look: Part["look"], seed: number, police: boolean, dealer = f
   return pick(LOOKS[look], seed, salt);
 }
 
-/** People are drawn at this fraction of life size, to sit with the rest of the world. */
-export const FIGURE_SCALE = 0.6;
+/** People are drawn at this fraction of life size: life size, 1.77 m, with the life-size cars and buildings (at 0.6
+ * they were 1.06 m, a child's height, up to a car's waist). */
+export const FIGURE_SCALE = 1;
 const STRIDE = 1.5 * FIGURE_SCALE; // metres per full cycle of the legs
 
 /** A leg's length, hip to sole, and an arm's, shoulder to hand (the figure's own units). */
@@ -84,7 +85,7 @@ const SWIM_LEAN = 1.3;
 /** Swimming, how far its feet are lifted from where they'd stand: its back at the water's surface (walker.ts SWIM_SINK under it). */
 /** Seated (`seat()`), how far the hips (the cushion) are over the figure's origin: put it that far under a seat. */
 export const SEATED_DROP = 0.9 * FIGURE_SCALE;
-export const SWIM_LIFT = 0.56; // (its feet 0.2 m under: lying in the water, the head and shoulders out)
+export const SWIM_LIFT = 0.93; // (its feet 0.32 m under: lying in the water, the head and shoulders out)
 
 /** One figure as a scene object, for the player; `animate` poses it at a point in its stride. */
 const POSE: PedestrianPose = { x: 0, z: 0, heading: 0, fallen: 0 };

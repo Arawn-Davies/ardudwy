@@ -6,16 +6,28 @@ import { buildWalkGraph } from "./pedestrians";
 const size = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
 const box = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);
 
-test("a figure is a little over a metre tall and standing on the ground", () => {
+test("a figure is life-size, about 1.77 m tall, and standing on the ground", () => {
+  // (drawn at 0.6 they were 1.06 m: a child beside the cars and the life-size buildings)
   const { group } = buildHumanFigure(0);
   group.updateMatrixWorld(true);
   const b = box(group);
   expect(b.min.y).toBeCloseTo(0, 1);
-  expect(b.max.y).toBeGreaterThan(1.0);
-  expect(b.max.y).toBeLessThan(1.12);
+  expect(b.max.y).toBeGreaterThan(1.7);
+  expect(b.max.y).toBeLessThan(1.85);
   const s = size(group);
-  expect(s.x).toBeGreaterThan(0.27);
-  expect(s.x).toBeLessThan(0.42);
+  expect(s.x).toBeGreaterThan(0.45);
+  expect(s.x).toBeLessThan(0.7);
+});
+
+test("swimming, a figure lies with its head out of the water and its legs under it", async () => {
+  const { SWIM_LIFT } = await import("./human");
+  const { SWIM_SINK } = await import("../player/walker");
+  const { group, swim } = buildHumanFigure(0);
+  swim(0);
+  group.position.y = -SWIM_SINK + SWIM_LIFT; // (the surface at 0: the walker's feet SWIM_SINK under it, the figure lifted)
+  group.updateMatrixWorld(true);
+  expect(box(group.getObjectByName("head")!).max.y).toBeGreaterThan(0.05);
+  expect(box(group).min.y).toBeLessThan(-0.1);
 });
 
 test("a figure can sit, knees forward, at the wheel", () => {

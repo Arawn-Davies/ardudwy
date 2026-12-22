@@ -1,12 +1,17 @@
 import * as THREE from "three";
 import { TRACK, WHEELBASE } from "./car";
+import { SEATED_DROP } from "../npc/human";
 import { buildNitroFlames } from "./nitroFx";
 
+// The shapes below are drawn to a 2.93 x 1.28 x 1.45 m design and stretched to life size (LIFE): a Micra's 3.8 x
+// 1.67 x 1.5 m. The wheels and everything inside are in life-size metres, for life-size people.
 const LENGTH = 2.93;
 const WIDTH = 1.28;
 const HALF = LENGTH / 2;
-const TYRE = 0.27; // the tyres' radius
-const ARCH = 0.33; // the wheel arches' radius, round them
+const LIFE = new THREE.Vector3(1.67 / WIDTH, 1.5 / 1.45, 3.8 / LENGTH);
+const TYRE = 0.29; // the tyres' radius (life size: a 175/65 R14)
+const TYRE_WIDTH = 0.175;
+const ARCH = 0.33; // the wheel arches' radius, round them (in the design's metres)
 const BEVEL = 0.05; // the body's rounded edge
 const IN = HALF - BEVEL; // the body's profile's ends, inside its rounded edge
 
@@ -20,10 +25,12 @@ function profile(points: [number, number][], arches = false): THREE.Shape {
   for (const [z, y] of points.slice(1)) s.lineTo(-z, y);
   if (arches) {
     // along the sill from the back to the front, round each wheel's arch (above its axle, at its height)
-    s.lineTo(-(WHEELBASE / 2 + ARCH), 0.18);
-    s.absarc(-(WHEELBASE / 2), TYRE, ARCH, Math.PI + 0.2, -0.2, true);
-    s.lineTo(WHEELBASE / 2 - ARCH, 0.18);
-    s.absarc(WHEELBASE / 2, TYRE, ARCH, Math.PI + 0.2, -0.2, true);
+    // (the axles where the life-size wheels are, in the design's metres)
+    const axle = WHEELBASE / 2 / LIFE.z, hub = TYRE / LIFE.y;
+    s.lineTo(-(axle + ARCH), 0.18);
+    s.absarc(-axle, hub, ARCH, Math.PI + 0.2, -0.2, true);
+    s.lineTo(axle - ARCH, 0.18);
+    s.absarc(axle, hub, ARCH, Math.PI + 0.2, -0.2, true);
   }
   s.closePath();
   return s;
@@ -57,7 +64,7 @@ export function carBodyGeometry(): THREE.BufferGeometry {
     [IN, 0.5],
     [IN, 0.24],
   ];
-  return across(profile(pts, true), WIDTH, BEVEL);
+  return across(profile(pts, true), WIDTH, BEVEL).scale(LIFE.x, LIFE.y, LIFE.z);
 }
 
 /** The hatchback's glass: the windscreen raked back from the scuttle, the roof, the hatch's glass sloping down. */
@@ -72,7 +79,7 @@ export function carGlassGeometry(): THREE.BufferGeometry {
     [0.95, 0.76],
     [0.6, 0.84],
   ];
-  return across(profile(pts), WIDTH - 0.12, 0);
+  return across(profile(pts), WIDTH - 0.12, 0).scale(LIFE.x, LIFE.y, LIFE.z);
 }
 
 /**
@@ -81,6 +88,15 @@ export function carGlassGeometry(): THREE.BufferGeometry {
  * mirrors, plates, and wheels with rims; seats and a wheel inside. 2.93 m long, 1.28 m wide, 1.45 m tall. Its
  * origin on the ground under the middle of the car, its nose along -Z.
  */
+/** Where the driver sits, in the car's own frame (life-size metres): the cushion's top under the hips, right-hand
+ * drive. A seated figure goes SEATED_DROP (npc/human.ts) under it. */
+export const DRIVER_SEAT = { x: 0.36, y: 0.5, z: 0.2 };
+
+/** Where a seated driver figure goes in a car of this kind's `scale` (carKinds.ts): its hips on the cushion. */
+export function driverPlace(scale: [number, number, number]): [number, number, number] {
+  return [DRIVER_SEAT.x * scale[0], DRIVER_SEAT.y * scale[1] - SEATED_DROP, DRIVER_SEAT.z * scale[2]];
+}
+
 export function buildCarMesh(): THREE.Group {
   const root = new THREE.Group();
   root.name = "car";
@@ -107,9 +123,15 @@ export function buildCarMesh(): THREE.Group {
   cabin.name = "glass";
   cabin.renderOrder = 1; // drawn after what is inside it
   car.add(cabin);
+  // the trim outside, drawn to the design and stretched with the body to life size
+  const outside = new THREE.Group();
+  outside.name = "outside";
+  outside.scale.copy(LIFE);
+  car.add(outside);
   const roof = new THREE.Mesh(new THREE.BoxGeometry(WIDTH - 0.1, 0.05, 1.04), paint);
+  roof.name = "roof";
   roof.position.set(0, 1.43, 0.45);
-  car.add(roof);
+  outside.add(roof);
   // the pillars: A at the windscreen, B in the middle, C at the hatch, each side
   const pillar = (z0: number, y0: number, z1: number, y1: number) => {
     const a = new THREE.Vector3(0, y0, z0), b = new THREE.Vector3(0, y1, z1);
@@ -118,7 +140,7 @@ export function buildCarMesh(): THREE.Group {
     for (const s of [-1, 1]) {
       const m = new THREE.Mesh(g, paint);
       m.position.set((s * (WIDTH - 0.12)) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-      car.add(m);
+      outside.add(m);
     }
   };
   pillar(-0.6, 0.88, -0.08, 1.4);
@@ -134,11 +156,11 @@ export function buildCarMesh(): THREE.Group {
     b.position.set(0, 0.3, z);
     bumpers.add(b);
   }
-  car.add(bumpers);
+  outside.add(bumpers);
   const grille = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.12, 0.03), trim);
   grille.name = "grille";
   grille.position.set(0, 0.5, -HALF - 0.005);
-  car.add(grille);
+  outside.add(grille);
   // lights: headlamps either side of the grille, tail lamps up the back's corners
   const headlights = new THREE.Group();
   headlights.name = "headlights";
@@ -152,7 +174,7 @@ export function buildCarMesh(): THREE.Group {
     t.position.set(s * 0.54, 0.7, HALF - 0.02);
     taillights.add(t);
   }
-  car.add(headlights, taillights);
+  outside.add(headlights, taillights);
   // number plates, white at the front and yellow at the back, each standing 1 cm proud of its bumper (in the
   // bumper's own face, the two fought, flickering as the camera moved); the bumpers are 1 cm proud of the body
   const plates = new THREE.Group();
@@ -162,7 +184,7 @@ export function buildCarMesh(): THREE.Group {
     p.position.set(0, 0.32, z);
     plates.add(p);
   }
-  car.add(plates);
+  outside.add(plates);
   // the door mirrors
   const mirrors = new THREE.Group();
   mirrors.name = "mirrors";
@@ -171,29 +193,35 @@ export function buildCarMesh(): THREE.Group {
     m.position.set(s * (WIDTH / 2 + 0.02), 0.98, -0.5);
     mirrors.add(m);
   }
-  car.add(mirrors);
+  outside.add(mirrors);
 
   // nitrous: flames from the twin exhausts under the back bumper (nitroFx.ts)
-  car.add(buildNitroFlames([[-0.32, 0.24, HALF + 0.02], [0.32, 0.24, HALF + 0.02]]));
-  // inside: seats, the dashboard and the wheel (right-hand drive)
+  const exhaust = (HALF + 0.02) * LIFE.z;
+  car.add(buildNitroFlames([[-0.4, 0.25, exhaust], [0.4, 0.25, exhaust]]));
+  // inside, in life-size metres for life-size people: the seats (the driver's on the right), the dashboard and the
+  // wheel. The cushions' tops at DRIVER_SEAT's height, a seated 1.77 m driver's head under the roof.
   for (const side of [-1, 1]) {
-    // (the cushion's underside 1 cm over the glass's foot, the back 1 cm narrower than the cushion: no faces shared)
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.11, 0.46), trim);
-    seat.position.set(side * 0.3, 0.905, 0.2);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.55, 0.1), trim);
-    back.position.set(side * 0.3, 1.15, 0.45);
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.5), trim);
+    seat.position.set(side * DRIVER_SEAT.x, DRIVER_SEAT.y - 0.06, DRIVER_SEAT.z - 0.05);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.62, 0.1), trim);
+    back.position.set(side * DRIVER_SEAT.x, DRIVER_SEAT.y + 0.31, DRIVER_SEAT.z + 0.27);
     car.add(seat, back);
   }
-  const dash = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.16, 0.3), trim);
-  dash.position.set(0, 1.0, -0.45);
-  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 8, 20), trim);
-  wheel.position.set(0.3, 1.07, -0.3);
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.45), trim);
+  bench.position.set(0, DRIVER_SEAT.y - 0.04, 0.98);
+  const benchBack = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.55, 0.1), trim);
+  benchBack.position.set(0, DRIVER_SEAT.y + 0.3, 1.26);
+  car.add(bench, benchBack);
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.18, 0.3), trim);
+  dash.position.set(0, 0.89, -0.5);
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.025, 8, 24), trim);
+  wheel.position.set(DRIVER_SEAT.x, 1.0, -0.3);
   wheel.rotation.x = -1.1;
   car.add(dash, wheel);
 
   // the wheels: tyre, rim and hub
-  const tyre = new THREE.CylinderGeometry(TYRE, TYRE, 0.18, 18).rotateZ(Math.PI / 2);
-  const rim = new THREE.CylinderGeometry(TYRE * 0.62, TYRE * 0.62, 0.185, 12).rotateZ(Math.PI / 2);
+  const tyre = new THREE.CylinderGeometry(TYRE, TYRE, TYRE_WIDTH, 18).rotateZ(Math.PI / 2);
+  const rim = new THREE.CylinderGeometry(TYRE * 0.62, TYRE * 0.62, TYRE_WIDTH + 0.005, 12).rotateZ(Math.PI / 2);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const w = new THREE.Mesh(tyre, rubber);

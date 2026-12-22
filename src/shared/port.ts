@@ -101,7 +101,7 @@ import { buildMotorbikeMesh, turnMotorbike } from "../items/motorbikeMesh";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "../items/bikeMesh";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, newCar, nitrousText, stepCar } from "../player/car";
 import { coast, driveStep } from "../player/drive";
-import { buildCarMesh, setCarPaint, setCarShape } from "../player/carMesh";
+import { buildCarMesh, driverPlace, setCarPaint, setCarShape } from "../player/carMesh";
 import { nitroFov, showNitro } from "../player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor } from "../player/carKinds";
 import { type RoadIndex, buildRoadIndex, onRoad } from "../world/roadIndex";
@@ -1020,7 +1020,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let kind: CarKind = carKindFor(Math.random());
   let carYear = 1996 + Math.floor(Math.random() * 29);
   setCarShape(carMesh, CAR_KINDS[kind].scale);
-  const seat = () => driver.group.position.set(0.3, 0.38 + (CAR_KINDS[kind].scale[1] - 1) * 0.9, 0.25);
+  const seat = () => driver.group.position.set(...driverPlace(CAR_KINDS[kind].scale));
   seat();
   const ground = (px: number, pz: number, py?: number) => Math.max(floorAt(px, pz, py), look.SEA_LEVEL);
   // (the floor under the car at its own height: on a bridge's deck it stays on it, over a lane passing under)
