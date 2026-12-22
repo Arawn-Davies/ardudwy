@@ -16,7 +16,7 @@ import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/deale
 import { ROUTE_COLOUR, createMinimap, type MapMarker } from "./ui/minimap";
 import { playCrossing } from "./ui/crossingScene";
 import { LANDMARK_MODELS } from "./world/landmarks";
-import { arrived, distanceText, routePoints, strayed, toggleWaypoint } from "./ui/waypoint";
+import { arrived, distanceText, routePoints, strayed, toggleWaypoint, wayDue } from "./ui/waypoint";
 import { routeBetween } from "./npc/busroute";
 import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as planeInReachOf, spawnPlane } from "./air/airport";
 import { homeField } from "./air/homeField";
@@ -1142,11 +1142,13 @@ async function start(): Promise<void> {
   let wayRoute: number[] = [];
   let wayGraph: unknown;
   let wayAt = -Infinity;
+  let wayFlown = false; // the line drawn is the straight one, flying
   const setWaypoint = (at: { x: number; z: number } | undefined) => {
     waypoint = at;
     wayRoute = [];
     wayGraph = undefined;
     wayAt = -Infinity;
+    wayFlown = false;
   };
   // The mini-map, toggled with M.
   const span = tileExtent(manifest.tiles); // (not Math.min(...): a whole region's tiles overflow the stack)
@@ -1905,7 +1907,9 @@ async function start(): Promise<void> {
   window.addEventListener(
     "keydown",
     (e) => {
-      if (!minimap.bigOpen() || MAP_PASS.has(e.code)) return;
+      // (typing in a box, the map's place search: the keys are its letters, stopped there from the game)
+      if (!minimap.bigOpen() || MAP_PASS.has(e.code) || e.target instanceof HTMLInputElement) return;
+      if (e.code === "Slash" && !e.repeat) minimap.focusSearch();
       if (e.code === "Space" || e.code === "KeyC") minimap.recentreBig();
       // a waypoint at the map's middle (Enter; E, the pad's Y / triangle, as the native ports'), or cleared if it's
       // there already
@@ -3111,10 +3115,16 @@ async function start(): Promise<void> {
       if (waypoint && arrived(waypoint, me)) {
         setWaypoint(undefined);
         overlay.say(t("You've reached your waypoint."));
-      } else if (waypoint && now - wayAt > 1000 && (strayed(wayRoute, me) || trafficSystem.driveGraph !== wayGraph)) {
-        wayAt = now;
-        wayGraph = trafficSystem.driveGraph;
-        wayRoute = routePoints(routeBetween(trafficSystem.driveGraph, me, waypoint), me, waypoint);
+      } else if (waypoint) {
+        // flying: straight there, every frame (no roads in the air); on the ground by road, and at once on landing
+        const due = wayDue({ flying: controls.mode() === "pilot", flown: wayFlown, since: (now - wayAt) / 1000, strayed: now - wayAt > 1000 && strayed(wayRoute, me), roadsChanged: trafficSystem.driveGraph !== wayGraph });
+        if (due === "straight") wayRoute = routePoints(undefined, me, waypoint);
+        else if (due === "road") {
+          wayAt = now;
+          wayGraph = trafficSystem.driveGraph;
+          wayRoute = routePoints(routeBetween(trafficSystem.driveGraph, me, waypoint), me, waypoint);
+        }
+        wayFlown = due === "straight";
       }
       minimap.setWaypoint(waypoint, wayRoute);
       minimap.draw(me, mapHeading, marks);

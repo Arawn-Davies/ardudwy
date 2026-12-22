@@ -13,7 +13,15 @@ test("north is up and east is right", () => {
 });
 
 // --- zooming the large map ---
-import { BIG_DETAIL_BELOW, BIG_RANGE_MAX, BIG_RANGE_MIN, bigRangeMax, zoomRange } from "./minimap";
+import { BIG_DETAIL_BELOW, BIG_RANGE_MAX, BIG_RANGE_MIN, bigRangeMax, scaleLength, zoomRange } from "./minimap";
+
+test("the scale bar keeps growing as the map zooms out, to 100 km", () => {
+  expect(scaleLength(1800)).toBe(500);
+  expect(scaleLength(12000)).toBe(5000);
+  expect(scaleLength(40000)).toBe(10000);
+  expect(scaleLength(100000)).toBe(20000);
+  expect(scaleLength(400000)).toBe(100000);
+});
 
 test("the large map zooms in and out between a street and the whole coast, a step at a time", () => {
   expect(zoomRange(1800, 1)).toBeLessThan(1800); // in

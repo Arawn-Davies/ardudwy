@@ -1,6 +1,7 @@
 import { placeRank, placeReach, placeStyle } from "../world/districts";
 import { labelRoads } from "./roadLabels";
-import { edgePin } from "./waypoint";
+import { distanceText, edgePin } from "./waypoint";
+import { searchPlaces } from "./placeSearch";
 
 /** The way to the waypoint, as GTA draws it: a bright line along the roads. */
 export const ROUTE_COLOUR = "#d04ce8";
@@ -191,9 +192,9 @@ export function bigRangeMax(e: { x0: number; z0: number; x1: number; z1: number 
 }
 
 /** A round length for the scale bar, about a quarter of the map across. */
-function scaleLength(range: number): number {
-  for (const m of [50, 100, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000]) if (m >= range / 5) return m;
-  return 5000;
+export function scaleLength(range: number): number {
+  for (const m of [50, 100, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000]) if (m >= range / 5) return m;
+  return 100000;
 }
 export const BAKE_MAX = 1; // pixels per metre on the baked map, at most
 export const BAKE_PIXELS = 12_000_000; // and never more pixels than this (memory; iOS refuses canvases over ~16.7M)
@@ -473,6 +474,79 @@ export function createMinimap(base: {
     const left = e.touches[0];
     touchAt = left ? { x: left.clientX, y: left.clientY } : undefined;
   });
+  // find a place by name (placeSearch.ts): the map goes there and the waypoint's set on it
+  const searchBox = document.createElement("div");
+  // (bottom right, clear of the hints along the top and the scale bar at the bottom left; the list opens upwards)
+  searchBox.style.cssText = "position:absolute;bottom:0;right:0;margin:10px;width:min(260px,55vw);pointer-events:auto;display:flex;flex-direction:column-reverse;";
+  const searchInput = document.createElement("input");
+  searchInput.type = "search";
+  searchInput.placeholder = t("Search places  ( / )");
+  searchInput.spellcheck = false;
+  searchInput.autocomplete = "off";
+  searchInput.style.cssText =
+    "box-sizing:border-box;width:100%;padding:6px 10px;font:13px ui-monospace,Menlo,monospace;color:#fff;" +
+    "background:rgba(20,24,20,.92);border:1px solid rgba(255,255,255,.6);border-radius:5px;outline:none;";
+  const searchList = document.createElement("div");
+  searchList.style.cssText = "margin-bottom:4px;background:rgba(20,24,20,.95);border-radius:5px;overflow:hidden;display:none;";
+  searchBox.append(searchInput, searchList);
+  mapBox.appendChild(searchBox);
+  let found: { name: string; kind: string; x: number; z: number }[] = [];
+  let chosen = 0;
+  const showFound = () => {
+    searchList.replaceChildren();
+    searchList.style.display = searchInput.value.trim() ? "block" : "none";
+    if (searchInput.value.trim() && !found.length) {
+      const none = document.createElement("div");
+      none.textContent = t("Nowhere of that name");
+      none.style.cssText = "padding:6px 10px;color:#bbb;";
+      searchList.appendChild(none);
+    }
+    found.forEach((p, i) => {
+      const row = document.createElement("div");
+      row.style.cssText = `padding:5px 10px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;${i === chosen ? "background:rgba(255,255,255,.18);" : ""}`;
+      const name = document.createElement("span");
+      name.textContent = p.name;
+      const about = document.createElement("span");
+      about.textContent = `${t(p.kind.replace(/_/g, " "))} · ${distanceText(Math.hypot(p.x - lastCentre.x, p.z - lastCentre.z))}`;
+      about.style.cssText = "color:#aaa;white-space:nowrap;";
+      row.append(name, about);
+      row.addEventListener("mousedown", (e) => {
+        e.preventDefault(); // (the box keeps its focus until the place is taken)
+        goToPlace(p);
+      });
+      searchList.appendChild(row);
+    });
+  };
+  const closeSearch = () => {
+    searchInput.value = "";
+    found = [];
+    showFound();
+    searchInput.blur();
+  };
+  const goToPlace = (p: { x: number; z: number }) => {
+    panned = clampView({ x: p.x, z: p.z });
+    onWaypoint?.(p.x, p.z, -1); // (-1: set there, never taken as a click on the waypoint to clear it)
+    closeSearch();
+  };
+  searchInput.addEventListener("input", () => {
+    found = searchPlaces(places, searchInput.value, lastCentre);
+    chosen = 0;
+    showFound();
+  });
+  searchInput.addEventListener("keydown", (e) => {
+    e.stopPropagation(); // typing is for the search, not the game or the map's own keys
+    if (e.code === "Escape") {
+      e.preventDefault();
+      closeSearch();
+    } else if (e.code === "Enter" || e.code === "NumpadEnter") {
+      e.preventDefault();
+      if (found[chosen]) goToPlace(found[chosen]);
+    } else if ((e.code === "ArrowDown" || e.code === "ArrowUp") && found.length) {
+      e.preventDefault();
+      chosen = (chosen + (e.code === "ArrowDown" ? 1 : found.length - 1)) % found.length;
+      showFound();
+    }
+  });
   bigEl.append(mapBox, keyEl);
   document.body.appendChild(bigEl);
 
@@ -543,6 +617,7 @@ export function createMinimap(base: {
       big = !big;
       bigEl.style.display = big ? "flex" : "none";
       panned = undefined; // opens on you, as GTA's does
+      if (!big) closeSearch();
       if (big && document.pointerLockElement) document.exitPointerLock(); // the mouse is for dragging the map now
     },
     /** Move the big map's view by (dx, dz) screen-fractions of its width (keys, a stick). */
@@ -557,6 +632,10 @@ export function createMinimap(base: {
     /** Go to the middle of the map's view (a controller, which has no pointer: X). */
     teleportToCentre() {
       onTeleport?.(lastView.x, lastView.z);
+    },
+    /** Into the place search box (the big map's `/`). */
+    focusSearch() {
+      if (big) searchInput.focus();
     },
     /** Back to following you. */
     recentreBig() {

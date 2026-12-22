@@ -15,7 +15,7 @@ import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { labelRoads } from "../ui/roadLabels";
 import { CROSSING, cloudsAt, crossingAt } from "../region/crossing";
 import { createLampPools } from "../world/lampPools";
-import { arrived, distanceText, routePoints, strayed, toggleWaypoint } from "../ui/waypoint";
+import { arrived, distanceText, routePoints, strayed, toggleWaypoint, wayDue } from "../ui/waypoint";
 import { routeBetween } from "../npc/busroute";
 import { BOATS, stepAshore } from "../boats/boat";
 import { createBoats, type Boats } from "../boats/boatSystem";
@@ -584,7 +584,8 @@ export function mapRoadLabels(cx: number, cz: number, range: number, size: numbe
 }
 
 /** Each frame: cleared when you're there; the way there worked out again when it wants it. */
-function followWaypoint(you: { x: number; z: number }, dt: number, say: (text: string) => void) {
+let wayFlown = false; // the way drawn is the straight one, flying
+function followWaypoint(you: { x: number; z: number }, dt: number, say: (text: string) => void, flying = false) {
   wayYou = { x: you.x, z: you.z };
   wayClock += dt;
   if (!waypoint) return;
@@ -595,11 +596,15 @@ function followWaypoint(you: { x: number; z: number }, dt: number, say: (text: s
     return;
   }
   const graph = town?.traffic.driveGraph;
-  if (wayClock - wayAt > 1 && (strayed(wayRoute, you) || graph !== wayGraph)) {
+  // flying: straight there, every frame (no roads in the air); on the ground by road, and at once on landing (wayDue)
+  const due = wayDue({ flying, flown: wayFlown, since: wayClock - wayAt, strayed: wayClock - wayAt > 1 && strayed(wayRoute, you), roadsChanged: graph !== wayGraph });
+  if (due === "straight") wayRoute = routePoints(undefined, you, waypoint);
+  else if (due === "road") {
     wayAt = wayClock;
     wayGraph = graph;
     wayRoute = routePoints(graph ? routeBetween(graph, you, waypoint) : undefined, you, waypoint);
   }
+  wayFlown = due === "straight";
 }
 
 /** The traffic and the roads, once the town's made (for taking cars, and the car's grip on the road). */
@@ -2330,7 +2335,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       // world streamed in, the town and the place name follow it, not the figure left standing below
       const at = mode === "fly" ? { x: flyAt.x, y: floorAt(flyAt.x, flyAt.z), z: flyAt.z } : me;
       const place = t(districtAt(places, at.x, at.z, at.y));
-      followWaypoint(at, dt, say); // (where the place name is of: you, your car, your aircraft, the free camera)
+      followWaypoint(at, dt, say, mode === "pilot"); // (where the place name is of: you, your car, your aircraft, the free camera)
       const t2 = Date.now();
       prof.move += t1 - t0;
       prof.place += t2 - t1;

@@ -53,3 +53,15 @@ export function edgePin(px: number, py: number, size: number): { px: number; py:
   if (d <= r) return { px, py, pinned: false };
   return { px: c + (dx / d) * r, py: c + (dy / d) * r, pinned: true };
 }
+
+/**
+ * Which way to the waypoint this frame: "straight" (flying: as the crow flies, from where you are, every frame: no
+ * roads in the air), "road" (on the ground, worked out again by road: a second since the last and you've strayed
+ * off it or the roads held have changed; or at once, just down from flying), or undefined (keep the one you have).
+ * The web game's (main.ts) and the native ports' (shared/port.ts).
+ */
+export function wayDue(s: { flying: boolean; flown: boolean; since: number; strayed: boolean; roadsChanged: boolean }): "straight" | "road" | undefined {
+  if (s.flying) return "straight";
+  if (s.flown) return "road";
+  return s.since > 1 && (s.strayed || s.roadsChanged) ? "road" : undefined;
+}

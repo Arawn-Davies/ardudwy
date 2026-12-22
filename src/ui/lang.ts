@@ -38,6 +38,8 @@ export const useLang = (l: Lang) => (current = l);
 const ENGINE_CY: Record<string, string> = {
   // the menu
   "Game Menu": "Dewislen y Gêm",
+  "Search places  ( / )": "Chwilio am le  ( / )",
+  "Nowhere of that name": "Does unman o'r enw yna",
   "Back to Game": "Yn ôl i'r Gêm",
   Options: "Dewisiadau",
   "Options…": "Dewisiadau…",

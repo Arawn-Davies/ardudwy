@@ -432,9 +432,10 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       in.up = false;
     } else if (bigOpen_) {
       if (pad.b || pad.up) bigOpen_ = false;
-      if (pad.left) bigRange_ = std::min(12000.0f, bigRange_ * 1.25f);
+      const float bigMax = std::max(12000.0f, map_->extent());  // (out to the whole world, as the web map: the six counties' 100 km and more)
+      if (pad.left) bigRange_ = std::min(bigMax, bigRange_ * 1.25f);
       if (pad.right) bigRange_ = std::max(200.0f, bigRange_ * 0.8f);
-      if (pad.zoom || pad.wheel) bigRange_ = std::clamp(bigRange_ * std::pow(0.8f, float(pad.zoom + pad.wheel)), 200.0f, std::max(12000.0f, map_->extent()));  // (out to the whole world: a county's 100 km and more)  // +/−, the wheel
+      if (pad.zoom || pad.wheel) bigRange_ = std::clamp(bigRange_ * std::pow(0.8f, float(pad.zoom + pad.wheel)), 200.0f, bigMax);  // +/−, the wheel
       if (pad.a) bigPanned_ = false;
       // the mouse: drag the map round (the ground follows the pointer)
       if (pad.drag && pad.pointerX >= 0 && dragFromX_ >= 0) {
