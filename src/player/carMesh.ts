@@ -46,6 +46,34 @@ function across(shape: THREE.Shape, width: number, bevel: number): THREE.BufferG
   return g;
 }
 
+/** `g` (unindexed) without the triangles `drop` picks, by their middle and which way they face. */
+function withoutFaces(g: THREE.BufferGeometry, drop: (mid: THREE.Vector3, normal: THREE.Vector3) => boolean): THREE.BufferGeometry {
+  const src = g.index ? g.toNonIndexed() : g;
+  const pos = src.attributes.position;
+  const keep: number[] = [];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), mid = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let t = 0; t < pos.count; t += 3) {
+    a.fromBufferAttribute(pos, t), b.fromBufferAttribute(pos, t + 1), c.fromBufferAttribute(pos, t + 2);
+    mid.copy(a).add(b).add(c).divideScalar(3);
+    n.subVectors(b, a).cross(c.clone().sub(a)).normalize(); // (counter-clockwise: out of the front face)
+    if (!drop(mid, n)) keep.push(t, t + 1, t + 2);
+  }
+  const out = new THREE.BufferGeometry();
+  for (const name of Object.keys(src.attributes)) {
+    const at = src.attributes[name];
+    const arr = new Float32Array(keep.length * at.itemSize);
+    keep.forEach((v, k) => { for (let i = 0; i < at.itemSize; i++) arr[k * at.itemSize + i] = at.array[v * at.itemSize + i]; });
+    out.setAttribute(name, new THREE.BufferAttribute(arr, at.itemSize));
+  }
+  return out;
+}
+
+/** The glass's sides, out to the doors' (2 cm in from the body's): the frame laid on them. */
+const GLASS_HALF = WIDTH / 2 - 0.02;
+
+/** The cabin's open top, in life-size metres: from the windscreen's foot to behind the rear seat, along the car. */
+const CABIN = { front: -0.62 * LIFE.z, back: 1.02 * LIFE.z + 0.01 };
+
 /**
  * The hatchback's body, its side profile extruded: from the front bumper's foot up over the bonnet to the
  * windscreen's foot, along the waist to the hatch, down the back; along the sill round the wheels' arches.
@@ -64,7 +92,10 @@ export function carBodyGeometry(): THREE.BufferGeometry {
     [IN, 0.5],
     [IN, 0.24],
   ];
-  return across(profile(pts, true), WIDTH, BEVEL).scale(LIFE.x, LIFE.y, LIFE.z);
+  // (hollow: no top over the cabin, so through the windows you see its seats and who's in them, and the body's
+  // inside, painted both sides, is the doors' and the floor's)
+  const g = across(profile(pts, true), WIDTH, BEVEL).scale(LIFE.x, LIFE.y, LIFE.z);
+  return withoutFaces(g, (mid, n) => n.y > 0.5 && mid.y > 0.75 && mid.z > CABIN.front && mid.z < CABIN.back);
 }
 
 /** The hatchback's glass: the windscreen raked back from the scuttle, the roof, the hatch's glass sloping down. */
@@ -79,7 +110,8 @@ export function carGlassGeometry(): THREE.BufferGeometry {
     [0.95, 0.76],
     [0.6, 0.84],
   ];
-  return across(profile(pts), WIDTH - 0.12, 0).scale(LIFE.x, LIFE.y, LIFE.z);
+  // (no foot: it lay across the cabin at the waist)
+  return withoutFaces(across(profile(pts), GLASS_HALF * 2, 0).scale(LIFE.x, LIFE.y, LIFE.z), (_, n) => n.y < -0.5);
 }
 
 /**
@@ -105,7 +137,7 @@ export function buildCarMesh(): THREE.Group {
   const car = new THREE.Group();
   car.name = "shell";
   root.add(car);
-  const paint = new THREE.MeshStandardMaterial({ color: 0xb4202a, roughness: 0.35, metalness: 0.35 });
+  const paint = new THREE.MeshStandardMaterial({ color: 0xb4202a, roughness: 0.35, metalness: 0.35, side: THREE.DoubleSide }); // (the hollow body's inside too)
   const glass = new THREE.MeshStandardMaterial({ color: 0x9fb8c4, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.35, depthWrite: false });
   const trim = new THREE.MeshStandardMaterial({ color: 0x202226, roughness: 0.8 });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x121315, roughness: 0.95 });
@@ -128,24 +160,37 @@ export function buildCarMesh(): THREE.Group {
   outside.name = "outside";
   outside.scale.copy(LIFE);
   car.add(outside);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(WIDTH - 0.1, 0.05, 1.04), paint);
-  roof.name = "roof";
-  roof.position.set(0, 1.43, 0.45);
-  outside.add(roof);
-  // the pillars: A at the windscreen, B in the middle, C at the hatch, each side
-  const pillar = (z0: number, y0: number, z1: number, y1: number) => {
+  // the frame, laid on the glass: each piece a strip along one of its edges (z, y from a to b), `thick` deep and
+  // `across` wide, its outer face 1 cm proud of the glass (inset: drawn in towards the glasshouse's middle)
+  const MIDDLE = new THREE.Vector2(0.45, 1.1); // (z, y: inside the glasshouse)
+  const strip = (z0: number, y0: number, z1: number, y1: number, x: number, across: number, thick: number, inset = true, past = thick) => {
     const a = new THREE.Vector3(0, y0, z0), b = new THREE.Vector3(0, y1, z1);
-    const g = new THREE.BoxGeometry(0.06, a.distanceTo(b), 0.08);
-    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
-    for (const s of [-1, 1]) {
-      const m = new THREE.Mesh(g, paint);
-      m.position.set((s * (WIDTH - 0.12)) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-      outside.add(m);
+    const g = new THREE.BoxGeometry(across, thick, a.distanceTo(b) + past); // (`past` its ends: over the joins)
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), b.clone().sub(a).normalize()));
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    if (inset) {
+      // (in from the edge, square to it, towards the middle: all but 1 cm of it inside the glass's line)
+      const along = new THREE.Vector2(z1 - z0, y1 - y0).normalize();
+      let n = new THREE.Vector2(-along.y, along.x);
+      if (n.dot(new THREE.Vector2(MIDDLE.x - mid.z, MIDDLE.y - mid.y)) < 0) n = n.negate();
+      mid.z += n.x * (thick / 2 - 0.01), mid.y += n.y * (thick / 2 - 0.01);
     }
+    const m = new THREE.Mesh(g, paint);
+    m.position.set(x, mid.y, mid.z);
+    outside.add(m);
+    return m;
   };
-  pillar(-0.6, 0.88, -0.08, 1.4);
-  pillar(0.38, 0.9, 0.38, 1.42);
-  pillar(1.28, 0.92, 0.98, 1.43);
+  // the roof: over the glass's top, from the windscreen's head to the hatch's, the full width of the frame
+  strip(-0.08, 1.4, 0.98, 1.43, 0, GLASS_HALF * 2 + 0.04, 0.05).name = "roof"; // (1 cm past the pillars' sides)
+  for (const s of [-1, 1]) {
+    const x = s * (GLASS_HALF - 0.02); // (6 cm wide: its outer face 1 cm proud of the side glass)
+    strip(-0.61, 0.86, -0.1, 1.38, x, 0.06, 0.08, true, 0); // (each ending under the roof) A, up the windscreen's side
+    strip(0.38, 0.89, 0.38, 1.38, x, 0.06, 0.08, false, 0); // B (its foot in the door's top), upright, on the side glass
+    strip(1.24, 0.9, 0.99, 1.4, x, 0.06, 0.08, true, 0); // C, up the hatch glass's side
+    // the doors' tops along the waist, which the glass stands in (the body is open over the cabin)
+    strip(-0.62, 0.86, 0.6, 0.88, s * (GLASS_HALF + 0.005), 0.05, 0.06, true, 0); // (end to end: not over each other)
+    strip(0.6, 0.88, 1.02, 0.8, s * (GLASS_HALF + 0.01), 0.05, 0.06, true, 0); // (5 mm out: its sides not the front one's)
+  }
 
   // bumpers and the grille
   const bumpers = new THREE.Group();

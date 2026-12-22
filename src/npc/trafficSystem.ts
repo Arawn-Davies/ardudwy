@@ -59,7 +59,7 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
   const vehicles: Vehicle[] = [];
   let poses: TrafficPose[] = [];
   const shapes = trafficShapes();
-  const body = new THREE.InstancedMesh(shapes.body, new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.4 }), MAX_TRAFFIC);
+  const body = new THREE.InstancedMesh(shapes.body, new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.4, side: THREE.DoubleSide }), MAX_TRAFFIC);
   const cabin = new THREE.InstancedMesh(shapes.glass, new THREE.MeshStandardMaterial({ color: 0x1c2630, roughness: 0.1, metalness: 0.5 }), MAX_TRAFFIC);
   const wheels = new THREE.InstancedMesh(shapes.wheels, new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 }), MAX_TRAFFIC);
   const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0x000000 });

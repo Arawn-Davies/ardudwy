@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { TRACK, WHEELBASE } from "./car";
-import { buildCarMesh } from "./carMesh";
+import { buildCarMesh, DRIVER_SEAT } from "./carMesh";
 
 test("the car is a life-size small hatchback, a Micra's size: about 3.8 m long, 1.67 m wide and 1.5 m tall", () => {
   // (what's drawn: not the nitrous flames, hidden until it burns)
@@ -42,15 +42,21 @@ test("it's modelled, not two boxes: sloped bonnet, lights front and back, plates
   expect(noseTop).toBeLessThan(scuttle - 0.1);
 });
 
-test("no gap between the glass and the body: the glass's foot dips below the body's top all along", async () => {
-  const { crossings } = await import("../shared/geometryChecks");
+test("no gap between the glass and the body: from the side, the glass meets the body's top all along", () => {
+  // (looked at from the side, 1 cm at a time up from over the arches: the body, then the glass, then nothing; never a gap
+  // between, where the glass stood off the waist)
   const car = buildCarMesh();
-  const glass = (car.getObjectByName("glass") as THREE.Mesh).geometry;
-  const body = (car.getObjectByName("shell")!.children[0] as THREE.Mesh).geometry;
+  car.updateMatrixWorld(true);
+  const shell = ["body", "glass"].map((n) => car.getObjectByName(n) as THREE.Mesh);
+  for (const m of shell) (m.material as THREE.Material).side = THREE.DoubleSide;
+  const ray = new THREE.Raycaster();
   for (const z of [-0.5, 0, 0.5, 0.9, 1.1]) {
-    const g = crossings(glass, 0.2, z), b = crossings(body, 0.2, z);
-    expect(g.length && b.length, `both crossed at z ${z}`).toBeTruthy();
-    expect(g[0], `the glass's foot at z ${z}`).toBeLessThanOrEqual(b[b.length - 1] + 1e-6);
+    let seen = "";
+    for (let y = 0.65; y < 1.7; y += 0.01) { // (from over the wheel arches, 0.63 m)
+      ray.set(new THREE.Vector3(3, y, z), new THREE.Vector3(-1, 0, 0));
+      seen += ray.intersectObjects(shell, false).length ? "#" : ".";
+    }
+    expect(seen, `from the side at z ${z}`).toMatch(/^#+\.*$/);
   }
 });
 
@@ -123,4 +129,19 @@ test("a life-size driver sits in the driver's seat: on the cushion, head under t
   expect(who.max.x).toBeLessThan(body.max.x - 0.05);
   expect(who.min.x).toBeGreaterThan(0); // (right-hand drive: on the right)
   expect(DRIVER_SEAT.x).toBeGreaterThan(0.25);
+});
+
+test("the car is hollow over its cabin: from above, the body and glass cover nothing of the seats or the driver", () => {
+  // (the body was a solid extrusion: its top at the waist, and the glass's foot, lay across the whole cabin, a red
+  // panel over the seats and the driver seen through the windows)
+  const car = buildCarMesh();
+  car.updateMatrixWorld(true);
+  const shell = ["body", "glass"].map((n) => car.getObjectByName(n) as THREE.Mesh);
+  for (const m of shell) (m.material as THREE.Material).side = THREE.DoubleSide; // (any face, whichever way it faces)
+  const ray = new THREE.Raycaster();
+  for (const [x, z] of [[DRIVER_SEAT.x, DRIVER_SEAT.z], [-DRIVER_SEAT.x, DRIVER_SEAT.z], [0, 0.98], [0, -0.3]]) {
+    ray.set(new THREE.Vector3(x, 1.25, z), new THREE.Vector3(0, -1, 0)); // (from under the roof, down)
+    const hits = ray.intersectObjects(shell, false).filter((h) => h.point.y > DRIVER_SEAT.y + 0.05);
+    expect(hits.map((h) => `${h.object.name} at ${h.point.y.toFixed(2)}`), `over ${x}, ${z}`).toEqual([]);
+  }
 });
