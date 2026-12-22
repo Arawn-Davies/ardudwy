@@ -51,3 +51,54 @@ test("no gap between the glass and the body: the glass's foot dips below the bod
     expect(g[0], `the glass's foot at z ${z}`).toBeLessThanOrEqual(b[b.length - 1] + 1e-6);
   }
 });
+
+test("each number plate stands proud of the bumper behind it, not in its face (the two fought, flickering as the camera moved)", () => {
+  const car = buildCarMesh();
+  car.updateMatrixWorld(true);
+  const box = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);
+  const [front, rear] = car.getObjectByName("plates")!.children.map(box);
+  const bumpers = car.getObjectByName("bumpers")!.children.map(box);
+  const ends = { front: Math.min(...bumpers.map((b) => b.min.z)), rear: Math.max(...bumpers.map((b) => b.max.z)) };
+  expect(ends.front - front.min.z).toBeGreaterThanOrEqual(0.005);
+  expect(rear.max.z - ends.rear).toBeGreaterThanOrEqual(0.005);
+  // (and not stood off it: its back face on the bumper's)
+  expect(front.max.z).toBeCloseTo(ends.front, 3);
+  expect(rear.min.z).toBeCloseTo(ends.rear, 3);
+});
+
+test("no two parts of the car have faces in one plane, facing the same way and overlapping (they flicker as the camera moves)", () => {
+  // every triangle of every visible part, in the car's own frame: two from different parts in the same plane,
+  // facing the same way and overlapping, fight in the depth buffer
+  const car = buildCarMesh();
+  car.updateMatrixWorld(true);
+  type Tri = { part: string; n: THREE.Vector3; d: number; box: THREE.Box3 };
+  const tris: Tri[] = [];
+  const name = (o: THREE.Object3D) => { const at: string[] = []; for (let p: THREE.Object3D | null = o; p && p !== car; p = p.parent) at.unshift(p.name || p.type); const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()); return `${at.join("/")} ${(o as THREE.Mesh).geometry.type} at ${c.toArray().map((v) => v.toFixed(2)).join(",")}`; };
+  car.traverseVisible((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+    const p = g.getAttribute("position");
+    for (let k = 0; k + 2 < p.count; k += 3) {
+      const [a, b, c] = [0, 1, 2].map((i) => new THREE.Vector3().fromBufferAttribute(p, k + i).applyMatrix4(mesh.matrixWorld));
+      const n = new THREE.Vector3().crossVectors(b.clone().sub(a), c.clone().sub(a));
+      if (n.lengthSq() < 1e-12) continue;
+      n.normalize();
+      tris.push({ part: name(mesh), n, d: n.dot(a), box: new THREE.Box3().setFromPoints([a, b, c]) });
+    }
+  });
+  const TOL = 2e-3; // metres: nearer than this, at the distances a car is seen from, two faces fight
+  const fights = new Set<string>();
+  for (let i = 0; i < tris.length; i++)
+    for (let j = i + 1; j < tris.length; j++) {
+      const s = tris[i], t = tris[j];
+      if (s.part === t.part || s.n.dot(t.n) < 0.9999 || Math.abs(s.d - t.d) > TOL) continue;
+      const o = s.box.clone().expandByScalar(TOL).intersect(t.box.clone().expandByScalar(TOL));
+      if (o.isEmpty()) continue;
+      const size = o.getSize(new THREE.Vector3());
+      // (overlapping in an area, not only touching along an edge)
+      const spans = [size.x, size.y, size.z].filter((v) => v > 2 * TOL + 1e-3).length;
+      if (spans >= 2) fights.add([s.part, t.part].sort().join(" | "));
+    }
+  expect([...fights].sort()).toEqual([]);
+});

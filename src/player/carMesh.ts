@@ -128,7 +128,8 @@ export function buildCarMesh(): THREE.Group {
   // bumpers and the grille
   const bumpers = new THREE.Group();
   bumpers.name = "bumpers";
-  for (const z of [-HALF + 0.05, HALF - 0.05]) {
+  // (each 1 cm proud of the body's end: in its face, the two fought, flickering as the camera moved)
+  for (const z of [-HALF + 0.04, HALF - 0.04]) {
     const b = new THREE.Mesh(new THREE.BoxGeometry(WIDTH + 0.02, 0.16, 0.1), trim);
     b.position.set(0, 0.3, z);
     bumpers.add(b);
@@ -145,17 +146,18 @@ export function buildCarMesh(): THREE.Group {
   taillights.name = "taillights";
   for (const s of [-1, 1]) {
     const h = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.04), lamp);
-    h.position.set(s * 0.44, 0.6, -HALF + 0.02);
+    h.position.set(s * 0.44, 0.6, -HALF + 0.015); // (5 mm proud of the body's nose, not in its face)
     headlights.add(h);
     const t = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.26, 0.04), tail);
     t.position.set(s * 0.54, 0.7, HALF - 0.02);
     taillights.add(t);
   }
   car.add(headlights, taillights);
-  // number plates, white at the front and yellow at the back
+  // number plates, white at the front and yellow at the back, each standing 1 cm proud of its bumper (in the
+  // bumper's own face, the two fought, flickering as the camera moved); the bumpers are 1 cm proud of the body
   const plates = new THREE.Group();
   plates.name = "plates";
-  for (const [z, m] of [[-HALF + 0.005, plate], [HALF - 0.005, plateRear]] as const) {
+  for (const [z, m] of [[-HALF - 0.015, plate], [HALF + 0.015, plateRear]] as const) {
     const p = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.11, 0.01), m);
     p.position.set(0, 0.32, z);
     plates.add(p);
@@ -175,9 +177,10 @@ export function buildCarMesh(): THREE.Group {
   car.add(buildNitroFlames([[-0.32, 0.24, HALF + 0.02], [0.32, 0.24, HALF + 0.02]]));
   // inside: seats, the dashboard and the wheel (right-hand drive)
   for (const side of [-1, 1]) {
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.12, 0.46), trim);
-    seat.position.set(side * 0.3, 0.9, 0.2);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.55, 0.1), trim);
+    // (the cushion's underside 1 cm over the glass's foot, the back 1 cm narrower than the cushion: no faces shared)
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.11, 0.46), trim);
+    seat.position.set(side * 0.3, 0.905, 0.2);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.55, 0.1), trim);
     back.position.set(side * 0.3, 1.15, 0.45);
     car.add(seat, back);
   }
