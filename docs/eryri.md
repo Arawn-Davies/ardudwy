@@ -39,8 +39,8 @@ The fork changed 71 files (+1396/−225). Only its rendering was ported, and Ard
   gameplay.
 - **Region-agnostic.** The scans key on the engine's looks (`ground`, `road-paved`, `wall`, `castle`, `roof`), which
   every region uses, so Leicestershire gets the same as Gogledd Cymru.
-- **Native ports.** They run the shared logic without a document, so `eryri()` is false there. The bake copies only
-  Classic's texture sets, so the native pack doesn't grow.
+- **Native ports.** They have their own switch (Video Settings → Rendering Engine, and Texture quality (ERYRI)),
+  kept in `ardudwy-native-video` and read by the C++ through `nativeVideo()` in `port.ts`. See "Natively" below.
 
 ### Fallback
 
@@ -50,6 +50,21 @@ ERYRI falls back to Classic, saved, with one reload, when:
 - graphics memory runs out (the first step down from ERYRI is back to Classic, before any preset drops).
 
 On the next start the player is told that ERYRI couldn't start. The reason is written to the console.
+
+## Natively
+
+Phases 1 and 2 are ported: the switch and the scanned surfaces. Shadow maps, clouds and wet roads (phase 3), ERYRI's
+geometry (walls, hedges, trees, people; phase 4) and the GPU ground cover (phase 5) aren't.
+
+- **The bake** writes `looks-eryri.json` and the six scan sets (colour, normal, packed AO/roughness) into
+  `textures/` beside the world, plus `rock_face_03` for the cliffs. `ARDUDWY_BAKE_LOOKS_ONLY=1` adds them to a world
+  already baked, without touching its pack.
+- **The renderer** (`render.cpp`, under `#ifdef ERYRI`) compiles its programs only when ERYRI is chosen. They add
+  photo.ts's weathering, the packed AO and roughness, triplanar cliff rock on steep ground and a GGX/Schlick sun
+  highlight. Classic's programs are unchanged.
+- **Texture quality** reads the scans at 1, 1/2 or 1/4 size (a box downscale on load). Full size reads in about 3 s.
+- **Fallback.** A world without `looks-eryri.json`, a missing scan or a shader that won't compile puts the game back on
+  Classic, saved, and the player is told why.
 
 ## Settings
 
