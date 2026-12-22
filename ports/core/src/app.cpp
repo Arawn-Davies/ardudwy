@@ -26,7 +26,7 @@ constexpr float FREE_FACTOR = 1.15f;
 constexpr float FREE_FACTOR = 1.3f;
 #endif
 constexpr float FREE_MARGIN = 150;
-constexpr float UNIT_CELL = 512;  // metres: the unit index's cells
+constexpr float STREAM_MARGIN = 256;
 // metres round you whose sectors of the map are held (as the web game's: what's drawn, 3.5 km, and a margin; the
 // Switch's nearer, for its memory: its world's buildings, solids and roads to 3 km)
 #ifdef __SWITCH__
@@ -34,9 +34,6 @@ constexpr float SECTOR_RADIUS = 3000;
 #else
 constexpr float SECTOR_RADIUS = 4000;
 #endif
-inline int64_t unitCell(float x, float z) {
-  return (int64_t(std::floor(x / UNIT_CELL)) << 32) ^ int64_t(uint32_t(int32_t(std::floor(z / UNIT_CELL))));
-}
 constexpr int UPLOADS_PER_FRAME = 2;  // units uploaded a frame at least, and more while there's time (the rest wait their turn)
 constexpr double UPLOAD_MS = 2;       // that time, a frame; and while what's round you is missing (a jump)
 constexpr double UPLOAD_NEAR_MS = 8;
@@ -177,8 +174,7 @@ App::App(const AppConfig& cfg) {
   for (size_t k = 0; k < units_.size(); k++) {
     const PackUnit& pu = pack_->units()[k];
     if (byDistance(pu)) {
-      unitCells_[unitCell(pu.x, pu.z)].push_back(int(k));
-      maxUnitRange_ = std::max(maxUnitRange_, pu.range);
+      distances_.push_back({pu.x, pu.z, pu.range, int(k)});
     } else {
       units_[k].shown = true;  // (what's always there, and an older pack's stand-ins, until a chunk over one is shown)
       fixedUnits_.push_back(int(k));
@@ -188,6 +184,7 @@ App::App(const AppConfig& cfg) {
     const PackUnit& u = pack_->units()[k];
     const bool start = byDistance(u) && std::hypot(u.x - startX, u.z - startZ) <= u.range;
     if (byDistance(u) && !start) continue;
+    if (start) activeUnits_.push_back(int(k));
     LoadedUnit l = pack_->loadNow(int(k));
     upload(l);
     if (k % 64 == 0) stage(0.85f + 0.13f * float(k) / float(units_.size()));
@@ -343,39 +340,46 @@ void App::stream(float x, float z) {
   }
   uploadMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   if (const std::string e = pack_->error(); !e.empty()) throw std::runtime_error("world: " + e);
-  // the chunks: shown in range, read when they come in range, freed well past it. Only those near enough to be in
-  // range (by the index) and those read in or shown are looked at, in the units' order (the order they're asked for)
+  // Movement and completed uploads are the only changes to visibility.
+  // Sector work, the loader, and the view frustum still run each frame.
+  if (haveCandidates_ && !uploads_ && streamedX_ == x && streamedZ_ == z) return;
+  streamedX_ = x;
+  streamedZ_ = z;
   const auto& units = pack_->units();
   for (int k : hiddenStandIns_) units_[size_t(k)].shown = true;
   hiddenStandIns_.clear();
-  std::vector<int> look = activeUnits_;
-  {
-    const float reach = maxUnitRange_ * FREE_FACTOR + FREE_MARGIN;
-    for (int64_t cx = int64_t(std::floor((x - reach) / UNIT_CELL)); cx <= int64_t(std::floor((x + reach) / UNIT_CELL)); cx++)
-      for (int64_t cz = int64_t(std::floor((z - reach) / UNIT_CELL)); cz <= int64_t(std::floor((z + reach) / UNIT_CELL)); cz++) {
-        const auto it = unitCells_.find((cx << 32) ^ int64_t(uint32_t(int32_t(cz))));
-        if (it != unitCells_.end()) look.insert(look.end(), it->second.begin(), it->second.end());
-      }
-    std::sort(look.begin(), look.end());
-    look.erase(std::unique(look.begin(), look.end()), look.end());
+  if (!haveCandidates_ || std::hypot(x - candidatesX_, z - candidatesZ_) >= STREAM_MARGIN) {
+    candidatesX_ = x;
+    candidatesZ_ = z;
+    haveCandidates_ = true;
+    candidates_.clear();
+    // Include active units across a jump so they can be released or cancelled.
+    auto active = activeUnits_.begin();
+    for (const Reach& r : distances_) {
+      const bool held = active != activeUnits_.end() && *active == r.id;
+      if (held) ++active;
+      const float dx = r.x - x, dz = r.z - z, limit = r.range + STREAM_MARGIN + 1;
+      if (held || dx * dx + dz * dz <= limit * limit) candidates_.push_back(r);
+    }
   }
   activeUnits_.clear();
   int missing = 0, missingNear = 0;  // units in range not read in yet, and those of them round you
-  for (int ki : look) {
+  for (const Reach& pu : candidates_) {
+    const int ki = pu.id;
     const size_t k = size_t(ki);
-    const PackUnit& pu = units[k];
     Unit& u = units_[k];
-    const float d = std::hypot(pu.x - x, pu.z - z);
-    if (d <= pu.range) {
+    const float dx = pu.x - x, dz = pu.z - z, d2 = dx * dx + dz * dz;
+    const float release = pu.range * FREE_FACTOR + FREE_MARGIN;
+    if (d2 <= pu.range * pu.range) {
       if (u.state == Unit::Out) {
         u.state = Unit::Loading;
         pack_->request(int(k));
       }
       u.shown = u.state == Unit::In;
-      if (!u.shown) missing++, missingNear += d <= NEAR_YOU;
+      if (!u.shown) missing++, missingNear += d2 <= NEAR_YOU * NEAR_YOU;
     } else {
       u.shown = false;
-      if (u.state == Unit::In && d > pu.range * FREE_FACTOR + FREE_MARGIN) {
+      if (u.state == Unit::In && d2 > release * release) {
         for (Drawn& dr : u.drawn) {
           dr.instanced.free();
           dr.mesh.free();
@@ -385,7 +389,7 @@ void App::stream(float x, float z) {
         u.drawn.clear();
         pack_->forget(int(k));
         u.state = Unit::Out;
-      } else if (u.state == Unit::Loading && d > pu.range * FREE_FACTOR + FREE_MARGIN && pack_->cancel(int(k)))
+      } else if (u.state == Unit::Loading && d2 > release * release && pack_->cancel(int(k)))
         u.state = Unit::Out;
     }
     if (u.state != Unit::Out || u.shown) activeUnits_.push_back(ki);
@@ -402,7 +406,7 @@ void App::stream(float x, float z) {
   // and what that stands over (a chunk read before its tile's 8 m ground hides the 16 m under it too)
   for (int ki : activeUnits_) {
     const PackUnit& pu = units[size_t(ki)];
-    if (pu.standIn < 0 || units_[size_t(ki)].state != Unit::In || std::hypot(pu.x - x, pu.z - z) > pu.range) continue;
+    if (pu.standIn < 0 || !units_[size_t(ki)].shown) continue;
     for (int s = pu.standIn; s >= 0; s = units[size_t(s)].standIn)
       if (units_[size_t(s)].shown) {
         units_[size_t(s)].shown = false;
@@ -668,9 +672,13 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       groundFilled_ = true;
     }
   }
-  const bool filtered = view_.filtered();
-  if (filtered) post_.begin(width, height);  // the scene into a texture, to colour it on the way to the screen
-  renderer_->begin(f, width, height);
+  // Scale only the 3D scene. Text, markers and the map always use the
+  // drawable resolution. Match the web budget on Retina and 4K screens.
+  const float scale = view_.sceneScale > 0 ? view_.sceneScale * std::min({1.f, 1920.f / std::max(1, width), 1080.f / std::max(1, height)}) : 1.f;
+  const int rw = std::max(1, int(std::round(width * scale))), rh = std::max(1, int(std::round(height * scale)));
+  const bool filtered = view_.filtered() || scale < 1;
+  if (filtered) post_.begin(rw, rh);
+  renderer_->begin(f, rw, rh);
   {
     // indoors: the ground not drawn in the room (a hill behind a house on a steep plot came up through it)
     float box[7];
@@ -699,7 +707,6 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
         if (d < pm.lodFrom || d >= pm.lodTo) continue;
       }
       if (pm.near && std::hypot(pm.nearX - view_.x, pm.nearZ - view_.z) >= pm.nearRange) continue;
-      renderer_->cutGround(pm.name.rfind("tile", 0) == 0);
       const bool big = pm.hi.x - pm.lo.x > BIG;
       // lost in the fog (at its nearest and highest point): not drawn; so in fog whole valleys go, while the
       // hills standing out of it stay
@@ -709,6 +716,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
         const float dy = std::max({pm.lo.y - eye.y, 0.0f, eye.y - pm.hi.y});
         if (fogAmount(f, std::sqrt(dx * dx + dy * dy + dz * dz), eye.y, pm.hi.y) > 0.997f) continue;
       }
+      renderer_->cutGround(pm.name.rfind("tile", 0) == 0);
       if (dr.instanced.count) {
         // trees past 300 m (their chunk's nearest edge): the cheap shape
         const float dx = std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), dz = std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z});
@@ -774,7 +782,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   const auto f5 = Clock::now();
   perf_.draws += renderer_->draws;
   perf_.triangles += renderer_->triangles;
-  if (filtered) post_.end(view_.colour, view_.offset, view_.blur);
+  if (filtered) post_.end(view_.colour, view_.offset, view_.blur * scale, width, height);
   hud(width, height);
   if (bigOpen_) drawBigMap(width, height);
   if (menu_.open) drawMenu(width, height);

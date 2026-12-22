@@ -248,3 +248,18 @@ test("the car is hollow over its cabin: from above, the body and glass cover not
     expect(hits.map((h) => `${h.object.name} at ${h.point.y.toFixed(2)}`), `over ${x}, ${z}`).toEqual([]);
   }
 });
+
+test("both front wheels steer, all rims roll and reversing unwinds them", async () => {
+  const { turnCarWheels } = await import("./carMesh");
+  const car = buildCarMesh();
+  turnCarWheels(car, 0.29, 0.25);
+  for (const side of ["left", "right"]) {
+    const front = car.getObjectByName("rim:" + side + ":front")!;
+    const rear = car.getObjectByName("rim:" + side + ":rear")!;
+    expect(front.rotation.y - rear.rotation.y).toBeCloseTo(0.25);
+    expect(front.rotation.x).toBeCloseTo(side === "right" ? -1 : 1);
+    expect(rear.rotation.x).toBe(front.rotation.x);
+  }
+  turnCarWheels(car, -0.29, 0);
+  expect(car.getObjectByName("rim:right:front")!.rotation.x).toBeCloseTo(0);
+});

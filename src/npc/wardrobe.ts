@@ -5,6 +5,16 @@ function oval(x: number, y: number, z: number, w: number, h: number, d: number) 
   return new THREE.SphereGeometry(1, 10, 7).scale(w,h,d).translate(x,y,z);
 }
 
+export function facialFeatures() {
+  const features = [];
+  for (const s of [-1,1]) {
+    features.push(oval(s * 0.036,0.138,-0.102,0.013,0.004,0.003),
+      oval(s * 0.038,0.153,-0.101,0.02,0.0045,0.004));
+  }
+  features.push(oval(0,0.075,-0.107,0.022,0.0026,0.002));
+  return mergeGeometries(features);
+}
+
 export function face() {
   // Narrow chin, projecting cheeks, forehead, skull and the nape behind the jaw.
   const rings = [[0.025,0.029,-0.063], [0.04,0.063,-0.038], [0.085,0.086,-0.015],
@@ -39,18 +49,12 @@ export function hair() {
 export type Outfit = { hair: number; skin: number; coat: number; police: boolean; beard: boolean; hood: boolean; long: boolean };
 export function accessories() {
   const dark = 0x282422;
-  const features = [];
-  for (const s of [-1,1]) {
-    features.push(oval(s * 0.036,0.138,-0.102,0.013,0.004,0.003),
-      oval(s * 0.038,0.153,-0.101,0.02,0.0045,0.004));
-  }
-  features.push(oval(0,0.075,-0.107,0.022,0.0026,0.002));
   const zip = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
     new THREE.Vector3(0,0.01,-0.136), new THREE.Vector3(0,0.2,-0.12),
     new THREE.Vector3(0,0.48,-0.151), new THREE.Vector3(0,0.59,-0.14),
   ]), 12, 0.005, 4);
   const parts = [
-    { joint: "head", name: "features", geometry: mergeGeometries(features), colour: () => dark },
+    { joint: "head", name: "features", geometry: facialFeatures(), colour: () => dark },
     { joint: "head", name: "beard", geometry: oval(0,0.046,-0.059,0.081,0.072,0.062), colour: (o: Outfit) => o.beard ? o.hair : undefined },
     { joint: "head", name: "locks", geometry: oval(0,0.084,0.064,0.111,0.156,0.082), colour: (o: Outfit) => o.long ? o.hair : undefined },
     { joint: "torso", name: "zipper", geometry: zip, colour: () => 0x8b8a83 },

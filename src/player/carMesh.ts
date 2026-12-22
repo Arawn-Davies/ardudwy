@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { TRACK, WHEELBASE } from "./car";
 import { SEATED_DROP } from "../npc/human";
 import { buildNitroFlames } from "./nitroFx";
@@ -103,8 +104,8 @@ function rimGeometry(): THREE.BufferGeometry {
 }
 
 /** A rounded block, a superellipsoid `w` x `h` x `d`. */
-function blob(w: number, h: number, d: number, e = 0.35): THREE.BufferGeometry {
-  const g = new THREE.SphereGeometry(1, 12, 8);
+function blob(w: number, h: number, d: number, e = 0.35, segments = 12): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(1, segments, Math.ceil(segments * 2 / 3));
   const p = g.getAttribute("position");
   const f = (v: number, half: number) => Math.sign(v) * Math.pow(Math.abs(v), e) * half;
   for (let k = 0; k < p.count; k++) p.setXYZ(k, f(p.getX(k), w / 2), f(p.getY(k), h / 2), f(p.getZ(k), d / 2));
@@ -216,11 +217,26 @@ export function buildCarMesh(): THREE.Group {
   }
   car.add(mirrors);
 
+  // Recesses, sill strips, handles and exhaust outlets share one draw.
+  const fittings: THREE.BufferGeometry[] = [];
+  for (const side of [-1, 1]) {
+    for (const z of [0.22, 0.91]) {
+      fittings.push(blob(0.036, 0.043, 0.165, 0.4, 6).translate(0.827 * side, 0.816, z));
+      fittings.push(blob(0.042, 0.022, 0.13, 0.4, 6).translate(0.844 * side, 0.821, z));
+    }
+    fittings.push(new THREE.BoxGeometry(0.042, 0.048, 1.675).translate(0.79 * side, 0.277, 0));
+    fittings.push(new THREE.CylinderGeometry(0.047, 0.047, 0.185, 14).rotateX(Math.PI / 2).translate(0.4 * side, 0.25, 1.817));
+  }
+  const fittingsMesh = new THREE.Mesh(mergeGeometries(fittings), trim);
+  fittingsMesh.name = "bodyTrim";
+  car.add(fittingsMesh);
+
   // nitrous: flames from the twin exhausts under the back bumper (nitroFx.ts)
   car.add(buildNitroFlames([[-0.4, 0.25, BODY_HALF_LENGTH + 0.02], [0.4, 0.25, BODY_HALF_LENGTH + 0.02]]));
 
   // the wheels: a tyre with a five-spoke rim in it, each rim's face outward
   const tyre = tyreGeometry(), rim = rimGeometry();
+  const wheels: THREE.Mesh[] = [];
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const w = new THREE.Mesh(tyre, rubber);
@@ -232,9 +248,25 @@ export function buildCarMesh(): THREE.Group {
       r.position.copy(w.position);
       r.rotation.copy(w.rotation);
       car.add(w, r);
+      wheels.push(w, r);
     }
   }
+  wheelSets.set(root, { wheels, roll: 0, car });
   return root;
+}
+
+const wheelSets = new WeakMap<THREE.Group, { wheels: THREE.Mesh[]; roll: number; car: THREE.Group }>();
+
+/** Wheel rotations in the shell's frame. The offside wheel is mirrored by a half turn. */
+export function turnCarWheels(root: THREE.Group, metres: number, steer: number) {
+  const set = wheelSets.get(root);
+  if (!set) return;
+  set.roll = (set.roll - metres / (TYRE * set.car.scale.y)) % (2 * Math.PI);
+  for (const wheel of set.wheels) {
+    const right = wheel.position.x > 0;
+    const heading = wheel.position.z < 0 ? steer : 0;
+    wheel.rotation.set(right ? set.roll : -set.roll, heading + (right ? 0 : Math.PI), 0, "YXZ");
+  }
 }
 
 /** Size the car's body for its kind (a hatchback as built; an SUV bigger all round). */

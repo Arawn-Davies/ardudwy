@@ -92,6 +92,7 @@ struct View {
   int talkPick = -1;
   // what you've taken does to the view: a roll, the field of view's scale, a colour matrix and a blur
   float roll = 0, fovScale = 1, blur = 0, scope = 0;
+  float sceneScale = 0;  // adaptive resolution, zero for native pixels
   float nearPlane = 0.5f;  // the camera's near plane (m): in close while riding in a carriage
   // the camera's up, when the rules give one (flying: the aircraft's chase camera through a loop); else the sky's
   float upX = 0, upY = 0, upZ = 0;

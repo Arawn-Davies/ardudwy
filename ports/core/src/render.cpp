@@ -160,9 +160,21 @@ void main() {
   float rough = 1.0;  // (the roughness: three.js's 1 where nothing says)
 #endif
 #ifdef LOOKS
-  if (uPhoto > 0) {
+  // Past the scan fade, keep the broad cliff/colour variation. No
+  // high-frequency colour, normal or mask contribution survives there.
+#ifdef ERYRI
+  if (uPhoto > 0 && dist >= 260.0) {
+    if (uWeather == 1 || uCliff == 1) {
+      float wear = sin(dot(vWorld, vec3(0.34, 0.51, 0.21)) + sin(vWorld.y * 1.9)) * cos(dot(vWorld, vec3(-0.16, 0.17, 0.43)));
+      base *= 1.0 + 0.14 * wear;
+      if (uCliff == 1) base = mix(base, vec3(0.17, 0.162, 0.15), 1.0 - smoothstep(0.57, 0.86, abs(n.y) + 0.055 * wear));
+    }
+  } else
+#endif
+  if (uPhoto > 0 && dist < 260.0) {
     vec3 p = vWorld * uPhotoK.x;
-    vec3 w = pow(abs(n), vec3(4.0));
+    vec3 w = n * n;
+    w *= w;
     w /= (w.x + w.y + w.z + 1e-5);
     float near = 1.0 - smoothstep(60.0, 260.0, dist);
     vec3 photo = laid(uPhotoColour, p, w, uPhoto).rgb;
@@ -220,9 +232,10 @@ void main() {
       n = normalize(mix(n, n0 + relief * near, rock));
     }
 #endif
-  } else if (uDetail > 0) {
+  } else if (uDetail > 0 && dist < 220.0) {
     vec3 p = vWorld * uDetailK.x;
-    vec3 w = pow(abs(n), vec3(4.0));
+    vec3 w = n * n;
+    w *= w;
     w /= (w.x + w.y + w.z + 1e-5);
     float d = laid(uDetailMap, p, w, uDetail).r;
     float far = 1.0 - smoothstep(40.0, 220.0, dist);  // (fades with distance, where it'd only show as a repeat)
@@ -250,7 +263,7 @@ void main() {
   if (uWater == 1) lit = waterShade(vColour, vWorld, uEye, uSun, uSky, uLight.x, uLight.y, uTime, vWorld.y - groundUnder(uGround, uGroundK, vWorld.xz));
   if (uMat.y > 0.5) lit = vColour;
   // haze and fog as the air makes them (world/fog.ts): thicker low down, exponential with distance
-  float fog = fogAmount(uFog.x, uFog.y, length(vWorld - uEye), uEye.y - uFog.z, vWorld.y - uFog.z);
+  float fog = fogAmount(uFog.x, uFog.y, dist, uEye.y - uFog.z, vWorld.y - uFog.z);
   vec3 c = mix(lit, uSky, fog);
   outColour = vec4(pow(c, vec3(1.0 / 2.2)), uMat.x);
 }
@@ -406,8 +419,14 @@ glm::mat4 Renderer::relative(const glm::mat4& model) const {
   return glm::mat4(d);
 }
 
-void Renderer::use(const Program& p) {
+void Renderer::bind(const Program& p) {
+  if (bound_ == &p) return;
   glUseProgram(p.id);
+  bound_ = &p;
+}
+
+void Renderer::use(const Program& p) {
+  bind(p);
   glUniformMatrix4fv(p.viewProj, 1, GL_FALSE, glm::value_ptr(frame_.viewProjRel));
   glUniform3fv(p.sun, 1, glm::value_ptr(frame_.sunDir));
   glUniform3fv(p.sky, 1, glm::value_ptr(frame_.sky));
@@ -451,36 +470,46 @@ void Renderer::begin(const Frame& f, int width, int height) {
   glEnable(GL_CULL_FACE);
   glCullFace(GL_BACK);
   glFrontFace(GL_CCW);
+  // HUD and post-processing use their own programs. Frame uniforms are
+  // persistent per program, including across instanced and plain draws.
+  bound_ = nullptr;
+  instanceLook_ = -2;
+  use(*instancedP_);
   use(*plainP_);
   look(*plainP_, -1);
+  const glm::mat4 rows = glm::transpose(f.viewProjRel);
+  for (int axis = 0; axis < 3; ++axis) {
+    planes_[axis * 2] = rows[3] + rows[axis];
+    planes_[axis * 2 + 1] = rows[3] - rows[axis];
+  }
   plainLook_ = -1;
 }
 
 void Renderer::setCut(bool indoors, const float box[7]) {
   cutOn_ = indoors;
   if (indoors) std::copy(box, box + 7, cut_);
-  cutting_ = -1;  // (set again on the next ground drawn)
+  if (indoors) cutting_ = -1;  // a different room may have a different cut
 }
 
 void Renderer::cutGround(bool ground) {
   const int want = cutOn_ && ground ? 1 : 0;
   if (want == cutting_) return;
   cutting_ = want;
-  GLint was = 0;
-  glGetIntegerv(GL_CURRENT_PROGRAM, &was);  // (put back as it was: whoever's drawing goes on with their own)
-  for (const Program* p : {&plain_, &instanced_, &plainE_, &instancedE_}) {
+  for (const Program* p : {plainP_, instancedP_}) {
     if (!p->id) continue;  // (ERYRI's, before it's first chosen)
     if (p->cutB < 0) continue;
     glUseProgram(p->id);
     glUniform4f(p->cutA, cut_[0], cut_[1], cut_[2], cut_[3]);
     glUniform4f(p->cutB, cut_[4], cut_[5], cut_[6], float(want));
   }
-  glUseProgram(GLuint(was));
+  glUseProgram(bound_->id);
 }
 
 void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod, int lk) {
   if (!m.ready()) return;
+  bind(*plainP_);
   if (lk != plainLook_) {
+    instanceLook_ = -2;
     look(*plainP_, lk);
     plainLook_ = lk;
   }
@@ -571,9 +600,12 @@ void Instanced::free() {
 
 void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, bool unlit, int lk) {
   if (!m.count || alpha <= 0) return;
-  use(*instancedP_);
-  look(*instancedP_, lk);
-  plainLook_ = -2;  // (its textures are bound now: the plain program's look, cached, binds its own again)
+  bind(*instancedP_);
+  if (lk != instanceLook_) {
+    look(*instancedP_, lk);
+    instanceLook_ = lk;
+    plainLook_ = -2;
+  }
   const glm::mat4 rel = relative(model);
   glUniformMatrix4fv(instancedP_->model, 1, GL_FALSE, glm::value_ptr(rel));
   const bool see = alpha < 1;
@@ -596,25 +628,20 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
     glDisable(GL_BLEND);
   }
   if (see || unlit) glUniform2f(instancedP_->mat, 1.0f, 0.0f);
-  use(*plainP_);
 }
 
 bool Renderer::visible(const glm::vec3& lo, const glm::vec3& hi, float range) const {
   const glm::vec3 c = (lo + hi) * 0.5f;
   const float r = glm::length(hi - lo) * 0.5f;
   if (glm::length(glm::vec2(c.x - frame_.eye.x, c.z - frame_.eye.z)) - r > range) return false;
-  // in front of the camera: test the box's corners against the clip-space frustum
-  int outside[6] = {0, 0, 0, 0, 0, 0};
-  for (int k = 0; k < 8; k++) {
-    const glm::vec4 p = frame_.viewProj * glm::vec4(k & 1 ? hi.x : lo.x, k & 2 ? hi.y : lo.y, k & 4 ? hi.z : lo.z, 1);
-    outside[0] += p.x < -p.w;
-    outside[1] += p.x > p.w;
-    outside[2] += p.y < -p.w;
-    outside[3] += p.y > p.w;
-    outside[4] += p.z < -p.w;
-    outside[5] += p.z > p.w;
+  // The corner furthest inside each plane is enough to reject the box.
+  // Work relative to the camera, as the vertex shader does.
+  const glm::vec3 a = lo - frame_.eye, b = hi - frame_.eye;
+  for (const auto& p : planes_) {
+    const float d = p.w + p.x * (p.x >= 0 ? b.x : a.x)
+                        + p.y * (p.y >= 0 ? b.y : a.y)
+                        + p.z * (p.z >= 0 ? b.z : a.z);
+    if (d < -0.001f) return false;
   }
-  for (int o : outside)
-    if (o == 8) return false;
   return true;
 }

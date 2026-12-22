@@ -1,3 +1,4 @@
+import { spatialCells } from "./spatialCells";
 import * as THREE from "three";
 
 export type Water = {
@@ -101,6 +102,8 @@ function inRing(pts: number[], x: number, z: number): boolean {
 /** How far over its level a lake's sheet is drawn: ground standing above that hides it, a bank, not the lake. */
 export const WATER_LIFT = 0.05;
 
+const nearbyWater = spatialCells<WaterIndex[number]>(512, (box) => box);
+
 /**
  * The surface of the water at (x, z), where the ground is `ground`, or undefined where it's dry: the sea at
  * `sea` (its level, raised in a surge) over ground below it, right to its edge; a lake, the reservoir or a
@@ -109,7 +112,7 @@ export const WATER_LIFT = 0.05;
  */
 export function waterSurface(x: number, z: number, ground: number, sea: number, index: WaterIndex): number | undefined {
   if (ground < sea) return sea;
-  for (const b of index) {
+  for (const b of nearbyWater(index, x, z)) {
     if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) continue;
     if (!inRing(b.w.points, x, z) || (b.w.holes ?? []).some((h) => inRing(h, x, z)) || ground > b.w.level + WATER_LIFT) continue; // (wet only where it's drawn)
     return b.w.level;

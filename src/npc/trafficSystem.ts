@@ -31,12 +31,36 @@ export function trafficShapes(): { body: THREE.BufferGeometry; glass: THREE.Buff
   body.computeBoundingBox();
   const nose = body.boundingBox!.min.z;
   const TYRE = 0.31, AXLE = 2.65 / 2;
-  const w = new THREE.CylinderGeometry(TYRE, TYRE, 1.62, 12).rotateZ(Math.PI / 2);
+  // Four separate tyres, alloy faces, rear lights and plates batched in
+  // the existing wheel and cabin draws. Traffic still costs four instanced draws.
+  const details: THREE.BufferGeometry[] = [];
+  const add = (g: THREE.BufferGeometry, hex: number) => {
+    const c = new THREE.Color(hex);
+    const rgb = new Float32Array(g.getAttribute("position").count * 3);
+    for (let i = 0; i < rgb.length; i += 3) c.toArray(rgb, i);
+    g.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
+    g.deleteAttribute("uv");
+    details.push(g);
+  };
+  const rear = body.boundingBox!.max.z;
+  for (const side of [-1, 1]) {
+    for (const z of [-AXLE, AXLE]) {
+      add(new THREE.CylinderGeometry(TYRE, TYRE, 0.19, 16).rotateZ(Math.PI / 2).translate(side * 0.79, TYRE, z), 0x16171a);
+      add(new THREE.RingGeometry(0.055, 0.191, 16).rotateY(side * Math.PI / 2).translate(side * 0.89, TYRE, z), 0x9fa5a9);
+    }
+  }
+  const wheels = mergeGeometries(details);
+  details.length = 0;
+  add(carGlassGeometry().scale(...stretch), 0x1c2630);
+  for (const side of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.26, 0.125, 0.135).translate(side * 0.615, 0.68, rear - 0.093), 0xa20f14);
+  }
+  add(new THREE.BoxGeometry(0.51, 0.113, 0.025).translate(0, 0.43, rear), 0xf1c537);
   const l = new THREE.BoxGeometry(0.32, 0.14, 0.05);
   return {
     body,
-    glass: carGlassGeometry().scale(...stretch),
-    wheels: mergeGeometries([w.clone().translate(0, TYRE, -AXLE), w.clone().translate(0, TYRE, AXLE)])!,
+    glass: mergeGeometries(details),
+    wheels,
     lamps: mergeGeometries([l.clone().translate(-0.6, 0.64, nose + 0.01), l.clone().translate(0.6, 0.64, nose + 0.01)])!,
   };
 }
@@ -60,8 +84,8 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
   let poses: TrafficPose[] = [];
   const shapes = trafficShapes();
   const body = new THREE.InstancedMesh(shapes.body, new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.4, side: THREE.DoubleSide }), MAX_TRAFFIC);
-  const cabin = new THREE.InstancedMesh(shapes.glass, new THREE.MeshStandardMaterial({ color: 0x1c2630, roughness: 0.1, metalness: 0.5 }), MAX_TRAFFIC);
-  const wheels = new THREE.InstancedMesh(shapes.wheels, new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 }), MAX_TRAFFIC);
+  const cabin = new THREE.InstancedMesh(shapes.glass, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1, metalness: 0.5 }), MAX_TRAFFIC);
+  const wheels = new THREE.InstancedMesh(shapes.wheels, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }), MAX_TRAFFIC);
   const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0x000000 });
   const lamps = new THREE.InstancedMesh(shapes.lamps, headlightMat, MAX_TRAFFIC);
   const meshes = [body, cabin, wheels, lamps];

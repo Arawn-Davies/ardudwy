@@ -25,6 +25,7 @@ import { clockText, holdWeather, lightingAt, newWeather, stepClock, stepWeather,
 import { dateText, moonPhase, today } from "../world/calendar";
 import { DEFAULT_SETTINGS, KEY_TILT, KEY_TURN, MOUSE_LOOK, SETTINGS_KEY, padX, parseSettings, type Settings } from "../input/gamepad";
 import { addOptions, createMenuModel } from "../ui/menuModel";
+import { adaptiveScale } from "../ui/adaptiveScale";
 import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeVideo, nativeVideoFailed, parseNativeVideo } from "../ui/nativeVideo";
 import * as THREE from "three";
 import type { Road } from "../world/roads";
@@ -102,7 +103,7 @@ import { buildMotorbikeMesh, turnMotorbike } from "../items/motorbikeMesh";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "../items/bikeMesh";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, newCar, nitrousText, stepCar } from "../player/car";
 import { coast, driveStep } from "../player/drive";
-import { buildCarMesh, driverPlace, setCarPaint, setCarShape } from "../player/carMesh";
+import { buildCarMesh, driverPlace, turnCarWheels, setCarPaint, setCarShape } from "../player/carMesh";
 import { nitroFov, showNitro } from "../player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor } from "../player/carKinds";
 import { type RoadIndex, buildRoadIndex, onRoad } from "../world/roadIndex";
@@ -221,6 +222,7 @@ export type View = {
   /** The camera's up, when it isn't the sky's (flying: the chase camera through a loop, flight.ts chaseUp). */
   up?: { x: number; y: number; z: number };
   fovScale: number;
+  sceneScale?: number;
   /** The camera's near plane (m): in close while riding in a carriage, so the wall beside you is drawn. */
   near: number;
   filter: ColourFilter;
@@ -580,9 +582,14 @@ export function mapWay(): string {
 
 /** The large map's road names and numbers (src/ui/roadLabels.ts): [text, x, y, angle, shield ("", green, white)]
  * in the map's pixels (`size` across, `range` metres), each letter `letter` pixels wide. */
+let labelCache: { roads: Road[]; key: string; json: string } | undefined;
 export function mapRoadLabels(cx: number, cz: number, range: number, size: number, letter: number): string {
+  const key = [cx, cz, range, size, letter, lang()].join("/");
+  if (labelCache?.roads === townRoads && labelCache.key === key) return labelCache.json;
   const labels = labelRoads(townRoads, { centre: { x: cx, z: cz }, range, size }, lang(), (s) => [...s].length * letter);
-  return JSON.stringify(labels.map((l) => [l.text, Math.round(l.px * 10) / 10, Math.round(l.py * 10) / 10, Math.round(l.angle * 1000) / 1000, l.shield ?? ""]));
+  const json = JSON.stringify(labels.map((l) => [l.text, Math.round(l.px * 10) / 10, Math.round(l.py * 10) / 10, Math.round(l.angle * 1000) / 1000, l.shield ?? ""]));
+  labelCache = { roads: townRoads, key, json };
+  return json;
 }
 
 /** Each frame: cleared when you're there; the way there worked out again when it wants it. */
@@ -959,6 +966,7 @@ export function relayerSectors(tileSize: number): void {
 /** How looking about feels: the pause menu's Options, the same settings as the web game's. */
 export const settings: Settings = { ...DEFAULT_SETTINGS };
 /** The renderer, Classic or ERYRI, and ERYRI's texture quality (nativeVideo.ts): the host reads it (nativeVideo). */
+const frameBudget = adaptiveScale();
 let video: NativeVideo = { ...DEFAULT_NATIVE_VIDEO };
 /** The renderer the host should draw with now, as JSON: {"engine":"classic"|"eryri","textures":1|2|4}. */
 export function nativeVideo(): string {
@@ -1007,7 +1015,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     hintFor = 4;
   };
   // the figure: the web game's own, walking
-  const figure = buildHumanFigure(4242);
+  const figure = buildHumanFigure(4242, true, true);
   movers.add(figure.group);
   figure.group.add(canopy);
   let stride = 0;
@@ -1032,7 +1040,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const carBody = carMesh.getObjectByName("shell")!; // (its nitrous flames are on it)
   let nitroZoom = 1; // the view's widening, burning nitrous
   movers.add(carMesh);
-  const driver = buildHumanFigure(4242);
+  const driver = buildHumanFigure(4242, true, true);
   driver.sit();
   driver.group.visible = false;
   carMesh.add(driver.group);
@@ -1752,6 +1760,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
 
   return {
     step(pad: PadInput, dt: number): View {
+      const sceneScale = video.target ? frameBudget.frame(dt * 1000, video.target) : 0;
       dt *= slowTime; // the weapon wheel open: time slows, as the web game's
       if (pad.keyboard !== undefined) keyboardLast = consoleKeys = pad.keyboard;
       const t0 = Date.now();
@@ -2301,6 +2310,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         figure.animate(moved > 1e-4 ? stride : 0);
       }
       carMesh.position.set(car.x, car.y, car.z);
+      if (!cycling) turnCarWheels(carMesh, car.speed * dt, car.steerAngle);
       carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean));
       // pedalling (as the web game's): the cranks turned by the distance ridden, the rider's feet on them
       if (cycling && mode === "drive") {
@@ -2376,6 +2386,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // what you've taken: the view sways, and its colours change (the web game's canvas filter)
         up: planeUp,
         roll: planeRoll + Math.sin(clockNow * 1.1) * 0.035 * Math.min(1, high.wobble + drunkWobble(drunk)),
+        sceneScale,
         fovScale: (aimZoom + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble + drunkWobble(drunk))) / 60) * nitroZoom,
         near: riding ? RIDING_NEAR : 0.5,
         scope,
@@ -2616,6 +2627,11 @@ export function createMenu(hostAbout: string) {
     const ui = model.uiFor(options);
     const keepVideo = () => keep(NATIVE_VIDEO_KEY, JSON.stringify(video));
     ui.cycle<NativeEngine>("Rendering Engine", ["classic", "eryri"], (v) => (v === "eryri" ? "ERYRI (Experimental)" : "Classic (Default)"), () => video.engine, (v) => ((video = { ...video, engine: v }), keepVideo()));
+    ui.cycle<0 | 30 | 60>("Adaptive resolution", [0, 30, 60], (v) => v ? v + " fps" : "off", () => video.target ?? 0, (target) => {
+      frameBudget.reset();
+      video = { ...video, target };
+      keepVideo();
+    });
     ui.cycle<1 | 2 | 4>("Texture quality (ERYRI)", [1, 2, 4], (v) => ({ 1: "full", 2: "half", 4: "quarter" })[v], () => video.textures, (v) => ((video = { ...video, textures: v }), keepVideo()));
   }
   model.addSection("God Mode", (ui) =>

@@ -5,6 +5,7 @@
  * (Harlech's upper town on the hill and lower town on the flat). Names come from OpenStreetMap.
  */
 
+import { around, boundsOf, spatialCells } from "./spatialCells";
 import { region } from "../region/active";
 import type { RegionLook } from "../region/api";
 import { resolvedLook } from "../region/look";
@@ -50,10 +51,13 @@ const SETTLEMENTS = new Set(["city", "town", "village", "suburb", "neighbourhood
 /** Within this (metres) of a landmark, you're at it (the Clock Tower). */
 const LANDMARK_REACH = 60;
 
-function settlement(data: Places, x: number, z: number): Place | undefined {
+const localPlaces = spatialCells<Place>(1024, (p) => around(p.x, p.z, REACH[p.kind] ?? 250));
+const localAreas = spatialCells<Area>(1024, (a) => boundsOf(a.points));
+
+function settlement(places: Place[], x: number, z: number): Place | undefined {
   let best: Place | undefined;
   let bestRatio = 1;
-  for (const p of data.places) {
+  for (const p of places) {
     if (!SETTLEMENTS.has(p.kind)) continue;
     const r = Math.hypot(p.x - x, p.z - z) / (REACH[p.kind] ?? 250);
     if (r < bestRatio) {
@@ -97,9 +101,10 @@ export function placeStyle(kind: string): { colour: string; italic: boolean; mar
  * (the region's, unless given; null: not split). */
 export function districtAt(data: Places, x: number, z: number, y: number, split: RegionLook["districts"] | null = resolvedLook(region()).districts ?? null): string {
   // at a landmark: it (the Clock Tower), whatever else you're in
+  const places = localPlaces(data.places, x, z);
   let mark: Place | undefined;
   let markD = LANDMARK_REACH;
-  for (const p of data.places) {
+  for (const p of places) {
     if (p.kind !== "landmark") continue;
     const d = Math.hypot(p.x - x, p.z - z);
     if (d <= markD) {
@@ -108,8 +113,8 @@ export function districtAt(data: Places, x: number, z: number, y: number, split:
     }
   }
   if (mark) return mark.name;
-  const near = settlement(data, x, z);
-  const area = data.areas.find((a) => inside(a.points, x, z));
+  const near = settlement(places, x, z);
+  const area = localAreas(data.areas, x, z).find((a) => inside(a.points, x, z));
   if (area) return TOWN_AREAS.has(area.kind) && near ? `${area.name}, ${near.name}` : area.name;
   if (!near) {
     // out in the country: near the nearest town, village or hamlet (or, with none at all, the open country)

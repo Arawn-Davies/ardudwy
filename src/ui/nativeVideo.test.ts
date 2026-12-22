@@ -26,3 +26,8 @@ describe("the native ports' renderer settings", () => {
     expect(back.note).toBe("a shader didn't compile");
   });
 });
+
+it("keeps either adaptive target and rejects other values", () => {
+  for (const target of [30, 60]) expect(parseNativeVideo(JSON.stringify({ target })).target).toBe(target);
+  expect(parseNativeVideo('{"target":120}')).toEqual(DEFAULT_NATIVE_VIDEO);
+});

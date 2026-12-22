@@ -1,3 +1,4 @@
+import { around, spatialCells } from "../world/spatialCells";
 import * as THREE from "three";
 import { type CashDrop, pickUpCash } from "../items/cash";
 import { type Pickup, collect, indoorsByBuilding, lootByRoad } from "../items/pickups";
@@ -54,14 +55,29 @@ export function createLoot(ground: (x: number, z: number) => number) {
   const colour = new THREE.Color();
   const at = (x: number, z: number) => Math.max(ground(x, z), SEA_LEVEL);
   /** `list` made `want` (by key): those gone let go, those come added (taken if they were), those with no key kept. */
+  // The public arrays retain their identity when sectors change. Recreate
+  // their indexes on hold, even when the new count happens to match.
+  const local = <T extends { x: number; z: number }>(list: T[]) => {
+    const query = spatialCells<T>(128, (p) => around(p.x, p.z, 0));
+    let x = Infinity, z = Infinity, n = -1, nearby: T[] = [];
+    return (px: number, pz: number) => {
+      if (n !== list.length || Math.abs(px - x) + Math.abs(pz - z) > 40) {
+        x = px;
+        z = pz;
+        n = list.length;
+        nearby = query(list, x, z, DRAW_NEAR + 40);
+      }
+      return nearby;
+    };
+  };
+  let packetsNear = local(pickups), notesNear = local(cashDrops), cratesNear = local(weaponPickups);
   const keep = <T extends Keyed & { taken: boolean }>(list: T[], want: T[]) => {
     const wanted = new Map(want.map((w) => [w.key!, w]));
-    for (let i = list.length - 1; i >= 0; i--) {
-      const k = list[i].key;
-      if (k === undefined) continue;
-      if (wanted.has(k)) wanted.delete(k);
-      else list.splice(i, 1);
+    let count = 0;
+    for (const item of list) {
+      if (item.key === undefined || wanted.delete(item.key)) list[count++] = item;
     }
+    list.length = count;
     for (const w of wanted.values()) {
       if (takenKeys.has(w.key!)) w.taken = true;
       list.push(w);
@@ -82,6 +98,9 @@ export function createLoot(ground: (x: number, z: number) => number) {
       keep(pickups, [...got.pickups, ...indoorsByBuilding(buildings, floorOf, 0.33, 4321)]);
       keep(cashDrops, got.cash);
       keep(weaponPickups, got.weapons);
+      packetsNear = local(pickups);
+      notesNear = local(cashDrops);
+      cratesNear = local(weaponPickups);
     },
     /**
      * Spin and bob what's lying about (`now` in milliseconds): only what's within DRAW_NEAR of you, the rest not
@@ -90,14 +109,14 @@ export function createLoot(ground: (x: number, z: number) => number) {
     draw(now: number, near?: { x: number; z: number }) {
       const close = (x: number, z: number) => !near || Math.abs(x - near.x) + Math.abs(z - near.z) <= DRAW_NEAR;
       let n = 0;
-      weaponPickups.forEach((p, i) => {
+      (near ? cratesNear(near.x, near.z) : weaponPickups).forEach((p, i) => {
         if (p.taken || n >= CAP || !close(p.x, p.z)) return;
         crate.setMatrixAt(n++, spin.makeRotationY(now / 500 + i).setPosition(p.x, at(p.x, p.z) + 0.5 + Math.sin(now / 300 + i) * 0.1, p.z));
       });
       crate.count = n;
       crate.instanceMatrix.needsUpdate = true;
       n = 0;
-      pickups.forEach((p, i) => {
+      (near ? packetsNear(near.x, near.z) : pickups).forEach((p, i) => {
         if (p.taken || n >= CAP || !close(p.x, p.z)) return;
         const y = (p.y !== undefined ? p.y - 0.2 : at(p.x, p.z)) + 0.35 + Math.sin(now / 400 + i) * 0.08;
         packets.setMatrixAt(n, spin.makeRotationY(now / 700 + i).setPosition(p.x, y, p.z));
@@ -107,7 +126,7 @@ export function createLoot(ground: (x: number, z: number) => number) {
       packets.instanceMatrix.needsUpdate = true;
       if (packets.instanceColor) packets.instanceColor.needsUpdate = true;
       n = 0;
-      for (const d of cashDrops) {
+      for (const d of near ? notesNear(near.x, near.z) : cashDrops) {
         if (d.taken || n >= CAP || !close(d.x, d.z)) continue;
         notes.setMatrixAt(n++, spin.makeRotationY(d.amount).setPosition(d.x, at(d.x, d.z) + 0.05, d.z));
       }
@@ -127,17 +146,18 @@ export function createLoot(ground: (x: number, z: number) => number) {
       stash: (id: SubstanceId) => void,
       say: (text: string) => void,
     ) {
-      for (const p of weaponPickups) {
+      for (const p of cratesNear(x, z)) {
         if (p.taken || Math.hypot(p.x - x, p.z - z) > 1.0) continue;
         p.taken = true;
         if (p.key) takenKeys.add(p.key);
         const w = WEAPONS.find((k) => k.id === p.id)!;
         say(give(p.id) ? `Picked up: ${w.name}. Hold Q for the weapon wheel.` : w.magazine ? `${w.name}: you take its ammo.` : `${w.name}: you've already got one.`);
       }
-      const found = pickUpCash(cashDrops, wallet, x, z, 1.0);
-      for (const d of cashDrops) if (d.taken && d.key) takenKeys.add(d.key);
+      const cash = notesNear(x, z);
+      const found = pickUpCash(cash, wallet, x, z, 1.0);
+      for (const d of cash) if (d.taken && d.key) takenKeys.add(d.key);
       if (found > 0) say(`Picked up £${found}.`);
-      const here = pickups.filter((p) => !!p.indoors === inside);
+      const here = packetsNear(x, z).filter((p) => !!p.indoors === inside);
       const got = collect(here, x, z, 0.9);
       for (const p of here) if (p.taken && p.key) takenKeys.add(p.key);
       for (const id of got) {

@@ -147,10 +147,12 @@ class App {
   bool sectored_ = false;
   std::unordered_map<std::string, std::vector<std::pair<int, int>>> sectorTiles_;
   float sinceSectors_ = 0;
-  // the chunk units by where they are (UNIT_CELL metres square), so each frame looks only at those near the camera
-  // and those read in or shown, never every unit in the map; and the stand-ins hidden last frame, to show again
-  std::unordered_map<int64_t, std::vector<int>> unitCells_;
-  float maxUnitRange_ = 0;
+  // In pack order. Recompute the candidate list after moving through its
+  // margin. A far terrain range must not force a county-wide sort per frame.
+  struct Reach { float x, z, range; int id; };
+  std::vector<Reach> distances_, candidates_;
+  float candidatesX_ = 0, candidatesZ_ = 0, streamedX_ = 0, streamedZ_ = 0;
+  bool haveCandidates_ = false;
   std::vector<int> activeUnits_;
   std::vector<int> hiddenStandIns_;
   std::vector<int> fixedUnits_;  // the units there from the start (not by distance), in the pack's order

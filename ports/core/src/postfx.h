@@ -9,7 +9,7 @@ class PostFX {
   /** Draw the scene into the texture from here (sized to the screen). */
   void begin(int width, int height);
   /** Onto the screen: rgb' = matrix · rgb + offset (row by row), blurred by `blur` pixels. */
-  void end(const float matrix[9], const float offset[3], float blur);
+  void end(const float matrix[9], const float offset[3], float blur, int width, int height);
 
  private:
   void make(int width, int height);

@@ -195,3 +195,15 @@ test("ERYRI's crowd: features and clothes' details only on those near (within 42
   expect(hands.count).toBe(2);
   expect(createCrowd(5).group.getObjectByName("crowd:features"), "none on Classic").toBeUndefined();
 });
+
+test("close-up features follow the player's joints within a bounded mesh budget", () => {
+  const { group, sit } = buildHumanFigure(4242, true, true);
+  sit();
+  expect(group.getObjectByName("facialFeatures")!.parent).toBe(group.getObjectByName("head")!.parent);
+  expect(group.getObjectByName("jacketTrim")!.parent).toBe(group.getObjectByName("torso")!.parent);
+  let triangles = 0;
+  group.traverse((node) => {
+    if (node instanceof THREE.Mesh) triangles += (node.geometry.index?.count ?? node.geometry.attributes.position.count) / 3;
+  });
+  expect(triangles).toBeLessThan(6000);
+});

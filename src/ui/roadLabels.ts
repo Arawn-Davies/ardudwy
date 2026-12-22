@@ -4,6 +4,7 @@
  * its name; each numbered road's shield (A496 green on the main roads, B4573 white). Pure: the drawers measure the
  * text and keep labels from landing on one another.
  */
+import { boundsOf, spatialCells } from "../world/spatialCells";
 import type { Lang } from "./lang";
 
 /** Further across than this (metres) the map names no streets... */
@@ -19,6 +20,7 @@ const MAIN = new Set(["motorway", "trunk", "primary"]);
 const RANK: Record<string, number> = { motorway: 0, trunk: 1, primary: 2, secondary: 3, tertiary: 4 };
 
 export type LabelRoad = { id: string; kind: string; width: number; name?: string; nameCy?: string; ref?: string; points: number[] };
+export const localRoads = spatialCells<LabelRoad>(512, (r) => boundsOf(r.points));
 export type RoadLabel = { text: string; px: number; py: number; angle: number; shield?: "green" | "white" };
 export type MapView = { centre: { x: number; z: number }; range: number; size: number };
 
@@ -35,7 +37,7 @@ export function labelRoads(roads: LabelRoad[], view: MapView, lang: Lang, measur
   const names: (RoadLabel & { rank: number })[] = [];
   const near = (list: RoadLabel[], text: string, x: number, y: number, d: number) => list.some((l) => l.text === text && Math.hypot(l.px - x, l.py - y) < d);
 
-  for (const r of roads) {
+  for (const r of localRoads(roads, view.centre.x, view.centre.z, view.range / 2)) {
     const p = r.points;
     if (r.ref) {
       // at the middle of the road, by length
@@ -47,7 +49,7 @@ export function labelRoads(roads: LabelRoad[], view: MapView, lang: Lang, measur
     }
     const text = lang === "cy" ? (r.nameCy ?? r.name) : (r.name ?? r.nameCy);
     if (!text || view.range > NAME_RANGE) continue;
-    const need = measure(text) + 16;
+
     // the longest stretch that keeps near its first piece's line
     let best: { from: number; to: number; length: number } | undefined;
     for (let i = 0; i + 2 < p.length; ) {
@@ -59,14 +61,14 @@ export function labelRoads(roads: LabelRoad[], view: MapView, lang: Lang, measur
         length += Math.hypot(p[j + 2] - p[j], p[j + 3] - p[j + 1]) * k;
         j += 2;
       }
-      if (length >= need && (!best || length > best.length)) best = { from: i, to: j, length };
+      if (!best || length > best.length) best = { from: i, to: j, length };
       i = j === i ? i + 2 : j;
     }
     if (!best) continue;
     const run = p.slice(best.from, best.to + 2);
     const mid = pointAlong(run, best.length / k / 2);
     const x = px(mid[0]), y = py(mid[1]);
-    if (!inView(x, y) || near(names, text, x, y, NAME_SPACING)) continue;
+    if (!inView(x, y) || near(names, text, x, y, NAME_SPACING) || best.length < measure(text) + 16) continue;
     const angle = upright(Math.atan2(run[run.length - 1] - run[1], run[run.length - 2] - run[0]));
     names.push({ text, px: x, py: y, angle, rank: RANK[r.kind] ?? 5 });
   }

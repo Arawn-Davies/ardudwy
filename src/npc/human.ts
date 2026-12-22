@@ -1,6 +1,7 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { eryri } from "../render/eryri";
-import { type Outfit, accessories, face, hair } from "./wardrobe";
+import { type Outfit, accessories, face, facialFeatures, hair } from "./wardrobe";
 import { type Pedestrian, type WalkGraph, pedestrianPoseInto, type PedestrianPose } from "./pedestrians";
 
 /**
@@ -82,7 +83,7 @@ const STRIDE = 1.5 * FIGURE_SCALE; // metres per full cycle of the legs
 const LEG = 0.9;
 
 // ERYRI's people (from f60f31f): limbs and a jacket turned as tapering sections, not boxes; a shaped face and hair
-// (wardrobe.ts). Classic, and the native ports, keep the boxes.
+// (wardrobe.ts). Both ports use these for the player. Crowds can use the cheaper shapes.
 function profile(points: [number, number][], depth: number) {
   return new THREE.LatheGeometry(points.map(([y, radius]) => new THREE.Vector2(radius, y)), 12).scale(1, 1, depth);
 }
@@ -103,7 +104,7 @@ export const SWIM_LIFT = 0.93; // (its feet 0.32 m under: lying in the water, th
 
 /** One figure as a scene object, for the player; `animate` poses it at a point in its stride. */
 const POSE: PedestrianPose = { x: 0, z: 0, heading: 0, fallen: 0 };
-export function buildHumanFigure(seed: number, detailed = eryri()): {
+export function buildHumanFigure(seed: number, detailed = eryri(), player = false): {
   group: THREE.Group;
   animate: (phase: number) => void;
   /** Pose as if sitting in a car seat: legs forward, hands out to the wheel. */
@@ -169,6 +170,28 @@ export function buildHumanFigure(seed: number, detailed = eryri()): {
     }
     group.add(joint);
     joints.push({ joint, part });
+  }
+  if (player) {
+    // Two extra draws for the close-up figure only. The trim follows the
+    // existing joints, including in the driver's seat and on a bicycle.
+    const trim = new THREE.MeshStandardMaterial({ color: 0x282128, roughness: 0.78 });
+    const head = joints.find((j) => j.part.name === "head")!.joint;
+    const faceTrim = new THREE.Mesh(facialFeatures(), trim);
+    faceTrim.name = "facialFeatures";
+    head.add(faceTrim);
+    const chest = joints.find((j) => j.part.name === "torso")!.joint;
+    const collar = profile([[0.568, 0.156], [0.605, 0.162], [0.679, 0.123], [0.682, 0.091], [0.616, 0.085]], 0.88);
+    const hem = profile([[-0.019, 0.212], [0.002, 0.215], [0.028, 0.213]], 0.65);
+    const zip = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, -0.138), new THREE.Vector3(0, 0.21, -0.118),
+      new THREE.Vector3(0, 0.52, -0.155), new THREE.Vector3(0, 0.653, -0.127),
+    ]), 14, 0.006, 5);
+    const pockets = [-1, 1].map((side) => new THREE.TubeGeometry(new THREE.LineCurve3(
+      new THREE.Vector3(side * 0.137, 0.09, -0.098), new THREE.Vector3(side * 0.082, 0.227, -0.108),
+    ), 1, 0.006, 5));
+    const jacketTrim = new THREE.Mesh(mergeGeometries([collar, hem, zip, ...pockets]), trim);
+    jacketTrim.name = "jacketTrim";
+    chest.add(jacketTrim);
   }
   group.rotation.order = "YXZ"; // (turned to face its way first, then lying forward to swim)
   /** Back to standing: every joint at its pivot, knees straight, upright (after riding, which moves them). */

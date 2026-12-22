@@ -1,5 +1,6 @@
 import { placeRank, placeReach, placeStyle } from "../world/districts";
-import { labelRoads } from "./roadLabels";
+import { boundsOf, spatialCells } from "../world/spatialCells";
+import { labelRoads, localRoads } from "./roadLabels";
 import { distanceText, edgePin } from "./waypoint";
 import { searchPlaces } from "./placeSearch";
 import { COAST, LAND, SEA, seaCells } from "./seaMap";
@@ -406,6 +407,54 @@ export function createMinimap(base: {
   const lines: { points: number[]; colour: string; width: number; dash: number[] }[] = [];
   let places: { name: string; kind: string; x: number; z: number }[] = [];
 
+  // Keep an overscanned local layer, redrawn when a streamed snapshot
+  // changes or the player reaches the margin. Markers stay live over it.
+  const localBuildings = spatialCells<{ points: number[] }>(256, (b) => boundsOf(b.points));
+  const corner = document.createElement("canvas");
+  const pad = SIZE / 2;
+  corner.width = corner.height = SIZE * 2;
+  const ink = corner.getContext("2d")!;
+  let lastPatch: { x: number; z: number; roads: typeof base.roads; buildings: typeof base.buildings; lines: number } | undefined;
+  const drawCorner = (x: number, z: number) => {
+    const { roads, buildings } = base;
+    const scale = SIZE / RANGE;
+    if (!lastPatch || lastPatch.roads !== roads || lastPatch.buildings !== buildings || lastPatch.lines !== lines.length ||
+        Math.max(Math.abs(x - lastPatch.x), Math.abs(z - lastPatch.z)) * scale >= pad - 1) {
+      ink.clearRect(0, 0, corner.width, corner.height);
+      const trace = (pts: number[]) => {
+        ink.beginPath();
+        for (let i = 0; i < pts.length; i += 2) ink.lineTo(SIZE + (pts[i] - x) * scale, SIZE + (pts[i + 1] - z) * scale);
+      };
+      ink.lineCap = ink.lineJoin = "round";
+      for (const r of localRoads(roads, x, z, RANGE + 50)) {
+        const small = MAP_STYLE.small.includes(r.kind);
+        ink.strokeStyle = small ? MAP_STYLE.smallRoad : MAP_STYLE.road;
+        ink.lineWidth = Math.max(small ? 1 : 2, r.width * scale);
+        trace(r.points);
+        ink.stroke();
+      }
+      for (const line of lines) {
+        ink.strokeStyle = line.colour;
+        ink.lineWidth = line.width;
+        ink.setLineDash(line.dash);
+        trace(line.points);
+        ink.stroke();
+      }
+      ink.setLineDash([]);
+      ink.fillStyle = MAP_STYLE.building;
+      ink.strokeStyle = "#5e5a52";
+      ink.lineWidth = 0.65;
+      for (const h of localBuildings(buildings, x, z, RANGE)) {
+        trace(h.points);
+        ink.closePath();
+        ink.fill();
+        ink.stroke();
+      }
+      lastPatch = { x, z, roads, buildings, lines: lines.length };
+    }
+    c.drawImage(corner, pad + (x - lastPatch.x) * scale, pad + (z - lastPatch.z) * scale, SIZE, SIZE, 0, 0, SIZE, SIZE);
+  };
+
   // the large map, with its key alongside
   let big = false;
   const bigEl = document.createElement("div");
@@ -631,13 +680,14 @@ export function createMinimap(base: {
     },
     visible: () => shown,
     draw(centre: { x: number; z: number }, heading: number, markers: MapMarker[]) {
-      if (!shown) return;
+      if (!shown || big) return;
       c.save();
       c.fillStyle = "#2f4a2a";
       c.fillRect(0, 0, SIZE, SIZE);
       const sx = (centre.x - RANGE / 2 - x0) * BAKE;
       const sy = (centre.z - RANGE / 2 - z0) * BAKE;
       drawCarried(c, baked, sx, sy, RANGE * BAKE, RANGE * BAKE, SIZE, SIZE);
+      if (BAKE < SIZE / RANGE) drawCorner(centre.x, centre.z);
       if (waypoint) {
         drawRoute(c, route, (x, z) => toMap(x, z, centre, RANGE, SIZE), 3);
         const at = toMap(waypoint.x, waypoint.z, centre, RANGE, SIZE);
@@ -776,7 +826,7 @@ export function createMinimap(base: {
         for (const w of base.water) if (inView(w.points)) for (const h of w.holes ?? []) (trace(h, true), g.fill());
         g.lineCap = "round";
         g.lineJoin = "round";
-        for (const r of base.roads) {
+        for (const r of localRoads(base.roads, centre.x, centre.z, range / 2 + 50)) {
           if (!inView(r.points)) continue;
           const small = ["footway", "path", "steps", "track", "bridleway", "cycleway"].includes(r.kind);
           g.strokeStyle = small ? "#b9ad8a" : "#d9d6cf";
@@ -796,7 +846,7 @@ export function createMinimap(base: {
         g.fillStyle = "#9a948a";
         g.strokeStyle = "#5e5a52";
         g.lineWidth = 1;
-        for (const h of [...base.buildings, ...airfieldMap(base.airfield).hangars]) {
+        for (const h of [...localBuildings(base.buildings, centre.x, centre.z, range / 2 + 50), ...af.hangars]) {
           if (!inView(h.points)) continue;
           trace(h.points, true);
           g.fill();

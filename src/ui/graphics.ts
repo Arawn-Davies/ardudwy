@@ -31,6 +31,7 @@ export type Graphics = {
   direct: boolean;
   /** Frames drawn a second at most: 30 or 60, or 0 for as many as the screen shows. Steadier than a rate that wanders. */
   frameCap: 0 | 30 | 60;
+  adaptive?: boolean;
   /** Which renderer draws the world. Needs a reload; not part of a preset (as the frame rate limit isn't). */
   engine: Engine;
   /** ERYRI: its scans loaded at full size, half or a quarter (1, 2 or 4): graphics memory. Needs a reload. */
@@ -91,6 +92,7 @@ export function parseGraphics(text: string | null): Graphics {
     rooms: Math.round(clamp(o.rooms, 0, 20, d.rooms)),
     trees: pick(o.trees, ["standard", "high"] as const, d.trees),
     direct: typeof o.direct === "boolean" ? o.direct : false,
+    ...(o.adaptive === true ? { adaptive: true } : {}),
     frameCap: o.frameCap === 30 || o.frameCap === 60 ? o.frameCap : 0,
     engine: o.engine === "eryri" ? "eryri" : "classic",
     eryriTextures: o.eryriTextures === 1 || o.eryriTextures === 2 || o.eryriTextures === 4 ? o.eryriTextures : d.eryriTextures,

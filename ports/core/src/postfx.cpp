@@ -16,6 +16,7 @@ const char* FS = R"(in vec2 vUv;
 uniform sampler2D uScene;
 uniform mat3 uMatrix;
 uniform vec3 uOffset;
+uniform vec2 uSharpen;
 uniform vec2 uTexel;  // one pixel, in texture units, times the blur radius
 out vec4 outColour;
 void main() {
@@ -28,6 +29,13 @@ void main() {
     sum += texture(uScene, vUv + uTexel).rgb + texture(uScene, vUv - uTexel).rgb +
            texture(uScene, vUv + vec2(uTexel.x, -uTexel.y)).rgb + texture(uScene, vUv + vec2(-uTexel.x, uTexel.y)).rgb;
     c = sum / 16.0;
+  }
+  if (uSharpen.x > 0.0 && uTexel.x == 0.0) {
+    vec3 l = texture(uScene, vUv - vec2(uSharpen.x, 0.0)).rgb;
+    vec3 r = texture(uScene, vUv + vec2(uSharpen.x, 0.0)).rgb;
+    vec3 t = texture(uScene, vUv + vec2(0.0, uSharpen.y)).rgb;
+    vec3 b = texture(uScene, vUv - vec2(0.0, uSharpen.y)).rgb;
+    c += clamp((4.0 * c - l - r - t - b) * 0.12, vec3(-0.045), vec3(0.045));
   }
   outColour = vec4(clamp(uMatrix * c + uOffset, 0.0, 1.0), 1.0);
 }
@@ -98,14 +106,16 @@ void PostFX::begin(int width, int height) {
   glBindFramebuffer(GL_FRAMEBUFFER, fbo_);
 }
 
-void PostFX::end(const float matrix[9], const float offset[3], float blur) {
+void PostFX::end(const float matrix[9], const float offset[3], float blur, int width, int height) {
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
-  glViewport(0, 0, w_, h_);
+  glViewport(0, 0, width, height);
   glDisable(GL_DEPTH_TEST);
   glDisable(GL_CULL_FACE);
   glUseProgram(program_);
   // the matrix comes row by row; GL wants columns
-  glUniformMatrix3fv(glGetUniformLocation(program_, "uMatrix"), 1, GL_TRUE, matrix);
+  const float columns[9] = {matrix[0], matrix[3], matrix[6], matrix[1], matrix[4], matrix[7], matrix[2], matrix[5], matrix[8]};
+  glUniformMatrix3fv(glGetUniformLocation(program_, "uMatrix"), 1, GL_FALSE, columns);
+  glUniform2f(glGetUniformLocation(program_, "uSharpen"), width > w_ ? 1.0f / w_ : 0.0f, 1.0f / h_);
   glUniform3f(glGetUniformLocation(program_, "uOffset"), offset[0], offset[1], offset[2]);
   glUniform2f(glGetUniformLocation(program_, "uTexel"), blur / float(w_), blur / float(h_));
   glUniform1i(glGetUniformLocation(program_, "uScene"), 0);

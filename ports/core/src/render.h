@@ -127,6 +127,10 @@ class Renderer {
    * vertex is a small number however far from the world's origin (float32 steps are 4-8 mm 40-130 km out). */
   glm::mat4 relative(const glm::mat4& model) const;
   Frame frame_{};
+  glm::vec4 planes_[6]{};
+  const Program* bound_ = nullptr;
+  int instanceLook_ = -2;
+  void bind(const Program& p);
 };
 
 glm::vec3 rgb(uint32_t hex);

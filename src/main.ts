@@ -63,7 +63,7 @@ import {
 } from "./npc/pedestrians";
 import { CAR_RADIUS, GROUND_SURFACE, ROAD_SURFACE, nitrousText } from "./player/car";
 import { ramTraffic } from "./npc/traffic";
-import { buildCarMesh, driverPlace, setCarPaint, setCarShape } from "./player/carMesh";
+import { buildCarMesh, driverPlace, turnCarWheels, setCarPaint, setCarShape } from "./player/carMesh";
 import { nitroFov, showNitro } from "./player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
 import { PAD_KEY, attachControls } from "./player/controls";
@@ -99,6 +99,7 @@ import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calend
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
 import { nearInstances } from "./world/nearInstances";
+import { adaptiveScale } from "./ui/adaptiveScale";
 import { createFrameCap } from "./ui/frameCap";
 import { postSolid } from "./world/solids";
 import { swingGate } from "./world/reservoirGate";
@@ -335,7 +336,7 @@ async function start(): Promise<void> {
   // The floor is solid: the terrain, or the sea where the terrain is under water.
   let floorAt = (_x: number, _z: number, _y?: number) => SEA_LEVEL;
   // The player is a figure like everyone else, in clothes of their own.
-  const player = buildHumanFigure(4242);
+  const player = buildHumanFigure(4242, true, true);
   const figure = player.group;
   figure.name = "figure";
   scene.add(figure);
@@ -361,7 +362,7 @@ async function start(): Promise<void> {
   document.body.append(nitroBar);
   scene.add(carMesh);
   // You, at the wheel: right-hand drive, seen through the glass while driving.
-  const driver = buildHumanFigure(4242);
+  const driver = buildHumanFigure(4242, true, true);
   driver.sit();
   driver.group.position.set(...driverPlace([1, 1, 1]));
   driver.group.visible = false;
@@ -523,11 +524,13 @@ async function start(): Promise<void> {
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   renderer.info.autoReset = false; // count the whole frame, not just the last pass
+  const budget = adaptiveScale();
+  let scaleFactor = 1;
   const resize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
     // the graphics' render resolution scales a sensible base (the screen's, capped at 1080p)
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_RENDER_WIDTH / w, MAX_RENDER_HEIGHT / h) * gfx.resolution);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_RENDER_WIDTH / w, MAX_RENDER_HEIGHT / h) * Math.max(0.5, gfx.resolution * scaleFactor));
     renderer.setSize(w, h, false);
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(w, h);
@@ -2176,6 +2179,8 @@ async function start(): Promise<void> {
     } catch {
       /* not kept */
     }
+    scaleFactor = 1;
+    budget.reset();
     resize();
     composer.renderTarget1.samples = Math.min(gfx.antialias, maxSamples);
     composer.renderTarget2.samples = Math.min(gfx.antialias, maxSamples);
@@ -2196,10 +2201,11 @@ async function start(): Promise<void> {
     // cycles through the five presets; from custom settings it starts again at ultra low
     ui.cycle<PresetName | "custom">("Preset", [...PRESET_NAMES], (v) => v, () => presetOf(gfx), (v) => {
       if (v === "custom") return;
-      gfx = { ...PRESETS[v], frameCap: gfx.frameCap }; // (the frame rate limit stays as it was)
+      gfx = { ...PRESETS[v], frameCap: gfx.frameCap, adaptive: gfx.adaptive }; // (the frame rate limit stays as it was)
       applyGraphics();
     });
     ui.note("A preset sets everything below; change any one and it becomes custom.");
+    ui.toggle("Adaptive resolution (30 or 60 fps)", () => !!gfx.adaptive, set("adaptive"));
     ui.slider("Render resolution", 0.5, 1.25, 0.05, () => gfx.resolution, set("resolution"), (v) => `${Math.round(v * 100)}%`);
     ui.slider("Render distance", 0.5, 1.5, 0.05, () => gfx.distance, set("distance"), (v) => `${Math.round(v * 100)}%`);
     ui.cycle<Shadows>("Shadows", ["off", "low", "medium", "high", "ultra"], (v) => v, () => gfx.shadows, set("shadows"));
@@ -2840,6 +2846,13 @@ async function start(): Promise<void> {
     const real = Math.min((now - last) / 1000, 0.1);
     // paused in the menu; time slows while you choose a weapon
     const dt = menu.isOpen() || minimap.bigOpen() || consoleUi.isOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1) * wastedScreen.timeScale(); // the big map pauses, as GTA's does
+    if (gfx.adaptive && dt > 0 && !document.hidden) {
+      const next = budget.frame(real * 1000, gfx.frameCap || 60);
+      if (next !== scaleFactor) {
+        scaleFactor = next;
+        resize();
+      }
+    }
     combatClock += dt;
     // the big map open: WASD or the arrows move it
     if (minimap.bigOpen()) {
@@ -2883,6 +2896,8 @@ async function start(): Promise<void> {
         driver.ride(riderTargets(pedals));
       }
     } else {
+      const driven = controls.car();
+      if (driven) turnCarWheels(carMesh, driven.speed * dt, driven.steerAngle);
       driver.group.position.set(...driverPlace(CAR_KINDS[carKind].scale));
       driver.sit();
       const at = driver.group.position;

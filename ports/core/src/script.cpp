@@ -359,6 +359,8 @@ View Script::step(const PadInput& pad, float dt) {
     }
     JS_FreeValue(ctx, u);
   }
+  const double scale = num(ctx, r, "sceneScale");
+  v.sceneScale = scale >= 0.7 && scale <= 1 ? float(scale) : 0;
   v.fovScale = float(num(ctx, r, "fovScale"));
   {
     const double n = num(ctx, r, "near");

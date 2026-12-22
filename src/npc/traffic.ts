@@ -190,12 +190,13 @@ export function stepTraffic(vs: Vehicle[], g: DriveGraph, dt: number, rand: () =
     const consider = (x: number, z: number, extra: number) => {
       const ax = x - me.x;
       const az = z - me.z;
+      if (ax * ax + az * az > LOOK * LOOK + LANE_HALF * LANE_HALF) return;
       const ahead = ax * fx + az * fz;
       const across = Math.abs(-ax * fz + az * fx);
       if (ahead > 0.5 && ahead < LOOK && across < LANE_HALF) gap = Math.min(gap, ahead - extra);
     };
     poses.forEach((p, j) => {
-      if (j === i) return;
+      if (j === i || Math.abs(p.x - me.x) > LOOK + LANE_HALF || Math.abs(p.z - me.z) > LOOK + LANE_HALF) return;
       // only cars going our way, or stopped, hold us up (oncoming ones are in the other lane anyway)
       if (Math.cos(p.heading - me.heading) > 0.3 || vs[j].speed < 0.5) consider(p.x, p.z, 4);
     });
