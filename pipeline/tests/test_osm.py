@@ -339,6 +339,8 @@ def test_a_refresh_stopped_part_way_resumes_from_the_answers_it_kept(tmp_path, m
         return {"elements": [{"type": "node", "id": len(asked)}]}
 
     monkeypatch.setattr(osm, "fetch_overpass", fetch)
+    # The cache test uses fake requests. Keep it independent of PROJ grid downloads too.
+    monkeypatch.setattr(osm, "bbox_lonlat", lambda box: box)
     boxes = [(258000, 331000, 259000, 332000), (259000, 331000, 260000, 332000), (260000, 331000, 261000, 332000)]
     import pytest
 
@@ -349,7 +351,7 @@ def test_a_refresh_stopped_part_way_resumes_from_the_answers_it_kept(tmp_path, m
     first = len(asked)
     got = osm.fetch_areas(boxes, tmp_path / "pieces")
     assert len(got) == 3 and all("elements" in g for g in got)
-    assert len(asked) - first == 2  # (the one that failed, and the one kept broken; not the one kept whole)
+    assert asked[first:] == boxes[1:]  # (the one that failed, and the one kept broken; not the one kept whole)
     assert json.loads((tmp_path / "pieces" / f"{boxes[0][0]}_{boxes[0][1]}_{boxes[0][2]}_{boxes[0][3]}.json").read_text())["elements"]
 
 

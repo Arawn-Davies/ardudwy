@@ -1,9 +1,17 @@
 // The world bake (bake.ts) as one Node script: `npx vite build --config ports/core/js/bake.config.ts`
 // writes ports/build/bake.mjs.
 import { defineConfig } from "vite";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 
 export default defineConfig({
+  plugins: [{
+    name: "bake-dependencies",
+    generateBundle() {
+      const files = [...this.getModuleIds()].filter((id) => id.startsWith(process.cwd() + "/") && !id.includes("/node_modules/"))
+        .map((id) => relative(process.cwd(), id.split("?")[0]));
+      this.emitFile({ type: "asset", fileName: "bake-inputs.json", source: JSON.stringify([...new Set(files)].sort()) });
+    },
+  }],
   publicDir: false,
   build: {
     outDir: resolve(import.meta.dirname, "../../build"),

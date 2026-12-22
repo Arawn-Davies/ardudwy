@@ -262,3 +262,29 @@ def test_a_pieces_grids_are_let_go_when_its_done(tmp_path):
         tracemalloc.stop()
         gc.enable()
     assert held < 200 * 200 * 8  # less than one of its grids
+
+
+def test_piece_checkpoint_survives_interruption(tmp_path, monkeypatch):
+    from ardudwy_pipeline import roofs
+    calls = []
+    def detect(*args):
+        calls.append(args[2])
+        if len(calls) == 2:
+            raise RuntimeError("stop")
+        return []
+    monkeypatch.setattr(roofs, "find_unmapped_buildings", detect)
+    def run():
+        return roofs.find_unmapped_buildings_in_areas(None, None, [WINDOW, (1, 2, 3, 4)], [], workers=1, checkpoint=(tmp_path, ["input"]))
+    with pytest.raises(RuntimeError):
+        run()
+    assert run() == []
+    assert len(calls) == 3
+
+
+def test_roof_workers_respect_container_memory(tmp_path):
+    from ardudwy_pipeline.roofs import _memory_free, roof_workers
+    proc = tmp_path / "meminfo"
+    proc.write_text("MemAvailable: 32000000 kB\n")
+    (tmp_path / "memory.max").write_text(str(4 * 2**30))
+    (tmp_path / "memory.current").write_text(str(2 * 2**30))
+    assert roof_workers(6, _memory_free(proc, tmp_path)) == 1

@@ -1,9 +1,13 @@
 """Buildings: OpenStreetMap footprints with heights from the LiDAR surface model."""
 
+import hashlib
 import math
+import time
 from pathlib import Path
 
 import numpy as np
+
+from .stagecache import code_of, digest, kept
 
 from .config import WorldConfig
 from .geometry import area as _area
@@ -200,7 +204,8 @@ def _on_carriageway(outline, carriageways) -> bool:
 
 
 def build_buildings(
-    snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path, recover: bool = False, coarse: Path | None = None
+    snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path, recover: bool = False, coarse: Path | None = None,
+    *, cache_root=None, inputs=None
 ) -> list[dict]:
     """Closed building ways lying wholly inside the detailed tiles.
 
@@ -210,7 +215,6 @@ def build_buildings(
     x_min, z_min, x_max, z_max = tile_extent(cfg)
     lo_x, lo_z = x_min + EDGE_MARGIN, z_min + EDGE_MARGIN
     hi_x, hi_z = x_max - EDGE_MARGIN, z_max - EDGE_MARGIN
-    out = []
     ways = sorted(snapshot["ways"], key=lambda w: w["id"])
     roads = np.array(
         [
@@ -252,7 +256,14 @@ def build_buildings(
                 windows.append(w)
         # (a big area, a county, a piece at a time: as one window it was billions of cells, more than memory; every
         # area's pieces side by side on all the cores, roofs.py find_unmapped_buildings_in_areas)
-        found = find_unmapped_buildings_in_areas(dsm, dtm, windows, mapped, woodland)
+        # Detection depends on the raster sources and the actual search arguments.
+        # Door placement or height code can change without repeating the roof search.
+        search = [inputs[1], code_of("roofs"), digest(woodland)] if cache_root is not None else []
+        roof_key = [digest([search, windows, mapped])] if cache_root is not None else []
+        found = kept(cache_root, "roofs", roof_key,
+                     lambda: find_unmapped_buildings_in_areas(dsm, dtm, windows, mapped, woodland,
+                                                              checkpoint=(cache_root, search) if cache_root is not None else None))
+        del roof_key, mapped, woodland
         # (not one standing on a road: a lorry, a van, a tree over it)
         carriageways = [
             (*a, *b, drawn[1] / 2)
@@ -270,9 +281,33 @@ def build_buildings(
     _BUILD.clear()
     _BUILD.update(cfg=cfg, box=(lo_x, lo_z, hi_x, hi_z), dsm=dsm, dtm=dtm, coarse=coarse, roads=RoadSegments(roads))
     candidates = [w for w in ways if "building" in w["tags"]]
-    made = parallel_map(_one_building, candidates, chunksize=256, fork=True)
-    out.extend(b for b in made if b is not None)
-    return out
+    batch = 1024
+    # Per-batch geometry and tags replace the region-wide OSM hash. All road
+    # segments remain a dependency because door placement searches them.
+    measure_inputs = [inputs[1:], hashlib.sha256(roads).hexdigest()] if cache_root is not None else []
+    _BUILD.update(candidates=candidates, root=cache_root, inputs=measure_inputs, batch=batch)
+    start = time.monotonic()
+
+    def progress(n):
+        done = min(n * batch, len(candidates))
+        elapsed = time.monotonic() - start
+        print(f"buildings: {done}/{len(candidates)} in {elapsed:.1f}s ({done/max(elapsed, .001):.1f}/s)", flush=True)
+
+    try:
+        groups = parallel_map(_measure_batch, range(0, len(candidates), batch), fork=True, progress=progress, every=10)
+        progress(len(groups))
+        return [b for group in groups for b in group]
+    finally:
+        _BUILD.clear()
+
+
+def _measure_batch(start):
+    c = _BUILD
+    ways = c["candidates"][start:start + c["batch"]]
+
+    def measure():
+        return [b for w in ways if (b := _one_building(w)) is not None]
+    return kept(c["root"], "measured", [c["inputs"], ways], measure)
 
 
 _BUILD: dict = {}

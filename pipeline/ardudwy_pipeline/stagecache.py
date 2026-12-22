@@ -4,6 +4,7 @@ make it again (the six counties' buildings are 48 minutes). Beside the tiles' ca
 import ast
 import hashlib
 import json
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -31,13 +32,19 @@ def code_of(*modules: str, package: Path = PACKAGE) -> str:
     return h.hexdigest()
 
 
+def digest(inputs):
+    h = hashlib.sha256()
+    for block in json.JSONEncoder(sort_keys=True, separators=(",", ":")).iterencode(inputs):
+        h.update(block.encode())
+    return h.hexdigest()
+
+
 def kept(root: Path | None, name: str, inputs: list, make: Callable[[], list]) -> list:
     """make()'s result (anything JSON can write), or the one kept from an earlier run with the same `inputs`.
     Without a `root`, just made."""
     if root is None:
         return make()
-    text = json.dumps(inputs, sort_keys=True, separators=(",", ":"))
-    path = Path(root) / "stages" / f"{name}-{hashlib.sha256(text.encode()).hexdigest()}.json"
+    path = Path(root) / "stages" / f"{name}-{digest(inputs)}.json"
     if path.exists():
         try:
             got = json.loads(path.read_text(encoding="utf-8"))
@@ -47,7 +54,8 @@ def kept(root: Path | None, name: str, inputs: list, make: Callable[[], list]) -
             print(f"{name}: the kept file is damaged, made again", flush=True)
     made = make()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(made, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as f:
+        tmp = Path(f.name)
+        json.dump(made, f, ensure_ascii=False, separators=(",", ":"))
     tmp.replace(path)
     return made

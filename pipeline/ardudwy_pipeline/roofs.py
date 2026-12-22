@@ -220,17 +220,30 @@ def roof_workers(wanted: int, available: int | None) -> int:
     return max(1, min(wanted, available // PIECE_PEAK))
 
 
-def _memory_free() -> int | None:
+def _memory_free(proc=Path("/proc/meminfo"), group=Path("/sys/fs/cgroup")) -> int | None:
+    """Respect Docker's own allowance even when /proc reports all of the VM."""
+    limits = []
     try:
-        for line in open("/proc/meminfo"):
+        for line in proc.read_text().splitlines():
             if line.startswith("MemAvailable:"):
-                return int(line.split()[1]) * 1024
+                limits.append(int(line.split()[1]) * 1024)
     except OSError:
         pass
-    return None
+    try:
+        maximum = int((group / "memory.max").read_text())
+        current = int((group / "memory.current").read_text())
+        limits.append(max(0, maximum - current))
+    except (OSError, ValueError):  # no cgroup v2 or "max"
+        pass
+    return min(limits) if limits else None
 
 
 def _piece(args):
+    if len(args) == 7:
+        from .stagecache import kept
+        root, key = args[-1]
+        _, _, bounds, mapped, _, inner, _ = args
+        return kept(root, "roof-piece", [key, bounds, mapped, inner], lambda: _piece(args[:-1]))
     dsm, dtm, p, given, avoid, inner = args
     return find_unmapped_buildings(dsm, dtm, p, given, avoid, inner)
 
@@ -317,11 +330,16 @@ def find_unmapped_buildings_in_pieces(dsm: Path, dtm: Path, window, mapped: list
     return _search(_pieces_of(dsm, dtm, window, mapped, _outline_boxes(mapped), avoid, piece, overlap), workers)
 
 
-def find_unmapped_buildings_in_areas(dsm: Path, dtm: Path, windows: list, mapped: list, avoid=(), piece=PIECE, overlap=PIECE_OVERLAP, workers=None) -> list:
+def find_unmapped_buildings_in_areas(dsm: Path, dtm: Path, windows: list, mapped: list, avoid=(), piece=PIECE, overlap=PIECE_OVERLAP, workers=None, checkpoint=None) -> list:
     """find_unmapped_buildings_in_pieces over a region's every detailed area at once: all the areas' pieces in one
     list on all the cores (area after area, a small area was one core's work and a 10 km square four's, the rest
     idle), joined in the areas' order, a roof an earlier area found (in two areas' overlap) not taken again: what
     the areas one after another found, each counting the ones before it as mapped."""
     boxes = _outline_boxes(mapped)
     jobs = [j for w in windows for j in _pieces_of(dsm, dtm, w, mapped, boxes, avoid, piece, overlap)]
+    if checkpoint:
+        from .stagecache import digest
+        root, inputs = checkpoint
+        key = digest([inputs, piece, overlap])
+        jobs = [(*job, (root, key)) for job in jobs]
     return _search(jobs, workers)

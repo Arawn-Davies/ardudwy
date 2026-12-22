@@ -261,7 +261,9 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     built = None
     if snapshot is not None and dsm is not None:
         made_from = [_map_key(osm), [[s.kind, s.window, s.sha256] for s in sources if s.kind in ("dtm", "dsm", "terrain50")], asdict(cfg), code_of("buildings", "osm")]
-        built = kept(cache.root, "buildings", made_from, lambda: build_buildings(snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50))
+        built = kept(cache.root, "buildings", made_from, lambda: build_buildings(
+            snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50, cache_root=cache.root, inputs=made_from,
+        ))
     _stage(f"buildings ({len(built or [])})", since)
     fitted = fit_roads(build_roads(snapshot, cfg), built or []) if snapshot is not None else []
     _stage(f"roads fitted ({len(fitted)})", since)

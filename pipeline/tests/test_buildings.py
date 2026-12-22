@@ -281,3 +281,29 @@ def test_the_buildings_made_on_several_cores_are_the_ones_made_on_one(cfg, raste
         monkeypatch.setenv("ARDUDWY_WORKERS", str(n))
         out[n] = build_buildings(s, cfg, *rasters)
     assert len(out[1]) >= 2 and out[3] == out[1]
+
+
+def test_resume_after_measurement_interruption(cfg, rasters, tmp_path, monkeypatch):
+    from ardudwy_pipeline import buildings
+    monkeypatch.setenv("ARDUDWY_WORKERS", "1")
+    calls = []
+    def measure(w):
+        calls.append(w["id"])
+        if len(calls) == 1025:
+            raise RuntimeError("interrupted")
+        return {"id": w["id"]}
+    monkeypatch.setattr(buildings, "_one_building", measure)
+    monkeypatch.setattr(buildings, "find_unmapped_buildings_in_areas", lambda *a, **kw: [])
+    snapshot = snap(*(way(i, square(0, 0), building="house") for i in range(1025)))
+    def run(version):
+        return build_buildings(snapshot, cfg, *rasters, recover=True, cache_root=tmp_path, inputs=["osm", ["dtm"], version])
+    with pytest.raises(RuntimeError):
+        run(1)
+    monkeypatch.setattr(buildings, "find_unmapped_buildings_in_areas", lambda *a, **kw: pytest.fail("repeated roof search"))
+    assert [b["id"] for b in run(1)] == list(range(1025))
+    assert len(calls) == 1026
+    run(2)
+    assert len(calls) == 2051
+    snapshot["ways"][-1]["tags"]["name"] = "Local edit"
+    run(2)
+    assert len(calls) == 2052

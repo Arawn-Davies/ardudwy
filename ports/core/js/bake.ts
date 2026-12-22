@@ -45,6 +45,7 @@ import { bandOf, mergeShard, shardHold, shardOf, type ShardOut } from "./bakeSha
 const [root, out] = [process.argv[2] ?? "public/", process.argv[3] ?? "ports/build/world/"];
 /** The region's world, under the root (public/regions/<id>/). */
 const WORLD = region().worldPath;
+if (process.env.ARDUDWY_REGION && region().id !== process.env.ARDUDWY_REGION) throw new Error("Unknown bake region");
 const FLOOR_STEP = 2; // metres
 
 /** A deflated block of pack.bin: where it starts, its length there, and its length inflated. */
@@ -109,6 +110,32 @@ const writeEryriLooks = () => {
   writeFileSync(out + "looks-eryri.json", JSON.stringify(looks));
   console.log(`eryri: ${Object.keys(looks).length} looks, ${sets.length} scans`);
 };
+// what the meshes are made of (materials.ts): the table, the photographs it names, and the surface details,
+// beside the world, for the native renderer to draw them as the web game does
+function writeTextures() {
+  mkdirSync(out + "textures", { recursive: true });
+  writeFileSync(out + "looks.json", JSON.stringify(LOOKS));
+  const sets = new Set(Object.values(LOOKS).flatMap((l) => (l.photo ? [l.photo.set] : [])));
+  for (const set of sets) {
+    mkdirSync(`${out}textures/${set}`, { recursive: true });
+    for (const map of ["color.jpg", "normal.jpg", "roughness.jpg"]) {
+      const bytes = read(`textures/${set}/${map}`);
+      if (bytes) writeFileSync(`${out}textures/${set}/${map}`, new Uint8Array(bytes));
+      else console.log(`bake: no textures/${set}/${map} (that look draws plain)`);
+    }
+  }
+  writeEryriLooks();
+  const kinds = new Set(Object.values(LOOKS).flatMap((l) => (l.detail ? [l.detail.kind] : [])));
+  for (const kind of kinds) {
+    const t = makeDetail(kind);
+    writeFileSync(`${out}textures/detail-${kind}.rgba`, new Uint8Array((t.image.data as Uint8Array).buffer.slice(0)));
+  }
+}
+
+if (process.env.ARDUDWY_BAKE_TEXTURES_ONLY === "1") {
+  writeTextures();
+  process.exit(0);
+}
 if (process.env.ARDUDWY_BAKE_LOOKS_ONLY === "1") {
   writeEryriLooks();
   process.exit(0);
@@ -335,7 +362,7 @@ world.group.updateMatrixWorld(true);
     // (the loops and sidings as trimmed with the line, read back by parseRailway as the source has them)
     const loops = r.loops.map((l) => ({ points: l.points, ref: l.ref }));
     const sidings = r.sidings.map((s) => s.points);
-    writeFileSync(out + "railway-built.json", JSON.stringify({ ...j, line: r.points, stations: r.stations.map((st) => ({ ...st })), loops, sidings, heights }));
+    if (SHARD.k === 0) writeFileSync(out + "railway-built.json", JSON.stringify({ ...j, line: r.points, stations: r.stations.map((st) => ({ ...st })), loops, sidings, heights }));
     console.log(`railway: ${r.stations.length} stations, ${(r.length / 1000).toFixed(1)} km`);
   }
 }
@@ -600,6 +627,7 @@ try {
     extras++;
   }
 } catch (e) {
+  if (existsSync(extrasFile)) throw e;
   console.log(`extras: none (${extrasFile}: ${(e as Error).message}); run ports/capture.sh for the railway, lamps and the rest`);
 }
 if (extras) console.log(`extras: ${extras} from ${extrasFile}`);
@@ -691,7 +719,7 @@ console.log(`floor: ${manifest.tiles.length - late} tiles from the walks, ${late
   console.log(`map: ${map.width} x ${map.height} at ${map.scale.toFixed(3)} px/m`);
   // and the same picture for the web game (src/ui/minimap.ts loads it): the whole region, where the web game only
   // ever holds the part round you (the Switch's pack is of the same region: written once, by the default bake)
-  if (process.argv[5] !== "switch") writeFileSync(root + WORLD + "map.png", encodePng(map.image, map.width, map.height));
+  if (process.argv[5] !== "switch") writeFileSync(process.env.ARDUDWY_MAP_PNG ?? root + WORLD + "map.png", encodePng(map.image, map.width, map.height));
 }
 
 // the roads walkers and traffic keep to (not the reservoir's land, nor the airfield's airside)
@@ -772,27 +800,7 @@ for (const f of ["places.json", "railway.json", "airfield.json", "water.json"]) 
   if (bytes) writeFileSync(out + f, new Uint8Array(bytes));
 }
 
-// what the meshes are made of (materials.ts): the table, the photographs it names, and the surface details,
-// beside the world, for the native renderer to draw them as the web game does
-{
-  mkdirSync(out + "textures", { recursive: true });
-  writeFileSync(out + "looks.json", JSON.stringify(LOOKS));
-  const sets = new Set(Object.values(LOOKS).flatMap((l) => (l.photo ? [l.photo.set] : [])));
-  for (const set of sets) {
-    mkdirSync(`${out}textures/${set}`, { recursive: true });
-    for (const map of ["color.jpg", "normal.jpg", "roughness.jpg"]) {
-      const bytes = read(`textures/${set}/${map}`);
-      if (bytes) writeFileSync(`${out}textures/${set}/${map}`, new Uint8Array(bytes));
-      else console.log(`bake: no textures/${set}/${map} (that look draws plain)`);
-    }
-  }
-  writeEryriLooks();
-  const kinds = new Set(Object.values(LOOKS).flatMap((l) => (l.detail ? [l.detail.kind] : [])));
-  for (const kind of kinds) {
-    const t = makeDetail(kind);
-    writeFileSync(`${out}textures/detail-${kind}.rgba`, new Uint8Array((t.image.data as Uint8Array).buffer.slice(0)));
-  }
-}
+writeTextures();
 
 // the other shards' units joined on, as each finishes (its .json is written last)
 for (let k = 1; k < SHARD.n; k++) {
