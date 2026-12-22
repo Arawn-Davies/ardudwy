@@ -31,6 +31,23 @@ export function lookPhoto(look: Look, photos: boolean, scans: boolean): { set: s
 }
 
 /**
+ * ERYRI's looks for the native ports (the bake writes them as looks-eryri.json, beside Classic's looks.json): each
+ * look that has a scan, with its options as lookPhoto gives them, and every photo set they need (the cliff's too).
+ */
+export function eryriLookTable(): { looks: Record<string, { set: string; cliff?: string } & Omit<PhotoOptions, "cliff">>; sets: string[] } {
+  const looks: Record<string, { set: string; cliff?: string } & Omit<PhotoOptions, "cliff">> = {};
+  const sets = new Set<string>();
+  for (const look of Object.keys(SCANS) as Look[]) {
+    const p = lookPhoto(look, true, true);
+    if (!p) continue;
+    looks[look] = { set: p.set, ...p.opts, ...(p.cliff ? { cliff: p.cliff } : {}) } as (typeof looks)[string];
+    sets.add(p.set);
+    if (p.cliff) sets.add(p.cliff);
+  }
+  return { looks, sets: [...sets] };
+}
+
+/**
  * Give a material its look (materials.ts): its photograph when photos are wanted and it has one (ERYRI's scan of
  * it with `scans`), else its surface detail; and name it by the look, for the native bake to tag its meshes with.
  */

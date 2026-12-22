@@ -476,6 +476,22 @@ int Script::setSectors(const std::string& json, float radius) {
   return n;
 }
 
+void Script::nativeVideo(bool& eryri, int& textures) {
+  JSContext* ctx = impl_->ctx;
+  JSValue r = callMethod(ctx, impl_->game, "nativeVideo", 0, nullptr);
+  const char* s = JS_ToCString(ctx, r);
+  const nlohmann::json j = nlohmann::json::parse(s ? s : "{}", nullptr, false);
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, r);
+  eryri = j.is_object() && j.value("engine", std::string()) == "eryri";
+  textures = j.is_object() ? j.value("textures", 1) : 1;
+}
+
+void Script::nativeEryriFailed(const std::string& reason) {
+  JSValue args[1] = {JS_NewString(impl_->ctx, reason.c_str())};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "nativeEryriFailed", 1, args));
+}
+
 std::string Script::travelPending() {
   JSContext* ctx = impl_->ctx;
   JSValue r = callMethod(ctx, impl_->game, "travelPending", 0, nullptr);

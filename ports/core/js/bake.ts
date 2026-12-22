@@ -36,6 +36,7 @@ import { free } from "../../../src/world/chunks";
 import { LOOKS, type Look, lookOf } from "../../../src/world/materials";
 import { region } from "../../../src/region/active";
 import { makeDetail } from "../../../src/world/surfaces";
+import { eryriLookTable } from "../../../src/world/applyLook";
 import { bandOf, mergeShard, shardHold, shardOf, type ShardOut } from "./bakeShards";
 
 const [root, out] = [process.argv[2] ?? "public/", process.argv[3] ?? "ports/build/world/"];
@@ -88,6 +89,27 @@ const fetchBuf = (url: string) => {
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 mkdirSync(out, { recursive: true });
+// ERYRI's looks for the native ports (docs/eryri.md): the scans each look is drawn with when the player picks ERYRI,
+// and the scans themselves, beside Classic's (textures/<set>/). ARDUDWY_BAKE_LOOKS_ONLY=1 writes these alone, into a
+// world baked already, and stops.
+const writeEryriLooks = () => {
+  const { looks, sets } = eryriLookTable();
+  mkdirSync(out + "textures", { recursive: true });
+  for (const set of sets) {
+    mkdirSync(`${out}textures/${set}`, { recursive: true });
+    for (const map of ["color.jpg", "normal.jpg", "roughness.jpg"]) {
+      const bytes = read(`textures/${set}/${map}`);
+      if (bytes) writeFileSync(`${out}textures/${set}/${map}`, new Uint8Array(bytes));
+      else console.log(`bake: no textures/${set}/${map} (ERYRI's ${set} draws as Classic's)`);
+    }
+  }
+  writeFileSync(out + "looks-eryri.json", JSON.stringify(looks));
+  console.log(`eryri: ${Object.keys(looks).length} looks, ${sets.length} scans`);
+};
+if (process.env.ARDUDWY_BAKE_LOOKS_ONLY === "1") {
+  writeEryriLooks();
+  process.exit(0);
+}
 // the blocks in parts, each under PART_LIMIT: an SD card's FAT32 (the Switch's) holds no file of 4 GB or more
 const PART_LIMIT = Number(process.env.ARDUDWY_PACK_PART ?? 3.5 * 2 ** 30);
 // (in shards, bakeShards.ts: this process's band of the map; a later shard's files are its own, never pack.bin)
@@ -721,6 +743,7 @@ for (const f of ["places.json", "railway.json", "airfield.json", "water.json"]) 
       else console.log(`bake: no textures/${set}/${map} (that look draws plain)`);
     }
   }
+  writeEryriLooks();
   const kinds = new Set(Object.values(LOOKS).flatMap((l) => (l.detail ? [l.detail.kind] : [])));
   for (const kind of kinds) {
     const t = makeDetail(kind);

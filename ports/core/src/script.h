@@ -155,6 +155,10 @@ class Script {
   bool groundCut(float out[7]);
   /** Going to another region (flown past this one's edge): what you carry (its "to" the region), once; else "". */
   std::string travelPending();
+  /** The renderer chosen in the menu (port.ts nativeVideo): ERYRI or not, and its texture quality (1, 2 or 4). */
+  void nativeVideo(bool& eryri, int& textures);
+  /** ERYRI couldn't start (`reason`): the menu's back on Classic, kept, and the player told. */
+  void nativeEryriFailed(const std::string& reason);
   /** Arriving from another region: what was carried taken up, you on approach; false if it wasn't for here. */
   bool arrive(const std::string& text);
   /** Bytes the script's heap has from malloc just now. */

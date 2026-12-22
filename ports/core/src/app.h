@@ -121,6 +121,13 @@ class App {
   std::unique_ptr<Script> script_;
   std::unique_ptr<Renderer> renderer_;
   std::unique_ptr<Looks> looks_;  // what the surfaces are made of (photos, details), where drawn
+  // ERYRI (docs/eryri.md): its looks (the scans, at the texture quality chosen) while it's the renderer
+  std::unique_ptr<Looks> eryriLooks_;
+  bool eryriOn_ = false;
+  int eryriTextures_ = 0;
+  /** The renderer as the menu has it now (Script::nativeVideo): ERYRI's scans and shaders, or Classic's; ERYRI
+   * that can't start (a scan that won't load, a shader that won't compile) back to Classic, and the menu told. */
+  void applyVideo();
   int lookOf(const PackMesh& pm) const;
   std::unique_ptr<Text> text_;
   std::unique_ptr<MapView> map_;

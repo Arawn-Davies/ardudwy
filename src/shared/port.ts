@@ -25,6 +25,7 @@ import { clockText, holdWeather, lightingAt, newWeather, stepClock, stepWeather,
 import { dateText, moonPhase, today } from "../world/calendar";
 import { DEFAULT_SETTINGS, KEY_TILT, KEY_TURN, MOUSE_LOOK, SETTINGS_KEY, padX, parseSettings, type Settings } from "../input/gamepad";
 import { addOptions, createMenuModel } from "../ui/menuModel";
+import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeVideo, nativeVideoFailed, parseNativeVideo } from "../ui/nativeVideo";
 import * as THREE from "three";
 import type { Road } from "../world/roads";
 import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeStranded, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
@@ -458,6 +459,7 @@ const startDisaster = (kind: "surge" | "earthquake" | "gale") => disasters.start
 /** Your settings and God Mode, as you left them (before the menu's made). */
 export function loadSettings() {
   Object.assign(settings, parseSettings(kept(SETTINGS_KEY)));
+  video = parseNativeVideo(kept(NATIVE_VIDEO_KEY));
   god = parseGod(kept(GOD_KEY));
   return kept(LANG_KEY) === "cy" ? "cy" : "en";
 }
@@ -956,6 +958,19 @@ export function relayerSectors(tileSize: number): void {
 
 /** How looking about feels: the pause menu's Options, the same settings as the web game's. */
 export const settings: Settings = { ...DEFAULT_SETTINGS };
+/** The renderer, Classic or ERYRI, and ERYRI's texture quality (nativeVideo.ts): the host reads it (nativeVideo). */
+let video: NativeVideo = { ...DEFAULT_NATIVE_VIDEO };
+/** The renderer the host should draw with now, as JSON: {"engine":"classic"|"eryri","textures":1|2|4}. */
+export function nativeVideo(): string {
+  return JSON.stringify(video);
+}
+/** ERYRI couldn't start (the host's reason): back on Classic, kept, and the player told. */
+export function nativeEryriFailed(reason: string): void {
+  const back = nativeVideoFailed(video, reason);
+  video = back.video;
+  keep(NATIVE_VIDEO_KEY, JSON.stringify(video));
+  you?.say(t("ERYRI couldn't start on this device, so the game is back on the Classic renderer."));
+}
 const deadzone = (v: number) => (Math.abs(v) < settings.deadzone ? 0 : (v - Math.sign(v) * settings.deadzone) / (1 - settings.deadzone));
 
 /**
@@ -2595,7 +2610,14 @@ export function createMenu(hostAbout: string) {
   const about = `${region().about ?? `An open world: ${region().names.en}.`}\n${hostAbout}`;
   const model = createMenuModel();
   let quit = false;
-  addOptions(model, settings, () => keep(SETTINGS_KEY, JSON.stringify(settings)), () => keep(LANG_KEY, lang()));
+  const options = addOptions(model, settings, () => keep(SETTINGS_KEY, JSON.stringify(settings)), () => keep(LANG_KEY, lang()));
+  {
+    // the renderer (docs/eryri.md): the host swaps it as soon as it's chosen, nothing reloaded
+    const ui = model.uiFor(options);
+    const keepVideo = () => keep(NATIVE_VIDEO_KEY, JSON.stringify(video));
+    ui.cycle<NativeEngine>("Rendering Engine", ["classic", "eryri"], (v) => (v === "eryri" ? "ERYRI (Experimental)" : "Classic (Default)"), () => video.engine, (v) => ((video = { ...video, engine: v }), keepVideo()));
+    ui.cycle<1 | 2 | 4>("Texture quality (ERYRI)", [1, 2, 4], (v) => ({ 1: "full", 2: "half", 4: "quarter" })[v], () => video.textures, (v) => ((video = { ...video, textures: v }), keepVideo()));
+  }
   model.addSection("God Mode", (ui) =>
     buildGodMode(ui, {
       god: () => god,

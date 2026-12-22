@@ -93,6 +93,9 @@ class Renderer {
   void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false, int look = -1);
   /** The world's looks (their photos and details), for draws that name one; none: everything plain. */
   void setLooks(const Looks* looks);
+  /** Draw with ERYRI's shaders (its scans: setLooks with ERYRI's looks) or Classic's. ERYRI's are compiled the first
+   * time; if they won't, it's Classic still, `why` says why, and it returns false. */
+  bool useEryri(bool on, std::string& why);
   /** Whether a box is in front of the camera and within `range` of it (a cheap cull). */
   bool visible(const glm::vec3& lo, const glm::vec3& hi, float range) const;
 
@@ -102,7 +105,10 @@ class Renderer {
     int viewProj = -1, model = -1, sun = -1, sky = -1, eye = -1, fog = -1, light = -1, mat = -1;
     int photo = -1, photoTone = -1, photoK = -1, detail = -1, detailK = -1;
     int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1;
+    int packed = -1, weather = -1, cliff = -1;  // ERYRI's (-1 in Classic's)
   };
+  std::string fs_;  // the fragment shader's source (the fog's and the water's functions in front)
+  Program make(bool instanced, bool eryri) const;
   unsigned ground_ = 0;          // the ground window's texture (unit 4)
   bool cutOn_ = false;           // indoors: the ground cut from the room (setCut)
   float cut_[7] = {0, 0, 1, 0, 0, 0, 0};
@@ -112,6 +118,10 @@ class Renderer {
   int plainLook_ = -1;  // the look the plain program has set
   void look(const Program& p, int k);
   Program plain_, instanced_;
+  Program plainE_, instancedE_;  // ERYRI's (docs/eryri.md), once chosen
+  bool eryriReady_ = false;
+  const Program* plainP_ = &plain_;  // the programs drawing now: Classic's or ERYRI's
+  const Program* instancedP_ = &instanced_;
   void use(const Program& p);
   /** A model matrix with the camera's position taken out (in double precision): drawn with viewProjRel, every
    * vertex is a small number however far from the world's origin (float32 steps are 4-8 mm 40-130 km out). */

@@ -161,6 +161,7 @@ App::App(const AppConfig& cfg) {
   // what the surfaces are made of (the web game's photos and details), where this build draws them
   looks_ = std::make_unique<Looks>(cfg.worldDir);
   renderer_->setLooks(looks_.get());
+  applyVideo();  // (ERYRI, if that's what was chosen last time)
 #endif
   sea_.upload(seaMesh(45000, seaLevel_));
   text_ = std::make_unique<Text>(cfg.fontFile);
@@ -209,6 +210,39 @@ App::~App() {
 bool App::byDistance(const PackUnit& u) {
   // (the chunks, and a newer pack's stand-ins: each tile's 8 m and 16 m ground, which have a range)
   return u.kind == PackUnit::Chunk || (u.kind == PackUnit::StandIn && u.range > 0);
+}
+
+void App::applyVideo() {
+#ifdef ARDUDWY_LOOKS
+  bool want = false;
+  int textures = 1;
+  script_->nativeVideo(want, textures);
+  if (want == eryriOn_ && (!want || textures == eryriTextures_)) return;
+  std::string why;
+  auto classic = [&](const std::string& reason) {
+    renderer_->useEryri(false, why);
+    renderer_->setLooks(looks_.get());
+    eryriLooks_.reset();  // (its scans' graphics memory given back)
+    eryriOn_ = false;
+    if (!reason.empty()) {
+      std::printf("ERYRI couldn't start: %s\n", reason.c_str());
+      script_->nativeEryriFailed(reason);
+    }
+  };
+  if (!want) return classic("");
+  if (!eryriLooks_ || textures != eryriTextures_) {
+    const auto t0 = std::chrono::steady_clock::now();
+    eryriLooks_.reset();  // (the other size's freed before this one's read)
+    auto scans = std::make_unique<Looks>(worldDir_, textures);
+    if (!scans->failed().empty()) return classic(scans->failed());
+    eryriLooks_ = std::move(scans);
+    eryriTextures_ = textures;
+    std::printf("eryri: the scans (1/%d) read in %.1f s\n", textures, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+  }
+  if (!renderer_->useEryri(true, why)) return classic(why);
+  renderer_->setLooks(eryriLooks_.get());
+  eryriOn_ = true;
+#endif
 }
 
 void App::holdSectors(float x, float z, bool now) {
@@ -404,6 +438,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     }
     for (int k = 0; k < std::abs(pad.wheel); k++) script_->menuCommand(pad.wheel > 0 ? "up" : "down");
     if ((hit && (moved || pad.click)) || pad.wheel) menu_ = script_->menuView();
+    if (pad.click) applyVideo();
   }
   pointerX_ = pad.pointerX;
   pointerY_ = pad.pointerY;
@@ -414,6 +449,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   if (cmd) {
     script_->menuCommand(cmd);
     menu_ = script_->menuView();
+    applyVideo();  // (the renderer, if it's just been changed)
   }
   // the large map (D-pad up, as the web pad's): the left stick moves it, the D-pad's left and right zoom,
   // A brings it back to you, X takes you to its middle, B or D-pad up closes it; the game goes on

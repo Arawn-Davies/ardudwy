@@ -130,6 +130,17 @@ uniform highp sampler2D uGround;
 uniform vec4 uGroundK;
 uniform vec4 uCutA;  // indoors, the room the ground isn't drawn in: its middle (x, z) and its long wall's way (x, z)
 uniform vec4 uCutB;  // its half length and width, its floor, and 1 while it's cut (the ground's meshes only)
+#ifdef ERYRI
+// ERYRI's scans (world/photo.ts, the web game's): occlusion and roughness packed in the mask, weathering, and the
+// cliff's rock on steep ground, its colour, relief and mask
+uniform int uPacked;
+uniform int uWeather;
+uniform int uCliff;
+uniform sampler2D uPhotoMask;
+uniform sampler2D uCliffColour;
+uniform sampler2D uCliffNormal;
+uniform sampler2D uCliffMask;
+#endif
 out vec4 outColour;
 // a map sampled from above, or blended across the three axes by which way the surface faces
 vec4 laid(sampler2D m, vec3 p, vec3 w, int from) {
@@ -145,6 +156,9 @@ void main() {
   if (!gl_FrontFacing) n = -n;  // (a two-sided surface seen from behind, lit as three.js lights it)
   vec3 base = vColour;
   float dist = length(vWorld - uEye);
+#ifdef ERYRI
+  float rough = 1.0;  // (the roughness: three.js's 1 where nothing says)
+#endif
 #ifdef LOOKS
   if (uPhoto > 0) {
     vec3 p = vWorld * uPhotoK.x;
@@ -154,7 +168,36 @@ void main() {
     vec3 photo = laid(uPhotoColour, p, w, uPhoto).rgb;
     float b = dot(photo, vec3(0.299, 0.587, 0.114));
     vec3 tone = uPhotoTone == 1 ? vec3(b * uPhotoK.w * 1.1) : mix(photo, vec3(b), uPhotoK.y) * uPhotoK.w;
+#ifdef ERYRI
+    // as photo.ts: broad changes of hue and exposure, the tone kept in range; the cliff's rock on steep ground;
+    // the mask's occlusion darkening and its roughness
+    float weathering = 0.0;
+    if (uWeather == 1 || uCliff == 1) {
+      weathering = sin(dot(vWorld, vec3(0.34, 0.51, 0.21)) + sin(vWorld.y * 1.9)) * cos(dot(vWorld, vec3(-0.16, 0.17, 0.43)));
+      tone = clamp(tone, vec3(0.18), vec3(2.8));
+      base *= mix(vec3(1.0), tone, near) * (1.0 + 0.14 * weathering);
+    } else {
+      base *= mix(vec3(1.0), tone, near);
+    }
+    vec3 n0 = n;
+    float rock = 0.0;
+    vec3 cliffP = vWorld / 4.6;
+    vec2 rockW = w.xz / max(0.00001, w.x + w.z);
+    vec2 cliffSurface = vec2(1.0);
+    if (uCliff == 1) {
+      rock = 1.0 - smoothstep(0.57, 0.86, abs(n0.y) + 0.055 * weathering);
+      vec3 exposed = texture(uCliffColour, cliffP.zy).rgb * rockW.x + texture(uCliffColour, cliffP.xy).rgb * rockW.y;
+      cliffSurface = texture(uCliffMask, cliffP.zy).rg * rockW.x + texture(uCliffMask, cliffP.xy).rg * rockW.y;
+      exposed = mix(vec3(0.17, 0.162, 0.15), exposed * mix(0.55, 1.0, cliffSurface.r), near);
+      base = mix(base, exposed, rock);
+    }
+    vec2 mask = laid(uPhotoMask, p, w, uPhoto).rg;
+    if (uCliff == 1) mask = mix(mask, cliffSurface, rock);
+    if (uPacked == 1) base *= mix(1.0, 0.52 + 0.48 * mask.r, near);
+    rough = uPacked == 1 ? mix(1.0, clamp(mask.g * 1.13, 0.36, 1.0), near) : mix(1.0, mask.g * 1.4, near);
+#else
     base *= mix(vec3(1.0), tone, near);
+#endif
     // the photo's relief, bending the light as the web game's normal map does
     float k = uPhotoK.z * near;
     if (uPhoto == 1) {
@@ -169,6 +212,14 @@ void main() {
       vec3 nz = vec3(n.x + tz.x * k, n.y + tz.y * k, n.z);
       n = normalize(nx * w.x + ny * w.y + nz * w.z);
     }
+#ifdef ERYRI
+    if (uCliff == 1) {
+      vec2 ax = texture(uCliffNormal, cliffP.zy).rg * 2.0 - 1.0;
+      vec2 az = texture(uCliffNormal, cliffP.xy).rg * 2.0 - 1.0;
+      vec3 relief = vec3(0.0, ax.y, ax.x) * rockW.x + vec3(az, 0.0) * rockW.y;
+      n = normalize(mix(n, n0 + relief * near, rock));
+    }
+#endif
   } else if (uDetail > 0) {
     vec3 p = vWorld * uDetailK.x;
     vec3 w = pow(abs(n), vec3(4.0));
@@ -181,6 +232,19 @@ void main() {
   float sun = max(dot(n, uSun), 0.0) * uLight.x * 0.45;
   float skyLight = (0.5 + 0.5 * n.y) * uLight.y;
   vec3 lit = base * (vec3(1.0, 0.96, 0.88) * sun + uSky * skyLight * 0.9 + vec3(0.03));
+#ifdef ERYRI
+  // the sun's highlight off the surface, by its roughness (GGX, Schlick's Fresnel on a dielectric's 4%): the wet
+  // sheen on slate and tarmac, none on grass
+  {
+    vec3 v = normalize(uEye - vWorld);
+    vec3 h = normalize(uSun + v);
+    float a2 = rough * rough * rough * rough;
+    float nh = max(dot(n, h), 0.0);
+    float d = nh * nh * (a2 - 1.0) + 1.0;
+    float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(h, v), 0.0), 5.0);
+    lit += vec3(1.0, 0.96, 0.88) * (a2 / (3.14159 * d * d)) * fresnel * 0.25 * max(dot(n, uSun), 0.0) * uLight.x * 0.45;
+  }
+#endif
   // lit windows after dark
   lit += vGlow * uLight.z * vec3(1.0, 0.72, 0.38) * 0.9;
   if (uWater == 1) lit = waterShade(vColour, vWorld, uEye, uSun, uSky, uLight.x, uLight.y, uTime, vWorld.y - groundUnder(uGround, uGroundK, vWorld.xz));
@@ -192,10 +256,10 @@ void main() {
 }
 )";
 
-unsigned compile(unsigned kind, const char* src, bool instanced = false) {
+unsigned compile(unsigned kind, const char* src, bool instanced = false, bool eryri = false) {
   unsigned s = glCreateShader(kind);
-  const char* parts[2] = {shaderHeader(instanced), src};
-  glShaderSource(s, 2, parts, nullptr);
+  const char* parts[3] = {shaderHeader(instanced), eryri ? "#define ERYRI 1\n" : "", src};
+  glShaderSource(s, 3, parts, nullptr);
   glCompileShader(s);
   int ok = 0;
   glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
@@ -209,13 +273,19 @@ unsigned compile(unsigned kind, const char* src, bool instanced = false) {
 
 }  // namespace
 
-Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl) {
-  const std::string fs = fogGlsl + waterGlsl + FS;
-  auto make = [&fs](bool instanced) {
+Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl) : fs_(fogGlsl + waterGlsl + FS) {
+  plain_ = make(false, false);
+  instanced_ = make(true, false);
+  plainP_ = &plain_;
+  instancedP_ = &instanced_;
+}
+
+Renderer::Program Renderer::make(bool instanced, bool eryri) const {
+  {
     Program p;
     p.id = glCreateProgram();
-    glAttachShader(p.id, compile(GL_VERTEX_SHADER, VS, instanced));
-    glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, fs.c_str()));
+    glAttachShader(p.id, compile(GL_VERTEX_SHADER, VS, instanced, eryri));
+    glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, fs_.c_str(), false, eryri));
     glLinkProgram(p.id);
     int ok = 0;
     glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
@@ -248,10 +318,40 @@ Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl) {
     glUniform1i(p.water, 0);
     glUniform1i(p.photo, 0);
     glUniform1i(p.detail, 0);
+    // ERYRI's: the mask 5, the cliff's colour 6, relief 7 and mask 8 (none of them in Classic's programs: -1)
+    p.packed = glGetUniformLocation(p.id, "uPacked");
+    p.weather = glGetUniformLocation(p.id, "uWeather");
+    p.cliff = glGetUniformLocation(p.id, "uCliff");
+    if (eryri) {
+      glUniform1i(glGetUniformLocation(p.id, "uPhotoMask"), 5);
+      glUniform1i(glGetUniformLocation(p.id, "uCliffColour"), 6);
+      glUniform1i(glGetUniformLocation(p.id, "uCliffNormal"), 7);
+      glUniform1i(glGetUniformLocation(p.id, "uCliffMask"), 8);
+      glUniform1i(p.packed, 0);
+      glUniform1i(p.weather, 0);
+      glUniform1i(p.cliff, 0);
+    }
     return p;
-  };
-  plain_ = make(false);
-  instanced_ = make(true);
+  }
+}
+
+bool Renderer::useEryri(bool on, std::string& why) {
+  if (on && !eryriReady_) {
+    // (compiled the first time it's chosen: Classic never builds them; one that won't compile is ERYRI failing)
+    try {
+      plainE_ = make(false, true);
+      instancedE_ = make(true, true);
+      eryriReady_ = true;
+    } catch (const std::exception& e) {
+      why = e.what();
+      on = false;
+    }
+  }
+  plainP_ = on ? &plainE_ : &plain_;
+  instancedP_ = on ? &instancedE_ : &instanced_;
+  plainLook_ = -2;  // (the look's set again on the next draw, in the program now drawing)
+  cutting_ = -1;    // (and the room's cut told to it)
+  return on;
 }
 
 void Renderer::setLooks(const Looks* looks) { looks_ = looks; }
@@ -262,7 +362,15 @@ void Renderer::look(const Program& p, int k) {
   glUniform1i(p.photo, l ? l->photo : 0);
   glUniform1i(p.detail, l ? l->detail : 0);
   glUniform1i(p.water, l && l->water ? 1 : 0);
-  if (!l) return;
+  if (!l) {
+    if (p.packed >= 0) glUniform1i(p.cliff, 0);
+    return;
+  }
+  if (p.packed >= 0) {
+    glUniform1i(p.packed, l->packed ? 1 : 0);
+    glUniform1i(p.weather, l->weathering ? 1 : 0);
+    glUniform1i(p.cliff, l->cliffColour ? 1 : 0);
+  }
   if (l->photo) {
     glUniform1i(p.photoTone, l->brightness ? 1 : 0);
     glUniform4f(p.photoK, l->photoScale, l->wash, l->relief, l->gain);
@@ -270,6 +378,18 @@ void Renderer::look(const Program& p, int k) {
     glBindTexture(GL_TEXTURE_2D, l->colour);
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, l->normal);
+    if (p.packed >= 0) {
+      glActiveTexture(GL_TEXTURE5);
+      glBindTexture(GL_TEXTURE_2D, l->mask);
+      if (l->cliffColour) {
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, l->cliffColour);
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, l->cliffNormal);
+        glActiveTexture(GL_TEXTURE8);
+        glBindTexture(GL_TEXTURE_2D, l->cliffMask);
+      }
+    }
   } else if (l->detail) {
     glUniform2f(p.detailK, l->detailScale, l->strength);
     glActiveTexture(GL_TEXTURE3);
@@ -331,8 +451,8 @@ void Renderer::begin(const Frame& f, int width, int height) {
   glEnable(GL_CULL_FACE);
   glCullFace(GL_BACK);
   glFrontFace(GL_CCW);
-  use(plain_);
-  look(plain_, -1);
+  use(*plainP_);
+  look(*plainP_, -1);
   plainLook_ = -1;
 }
 
@@ -348,7 +468,8 @@ void Renderer::cutGround(bool ground) {
   cutting_ = want;
   GLint was = 0;
   glGetIntegerv(GL_CURRENT_PROGRAM, &was);  // (put back as it was: whoever's drawing goes on with their own)
-  for (const Program* p : {&plain_, &instanced_}) {
+  for (const Program* p : {&plain_, &instanced_, &plainE_, &instancedE_}) {
+    if (!p->id) continue;  // (ERYRI's, before it's first chosen)
     if (p->cutB < 0) continue;
     glUseProgram(p->id);
     glUniform4f(p->cutA, cut_[0], cut_[1], cut_[2], cut_[3]);
@@ -360,7 +481,7 @@ void Renderer::cutGround(bool ground) {
 void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod, int lk) {
   if (!m.ready()) return;
   if (lk != plainLook_) {
-    look(plain_, lk);
+    look(*plainP_, lk);
     plainLook_ = lk;
   }
   if (offset) {
@@ -369,7 +490,7 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod,
   }
   if (m.twoSided) glDisable(GL_CULL_FACE);
   const glm::mat4 rel = relative(model);
-  glUniformMatrix4fv(plain_.model, 1, GL_FALSE, glm::value_ptr(rel));
+  glUniformMatrix4fv(plainP_->model, 1, GL_FALSE, glm::value_ptr(rel));
   glBindVertexArray(m.vao);
   const bool coarse = lod > 0 && lod <= int(m.lods.size());
   const int n = coarse ? m.lods[size_t(lod - 1)].second : m.count;
@@ -450,13 +571,13 @@ void Instanced::free() {
 
 void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, bool unlit, int lk) {
   if (!m.count || alpha <= 0) return;
-  use(instanced_);
-  look(instanced_, lk);
+  use(*instancedP_);
+  look(*instancedP_, lk);
   plainLook_ = -2;  // (its textures are bound now: the plain program's look, cached, binds its own again)
   const glm::mat4 rel = relative(model);
-  glUniformMatrix4fv(instanced_.model, 1, GL_FALSE, glm::value_ptr(rel));
+  glUniformMatrix4fv(instancedP_->model, 1, GL_FALSE, glm::value_ptr(rel));
   const bool see = alpha < 1;
-  if (see || unlit) glUniform2f(instanced_.mat, alpha, unlit ? 1.0f : 0.0f);
+  if (see || unlit) glUniform2f(instancedP_->mat, alpha, unlit ? 1.0f : 0.0f);
   if (see) {
     // see-through (drawn after everything solid): blended, and not hiding what's behind it
     glEnable(GL_BLEND);
@@ -474,8 +595,8 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
   }
-  if (see || unlit) glUniform2f(instanced_.mat, 1.0f, 0.0f);
-  use(plain_);
+  if (see || unlit) glUniform2f(instancedP_->mat, 1.0f, 0.0f);
+  use(*plainP_);
 }
 
 bool Renderer::visible(const glm::vec3& lo, const glm::vec3& hi, float range) const {
