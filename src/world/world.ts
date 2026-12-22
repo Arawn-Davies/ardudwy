@@ -251,6 +251,12 @@ export async function loadWorld(
      * each stand-in a mesh of its own and every tile's held a county's gigabytes). All of them if not given. Every
      * tile's heights are held either way. */
     standInTiles?: (tx: number, tz: number) => boolean;
+    /** The tiles whose 4 m heights are held (a bake shard's band and a margin: the rest, the far level's 16 m).
+     * All of them if not given. */
+    heightTiles?: (tx: number, tz: number) => boolean;
+    /** The sectors held, every one of them from the start and never let go (a bake shard's: those round its band,
+     * not a county's every road, house and tree). Those round you, by sectorRadius, if not given. */
+    holdSectors?: (sx: number, sz: number) => boolean;
   } = {},
 ): Promise<LoadResult> {
   const group = new THREE.Group();
@@ -513,6 +519,7 @@ export async function loadWorld(
         }
       }
       manifest.tiles.forEach((t, k) => {
+        if (opts.heightTiles && !opts.heightTiles(t.tx, t.tz)) return;
         const h = decodeHeights(all.slice(k * per, (k + 1) * per), c.samples, height);
         const key = tileKey(t.tx, t.tz);
         coarseHeights.set(key, h);
@@ -941,7 +948,8 @@ export async function loadWorld(
   type Held = { roads: unknown[]; water: unknown[]; buildings: unknown[]; barriers: unknown[]; plants: Record<string, { plants: Float32Array; idx: Uint32Array }> };
   const held = new Map<string, Held>();
   const sec = manifest.sectors;
-  const sectorSet = sec ? new SectorSet(sec.size, sec.list, opts.sectorRadius ?? Infinity) : undefined;
+  const hold = opts.holdSectors;
+  const sectorSet = sec ? new SectorSet(sec.size, hold ? sec.list.filter(([sx, sz]) => hold(sx, sz)) : sec.list, hold ? Infinity : (opts.sectorRadius ?? Infinity)) : undefined;
   const jsonAt = async (url: string) => JSON.parse(new TextDecoder().decode(await fetchBuf(url)));
   const PLANT_KINDS = [["tree", "trees"], ["bush", "bushes"]] as const;
   const fetchSector = async (key: string): Promise<Held> => {

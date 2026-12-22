@@ -36,7 +36,7 @@ import { free } from "../../../src/world/chunks";
 import { LOOKS, type Look, lookOf } from "../../../src/world/materials";
 import { region } from "../../../src/region/active";
 import { makeDetail } from "../../../src/world/surfaces";
-import { bandOf, mergeShard, shardOf, type ShardOut } from "./bakeShards";
+import { bandOf, mergeShard, shardHold, shardOf, type ShardOut } from "./bakeShards";
 
 const [root, out] = [process.argv[2] ?? "public/", process.argv[3] ?? "ports/build/world/"];
 /** The region's world, under the root (public/regions/<id>/). */
@@ -95,8 +95,7 @@ const SHARD = shardOf(process.env.ARDUDWY_BAKE_SHARD);
 const partName = (i: number) => (SHARD.k === 0 ? (i === 0 ? "pack.bin" : `pack.${i}.bin`) : i === 0 ? `pack.s${SHARD.k}.bin` : `pack.s${SHARD.k}.${i}.bin`);
 const parts: { file: string; at: number }[] = [{ file: partName(0), at: 0 }];
 let pack = SHARD.k === 0 ? openSync(out + parts[0].file, "w") : -1;
-// a later shard builds the shared start (the ground, what's always drawn) as the first does, counting its blocks the
-// same, but the first alone writes them
+// (a later shard: nothing of the shared start, the first's alone, written; see below)
 let discard = SHARD.k > 0;
 let packed = 0;
 let raw = 0;
@@ -260,10 +259,20 @@ const first = manifest.tiles[0];
 // this shard's tile rows (bakeShards.ts), and only their ground's stand-ins built: every tile's, in every shard,
 // were each a mesh of its own (a county's 139,000 tiles: gigabytes a shard, and four shards ran a 32 GB Mac out)
 const band = bandOf(manifest.tiles.map((t) => t.tz), SHARD.n);
+// A later shard holds only its rows and a margin (shardHold): their 4 m heights and their sectors' roads, houses,
+// trees..., not the whole county's (the first holds it all, for the map, the floor and the sectors' index). The
+// margin's rows (ARDUDWY_BAKE_MARGIN) past the ten walked before its first (WALK_BEFORE, below), ~4 km.
+const MARGIN = Number(process.env.ARDUDWY_BAKE_MARGIN ?? 16);
+const held =
+  SHARD.k > 0 && manifest.sectors
+    ? shardHold(tileExtent(manifest.tiles.filter((t) => band(t.tz) === SHARD.k)), MARGIN, manifest.tileSize, manifest.sectors.size)
+    : undefined;
 const world = await loadWorld(manifest, WORLD, fetchBuf, { x: 0, z: 0 }, {
   farStandIns: true,
   ...(SHARD.n > 1 ? { standInTiles: (_tx: number, tz: number) => band(tz) === SHARD.k } : {}),
+  ...(held ? { heightTiles: (_tx: number, tz: number) => held.row(tz), holdSectors: (_sx: number, sz: number) => held.sector(sz) } : {}),
 });
+if (held) console.log(`shard ${SHARD.k}: holding its rows and ${MARGIN} either side`);
 // a layer that failed to load (the web game shows it and plays on) is a failed bake: never a world baked without
 // its buildings, walls or water (a county's buildings once overflowed the stack, and baked as none)
 if (world.failed.length) {
@@ -310,9 +319,11 @@ const always: Unit = { kind: "always", meshes: [] };
 units.push(always);
 const farGround = (o: THREE.Object3D) => /^tile:.*:far$/.test(o.name);
 const ground = (o: THREE.Object3D) => standIns.has(o) || /^tile:.*:coarse$/.test(o.name);
-for (const child of world.group.children) if (!farGround(child) && !ground(child)) walk(child, always.meshes, undefined);
+// (the first's alone: a later shard's, built from what it holds, would differ, and its blocks found there be wrong)
+if (SHARD.k === 0) for (const child of world.group.children) if (!farGround(child) && !ground(child)) walk(child, always.meshes, undefined);
 
-// the shared start, as every shard builds it; a later shard writes from here on, into its own files
+// the shared start, the first's (a later shard's: none, every block of its own); a later shard writes from here
+// on, into its own files
 const preUnits = units.length;
 const preBytes = packed;
 if (discard) {

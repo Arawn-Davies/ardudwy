@@ -54,7 +54,9 @@ const BLOCKS = ["position", "normal", "colour", "index", "instance", "tint"] as 
 /** Join a shard's units onto `units` (the first shard's), its blocks and parts moved to start at `base` (what's
  * packed before it): its new parts and what's packed after it. */
 export function mergeShard(units: Unit[], shard: ShardOut, start: { pre: number; preBytes: number }, base: number): { parts: Part[]; packed: number } {
-  if (shard.pre !== start.pre || shard.preBytes !== start.preBytes)
+  // (a shard that built the start must have built it the same, or its blocks found there would be wrong; one that
+  // built none, 0 bytes of it, has every block its own)
+  if (shard.pre !== start.pre || (shard.preBytes !== 0 && shard.preBytes !== start.preBytes))
     throw new Error(`bake: a shard's shared start (${shard.pre} units, ${shard.preBytes} bytes) isn't the first's (${start.pre}, ${start.preBytes})`);
   const delta = base - shard.preBytes;
   const move = (b: Block): Block => (b[0] >= shard.preBytes ? [b[0] + delta, b[1], b[2]] : b);
@@ -65,4 +67,15 @@ export function mergeShard(units: Unit[], shard: ShardOut, start: { pre: number;
     units.push(u);
   }
   return { parts: shard.parts.map((p) => ({ file: p.file, at: p.at + delta })), packed: base + (shard.packed - shard.preBytes) };
+}
+
+/** What a later shard holds of the world (bakeShards: the first holds it all, for the map and the floor): its own
+ * rows `tz0`..`tz1` and `margin` rows either side, the tiles' 4 m heights and every sector over them (`tileSize`,
+ * `sectorSize` metres), so whatever reaches into its rows, a road, a house, the ground round them, is there. */
+export function shardHold(rows: { tz0: number; tz1: number }, margin: number, tileSize: number, sectorSize: number) {
+  const z0 = (rows.tz0 - margin) * tileSize, z1 = (rows.tz1 + margin + 1) * tileSize; // (metres: [z0, z1))
+  return {
+    row: (tz: number) => tz >= rows.tz0 - margin && tz <= rows.tz1 + margin,
+    sector: (sz: number) => sz * sectorSize < z1 && (sz + 1) * sectorSize > z0,
+  };
 }
