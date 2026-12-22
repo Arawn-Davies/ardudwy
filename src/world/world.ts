@@ -32,6 +32,7 @@ import { WATER, addWaterLook } from "./waterLook";
 import { detailWanted } from "./surfaces";
 import { applyLook } from "./applyLook";
 import { eryri } from "../render/eryri";
+import { grove } from "./grove";
 import { graphicsWanted } from "../ui/graphics";
 
 /** Photographed materials where there's a browser to load them and the graphics are set high; made-up detail otherwise. */
@@ -1082,6 +1083,7 @@ export async function loadWorld(
   barrierGroup.name = "barriers";
   const barrierMaterials = new Map<string, THREE.MeshStandardMaterial>();
   for (const [kind, spec] of Object.entries(BARRIER_KINDS)) if (kind !== "fence") barrierMaterials.set(kind, new THREE.MeshStandardMaterial({ color: spec.colour, roughness: 1 }));
+  const detailedPlants = typeof document !== "undefined" && eryri(); // (grove.ts: ERYRI's near trees)
   if (eryri()) {
     // ERYRI: the field walls in their stone scan, the hedges in leaves (Classic's are plain colour)
     applyLook(barrierMaterials.get("wall")!, "wall", photos(), true);
@@ -1181,7 +1183,17 @@ export async function loadWorld(
                 mesh.name = `vegetation:${name}:${key}`;
                 return shade(mesh);
               };
-              put("vegetation", `${name}:${key}`, `${list.length}:${some[0]}:${some[some.length - 1]}`, { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: vegetationGroup, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE, ready: groundReady(key), tile: key });
+              const centre = chunkCentre(key);
+              const far = recentred(build, centre.x, centre.z);
+              const range = kind === "tree" ? TREE_RANGE : BUSH_RANGE;
+              // ERYRI: within 310 m each tree and bush in detail, branches and leaves (grove.ts), the usual beyond
+              const near = () => {
+                const group = grove(some, groundHeight, kind, Math.floor(Math.abs(some[0])) % 11);
+                group.name = `vegetation:${name}:${key}`;
+                return shade(group);
+              };
+              const lod = detailedPlants ? { build: recentred(near, centre.x, centre.z), range: 310, far: { build: far, range } } : { build: far, range };
+              put("vegetation", `${name}:${key}`, `${list.length}:${some[0]}:${some[some.length - 1]}`, { ...lod, parent: vegetationGroup, ...centre, ready: groundReady(key), tile: key });
             }
           } catch (e) {
             failed.push({ key: `vegetation:${name}`, reason: reasonOf(e) });

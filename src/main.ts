@@ -88,6 +88,8 @@ import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, readPad } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
 import { eryri, eryriFailed } from "./render/eryri";
+import { meadow } from "./world/meadow";
+import { windTime } from "./world/grove";
 import { type Engine, GRAPHICS_KEY, type Graphics, PRESETS, takeFallbackNote, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
 import { CAR_POUND, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
 import { GOD_DEFAULTS, type GodState, keepIntact, keepNitrous, parseGod, GOD_KEY } from "./game/god";
@@ -2661,6 +2663,9 @@ async function start(): Promise<void> {
     };
   }
   roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
+  // ERYRI: grass and flowers round you on the grassy ground (meadow.ts), off the roads and out of buildings;
+  // not made at all on Classic
+  const groundCover = eryri() ? meadow(scene, world, (x, z) => !!(roadIndex && onRoad(x, z, roadIndex)) || !!(obstacles && insideAny(x, z, obstacles))) : undefined;
   // sheep in the fields: flocks over the farmland and meadows, not on a road, in a building or in water
   const flocks = placeSheep(manifest.tiles, manifest.tileSize, world.coverAt, (x, z) =>
     wet(x, z) || (roadIndex ? onRoad(x, z, roadIndex) : false) || (obstacles ? insideAny(x, z, obstacles) : false));
@@ -3239,6 +3244,10 @@ async function start(): Promise<void> {
     bloom.enabled = gfx.bloom && light.night > 0.55; // by day the bright sky would bloom the whole screen; glows are for the dark
     scene.environmentIntensity = (0.01 + 0.05 * (1 - light.night)) * (1 - light.cover * 0.35); // the sky is very bright in HDR: a little goes a long way
     skyLight.intensity = light.ambient * 0.5;
+    if (groundCover) {
+      windTime.value += dt * (1 + light.rain); // (the grass and leaves sway, more in the rain)
+      groundCover(camera.position, !indoors);
+    }
     // the water's light and time, and the ground under it round the camera (for its depth)
     WATER.uTime.value = now / 1000; // (seconds, as the native clock and the boats)
     WATER.uWaterSun.value.set(SUN_DIR.x, Math.max(SUN_DIR.y, 0.05), SUN_DIR.z).normalize();
