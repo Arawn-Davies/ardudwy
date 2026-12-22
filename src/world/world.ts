@@ -762,7 +762,8 @@ export async function loadWorld(
         const chunk: Chunk = { build: fineBuild(t, heights, colour), parent: group, ...centreOf(t), range: fineRange, standIn: coarseStandIns.get(key) };
         // whatever was built on this tile's coarse heights meanwhile (far-off buildings, or roads and walls
         // after a failed fetch) is built again on the detailed ones
-        for (const c of chunks) if ((c.tile === key || c.tiles?.has(key)) && c.object) free(c);
+        // (only the built ones can need it: the list's `live`, not every chunk in a county, a fetch at a time)
+        for (const c of (chunks as ChunkList).live) if ((c.tile === key || c.tiles?.has(key)) && c.object) free(c);
         chunks.push(chunk);
         fineChunks.set(key, chunk);
       })
