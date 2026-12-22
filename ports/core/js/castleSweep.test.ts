@@ -13,38 +13,47 @@ import { WALKER_RADIUS } from "../../../src/player/walker";
 import { createPlayer, loadGame, setDecks, setSolids } from "../../../src/shared/port";
 
 import { WORLD, bakedFloor } from "./bakedWorld";
+import { encodeSolids } from "./solidsFile";
 const baked = existsSync(WORLD + "solids.bin") && existsSync(WORLD + "floor.bin") && existsSync(WORLD + "pack.json");
 
 /** How far from the world's origin (Harlech Castle) a castle cell is Harlech's. */
 const HARLECH_REACH = 300;
-/** The baked blocks: footprints, the buildings' and castle's spans, and the castle's 1 m cells. */
+/** The baked blocks: footprints, the buildings' and castle's spans, and the castle's 1 m cells. Of a world in sectors,
+ * those of the four that meet at the castle (all of a county's are 35 million: more than a test holds). */
 function bakedBlocks() {
-  const b = readFileSync(WORLD + "solids.bin");
-  const buffer = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
-  const v = new DataView(buffer);
-  const n = v.getUint32(0, true);
-  const footprints: number[][] = [];
-  let at = 4;
-  for (let k = 0; k < n; k++) {
-    const len = v.getUint32(at, true);
-    footprints.push(Array.from({ length: len }, (_, i) => v.getFloat32(at + 4 + i * 4, true)));
-    at += 4 + len * 4;
+  const near = ["-1_-1", "0_-1", "-1_0", "0_0"].map((s) => `${WORLD}sectors/${s}/solids.bin`).filter((f) => existsSync(f));
+  const built: number[][] = [], fenced: number[][] = [], rest: number[][] = [];
+  const tops: number[] = [], bottoms: number[] = [];
+  for (const file of near.length ? near : [WORLD + "solids.bin"]) {
+    const b = readFileSync(file);
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const n = v.getUint32(0, true);
+    const all: number[][] = [];
+    let at = 4;
+    for (let k = 0; k < n; k++) {
+      const len = v.getUint32(at, true);
+      all.push(Array.from({ length: len }, (_, i) => v.getFloat32(at + 4 + i * 4, true)));
+      at += 4 + len * 4;
+    }
+    const nBuilt = v.getUint32(at, true), nFenced = v.getUint32(at + 4, true);
+    const under = new Array<number>(nBuilt).fill(-Infinity);
+    let o = at + 8 + nBuilt * 4;
+    const m = o + 4 <= b.byteLength ? v.getUint32(o, true) : 0;
+    o += 4;
+    for (let k = 0; k < m; k++, o += 8) under[v.getUint32(o, true)] = v.getFloat32(o + 4, true);
+    for (let k = 0; k < nBuilt; k++) built.push(all[k]), tops.push(v.getFloat32(at + 8 + k * 4, true)), bottoms.push(under[k]);
+    for (let k = nBuilt; k < n; k++) (k < nBuilt + nFenced ? fenced : rest).push(all[k]);
   }
-  const built = v.getUint32(at, true);
-  const tops = Array.from({ length: built }, (_, k) => v.getFloat32(at + 8 + k * 4, true));
-  const bottoms = new Array<number>(built).fill(-Infinity);
-  let o = at + 8 + built * 4;
-  const m = o + 4 <= buffer.byteLength ? v.getUint32(o, true) : 0;
-  o += 4;
-  for (let k = 0; k < m; k++, o += 8) bottoms[v.getUint32(o, true)] = v.getFloat32(o + 4, true);
-  const spans: Spans = new Map(footprints.slice(0, built).map((f, k) => [f, { bottom: bottoms[k], top: tops[k] }]));
+  const footprints = [...built, ...fenced, ...rest];
+  const buffer = encodeSolids(footprints, built.length, fenced.length, tops, bottoms);
+  const spans: Spans = new Map(built.map((f, k) => [f, { bottom: bottoms[k], top: tops[k] }]));
   // (the castle's cells: the small squares, a metre at most; not a building whose outline happens to start up
   // its side, whose first edge has no width: Barmouth's, on the wider map)
   const side = (f: number[]) => f[2] - f[0];
   // (Harlech's: the world's other castles, from the map's outlines, are the generic kind, not its measured plan)
-  const cells = footprints.slice(0, built).flatMap((f, k) => (f.length === 8 && side(f) > 0.1 && side(f) <= 1 + 1e-3 && Math.abs(side(f) - (f[5] - f[3])) < 1e-3 && Math.hypot(f[0], f[1]) < HARLECH_REACH ? [{ x: f[0] + side(f) / 2, z: f[1] + side(f) / 2, top: tops[k] }] : []));
+  const cells = built.flatMap((f, k) => (f.length === 8 && side(f) > 0.1 && side(f) <= 1 + 1e-3 && Math.abs(side(f) - (f[5] - f[3])) < 1e-3 && Math.hypot(f[0], f[1]) < HARLECH_REACH ? [{ x: f[0] + side(f) / 2, z: f[1] + side(f) / 2, top: tops[k] }] : []));
   // (the sweep's own lookup, in 2 m chunks: a step checks the few blocks round it, not a 32 m chunk's thousands)
-  return { buffer, footprints, spans, cells, index: buildObstacleIndex(footprints.slice(0, built), 32) };
+  return { buffer, footprints, spans, cells, index: buildObstacleIndex(built, 32) };
 }
 
 // (each sweep looks the castle up in the whole baked world: a county's takes seconds)
