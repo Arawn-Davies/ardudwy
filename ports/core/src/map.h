@@ -1,9 +1,12 @@
 // The corner map, as the web game's (src/ui/minimap.ts): north up, 400 m across, centred on you, round,
-// with you as an arrow. The map itself is the web game's own drawing, baked on the computer (map.bin).
+// with you as an arrow. The map itself is drawn from its shapes (mapshapes.h), or zoomed right out, or in a world
+// baked without them, the web game's own drawing, baked on the computer (map.bin).
 #pragma once
 #include <algorithm>
-
+#include <memory>
 #include <string>
+
+#include "mapshapes.h"
 
 class MapView {
  public:
@@ -25,4 +28,5 @@ class MapView {
   unsigned texture_ = 0, program_ = 0, vao_ = 0, vbo_ = 0;
   int w_ = 0, h_ = 0;
   float scale_ = 1, x0_ = 0, z0_ = 0;
+  std::unique_ptr<MapShapes> shapes_;
 };

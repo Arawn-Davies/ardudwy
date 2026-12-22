@@ -94,6 +94,7 @@ class App {
   static constexpr double SECTOR_WORK_MS = 4;
   void hud(int width, int height);
   void drawMenu(int width, int height);
+  void drawMark(const std::string& shape, float x, float y, float r, glm::vec3 colour);
   void drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels);
   /** The places named on the large map, as the web game's: the towns and villages always, the rest closer in,
    * none over another, outlined to read over anything. */

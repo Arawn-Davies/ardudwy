@@ -1098,9 +1098,56 @@ void App::drawMenu(int width, int height) {
   text_->end();
 }
 
+void App::drawMark(const std::string& shape, float x, float y, float r, glm::vec3 c) {
+  // the web game's symbols (drawSymbol, minimap.ts), each with a dark edge
+  const glm::vec3 dark(0.07f);
+  const float o = std::max(1.0f, r * 0.22f);
+  // a square on its corner is a short line as wide as it's long
+  const auto diamond = [&](float s, glm::vec3 col) { text_->line(x - s / 2, y - s / 2, x + s / 2, y + s / 2, s * 1.4142f, col); };
+  if (shape == "square") {
+    text_->rect(x - r - o, y - r - o, 2 * (r + o), 2 * (r + o), dark, 0.75f);
+    text_->rect(x - r, y - r, 2 * r, 2 * r, c);
+  } else if (shape == "diamond") {
+    diamond(r * 1.4f + o * 1.4f, dark);
+    diamond(r * 1.4f, c);
+  } else if (shape == "plane") {
+    for (int pass = 0; pass < 2; pass++) {
+      const float e = pass ? 0 : o;
+      const glm::vec3 col = pass ? c : dark;
+      text_->rect(x - r * 1.6f - e, y - r * 0.28f - e, r * 3.2f + 2 * e, r * 0.56f + 2 * e, col);  // the wings
+      text_->rect(x - r * 0.28f - e, y - r * 1.4f - e, r * 0.56f + 2 * e, r * 2.8f + 2 * e, col);  // the fuselage
+      text_->rect(x - r * 0.8f - e, y + r - e, r * 1.6f + 2 * e, r * 0.4f + 2 * e, col);           // the tail
+    }
+  } else if (shape == "pint") {
+    const float w = r * 1.05f;
+    text_->rect(x - w - o, y - r * 1.5f - o, 2 * (w + o), r * 2.9f + 2 * o, dark, 0.85f);
+    text_->rect(x - w, y - r * 1.5f, 2 * w, r * 2.9f, rgb(0xe0a020));
+    text_->rect(x - w, y - r * 1.5f, 2 * w, r * 0.7f, rgb(0xfff8e0));  // its head
+  } else if (shape == "pig") {
+    // a police officer: a pink face with a snout, under a blue hat
+    text_->disc(x, y + r * 0.2f, r * 1.2f + o, dark);
+    text_->disc(x, y + r * 0.2f, r * 1.2f, rgb(0xf2a5b8));
+    text_->disc(x, y + r * 0.6f, r * 0.5f, rgb(0xe07a96));
+    text_->rect(x - r * 1.25f, y - r * 0.65f, r * 2.5f, r * 0.4f, rgb(0x1c3fb0));
+    text_->rect(x - r * 0.8f, y - r * 1.4f, r * 1.6f, r * 0.8f, rgb(0x1c3fb0));
+  } else if (shape == "weapon") {
+    text_->disc(x, y, r * 1.5f, dark);
+    text_->disc(x, y, r * 0.95f, c);
+  } else if (shape == "bike") {
+    for (int side = -1; side <= 1; side += 2) {
+      text_->disc(x + float(side) * r * 0.85f, y + r * 0.3f, r * 0.7f, dark);
+      text_->disc(x + float(side) * r * 0.85f, y + r * 0.3f, r * 0.45f, c);
+    }
+    text_->line(x - r * 0.85f, y + r * 0.3f, x, y - r * 0.5f, std::max(1.0f, r * 0.35f), c);
+    text_->line(x, y - r * 0.5f, x + r * 0.85f, y + r * 0.3f, std::max(1.0f, r * 0.35f), c);
+  } else {
+    text_->disc(x, y, r + o, dark, 0.85f);
+    text_->disc(x, y, r, c);
+  }
+}
+
 void App::drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels) {
-  // the web game's markers: each a little shape in its colour (the pint, plane, pig and the rest as squares
-  // and diamonds here), named on the large map
+  // the web game's markers: each a little shape in its colour, named on the large map
   // sized as the web game's (its markers are drawn in CSS pixels on a 220 px corner map): by the screen's height
   const float s = std::max(0.5f, float(screenH_) / 720.0f) * (round ? 0.75f : 1.0f);
   const float scale = w / range;
@@ -1127,12 +1174,7 @@ void App::drawMarks(float cx, float cz, float range, float x0, float y0, float w
           text_->rect(px - f * 0.5f + k * (f - t) * 0.5f - o, py - f * 0.25f - t - 3 - (k == 1 ? t * 0.5f : 0.0f) - o, t + 2 * o, t + 2 * o, col);
       }
     } else if (m.size > 0.5f) {
-      text_->rect(px - r - 1, py - r - 1, 2 * r + 2, 2 * r + 2, glm::vec3(0), 0.6f);
-      if (m.shape == "diamond" || m.shape == "plane") {
-        for (int k = 0; k < int(r); k++) text_->rect(px - k, py - r + k, 2 * k + 1, 1, c);
-        for (int k = 0; k < int(r); k++) text_->rect(px - k, py + r - k, 2 * k + 1, 1, c);
-      } else
-        text_->rect(px - r, py - r, 2 * r, 2 * r, c);
+      drawMark(m.shape, px, py, r, c);
     }
     if (labels && !m.label.empty() && round) writeOutlined(m.label, px + r + 3, py + 4, 12 * s, glm::vec3(1), 0);
   }

@@ -15,6 +15,8 @@ namespace {
 
 constexpr int ATLAS = 1024;
 constexpr int SOLID = 4;  // texels of the solid block, bottom right
+constexpr int DISC = 28;  // px across, about the size it's drawn
+constexpr int DISC_X = ATLAS - SOLID - DISC - 4, DISC_Y = ATLAS - DISC - 2;
 
 // the characters baked: printable ASCII, Latin-1, Latin Extended-A
 const int RANGES[][2] = {{32, 95}, {160, 96}, {0x100, 128}, {0x2010, 0x30}, {0x2190, 0x10}, {0x2212, 1}};  // (and arrows, and the minus sign)  // ... and dashes, quotes, the ellipsis
@@ -84,6 +86,12 @@ Text::Text(const std::string& ttf) {
   // a solid block in the corner, for panels (rect())
   for (int j = ATLAS - SOLID; j < ATLAS; j++)
     for (int i = ATLAS - SOLID; i < ATLAS; i++) atlas[size_t(j) * ATLAS + i] = 255;
+  // and a disc beside it (disc()), clear for a pixel round
+  for (int j = 0; j < DISC + 2; j++)
+    for (int i = 0; i < DISC + 2; i++) {
+      const float out = std::hypot(float(i) + 0.5f - (DISC + 2) / 2.0f, float(j) + 0.5f - (DISC + 2) / 2.0f) - DISC / 2.0f;
+      atlas[size_t(DISC_Y + j) * ATLAS + size_t(DISC_X + i)] = static_cast<unsigned char>(255 * std::clamp(0.5f - out, 0.0f, 1.0f));
+    }
 
   glGenTextures(1, &texture_);
   glBindTexture(GL_TEXTURE_2D, texture_);
@@ -146,6 +154,14 @@ void Text::rect(float x, float y, float w, float h, glm::vec3 colour, float alph
   const float s = (ATLAS - SOLID / 2.0f) / ATLAS;  // the middle of the solid block
   const float quad[6][2] = {{x, y}, {x + w, y}, {x, y + h}, {x + w, y}, {x + w, y + h}, {x, y + h}};
   for (const auto& v : quad) verts_.insert(verts_.end(), {v[0], v[1], s, s, colour.r, colour.g, colour.b, alpha});
+}
+
+void Text::disc(float x, float y, float radius, glm::vec3 colour, float alpha) {
+  if (!texture_) return;
+  const float r = radius * (DISC + 2) / DISC;
+  const float s0 = float(DISC_X) / ATLAS, t0 = float(DISC_Y) / ATLAS, s1 = float(DISC_X + DISC + 2) / ATLAS, t1 = float(DISC_Y + DISC + 2) / ATLAS;
+  const float quad[6][4] = {{x - r, y - r, s0, t0}, {x + r, y - r, s1, t0}, {x - r, y + r, s0, t1}, {x + r, y - r, s1, t0}, {x + r, y + r, s1, t1}, {x - r, y + r, s0, t1}};
+  for (const auto& v : quad) verts_.insert(verts_.end(), {v[0], v[1], v[2], v[3], colour.r, colour.g, colour.b, alpha});
 }
 
 void Text::line(float ax, float ay, float bx, float by, float width, glm::vec3 colour, float alpha) {

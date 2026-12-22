@@ -31,6 +31,7 @@ import { decksToJson } from "../../../src/world/bridges";
 import { hasRailway, parseRailway, trackAt, trimRailway } from "../../../src/world/railway";
 import { encodePng } from "./mapPng";
 import { rasterMap } from "./mapRaster";
+import { writeMapShapes } from "./mapShapes";
 import type { Chunk } from "../../../src/world/chunks";
 import { free } from "../../../src/world/chunks";
 import { LOOKS, type Look, lookOf } from "../../../src/world/materials";
@@ -110,6 +111,10 @@ if (process.env.ARDUDWY_BAKE_LOOKS_ONLY === "1") {
   writeEryriLooks();
   process.exit(0);
 }
+// the map in shapes (mapShapes.ts), before the world's loaded (both together are too much memory). Not the Switch's:
+// its map is the picture. ARDUDWY_BAKE_MAP_ONLY=1 writes this alone, into a world baked already, and stops.
+if (process.argv[5] !== "switch" && shardOf(process.env.ARDUDWY_BAKE_SHARD).k === 0) writeMapShapes(root + WORLD, out, SEA_LEVEL);
+if (process.env.ARDUDWY_BAKE_MAP_ONLY === "1") process.exit(0);
 // the blocks in parts, each under PART_LIMIT: an SD card's FAT32 (the Switch's) holds no file of 4 GB or more
 const PART_LIMIT = Number(process.env.ARDUDWY_PACK_PART ?? 3.5 * 2 ** 30);
 // (in shards, bakeShards.ts: this process's band of the map; a later shard's files are its own, never pack.bin)
