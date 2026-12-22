@@ -378,7 +378,9 @@ if (farUnits.size) console.log(`ground: ${farUnits.size} tiles' 8 m within ${GRO
 const mine = (c: { z: number }) => band(Math.floor(c.z / manifest.tileSize)) === SHARD.k;
 if (SHARD.n > 1) console.log(`shard ${SHARD.k} of ${SHARD.n}: ${manifest.tiles.filter((t) => band(t.tz) === SHARD.k).length} tiles`);
 // every chunk, built once and freed: walk the tiles so the detailed ground near each is loaded first
-const done = new Set<Chunk>();
+// (weakly: a chunk dropped from the world, its detailed tile gone behind, is never baked again, and was kept, with
+// its heights, for the rest of the bake: a county's were tens of GB)
+const done = new WeakSet<Chunk>();
 const doneStandIns = new Set<THREE.Object3D>(); // a tile's detailed ground, once (it's dropped and fetched again as we move)
 const order = [...manifest.tiles].sort((a, b) => a.tz - b.tz || (a.tz % 2 ? b.tx - a.tx : a.tx - b.tx));
 const centre = (t: { tx: number; tz: number }) => {
@@ -425,6 +427,12 @@ const nearTile = (x: number, z: number): Chunk[] => {
   return [...list.near(x, z, reach)].filter((c) => list.order.has(c) && Math.hypot(c.x - x, c.z - z) <= reach).sort((a, b) => list.order.get(a)! - list.order.get(b)!);
 };
 let n = 0;
+// (what the process holds, by kind: the heap's objects, the buffers outside it, all resident)
+const memory = () => {
+  const m = process.memoryUsage();
+  const g = (b: number) => (b / 1073741824).toFixed(1);
+  return `; heap ${g(m.heapUsed)} GB, buffers ${g(m.arrayBuffers)} GB, external ${g(m.external)} GB, resident ${g(m.rss)} GB`;
+};
 const DEFLATING = 512; // blocks left deflating as the walk goes on (the threads' work in hand)
 // (a shard walks the rows before its own first, baking nothing there: what's loaded round its first rows is then
 // what it was for the one process walking them all; the detailed ground is dropped 2.3 km behind, nine rows)
@@ -442,7 +450,7 @@ for (const t of order) {
   if (walkOnly) continue;
   for (const c of nearTile(x, z)) if (!done.has(c) && mine(c) && (!c.ready || c.ready())) bakeChunk(c);
   await drain(DEFLATING);
-  if (++n % 100 === 0) console.log(`${n}/${order.length} tiles, ${units.length} units, ${(packed / 1048576).toFixed(0)} MB`);
+  if (++n % 100 === 0) console.log(`${n}/${order.length} tiles, ${units.length} units, ${(packed / 1048576).toFixed(0)} MB${memory()}`);
 }
 const left = world.chunks.filter((c) => !done.has(c) && mine(c));
 for (const c of left) bakeChunk(c);
