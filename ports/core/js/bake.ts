@@ -734,7 +734,9 @@ if (manifest.sectors) {
     for (let i = 0; i < n; i++) (x += f[i * 2]), (z += f[i * 2 + 1]);
     return keyOf(x / n, z / n);
   };
-  type Bin = { solids: { f: number[]; kind: number; top: number; bottom: number }[]; decks: Record<string, number[]>; roads: unknown[]; buildings: unknown[]; tiles: number[] };
+  // (a bin's solids as indices into solids, pushed in order: the buildings and the castle, the fences and the rest
+  // come in that order already. A county has tens of millions: an object each ran the heap out.)
+  type Bin = { solids: number[]; decks: Record<string, number[]>; roads: unknown[]; buildings: unknown[]; tiles: number[] };
   const bins = new Map<string, Bin>();
   const bin = (k: string) => {
     let b = bins.get(k);
@@ -742,9 +744,10 @@ if (manifest.sectors) {
     return b;
   };
   for (const [sx, sz] of manifest.sectors.list) bin(`${sx}_${sz}`);
-  const solids = worldSolids(world, manifest.tileSize);
-  const built = world.solid.length, fenced = worldSolidParts(world, manifest.tileSize).fences.length;
-  solids.forEach((f, k) => bin(middle(f)).solids.push({ f, kind: k < built ? 0 : k < built + fenced ? 1 : 2, top: world.solidTops[k] ?? 0, bottom: world.solidBottoms[k] ?? -Infinity }));
+  const solidParts = worldSolidParts(world, manifest.tileSize);
+  const solids = [...solidParts.buildings, ...solidParts.fences, ...solidParts.rest];
+  const built = world.solid.length, fenced = solidParts.fences.length;
+  solids.forEach((f, k) => bin(middle(f)).solids.push(k));
   for (const [kind, v] of Object.entries(decksToJson(world.decks())))
     for (let i = 0; i + 6 < v.length; i += 7) {
       const b = bin(keyOf((v[i] + v[i + 2]) / 2, (v[i + 1] + v[i + 3]) / 2));
@@ -768,9 +771,8 @@ if (manifest.sectors) {
   for (const [key, b] of bins) {
     const dir = `${out}sectors/${key}/`;
     mkdirSync(dir, { recursive: true });
-    const ordered = [0, 1, 2].flatMap((kind) => b.solids.filter((s) => s.kind === kind));
-    const nBuilt = ordered.filter((s) => s.kind === 0).length, nFenced = ordered.filter((s) => s.kind === 1).length;
-    writeFileSync(dir + "solids.bin", new Uint8Array(encodeSolids(ordered.map((s) => s.f), nBuilt, nFenced, ordered.map((s) => s.top), ordered.map((s) => s.bottom))));
+    const nBuilt = b.solids.filter((k) => k < built).length, nFenced = b.solids.filter((k) => k >= built && k < built + fenced).length;
+    writeFileSync(dir + "solids.bin", new Uint8Array(encodeSolids(b.solids.map((k) => solids[k]), nBuilt, nFenced, b.solids.map((k) => world.solidTops[k] ?? 0), b.solids.map((k) => world.solidBottoms[k] ?? -Infinity))));
     writeFileSync(dir + "decks.json", JSON.stringify(b.decks));
     writeFileSync(dir + "roads-public.json", JSON.stringify(b.roads));
     writeFileSync(dir + "buildings.json", JSON.stringify({ buildings: b.buildings }));
