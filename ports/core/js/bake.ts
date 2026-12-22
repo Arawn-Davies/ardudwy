@@ -655,7 +655,13 @@ for (const [k, t] of manifest.tiles.entries()) {
   }
   floor.set(floorOf(t), k * per * per);
 }
-writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
+// (in pieces: one write takes at most 2 GB, and a county's floor is 4.6)
+{
+  const fd = openSync(out + "floor.bin", "w");
+  const bytes = new Uint8Array(floor.buffer);
+  for (let at = 0; at < bytes.length; at += 1 << 30) writeSync(fd, bytes, at, Math.min(1 << 30, bytes.length - at));
+  closeSync(fd);
+}
 console.log(`floor: ${manifest.tiles.length - late} tiles from the walks, ${late} after`);
 
 // everything solid (buildings, walls, fences, hedges, trunks, lampposts): a u32 count, then each
