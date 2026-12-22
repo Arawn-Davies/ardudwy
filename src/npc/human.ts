@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { eryri } from "../render/eryri";
+import { type Outfit, accessories, face, hair } from "./wardrobe";
 import { type Pedestrian, type WalkGraph, pedestrianPoseInto, type PedestrianPose } from "./pedestrians";
 
 /**
@@ -78,6 +80,18 @@ const STRIDE = 1.5 * FIGURE_SCALE; // metres per full cycle of the legs
 
 /** A leg's length, hip to sole, and an arm's, shoulder to hand (the figure's own units). */
 const LEG = 0.9;
+
+// ERYRI's people (from f60f31f): limbs and a jacket turned as tapering sections, not boxes; a shaped face and hair
+// (wardrobe.ts). Classic, and the native ports, keep the boxes.
+function profile(points: [number, number][], depth: number) {
+  return new THREE.LatheGeometry(points.map(([y, radius]) => new THREE.Vector2(radius, y)), 12).scale(1, 1, depth);
+}
+const trouser = () => profile([[-0.9, 0], [-0.89, 0.068], [-0.63, 0.081], [-0.45, 0.075], [-0.15, 0.095], [0, 0.096], [0.04, 0]], 1.09);
+const sleeve = () => profile([[-0.65, 0], [-0.62, 0.049], [-0.36, 0.06], [-0.28, 0.058], [-0.08, 0.072], [0, 0.066], [0.045, 0.038], [0.054, 0]], 1.04);
+const jacket = () => profile([[-0.035, 0], [-0.02, 0.212], [0.08, 0.205], [0.21, 0.182], [0.42, 0.217], [0.54, 0.24], [0.6, 0.215], [0.64, 0.14], [0.667, 0.13], [0.67, 0]], 0.64);
+const DETAILED: Record<string, () => THREE.BufferGeometry> = { leftLeg: trouser, rightLeg: trouser, torso: jacket, leftArm: sleeve, rightArm: sleeve, head: face, hair };
+/** A part's shape: ERYRI's when `detailed`, else the plain one. */
+const shapeOf = (part: Part, detailed: boolean) => (detailed && DETAILED[part.name]) || part.make;
 const ARM = 0.64;
 
 /** Swimming, how far forward a figure lies (radians from upright): face down, nearly flat in the water. */
@@ -89,7 +103,7 @@ export const SWIM_LIFT = 0.93; // (its feet 0.32 m under: lying in the water, th
 
 /** One figure as a scene object, for the player; `animate` poses it at a point in its stride. */
 const POSE: PedestrianPose = { x: 0, z: 0, heading: 0, fallen: 0 };
-export function buildHumanFigure(seed: number): {
+export function buildHumanFigure(seed: number, detailed = eryri()): {
   group: THREE.Group;
   animate: (phase: number) => void;
   /** Pose as if sitting in a car seat: legs forward, hands out to the wheel. */
@@ -123,19 +137,35 @@ export function buildHumanFigure(seed: number): {
     const material = new THREE.MeshStandardMaterial({ color: colourFor(part.look, seed, false), roughness: 0.85 });
     if (part.name.endsWith("Leg")) {
       // a leg in two, thigh and shin, hinged at the knee (straight, it's the one box it was)
-      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.15, LEG / 2, 0.17).translate(0, -LEG / 4, 0), material);
+      const thigh = new THREE.Mesh(detailed ? profile([[-0.47, 0], [-0.45, 0.075], [-0.4, 0.08], [-0.15, 0.095], [0, 0.096], [0.045, 0]], 1.1) : new THREE.BoxGeometry(0.15, LEG / 2, 0.17).translate(0, -LEG / 4, 0), material);
       thigh.name = part.name;
       const knee = new THREE.Group();
       knee.position.y = -LEG / 2;
-      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.15, LEG / 2, 0.17).translate(0, -LEG / 4, 0), material);
+      const shin = new THREE.Mesh(detailed ? profile([[-0.4, 0], [-0.39, 0.072], [-0.29, 0.068], [-0.14, 0.082], [0, 0.075], [0.03, 0]], 1.06) : new THREE.BoxGeometry(0.15, LEG / 2, 0.17).translate(0, -LEG / 4, 0), material);
       shin.name = part.name.replace("Leg", "Shin");
       knee.add(shin);
+      if (detailed) {
+        // ERYRI: a shoe on the end of it
+        const shoe = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), new THREE.MeshStandardMaterial({ color: 0x282421, roughness: 0.57 }));
+        shoe.scale.set(0.079, 0.064, 0.14);
+        shoe.position.set(0, -0.386, -0.046);
+        shoe.name = part.name.replace("Leg", "Shoe");
+        knee.add(shoe);
+      }
       joint.add(thigh, knee);
       knees.set(part.name, knee);
     } else {
-      const mesh = new THREE.Mesh(part.make(), material);
+      const mesh = new THREE.Mesh(shapeOf(part, detailed)(), material);
       mesh.name = part.name;
       joint.add(mesh);
+      if (detailed && part.name.endsWith("Arm")) {
+        // ERYRI: a hand at the end of the sleeve
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshStandardMaterial({ color: colourFor("skin", seed, false) }));
+        hand.scale.set(0.044, 0.074, 0.052);
+        hand.position.y = -0.654;
+        hand.name = part.name.replace("Arm", "Hand");
+        joint.add(hand);
+      }
     }
     group.add(joint);
     joints.push({ joint, part });
@@ -253,16 +283,28 @@ export function strideAfter(phase: number, distance: number): number {
 const LIE_LIFT = 0.12 * FIGURE_SCALE; // metres: half the body's depth, so a fallen figure lies on the ground
 
 /** Every pedestrian as a figure, one instanced mesh per body part, room for `capacity`. */
-export function createCrowd(capacity: number) {
+export function createCrowd(capacity: number, detailed = eryri()) {
   const group = new THREE.Group();
   group.name = "crowd";
   const cap = Math.max(capacity, 1);
   const meshes = PARTS.map((part) => {
-    const mesh = new THREE.InstancedMesh(part.make(), new THREE.MeshStandardMaterial({ roughness: 0.85 }), cap);
+    const mesh = new THREE.InstancedMesh(shapeOf(part, detailed)(), new THREE.MeshStandardMaterial({ roughness: 0.85 }), cap);
     mesh.name = `crowd:${part.name}`;
     mesh.frustumCulled = false; // they move, so the mesh's bounds are never right for long
     group.add(mesh);
     return mesh;
+  });
+  // ERYRI: small things (eyes and brows, a beard, long hair, a hood, a zip, police caps and vests, boots, hands),
+  // each moving with its part, drawn only on those within TRIM_NEAR (wardrobe.ts)
+  const TRIM_NEAR = 42;
+  const outfits: Outfit[] = [];
+  const trim = (detailed ? accessories() : []).map((item) => {
+    const mesh = new THREE.InstancedMesh(item.geometry, new THREE.MeshStandardMaterial({ roughness: 0.75 }), cap);
+    mesh.frustumCulled = false;
+    mesh.name = "crowd:" + item.name;
+    mesh.count = 0;
+    group.add(mesh);
+    return { mesh, source: meshes[PARTS.findIndex((p) => p.name === item.joint)], colour: item.colour };
   });
   const colour = new THREE.Color();
   // everyone's clothes, a colour per part: only those drawn are packed into the meshes, at the front, so
@@ -274,6 +316,15 @@ export function createCrowd(capacity: number) {
       colour.setHex(colourFor(part.look, seed, police, dealer, hairy));
       clothes.set([colour.r, colour.g, colour.b], (i * PARTS.length + k) * 3);
     });
+    if (detailed) {
+      const long = !police && !hairy && seed % 4 === 1;
+      outfits[i] = {
+        hair: colourFor("hair", seed, police, dealer, hairy),
+        coat: colourFor("coat", seed, police, dealer, hairy),
+        skin: colourFor("skin", seed, police, dealer, hairy),
+        police, long, beard: hairy || (!long && seed % 3 === 0), hood: dealer || (!police && seed % 2 === 0),
+      };
+    }
   };
   for (let i = 0; i < cap; i++) dress(i, false);
   for (const m of meshes) m.setColorAt(0, colour); // (makes the meshes' colour arrays)
@@ -315,6 +366,7 @@ export function createCrowd(capacity: number) {
     ): number {
       const count = Math.min(peds.length, cap);
       let drawn = 0;
+      for (const item of trim) item.mesh.count = 0;
       for (let i = 0; i < count; i++) {
         const pose = pedestrianPoseInto(peds[i], graph, POSE);
         const near = Math.hypot(pose.x - viewerX, pose.z - viewerZ) <= range;
@@ -373,12 +425,26 @@ export function createCrowd(capacity: number) {
             e[o + 15] = b[3] * px + b[7] * py + b[11] * pz + b[15];
           }
         }
+        // ERYRI: their details, on those near, each where its part is now
+        if (trim.length && Math.hypot(pose.x - viewerX, pose.z - viewerZ) < TRIM_NEAR)
+          for (const item of trim) {
+            const tint = item.colour(outfits[i]);
+            if (tint === undefined) continue;
+            item.source.getMatrixAt(slot, out);
+            item.mesh.setMatrixAt(item.mesh.count, out);
+            item.mesh.setColorAt(item.mesh.count++, colour.setHex(tint));
+          }
       }
       for (const m of meshes) {
         m.count = drawn;
         m.instanceMatrix.needsUpdate = true;
         m.instanceColor!.needsUpdate = true;
       }
+      for (const { mesh } of trim)
+        if (mesh.count) {
+          mesh.instanceMatrix.needsUpdate = true;
+          mesh.instanceColor!.needsUpdate = true;
+        }
       return drawn;
     },
   };

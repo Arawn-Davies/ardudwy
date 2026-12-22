@@ -165,3 +165,33 @@ test("swimming: the figure lies forward in the water, its arms in a crawl (one o
   f.animate(0);
   expect(f.group.rotation.x, "up on its feet again, walking").toBe(0);
 });
+
+test("ERYRI's people: shaped limbs, a face and hair, shoes and hands, still life-size and on the ground", () => {
+  const plain = buildHumanFigure(0);
+  const { group } = buildHumanFigure(0, true);
+  group.updateMatrixWorld(true);
+  const b = box(group);
+  expect(b.min.y).toBeGreaterThan(-0.05);
+  expect(b.max.y).toBeGreaterThan(1.7);
+  expect(b.max.y).toBeLessThan(1.85);
+  const triangles = (o: THREE.Object3D) => {
+    let n = 0;
+    o.traverse((m) => { const g = (m as THREE.Mesh).geometry; if (g) n += (g.index?.count ?? g.getAttribute("position").count) / 3; });
+    return n;
+  };
+  expect(triangles(group)).toBeGreaterThan(triangles(plain.group) * 3); // (no longer boxes)
+  for (const part of ["head", "hair", "torso", "leftArm", "leftLeg"]) expect(group.getObjectByName(part), part).toBeTruthy();
+  expect(group.getObjectByName("leftShoe")).toBeTruthy();
+  expect(group.getObjectByName("rightHand")).toBeTruthy();
+});
+
+test("ERYRI's crowd: features and clothes' details only on those near (within 42 m), coloured to each", () => {
+  const crowd = createCrowd(5, true);
+  const people = [walker(0.1), walker(0.2), walker(0.9)];
+  crowd.update(people, g, () => 0, 0, -10, 200, 1 / 60);
+  const features = crowd.group.getObjectByName("crowd:features") as THREE.InstancedMesh;
+  const hands = crowd.group.getObjectByName("crowd:leftHand") as THREE.InstancedMesh;
+  expect(features.count).toBe(2); // (the third is 80 m off: drawn, but plain)
+  expect(hands.count).toBe(2);
+  expect(createCrowd(5).group.getObjectByName("crowd:features"), "none on Classic").toBeUndefined();
+});
