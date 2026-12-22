@@ -75,7 +75,7 @@ def write_sectors(out_dir: Path) -> int:
         layers.append(kind)
         data = (out_dir / entry["file"]).read_bytes()
         for n in range(len(data) // 12):
-            x, y, z = struct.unpack_from("<3f", data, n * 12)
+            x, z, _ = struct.unpack_from("<3f", data, n * 12)  # (x, z, height: vegetation.pack)
             buf, idx = plants.setdefault(_sector(x, z), {}).setdefault(kind, (bytearray(), []))
             buf += data[n * 12 : n * 12 + 12]
             idx.append(n)
