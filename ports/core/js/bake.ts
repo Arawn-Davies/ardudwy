@@ -12,7 +12,7 @@
  */
 import "./regionArg"; // (first: the region baked, before anything reads it)
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync, writeSync, closeSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync, writeFileSync, writeSync, closeSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { deflate, deflateSync } from "node:zlib";
 import * as THREE from "three";
@@ -433,6 +433,28 @@ const memory = () => {
   const g = (b: number) => (b / 1073741824).toFixed(1);
   return `; heap ${g(m.heapUsed)} GB, buffers ${g(m.arrayBuffers)} GB, external ${g(m.external)} GB, resident ${g(m.rss)} GB`;
 };
+// the floor, on a 2 m grid over each tile, as the tiles' heights are encoded: taken as the walk stands on each of
+// the shard's own tiles, its detailed ground there already (a walk of the whole county again afterwards, in one
+// process, for its 139,000 tiles' heights, was the bake's longest part), into floor-sK.bin: a u32 tile (its place in
+// the manifest's list) and its per x per u16 heights, a tile after another
+const per = manifest.tileSize / FLOOR_STEP + 1;
+const tileIndex = new Map(manifest.tiles.map((t, k) => [t, k] as const));
+const floorOf = (t: (typeof manifest.tiles)[number]) => {
+  const o = tileOrigin(t.tx, t.tz, manifest.tileSize);
+  const f = new Uint16Array(per * per);
+  for (let j = 0; j < per; j++)
+    for (let i = 0; i < per; i++) {
+      // (the last row and column from this tile's own heights: at o + tileSize exactly they'd be the
+      // neighbour's, perhaps still coarse, or the backdrop 5 m below at the edge of the detailed areas)
+      const edge = manifest.tileSize - 1e-3;
+      const h = world.floorHeight(o.x + Math.min(i * FLOOR_STEP, edge), o.z + Math.min(j * FLOOR_STEP, edge));
+      f[j * per + i] = Math.max(0, Math.min(65535, Math.round((h - manifest.height.offset) / manifest.height.scale)));
+    }
+  return f;
+};
+const floorFile = (k: number) => out + `floor-s${k}.bin`;
+const floorOut = openSync(floorFile(SHARD.k), "w");
+let floors = 0;
 const DEFLATING = 512; // blocks left deflating as the walk goes on (the threads' work in hand)
 // (a shard walks the rows before its own first, baking nothing there: what's loaded round its first rows is then
 // what it was for the one process walking them all; the detailed ground is dropped 2.3 km behind, nine rows)
@@ -449,6 +471,12 @@ for (const t of order) {
   }
   if (walkOnly) continue;
   for (const c of nearTile(x, z)) if (!done.has(c) && mine(c) && (!c.ready || c.ready())) bakeChunk(c);
+  // (not yet detailed here: left for the end, which waits for it)
+  if (world.detailed(t.tx, t.tz)) {
+    writeSync(floorOut, new Uint32Array([tileIndex.get(t)!]));
+    writeSync(floorOut, floorOf(t));
+    floors++;
+  }
   await drain(DEFLATING);
   if (++n % 100 === 0) console.log(`${n}/${order.length} tiles, ${units.length} units, ${(packed / 1048576).toFixed(0)} MB${memory()}`);
 }
@@ -458,6 +486,8 @@ for (const c of left) bakeChunk(c);
 // a later shard: its own units (one JSON line each: a county's are hundreds of MB, never one string) and where its
 // blocks are, for the first to join on; the rest (the extras, the floor, the map...) is the first's
 await drain(0);
+closeSync(floorOut);
+console.log(`floor: ${floors} tiles taken on the walk`);
 if (SHARD.k > 0) {
   closeSync(pack);
   const fd = openSync(out + `shard-${SHARD.k}.units`, "w");
@@ -595,10 +625,26 @@ function encodeSolids(solids: number[][], built: number, fenced: number, tops: n
   return buf;
 }
 
-// the floor, on a 2 m grid over each tile, as the tiles' heights are encoded
-const per = manifest.tileSize / FLOOR_STEP + 1;
+// the floor: each shard's, as their walks took it (a shard's once its .json is there, written after its floor), then
+// the tiles none did, their detailed ground waited for here
 const floor = new Uint16Array(manifest.tiles.length * per * per);
+const floored = new Uint8Array(manifest.tiles.length);
+for (let k = 0; k < SHARD.n; k++) {
+  if (k > 0) while (!existsSync(out + `shard-${k}.json`)) await new Promise((r) => setTimeout(r, 2000));
+  const fd = openSync(floorFile(k), "r");
+  const rec = new Uint8Array(4 + per * per * 2);
+  while (readSync(fd, rec, 0, rec.length, null) === rec.length) {
+    const at = new DataView(rec.buffer).getUint32(0, true);
+    floor.set(new Uint16Array(rec.buffer, 4, per * per), at * per * per);
+    floored[at] = 1;
+  }
+  closeSync(fd);
+  unlinkSync(floorFile(k));
+}
+let late = 0;
 for (const [k, t] of manifest.tiles.entries()) {
+  if (floored[k]) continue;
+  late++;
   const o = tileOrigin(t.tx, t.tz, manifest.tileSize);
   // the tile's detailed heights first (read straight away, most tiles gave the coarse 4 m ones: the Switch
   // walked on a different ground from the one it drew, and rooms' doors sat up to 2.4 m off the outside's)
@@ -607,16 +653,10 @@ for (const [k, t] of manifest.tiles.entries()) {
     if (world.detailed(t.tx, t.tz)) break;
     await (tries < 20 ? settle() : new Promise((r) => setTimeout(r, 5))); // (a read from disk: up to ~2 s)
   }
-  for (let j = 0; j < per; j++)
-    for (let i = 0; i < per; i++) {
-      // (the last row and column from this tile's own heights: at o + tileSize exactly they'd be the
-      // neighbour's, perhaps still coarse, or the backdrop 5 m below at the edge of the detailed areas)
-      const edge = manifest.tileSize - 1e-3;
-      const h = world.floorHeight(o.x + Math.min(i * FLOOR_STEP, edge), o.z + Math.min(j * FLOOR_STEP, edge));
-      floor[k * per * per + j * per + i] = Math.max(0, Math.min(65535, Math.round((h - manifest.height.offset) / manifest.height.scale)));
-    }
+  floor.set(floorOf(t), k * per * per);
 }
 writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
+console.log(`floor: ${manifest.tiles.length - late} tiles from the walks, ${late} after`);
 
 // everything solid (buildings, walls, fences, hedges, trunks, lampposts): a u32 count, then each
 // footprint as a u32 number of values and that many f32 x, z pairs
