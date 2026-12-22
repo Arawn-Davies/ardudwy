@@ -31,10 +31,12 @@ import { type Water, WATER_LIFT, buildWaterGeometry, parseWater } from "./water"
 import { WATER, addWaterLook } from "./waterLook";
 import { detailWanted } from "./surfaces";
 import { applyLook } from "./applyLook";
+import { eryri } from "../render/eryri";
 import { graphicsWanted } from "../ui/graphics";
 
 /** Photographed materials where there's a browser to load them and the graphics are set high; made-up detail otherwise. */
-const photos = () => typeof document !== "undefined" && detailWanted() && graphicsWanted().surfaces === "photos";
+// (ERYRI draws in its scans: photographed surfaces, whatever the Surfaces setting; render/eryri.ts)
+const photos = () => typeof document !== "undefined" && detailWanted() && (graphicsWanted().surfaces === "photos" || eryri());
 import { region } from "../region/active";
 import { tileKey, tileOf, tileOrigin } from "./tileGrid";
 import { usableAirfield } from "./usableAirfield";
@@ -275,8 +277,8 @@ export async function loadWorld(
   const tileMaterial = new THREE.MeshStandardMaterial({ color: COVER_COLOURS.grass /* (the grass everywhere else: 0x6f8f5a was paler) */, roughness: 1 });
   const coveredMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
   // grass and earth grain on the ground (materials.ts)
-  applyLook(tileMaterial, "ground", photos());
-  applyLook(coveredMaterial, "ground-covered", photos());
+  applyLook(tileMaterial, "ground", photos(), eryri());
+  applyLook(coveredMaterial, "ground-covered", photos(), eryri());
   const COVER_VARIATION = 0.07;
   // the backdrop (OS Terrain 50, past the detailed tiles) coloured by its height, as the land is: the tidal
   // sands and shore just above the sea (Traeth Bach, the Glaslyn), then grass, heath on the hills, rock on
@@ -1044,7 +1046,7 @@ export async function loadWorld(
   roadGroup.name = "roads";
   const roadMaterials = Object.fromEntries((["paved", "track", "path"] as const).map((surface) => {
     const material = new THREE.MeshStandardMaterial({ color: ROAD_COLOURS[surface], roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    applyLook(material, surface === "paved" ? "road-paved" : "road-unpaved", photos());
+    applyLook(material, surface === "paved" ? "road-paved" : "road-unpaved", photos(), eryri());
     return [surface, material];
   })) as Record<"paved" | "track" | "path", THREE.MeshStandardMaterial>;
   if (manifest.roads) group.add(roadGroup);
@@ -1058,8 +1060,8 @@ export async function loadWorld(
   // (each house's own colour by vertex, buildings.ts buildingColours: the stone, painted, the slate)
   const wallMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1 });
   const roofMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.75 });
-  applyLook(wallMaterial, "wall", photos()); // Harlech's stone walls
-  applyLook(roofMaterial, "roof", photos()); // and slate roofs
+  applyLook(wallMaterial, "wall", photos(), eryri()); // Harlech's stone walls
+  applyLook(roofMaterial, "roof", photos(), eryri()); // and slate roofs
   // window glass you can see through up close, where the rooms behind are furnished, turning to
   // dark reflective glass with distance, so a far building is never seen straight through
   const glassMaterial = new THREE.MeshStandardMaterial({ color: 0x2b3946, roughness: 0.08, metalness: 0.4, transparent: true, depthWrite: false });
@@ -1080,6 +1082,11 @@ export async function loadWorld(
   barrierGroup.name = "barriers";
   const barrierMaterials = new Map<string, THREE.MeshStandardMaterial>();
   for (const [kind, spec] of Object.entries(BARRIER_KINDS)) if (kind !== "fence") barrierMaterials.set(kind, new THREE.MeshStandardMaterial({ color: spec.colour, roughness: 1 }));
+  if (eryri()) {
+    // ERYRI: the field walls in their stone scan, the hedges in leaves (Classic's are plain colour)
+    applyLook(barrierMaterials.get("wall")!, "wall", photos(), true);
+    applyLook(barrierMaterials.get("hedge")!, "leaves", false);
+  }
   // barbed-wire fences: wooden posts and three strands of wire; ordinary fences: wooden posts and two rails
   const postMaterial = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95 });
   const wireMaterial = new THREE.LineBasicMaterial({ color: 0x7d8286 });
@@ -1390,7 +1397,7 @@ export async function loadWorld(
 
 
   const structureMaterial = new THREE.MeshStandardMaterial({ color: STRUCTURE_COLOUR, roughness: 1 });
-  applyLook(structureMaterial, "castle", photos()); // the castle's masonry
+  applyLook(structureMaterial, "castle", photos(), eryri()); // the castle's masonry
   // Floodlit at night, as Harlech castle is: warm lamps at the foot of the walls wash the stone brightest at the
   // base, fading with height, on the wall faces rather than the tops
   const floodlit = { value: 0 };

@@ -14,11 +14,12 @@ const loader = new THREE.TextureLoader();
 const sets = new Map<string, PhotoSet>();
 
 /** Load the maps of a set in public/textures/<name>/. */
-export function loadPhotoSet(name: string, base = "textures/"): PhotoSet {
+export function loadPhotoSet(name: string, base = "textures/", failed?: (url: string) => void): PhotoSet {
   const hit = sets.get(name);
   if (hit) return hit;
   const load = (file: string, colour: boolean) => {
-    const t = loader.load(`${base}${name}/${file}`);
+    const url = `${base}${name}/${file}`;
+    const t = loader.load(url, undefined, undefined, failed && (() => failed(url)));
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 8;
     t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -30,6 +31,12 @@ export function loadPhotoSet(name: string, base = "textures/"): PhotoSet {
 }
 
 export type PhotoOptions = {
+  /** ERYRI: steep ground drawn in this rock, projected three ways (triplanar), not stretched down a slope. */
+  cliff?: PhotoSet;
+  /** ERYRI: the roughness map packs ambient occlusion in red and roughness in green (Poly Haven's scans). */
+  packed?: boolean;
+  /** ERYRI: broad changes of hue and exposure over the surface, and the photo's tone kept in range. */
+  weathering?: boolean;
   /** Metres across one repeat. */
   metres: number;
   /** Seen from above only (ground, roads: cheaper) or from all sides (walls, roofs). */
@@ -53,6 +60,11 @@ export function addPhoto(material: THREE.MeshStandardMaterial, set: PhotoSet, op
   const before = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     before?.call(material, shader, renderer);
+    if (opts.cliff) {
+      shader.uniforms.cliffColor = { value: opts.cliff.color };
+      shader.uniforms.cliffNormal = { value: opts.cliff.normal };
+      shader.uniforms.cliffMask = { value: opts.cliff.roughness };
+    }
     shader.uniforms.photoColor = { value: set.color };
     shader.uniforms.photoNormal = { value: set.normal };
     shader.uniforms.photoRough = { value: set.roughness };
@@ -92,7 +104,13 @@ export function addPhoto(material: THREE.MeshStandardMaterial, set: PhotoSet, op
         varying vec3 vPhotoNormal;
         vec3 photoP;
         vec3 photoW;
-        float photoNear;`,
+        float photoNear;
+        ${opts.cliff ? `
+        uniform sampler2D cliffColor, cliffNormal, cliffMask;
+        float rock;
+        vec3 cliffP;
+        vec2 rockW;
+        vec2 cliffSurface;` : ""}`,
       )
       .replace(
         "#include <color_fragment>",
@@ -109,13 +127,30 @@ export function addPhoto(material: THREE.MeshStandardMaterial, set: PhotoSet, op
               ? "vec3 tone = vec3(photoBrightness * photoGain * 1.1);"
               : "vec3 tone = mix(photo, vec3(photoBrightness), photoWash) * photoGain;"
           }
-          diffuseColor.rgb *= mix(vec3(1.0), tone, photoNear);
+          ${opts.weathering || opts.cliff ? `
+          // Broad changes of hue and exposure break up repeated courses of masonry.
+          float weathering = sin(dot(vPhotoPos, vec3(0.34,0.51,0.21)) + sin(vPhotoPos.y * 1.9)) *
+                             cos(dot(vPhotoPos, vec3(-0.16,0.17,0.43)));
+          tone = clamp(tone, vec3(0.18), vec3(2.8));
+          diffuseColor.rgb *= mix(vec3(1.0), tone, photoNear) * (1.0 + 0.14 * weathering);` : `
+          diffuseColor.rgb *= mix(vec3(1.0), tone, photoNear);`}
+          ${opts.cliff ? `
+          cliffP = vPhotoPos / 4.6;
+          rockW = photoW.xz / max(0.00001, photoW.x + photoW.z);
+          rock = 1.0 - smoothstep(0.57, 0.86, abs(normalize(vPhotoNormal).y) + 0.055 * weathering);
+          vec3 exposed = texture2D(cliffColor, cliffP.zy).rgb * rockW.x + texture2D(cliffColor, cliffP.xy).rgb * rockW.y;
+          cliffSurface = texture2D(cliffMask, cliffP.zy).rg * rockW.x + texture2D(cliffMask, cliffP.xy).rg * rockW.y;
+          exposed = mix(vec3(0.17,0.162,0.15), exposed * mix(0.55,1.0,cliffSurface.r), photoNear);
+          diffuseColor.rgb = mix(diffuseColor.rgb, exposed, rock);` : ""}
         }`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-        roughnessFactor *= mix(1.0, ${sample("photoRough")}.g * 1.4, photoNear);`,
+        vec2 photoMask = ${sample("photoRough")}.rg;
+        ${opts.cliff ? "photoMask = mix(photoMask, cliffSurface, rock);" : ""}
+        ${opts.packed ? "diffuseColor.rgb *= mix(1.0, 0.52 + 0.48 * photoMask.r, photoNear);" : ""}
+        roughnessFactor *= ${opts.packed ? "mix(1.0, clamp(photoMask.g * 1.13,0.36,1.0), photoNear)" : "mix(1.0, photoMask.g * 1.4, photoNear)"};`,
       )
       .replace(
         "#include <normal_fragment_maps>",
@@ -136,6 +171,11 @@ export function addPhoto(material: THREE.MeshStandardMaterial, set: PhotoSet, op
           vec3 nz = vec3(N.x + tz.x * k, N.y + tz.y * k, N.z);
           vec3 world = normalize(nx * photoW.x + ny * photoW.y + nz * photoW.z);`
           }
+          ${opts.cliff ? `
+          vec2 ax = texture2D(cliffNormal, cliffP.zy).rg * 2.0 - 1.0;
+          vec2 az = texture2D(cliffNormal, cliffP.xy).rg * 2.0 - 1.0;
+          vec3 relief = vec3(0.0, ax.y, ax.x) * rockW.x + vec3(az, 0.0) * rockW.y;
+          world = normalize(mix(world, N + relief * photoNear, rock));` : ""}
           normal = normalize(mat3(viewMatrix) * world);
         }`,
       );

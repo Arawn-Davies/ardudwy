@@ -38,3 +38,26 @@ test("two different uses of the same photo compile to different programs", () =>
   addPhoto(b, s, { metres: 3, from: "above" });
   expect(a.customProgramCacheKey()).not.toBe(b.customProgramCacheKey());
 });
+
+test("Classic's photographs carry none of ERYRI's: no weathering, cliff rock or packed occlusion", () => {
+  const m = new THREE.MeshStandardMaterial();
+  addPhoto(m, set(), { metres: 3 });
+  const fs = compile(m).fragmentShader;
+  expect(fs).not.toMatch(/weathering|cliffColor|0\.52 \+ 0\.48/);
+  expect(fs).toMatch(/photoMask\.g \* 1\.4/); // (roughness as it always was)
+});
+
+test("ERYRI's scans: weathered, steep ground in cliff rock (three ways), occlusion from the packed map", () => {
+  const m = new THREE.MeshStandardMaterial();
+  const rock = set();
+  addPhoto(m, set(), { metres: 3.8, gain: 7.4, cliff: rock, packed: true, weathering: true });
+  const shader = compile(m);
+  expect(shader.uniforms.cliffColor.value).toBe(rock.color);
+  expect(shader.fragmentShader).toMatch(/weathering/);
+  expect(shader.fragmentShader).toMatch(/rock = 1\.0 - smoothstep/);
+  expect(shader.fragmentShader).toMatch(/0\.52 \+ 0\.48 \* photoMask\.r/);
+  const walls = new THREE.MeshStandardMaterial();
+  addPhoto(walls, set(), { metres: 2.8, weathering: true });
+  expect(compile(walls).fragmentShader).toMatch(/weathering/); // (weathering alone, a wall's)
+  expect(compile(walls).fragmentShader).not.toMatch(/cliffColor/);
+});
