@@ -1168,6 +1168,7 @@ async function start(): Promise<void> {
   };
   // The mini-map, toggled with M.
   const span = tileExtent(manifest.tiles); // (not Math.min(...): a whole region's tiles overflow the stack)
+  const tilesHeld = new Set(manifest.tiles.map((t) => `${t.tx},${t.tz}`));
   const minimap = createMinimap({
     extent: {
       x0: span.tx0 * manifest.tileSize,
@@ -1183,6 +1184,11 @@ async function start(): Promise<void> {
       return world.buildings;
     },
     water: [],
+    // the sea and the coast from the ground (until the bake's map.png has them): past the tiles nothing's known
+    sea: {
+      ground: (x: number, z: number) => (tilesHeld.has(`${Math.floor(x / manifest.tileSize)},${Math.floor(z / manifest.tileSize)}`) ? world.groundHeight(x, z) : undefined),
+      seaLevel: SEA_LEVEL,
+    },
     airfield: world.airfield,
     image: WORLD_URL + "map.png", // (the whole region: the bake's)
     key: [

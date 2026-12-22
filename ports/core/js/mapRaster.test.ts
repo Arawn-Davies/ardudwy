@@ -20,3 +20,23 @@ test("the sea is drawn as water on the map (below sea level), the land beside it
   expect(at(0.25)).toEqual(rgb(MAP_STYLE.water));
   expect(at(0.75)).toEqual(rgb(MAP_STYLE.land));
 });
+
+test("a clear line along the coast, between the sea and the land", () => {
+  const map = rasterMap({ extent: { x0: 0, z0: 0, x1: 1000, z1: 1000 }, roads: [], buildings: [], water: [], ground: (x) => (x < 500 ? -2 : 10), seaLevel: 0 });
+  const row = Math.floor(map.height / 2);
+  const colours = Array.from({ length: map.width }, (_, c) => map.image.slice((row * map.width + c) * 3, (row * map.width + c) * 3 + 3).join(","));
+  const coast = colours.map((c, i) => (c === rgb(MAP_STYLE.coast).join(",") ? i : -1)).filter((i) => i >= 0);
+  expect(coast.length).toBeGreaterThanOrEqual(2); // (two pixels wide: clear at the whole region's scale)
+  expect(colours[coast[0] - 1]).toBe(rgb(MAP_STYLE.water).join(","));
+  expect(colours[coast[coast.length - 1] + 1]).toBe(rgb(MAP_STYLE.land).join(","));
+});
+
+test("where no ground is known, sea only if it joins the sea: none round a county with no coast", () => {
+  const known = (x: number, z: number) => x > 300 && x < 700 && z > 300 && z < 700;
+  const inland = rasterMap({ extent: { x0: 0, z0: 0, x1: 1000, z1: 1000 }, roads: [], buildings: [], water: [], ground: (x, z) => (known(x, z) ? 120 : undefined), seaLevel: 0 });
+  const water = rgb(MAP_STYLE.water).join(",");
+  for (let i = 0; i < inland.width * inland.height; i++) expect(inland.image.slice(i * 3, i * 3 + 3).join(",")).not.toBe(water);
+  const bay = rasterMap({ extent: { x0: 0, z0: 0, x1: 1000, z1: 1000 }, roads: [], buildings: [], water: [], ground: (x) => (x > 600 ? 10 : x > 400 ? -2 : undefined), seaLevel: 0 });
+  const mid = Math.floor(bay.height / 2) * bay.width;
+  expect(bay.image.slice(mid * 3, mid * 3 + 3).join(",")).toBe(water); // (past the last tiles: the open sea)
+});

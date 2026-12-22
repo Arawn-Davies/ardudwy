@@ -606,6 +606,7 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
   const railBytes = read(WORLD + "railway.json");
   const railJson = railBytes ? JSON.parse(new TextDecoder().decode(railBytes)) : undefined;
   const rail = hasRailway(railJson) ? parseRailway(railJson) : undefined; // (none in a region without a railway)
+  const tilesHeld = new Set(manifest.tiles.map((t) => `${t.tx},${t.tz}`));
   const map = rasterMap({
     extent: {
       x0: span.tx0 * manifest.tileSize,
@@ -618,7 +619,8 @@ writeFileSync(out + "floor.bin", new Uint8Array(floor.buffer));
     water: world.water,
     airfield: world.airfield,
     lines: rail ? [{ points: rail.points, colour: "#2a2a2a", width: 3 }] : [],
-    ground: (x, z) => world.groundHeight(x, z), // (the sea: below its level)
+    // (the sea: below its level; past the tiles nothing's known, sea only where it joins the sea: seaMap.ts)
+    ground: (x, z) => (tilesHeld.has(`${Math.floor(x / manifest.tileSize)},${Math.floor(z / manifest.tileSize)}`) ? world.groundHeight(x, z) : undefined),
     seaLevel: SEA_LEVEL,
   });
   writeFileSync(out + "map.bin", deflateSync(map.image, { level: 6 }));

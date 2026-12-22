@@ -2,6 +2,7 @@ import { placeRank, placeReach, placeStyle } from "../world/districts";
 import { labelRoads } from "./roadLabels";
 import { distanceText, edgePin } from "./waypoint";
 import { searchPlaces } from "./placeSearch";
+import { COAST, LAND, SEA, seaCells } from "./seaMap";
 
 /** The way to the waypoint, as GTA draws it: a bright line along the roads. */
 export const ROUTE_COLOUR = "#d04ce8";
@@ -191,17 +192,43 @@ export function bigRangeMax(e: { x0: number; z0: number; x1: number; z1: number 
   return Math.max(BIG_RANGE_MAX, e.x1 - e.x0, e.z1 - e.z0);
 }
 
+/**
+ * Draw the source rectangle (sx, sy, sw, sh) of a picture over (0, 0, dw, dh), and past the picture's edges its edge
+ * pixels carried on outward: the sea at the edge of the map goes on out to sea, the land on as land.
+ */
+export function drawCarried(
+  g: { drawImage(img: never, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void },
+  img: { width: number; height: number },
+  sx: number, sy: number, sw: number, sh: number, dw: number, dh: number,
+): void {
+  const kx = dw / sw, ky = dh / sh;
+  // each axis in up to three spans: before the picture (its first pixel), across it, after it (its last)
+  const spans = (s: number, len: number, max: number) =>
+    [
+      { a: s, b: Math.min(0, s + len), from: 0, size: 1 },
+      { a: Math.max(0, s), b: Math.min(max, s + len), from: -1, size: 0 },
+      { a: Math.max(max, s), b: s + len, from: max - 1, size: 1 },
+    ].filter((p) => p.b > p.a);
+  for (const y of spans(sy, sh, img.height))
+    for (const x of spans(sx, sw, img.width))
+      g.drawImage(img as never, x.from < 0 ? x.a : x.from, y.from < 0 ? y.a : y.from, x.size || x.b - x.a, y.size || y.b - y.a, (x.a - sx) * kx, (y.a - sy) * ky, (x.b - x.a) * kx, (y.b - y.a) * ky);
+}
+
 /** A round length for the scale bar, about a quarter of the map across. */
 export function scaleLength(range: number): number {
   for (const m of [50, 100, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000]) if (m >= range / 5) return m;
   return 100000;
 }
 export const BAKE_MAX = 1; // pixels per metre on the baked map, at most
+/** The most cells the map's own sea is worked out in, without a picture (seaMap.ts): about 100 m across the six counties. */
+const SEA_CELLS = 1_500_000;
 export const BAKE_PIXELS = 12_000_000; // and never more pixels than this (memory; iOS refuses canvases over ~16.7M)
 /** The map's look: the land, water, roads (main and small) and buildings. The native ports' map is baked to the same. */
 export const MAP_STYLE = {
   land: "#3f5a35",
   water: "#3d6a8a",
+  /** The line along the coast, between the sea and the land (seaMap.ts). */
+  coast: "#e4d8b0",
   road: "#d9d6cf",
   smallRoad: "#b9ad8a",
   building: "#8a857c",
@@ -244,6 +271,8 @@ export function createMinimap(base: {
   /** Llanbedr's runways, taxiways, aprons and hangars. */
   airfield?: Parameters<typeof airfieldMap>[0];
   key: KeyEntry[];
+  /** The ground's height (undefined where none is known) and the sea's level: the sea and coast, without a picture. */
+  sea?: { ground: (x: number, z: number) => number | undefined; seaLevel: number };
   /** The whole region's map picture (the bake's map.png): drawn under all, once it's loaded, if it fits. */
   image?: string;
 }) {
@@ -267,45 +296,86 @@ export function createMinimap(base: {
     }
     if (close) b.closePath();
   };
-  b.fillStyle = MAP_STYLE.water;
-  for (const w of base.water) {
-    path(w.points, true);
-    b.fill();
-  }
-  // its islands, land again
-  b.fillStyle = MAP_STYLE.land;
-  for (const w of base.water)
-    for (const h of w.holes ?? []) {
-      path(h, true);
+  const af = airfieldMap(base.airfield);
+  // the water, the airfield, the roads and the buildings, over the land (and the sea, when it's worked out here)
+  const paintLayers = () => {
+    b.fillStyle = MAP_STYLE.water;
+    for (const w of base.water) {
+      path(w.points, true);
       b.fill();
     }
-  b.lineCap = "round";
-  b.lineJoin = "round";
-  // the airfield: aprons, then the runways and taxiways over them
-  const af = airfieldMap(base.airfield);
-  b.fillStyle = MAP_STYLE.airfield;
-  for (const a of af.aprons) {
-    path(a, true);
-    b.fill();
-  }
-  b.strokeStyle = MAP_STYLE.airfield;
-  for (const s of af.strips) {
-    b.lineWidth = Math.max(MAP_STYLE.minMain, s.width * BAKE);
-    path(s.points, false);
-    b.stroke();
-  }
-  for (const r of base.roads) {
-    const small = MAP_STYLE.small.includes(r.kind);
-    b.strokeStyle = small ? MAP_STYLE.smallRoad : MAP_STYLE.road;
-    b.lineWidth = Math.max(small ? MAP_STYLE.minSmall : MAP_STYLE.minMain, r.width * BAKE);
-    path(r.points, false);
-    b.stroke();
-  }
-  b.fillStyle = MAP_STYLE.building;
-  for (const h of [...base.buildings, ...af.hangars]) {
-    path(h.points, true);
-    b.fill();
-  }
+    // its islands, land again
+    b.fillStyle = MAP_STYLE.land;
+    for (const w of base.water)
+      for (const h of w.holes ?? []) {
+        path(h, true);
+        b.fill();
+      }
+    b.lineCap = "round";
+    b.lineJoin = "round";
+    // the airfield: aprons, then the runways and taxiways over them
+    b.fillStyle = MAP_STYLE.airfield;
+    for (const a of af.aprons) {
+      path(a, true);
+      b.fill();
+    }
+    b.strokeStyle = MAP_STYLE.airfield;
+    for (const s of af.strips) {
+      b.lineWidth = Math.max(MAP_STYLE.minMain, s.width * BAKE);
+      path(s.points, false);
+      b.stroke();
+    }
+    for (const r of base.roads) {
+      const small = MAP_STYLE.small.includes(r.kind);
+      b.strokeStyle = small ? MAP_STYLE.smallRoad : MAP_STYLE.road;
+      b.lineWidth = Math.max(small ? MAP_STYLE.minSmall : MAP_STYLE.minMain, r.width * BAKE);
+      path(r.points, false);
+      b.stroke();
+    }
+    b.fillStyle = MAP_STYLE.building;
+    for (const h of [...base.buildings, ...af.hangars]) {
+      path(h.points, true);
+      b.fill();
+    }
+  };
+  paintLayers();
+  // the sea and the coast, from the ground's heights (seaMap.ts), when there's no picture of the whole region to
+  // show them (the bake's map.png, which has them at its own finer scale): a coarser grid, worked out once
+  // (the grid, worked out once on first need: here, and under the shapes on the big map close in)
+  const seaCell = Math.max(1 / BAKE, Math.sqrt(((x1 - x0) * (z1 - z0)) / SEA_CELLS));
+  let seaLayer: HTMLCanvasElement | undefined;
+  let seaTried = false;
+  const seaGrid = () => {
+    if (seaTried || !base.sea) return seaLayer;
+    seaTried = true;
+    const sea = base.sea;
+    const cols = Math.ceil((x1 - x0) / seaCell), rows = Math.ceil((z1 - z0) / seaCell);
+    const cells = seaCells({ cols, rows, at: (col, row) => sea.ground(x0 + (col + 0.5) * seaCell, z0 + (row + 0.5) * seaCell), seaLevel: sea.seaLevel });
+    const grid = document.createElement("canvas");
+    grid.width = cols;
+    grid.height = rows;
+    const g = grid.getContext("2d")!;
+    const data = g.createImageData(cols, rows);
+    const colour = (hex: string) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16), 255];
+    const water = colour(MAP_STYLE.water), coast = colour(MAP_STYLE.coast), land = colour(MAP_STYLE.land);
+    for (let k = 0; k < cells.length; k++) data.data.set(cells[k] === SEA ? water : cells[k] === COAST ? coast : land, k * 4);
+    // the coast two cells wide, the second inland (clear zoomed out)
+    for (let k = 0; k < cells.length; k++)
+      if (cells[k] === COAST) {
+        const col = k % cols;
+        for (const n of [col < cols - 1 ? k + 1 : -1, col > 0 ? k - 1 : -1, k + cols < cells.length ? k + cols : -1, k >= cols ? k - cols : -1])
+          if (n >= 0 && cells[n] === LAND) data.data.set(coast, n * 4);
+      }
+    g.putImageData(data, 0, 0);
+    seaLayer = grid;
+    return grid;
+  };
+  const paintSea = () => {
+    const grid = seaGrid();
+    if (!grid) return;
+    b.drawImage(grid, 0, 0, grid.width * seaCell * BAKE, grid.height * seaCell * BAKE);
+    paintLayers();
+  };
 
   // the whole region (the web game holds only the part round you): the bake's picture of it, the same as the
   // native ports' map, put in under everything once it's loaded (if there is one, of this world)
@@ -313,10 +383,14 @@ export function createMinimap(base: {
     const img = new Image();
     img.onload = () => {
       if (mapImageFits(img, base.extent)) b.drawImage(img, 0, 0);
-      else console.warn(`map picture ${img.width} x ${img.height} isn't of this world (${baked.width} x ${baked.height}): not used`);
+      else {
+        console.warn(`map picture ${img.width} x ${img.height} isn't of this world (${baked.width} x ${baked.height}): not used`);
+        paintSea();
+      }
     };
+    img.onerror = () => paintSea(); // (not baked yet)
     img.src = base.image;
-  }
+  } else setTimeout(paintSea, 0);
 
   const el = document.createElement("canvas");
   el.width = SIZE;
@@ -563,7 +637,7 @@ export function createMinimap(base: {
       c.fillRect(0, 0, SIZE, SIZE);
       const sx = (centre.x - RANGE / 2 - x0) * BAKE;
       const sy = (centre.z - RANGE / 2 - z0) * BAKE;
-      c.drawImage(baked, sx, sy, RANGE * BAKE, RANGE * BAKE, 0, 0, SIZE, SIZE);
+      drawCarried(c, baked, sx, sy, RANGE * BAKE, RANGE * BAKE, SIZE, SIZE);
       if (waypoint) {
         drawRoute(c, route, (x, z) => toMap(x, z, centre, RANGE, SIZE), 3);
         const at = toMap(waypoint.x, waypoint.z, centre, RANGE, SIZE);
@@ -673,7 +747,7 @@ export function createMinimap(base: {
       const at = (x: number, z: number) => [(x - view.x0) * scale, (z - view.z0) * scale] as const;
       if (range >= BIG_DETAIL_BELOW) {
         // far out: the map drawn once, scaled
-        g.drawImage(baked, (view.x0 - x0) * BAKE, (view.z0 - z0) * BAKE, range * BAKE, range * BAKE, 0, 0, size, size);
+        drawCarried(g, baked, (view.x0 - x0) * BAKE, (view.z0 - z0) * BAKE, range * BAKE, range * BAKE, size, size);
       } else {
         // close in: draw what is in view from the shapes themselves, every house sharp
         const inView = (pts: number[]) => {
@@ -693,6 +767,9 @@ export function createMinimap(base: {
         };
         g.fillStyle = "#3f5a35";
         g.fillRect(0, 0, size, size);
+        // the sea and the coast under the shapes (seaMap.ts)
+        const seaUnder = seaGrid();
+        if (seaUnder) drawCarried(g, seaUnder, (view.x0 - x0) / seaCell, (view.z0 - z0) / seaCell, range / seaCell, range / seaCell, size, size);
         g.fillStyle = "#3d6a8a";
         for (const w of base.water) if (inView(w.points)) (trace(w.points, true), g.fill());
         g.fillStyle = "#3f5a35"; // (islands: land again)

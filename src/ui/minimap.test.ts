@@ -53,3 +53,19 @@ test("the large map zooms out to the whole region, however big (a county: Gogled
   expect(r).toBeGreaterThanOrEqual(135000);
   expect(bigRangeMax({ x0: 0, z0: 0, x1: 3000, z1: 3000 })).toBe(BIG_RANGE_MAX); // (a small one: the region's own)
 });
+
+test("past the map's edges its edge is carried on (the sea goes on out to sea, not land)", async () => {
+  const { drawCarried } = await import("./minimap");
+  const calls: number[][] = [];
+  const g = { drawImage: (_i: unknown, ...a: number[]) => void calls.push(a.map((v) => +v.toFixed(2))) };
+  // a 100 x 50 picture, the view 20 px over its left edge and 10 below its bottom, drawn at twice the size
+  drawCarried(g, { width: 100, height: 50 }, -20, 0, 100, 60, 200, 120);
+  expect(calls).toContainEqual([0, 0, 1, 50, 0, 0, 40, 100]); // (the left column, stretched over the 20 px past it)
+  expect(calls).toContainEqual([0, 0, 80, 50, 40, 0, 160, 100]); // (the picture itself)
+  expect(calls).toContainEqual([0, 49, 80, 1, 40, 100, 160, 20]); // (the bottom row, carried on down)
+  expect(calls).toContainEqual([0, 49, 1, 1, 0, 100, 40, 20]); // (and the corner)
+  expect(calls).toHaveLength(4);
+  calls.length = 0;
+  drawCarried(g, { width: 100, height: 50 }, 10, 5, 20, 20, 40, 40);
+  expect(calls).toEqual([[10, 5, 20, 20, 0, 0, 40, 40]]); // (inside it: just the picture)
+});
