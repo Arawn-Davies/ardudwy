@@ -88,6 +88,7 @@ import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, readPad } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
 import { eryri, eryriFailed } from "./render/eryri";
+import { ERYRI_SHADOW, cloudsFor, skyLightScale } from "./render/atmosphere";
 import { meadow } from "./world/meadow";
 import { windTime } from "./world/grove";
 import { type Engine, GRAPHICS_KEY, type Graphics, PRESETS, takeFallbackNote, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
@@ -249,7 +250,7 @@ async function start(): Promise<void> {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.9;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = eryri() ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; // (ERYRI: filtered by radius, below)
 
   // An afternoon sun from the south-west, 35 degrees up.
   const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(55), THREE.MathUtils.degToRad(225)); // updated by the clock
@@ -301,6 +302,10 @@ async function start(): Promise<void> {
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.6;
+  if (eryri()) {
+    sun.shadow.normalBias = ERYRI_SHADOW.normalBias;
+    sun.shadow.radius = ERYRI_SHADOW.radius;
+  }
   scene.add(sun, sun.target);
   /** Keep the sun's shadow box centred on whatever the camera is looking at. */
   const followSun = (x: number, y: number, z: number) => {
@@ -3243,7 +3248,15 @@ async function start(): Promise<void> {
     world.floodlit.value = light.lampsOn ? Math.min(1, 0.4 + light.night) : 0;
     bloom.enabled = gfx.bloom && light.night > 0.55; // by day the bright sky would bloom the whole screen; glows are for the dark
     scene.environmentIntensity = (0.01 + 0.05 * (1 - light.night)) * (1 - light.cover * 0.35); // the sky is very bright in HDR: a little goes a long way
-    skyLight.intensity = light.ambient * 0.5;
+    skyLight.intensity = light.ambient * (eryri() ? skyLightScale(gfx.skyLight) : 0.5);
+    if (eryri()) {
+      // ERYRI: the clouds drift and follow the weather, and the roads wet in the rain (atmosphere.ts)
+      const clouds = cloudsFor(light.cover);
+      skyUniforms.time.value += dt;
+      skyUniforms.cloudCoverage.value = clouds.coverage;
+      skyUniforms.cloudDensity.value = clouds.density;
+      world.setRoadWetness(light.rain);
+    }
     if (groundCover) {
       windTime.value += dt * (1 + light.rain); // (the grass and leaves sway, more in the rain)
       groundCover(camera.position, !indoors);

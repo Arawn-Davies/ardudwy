@@ -32,6 +32,7 @@ import { WATER, addWaterLook } from "./waterLook";
 import { detailWanted } from "./surfaces";
 import { applyLook } from "./applyLook";
 import { eryri } from "../render/eryri";
+import { wetRoad } from "../render/atmosphere";
 import { grove } from "./grove";
 import { graphicsWanted } from "../ui/graphics";
 
@@ -85,6 +86,8 @@ export type Airfield = {
 export type LoadResult = {
   group: THREE.Group;
   failed: { key: string; reason: string }[];
+  /** ERYRI: paved roads darker and shinier in the rain, 0 dry to 1 pouring (render/atmosphere.ts). */
+  setRoadWetness: (rain: number) => void;
   /** Height of the drawn ground under a world position: detailed tiles, else the backdrop, else 0. */
   groundHeight: (x: number, z: number) => number;
   /**
@@ -1567,7 +1570,11 @@ export async function loadWorld(
     const i = Math.round((x - tx * tileSize) / step), j = Math.round((z - tz * tileSize) / step);
     return manifest.cover.classes[cov[j * n + i]];
   };
-  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, solidTops, solidBottoms, coverAt, get roads() {
+  return { group, failed, setRoadWetness(rain: number) {
+    const wet = wetRoad(rain);
+    roadMaterials.paved.roughness = wet.roughness;
+    roadMaterials.paved.color.setHex(ROAD_COLOURS.paved).multiplyScalar(wet.shade);
+  }, groundHeight, floorHeight, detailed, chunks, solid, solidTops, solidBottoms, coverAt, get roads() {
       return roadList;
     },
     get buildings() {
