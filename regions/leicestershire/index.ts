@@ -9,7 +9,7 @@ export const leicestershire: Region = {
   infill: [...infill, ...Array.from({length:5},(_,i)=>{
     const a=i*6.6, b=a+6.56;
     const corner=(d:number,u:number)=>[-723.4-d*0.044+u,9538+d];
-    return {id:-910000001-i,kind:"house",base:76.45+i*0.08,top:84.2+i*0.08,
+    return {id:-910000001-i,kind:"house",ridge:[-0.04396,0.99903],base:76.45+i*0.08,top:84.2+i*0.08,
       points:[...corner(a,0),...corner(b,0),...corner(b,-11),...corner(a,-11)]};
   })],
   gardens,
