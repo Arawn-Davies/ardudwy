@@ -134,3 +134,15 @@ test("outfit changes reuse the fitted head and cabin until a facial feature chan
   expect(f.getObjectByName("head")).not.toBe(head);
   expect(f.getObjectByName("cabinHead")).toBeUndefined();
 });
+
+test("editing the portrait keeps body geometry until clothing or skin changes", () => {
+  const f = buildHumanFigure(4242, true, true).group;
+  dressFigures(defaults, f);
+  const torso = f.getObjectByName("torso");
+  const hand = f.getObjectByName("rightHand");
+  dressFigures({...defaults,hair:"Bald"}, f);
+  expect(f.getObjectByName("torso") === torso).toBe(true);
+  expect(f.getObjectByName("rightHand") === hand).toBe(true);
+  dressFigures({...defaults,hair:"Bald",skin:"Umber"}, f);
+  expect(f.getObjectByName("rightHand") === hand).toBe(false);
+});

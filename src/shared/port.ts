@@ -644,7 +644,8 @@ function followWaypoint(you: { x: number; z: number }, dt: number, say: (text: s
 /** The traffic and the roads, once the town's made (for taking cars, and the car's grip on the road). */
 let town: { traffic: ReturnType<typeof createTraffic>; roadIndex: RoadIndex } | undefined;
 /** The town's roads given again (a sector come or gone): set once the town's made. */
-let townSetRoads: (roads: Road[]) => void = () => {};
+let townSetRoads: (roads: Road[]) => Generator<void> = function* () {};
+let townRefresh: Generator<void> | undefined;
 let ramming = false; // driving an indestructible car (God Mode): it rams the traffic (ramTraffic), the traffic isn't solid to it
 
 /** Things that move, drawn by the port: built from the web game's own models (your figure, your car). */
@@ -888,6 +889,7 @@ export function setSectors(json: string, radius: number): number {
   const j = JSON.parse(json) as { size: number; list: [number, number][] };
   sectorCentre = undefined;
   stagedSectors.clear();
+  townRefresh = undefined;
   sectorSet = new SectorSet(j.size, j.list, radius);
   // the held sectors' indices, empty till the first comes
   obstacles = buildObstacleIndex([], SECTOR_BUCKET);
@@ -977,6 +979,12 @@ export function addSector(key: string, solids: ArrayBuffer, decksJson: string, r
  */
 export function sectorWork(ms: number): boolean {
   const until = Date.now() + (ms > 0 ? ms : Infinity);
+  // Finish one snapshot before publishing the next. Each subsystem swaps
+  // its complete index, without rebuilding every system in the same frame.
+  while (townRefresh) {
+    if (townRefresh.next().done) townRefresh = undefined;
+    if (ms > 0 && Date.now() >= until) return false;
+  }
   for (const [key, decoder] of decoding) {
     for (;;) {
       if (Date.now() >= until) return false;
@@ -1044,7 +1052,7 @@ export function relayerSectors(tileSize: number): void {
   const m = mergeScenery([...heldSectors.values()]);
   setDecks(m.decks);
   setBuildings({ buildings: m.buildings });
-  if (townPeople) townSetRoads(m.roads);
+  if (townPeople) townRefresh = townSetRoads(m.roads);
   else townRoads = m.roads;
 }
 
@@ -1106,6 +1114,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   figure.group.add(canopy);
   const locomotion = createLocomotion(figure);
   let swimming = false; // out of your depth (swimFloor): the figure swims
+  let glideTime = 0;
   let stroke = 0; // where its arms are in the stroke
   let heldId = "";
   let timetable: string | undefined; // the timetable, while it's up
@@ -2329,7 +2338,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           yaw += walk.yaw;
           const [right, forward] = impairment.move(walk.right,walk.forward,dt);
           swimming = !indoors && swimHere(walker.pos.x, walker.pos.z).swimming;
-          stepWalker(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere);
+          stepWalker(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, parachute, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere);
           // coming down too hard on your feet hurts, and from high enough it kills
           const hit = fallDamage(walker.landed ?? 0);
           if (hit > 0) combat?.hurt(hit, clockNow, "Fell");
@@ -2439,7 +2448,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         figure.swim(stroke);
       } else {
         figure.group.position.set(me.x, me.y, me.z);
-        locomotion(dx,dz,dt,pitch,!orbiting || you!.attack,yaw);
+        if (parachute) figure.glide(glideTime += dt);
+        else locomotion(dx,dz,dt,pitch,!orbiting || you!.attack,yaw);
       }
       carMesh.position.set(car.x, car.y, car.z);
       if (!cycling) turnCarWheels(carMesh, car.speed * dt, car.steerAngle);
@@ -2987,15 +2997,21 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
     };
   }
   town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
-  townSetRoads = (next: Road[]) => {
+  townSetRoads = function* (next: Road[]) {
     townRoads = next;
     buildReservoirZone();
+    yield;
     people.setRoads(next);
     resetHospitals(); // (the sectors held changed: their hospitals with them)
+    yield;
     traffic.setRoads(next);
+    yield;
     placeBikesNow(next, ground);
+    yield;
     pools.setRoads(next);
+    yield;
     loot?.hold(next, buildings, (b) => floorLevel(b as Building, floorAt)); // (and what lies on them, and in their houses)
+    yield;
     town = { traffic, roadIndex: buildRoadIndex(next, 256) };
   };
 

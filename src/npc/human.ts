@@ -132,6 +132,7 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
    * Swimming at `phase` in its stroke: lying forward, face down, the arms going round in a crawl (one over as the
    * other pulls) and the legs kicking. Where it is in the water is the caller's (SWIM_LIFT up from its feet).
    */
+  glide: (seconds: number) => void;
   swim: (phase: number) => void;
   /**
    * Riding a bicycle (items/bikeMesh.ts, the figure where BIKE_SEAT puts it), `targets` its pedals and bars in the
@@ -231,7 +232,13 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
   }
   group.rotation.order = "YXZ"; // (turned to face its way first, then lying forward to swim)
   /** Back to standing: every joint at its pivot, knees straight, upright (after riding, which moves them). */
+  let gliding = false;
+  const showWeapon = (visible: boolean) => {
+    for (const arm of elbows) for (const c of arm.children)
+      if (c.name.startsWith("weapon:")) c.visible = visible;
+  };
   const stand = () => {
+    if (gliding) { showWeapon(true); gliding = false; }
     group.rotation.x = 0;
     for (const { joint, part } of joints) {
       joint.position.set(...part.pivot);
@@ -273,6 +280,24 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
           joint.rotation.x = up ? Math.PI * 0.95 : 0;
           joint.rotation.z = up ? (part.name.startsWith("left") ? 0.25 : -0.25) : 0;
         }
+      }
+    },
+    glide(seconds: number) {
+      stand();
+      gliding = true;
+      showWeapon(false);
+      const swing = Math.sin(seconds * 1.65);
+      for (const {joint, part} of joints) {
+        const side = part.name.startsWith("left") ? -1 : 1;
+        if (part.name.endsWith("Arm")) {
+          joint.rotation.z = side * 2.68;
+          const elbow = elbows[side < 0 ? 0 : 1];
+          if (elbow) elbow.rotation.z = side * 0.80;
+        } else if (part.name.endsWith("Leg")) {
+          joint.rotation.set(0.42 + 0.12*swing + side*0.06, 0, side*0.09);
+          const knee = knees.get(part.name);
+          if (knee) knee.rotation.x = -0.64 - 0.10*Math.sin(seconds*1.65 - 0.6);
+        } else if (part.name === "torso") joint.rotation.x = 0.06 + swing*0.025;
       }
     },
     swim(phase: number) {

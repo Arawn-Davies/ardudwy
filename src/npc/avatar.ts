@@ -675,9 +675,14 @@ export function dressFigures(a: Appearance, ...groups: T.Group[]) {
   dressForWeather(a,"clear",...groups);
 }
 export function dressForWeather(a: Appearance, weather: string, ...groups: T.Group[]) {
-  const parts = outfit(a,weather);
+  // Keep the existing body and its GPU buffers when editing only the portrait.
+  const bodyKey = [a.sex,a.build,a.skin,a.top,a.topColour,a.legs,a.legColour,a.hosiery,
+    a.shoes,a.shoeColour,a.accessory,a.accent,weatherLayer(a,weather)].join("/");
+  const keepBody = groups.every(group => group.getObjectByName("torso")?.userData.bodyKey === bodyKey);
+  const parts: Record<string,G> = keepBody ? {} : outfit(a,weather);
   const headKey = [a.sex,a.skin,a.face,a.eyes,a.hair,a.dye,a.hat,a.beard,a.glasses,a.accent].join("/");
   const keepHead = groups.every(group => group.getObjectByName("head")?.userData.headKey === headKey);
+  if (keepBody && keepHead) return;
   if (!keepHead) parts.head = portrait(a);
   const cloth = new T.MeshStandardMaterial({vertexColors:true, roughness:0.82});
   const woven = closeDetail(cloth.clone(), "twill");
@@ -694,6 +699,7 @@ export function dressForWeather(a: Appearance, weather: string, ...groups: T.Gro
         ? new T.MeshStandardMaterial({vertexColors:true, roughness:0.61})
         : g.userData.woven ? woven : cloth);
       if (name === "head") mesh.userData.headKey = headKey;
+      if (name === "torso") mesh.userData.bodyKey = bodyKey;
       mesh.name = name;
       if (old.parent!.name.endsWith("Ankle")) mesh.position.y = -old.parent!.position.y;
       mesh.castShadow = mesh.receiveShadow = true;

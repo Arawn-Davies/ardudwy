@@ -35,7 +35,7 @@ constexpr float SECTOR_RADIUS = 3000;
 #else
 constexpr float SECTOR_RADIUS = 4000;
 #endif
-constexpr int UPLOADS_PER_FRAME = 2;  // units uploaded a frame at least, and more while there's time (the rest wait their turn)
+constexpr int UPLOADS_PER_FRAME = 2;  // maximum during ordinary traversal
 constexpr double UPLOAD_MS = 2;       // that time, a frame; and while what's round you is missing (a jump)
 constexpr double UPLOAD_NEAR_MS = 8;
 constexpr float NEAR_YOU = 600;       // metres: what's round you, timed as it's read in after a jump
@@ -393,13 +393,18 @@ void App::stream(float x, float z) {
   if (sectored_) pumpSector();
 #endif
   // a few milliseconds a frame indexing the sectors read
-  if (sectored_) relayerIfReady(view_.flying ? 2.0 : SECTOR_WORK_MS);
+  if (sectored_) relayerIfReady(view_.flying || detailPressure_ > 0.25f ? 2.0 : SECTOR_WORK_MS);
   // what the loader has read since
   pack_->around(x, z);
   LoadedUnit l;
   const auto t0 = std::chrono::steady_clock::now();
   const double budget = view_.flying ? 1.5 : missingNear_ > 0 ? UPLOAD_NEAR_MS : UPLOAD_MS;
-  for (int n = 0; (n < (view_.flying ? 1 : UPLOADS_PER_FRAME) || std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < budget) && pack_->take(l); n++) {
+  // Always advance the queue, but do not start another upload after an
+  // expensive first unit. Preserve catch-up throughput after teleporting.
+  const int limit = view_.flying ? 1 : missingNear_ ? 32 : UPLOADS_PER_FRAME;
+  for (int n = 0; n < limit; ++n) {
+    if (n && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() >= budget) break;
+    if (!pack_->take(l)) break;
     upload(l);
     uploads_++;
   }
@@ -699,8 +704,16 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     f1 = f2 = f3 = Clock::now();
   // Altitude above local terrain, not sea level. Ease changes over ridges.
   const float clearance = view_.camY - floorAt(view_.camX, view_.camZ);
-  const float wanted = view_.flying ? glm::smoothstep(25.f, 180.f, clearance) : 0.f;
-  flightLod_ = view_.flying ? glm::mix(flightLod_, wanted, 1.f - std::exp(-3.f * dt)) : 0.f;
+  // Ignore menu edits and isolated stalls. Recover more slowly than we
+  // back off, keeping near detail and the normal cache eviction radius.
+  if (!menu_.open && dt > 0 && dt < 0.1f) {
+    if (dt > 0.019f) detailPressure_ = std::min(1.f, detailPressure_ + dt * 0.85f);
+    else if (dt < 0.0175f) detailPressure_ = std::max(0.f, detailPressure_ - dt * 0.15f);
+  }
+  const float altitude = view_.flying ? glm::smoothstep(25.f, 180.f, clearance) : 0.f;
+  const float wanted = std::max(altitude, 0.65f * glm::smoothstep(0.12f, 1.f, detailPressure_));
+  flightLod_ = glm::mix(flightLod_, wanted, 1.f - std::exp(-3.f * dt));
+  if (std::abs(flightLod_ - wanted) < 0.001f) flightLod_ = wanted;
   stream(view_.x, view_.z);
 
   Frame f;
@@ -811,7 +824,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
         const float d = glm::distance(eye, pm.lodCentre);
         if (d < pm.lodFrom || d >= pm.lodTo) continue;
       }
-      if (pm.near && std::hypot(pm.nearX - view_.x, pm.nearZ - view_.z) >= pm.nearRange) continue;
+      if (pm.near && std::hypot(pm.nearX - view_.x, pm.nearZ - view_.z) >= pm.nearRange * (1.f - 0.32f * flightLod_)) continue;
       const bool big = pm.hi.x - pm.lo.x > BIG;
       // lost in the fog (at its nearest and highest point): not drawn; so in fog whole valleys go, while the
       // hills standing out of it stay

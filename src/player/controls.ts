@@ -680,7 +680,7 @@ export function attachControls(
         const [right, forward] = impairment.move(walk.right,walk.forward,dt);
         stepWalker(
           walker,
-          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, pace: pace * (swimNow ? SWIM_PACE : 1) },
+          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, parachute, pace: pace * (swimNow ? SWIM_PACE : 1) },
           yaw,
           dt,
           // (up on a wall: the castle's wall-walk; in the water, wading or swimming)

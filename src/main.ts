@@ -349,6 +349,7 @@ async function start(): Promise<void> {
   scene.add(figure);
   figure.traverse((o) => (o.castShadow = true));
   const locomotion = createLocomotion(player);
+  let glideTime = 0;
   let stroke = 0; // swimming: where its arms are in the stroke
   const lastFigure = new THREE.Vector3(NaN, 0, 0);
   const carMesh = buildCarMesh();
@@ -3768,7 +3769,8 @@ async function start(): Promise<void> {
     } else if (riding || boating >= 0) {
       player.seat(); // (sat in your seat on the train, or in a boat)
     } else {
-      locomotion(dx,dz,dt,camera.rotation.x,mouseAiming || padAiming || adsAmount>0.01 || combatClock<firingUntil,controls.heading());
+      if (controls.parachuting()) player.glide(glideTime += dt);
+      else locomotion(dx,dz,dt,camera.rotation.x,mouseAiming || padAiming || adsAmount>0.01 || combatClock<firingUntil,controls.heading());
     }
     const peopleNear = figures.update(
       pedestrians,
