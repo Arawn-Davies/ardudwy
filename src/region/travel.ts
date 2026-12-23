@@ -1,11 +1,10 @@
 /**
  * Going from one region to another (the regions roadmap, Phase 4): no land joins them, so you fly. Past a region's
  * edge towards a neighbour (its pack's `neighbours`), the game fades, says where you're flying, and opens the
- * other region, where you arrive in the air on approach to its airfield. What carries across (money, wanted level,
- * the time and weather, the plane) is handed over through the page's session (carry, carried).
+ * other region, where you arrive in the air on approach to its airfield. You, and everything that's yours, are in the
+ * one save (src/save.ts), kept as you leave and read there; only how you arrive (the plane, how far out and how high)
+ * is handed over, through the page's session (carry, carried).
  */
-
-import { appearanceFrom, type Appearance } from "../npc/appearance";
 
 /** A region reached from this one: leaving past an edge, in the air; arriving on approach to its airfield. */
 export type Neighbour = {
@@ -41,8 +40,8 @@ export function approach(runways: { points: number[] }[], out: number, height: n
   return { x: p[0] - ux * out, z: p[1] - uz * out, height, heading: Math.atan2(-ux, -uz) };
 }
 
-/** What carries across. */
-export type Carried = { appearance?: Appearance; from: string; to: string; cash: number; wanted: number; minutes: number; day: number; weather: string; kind: string; out: number; height: number };
+/** How you arrive: from where, in what (an aircraft's kind, or "walk"), and for one in the air, how far out and high. */
+export type Carried = { from: string; to: string; kind: string; out: number; height: number };
 
 /** Where it's kept between the two pages (sessionStorage). */
 export const TRAVEL_KEY = "ardudwy.travel";
@@ -53,7 +52,7 @@ export function carry(c: Carried, now: number): string {
   return JSON.stringify({ ...c, at: now });
 }
 
-/** What was carried for `region` (from `text`, as kept), if it's for here and fresh; else undefined. */
+/** What was handed over for `region` (from `text`, as kept), if it's for here and fresh; else undefined. */
 export function carried(text: string | null | undefined, region: string, now: number): Carried | undefined {
   if (!text) return undefined;
   try {
@@ -61,8 +60,8 @@ export function carried(text: string | null | undefined, region: string, now: nu
     const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
     const str = (v: unknown) => typeof v === "string";
     if (j.to !== region || !num(j.at) || now - (j.at as number) > FRESH || now < (j.at as number)) return undefined;
-    if (!str(j.from) || !num(j.cash) || !num(j.wanted) || !num(j.minutes) || !num(j.day) || !str(j.weather) || !str(j.kind) || !num(j.out) || !num(j.height)) return undefined;
-    return { ...(j.appearance ? {appearance:appearanceFrom(j.appearance)} : {}), from: j.from!, to: j.to, cash: j.cash!, wanted: j.wanted!, minutes: j.minutes!, day: j.day!, weather: j.weather!, kind: j.kind!, out: j.out!, height: j.height! };
+    if (!str(j.from) || !str(j.kind) || !num(j.out) || !num(j.height)) return undefined;
+    return { from: j.from!, to: j.to, kind: j.kind!, out: j.out!, height: j.height! };
   } catch {
     return undefined;
   }

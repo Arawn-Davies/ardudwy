@@ -343,6 +343,27 @@ int main(int argc, char** argv) {
       cfg.saveDir = pref;
       SDL_free(pref);
     }
+#endif
+  // a region's world, beside the one played
+  auto worldFor = [&](const std::string& region) {
+    if (region == (cfg.region.empty() ? "gogledd-cymru" : cfg.region)) return cfg.worldDir;
+    std::string base = cfg.worldDir;
+    while (!base.empty() && (base.back() == '/' || base.back() == '\\')) base.pop_back();
+    base.resize(base.find_last_of("/\\") + 1);
+    return base + (region == "gogledd-cymru" ? "world/" : "world-" + region + "/");
+  };
+  // the region the game was left in (src/region/active.ts REGION_KEY, kept with the save), unless one's asked for
+  if (cfg.region.empty() && cfg.worldDir == WORLD_DIR && std::isnan(cfg.startX) && !cfg.saveDir.empty()) {
+    const std::string left = readText(cfg.saveDir + "ardudwy-region.json");
+    if (left == "leicestershire") {
+      if (auto* index = openFile(worldFor(left) + "pack.json", "rb")) {
+        std::fclose(index);
+        cfg.worldDir = worldFor(left);
+        cfg.region = left;
+      }
+    }
+  }
+#ifndef __SWITCH__
   // problems before the game starts are said in a box too (a program started from Finder or Explorer has no
   // console to read), unless it's a check run (a shot, the bench) or a build machine (ARDUDWY_NO_DIALOG)
   const bool dialogs = shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr;
@@ -479,13 +500,6 @@ int main(int argc, char** argv) {
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 
   bool restarting = false;
-  auto worldFor = [&](const std::string& region) {
-    if (region == (cfg.region.empty() ? "gogledd-cymru" : cfg.region)) return cfg.worldDir;
-    std::string base = cfg.worldDir;
-    while (!base.empty() && (base.back() == '/' || base.back() == '\\')) base.pop_back();
-    base.resize(base.find_last_of("/\\") + 1);
-    return base + (region == "gogledd-cymru" ? "world/" : "world-" + region + "/");
-  };
   for (const std::string region : {"gogledd-cymru", "leicestershire"}) {
     if (auto* index = openFile(worldFor(region) + "pack.json", "rb")) {
       std::fclose(index);

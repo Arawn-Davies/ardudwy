@@ -98,7 +98,7 @@ import { PRICES, dealerOffer } from "../items/dealers";
 import { type Tree, choose as chooseLine } from "../npc/dialogue";
 import { gameWallet, saveGames, gameMenu } from "../game/saveGames";
 import { GOD_DEFAULTS, keepIntact, keepNitrous, type GodState } from "../game/god";
-import { parseSave, serialiseSave, type SaveState } from "../save";
+import { savedIn, serialiseSave, type SaveState } from "../save";
 import { buildGodMode } from "../game/godMenu";
 import { runCommand } from "../game/runCommand";
 import { dropCash } from "../items/cash";
@@ -269,7 +269,19 @@ let leftForAnother = false;
 let travelDir = 1;
 /** What's said as you go ("Flying east to Leicestershire"): named over the flight between. */
 let travelText = "";
-/** Taken once by the host: what you carry, going to another region (carry: "to" names it); "" if you're not going. */
+/** Set off for region `to`: the game kept whole (it's read there), then how you arrive left for the host. False, and
+ * you stay, if that region's world isn't here or the game couldn't be kept. */
+function setOff(to: string, how: { kind: string; out: number; height: number }, text: string): boolean {
+  if (leftForAnother || (installedRegions && !installedRegions.has(to)) || !saveGame(true)) return false;
+  leftForAnother = true; // (not saved again: you'd come back in the air past the edge)
+  travelOut = carry({ from: region().id, to, ...how }, Date.now());
+  travelDir = region().neighbours?.find((n) => n.region === to)?.leave.edge === "west" ? -1 : 1;
+  travelText = text;
+  return true;
+}
+/** When you were last told you can't leave (not every frame past the edge). */
+let refusedAt = -Infinity;
+/** Taken once by the host: how you arrive, going to another region (carry: "to" names it); "" if you're not going. */
 export function travelPending(): string {
   const out = travelOut;
   travelOut = "";
@@ -278,8 +290,8 @@ export function travelPending(): string {
 /** Put you on approach in the air (set by createPlayer). */
 let parkAtStart = () => {};
 let arriveFlying: (c: Carried) => boolean = () => false;
-/** Arriving from another region: what was carried (the host hands over what it kept), taken up if it's for here and
- * fresh: your money, wanted level, the time, the weather; and you in the air on approach to this region's airfield.
+/** Arriving from another region (the game loaded already): what the host handed over, taken up if it's for here and
+ * fresh: you at its start with your car, or in the air on approach to its airfield.
  * False if there was nothing to take up, or nowhere to arrive (you're left where you'd have been). */
 export function arrive(text: string): boolean {
   const c = carriedFor(text, region().id, Date.now());
@@ -288,15 +300,8 @@ export function arrive(text: string): boolean {
     if (!you) return false;
     you.controls.respawn(walkingStart().x,walkingStart().z);
     parkAtStart();
+    delete elsewhere[c.from]; // (your car's come with you)
   } else if (!arriveFlying(c)) return false;
-  if (c.appearance) dressPlayer(c.appearance);
-  wallet.cash = c.cash;
-  combat?.setWanted(c.wanted);
-  if (skyClock) {
-    skyClock.minutes = c.minutes;
-    skyClock.day = c.day;
-  }
-  if (skyWeather) skyWeather.kind = skyWeather.next = c.weather as typeof skyWeather.kind;
   return true;
 }
 
@@ -475,6 +480,8 @@ const kept = (key: string): string | null => {
   }
 };
 const games = saveGames(region().id, { getItem: kept, setItem: keep });
+/** Your car where you left it in the other regions (src/save.ts). */
+let elsewhere: NonNullable<SaveState["elsewhere"]> = {};
 const garage = readGarage();
 let parked = () => false;
 let selectCar: (k:CarKind)=>void = () => {};
@@ -507,19 +514,26 @@ export function saveGame(verify = false) {
   if (leftForAnother) return; // (on your way to another region: this one's last save stands, as the web game's)
   if (!you || !combat) return;
   const weather = skyWeather ? (skyWeather.blend >= 1 ? skyWeather.kind : skyWeather.next) : undefined;
-  const state = serialiseSave({ version: 1, garage, appearance, ...you.snapshot(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), minutes: skyClock?.minutes, day: skyClock?.day, weather });
-  keep(games.key, state);
+  const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...you.snapshot(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), minutes: skyClock?.minutes, day: skyClock?.day, weather });
+  games.keep(state);
   if (verify) games.keepGod(god);
   return !verify || kept(games.key) === state;
 }
 
 /** Carry on where you left off, if there's a game saved (once you, the town and the sky are made): where you are, if so. */
 export function loadGame(): [number, number] | null {
-  const saved = parseSave(kept(games.key));
-  if (!saved || !you) return null;
+  const game = games.current();
+  if (!game || !you) return null;
+  const { state: saved, here } = savedIn(game, region().id);
+  elsewhere = { ...saved.elsewhere };
   if (saved.garage) { Object.assign(garage,saved.garage); selectCar(garage.kind); }
   if (saved.appearance) dressPlayer(saved.appearance);
-  you.restore(saved);
+  // (saved in the other region: you stay where this one starts you, your car where you last left it here)
+  if (here) you.restore(saved);
+  else if (saved.car) {
+    const { car: _car, boat: _boat, ...now } = you.snapshot();
+    you.restore({ ...saved, ...now, car: saved.car });
+  }
   combat?.restore(saved);
   for (const [id, n] of Object.entries(saved.stash ?? {})) habit.stash[id as SubstanceId] = n;
   if (saved.sanity !== undefined) habit.sanity = saved.sanity;
@@ -534,6 +548,7 @@ export function loadGame(): [number, number] | null {
     you.say(t(`You come round at ${w.name}.`));
     return [w.x, w.z];
   }
+  if (!here) return null;
   // you start on your feet, on the ground (saved in the free camera, it came up flying), as the web game's
   if (saved.mode === "fly") {
     you.controls.respawn(saved.camera.x, saved.camera.z);
@@ -2270,12 +2285,11 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // past this region's edge towards a neighbour, in the air: going (the host takes what you carry, and goes)
         if (!leftForAnother && !plane.grounded && !plane.wrecked) {
           const n = leaving(region().neighbours ?? [], plane.x, plane.z, true);
-          if (n && (!installedRegions || installedRegions.has(n.region))) {
-            leftForAnother = true;
-            travelOut = carry({ appearance, from: region().id, to: n.region, cash: wallet.cash, wanted: combat?.view().wanted ?? 0, minutes: skyClock?.minutes ?? 600, day: skyClock?.day ?? 0, weather: skyWeather?.kind ?? "clear", kind: plane.kind, out: n.arrive.out, height: n.arrive.height }, Date.now());
-            travelDir = n.leave.edge === "west" ? -1 : 1;
-            travelText = (language === "cy" && n.scene.cy) || n.scene.en;
-            say(travelText);
+          const text = n && ((language === "cy" && n.scene.cy) || n.scene.en);
+          if (n && setOff(n.region, { kind: plane.kind, ...n.arrive }, text!)) say(text!);
+          else if (n && clockNow - refusedAt > 10) {
+            refusedAt = clockNow;
+            say(t("You can't fly on: the next region isn't here, or your game couldn't be saved."));
           }
         }
         let ev = stepAircraft(plane, tow ? { throttle: 0, pitch: 0, roll: 0, yaw: 0 } : { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: -(pad.rudder ?? 0), nitro: pad.run }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
@@ -2741,13 +2755,7 @@ export function command(line: string): string {
         parkAtStart();
         return true;
       }
-      if (installedRegions && !installedRegions.has(to)) return false;
-      travelOut = carry({appearance,from:region().id,to,cash:wallet.cash,wanted:fight.view().wanted,
-        minutes:skyClock?.minutes ?? 600,day:skyClock?.day ?? 0,weather:skyWeather?.kind ?? "clear",
-        kind:"walk",out:0,height:0},Date.now());
-      travelDir = region().neighbours?.find(n => n.region === to)?.leave.edge === "west" ? -1 : 1;
-      travelText = label;
-      return true;
+      return setOff(to, { kind: "walk", out: 0, height: 0 }, label);
     },
     teleport: (x, z) => me.controls.respawn(x, z),
     spots: () => [
@@ -2882,7 +2890,7 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
   const aboutPage = model.makePage("about", "About & Credits");
   model.uiFor(aboutPage).note(about);
   let restart = "";
-  gameMenu(model, games, () => !!saveGame(true), () => god, r => { restart = r; }, r => worlds.split(" ").includes(r));
+  gameMenu(model, games, () => !!saveGame(true), () => god, r => { restart = r; leftForAnother = true; }, r => worlds.split(" ").includes(r));
   const portrait = characterMenu(model, () => appearance, dressPlayer);
   garageMenu(model,garage,habit,()=>parked(),k=>selectCar(k));
   model.linkLast("Controls…", "controls");

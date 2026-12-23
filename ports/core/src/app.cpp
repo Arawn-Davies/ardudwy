@@ -153,7 +153,7 @@ App::App(const AppConfig& cfg) {
   // carry on where you left off (and read the world round there, not round the start)
   float startX = regionX, startZ = regionZ;
   if (script_->loadGame(startX, startZ)) std::printf("save: carrying on at %.0f, %.0f\n", startX, startZ);
-  // arriving from another region: what was carried (travel.json, written by the one you left), taken up once
+  // arriving from another region: how (travel.json, written by the one you left), taken up once
   saveDir_ = cfg.saveDir;
   {
     const std::string path = cfg.saveDir + "travel.json";

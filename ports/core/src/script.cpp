@@ -138,7 +138,9 @@ std::string keyFile(JSContext* ctx, JSValueConst key) {
 }
 JSValue storageGet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (storageDir.empty() || argc < 1) return JS_NULL;
-  std::ifstream f(filePath(keyFile(ctx, argv[0])), std::ios::binary);
+  const std::string path = keyFile(ctx, argv[0]);
+  std::ifstream f(filePath(path), std::ios::binary);
+  if (!f) f.open(filePath(path + ".bak"), std::ios::binary);  // (cut off between storageSet's two renames)
   if (!f) return JS_NULL;
   std::stringstream ss;
   ss << f.rdbuf();
@@ -165,22 +167,24 @@ JSValue storageSet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     removeFile(path + ".tmp");
     return JS_UNDEFINED;
   }
-#ifdef _WIN32
-  // Windows CRT rename cannot replace a file. Keep the previous copy
-  // until the replacement is safely in place.
-  const std::string backup = path + ".bak";
-  removeFile(backup);
-  const bool moved = renameFile(path, backup) == 0;
-  if (renameFile(path + ".tmp", path) != 0) {
-    if (moved) renameFile(backup, path);
-  } else if (moved) removeFile(backup);
-#else
-  renameFile(path + ".tmp", path);  // atomic replacement on POSIX
-#endif
+  if (renameFile(path + ".tmp", path) != 0) {  // (an atomic replacement, where rename can replace a file)
+    // Windows' can't, nor the Switch's card's. Keep the previous copy
+    // until the replacement is safely in place.
+    const std::string backup = path + ".bak";
+    removeFile(backup);
+    const bool moved = renameFile(path, backup) == 0;
+    if (renameFile(path + ".tmp", path) != 0) {
+      if (moved) renameFile(backup, path);
+    } else if (moved) removeFile(backup);
+  }
   return JS_UNDEFINED;
 }
 JSValue storageRemove(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-  if (!storageDir.empty() && argc >= 1) removeFile(keyFile(ctx, argv[0]));
+  if (!storageDir.empty() && argc >= 1) {
+    const std::string path = keyFile(ctx, argv[0]);
+    removeFile(path);
+    removeFile(path + ".bak");
+  }
   return JS_UNDEFINED;
 }
 

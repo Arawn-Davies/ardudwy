@@ -20,7 +20,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { clockText, holdWeather, lightingAt, newWeather, placeStreetLights, stepClock, stepWeather, sunAt } from "./world/sky";
 import { parseStartView } from "./camera/startView";
 import { gameWallet, saveGames, gameMenu } from "./game/saveGames";
-import { parseSave, serialiseSave } from "./save";
+import { savedIn, serialiseSave, type SaveState } from "./save";
 import { STARTING_CASH, dropCash } from "./items/cash";
 import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/dealers";
 import { ROUTE_COLOUR, createMinimap, type MapMarker } from "./ui/minimap";
@@ -145,7 +145,7 @@ import { buildGodMode as buildGodModePage } from "./game/godMenu";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "./game/talk";
 import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf } from "./game/wakeUp";
 import { loadWorld } from "./world/world";
-import { region, walkingStart } from "./region/active";
+import { PACKS, destinations, region, walkingStart } from "./region/active";
 import { type Neighbour, TRAVEL_KEY, approach, carried as carriedHere, carry, leaving } from "./region/travel";
 
 const WORLD_URL = region().worldPath; // (the region's world, under public/regions/)
@@ -1829,7 +1829,11 @@ async function start(): Promise<void> {
   camera.position.set(START.x, Math.max(START.y, world.groundHeight(START.x, START.z) + 20), START.z);
   // Carry on where you left off, unless the address asks to start somewhere.
   const asked = /[?&](e|n)=/.test(window.location.search);
-  const saved = asked ? undefined : parseSave(localStorage.getItem(games.key));
+  const game = asked ? undefined : games.current();
+  // (saved in another region: all of you, but not where you were: src/save.ts)
+  const { state: saved, here: placed = false } = game ? savedIn(game, region().id) : {};
+  /** Your car where you left it in the other regions. */
+  const elsewhere: NonNullable<SaveState["elsewhere"]> = { ...saved?.elsewhere };
   const garage = readGarage(saved?.garage ?? {kind:carKindFor(Math.random())});
   carKind = garage.kind;
   let appearance = appearanceFrom(saved?.appearance);
@@ -1847,7 +1851,7 @@ async function start(): Promise<void> {
     showCabin = driverDetail(driver.group,appearance);
   };
   redrawOutfit();
-  // arriving from another region, by air (src/region/travel.ts): what you carry, taken up once
+  // arriving from another region (src/region/travel.ts): how, taken up once
   const arriving = (() => {
     try {
       const c = carriedHere(sessionStorage.getItem(TRAVEL_KEY), region().id, Date.now());
@@ -1858,7 +1862,11 @@ async function start(): Promise<void> {
     }
   })();
   if (saved) {
-    controls.restore(saved);
+    if (placed) controls.restore(saved);
+    else if (saved.car) {
+      const { car: _car, ...now } = controls.snapshot();
+      controls.restore({ ...now, car: saved.car });
+    }
     combat.restore(saved);
     for (const [id, n] of Object.entries(saved.stash ?? {})) habit.stash[id as SubstanceId] = n;
     if (saved.sanity !== undefined) habit.sanity = saved.sanity;
@@ -1888,20 +1896,20 @@ async function start(): Promise<void> {
   // unless the address asks for a height to look from (?h=: a view, not a game)
   if (!/[?&]h=/.test(window.location.search) && controls.mode() === "fly") controls.respawn(camera.position.x, camera.position.z);
   // a new game starts at the health centre (the start view's spot was the castle's ward, the car parked in it)
-  if (!saved && !asked && !arriving)
+  if (!placed && !asked && !arriving)
     void placesReady.then(() => {
       const start = hospitalWake() ?? nearbyStreet();
       controls.respawn(start.x, start.z);
-      controls.bringCar(); // (and your car with you, on the road there: not left where the start view was)
+      if (!saved?.car) controls.bringCar(); // (and your car with you, on the road there: not left where the start view was)
     });
-  // on your way to another region: this one isn't saved again (you'd come back in the air past its edge; its last
-  // save stands, and what you carry goes with you)
+  // on your way to another region, or another game: not saved again (you'd come back in the air past the edge, or it
+  // would be written over)
   let travelling = false;
   const save = (verify = false) => {
     if (travelling) return false;
     try {
-      const state = serialiseSave({ version: 1, garage, appearance, ...savedControls(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
-      localStorage.setItem(games.key, state);
+      const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...savedControls(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
+      games.keep(state);
       if (verify) games.keepGod(god);
       return !verify || localStorage.getItem(games.key) === state;
     } catch {
@@ -1909,6 +1917,39 @@ async function start(): Promise<void> {
     }
   };
   setInterval(save, 2000);
+  // (back to a page you travelled from, kept by the browser as you left it: read again, with the game as it is now)
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted && travelling) window.location.reload();
+  });
+  /** The other regions whose worlds are here to go to: looked for at the start, and again when one's refused. */
+  const reachable = new Set([region().id]);
+  const lookFor = async (id: string) => {
+    try {
+      const r = await fetch(`${PACKS[id].worldPath}manifest.json`, { method: "HEAD" });
+      // (a server that answers anything missing with the game's own page hasn't got it)
+      if (r.ok && !r.headers.get("content-type")?.includes("html")) reachable.add(id);
+    } catch {
+      /* not reached: not gone to */
+    }
+  };
+  for (const { id } of destinations) if (id !== region().id) void lookFor(id);
+  const canReach = (id: string) => {
+    if (!reachable.has(id)) void lookFor(id);
+    return reachable.has(id);
+  };
+  const openRegion = (id: string) => window.location.assign(`${window.location.pathname}?region=${encodeURIComponent(id)}`);
+  /** Set off for region `to`: the game kept whole (it's read there), and how you arrive handed over. False, and you
+   * stay, if that region's world isn't here or the game couldn't be kept. */
+  const setOff = (to: string, how: { kind: string; out: number; height: number }): boolean => {
+    if (travelling || !canReach(to) || !save(true)) return false;
+    try {
+      sessionStorage.setItem(TRAVEL_KEY, carry({ from: region().id, to, ...how }, Date.now()));
+    } catch {
+      return false;
+    }
+    travelling = true;
+    return true;
+  };
   window.addEventListener("pagehide", () => save());
 
   // Settings, the pause menu, and controllers (wired or Bluetooth, through the Gamepad API).
@@ -1957,7 +1998,7 @@ async function start(): Promise<void> {
     redrawOutfit();
   });
   gameMenu(menu.model, games, () => save(true), () => god,
-    r => window.location.assign(window.location.pathname + "?region=" + encodeURIComponent(r)), () => true);
+    r => { travelling = true; openRegion(r); }, canReach);
   menu.onClose(() => {
     if (!connectedPad()) void canvas.requestPointerLock?.();
   });
@@ -2058,12 +2099,8 @@ async function start(): Promise<void> {
           controls.bringCar();
           return true;
         }
-        try {
-          sessionStorage.setItem(TRAVEL_KEY, carry({appearance,from:region().id,to,cash:wallet.cash,
-            wanted:combat.view().wanted,minutes:clock.minutes,day:clock.day ?? 0,
-            weather:weather.blend >= 1 ? weather.kind : weather.next,kind:"walk",out:0,height:0},Date.now()));
-        } catch { return false; }
-        window.location.assign(window.location.pathname+"?region="+to);
+        if (!setOff(to, { kind: "walk", out: 0, height: 0 })) return false;
+        openRegion(to);
         return true;
       },
       teleport: (x, z) => {
@@ -3883,19 +3920,10 @@ async function start(): Promise<void> {
   // the splash (index.html) fades out once the world is up and the first frame is drawn
   const splash = document.getElementById("splash");
   let splashGone = false;
-  // Arriving from another region: what you carried, and you in the air on approach to its airfield (else, with no
+  // Arriving from another region: you in the air on approach to its airfield (else, with no
   // runway, at its start)
   if (arriving)
     try {
-    if (arriving.appearance) {
-      appearance = arriving.appearance;
-      redrawOutfit();
-    }
-    wallet.cash = arriving.cash;
-    combat.setWanted(arriving.wanted);
-    clock.minutes = arriving.minutes;
-    clock.day = arriving.day;
-    weather.kind = weather.next = arriving.weather as typeof weather.kind;
     const home = world.airfield && region().airfield ? homeField(world.airfield, region().airfield!.at) : world.airfield;
     const a = arriving.kind === "walk" ? undefined : approach(home?.runways ?? [], arriving.out, arriving.height); // (the region's own airfield: Llanbedr, not RAF Valley)
     const kind = (arriving.kind in AIRCRAFT ? arriving.kind : "light") as Aircraft["kind"];
@@ -3909,7 +3937,10 @@ async function start(): Promise<void> {
     } else {
       const at = arriving.kind === "walk" ? walkingStart() : region().start;
       controls.respawn(at.x,at.z);
-      if (arriving.kind === "walk") controls.bringCar();
+      if (arriving.kind === "walk") {
+        controls.bringCar();
+        delete elsewhere[arriving.from]; // (your car's come with you)
+      }
     }
     } catch (e) {
       // (an arrival that goes wrong never stops the game: you're put down at the region's start)
@@ -3918,17 +3949,19 @@ async function start(): Promise<void> {
       controls.respawn(region().start.x, region().start.z);
     }
   /** Past this region's edge towards a neighbour, in the air: the screen fades, where you're going said, and the
-   * other region opened, what you carry handed over. */
+   * other region opened. */
+  let refusedAt = -Infinity; // (you can't go: said now and then, not every frame past the edge)
   const leaveFor = (n: Neighbour) => {
-    travelling = true;
-    try {
-      sessionStorage.setItem(TRAVEL_KEY, carry({ appearance, from: region().id, to: n.region, cash: wallet.cash, wanted: combat.view().wanted, minutes: clock.minutes, day: clock.day ?? 0, weather: weather.blend >= 1 ? weather.kind : weather.next, kind: ownPlane.kind, out: n.arrive.out, height: n.arrive.height }, Date.now()));
-    } catch {
-      // (no session storage: you arrive with nothing carried, a new game there)
+    if (!setOff(n.region, { kind: ownPlane.kind, ...n.arrive })) {
+      if (performance.now() - refusedAt > 10_000) {
+        refusedAt = performance.now();
+        overlay.say(t("You can't fly on: the next region isn't here, or your game couldn't be saved."));
+      }
+      return;
     }
     // the fade, the flight between over the clouds (crossing.ts), then the other region
     playCrossing((lang() === "cy" && n.scene.cy) || n.scene.en, n.leave.edge === "west" ? -1 : 1, () =>
-      window.location.assign(`${window.location.pathname}?region=${encodeURIComponent(n.region)}`),
+      openRegion(n.region),
     );
   };
   const frameDue = createFrameCap();
