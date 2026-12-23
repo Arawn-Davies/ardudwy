@@ -175,7 +175,7 @@ test("cropped outfits taper from the thigh into a fitted waistband", () => {
     }
     return r;
   };
-  expect(radius(0,0.05)).toBeCloseTo(0.205,2);
+  expect(radius(0,0.05)).toBeCloseTo(0.185,2);
   expect(radius(0.12,0.15)).toBeGreaterThan(0.155);
   expect(radius(0.12,0.15)).toBeLessThan(0.18);
 });
@@ -195,4 +195,50 @@ test("summer presets survive save and reload with their matching pieces", () => 
   }
   for (const pair of ["Linen blazer/Linen trousers","Mini dress/Mini skirt","Ribbed crop/Tennis skirt","Bikini top/Bikini bottoms","Vest/Beach shorts"])
     expect(found.has(pair),pair).toBe(true);
+});
+
+test("regular fitted tops meet the thighs without a flared hem", () => {
+  const figure = buildHumanFigure(4242,true,true);
+  for (const top of ["Vest","T-shirt","Ribbed crop"] as const) {
+    dressFigures({...defaults,sex:"Female",build:"Regular",top,legs:"Bike shorts",accessory:"None"},figure.group);
+    const radius = (name:string, low:number, high:number, offset:number) => {
+      const p = (figure.group.getObjectByName(name) as T.Mesh).geometry.attributes.position;
+      let width = 0;
+      for (let i=0;i<p.count;i++)
+        if (p.getY(i)>=low && p.getY(i)<high) width=Math.max(width,offset+p.getX(i));
+      return width;
+    };
+    const hem = radius("torso",-0.025,0.05,0);
+    const thigh = radius("rightLeg",-0.15,-0.05,0.1);
+    expect(hem).toBeLessThan(0.19);
+    expect(Math.abs(hem-thigh)).toBeLessThan(0.012);
+  }
+});
+
+test("V-neck binding follows a lower centre front and higher shoulders", () => {
+  const figure = buildHumanFigure(4242,true,true);
+  dressFigures({...defaults,sex:"Female",top:"V-neck tee",accent:"White",topColour:"Sage",accessory:"None"},figure.group);
+  const {position:p,color:c} = (figure.group.getObjectByName("torso") as T.Mesh).geometry.attributes;
+  let low=Infinity, high=-Infinity;
+  for(let i=0;i<p.count;i++) {
+    if (p.getZ(i)>=0 || c.getX(i)<0.8 || c.getZ(i)<0.8) continue;
+    if (Math.abs(p.getX(i))<0.01) low=Math.min(low,p.getY(i));
+    if (Math.abs(p.getX(i))>0.08) high=Math.max(high,p.getY(i));
+  }
+  expect(low).toBeCloseTo(0.488,2);
+  expect(high).toBeGreaterThan(0.59);
+});
+
+test("striped tee has continuous accent colour around each fabric row", () => {
+  const figure = buildHumanFigure(4242,true,true);
+  dressFigures({...defaults,sex:"Female",top:"Striped tee",accent:"White",topColour:"Sage",accessory:"None"},figure.group);
+  const {position:p,color:c} = (figure.group.getObjectByName("torso") as T.Mesh).geometry.attributes;
+  for(let band=0;band<9;band++) {
+    let count=0;
+    for(let i=0;i<p.count;i++) {
+      if (Math.abs(p.getY(i)-(0.024+band*0.068))>0.0001) continue;
+      if (c.getX(i)>0.8 && c.getZ(i)>0.8) count++;
+    }
+    expect(count).toBe(52);
+  }
 });

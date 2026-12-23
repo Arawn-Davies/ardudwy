@@ -310,13 +310,15 @@ function outfit(base: Appearance, weather: string) {
   const skirt = a.legs.endsWith("skirt");
   const shirt = a.top.endsWith("shirt") || a.top === "Shirt";
   const sport = a.top === "Track jacket" || a.top === "Sports jersey";
+  const vneck = a.top === "V-neck tee";
   const linen = a.top === "Linen blazer", swim = a.top === "Bikini top", miniDress = a.top === "Mini dress";
   const bikini = a.legs === "Bikini bottoms", beach = a.legs === "Beach shorts";
   const crop = swim || a.top === "Ribbed crop" || a.top === "Baby tee";
+  const fittedShorts = crop && !skirt && (female || a.legs === "Bike shorts" || a.legs === "Denim shorts" || bikini);
   const moto = a.top === "Moto jacket", varsity = a.top === "Varsity jacket";
   const boxy = a.top === "Boxy tee";
   const padded = a.top === "Puffer", short = miniDress || crop || boxy || ["Polo","T-shirt","Vest","Sports jersey","Day dress","Evening dress","V-neck tee","Striped tee","Oversized tee","Short sleeve shirt"].includes(a.top);
-  const hips = (female?0.223:0.201) * limb;
+  const hips = female && !skirt ? 0.1 + 0.085*limb : (female?0.223:0.201)*limb;
   const outer = layer !== "None" || a.top === "Field jacket" || a.top === "Raincoat" || a.top === "Blazer";
   const hem = linen ? -0.083 : wool ? -0.23 : a.top === "Raincoat" ? -0.139 : outer ? -0.045 : -0.018;
   const chest = 0.124 * depth + (female?0.012:0);
@@ -330,15 +332,22 @@ function outfit(base: Appearance, weather: string) {
   ];
   if (crop) {
     // Match the outer thigh at the pivot, then taper into the natural waist.
-    const seat = 0.1 + 0.105*limb;
+    const seat = 0.1 + (fittedShorts ? 0.085 : 0.105)*limb;
     const waistRadius = 0.172*w;
     sections.splice(0,4,
-      [-0.046,0.001,0.001],[-0.022,seat*0.966,0.113*depth],
-      [0.006,seat,0.123*depth],[0.039,seat*0.994,0.127*depth],
+      [fittedShorts?-0.014:-0.046,0.001,0.001],[fittedShorts?-0.009:-0.022,seat*0.966,(fittedShorts?0.084:0.113)*depth],
+      [0.006,seat,(fittedShorts?0.102:0.123)*depth],[0.039,seat*0.994,(fittedShorts?0.116:0.127)*depth],
       [0.084,waistRadius+(seat-waistRadius)*0.72,0.125*depth],
       [0.122,waistRadius+(seat-waistRadius)*0.32,0.119*depth],
       [0.136,waistRadius+(seat-waistRadius)*0.19,0.117*depth],
       [0.139,waistRadius+(seat-waistRadius)*0.16,0.116*depth]);
+  }
+  if (female && !skirt && !crop) {
+    // The hem should follow the thigh instead of widening below the waist.
+    sections[2][1] = hips;
+    sections[3][1] = T.MathUtils.lerp(hips,0.172*w,0.48);
+    sections[1][2] *= 0.91;
+    sections[2][2] *= 0.91;
   }
   if (boxy) sections[0][0] -= 0.075;
   if (boxy || varsity || moto || linen) {
@@ -366,9 +375,43 @@ function outfit(base: Appearance, weather: string) {
     [0.362,0.178*w,0.121*depth,0.003],
     [0.365,0.179*w,0.122*depth,0.003]);
 
+  // Follow the neck opening around the body with shared contour rows.
+  // The narrow binding and exposed neck then bend with the shirt.
+  const striped = a.top === "Striped tee" || a.top === "Flannel shirt";
+  if (striped) {
+    // Interpolate the shirt at both edges of each stripe. The colour and
+    // the cloth now share vertices even where the fabric folds.
+    for (let band=0;band<9;band++) {
+      for (const offset of [-0.011,-0.009,0.009,0.011]) {
+        const y = 0.033+0.068*band+offset;
+        const j = fit.findIndex(row=>row[0]>=y);
+        const lo=fit[j-1], hi=fit[j];
+        if (y-lo[0]<0.0001 || hi[0]-y<0.0001) continue;
+        const u=(y-lo[0])/(hi[0]-lo[0]);
+        const value = (k:number) => T.MathUtils.lerp(lo[k]??0,hi[k]??0,u);
+        fit.splice(j,0,[y,value(1),value(2),value(3)]);
+      }
+    }
+  }
+  const profile = fit.slice();
+  if (vneck) fit.splice(fit.findIndex(row=>row[0]>0.546),0,
+    [0.549,0,0],[0.551,0,0],[0.559,0,0],[0.561,0,0]);
   const shell = loft(fit,52);
   const cloth = shell.attributes.position;
   for (let i=0;i<cloth.count;i++) {
+    if (vneck) {
+      const h = cloth.getY(i);
+      if (h>0.425 && h<0.627) {
+        const angle = i%52 * Math.PI/26;
+        const edge = Math.cos(angle)>0 ? 0.498+0.115*Math.min(1,Math.abs(Math.sin(angle))*1.7) : 0.613;
+        const y = h<0.549 ? T.MathUtils.lerp(0.424,edge-0.012,(h-0.424)/0.125)
+          : h<0.562 ? edge+h-0.561 : T.MathUtils.lerp(edge,0.628,(h-0.561)/0.067);
+        const j = profile.findIndex(row=>row[0]>=y);
+        const lo=profile[j-1], hi=profile[j], u=(y-lo[0])/(hi[0]-lo[0]);
+        const value = (k:number) => T.MathUtils.lerp(lo[k]??0,hi[k]??0,u);
+        cloth.setXYZ(i,Math.sin(angle)*value(1),y,value(3)-Math.cos(angle)*value(2));
+      }
+    }
     const x=cloth.getX(i), y=cloth.getY(i), z=cloth.getZ(i);
     const waistFold = Math.exp(-(((y-0.194)/0.092)**2));
     const fold = 0.004*(Math.sin(y*66+x*19)*Math.sin(x*28)+waistFold*Math.cos(y*146+x*32));
@@ -395,6 +438,13 @@ function outfit(base: Appearance, weather: string) {
   // the trousers follows the same waist, including during a hip turn.
   for (let i=0;i<cloth.count;i++) {
     const x=cloth.getX(i), y=cloth.getY(i), z=cloth.getZ(i);
+    if (striped && y>0 && y<0.61 && Math.abs(y-0.033-0.068*Math.round((y-0.033)/0.068))<0.01)
+      panel.setXYZ(i,trimColour.r,trimColour.g,trimColour.b);
+    if (vneck) {
+      const row = fit[Math.floor(i/52)][0];
+      if (row>=0.561) panel.setXYZ(i,flesh.r,flesh.g,flesh.b);
+      else if (row>=0.551) panel.setXYZ(i,trimColour.r,trimColour.g,trimColour.b);
+    }
     if (crop && y<hemY) {
       const waistband = y<0.138;
       const c = waistband ? waistbandColour : flesh;
@@ -459,18 +509,15 @@ function outfit(base: Appearance, weather: string) {
       [0.197,0.167*w,0.119*depth]],44),trim);
   }
   if (skirt && !dress) add(loft([[-0.014,Math.max(hips*1.013,0.1+0.11*limb),0.148*Math.max(depth,limb)],[0.049,Math.max(hips,0.1+0.108*limb),0.143*Math.max(depth,limb)]],20),a.top.endsWith("dress")?coat:trousers);
-  if (a.top === "Striped tee" || a.top === "Flannel shirt") {
-    for (const [y,x,z,off] of sections.slice(2,12))
-      add(loft([[y-0.009,x*1.025,z+0.005,off],[y+0.009,x*1.025,z+0.005,off]],20),accent);
+  if (striped) {
     if (a.top === "Flannel shirt") for (let i=0;i<16;i++) {
       const r=i*Math.PI/8;
       add(cord(0.004,...sections.slice(2,13).map(([y,x,z,o])=>[x*Math.sin(r),y,(o??0)-z*Math.cos(r)] as [number,number,number])),accent);
     }
   }
-  if (a.top === "Blazer" || a.top === "V-neck tee") for(const side of [-1,1]){
-    const suit = a.top === "Blazer";
-    add(box(0,0,0,suit?0.052:0.018,0.218,0.014).rotateZ(-side*0.46)
-      .translate(side*0.049,0.507,-chest-0.012),suit?new T.Color(coat).multiplyScalar(1.45).getHex():accent);
+  if (a.top === "Blazer") for(const side of [-1,1]){
+    add(box(0,0,0,0.052,0.218,0.014).rotateZ(-side*0.46)
+      .translate(side*0.049,0.507,-chest-0.012),new T.Color(coat).multiplyScalar(1.45).getHex());
   }
   if (a.top === "Henley" || a.top === "Oxford shirt") for(let i=0;i<3;i++)
     add(oval(0,0.48+i*0.035,-chest-0.012,0.009,0.009,0.007),0xe5ded0);
@@ -499,7 +546,7 @@ function outfit(base: Appearance, weather: string) {
     }
   }
   const neck = a.top === "Jumper" || outer ? 0.646 : 0.633;
-  if (!swim && !miniDress && !linen) add(loft([[0.598,0.114,0.095],[neck,0.083,0.076],[neck,0.061,0.055]],18),coat);
+  if (!vneck && !swim && !miniDress && !linen) add(loft([[0.598,0.114,0.095],[neck,0.083,0.076],[neck,0.061,0.055]],18),coat);
   if (a.top === "Field jacket") {
     const seam = new T.Color(coat).multiplyScalar(0.67).getHex();
     for (const side of [-1,1]) {
@@ -536,8 +583,13 @@ function outfit(base: Appearance, weather: string) {
   // Overlap the two sleeve sections at a rounded elbow. The forearm
   // shares the hand draw, so articulated sleeves cost no extra draws.
   const arm: G[] = [];
-  if (short) arm.push(tint(loft([[-0.374,0,0],[-0.358,0.038,0.039],[-0.327,0.05,0.051],
-    [-0.22,0.059,0.062],[-0.12,0.063,0.068],[0.005,0.066,0.068],[0.038,0.059,0.06],[0.062,0.042,0.045],[0.076,0.022,0.025],[0.08,0,0]],24),skin));
+  if (short) {
+    const skinRows: Ring[] = [[-0.374,0,0],[-0.358,0.038,0.039],[-0.327,0.05,0.051]];
+    if (bare) skinRows.push([-0.22,0.059,0.062],[-0.12,0.063,0.068],[0.005,0.066,0.068],
+      [0.038,0.059,0.06],[0.062,0.042,0.045],[0.076,0.022,0.025],[0.08,0,0]);
+    else skinRows.push([cuff+0.012,0.056,0.059],[cuff+0.035,0,0]);
+    arm.push(tint(loft(skinRows,24),skin));
+  }
   if (!bare) arm.push(tint(loft([[short?cuff:-0.384,0,0],[short?cuff:-0.368,short?0.059:0.047,short?0.066:0.05],
     [short?cuff+0.027:-0.327,short?0.062:0.064,short?0.069:0.066],[-0.167,0.071,0.078],
     [-0.09,0.075,0.081],[-0.055,0.078,0.083],[-0.025,0.078,0.083],[0,0.074,0.081],[0.024,0.065,0.076],[0.038,0.057,0.066],[0.051,0.043,0.052],[0.062,0.026,0.034],[0.065,0,0]],26),coat,0.045));
@@ -684,11 +736,19 @@ function outfit(base: Appearance, weather: string) {
     if (!skirt) {
       const points = thigh.attributes.position;
       const seam = sections[1][0];
-      const inset = crop ? 0.99 : 0.90;
+      const inset = crop ? 0.99 : female ? 0.97 : 0.90;
       const halfWidth = sections[1][1]*inset, halfDepth = sections[1][2]*inset;
       for (let i=0;i<points.count;i++) {
         // Fit the fabric against the torso ellipse in body space. Shrinking
         // around each thigh separately leaves a gap along the inside seam.
+        if (female || fittedShorts) {
+          // Slim the outside seam through the hem and fade into the knee.
+          // Preserve the inside seam and the leg rig’s pivot.
+          const y = points.getY(i), x = points.getX(i);
+          const fit = T.MathUtils.smoothstep(y,-0.44,-0.24);
+          if (side*x>0) points.setX(i,x*(1-0.2*fit));
+          points.setZ(i,points.getZ(i)*(1-0.12*fit));
+        }
         const tuck = T.MathUtils.smoothstep(points.getY(i),seam-.085,seam);
         if (!tuck) continue;
         const x=points.getX(i)+side*.1, z=points.getZ(i);
