@@ -1118,6 +1118,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let yaw = 0;
   let orbit = 0;
   let pitch = -0.15;
+  let keyOrbit = 0;
   let lookRound = 0; // how far round from the car's heading you're looking, when driving
   let mode: "walk" | "drive" | "pilot" | "fly" = "walk";
   const flyAt = new THREE.Vector3(); // the free camera, flying
@@ -2199,9 +2200,14 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       // the arrow keys, as the web game's: at their own rates, not the stick's (and not by the sensitivity)
       const orbiting = (pad.brake ?? 0) < 0.5 && mode === "walk" && !riding && !boatSeat && onBus === undefined && ads < 0.01;
       if (!orbiting) steerWalk(0,0,0,dt);
-      if (!orbiting || lx || ly || pad.mouseX || pad.mouseY) orbit = 0;
+      if (mode !== "drive") keyOrbit = 0;
+      if (!orbiting) orbit = 0;
+      else if (lx || ly || pad.mouseX || pad.mouseY) {
+        yaw += orbit;
+        orbit = 0;
+      }
       if (pad.keyLookX || pad.keyLookY) {
-        if (mode === "drive") lookRound -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
+        if (mode === "drive") keyOrbit -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
         else if (orbiting) orbit -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
         else yaw -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
         pitch = Math.max(-1.5, Math.min(1.5, pitch - (pad.keyLookY ?? 0) * KEY_TILT * dt));
@@ -2328,7 +2334,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // look about with the right stick; it swings back behind when let go
         lookRound = lx ? lookRound - lx * speed * dt : lookRound * Math.max(0, 1 - dt * 2);
         pitch = Math.min(0.2, Math.max(-0.7, pitch - ly * speed * dt));
-        yaw = car.heading + lookRound;
+        yaw = car.heading + keyOrbit + lookRound;
         const distance = CHASE_DISTANCE * zoom.car.step(dt);
         if (inside) {
           const seat = driver.group.position;
@@ -2367,7 +2373,6 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           const side = orbiting && !wheelOpen && !talking && !ordering && !downed
             ? Number(!!pad.keysHeld?.includes("right")) - Number(!!pad.keysHeld?.includes("left")) : 0;
           const walk = steerWalk(side,deadzone(pad.moveX),-deadzone(pad.moveY),dt);
-          if ((walk.forward || walk.right) && !pad.keyLookX && !pad.keyLookY) orbit = 0;
           yaw += walk.yaw;
           const [right, forward] = impairment.move(walk.right,walk.forward,dt);
           swimming = !indoors && swimHere(walker.pos.x, walker.pos.z).swimming;
