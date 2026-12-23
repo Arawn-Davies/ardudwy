@@ -182,3 +182,15 @@ test("a flight never runs out onto a road: it stops at the kerb, however far the
     expect(Math.max(...zs), "no step on the road").toBeLessThanOrEqual(7.5 + 1e-6);
   }
 });
+
+test("garden doors replace only ground floor windows and have their own steps", () => {
+  const b = {...house,points:[0,0,10,0,10,10,0,10],door:[5,10] as [number,number], floor:0.6, top:12};
+  const g = buildFacadeGeometries([b],flat);
+  expect(quads(g.doors)).toHaveLength(2);
+  const above = quads(g.glass).filter(w=>w.z<0 && Math.abs(w.x-5)<1);
+  expect(above.length).toBeGreaterThan(0);
+  expect(above.every(w=>w.y>3)).toBe(true);
+  const steps = doorSteps(b,flat);
+  expect(steps.some(s=>s.points[3]<0 || s.points[5]<0)).toBe(true);
+  expect(steps.some(s=>s.points[3]>10 || s.points[5]>10)).toBe(true);
+});

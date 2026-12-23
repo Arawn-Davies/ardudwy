@@ -290,3 +290,14 @@ test("older packs cannot offer a sliver as an entrance or place the walker acros
     expect(keepInside(at.x, at.z, 0.25, points)).toEqual(at);
   }
 });
+
+test("garden access works on either side of a spatial cell boundary", () => {
+  const home = {...house, points:[0,59,8,59,8,69,0,69], door:[4,69] as [number,number]};
+  const street = [home,...Array.from({length:70},(_,id)=>({...house,id:id+10}))];
+  expect(doorNear(4,58,street)).toBe(home);
+  expect(doorNear(4,70,street)).toBe(home);
+  expect(stepInside(home,{x:4,z:58})).toEqual({x:4,z:60});
+  expect(stepOutside(home,{x:4,z:60}).z).toBeCloseTo(57.8);
+  expect(stepOutside(home,{x:4,z:68}).z).toBeCloseTo(70.2);
+  expect(doorNear(4,58,[{...home,kind:"retail"}])).toBeUndefined();
+});

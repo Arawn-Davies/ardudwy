@@ -1,4 +1,4 @@
-import { type Building, rectangleOf, roofOf } from "./buildings";
+import { type Building, gardenEntrance, rectangleOf, roofOf } from "./buildings";
 
 /**
  * Floors and stairs inside a building, shared by the windows outside and the
@@ -109,7 +109,8 @@ export function planOf(b: Building, groundHeight: (x: number, z: number) => numb
       if (!corners.every(([cx, cz]) => insidePoly(b.points, cx, cz))) continue;
       if (b.door) {
         const near = [0, run / 2, run].some((t) => Math.hypot(x + s.ux * t - b.door![0], z + s.uz * t - b.door![1]) < DOOR_CLEAR);
-        if (near) continue;
+        const rear = gardenEntrance(b)?.door;
+        if (near || (rear && [0,run/2,run].some(t => Math.hypot(x+s.ux*t-rear[0],z+s.uz*t-rear[1])<DOOR_CLEAR))) continue;
       }
       return { floor0, storeys, stairs: s };
     }

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type Building, isCanopy, roofOf } from "./buildings";
+import { type Building, gardenEntrance, isCanopy, roofOf } from "./buildings";
 import { STOREY, floorLevel } from "./storeys";
 import { region } from "../region/active";
 import { resolvedLook } from "../region/look";
@@ -93,8 +93,13 @@ export type Step = { points: number[]; top: number; bottom: number };
  * where the door's at the street's own level. Drawn (as closed blocks) and solid, the same in both games.
  */
 export function doorSteps(b: Building, groundHeight: (x: number, z: number) => number, onRoad?: (x: number, z: number) => boolean): Step[] {
-  const { door } = facadeLayout(b, groundHeight);
+  const { door, rear } = facadeLayout(b, groundHeight);
   if (!door) return [];
+  const front = flight(b,door,groundHeight,onRoad);
+  return rear ? front.concat(flight(b,rear,groundHeight,onRoad)) : front;
+}
+
+function flight(b: Building, door: Opening, groundHeight: (x:number,z:number)=>number, onRoad?: (x:number,z:number)=>boolean): Step[] {
   const { x, z, ux, uz, nx, nz, w, y0 } = door;
   // the ground outside the door: no lower than its base (a dip at the doorway), unless its floor's set below its
   // base (the way in front set it there: storeys.ts buildingOnFloor), when it's the ground itself
@@ -137,12 +142,14 @@ export function doorSteps(b: Building, groundHeight: (x: number, z: number) => n
 export function doorWays(buildings: Building[], groundHeight: (x: number, z: number) => number, onRoad?: (x: number, z: number) => boolean): { kind: string; width: number; points: number[] }[] {
   const ways: { kind: string; width: number; points: number[] }[] = [];
   for (const b of buildings) {
-    const steps = doorSteps(b, groundHeight, onRoad);
-    if (!steps.length) continue;
-    const { door } = facadeLayout(b, groundHeight);
-    if (!door) continue;
-    const out = steps.length * STEP_TREAD + 0.8; // (past the foot of the flight)
-    ways.push({ kind: "footway", width: door.w + 0.6, points: [door.x, door.z, door.x + door.nx * out, door.z + door.nz * out] });
+    const layout = facadeLayout(b, groundHeight);
+    for (const door of [layout.door,layout.rear]) {
+      if (!door) continue;
+      const steps = flight(b,door,groundHeight,onRoad);
+      if (!steps.length) continue;
+      const out = steps.length * STEP_TREAD + 0.8;
+      ways.push({ kind: "footway", width: door.w + 0.6, points: [door.x, door.z, door.x + door.nx * out, door.z + door.nz * out] });
+    }
   }
   return ways;
 }
@@ -150,7 +157,7 @@ export function doorWays(buildings: Building[], groundHeight: (x: number, z: num
 export function facadeLayout(
   b: Building,
   groundHeight: (x: number, z: number) => number,
-): { windows: Opening[]; door?: Opening } {
+): { windows: Opening[]; door?: Opening; rear?: Opening } {
   if (isCanopy(b)) return { windows: [] }; // (a roof on posts: no walls to put them in)
   const n = b.points.length / 2;
   const px = (i: number) => b.points[(i % n) * 2];
@@ -161,7 +168,8 @@ export function facadeLayout(
   const { eaves } = roofOf(b);
   const floor0 = floorLevel(b, groundHeight); // one level for the whole building, the same as inside
   const windows: Opening[] = [];
-  let door: Opening | undefined;
+  let door: Opening | undefined, rear: Opening | undefined;
+  const garden = gardenEntrance(b);
 
   // which wall the door is in, and where along it
   let doorWall = -1;
@@ -198,6 +206,9 @@ export function facadeLayout(
       door = { x: b.door[0], z: b.door[1], ux, uz, nx, nz, w: DOOR_W, y0, y1: y0 + DOOR_H, wall: i, along: doorAlong };
     }
 
+    if (garden && i === (doorWall+2)%4)
+      rear = { x: garden.door![0], z: garden.door![1], ux, uz, nx, nz, w: DOOR_W, y0: floor0, y1: floor0+DOOR_H, wall:i, along:len/2 };
+
     const usable = len - 2 * MARGIN;
     if (usable < WINDOW_W) continue;
     const count = Math.floor((usable - WINDOW_W) / SPACING) + 1;
@@ -209,11 +220,12 @@ export function facadeLayout(
         const sill = floor0 + storey * STOREY + SILL;
         if (sill + WINDOW_H > eaves - 0.3) break;
         if (storey === 0 && i === doorWall && Math.abs(along - doorAlong) < DOOR_CLEAR + WINDOW_W / 2) continue;
+        if (storey === 0 && rear?.wall === i && Math.abs(along-rear.along)<DOOR_CLEAR+WINDOW_W/2) continue;
         windows.push({ x: wx, z: wz, ux, uz, nx, nz, w: WINDOW_W, y0: sill, y1: sill + WINDOW_H, wall: i, along });
       }
     }
   }
-  return { windows, door };
+  return { windows, door, rear };
 }
 
 /** Merged glass, frames and doors for `buildings`, in world coordinates. */
@@ -228,7 +240,7 @@ export function buildFacadeGeometries(
   const steps = empty(); // (slate grey, by vertex: STEP_COLOUR)
   const colour = new THREE.Color();
   for (const b of buildings) {
-    const { windows, door } = facadeLayout(b, groundHeight);
+    const { windows, door, rear } = facadeLayout(b, groundHeight);
     if (door) {
       const { x, z, ux, uz, nx, nz, w, y0, y1 } = door;
       // a flight of steps up to a door above the street: each tread a closed block (doorSteps)
@@ -258,6 +270,10 @@ export function buildFacadeGeometries(
       }
       colour.setHex(DOOR_COLOURS[(b.id >>> 0) % DOOR_COLOURS.length]);
       upright(doors, x + nx * PROUD.door, z + nz * PROUD.door, ux, uz, nx, nz, w, y0, y1, colour);
+    }
+    if (rear) {
+      const {x,z,ux,uz,nx,nz,w,y0,y1} = rear;
+      upright(doors,x+nx*PROUD.door,z+nz*PROUD.door,ux,uz,nx,nz,w,y0,y1,colour);
     }
     for (const { x, z, ux, uz, nx, nz, w, y0, y1 } of windows) {
       // the frame round the glass: four bars, leaving the glass clear to see through

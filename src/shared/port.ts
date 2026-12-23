@@ -90,7 +90,7 @@ import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pub
 import { CRIME } from "../combat/wanted";
 import { type Mind, treeFor } from "../npc/dialogue";
 import { type Building, parseBuildings } from "../world/buildings";
-import { doorNear, keepInside, stepInside, stepOutside } from "../world/interiors";
+import { doorDistance, doorNear, keepInside, stepInside, stepOutside } from "../world/interiors";
 import { type Plan, floorUnder } from "../world/storeys";
 import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "../world/rooms";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "../game/talk";
@@ -1753,7 +1753,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const me0 = walker.pos;
       if (indoors) {
         if (me0.y > indoors.plan.floor0 + 1 || !doorNear(me0.x, me0.z, [indoors.building])) return;
-        const out = stepOutside(indoors.building);
+        const out = stepOutside(indoors.building, me0);
         leaveIndoors();
         walker.pos.x = out.x;
         walker.pos.z = out.z;
@@ -1854,7 +1854,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     // a car in the traffic, nearer than your own: haul the driver out and take it (at a front door as the
     // traffic goes by, E is the door: only a car nearer than the door is taken, as the web game's)
     const doorAt = mode === "walk" && !indoors ? doorNear(me.x, me.z, buildings) : undefined;
-    const doorD = doorAt?.door ? Math.hypot(doorAt.door[0] - me.x, doorAt.door[1] - me.z) : Infinity;
+    const doorD = doorAt?.door ? doorDistance(doorAt, me) : Infinity;
     const poses = town?.traffic.poses() ?? [];
     let best = -1;
     let bestD = STEAL_REACH;
@@ -1891,7 +1891,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const f = furnishRoom(b, (px, pz) => floorAt(px, pz), pubNames.get(b.id), clockNow);
         movers.add(f.room);
         indoors = { building: b, room: f.room, plan: f.plan, people: f.people, pub: f.pub };
-        const at = stepInside(b);
+        const at = stepInside(b, me0);
         walker.pos.x = at.x;
         walker.pos.z = at.z;
         walker.pos.y = f.plan.floor0;

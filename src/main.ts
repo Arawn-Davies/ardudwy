@@ -87,7 +87,7 @@ import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "./world/obstacles";
-import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
+import { buildInterior, doorDistance, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import { type Building, isShopName } from "./world/buildings";
 import { type Plan, floorLevel, floorUnder } from "./world/storeys";
@@ -818,7 +818,7 @@ async function start(): Promise<void> {
       // indoors, E is only ever the door
       const me = controls.player();
       if (me.y > indoors.plan.floor0 + 1 || !doorNear(me.x, me.z, [indoors.building])) return true;
-      const out = stepOutside(indoors.building);
+      const out = stepOutside(indoors.building, me);
       leaveIndoors();
       controls.respawn(out.x, out.z);
       return true;
@@ -851,7 +851,7 @@ async function start(): Promise<void> {
       const ownD = own ? Math.hypot(own.x - me.x, own.z - me.z) : Infinity;
       // (at a front door as the traffic goes by, E is the door: only a car nearer than the door is taken)
       const door = doorNear(me.x, me.z, world.buildings);
-      const doorD = door?.door ? Math.hypot(door.door[0] - me.x, door.door[1] - me.z) : Infinity;
+      const doorD = door?.door ? doorDistance(door, me) : Infinity;
       let best = -1;
       let bestD = STEAL_REACH;
       trafficPoses.forEach((p, k) => {
@@ -946,7 +946,7 @@ async function start(): Promise<void> {
     controls.setIndoors(b.points);
     // (the hill a house on a steep plot holds back: not drawn up through its rooms)
     world.setGroundCut({ points: b.points, floor: plan?.floor0 ?? (b as { floor?: number }).floor ?? b.base });
-    const at = stepInside(b);
+    const at = stepInside(b, me);
     controls.respawn(at.x, at.z);
     overlay.say(furnished.arrival);
     return true;
