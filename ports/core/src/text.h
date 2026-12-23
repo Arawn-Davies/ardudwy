@@ -23,6 +23,8 @@ class Text {
   void line(float ax, float ay, float bx, float by, float width, glm::vec3 colour, float alpha = 1);
   /** A filled panel, `w` x `h` pixels from (x, y), drawn in order with the text. */
   void rect(float x, float y, float w, float h, glm::vec3 colour, float alpha = 1);
+  /** A filled disc, its edge smooth. */
+  void disc(float x, float y, float radius, glm::vec3 colour, float alpha = 1);
   /** How wide `utf8` is at `size` px. */
   float width(const std::string& utf8, float size) const;
   /** Draw everything written since begin(). */

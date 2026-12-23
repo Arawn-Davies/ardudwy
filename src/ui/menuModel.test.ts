@@ -99,4 +99,22 @@ describe("the menu model", () => {
     m.focusAt(7); // (no such button: it stays)
     expect(m.focused()?.text()).toBe("Options…");
   });
+
+  it("a clicked button or slider takes the focus: the page stays where it was scrolled to, not back at the first item", () => {
+    // (the menu scrolls its focused item into view after each change: a click left the focus on the first, and
+    // every option clicked in God Mode's long page threw it back to the top)
+    const s = settings() as { sensitivity: number };
+    const m = createMenuModel();
+    addOptions(m, s as never, () => {}, () => {});
+    m.open();
+    m.move(1);
+    m.choose();
+    const items = m.current()!.items.filter((i) => i.kind !== "note");
+    const button = items.filter((i) => i.kind === "button" && !i.done).at(-1)!;
+    m.press(button);
+    expect(m.focused()).toBe(button);
+    const slider = items.find((i) => i.kind === "slider")!;
+    m.setSlider(slider, slider.slider!.max);
+    expect(m.focused()).toBe(slider);
+  });
 });

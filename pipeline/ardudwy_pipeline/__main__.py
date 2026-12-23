@@ -4,6 +4,7 @@ Each command works on one region pack (regions/<id>/: region.toml, sources.toml,
 --region names another, and writes its world to public/regions/<id>/.
 """
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -142,7 +143,17 @@ def cmd_refresh_osm() -> None:
     # the map doesn't reach), the answers merged
     # (each answer kept as it comes, in the cache: a refresh that stops part way resumes; cleared once written)
     keep = CACHE / "osm-pieces" / REGION
-    raw = osm.merge_responses(osm.fetch_areas(osm.area_coverages(cfg), keep))
+    extract = os.environ.get("ARDUDWY_OSM_EXTRACT")
+    if extract:
+        # read from a local extract (Geofabrik's): the same boxes, the same answer, in minutes not hours
+        from .osm_extract import extract_elements, extract_timestamp
+
+        boxes = [(w, s, e, n) for s, w, n, e in (osm.bbox_lonlat(b) for b in osm.area_coverages(cfg))]
+        raw = extract_elements(Path(extract), boxes)
+        raw["osm3s"] = {"timestamp_osm_base": extract_timestamp(Path(extract))}
+        keep.mkdir(parents=True, exist_ok=True)
+    else:
+        raw = osm.merge_responses(osm.fetch_areas(osm.area_coverages(cfg), keep))
     snap = osm.refresh(Path(source.url), raw, datetime.date.today().isoformat(), coverage)
     sha = hashlib.sha256(Path(source.url).read_bytes()).hexdigest()
     osm.update_source_sha(_sources(), source.name, sha)

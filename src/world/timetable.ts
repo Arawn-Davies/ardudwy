@@ -12,6 +12,9 @@ export const REPLACE_CHANCE = 0.05;
 const FIRST = 6 * 60; // the first train, minutes past midnight
 const LAST = 22 * 60;
 const EVERY = 60; // minutes between services from each end
+// minutes past the hour the down trains leave the far end: on the half hour, the two ways met each other
+// clear of Harlech's loop all day (the line running to Llwyngwril); from :45 to :00 they cross in it
+const DOWN_AT = 50;
 const SECONDS_PER_MINUTE = 2; // the game's clock: two real seconds a game minute
 
 export type Service = { id: string; dir: 1 | -1; depart: number; delay: number; replaced: boolean };
@@ -25,7 +28,7 @@ export function servicesFor(day: number, r: Railway): Service[] {
   void r;
   const out: Service[] = [];
   for (const dir of [1, -1] as const) {
-    for (let t = FIRST + (dir === 1 ? 0 : 30); t <= LAST; t += EVERY) {
+    for (let t = FIRST + (dir === 1 ? 0 : DOWN_AT); t <= LAST; t += EVERY) {
       const rand = seeded(day * 7919 + t * 31 + (dir === 1 ? 1 : 2));
       const delay = rand() < DELAY_CHANCE ? 2 + Math.floor(rand() * 9) : 0;
       const replaced = rand() < REPLACE_CHANCE;

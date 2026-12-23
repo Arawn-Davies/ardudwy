@@ -474,3 +474,21 @@ def test_a_download_that_drops_part_way_is_tried_again(tmp_path, monkeypatch):
     monkeypatch.setattr(f.time, "sleep", lambda s: None)
     got = fetch(Source("t50", "https://example.test/t50.zip", sha, "OGL-3.0", "x", "terrain50"), tmp_path / "cache")
     assert got.read_bytes() == body and answers == []
+
+
+def test_terrain50_members_cover_the_regions_bounds_beyond_the_backdrop(cfg, tmp_path):
+    # a county-sized region reaches past the backdrop's square (Rhyl, Wrexham): its far ground needs Terrain 50 too
+    import dataclasses
+    import io
+    import zipfile
+
+    from ardudwy_pipeline.fetch import terrain50_members
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("SJ38.asc", "ncols 1\n")
+    outer = tmp_path / "terrain50"
+    with zipfile.ZipFile(outer, "w") as z:
+        z.writestr("data/sj/sj38_OST50GRID_20260529.zip", buf.getvalue())
+    wide = dataclasses.replace(cfg, bounds_e=(cfg.bounds_e[0], 340000), bounds_n=(cfg.bounds_n[0], 390000))
+    assert terrain50_members(outer, wide) == [f"/vsizip/{{/vsizip/{{{outer}}}/data/sj/sj38_OST50GRID_20260529.zip}}/SJ38.asc"]

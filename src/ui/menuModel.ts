@@ -51,6 +51,12 @@ export function createMenuModel() {
 
   const focusable = (p: MenuPage) => p.items.filter((i) => i.kind !== "note");
   const current = () => pages.get(stack[stack.length - 1] ?? "main");
+  /** A clicked item takes the focus, so the page, kept scrolled to its focused item, stays where it is. */
+  const focusOn = (item: MenuItem) => {
+    const page = current();
+    const k = page ? focusable(page).indexOf(item) : -1;
+    if (k >= 0) focus = k;
+  };
 
   const show = (id: string) => {
     stack.push(id);
@@ -117,6 +123,7 @@ export function createMenuModel() {
 
   return {
     pages,
+    show,
     makePage,
     uiFor,
     /** The page showing, and which of its buttons is highlighted. */
@@ -168,11 +175,13 @@ export function createMenuModel() {
     },
     /** Set a slider directly (the web game's mouse drags). */
     setSlider(item: MenuItem, v: number) {
+      focusOn(item);
       item.slider?.set(v);
       changed();
     },
     /** Press a given button (the web game's clicks). */
     press(item: MenuItem) {
+      focusOn(item); // (before it acts: a button that opens a page starts that page at its top)
       item.press?.();
       changed();
     },

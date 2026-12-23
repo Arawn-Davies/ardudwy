@@ -653,6 +653,34 @@ test("held by sector: only the sectors near you are in the world, and they come 
   expect(world.chunks.filter((c) => c.parent.name === "roads").length).toBeGreaterThan(0);
 });
 
+test("a bake shard's world (holdSectors): only the sectors it's given, every one of them, wherever you are", async () => {
+  const S = 4096;
+  const sectored: WorldManifest = {
+    ...manifest,
+    roads: { file: "roads.json" },
+    buildings: { file: "buildings.json" },
+    sectors: { size: S, layers: ["roads", "buildings"], list: [[0, 0], [1, 0], [2, 0]] },
+  };
+  const road = (id: string, n: number, x: number) => ({ id, kind: "residential", width: 4, points: [x, 100, x + 50, 100], n });
+  const files: Record<string, string> = {
+    "sectors/0_0/roads.json": JSON.stringify({ roads: [road("1:0", 0, 1000)] }),
+    "sectors/1_0/roads.json": JSON.stringify({ roads: [road("2:0", 1, S + 1000)] }),
+    "sectors/2_0/roads.json": JSON.stringify({ roads: [road("3:0", 2, 2 * S + 1000)] }),
+  };
+  const asked: string[] = [];
+  const fetchIt = async (url: string) => {
+    asked.push(url);
+    const f = Object.keys(files).find((k) => url.endsWith(k));
+    return f ? text(files[f]) : url.endsWith("buildings.json") ? text(JSON.stringify({ buildings: [] })) : grid(5);
+  };
+  const world = await loadWorld(sectored, "world/", fetchIt, { x: 0, z: 0 }, { holdSectors: (sx) => sx >= 1 });
+  expect(world.roads.map((r) => r.id)).toEqual(["2:0", "3:0"]);
+  expect(asked.some((u) => u.includes("sectors/0_0/"))).toBe(false); // (never read)
+  world.update(1000, 100); // (by the sector it wasn't given: still not held)
+  await new Promise((r) => setTimeout(r, 20));
+  expect(world.roads.map((r) => r.id)).toEqual(["2:0", "3:0"]);
+});
+
 test("a path built before the railway's platforms come is built again on them (as it is if they came first)", async () => {
   // a footway along x on tile 0, built on the ground; then a platform laid under it: the path is lifted onto it
   const footway = JSON.stringify({ roads: [{ id: "5:0", kind: "footway", width: 2, points: [0.5, 2, 3.5, 2] }] });
@@ -709,4 +737,11 @@ test("a door's floor from a kerb already made (the layout's, shared with the doo
   const across = { id: "7:0", kind: "footway", width: 1, points: [-10, -2.5, 20, -2.5] };
   const kerb = roadRoom([across], 1, "every way");
   expect(floorForDoor([], slope, kerb)(house).floor!, "the kerb given is the one used").toBeCloseTo(floorForDoor([across], slope)(house).floor!, 6);
+});
+
+test("a building a region's landmark replaces isn't drawn as a block (the landmark is drawn instead)", async () => {
+  const { withoutReplaced } = await import("./world");
+  const list = [{ id: 1 }, { id: 233818601 }, { id: 3 }];
+  expect(withoutReplaced(list, [233818601]).map((b) => b.id)).toEqual([1, 3]);
+  expect(withoutReplaced(list, []).length).toBe(3);
 });

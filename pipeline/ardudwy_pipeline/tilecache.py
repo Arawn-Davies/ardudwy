@@ -6,28 +6,60 @@ the lakes carved into it and the areas that colour it. Adding a new area, or ref
 then rebuilds only the tiles those changes touch. The cache lives under data/cache/ (not in git).
 """
 
+import ast
 import hashlib
 import json
+import os
 from pathlib import Path
+
+from .stagecache import code_of
 
 PACKAGE = Path(__file__).parent
 
 
-def _code_key() -> str:
-    # any change to the pipeline's code makes every tile again (safe, and code changes are rare)
-    h = hashlib.sha256()
-    for f in sorted(PACKAGE.glob("*.py")):
-        h.update(f.name.encode())
-        h.update(f.read_bytes())
+# At 789a6ab all three kinds used the hash of the entire package. Keep its
+# cache only while the actual producers still match that revision.
+LEGACY = "2596bc89680037599dc24a8574039fc2349a3ac019c6733dd1b773fc3648d74b"
+BASELINE = {
+    "height": "80ce457ff54cac47aa857e441258f54ae359ba3a9d75e13763b228c06a4a9693",
+    "cover": "adc9ef69c8de200d170b647bdfad5e1fea9a3c8b55b30b6b595e13596d57787a",
+    "level": "3b291aca871a4f651b10030c2ba251eef88113b5ee5a5f3fad7a4681e2570aee",
+}
+PRODUCERS = {
+    "height": ("terrain", {"_measure_tile", "_rasters_under", "_carve_on_tile", "_carve_index", "RASTER_KINDS", "WINDOW_MARGIN"}),
+    "cover": ("landcover", {"_measure_tile"}),
+    "level": ("levelling", {"_level_tile_job", "_bilinear", "_write_heights"}),
+}
+
+
+def _fingerprint(kind, package):
+    module, names = PRODUCERS[kind]
+    source = (package / "build.py").read_text()
+    tree = ast.parse(source)
+    lines = source.splitlines(keepends=True)
+    h = hashlib.sha256(code_of(module, package=package).encode())
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name in names or (
+            isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in names for t in node.targets)
+        ):
+            h.update("".join(lines[node.lineno - 1:node.end_lineno]).encode())
     return h.hexdigest()
 
 
-CODE_KEY = _code_key()
+def _code_key(kind="height", package=PACKAGE):
+    if given := os.environ.get("ARDUDWY_CODE_KEY"):
+        return given
+    fingerprint = _fingerprint(kind, package)
+    return LEGACY if fingerprint == BASELINE.get(kind) else fingerprint
+
+
+CODE_KEYS = {kind: _code_key(kind) for kind in PRODUCERS}
+CODE_KEY = CODE_KEYS["height"]
 
 
 def key(*parts) -> str:
-    """A cache key for `parts` (anything JSON can write), with the pipeline's code in it."""
-    text = json.dumps([CODE_KEY, *parts], sort_keys=True, separators=(",", ":"), default=list)
+    """Cover and level both include their input height key."""
+    text = json.dumps([CODE_KEYS[parts[0]], *parts], sort_keys=True, separators=(",", ":"), default=list)
     return hashlib.sha256(text.encode()).hexdigest()
 
 

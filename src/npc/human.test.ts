@@ -6,16 +6,28 @@ import { buildWalkGraph } from "./pedestrians";
 const size = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
 const box = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);
 
-test("a figure is a little over a metre tall and standing on the ground", () => {
+test("a figure is life-size, about 1.77 m tall, and standing on the ground", () => {
+  // (drawn at 0.6 they were 1.06 m: a child beside the cars and the life-size buildings)
   const { group } = buildHumanFigure(0);
   group.updateMatrixWorld(true);
   const b = box(group);
   expect(b.min.y).toBeCloseTo(0, 1);
-  expect(b.max.y).toBeGreaterThan(1.0);
-  expect(b.max.y).toBeLessThan(1.12);
+  expect(b.max.y).toBeGreaterThan(1.7);
+  expect(b.max.y).toBeLessThan(1.85);
   const s = size(group);
-  expect(s.x).toBeGreaterThan(0.27);
-  expect(s.x).toBeLessThan(0.42);
+  expect(s.x).toBeGreaterThan(0.45);
+  expect(s.x).toBeLessThan(0.7);
+});
+
+test("swimming, a figure lies with its head out of the water and its legs under it", async () => {
+  const { SWIM_LIFT } = await import("./human");
+  const { SWIM_SINK } = await import("../player/walker");
+  const { group, swim } = buildHumanFigure(0);
+  swim(0);
+  group.position.y = -SWIM_SINK + SWIM_LIFT; // (the surface at 0: the walker's feet SWIM_SINK under it, the figure lifted)
+  group.updateMatrixWorld(true);
+  expect(box(group.getObjectByName("head")!).max.y).toBeGreaterThan(0.05);
+  expect(box(group).min.y).toBeLessThan(-0.1);
 });
 
 test("a figure can sit, knees forward, at the wheel", () => {
@@ -152,4 +164,46 @@ test("swimming: the figure lies forward in the water, its arms in a crawl (one o
   expect(f.group.position.y, "(lifted in the water: a swimmer's head and back at the surface)").toBe(0);
   f.animate(0);
   expect(f.group.rotation.x, "up on its feet again, walking").toBe(0);
+});
+
+test("ERYRI's people: shaped limbs, a face and hair, shoes and hands, still life-size and on the ground", () => {
+  const plain = buildHumanFigure(0);
+  const { group } = buildHumanFigure(0, true);
+  group.updateMatrixWorld(true);
+  const b = box(group);
+  expect(b.min.y).toBeGreaterThan(-0.05);
+  expect(b.max.y).toBeGreaterThan(1.7);
+  expect(b.max.y).toBeLessThan(1.85);
+  const triangles = (o: THREE.Object3D) => {
+    let n = 0;
+    o.traverse((m) => { const g = (m as THREE.Mesh).geometry; if (g) n += (g.index?.count ?? g.getAttribute("position").count) / 3; });
+    return n;
+  };
+  expect(triangles(group)).toBeGreaterThan(triangles(plain.group) * 3); // (no longer boxes)
+  for (const part of ["head", "hair", "torso", "leftArm", "leftLeg"]) expect(group.getObjectByName(part), part).toBeTruthy();
+  expect(group.getObjectByName("leftShoe")).toBeTruthy();
+  expect(group.getObjectByName("rightHand")).toBeTruthy();
+});
+
+test("ERYRI's crowd: features and clothes' details only on those near (within 42 m), coloured to each", () => {
+  const crowd = createCrowd(5, true);
+  const people = [walker(0.1), walker(0.2), walker(0.9)];
+  crowd.update(people, g, () => 0, 0, -10, 200, 1 / 60);
+  const features = crowd.group.getObjectByName("crowd:features") as THREE.InstancedMesh;
+  const hands = crowd.group.getObjectByName("crowd:leftHand") as THREE.InstancedMesh;
+  expect(features.count).toBe(2); // (the third is 80 m off: drawn, but plain)
+  expect(hands.count).toBe(2);
+  expect(createCrowd(5).group.getObjectByName("crowd:features"), "none on Classic").toBeUndefined();
+});
+
+test("close-up features follow the player's joints within a bounded mesh budget", () => {
+  const { group, sit } = buildHumanFigure(4242, true, true);
+  sit();
+  expect(group.getObjectByName("facialFeatures")!.parent).toBe(group.getObjectByName("head")!.parent);
+  expect(group.getObjectByName("jacketTrim")!.parent).toBe(group.getObjectByName("torso")!.parent);
+  let triangles = 0;
+  group.traverse((node) => {
+    if (node instanceof THREE.Mesh) triangles += (node.geometry.index?.count ?? node.geometry.attributes.position.count) / 3;
+  });
+  expect(triangles).toBeLessThan(6000);
 });

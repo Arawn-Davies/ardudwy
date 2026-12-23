@@ -11,3 +11,6 @@ photos/
 /ports/*/out/
 /ports/switch/build/
 /public/.world.building/
+
+# the six counties' snapshot, plain (197 MB, over GitHub's limit): kept as osm-harlech.json.gz
+regions/gogledd-cymru/osm/osm-harlech.json

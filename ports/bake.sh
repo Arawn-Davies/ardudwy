@@ -1,42 +1,4 @@
 #!/bin/sh
-# Bake the web game's world for the native ports (ports/core/js/bake.ts) into ports/build/world/:
-# again only when the region's world (public/regions/<id>/), its pack (regions/<id>/), the bake's or the world's code or the captured scenery (ports/build/extras.json) has
-# changed since the last bake (or with --force).
-#   ports/bake.sh [--force] [--switch] [--region ID]
-# --switch bakes the Switch's pack into ports/build/world-switch/: the ground beyond the towns at half the detail
-# (ports/core/js/switchTerrain.ts). --region bakes another region than the default (its pack regions/ID/, its world
-# public/regions/ID/) into ports/build/world-ID/ (with --switch, world-switch-ID/).
-set -e
+set -eu
 cd "$(dirname "$0")/.."
-FORCE=
-TARGET=desktop
-REGION=
-next=
-for a in "$@"; do
-  if [ "$next" = region ]; then REGION=$a; next=; continue; fi
-  case "$a" in
-    --force) FORCE=1 ;;
-    --switch) TARGET=switch ;;
-    --region) next=region ;;
-  esac
-done
-OUT=ports/build/world
-[ "$TARGET" = switch ] && OUT=ports/build/world-switch
-[ -n "$REGION" ] && OUT="$OUT-$REGION"
-OUT="$OUT/"
-# the region baked: the game's default (the native ports play one region; its world is public/regions/<id>/, and
-# its pack is in the logic the bake runs)
-WORLD=public/regions/${REGION:-gogledd-cymru}
-if [ ! -f "$WORLD/manifest.json" ]; then
-  echo "bake: no world in $WORLD (run the pipeline first); skipping"
-  exit 0
-fi
-if [ -z "$FORCE" ] && [ -f "$OUT/pack.json" ] && [ -z "$(find "$WORLD" ports/core/js/bake.ts ports/core/js/switchTerrain.ts src/world src/region src/shared/look.ts regions ports/build/extras.json -newer "$OUT/pack.json" -print -quit 2>/dev/null)" ]; then
-  echo "bake: up to date"
-  exit 0
-fi
-npx vite build --config ports/core/js/bake.config.ts >/dev/null
-# (another region's own scenery isn't captured yet: none, rather than Ardudwy's railway and lamps in it)
-EXTRAS=ports/build/extras.json
-[ -n "$REGION" ] && EXTRAS=ports/build/extras-$REGION.json
-ARDUDWY_REGION=$REGION node --max-old-space-size=6144 ports/build/bake.mjs public/ "$OUT" "$EXTRAS" "$TARGET"
+exec python3 ports/bake.py "$@"

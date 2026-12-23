@@ -10,7 +10,7 @@ const WALKABLE = new Set([
 /** Kinds of way found in the town itself, where people start out. */
 const STREET = new Set(["residential", "living_street", "pedestrian", "footway", "steps", "service"]);
 
-const BODY = 0.2; // metres: a pedestrian's radius
+const BODY = 0.3; // metres: a pedestrian's radius
 const FALL_TIME = 0.4; // seconds to go from upright to flat
 const DOWN_TIME = 8; // seconds before someone knocked over gets up again
 const CAR_REACH = 0.75; // metres: radius of each of the circles that stand in for the car's body
@@ -241,6 +241,7 @@ export function stepPedestrians(
   clear: (x: number, z: number) => { x: number; z: number } = (x, z) => ({ x, z }),
 ): void {
   for (const p of peds) {
+    if (!p.down && !p.free && p.from >= graph.count) continue; // (no way yet: stranded till the paths come, rehomeStranded)
     if (p.down) {
       const rag = p.down.rag;
       if (rag && !rag.settled) {

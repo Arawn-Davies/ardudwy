@@ -52,7 +52,8 @@ test("the time of day and the weather are saved", () => {
   const t = parseSave(serialiseSave({ ...state, minutes: 1234.5, weather: "rain" }))!;
   expect(t.minutes).toBeCloseTo(1234.5);
   expect(t.weather).toBe("rain");
-  expect(parseSave(JSON.stringify({ ...state, minutes: 99999, weather: "snow" }))!.weather).toBeUndefined();
+  expect(parseSave(JSON.stringify({ ...state, weather: "snow" }))!.weather).toBe("snow");
+  expect(parseSave(JSON.stringify({ ...state, minutes: 99999, weather: "invalid" }))!.weather).toBeUndefined();
   expect(parseSave(JSON.stringify({ ...state, minutes: 99999 }))!.minutes).toBeLessThan(1440);
 });
 

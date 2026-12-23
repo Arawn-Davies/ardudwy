@@ -1,0 +1,17 @@
+# Leicestershire: made by the starter kit (pipeline new-region), from national data alone.
+origin_e = 460000
+origin_n = 310000
+tile_size = 256
+bounds_e = [430000, 490000]
+bounds_n = [282000, 338000]
+backdrop_spacing = 100
+backdrop_samples = 801
+areas = [
+  [430000, 282000, 490000, 338000],
+]
+
+[region]
+id = "leicestershire"
+name_en = "Leicestershire"
+languages = ["en"]
+sea_level = 0.0

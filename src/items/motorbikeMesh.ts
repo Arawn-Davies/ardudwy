@@ -31,6 +31,11 @@ function bodyParts(parts: Parts, colour: number) {
   painted(parts, new THREE.BoxGeometry(0.12, 0.05, 0.03).translate(0, 0.86, 0.79), 0xc81414); // the tail light
   painted(parts, new THREE.BoxGeometry(0.3, 0.05, 0.16).translate(0, 0.66, -0.74), colour); // the front mudguard
   for (const s of [-1, 1]) {
+    const mirror = new THREE.Vector3(s * 0.34, 1.16, -0.43);
+    tube(parts, new THREE.Vector3(s * 0.2, 1.0, -0.36), mirror, 0.009, BLACK);
+    painted(parts, new THREE.SphereGeometry(1, 8, 5).scale(0.071, 0.042, 0.018).translate(...mirror.toArray()), BLACK);
+    painted(parts, new THREE.CircleGeometry(1, 10).scale(0.06, 0.033, 1).translate(mirror.x, mirror.y, mirror.z + 0.019), 0x93aabc);
+    for (const z of [-0.51, 0.7]) painted(parts, new THREE.SphereGeometry(0.031, 6, 4).translate(s * 0.15, 0.82, z), 0xe8891b);
     tube(parts, new THREE.Vector3(s * 0.09, 1.0, -0.42), new THREE.Vector3(s * 0.09, WHEEL, FRONT.z), 0.028, CHROME); // the forks
     tube(parts, new THREE.Vector3(s * 0.12, 0.44, 0.14), new THREE.Vector3(s * 0.12, WHEEL, REAR.z), 0.025, 0x2a2a2a); // the swingarm
     tube(parts, new THREE.Vector3(s * 0.1, 0.84, 0.36), new THREE.Vector3(s * 0.12, 0.5, 0.5), 0.02, STEEL); // the shocks

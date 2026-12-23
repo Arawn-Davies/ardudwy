@@ -1,0 +1,101 @@
+import * as T from "three";
+import type { buildHumanFigure } from "./human";
+
+// Player only. Follow the displacement that survived collision resolution,
+// so pushing against a wall doesn't spin the legs in place.
+export function createLocomotion(figure: ReturnType<typeof buildHumanFigure>) {
+  const joint = (name: string) => figure.group.getObjectByName(name)!.parent!;
+  const torso = joint("torso"), head = joint("head");
+  const limbs = ["left","right"].map((side,i)=>({
+    leg: joint(side+"Leg"), knee: joint(side+"Shin"), arm: joint(side+"Arm"),
+    elbow: figure.group.getObjectByName(side+"Elbow")!,
+    ankle: figure.group.getObjectByName(side+"Ankle")!, sign: i === 0 ? 1 : -1,
+  }));
+  let cycle = 0, weight = 0, run = 0, forward = 1, lateral = 0;
+  let facing = 0, goal = 0;
+  return (dx: number, dz: number, dt: number, pitch: number, aiming = false, view = 0) => {
+    // Controls supply camera yaw each frame. Only the rendered skeleton
+    // turns towards travel, leaving the camera and the next input stable.
+    const distance = Math.hypot(dx,dz);
+    if (!Number.isFinite(distance) || distance >= 3) {
+      weight = run = cycle = facing = goal = 0;
+    } else if (dt>0) {
+      const speed = distance/dt;
+      if (aiming) facing = goal = 0;
+      else if (speed>0.01) goal = Math.atan2(-dx,-dz)-view;
+      const delta = Math.atan2(Math.sin(goal-facing),Math.cos(goal-facing));
+      const limit = dt*11;
+      facing += T.MathUtils.clamp(delta*(1-Math.exp(-dt*21)),-limit,limit);
+      const blend = 1-Math.exp(-dt*15);
+      weight += (Math.min(1,speed/0.85)-weight)*blend;
+      if (speed>0.01) {
+        const yaw = view+facing;
+        forward = (-Math.sin(yaw)*dx-Math.cos(yaw)*dz)/distance;
+        lateral = (Math.cos(yaw)*dx-Math.sin(yaw)*dz)/distance;
+        run += (T.MathUtils.smoothstep(speed,2.5,5.5)-run)*blend;
+        // Cap cadence during sprints and speed boosts.
+        cycle = (cycle+Math.min(1.95*dt,distance/(1.65+1.72*run)))%1;
+      }
+    }
+    figure.group.rotation.y = view+facing;
+    figure.animate(0,pitch,aiming);
+    if (weight<0.001) return;
+    const phase = cycle*2*Math.PI;
+    const stance = 0.46-0.23*run;
+    const reach = (1.65+1.72*run)*stance*0.5;
+    const sway = 0.022*Math.sin(phase)*weight;
+    const drop = (0.059+0.045*Math.cos(phase*2)+0.018*run)*weight;
+    const swing = Math.sin(Math.PI*stance-phase)*weight;
+    torso.position.y -= drop;
+    torso.position.x += sway;
+    torso.rotation.x = -weight*(0.028+0.1*run);
+    torso.rotation.y = swing*forward*0.095;
+    head.position.y -= drop*0.85;
+    head.position.x += sway*0.65;
+    head.position.z += torso.rotation.x*0.52;
+    // Head leads the shoulders during a change of direction.
+    head.rotation.y = 0.26*Math.sin(goal-facing);
+    torso.rotation.y += head.rotation.y*0.48;
+    for (const {leg,knee,ankle,arm,elbow,sign} of limbs) {
+      const t = (cycle+(sign>0?0:0.5))%1;
+      const recovery = Math.max(0,(t-stance)/(1-stance));
+      // Travel backwards at ground speed during contact, then clear the
+      // surface and bring the foot through to the next heel strike.
+      // Match ground velocity on either side of toe-off and heel strike.
+      const travel = (1.65+1.72*run)*(1-stance);
+      const through = -Math.cos(recovery*Math.PI)*reach
+        -travel*recovery*(1-recovery)*(1-2*recovery);
+      const along = weight*(t<stance ? reach*(1-2*t/stance) : through);
+      const lift = weight*(0.105+0.2*run)*Math.sin(recovery*Math.PI)**2;
+      leg.position.y -= drop;
+      leg.position.x += sway;
+      const side = lateral*along*0.66-sway;
+      // The foot rolls off its toes at the limit of the leg's reach.
+      const vertical = Math.min(0.80-drop-lift,Math.sqrt(Math.max(0.01,
+        0.8**2-side**2-(forward*along)**2)));
+      const down = Math.hypot(vertical,side);
+      // Two-bone solve from the hip to the ankle. The shoe rotates
+      // separately so its sole stays level while the knee flexes.
+      const z = forward*along;
+      const d = T.MathUtils.clamp(Math.hypot(down,z),0.101,0.8);
+      const bend = Math.acos(T.MathUtils.clamp((d*d-0.45**2-0.35**2)/(2*0.45*0.35),-1,1));
+      leg.rotation.order = "ZXY";
+      leg.rotation.z = Math.atan2(side,vertical);
+      leg.rotation.x = Math.atan2(z,down)+Math.atan2(0.35*Math.sin(bend),0.45+0.35*Math.cos(bend));
+      knee.rotation.x = -bend;
+      ankle.rotation.x = bend-leg.rotation.x-lift*1.2;
+      ankle.rotation.z = -leg.rotation.z;
+      arm.position.y -= drop;
+      arm.position.x += sway;
+      arm.position.z += torso.rotation.x*0.54 + sign*torso.rotation.y*0.18;
+      if (arm.rotation.x===0) {
+        const pump = -sign*forward*swing;
+        const flex = weight*(0.27+0.96*run)+pump*(0.11+0.17*run);
+        arm.rotation.x = pump*(0.39+0.35*run)-flex*0.47;
+        arm.rotation.z = -sign*weight*(0.042+0.055*run);
+        arm.rotation.y = -sign*weight*(0.07+0.12*run);
+        elbow.rotation.x = flex;
+      }
+    }
+  };
+}

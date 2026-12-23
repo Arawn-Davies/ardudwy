@@ -112,7 +112,7 @@ export type Vehicle = {
 };
 
 /** Metres: a car in the traffic, seen as a circle (you and your car are pushed clear of it). */
-export const TRAFFIC_RADIUS = 1.3;
+export const TRAFFIC_RADIUS = 1.6; // (a 4.3 m family car: 1.3 was the 3.3 m one's)
 /** Metres a second (about 30 mph): rammed faster than this by an indestructible car, a car is wrecked. */
 export const RAM_FAST = 13.4;
 /** Seconds a shoved car stands where it was shoved before it drives on. */
@@ -190,12 +190,13 @@ export function stepTraffic(vs: Vehicle[], g: DriveGraph, dt: number, rand: () =
     const consider = (x: number, z: number, extra: number) => {
       const ax = x - me.x;
       const az = z - me.z;
+      if (ax * ax + az * az > LOOK * LOOK + LANE_HALF * LANE_HALF) return;
       const ahead = ax * fx + az * fz;
       const across = Math.abs(-ax * fz + az * fx);
       if (ahead > 0.5 && ahead < LOOK && across < LANE_HALF) gap = Math.min(gap, ahead - extra);
     };
     poses.forEach((p, j) => {
-      if (j === i) return;
+      if (j === i || Math.abs(p.x - me.x) > LOOK + LANE_HALF || Math.abs(p.z - me.z) > LOOK + LANE_HALF) return;
       // only cars going our way, or stopped, hold us up (oncoming ones are in the other lane anyway)
       if (Math.cos(p.heading - me.heading) > 0.3 || vs[j].speed < 0.5) consider(p.x, p.z, 4);
     });

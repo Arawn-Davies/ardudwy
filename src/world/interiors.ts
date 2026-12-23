@@ -1,3 +1,4 @@
+import { around, spatialCells } from "./spatialCells";
 import * as THREE from "three";
 import { type Building, rectangleOf, roofOf } from "./buildings";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -75,11 +76,13 @@ export function keepInside(x: number, z: number, radius: number, points: number[
   return p;
 }
 
+const nearbyDoors = spatialCells<Building>(64, (b) => b.door ? around(b.door[0], b.door[1], DOOR_REACH) : undefined);
+
 /** The building whose door is within reach of (x, z), if any. */
 export function doorNear(x: number, z: number, buildings: Building[]): Building | undefined {
   let best: Building | undefined;
   let bestD = DOOR_REACH;
-  for (const b of buildings) {
+  for (const b of nearbyDoors(buildings, x, z)) {
     if (!b.door) continue;
     const d = Math.hypot(b.door[0] - x, b.door[1] - z);
     if (d <= bestD) {

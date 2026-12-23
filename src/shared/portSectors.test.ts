@@ -43,3 +43,29 @@ test("a sector indexed into the held indices a few footprints at a time, then le
   job.undo();
   for (const m of [held.all.chunks, held.all.fine, held.fences, held.tops.cells, held.grounded.chunks, held.spans]) expect(m.size).toBe(0);
 });
+
+test("sector decoding can be cancelled before indexing and restarted", async () => {
+  const { setSectors, addSector, dropSector, sectorWork } = await import("./port");
+  setSectors(JSON.stringify({ size: 4096, list: [[0, 0]] }), 4000);
+  const empty = new ArrayBuffer(4);
+  addSector("0_0", empty, "{}", "[]", "{}");
+  dropSector("0_0");
+  expect(sectorWork(0)).toBe(false);
+  addSector("0_0", empty, "{}", "[]", "{}");
+  expect(sectorWork(0)).toBe(true);
+  expect(sectorWork(0)).toBe(false);
+  dropSector("0_0");
+  expect(sectorWork(0)).toBe(true);
+});
+
+test("distant flight terrain does not rebuild traffic until streets come within reach", async () => {
+  const { setSectors, sectorUpdate, addSector, dropSector, sectorWork } = await import("./port");
+  setSectors(JSON.stringify({size:4096, list:[[1,0]]}), 4000);
+  expect(JSON.parse(sectorUpdate(100, 0)).fetch).toEqual(["1_0"]);
+  addSector("1_0", new ArrayBuffer(4), "{}", "[]", "{}");
+  expect(sectorWork(0)).toBe(false);
+  sectorUpdate(2800, 0);
+  expect(sectorWork(0)).toBe(true);
+  dropSector("1_0");
+  expect(sectorWork(0)).toBe(true);
+});

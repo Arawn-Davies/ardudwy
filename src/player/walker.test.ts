@@ -79,7 +79,7 @@ test("the follow camera sits behind and above the walker, looking where they fac
   const cam = followCamera(new THREE.Vector3(100, 10, 50), 0, 0, 5);
   expect(cam.x).toBeCloseTo(100);
   expect(cam.z).toBeCloseTo(55); // 5 m south of a walker facing north
-  expect(cam.y).toBeCloseTo(11.3); // just above head height
+  expect(cam.y).toBeCloseTo(11.6); // at a life-size walker's eyes, 1.6 m
 });
 
 test("looking down raises the follow camera above the walker", () => {
@@ -215,4 +215,14 @@ test("riding a bus or coach, the camera clears the whole vehicle, behind and abo
   const cam = chaseCamera(new THREE.Vector3(0, 10, 0), 0, 0, RIDE_DISTANCE, RIDE_LIFT);
   expect(cam.z).toBeGreaterThanOrEqual(14); // (a coach is 12 m long: from its middle, well behind its back)
   expect(cam.y - 10).toBeGreaterThanOrEqual(3.5); // (over its roof)
+});
+
+test("orbiting to the front centres the face without turning the walker", () => {
+  const w = standing();
+  const front = followCamera(w.pos, 0, 0, 4.5, 0.9, Math.PI);
+  expect(front.x).toBeCloseTo(0);
+  expect(front.z).toBeLessThan(-2);
+  stepWalker(w, { ...idle, forward: 1 }, 0, 0.1, flat);
+  expect(w.pos.z).toBeLessThan(0);
+  expect(w.pos.x).toBeCloseTo(0);
 });

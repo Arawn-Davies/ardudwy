@@ -3,8 +3,8 @@ import { type ObstacleIndex, eachNear } from "../world/obstacles";
 type V3 = { x: number; y: number; z: number };
 export type Hit = { kind: "person" | "wall" | "ground" | "nothing"; index?: number; distance: number };
 
-const BODY_RADIUS = 0.22;
-const BODY_HEIGHT = 1.1; // people are drawn at 0.6 of life size
+const BODY_RADIUS = 0.35;
+const BODY_HEIGHT = 1.8; // people are life-size (npc/human.ts FIGURE_SCALE)
 const GROUND_STEP = 1; // metres between checks against the terrain
 
 /** Footprint edges near the 2D segment (x0, z0)-(x1, z1). */

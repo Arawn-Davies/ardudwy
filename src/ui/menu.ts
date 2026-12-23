@@ -38,6 +38,9 @@ const CSS = `
 .amenu .page { display:none; flex-direction:column; align-items:stretch; width:min(720px,94vw); max-height:90vh;
   background:rgba(14,18,22,.78); border:1px solid rgba(255,255,255,.08); border-radius:14px;
   box-shadow:0 24px 60px rgba(0,0,0,.55); padding:26px 28px 22px; box-sizing:border-box; }
+.amenu.character { background:none; backdrop-filter:none; -webkit-backdrop-filter:none; justify-content:flex-end; }
+.amenu.character .page { width:min(46vw,455px); margin-right:3vw; }
+.amenu.character .btn { font-size:clamp(11px,1.6vw,15px); }
 .amenu .page.on { display:flex; }
 .amenu h1 { margin:0 0 4px; font-size:30px; font-weight:800; letter-spacing:.02em; }
 .amenu h1::after, .amenu h2::after { content:""; display:block; width:56px; height:3px; margin-top:10px; border-radius:2px; background:#c8102e; }
@@ -143,6 +146,7 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
   let shownId = "";
   const draw = () => {
     const page: MenuPage | undefined = model.current();
+    root.classList.toggle("character", page?.id === "character");
     root.style.display = page ? "flex" : "none";
     if (!page) {
       shownId = "";
@@ -229,6 +233,7 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
   model.onChange(draw);
 
   return {
+    model,
     isOpen: model.isOpen,
     open: () => model.open(),
     close: () => model.close(),

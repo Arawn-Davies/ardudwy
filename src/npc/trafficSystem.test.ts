@@ -46,3 +46,21 @@ test("given the roads again (a sector come or gone), the traffic keeps its cars 
   after.forEach((p, i) => expect(Math.hypot(p.x - before[i].x, p.z - before[i].z)).toBeLessThan(51));
   step(); // (and it drives on)
 });
+
+test("the traffic's cars are life-size family cars, about 4.3 m long and 1.8 m wide, their wheels and lamps on them", async () => {
+  const THREE = await import("three");
+  const { trafficShapes } = await import("./trafficSystem");
+  const { body, wheels, lamps } = trafficShapes();
+  const box = (g: import("three").BufferGeometry) => (g.computeBoundingBox(), g.boundingBox!.clone());
+  const b = box(body), w = box(wheels), l = box(lamps);
+  const size = b.getSize(new THREE.Vector3());
+  expect(size.z).toBeGreaterThan(4.2);
+  expect(size.z).toBeLessThan(4.45);
+  expect(size.x).toBeGreaterThan(1.72);
+  expect(size.x).toBeLessThan(1.88);
+  expect(w.min.y).toBeCloseTo(0, 2); // (the tyres on the road)
+  expect(w.min.z).toBeGreaterThan(b.min.z + 0.5); // (the wheels under the body, not off its ends)
+  expect(w.max.z).toBeLessThan(b.max.z - 0.5);
+  expect(l.min.z).toBeLessThan(b.min.z + 0.03); // (the headlamps at the nose, not inside it)
+  expect(l.min.z).toBeGreaterThan(b.min.z - 0.05);
+});

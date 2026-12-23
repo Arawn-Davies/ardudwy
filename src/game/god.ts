@@ -3,7 +3,7 @@
  * Nothing here applies until `on` is set. Kept in the browser between visits.
  */
 
-export type GodWeather = "any" | "clear" | "cloudy" | "rain" | "fog";
+export type GodWeather = "any" | "clear" | "cloudy" | "rain" | "fog" | "snow" | "thunderstorm";
 
 export type GodState = {
   /** The master switch: none of the rest applies while it's off. */
@@ -13,6 +13,7 @@ export type GodState = {
   /** Sanity never falls. */
   infiniteSanity: boolean;
   /** The magazine never runs down. */
+  infiniteMoney: boolean;
   infiniteAmmo: boolean;
   /** No wait between shots or swings. */
   rapidFire: boolean;
@@ -26,6 +27,8 @@ export type GodState = {
   timeScale: number;
   /** Walking and running speed, times. */
   walkPace: number;
+  /** The free camera's flying speed (fly mode), times. */
+  flySpeed: number;
   /** Every vehicle's engine power, times (top speed rises with it): cars, bikes, motorbikes and aircraft. */
   carPower: number;
   /** Traffic on the roads, times the usual for the hour. */
@@ -38,6 +41,7 @@ export const GOD_DEFAULTS: GodState = {
   on: false,
   infiniteHealth: true, // (God Mode on means nothing kills you, unless you turn this off)
   infiniteSanity: false,
+  infiniteMoney: false,
   infiniteAmmo: false,
   rapidFire: false,
   wantedLock: -1,
@@ -45,6 +49,7 @@ export const GOD_DEFAULTS: GodState = {
   infiniteNitrous: false,
   timeScale: 1,
   walkPace: 1,
+  flySpeed: 1,
   carPower: 1,
   traffic: 1,
   weather: "any",
@@ -53,12 +58,13 @@ export const GOD_DEFAULTS: GodState = {
 export const LIMITS = {
   timeScale: [0, 60],
   walkPace: [0.25, 8],
+  flySpeed: [0.25, 20],
   carPower: [0.25, 8],
   traffic: [0, 3],
   wantedLock: [-1, 5],
 } as const;
 
-const WEATHERS: GodWeather[] = ["any", "clear", "cloudy", "rain", "fog"];
+const WEATHERS: GodWeather[] = ["any", "clear", "cloudy", "rain", "fog", "snow", "thunderstorm"];
 
 /** Where God Mode's switches are kept. */
 export const GOD_KEY = "ardudwy-god";
@@ -81,6 +87,7 @@ export function parseGod(text: string | null): GodState {
     on: flag("on"),
     infiniteHealth: flag("infiniteHealth"),
     infiniteSanity: flag("infiniteSanity"),
+    infiniteMoney: flag("infiniteMoney"),
     infiniteAmmo: flag("infiniteAmmo"),
     rapidFire: flag("rapidFire"),
     wantedLock: Math.round(num("wantedLock")),
@@ -88,6 +95,7 @@ export function parseGod(text: string | null): GodState {
     infiniteNitrous: flag("infiniteNitrous"),
     timeScale: num("timeScale"),
     walkPace: num("walkPace"),
+    flySpeed: num("flySpeed"),
     carPower: num("carPower"),
     traffic: num("traffic"),
     weather: WEATHERS.includes(o.weather as GodWeather) ? (o.weather as GodWeather) : "any",

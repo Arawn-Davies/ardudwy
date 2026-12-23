@@ -11,6 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .parallel import parallel_map
+
 from .config import WorldConfig
 from .grid import bng_to_world, on_tiles
 from .roads import EDGE_MARGIN, road_kind, tile_extent
@@ -107,24 +109,71 @@ def _clear_of_roads(e: np.ndarray, n: np.ndarray, segs: np.ndarray, clearance: f
     return keep
 
 
-def build_vegetation(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> dict:
-    """{"trees": [(x, z, height)], "bushes": [...]} in world metres, inside the tiles."""
+# bytes one wood's reading holds at its biggest (a forest's box at 1 m: two rasters and the canopy, about 2 GB for the
+# largest, 72 km²): as many read at once as the memory free holds
+WOOD_PEAK = 2 * 2**30
+_PLANT: dict = {}
+
+
+def _plant_job(way):
+    c = _PLANT
+    cfg, (lo_x, lo_z, hi_x, hi_z), (lo_e, lo_n, hi_e, hi_n) = c["cfg"], c["box"], c["bng"]
+    kind = _kind(way["tags"])
+    pts = [tuple(p) for p in way["points"]]
+    if kind is None or len(pts) < 4 or pts[0] != pts[-1]:
+        return None
+    es, ns = [p[0] for p in pts], [p[1] for p in pts]
+    if max(es) < lo_e or min(es) > hi_e or max(ns) < lo_n or min(ns) > hi_n:
+        return None  # (wholly outside the tiles: every plant would be dropped, so the LiDAR round it isn't read)
+    rule = TREE if kind == "trees" else BUSH
+    out = []
+    for e, n, h in _plant(way["id"], pts, rule, c["dsm"], c["dtm"], c["roads"], [[tuple(p) for p in h] for h in way.get("holes", [])]):
+        x, z = bng_to_world(e, n, cfg)
+        if lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg):
+            out.append((round(x, 2), round(z, 2), round(h, 2)))
+    return kind, out
+
+
+def _packed_job(way):
+    got = _plant_job(way)
+    return got and (got[0], pack(got[1]))
+
+
+def _planted(job, snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> list:
+    """`job` (_plant_job, or _packed_job) done for each wood and scrub, in the order of their ids."""
+    from .parallel import workers_wanted
+    from .roofs import _memory_free
+
     x_min, z_min, x_max, z_max = tile_extent(cfg)
     lo_x, lo_z = x_min + EDGE_MARGIN, z_min + EDGE_MARGIN
     hi_x, hi_z = x_max - EDGE_MARGIN, z_max - EDGE_MARGIN
+    # (the tiles' box in BNG: x east is E, z south is N falling)
+    bng = (cfg.origin_e + lo_x, cfg.origin_n - hi_z, cfg.origin_e + hi_x, cfg.origin_n - lo_z)
+    _PLANT.clear()
+    _PLANT.update(cfg=cfg, box=(lo_x, lo_z, hi_x, hi_z), bng=bng, dsm=dsm, dtm=dtm, roads=_road_segments(snapshot))
+    ways = [w for w in sorted(snapshot["ways"], key=lambda w: w["id"]) if _kind(w["tags"]) is not None]
+    # each wood a read of the LiDAR round it: a region's 45,000 on all the cores memory allows, in order (parallel.py)
+    free = _memory_free()
+    workers = workers_wanted() if free is None else max(1, min(workers_wanted(), free // WOOD_PEAK))
+    return [got for got in parallel_map(job, ways, workers, chunksize=16, fork=True) if got is not None]
+
+
+def build_vegetation(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> dict:
+    """{"trees": [(x, z, height)], "bushes": [...]} in world metres, inside the tiles."""
     out: dict[str, list] = {"trees": [], "bushes": []}
-    roads = _road_segments(snapshot)
-    for way in sorted(snapshot["ways"], key=lambda w: w["id"]):
-        kind = _kind(way["tags"])
-        pts = [tuple(p) for p in way["points"]]
-        if kind is None or len(pts) < 4 or pts[0] != pts[-1]:
-            continue
-        rule = TREE if kind == "trees" else BUSH
-        for e, n, h in _plant(way["id"], pts, rule, dsm, dtm, roads, [[tuple(p) for p in h] for h in way.get("holes", [])]):
-            x, z = bng_to_world(e, n, cfg)
-            if lo_x <= x <= hi_x and lo_z <= z <= hi_z and on_tiles(x, z, cfg):
-                out[kind].append((round(x, 2), round(z, 2), round(h, 2)))
+    for kind, plants in _planted(_plant_job, snapshot, cfg, dsm, dtm):
+        out[kind].extend(plants)
     return out
+
+
+def packed_vegetation(snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path) -> dict[str, bytes]:
+    """build_vegetation's plants as the world's files hold them (`pack`), each wood's packed where it's planted: the
+    six counties' 40 million are 0.5 GB so, and over 5 GB as Python's numbers."""
+    got = _planted(_packed_job, snapshot, cfg, dsm, dtm)
+    return {kind: b"".join(p for k, p in got if k == kind) for kind in ("trees", "bushes")}
+
+
+PLANT_BYTES = 12
 
 
 def pack(plants: list) -> bytes:

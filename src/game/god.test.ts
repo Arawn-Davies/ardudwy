@@ -26,7 +26,7 @@ test("saved god settings are read back, and anything out of range is pulled back
 test("nonsense gives the defaults", () => {
   expect(parseGod("nope")).toEqual(GOD_DEFAULTS);
   expect(parseGod(null)).toEqual(GOD_DEFAULTS);
-  expect(parseGod(JSON.stringify({ weather: "snow", infiniteHealth: "yes" }))).toEqual(GOD_DEFAULTS);
+  expect(parseGod(JSON.stringify({ weather: "unknown", infiniteHealth: "yes" }))).toEqual(GOD_DEFAULTS);
 });
 
 test("time can be frozen or run very fast; you and the car can be very quick", () => {
@@ -55,4 +55,11 @@ test("indestructible vehicles: the damage is undone (before anything reads it: n
   expect(car.damage).toBe(100);
   keepIntact({ ...GOD_DEFAULTS, on: true, noCarDamage: true }, car);
   expect(car.damage).toBe(0);
+});
+
+test("God Mode's fly speed: once by default, kept within its limits", () => {
+  expect(GOD_DEFAULTS.flySpeed).toBe(1);
+  expect(parseGod(JSON.stringify({ flySpeed: 999 })).flySpeed).toBe(LIMITS.flySpeed[1]);
+  expect(parseGod(JSON.stringify({ flySpeed: 4 })).flySpeed).toBe(4);
+  expect(LIMITS.flySpeed[1]).toBeGreaterThanOrEqual(10);
 });

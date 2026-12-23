@@ -79,9 +79,9 @@ export function createBoats(add: (o: THREE.Object3D) => void) {
       return { x: boat.x - fx * s.z * L, y: boat.y + s.y, z: boat.z - fz * s.z * L, heading: boat.heading };
     },
     /** The camera behind boat `i` and over it, turned to `yaw`. */
-    camera(i: number, yaw: number, pitch: number): THREE.Vector3 {
+    camera(i: number, yaw: number, pitch: number, zoom = 1): THREE.Vector3 {
       const { boat } = list[i], L = BOATS[boat.kind].length;
-      return chaseCamera({ x: boat.x, y: boat.y + 1, z: boat.z }, yaw, pitch, L * 1.3 + 5, 1.5);
+      return chaseCamera({ x: boat.x, y: boat.y + 1, z: boat.z }, yaw, pitch, (L * 1.3 + 5) * zoom, 1.5);
     },
   };
 }

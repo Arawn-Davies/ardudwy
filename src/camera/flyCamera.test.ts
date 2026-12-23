@@ -113,3 +113,10 @@ test("flying free on a controller (the web game's pad, sent as keys): the stick 
   expect(flyInput(new Set(["ShiftLeft"]), { x: 0, y: 0 }, fromPad)).toEqual({ forward: 0, right: 0, up: 0, boost: true });
   expect(flyInput(new Set(), { x: 0.5, y: 1 }, new Set())).toEqual({ forward: 1, right: 0.5, up: 0, boost: false });
 });
+
+test("the free camera flies at God Mode's fly speed: twice it, twice as far", () => {
+  const a = new THREE.Vector3(), b = new THREE.Vector3();
+  stepFly(a, 0, 0, { forward: 1, right: 0, up: 0, boost: false }, 1);
+  stepFly(b, 0, 0, { forward: 1, right: 0, up: 0, boost: false, pace: 2 }, 1);
+  expect(b.z).toBeCloseTo(a.z * 2);
+});

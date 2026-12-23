@@ -35,7 +35,7 @@ else()
 endif()
 
 add_library(core STATIC
-  core/src/app.cpp core/src/geometry.cpp core/src/looks.cpp core/src/map.cpp core/src/pack.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/splash.cpp core/src/text.cpp
+  core/src/app.cpp core/src/geometry.cpp core/src/looks.cpp core/src/map.cpp core/src/mapshapes.cpp core/src/pack.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/splash.cpp core/src/text.cpp
   ${GLAD_SOURCE})
 if(ARDUDWY_DESKTOP_GL)
   target_compile_definitions(core PUBLIC ARDUDWY_DESKTOP_GL)

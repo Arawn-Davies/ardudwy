@@ -30,9 +30,30 @@ export function createLampPools(add: (o: THREE.Object3D) => void, ground: (x: nu
     mesh.visible = false;
     mesh.frustumCulled = false;
     mesh.userData.cullRadius = 1e9; // (the port's movers: never left out as a whole; each copy is near you)
+    mesh.userData.still = true;
     add(mesh);
     return mesh;
   });
+  // the lamps themselves, posts and heads (the web game's, main.ts placeLamps): the heads lit after dark
+  const post = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.09, 6, 6).translate(0, 3, 0), new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.7 }), CAPACITY);
+  post.name = "lamps:posts";
+  const head = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.5, 0.15, 0.25).translate(0, 6, 0),
+    new THREE.MeshStandardMaterial({ color: 0x777064, emissive: 0xffc070 }), // (emissive: the ports light it after dark)
+    CAPACITY,
+  );
+  head.name = "lamps:heads";
+  // and round each head after dark, a glow (the web game's glow points): warm, see-through, unlit
+  const glow = new THREE.InstancedMesh(new THREE.SphereGeometry(0.7, 10, 8).translate(0, 5.95, 0), new THREE.MeshBasicMaterial({ color: 0xffc98a, transparent: true, opacity: 0.45, depthWrite: false }), CAPACITY);
+  glow.name = "lamps:glow";
+  glow.visible = false;
+  for (const m of [post, head, glow]) {
+    m.count = 0;
+    m.frustumCulled = false;
+    m.userData.cullRadius = 1e9;
+    m.userData.still = true; // (the ports send their copies again only when placed again: port.ts moversFrame)
+    add(m);
+  }
   let lamps: { x: number; z: number }[] = [];
   let at = { x: Infinity, z: Infinity };
   const m = new THREE.Matrix4();
@@ -45,18 +66,26 @@ export function createLampPools(add: (o: THREE.Object3D) => void, ground: (x: nu
     /** Each frame: shown after dark (`on`), round (x, z). */
     update(x: number, z: number, on: boolean) {
       for (const r of rings) r.visible = on;
-      if (!on || Math.hypot(x - at.x, z - at.z) < REPICK) return;
+      glow.visible = on;
+      if (Math.hypot(x - at.x, z - at.z) < REPICK) return;
       at = { x, z };
       let n = 0;
-      for (const l of lamps) {
+      // the ones in reach, nearest first (more than it can draw, in a dense town: the far ones go)
+      const near = lamps.filter((l) => Math.hypot(l.x - x, l.z - z) <= POOL_REACH);
+      if (near.length > CAPACITY) near.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+      for (const l of near) {
         if (n >= CAPACITY) break;
-        if (Math.hypot(l.x - x, l.z - z) > POOL_REACH) continue;
         // (over the natively draped road and ground, which stand a little above the ground's own height)
-        m.makeTranslation(l.x, ground(l.x, l.z) + POOL_LIFT, l.z);
+        const y = ground(l.x, l.z);
+        m.makeTranslation(l.x, y + POOL_LIFT, l.z);
         for (const r of rings) r.setMatrixAt(n, m);
+        m.makeTranslation(l.x, y, l.z);
+        post.setMatrixAt(n, m);
+        head.setMatrixAt(n, m);
+        glow.setMatrixAt(n, m);
         n++;
       }
-      for (const r of rings) {
+      for (const r of [...rings, post, head, glow]) {
         r.count = n;
         r.instanceMatrix.needsUpdate = true;
       }

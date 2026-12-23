@@ -102,11 +102,11 @@ export const ROAD_SURFACE: Surface = { grip: 0.9, rolling: 0.25 };
 export const GROUND_SURFACE: Surface = { grip: 0.45, rolling: 1.2 };
 
 /** Metres: how wide a car is, for keeping clear of walls. */
-export const CAR_RADIUS = 0.9;
+export const CAR_RADIUS = 1.15;
 /** Metres the camera trails the car. */
-export const CHASE_DISTANCE = 9.5; // (6.5 was close enough that the bonnet hid the road ahead)
-export const WHEELBASE = 1.9; // metres: a small hatchback
-export const TRACK = 1.13;
+export const CHASE_DISTANCE = 11; // (6.5 was close enough that the bonnet hid the road ahead; 9.5 the 2.9 m car)
+export const WHEELBASE = 2.43; // metres: a small hatchback, a Micra's
+export const TRACK = 1.47;
 const ENGINE = 5.2; // metres per second squared in low gear: enough to pull up a 45% hill
 // Above about 25 mph the engine's power, not its low gearing, is the limit, so
 // acceleration falls away as speed rises: about 8 s to 60 mph, 90 mph flat out.

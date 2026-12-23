@@ -184,6 +184,7 @@ def test_recovery_searches_each_detailed_area_not_the_box_round_them_all(cfg, ra
         return real(dsm, dtm, window, mapped, avoid, inner)
 
     monkeypatch.setattr(roofs, "find_unmapped_buildings", spy)
+    monkeypatch.setenv("ARDUDWY_WORKERS", "1")  # (the spy sees the searches in this process, not in forked workers)
     e0, n0 = cfg.origin_e, cfg.origin_n
     split = replace(cfg, areas=((e0 - 300, n0 - 300, e0 + 8, n0 + 300), (e0 - 2, n0 - 300, e0 + 300, n0 + 300)))
     out = build_buildings(snap(way(8, square(40, 40), building="yes")), split, *rasters, recover=True)
@@ -280,3 +281,29 @@ def test_the_buildings_made_on_several_cores_are_the_ones_made_on_one(cfg, raste
         monkeypatch.setenv("ARDUDWY_WORKERS", str(n))
         out[n] = build_buildings(s, cfg, *rasters)
     assert len(out[1]) >= 2 and out[3] == out[1]
+
+
+def test_resume_after_measurement_interruption(cfg, rasters, tmp_path, monkeypatch):
+    from ardudwy_pipeline import buildings
+    monkeypatch.setenv("ARDUDWY_WORKERS", "1")
+    calls = []
+    def measure(w):
+        calls.append(w["id"])
+        if len(calls) == 1025:
+            raise RuntimeError("interrupted")
+        return {"id": w["id"]}
+    monkeypatch.setattr(buildings, "_one_building", measure)
+    monkeypatch.setattr(buildings, "find_unmapped_buildings_in_areas", lambda *a, **kw: [])
+    snapshot = snap(*(way(i, square(0, 0), building="house") for i in range(1025)))
+    def run(version):
+        return build_buildings(snapshot, cfg, *rasters, recover=True, cache_root=tmp_path, inputs=["osm", ["dtm"], version])
+    with pytest.raises(RuntimeError):
+        run(1)
+    monkeypatch.setattr(buildings, "find_unmapped_buildings_in_areas", lambda *a, **kw: pytest.fail("repeated roof search"))
+    assert [b["id"] for b in run(1)] == list(range(1025))
+    assert len(calls) == 1026
+    run(2)
+    assert len(calls) == 2051
+    snapshot["ways"][-1]["tags"]["name"] = "Local edit"
+    run(2)
+    assert len(calls) == 2052

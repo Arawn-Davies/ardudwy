@@ -1,6 +1,7 @@
 #include "map.h"
 #include "files.h"
 
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -38,28 +39,27 @@ uniform float uRound;   // 1: clipped to a circle; 0: the whole rectangle
 uniform float uAspect;  // its height over its width
 uniform float uArrow;   // the arrow's scale: its units across the map over the arrow's own (it's ~14 px on screen)
 out vec4 outColour;
-float side(vec2 p, vec2 a, vec2 b) { return (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y); }
-bool within(vec2 p, vec2 a, vec2 b, vec2 c) {
-  float d1 = side(p, a, b), d2 = side(p, b, c), d3 = side(p, c, a);
-  return !((d1 < 0.0 || d2 < 0.0 || d3 < 0.0) && (d1 > 0.0 || d2 > 0.0 || d3 > 0.0));
+// how far inside a triangle, from its nearest edge (less than 0: outside it)
+float inside(vec2 p, vec2 a, vec2 b, vec2 c) {
+  vec2 ab = normalize(b - a), bc = normalize(c - b), ca = normalize(a - c);
+  return min(min(dot(p - a, vec2(-ab.y, ab.x)), dot(p - b, vec2(-bc.y, bc.x))), dot(p - c, vec2(-ca.y, ca.x)));
 }
 void main() {
-  float r = length(vLocal);
-  if (uRound > 0.5 && r > 1.0) discard;
+  float r = length(vLocal), pixel = fwidth(vLocal.x);
+  float cover = uRound > 0.5 ? clamp((1.0 - r) / pixel + 0.5, 0.0, 1.0) : 1.0;
+  if (cover <= 0.0) discard;
   vec2 px = uCentre + vec2(vLocal.x, vLocal.y * uAspect) * uSpan * 0.5;
   vec3 c = (px.x < 0.0 || px.y < 0.0 || px.x > uSize.x || px.y > uSize.y) ? vec3(0.184, 0.29, 0.165) : texture(uMap, px / uSize).rgb;
   // you: an arrow pointing the way you face (north up), white with a dark edge
   float s = sin(uHeading), co = cos(uHeading);
   vec2 l = vec2(vLocal.x - uYou.x, (vLocal.y - uYou.y) * uAspect);
   vec2 q = vec2(co * l.x - s * l.y, s * l.x + co * l.y) * uArrow;
-  vec2 a = vec2(0.0, -1.0), b = vec2(0.7, 0.8), d = vec2(-0.7, 0.8);
-  bool inside = within(q, a, b, d);
-  bool edge = !inside && within(q * 0.8, a, b, d);
-  if (inside) c = vec3(1.0);
-  else if (edge) c = vec3(0.1);
+  float d = inside(q, vec2(0.0, -1.0), vec2(0.7, 0.8), vec2(-0.7, 0.8)), aa = pixel * uArrow;
+  c = mix(c, vec3(0.1), clamp((d + 0.17) / aa + 0.5, 0.0, 1.0));
+  c = mix(c, vec3(1.0), clamp(d / aa + 0.5, 0.0, 1.0));
   // the rim
-  if (uRound > 0.5 && r > 0.97) c = mix(c, vec3(1.0), 0.6);
-  outColour = vec4(c, 1.0);
+  if (uRound > 0.5) c = mix(c, vec3(1.0), 0.6 * clamp((r - 0.97) / pixel + 0.5, 0.0, 1.0));
+  outColour = vec4(c, cover);
 }
 )";
 
@@ -118,6 +118,7 @@ MapView::MapView(const std::string& dir) {
   glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
   glBindVertexArray(0);
   std::printf("map: %d x %d\n", w_, h_);
+  shapes_ = std::make_unique<MapShapes>(dir);
 }
 
 MapView::~MapView() {
@@ -133,27 +134,37 @@ void MapView::draw(int width, int height, float right, float top, float size, fl
 
 void MapView::drawRect(int width, int height, float x0, float y0, float w, float h, bool round, float cx, float cz, float range, float mx, float mz, float heading) {
   if (!texture_) return;
+  // from its shapes, to the pixel (so on whole ones); else the picture's part of it
+  const float px = std::round(x0), py = std::round(y0), pw = std::round(w), ph = std::round(h);
+  unsigned texture = shapes_->draw(round ? 0 : 1, cx, cz, range, int(pw), int(ph), float(height) / 720.0f, {texture_, w_, h_, scale_, x0_, z0_});
+  const bool sharp = texture != 0;
+  if (sharp) x0 = px, y0 = py, w = pw, h = ph;
+  else texture = texture_;
   glDisable(GL_DEPTH_TEST);
   glDisable(GL_CULL_FACE);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
   glUseProgram(program_);
   glUniform4f(glGetUniformLocation(program_, "uRect"), x0, y0, w, h);
   glUniform2f(glGetUniformLocation(program_, "uScreen"), float(width), float(height));
-  glUniform2f(glGetUniformLocation(program_, "uCentre"), (cx - x0_) * scale_, (cz - z0_) * scale_);
-  glUniform2f(glGetUniformLocation(program_, "uSize"), float(w_), float(h_));
-  glUniform1f(glGetUniformLocation(program_, "uSpan"), range * scale_);
+  glUniform2f(glGetUniformLocation(program_, "uCentre"), sharp ? w / 2 : (cx - x0_) * scale_, sharp ? h / 2 : (cz - z0_) * scale_);
+  glUniform2f(glGetUniformLocation(program_, "uSize"), sharp ? w : float(w_), sharp ? h : float(h_));
+  glUniform1f(glGetUniformLocation(program_, "uSpan"), sharp ? w : range * scale_);
   glUniform1f(glGetUniformLocation(program_, "uHeading"), heading);
   glUniform2f(glGetUniformLocation(program_, "uYou"), (mx - cx) / (range / 2), (mz - cz) / (range / 2 * h / w));
   glUniform1f(glGetUniformLocation(program_, "uRound"), round ? 1.0f : 0.0f);
   glUniform1f(glGetUniformLocation(program_, "uAspect"), h / w);
-  // the arrow the same size on screen whatever the map's size (about 14 px at 720 high): on the large map it
+  // the arrow the same size on screen whatever the map's size (at 720 high): on the large map it
   // was a fraction of the map, and huge
-  glUniform1f(glGetUniformLocation(program_, "uArrow"), (w / 2) / (14.0f * float(height) / 720.0f));
+  // (the corner map's smaller, not to hide the street you're in)
+  glUniform1f(glGetUniformLocation(program_, "uArrow"), (w / 2) / ((round ? 9.0f : 12.0f) * float(height) / 720.0f));
   glUniform1i(glGetUniformLocation(program_, "uMap"), 0);
   glActiveTexture(GL_TEXTURE0);
-  glBindTexture(GL_TEXTURE_2D, texture_);
+  glBindTexture(GL_TEXTURE_2D, texture);
   glBindVertexArray(vao_);
   glDrawArrays(GL_TRIANGLES, 0, 6);
   glBindVertexArray(0);
+  glDisable(GL_BLEND);
   glEnable(GL_DEPTH_TEST);
   glEnable(GL_CULL_FACE);
 }

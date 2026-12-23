@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { expect, test } from "vitest";
 import { CAR_LENGTH, CEILING, FLOOR, INNER_HALF_WIDTH, PLAYER_SEAT, SEAT_HEIGHT, RIDING_NEAR, carPose, keepInCarriage, passengerSeats, ridingCamera, seatInWorld, seatsIn } from "./carriage";
 
@@ -95,4 +96,15 @@ test("a car mesh's own placement is its pose: a seat from it lands where the mes
   expect(got.x).toBeCloseTo(want.x);
   expect(got.y).toBeCloseTo(want.y);
   expect(got.z).toBeCloseTo(want.z);
+});
+
+test("a seated life-size passenger's feet reach the carriage's floor, no lower", async () => {
+  const { buildHumanFigure, SEATED_DROP } = await import("../npc/human");
+  const f = buildHumanFigure(3);
+  f.seat();
+  f.group.position.y = SEAT_HEIGHT - SEATED_DROP;
+  f.group.updateMatrixWorld(true);
+  const feet = new THREE.Box3().setFromObject(f.group).min.y;
+  expect(feet).toBeGreaterThan(FLOOR - 0.03);
+  expect(feet).toBeLessThan(FLOOR + 0.08);
 });

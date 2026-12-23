@@ -123,7 +123,7 @@ const lone = () => {
 test("a walker cannot stand inside a pedestrian", () => {
   const { g, p } = lone();
   const out = avoidPedestrians(0.2, -10, 0.35, [p], g);
-  expect(Math.hypot(out.x - 0, out.z + 10)).toBeCloseTo(0.35 + 0.2);
+  expect(Math.hypot(out.x - 0, out.z + 10)).toBeCloseTo(0.35 + 0.3); // (the walker's radius and a pedestrian's, life-size)
   expect(out.x).toBeGreaterThan(0);
   expect(avoidPedestrians(5, -10, 0.35, [p], g)).toEqual({ x: 5, z: -10 });
 });
@@ -411,4 +411,10 @@ test("a road carrying its walls (the bake's): the walk network uses them, asking
   expect(cache.size).toBe(0);
   const fresh = buildWalkGraph(roads, inside);
   for (let n = 0; n < fresh.count; n++) expect(net.graph.neighbours(net.graph.find(fresh.x(n), fresh.z(n))!).length).toBe(fresh.neighbours(n).length);
+});
+
+test("someone with no way yet (no paths where play started: the named character, stranded) stands, not a crash", () => {
+  const graph = buildWalkGraph([]);
+  const p: Pedestrian = { from: 0, to: 0, t: 0, speed: 1, seed: 1 };
+  expect(() => stepPedestrians([p], graph, 0.1)).not.toThrow();
 });

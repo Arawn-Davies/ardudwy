@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { releaseWreck, setWrecked } from "../world/wreck";
 import { inPoly } from "../world/publicLand";
 import type { Airfield } from "../world/world";
+import { homeField } from "./homeField";
 import { type Aircraft, newAircraft, nozzlesDown } from "./flight";
 import { PLANE_THROWN_OFF, buildPlaneMesh, showGear, spinPropeller, swivelNozzles } from "./planeMesh";
 import { showNitro } from "../player/nitroFx";
@@ -45,6 +46,8 @@ const centroidOf = (p: number[]) => {
  * each draws explosions and fire its own way (`onCrash`).
  */
 export function createAirport(field: Airfield | undefined, airGround: (x: number, z: number) => number, add: (o: THREE.Object3D) => void, remove: (o: THREE.Object3D) => void, nowSeconds: number) {
+  // (the region's own, of all those mapped: Llanbedr, not RAF Valley)
+  if (field) field = homeField(field, AIRFIELD);
   if (field?.runways.length) {
     const main = field.runways.reduce((a, b) => (lineLength(a.points) >= lineLength(b.points) ? a : b)).points;
     const end = main.length - 2;

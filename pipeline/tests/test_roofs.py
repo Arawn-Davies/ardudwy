@@ -150,3 +150,141 @@ def test_in_pieces_side_by_side_the_roofs_are_the_ones_found_one_piece_after_ano
     one = find_unmapped_buildings_in_pieces(dsm, dtm, WINDOW, mapped=[], piece=80, overlap=40, workers=1)
     many = find_unmapped_buildings_in_pieces(dsm, dtm, WINDOW, mapped=[], piece=80, overlap=40, workers=4)
     assert len(one) == 4 and many == one
+
+
+def test_all_the_areas_pieces_side_by_side_find_what_the_areas_one_after_another_did(tmp_path):
+    """A region's detailed areas (overlapping, some small, some 10 km squares) read as one list of pieces on all the
+    cores, not area after area (a small area was one core's work, a 10 km square four's): the same roofs, a roof in
+    two areas' overlap once."""
+    from ardudwy_pipeline.roofs import find_unmapped_buildings_in_areas, find_unmapped_buildings_in_pieces
+
+    def paint(s):
+        gable(s, 50, 60, 8, 12)
+        gable(s, 120, 74, 10, 14)  # in both areas' overlap
+        gable(s, 30, 150, 9, 11)
+        gable(s, 150, 30, 12, 9)
+        gable(s, 170, 170, 9, 9)
+
+    dsm, dtm = rasters(tmp_path, paint)
+    e0, n0, e1, n1 = WINDOW
+    areas = [(e0, n0, e0 + 140, n1), (e0 + 100, n0, e1, n1), (e0 + 20, n0 + 20, e0 + 60, n0 + 60)]
+    serial: list = []
+    for a in areas:
+        serial += find_unmapped_buildings_in_pieces(dsm, dtm, a, [] + serial, piece=80, overlap=40, workers=1)
+    serial.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
+    one = find_unmapped_buildings_in_areas(dsm, dtm, areas, [], piece=80, overlap=40, workers=1)
+    many = find_unmapped_buildings_in_areas(dsm, dtm, areas, [], piece=80, overlap=40, workers=4)
+    assert len(serial) == 5
+    assert one == serial and many == serial
+
+
+def test_the_roof_pieces_searched_at_once_are_as_many_as_memory_holds():
+    # a 4 km piece holds about 1.2 GB at its peak: as many at once as the memory free holds, at most the workers
+    from ardudwy_pipeline.roofs import PIECE, PIECE_PEAK, roof_workers
+
+    assert PIECE == 4000
+    assert PIECE_PEAK < 1.5 * 2**30
+    assert roof_workers(16, 6 * PIECE_PEAK + 1) == 6
+    assert roof_workers(4, 100 * PIECE_PEAK) == 4
+    assert roof_workers(8, 0) == 1  # (one, however little is free)
+    assert roof_workers(8, None) == 8  # (memory unknown: the workers asked for)
+
+
+def slanted_street(s, houses=6, apart=2.0, turn=0.6):
+    """Houses 9 x 7 m in a row along a road at an angle, `apart` metres between them."""
+    rr, cc = np.mgrid[0:200, 0:200]
+    ux, uy = np.cos(turn), np.sin(turn)
+    for k in range(houses):
+        d = 40 + k * (9 + apart)
+        x, y = 20 + d * ux, 30 + d * uy
+        u, v = (cc - x) * ux + (rr - y) * uy, -(cc - x) * uy + (rr - y) * ux
+        on = (np.abs(u) <= 4.5) & (np.abs(v) <= 3.5)
+        s[on] += 4.0 + 0.6 * (3.5 - np.abs(v[on]))
+
+
+def test_close_neighbours_in_a_street_are_all_kept_when_a_county_is_searched_in_pieces(tmp_path):
+    """Two metres apart on a slanting road, each house's box meets the next's: joining the pieces took the second for
+    the first found again, and a suburb lost a third of its houses (Northdene Road, Leicester)."""
+    from ardudwy_pipeline.roofs import find_unmapped_buildings_in_pieces
+
+    dsm, dtm = rasters(tmp_path, slanted_street)
+    assert len(find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[])) == 6
+    assert len(find_unmapped_buildings_in_pieces(dsm, dtm, WINDOW, mapped=[], piece=120, overlap=60, workers=1)) == 6
+
+
+def test_houses_joined_by_their_garages_are_found_one_by_one(tmp_path):
+    """A crescent's houses, their lean-tos touching: one shape, no rectangle, and the whole row was thrown away."""
+
+    def crescent(s):
+        for k in range(4):
+            gable(s, 40 + k * 7, 40 + k * 14, 10, 10)
+            if k < 3:
+                s[40 + k * 7 + 7 : 40 + k * 7 + 10, 40 + k * 14 + 10 : 40 + k * 14 + 14] += 4.3
+
+    dsm, dtm = rasters(tmp_path, crescent)
+    found = find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[])
+    assert len(found) == 4
+    for o in found:
+        assert max(q[0] for q in o) - min(q[0] for q in o) < 16
+
+
+def test_a_square_house_with_a_porch_gets_a_rectangle_along_its_walls(tmp_path):
+    """A square has no longest way: by its cells' spread a porch at one corner turned the rectangle to the diagonal,
+    a diamond round the house."""
+
+    def house(s):
+        s[50:65, 60:75] += 5.0
+        s[61:69, 71:79] += 5.0
+
+    dsm, dtm = rasters(tmp_path, house)
+    (found,) = find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[])
+    (e0, n0), (e1, n1) = found[:2]
+    turned = np.degrees(np.arctan2(n1 - n0, e1 - e0)) % 90
+    assert min(turned, 90 - turned) < 7
+
+
+def test_a_pieces_grids_are_let_go_when_its_done(tmp_path):
+    """A county is 240 pieces of 4 km, gigabytes of grids each few: held after (by a function that calls itself, which
+    Python only frees when it next looks for such loops), they filled the machine by the eightieth."""
+    import gc
+    import tracemalloc
+
+    dsm, dtm = rasters(tmp_path, lambda s: gable(s, 50, 60, 8, 12))
+    find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[])  # (what's kept for good, kept)
+    gc.collect()
+    gc.disable()
+    try:
+        tracemalloc.start()
+        for _ in range(3):
+            assert len(find_unmapped_buildings(dsm, dtm, WINDOW, mapped=[])) == 1
+        held = tracemalloc.get_traced_memory()[0]
+    finally:
+        tracemalloc.stop()
+        gc.enable()
+    assert held < 200 * 200 * 8  # less than one of its grids
+
+
+def test_piece_checkpoint_survives_interruption(tmp_path, monkeypatch):
+    from ardudwy_pipeline import roofs
+    calls = []
+    def detect(*args):
+        calls.append(args[2])
+        if len(calls) == 2:
+            raise RuntimeError("stop")
+        return []
+    monkeypatch.setattr(roofs, "find_unmapped_buildings", detect)
+    def run():
+        return roofs.find_unmapped_buildings_in_areas(None, None, [WINDOW, (1, 2, 3, 4)], [], workers=1, checkpoint=(tmp_path, ["input"]))
+    with pytest.raises(RuntimeError):
+        run()
+    assert run() == []
+    assert len(calls) == 3
+
+
+def test_roof_workers_respect_container_memory(tmp_path):
+    from ardudwy_pipeline.roofs import _memory_free, roof_workers
+    proc = tmp_path / "meminfo"
+    proc.write_text("MemAvailable: 32000000 kB\n")
+    (tmp_path / "memory.max").write_text(str(4 * 2**30))
+    (tmp_path / "memory.current").write_text(str(2 * 2**30))
+    assert roof_workers(6, _memory_free(proc, tmp_path)) == 1

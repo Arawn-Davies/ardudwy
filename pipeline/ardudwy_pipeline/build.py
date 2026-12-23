@@ -1,7 +1,9 @@
 """Write the world: terrain tiles, backdrop and manifest."""
 
+import hashlib
 import json
 import shutil
+from dataclasses import asdict
 
 import numpy as np
 from pathlib import Path
@@ -14,11 +16,12 @@ from .fetch import Source
 from .grid import slice_tiles, tile_index, tile_origin_bng, world_to_bng
 from .landcover import CLASSES, STEP, area_index, areas_on_tile, build_landcover, prepare_areas
 from .parallel import parallel_map
-from .osm import load_snapshot
+from .osm import ADDITIONS, load_snapshot
 from .levelling import level_tile, road_corridors, smooth_centres
 from .roads import build_roads, fit_roads
 from .structures import CELL, build_structure, castle_polygon, structure_window
-from .vegetation import build_vegetation, pack
+from .stagecache import code_of, kept
+from .vegetation import PLANT_BYTES, packed_vegetation
 from .water import build_water
 from .tilecache import TileCache, key as cache_key
 from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, build_tile, decode_heights, encode_heights
@@ -223,6 +226,15 @@ def _stage(name: str, since: list) -> None:
     since[0] = now
 
 
+def _map_key(osm: Path) -> str:
+    """A hash of the map data as load_snapshot reads it: the snapshot, and the additions beside it."""
+    h = hashlib.sha256(Path(osm).read_bytes())
+    extra = Path(osm).with_name(ADDITIONS)
+    if extra.exists():
+        h.update(extra.read_bytes())
+    return h.hexdigest()
+
+
 def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCache | None = None) -> None:
     import time
 
@@ -246,7 +258,12 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     # the buildings, then the roads fitted between them (roads.py fit_roads), then the ground levelled across
     # the roads (levelling.py): first the tiles as the LiDAR has them, each road's middle measured on them;
     # then each tile levelled across the roads that reach it
-    built = build_buildings(snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50) if snapshot is not None and dsm is not None else None
+    built = None
+    if snapshot is not None and dsm is not None:
+        made_from = [_map_key(osm), [[s.kind, s.window, s.sha256] for s in sources if s.kind in ("dtm", "dsm", "terrain50")], asdict(cfg), code_of("buildings", "osm")]
+        built = kept(cache.root, "buildings", made_from, lambda: build_buildings(
+            snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50, cache_root=cache.root, inputs=made_from,
+        ))
     _stage(f"buildings ({len(built or [])})", since)
     fitted = fit_roads(build_roads(snapshot, cfg), built or []) if snapshot is not None else []
     _stage(f"roads fitted ({len(fitted)})", since)
@@ -302,6 +319,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     if coarse_cover:
         (out_dir / COARSE_COVER_FILE).write_bytes(b"".join(coarse_cover))
     _write_heights(out_dir / BACKDROP_FILE, build_backdrop(cfg, terrain50, dtm))
+    _stage("tiles levelled, and the backdrop", since)
 
     manifest = {
         "attribution": list(dict.fromkeys(s.attribution for s in sources)),
@@ -349,13 +367,14 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
         )
         manifest["barriers"] = {"file": BARRIERS_FILE}
     if snapshot is not None and dsm is not None:
-        plants = build_vegetation(snapshot, cfg, dsm, dtm)
+        plants = packed_vegetation(snapshot, cfg, dsm, dtm)
+        _stage("barriers and plants", since)
         manifest["vegetation"] = {}
         for kind in ("trees", "bushes"):
             rel = f"vegetation/{kind}.bin"
             (out_dir / rel).parent.mkdir(parents=True, exist_ok=True)
-            (out_dir / rel).write_bytes(pack(plants[kind]))
-            manifest["vegetation"][kind] = {"file": rel, "count": len(plants[kind])}
+            (out_dir / rel).write_bytes(plants[kind])
+            manifest["vegetation"][kind] = {"file": rel, "count": len(plants[kind]) // PLANT_BYTES}
         buildings = {
             "licence": OSM_LICENCE,
             "source": OSM_SOURCE

@@ -1,6 +1,6 @@
 """OpenStreetMap snapshot: fetched once from Overpass, normalised, committed.
 
-The snapshot (a region pack's osm/, e.g. regions/gogledd-cymru/osm/osm-harlech.json) holds ways in British National
+The snapshot (a region pack's osm/, e.g. regions/gogledd-cymru/osm/osm-harlech.json.gz) holds ways in British National
 Grid metres, so builds are reproducible and need neither the network nor
 PROJ's OSTN15 grid. `refresh` rewrites it from live OpenStreetMap.
 """
@@ -18,8 +18,8 @@ from typing import Callable
 OVERPASS_URL = os.environ.get("OVERPASS_URL", "https://overpass-api.de/api/interpreter")
 USER_AGENT = "ardudwy-pipeline"
 ALLOWED_TAGS = (
-    "access", "aeroway", "amenity", "barrier", "bridge", "building", "foot", "footway", "golf", "highway", "historic",
-    "landuse", "lanes", "layer", "leisure", "name", "name:cy", "name:en", "natural", "oneway", "ref", "service",
+    "access", "aeroway", "amenity", "area", "barrier", "bridge", "building", "foot", "footway", "golf", "highway", "historic",
+    "landuse", "lanes", "layer", "leisure", "name", "name:cy", "name:en", "natural", "oneway", "place", "ref", "service",
     "step_count", "surface", "tracktype", "tunnel", "water", "width",
 )  # fmt: skip
 
@@ -28,10 +28,10 @@ def overpass_query(south: float, west: float, north: float, east: float) -> str:
     bbox = f"{south:.5f},{west:.5f},{north:.5f},{east:.5f}"
     return (
         "[out:json][timeout:90];"
-        f'(way["highway"]({bbox});way["historic"="castle"]({bbox});way["building"]({bbox});way["natural"]({bbox});way["landuse"]({bbox});way["leisure"]({bbox});way["golf"]({bbox});way["barrier"]({bbox});way["aeroway"]({bbox});way["amenity"="hospital"]({bbox});way["amenity"="parking"]({bbox});'
+        f'(way["highway"]({bbox});way["historic"="castle"]({bbox});way["building"]({bbox});way["natural"]({bbox});way["landuse"]({bbox});way["leisure"]({bbox});way["golf"]({bbox});way["barrier"]({bbox});way["aeroway"]({bbox});way["amenity"="hospital"]({bbox});way["amenity"="parking"]({bbox});way["amenity"="marketplace"]({bbox});way["place"="square"]({bbox});'
         # areas mapped as multipolygon relations (woods, lakes, the golf club, big buildings): their member
         # ways carry no tags of their own, so only the relation brings them
-        f'relation["type"="multipolygon"]["natural"]({bbox});relation["type"="multipolygon"]["landuse"]({bbox});relation["type"="multipolygon"]["amenity"="parking"]({bbox});'
+        f'relation["type"="multipolygon"]["natural"]({bbox});relation["type"="multipolygon"]["landuse"]({bbox});relation["type"="multipolygon"]["amenity"="parking"]({bbox});relation["type"="multipolygon"]["amenity"="marketplace"]({bbox});relation["type"="multipolygon"]["place"="square"]({bbox});'
         f'relation["type"="multipolygon"]["leisure"]({bbox});relation["type"="multipolygon"]["building"]({bbox});'
         f'relation["type"="multipolygon"]["water"]({bbox}););'
         "out geom;"
@@ -180,7 +180,7 @@ ADDITIONS = "osm-additions.json"
 def load_snapshot(path: Path) -> dict:
     """The snapshot, with the hand-mapped additions beside it (osm-additions.json: what OpenStreetMap
     hasn't got, such as Penyrhwylfa's car park) added to its ways. A refresh rewrites the snapshot only."""
-    snap = json.loads(Path(path).read_text(encoding="utf-8"))
+    snap = json.loads(_read_text(Path(path)))
     if snap.get("crs") != "EPSG:27700":
         raise ValueError(f"{path}: snapshot must be in EPSG:27700, got {snap.get('crs')}")
     extra = Path(path).with_name(ADDITIONS)
@@ -195,8 +195,23 @@ def load_snapshot(path: Path) -> dict:
 
 
 def write_snapshot(snap: dict, path: Path) -> None:
-    text = json.dumps(snap, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    Path(path).write_text(text + "\n", encoding="utf-8")
+    text = json.dumps(snap, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
+    if str(path).endswith(".gz"):
+        import gzip
+
+        # (mtime 0: the same snapshot, the same bytes: its checksum doesn't change with the time it was written)
+        Path(path).write_bytes(gzip.compress(text.encode("utf-8"), compresslevel=9, mtime=0))
+    else:
+        Path(path).write_text(text, encoding="utf-8")
+
+
+def _read_text(path: Path) -> str:
+    """A snapshot's text: gzipped (.json.gz, for one too big for the repository: a county's) or plain."""
+    if str(path).endswith(".gz"):
+        import gzip
+
+        return gzip.decompress(path.read_bytes()).decode("utf-8")
+    return path.read_text(encoding="utf-8")
 
 
 # A point near Harlech Castle converted with the OSTN15 grid. Without the grid

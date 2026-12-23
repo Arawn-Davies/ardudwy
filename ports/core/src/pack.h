@@ -4,12 +4,14 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
 #include <condition_variable>
 #include <cstdint>
-#include <deque>
+#include <cmath>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -65,11 +67,15 @@ struct LoadedUnit {
 class Pack {
  public:
   /** `dir` holds pack.json, pack.bin and floor.bin. Throws if they can't be read. */
-  explicit Pack(const std::string& dir);
+  explicit Pack(const std::string& dir, std::function<void(float)> progress = {});
   ~Pack();
   const std::vector<PackUnit>& units() const { return units_; }
+  /** Where you are: what's asked for is read, and handed back, nearest first. */
+  void around(float x, float z);
   /** Ask for a unit's meshes (they come back through take()). */
   void request(int unit);
+  /** Don't, after all (you've gone from there): whether it hadn't been read yet. */
+  bool cancel(int unit);
   bool take(LoadedUnit& out);
   /** A unit loaded: its meshes kept with it (from `l`, for a unit whose meshes are read as it's loaded); on the
    * main thread, as it's uploaded. And let go again when it's freed. */
@@ -108,12 +114,22 @@ class Pack {
   bool sectored_ = false;
   // the loader
   std::mutex fileLock_;
-  std::FILE* file_ = nullptr;
+  // pack.bin, in parts (pack.bin, pack.1.bin, ...) each under 4 GB: an SD card's FAT32 holds no bigger file.
+  // Each part's first byte's place in the whole; a block never spans two.
+  std::vector<std::FILE*> parts_;
+  std::vector<uint64_t> partAt_;
   std::FILE* meta_ = nullptr;  // pack-meta.bin (a newer pack's)
   mutable std::mutex lock_;
   std::condition_variable wake_;
-  std::deque<int> todo_;
-  std::deque<LoadedUnit> done_;
+  std::unordered_set<int> todo_;
+  std::vector<LoadedUnit> done_;
+  size_t queuedBytes_ = 0;
+  float aroundX_ = 0, aroundZ_ = 0;
+  float awayFrom(int unit) const {
+    const auto& u = units_[size_t(unit)];
+    const float x = u.x - aroundX_, z = u.z - aroundZ_;
+    return x * x + z * z;
+  }
   std::string error_;
   std::atomic<bool> stop_{false};
   std::thread thread_;

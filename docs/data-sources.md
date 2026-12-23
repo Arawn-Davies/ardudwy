@@ -87,7 +87,7 @@ its URL, checksum, licence and attribution. Downloads are cached in
   out.
 - Fetched from the Overpass API (`https://overpass-api.de/api/interpreter`)
   for the detailed tiles plus a 50 m margin, and kept in the repository as
-  `regions/gogledd-cymru/osm/osm-harlech.json`, so builds are reproducible and do not
+  `regions/gogledd-cymru/osm/osm-harlech.json.gz` (gzipped: six counties, 197 MB plain), so builds are reproducible and do not
   depend on the live map. The file records its date and the area it covers;
   the build refuses a snapshot that does not cover the tiles.
   `python -m ardudwy_pipeline refresh-osm` rewrites it from the live map and

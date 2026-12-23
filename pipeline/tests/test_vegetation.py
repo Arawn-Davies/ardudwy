@@ -100,3 +100,42 @@ def test_nothing_is_planted_on_or_overhanging_a_road_or_path(cfg, rasters):
 def test_woods_are_planted_more_densely_than_before(cfg, rasters):
     v = build_vegetation(snap(way(1, square(0, 0, 70), natural="wood")), cfg, *rasters)
     assert len(v["trees"]) >= 170  # one per 5 x 5 m
+
+
+def test_the_woods_planted_side_by_side_are_the_ones_planted_one_after_another(cfg, rasters, monkeypatch):
+    # a region's 45,000 woods and scrubs were planted one after another on one core (each a read of the LiDAR
+    # round it): on all the cores now, the same plants in the same order
+    ways = [
+        way(1, square(0, 0, 70), natural="wood"),
+        way(2, square(-60, -60, 40), natural="scrub"),
+        way(3, square(100, 0, 60), landuse="forest"),
+        way(4, square(20, 100, 50), natural="wood"),
+    ]
+    monkeypatch.setenv("ARDUDWY_WORKERS", "1")
+    one = build_vegetation(snap(*ways), cfg, *rasters)
+    monkeypatch.setenv("ARDUDWY_WORKERS", "4")
+    many = build_vegetation(snap(*ways), cfg, *rasters)
+    assert one["trees"] and one["bushes"]
+    assert many == one
+
+
+def test_a_wood_wholly_outside_the_detailed_tiles_is_not_read(cfg, rasters, monkeypatch):
+    # (its plants would all be dropped: the LiDAR round it isn't read at all)
+    from ardudwy_pipeline import vegetation
+
+    read = []
+    real = vegetation.sample_grid
+    monkeypatch.setattr(vegetation, "sample_grid", lambda *a, **k: read.append(a[1:3]) or real(*a, **k))
+    monkeypatch.setenv("ARDUDWY_WORKERS", "1")
+    far = way(9, square(50000, 50000, 70), natural="wood")
+    assert build_vegetation(snap(far), cfg, *rasters) == {"trees": [], "bushes": []}
+    assert read == []
+
+
+def test_the_plants_packed_as_they_come_are_the_ones_packed_after(cfg, rasters):
+    # (six counties have 40 million: as Python tuples gigabytes, as the file has them 12 bytes each)
+    from ardudwy_pipeline.vegetation import packed_vegetation
+
+    ways = [way(1, square(0, 0, 70), natural="wood"), way(2, square(-60, -60, 40), natural="scrub"), way(4, square(20, 100, 50), natural="wood")]
+    plants = build_vegetation(snap(*ways), cfg, *rasters)
+    assert packed_vegetation(snap(*ways), cfg, *rasters) == {k: pack(v) for k, v in plants.items()}

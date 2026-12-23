@@ -45,3 +45,14 @@ test("the rowing boat's oars dip from their rowlocks to the water, blades outboa
     expect(box.min.y).toBeLessThan(0.1); // (its blade down at the water)
   });
 });
+
+test("the floor spans bow to stern above the water through a full bob", () => {
+  for (const kind of Object.keys(BOATS) as BoatKind[]) {
+    const g = buildBoat(kind);
+    const floor = (g.getObjectByName("floor") ?? g.getObjectByName("deck")) as THREE.Mesh;
+    const bounds = new THREE.Box3().setFromObject(floor);
+    expect(bounds.min.y).toBeGreaterThan(0.075);
+    expect(bounds.max.z - bounds.min.z).toBeCloseTo(BOATS[kind].length);
+    expect(floor.geometry.getAttribute("normal").getY(10)).toBeGreaterThan(0.99);
+  }
+});

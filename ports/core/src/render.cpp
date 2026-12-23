@@ -112,6 +112,7 @@ uniform vec3 uSky;
 uniform vec3 uEye;
 uniform vec3 uFog;    // the fog: extinction at sea level, its scale height, the sea level
 uniform vec3 uLight;  // the sun's strength, the ambient, and the night (0 day to 1 night)
+uniform vec2 uSurface; // roughness and metallic fraction
 uniform vec2 uMat;    // the material: its opacity, and 1 if unlit (as three.js's MeshBasicMaterial: flames, smoke)
 // what the surface is made of (src/world/materials.ts), laid on by world position as the web game's photo.ts
 // and surfaces.ts do: a photograph (0 none, 1 from above, 2 from all sides), or else a surface detail
@@ -130,6 +131,17 @@ uniform highp sampler2D uGround;
 uniform vec4 uGroundK;
 uniform vec4 uCutA;  // indoors, the room the ground isn't drawn in: its middle (x, z) and its long wall's way (x, z)
 uniform vec4 uCutB;  // its half length and width, its floor, and 1 while it's cut (the ground's meshes only)
+#ifdef ERYRI
+// ERYRI's scans (world/photo.ts, the web game's): occlusion and roughness packed in the mask, weathering, and the
+// cliff's rock on steep ground, its colour, relief and mask
+uniform int uPacked;
+uniform int uWeather;
+uniform int uCliff;
+uniform sampler2D uPhotoMask;
+uniform sampler2D uCliffColour;
+uniform sampler2D uCliffNormal;
+uniform sampler2D uCliffMask;
+#endif
 out vec4 outColour;
 // a map sampled from above, or blended across the three axes by which way the surface faces
 vec4 laid(sampler2D m, vec3 p, vec3 w, int from) {
@@ -145,16 +157,60 @@ void main() {
   if (!gl_FrontFacing) n = -n;  // (a two-sided surface seen from behind, lit as three.js lights it)
   vec3 base = vColour;
   float dist = length(vWorld - uEye);
+#ifdef ERYRI
+  float rough = max(uSurface.x, 0.20);  // (the roughness: three.js's 1 where nothing says)
+#endif
 #ifdef LOOKS
-  if (uPhoto > 0) {
+  // Past the scan fade, keep the broad cliff/colour variation. No
+  // high-frequency colour, normal or mask contribution survives there.
+#ifdef ERYRI
+  if (uPhoto > 0 && dist >= 260.0) {
+    if (uWeather == 1 || uCliff == 1) {
+      float wear = sin(dot(vWorld, vec3(0.34, 0.51, 0.21)) + sin(vWorld.y * 1.9)) * cos(dot(vWorld, vec3(-0.16, 0.17, 0.43)));
+      base *= 1.0 + 0.14 * wear;
+      if (uCliff == 1) base = mix(base, vec3(0.17, 0.162, 0.15), 1.0 - smoothstep(0.57, 0.86, abs(n.y) + 0.055 * wear));
+    }
+  } else
+#endif
+  if (uPhoto > 0 && dist < 260.0) {
     vec3 p = vWorld * uPhotoK.x;
-    vec3 w = pow(abs(n), vec3(4.0));
+    vec3 w = n * n;
+    w *= w;
     w /= (w.x + w.y + w.z + 1e-5);
     float near = 1.0 - smoothstep(60.0, 260.0, dist);
     vec3 photo = laid(uPhotoColour, p, w, uPhoto).rgb;
     float b = dot(photo, vec3(0.299, 0.587, 0.114));
     vec3 tone = uPhotoTone == 1 ? vec3(b * uPhotoK.w * 1.1) : mix(photo, vec3(b), uPhotoK.y) * uPhotoK.w;
+#ifdef ERYRI
+    // as photo.ts: broad changes of hue and exposure, the tone kept in range; the cliff's rock on steep ground;
+    // the mask's occlusion darkening and its roughness
+    float weathering = 0.0;
+    if (uWeather == 1 || uCliff == 1) {
+      weathering = sin(dot(vWorld, vec3(0.34, 0.51, 0.21)) + sin(vWorld.y * 1.9)) * cos(dot(vWorld, vec3(-0.16, 0.17, 0.43)));
+      tone = clamp(tone, vec3(0.18), vec3(2.8));
+      base *= mix(vec3(1.0), tone, near) * (1.0 + 0.14 * weathering);
+    } else {
+      base *= mix(vec3(1.0), tone, near);
+    }
+    vec3 n0 = n;
+    float rock = 0.0;
+    vec3 cliffP = vWorld / 4.6;
+    vec2 rockW = w.xz / max(0.00001, w.x + w.z);
+    vec2 cliffSurface = vec2(1.0);
+    if (uCliff == 1) {
+      rock = 1.0 - smoothstep(0.57, 0.86, abs(n0.y) + 0.055 * weathering);
+      vec3 exposed = texture(uCliffColour, cliffP.zy).rgb * rockW.x + texture(uCliffColour, cliffP.xy).rgb * rockW.y;
+      cliffSurface = texture(uCliffMask, cliffP.zy).rg * rockW.x + texture(uCliffMask, cliffP.xy).rg * rockW.y;
+      exposed = mix(vec3(0.17, 0.162, 0.15), exposed * mix(0.55, 1.0, cliffSurface.r), near);
+      base = mix(base, exposed, rock);
+    }
+    vec2 mask = laid(uPhotoMask, p, w, uPhoto).rg;
+    if (uCliff == 1) mask = mix(mask, cliffSurface, rock);
+    if (uPacked == 1) base *= mix(1.0, 0.52 + 0.48 * mask.r, near);
+    rough = uPacked == 1 ? mix(1.0, clamp(mask.g * 1.13, 0.36, 1.0), near) : mix(1.0, mask.g * 1.4, near);
+#else
     base *= mix(vec3(1.0), tone, near);
+#endif
     // the photo's relief, bending the light as the web game's normal map does
     float k = uPhotoK.z * near;
     if (uPhoto == 1) {
@@ -169,9 +225,18 @@ void main() {
       vec3 nz = vec3(n.x + tz.x * k, n.y + tz.y * k, n.z);
       n = normalize(nx * w.x + ny * w.y + nz * w.z);
     }
-  } else if (uDetail > 0) {
+#ifdef ERYRI
+    if (uCliff == 1) {
+      vec2 ax = texture(uCliffNormal, cliffP.zy).rg * 2.0 - 1.0;
+      vec2 az = texture(uCliffNormal, cliffP.xy).rg * 2.0 - 1.0;
+      vec3 relief = vec3(0.0, ax.y, ax.x) * rockW.x + vec3(az, 0.0) * rockW.y;
+      n = normalize(mix(n, n0 + relief * near, rock));
+    }
+#endif
+  } else if (uDetail > 0 && dist < 220.0) {
     vec3 p = vWorld * uDetailK.x;
-    vec3 w = pow(abs(n), vec3(4.0));
+    vec3 w = n * n;
+    w *= w;
     w /= (w.x + w.y + w.z + 1e-5);
     float d = laid(uDetailMap, p, w, uDetail).r;
     float far = 1.0 - smoothstep(40.0, 220.0, dist);  // (fades with distance, where it'd only show as a repeat)
@@ -180,22 +245,139 @@ void main() {
 #endif
   float sun = max(dot(n, uSun), 0.0) * uLight.x * 0.45;
   float skyLight = (0.5 + 0.5 * n.y) * uLight.y;
-  vec3 lit = base * (vec3(1.0, 0.96, 0.88) * sun + uSky * skyLight * 0.9 + vec3(0.03));
+  vec3 direct = vec3(1.0, 0.96, 0.88);
+  vec3 fill = uSky * skyLight * 0.9 + vec3(0.03);
+#ifdef ERYRI
+  direct = mix(vec3(1.0, 0.56, 0.32), direct, smoothstep(0.05, 0.43, uSun.y));
+  // Soft ground bounce below the horizon keeps shaded eaves and cars legible.
+  fill += vec3(0.103, 0.081, 0.060) * uLight.y * (0.5 - 0.5 * n.y);
+#endif
+  vec3 lit = base * (direct * sun + fill);
+#ifdef ERYRI
+  // the sun's highlight off the surface, by its roughness (GGX, Schlick's Fresnel on a dielectric's 4%): the wet
+  // sheen on slate and tarmac, none on grass
+  {
+    vec3 v = normalize(uEye - vWorld);
+    vec3 h = normalize(uSun + v);
+    // Sky above, diffuse ground below. The horizon softens for rougher
+    // finishes. Only glossy movers need this reflection approximation.
+    if (uSurface.x < 0.72) {
+      vec3 ray = reflect(-v, n);
+      float blur = 0.03 + 0.52 * rough * rough;
+      float sky = smoothstep(-blur, blur, ray.y);
+      vec3 env = mix(vec3(0.10, 0.085, 0.07) * uLight.y, uSky * (1.0 - 0.40 * max(ray.y, 0.0)), sky);
+      float grazing = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
+      vec3 f0 = mix(vec3(0.04), base, uSurface.y);
+      vec3 coat = mix(f0, vec3(1.0), grazing) * (1.0 - rough * rough);
+      lit = lit * (1.0 - coat) * (1.0 - 0.65 * uSurface.y) + env * coat;
+    }
+    float a2 = rough * rough * rough * rough;
+    float nh = max(dot(n, h), 0.0);
+    float d = nh * nh * (a2 - 1.0) + 1.0;
+    float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(h, v), 0.0), 5.0);
+    lit += direct * (a2 / (3.14159 * d * d)) * fresnel * 0.25 * max(dot(n, uSun), 0.0) * uLight.x * 0.45;
+  }
+#endif
   // lit windows after dark
   lit += vGlow * uLight.z * vec3(1.0, 0.72, 0.38) * 0.9;
   if (uWater == 1) lit = waterShade(vColour, vWorld, uEye, uSun, uSky, uLight.x, uLight.y, uTime, vWorld.y - groundUnder(uGround, uGroundK, vWorld.xz));
   if (uMat.y > 0.5) lit = vColour;
   // haze and fog as the air makes them (world/fog.ts): thicker low down, exponential with distance
-  float fog = fogAmount(uFog.x, uFog.y, length(vWorld - uEye), uEye.y - uFog.z, vWorld.y - uFog.z);
+  float fog = fogAmount(uFog.x, uFog.y, dist, uEye.y - uFog.z, vWorld.y - uFog.z);
   vec3 c = mix(lit, uSky, fog);
   outColour = vec4(pow(c, vec3(1.0 / 2.2)), uMat.x);
 }
 )";
 
-unsigned compile(unsigned kind, const char* src, bool instanced = false) {
+// The sky is one far-plane triangle. Opaque scenery has filled the depth
+// buffer before this pass, so the fragment work stays in the open sky.
+const char* SKY_VS = R"(
+uniform mat4 uInverse;
+out vec3 ray;
+void main() {
+  vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+  ray = (uInverse * vec4(p, 0.0, 1.0)).xyz;
+  gl_Position = vec4(p, 1.0, 1.0);
+}
+)";
+
+const char* SKY_FS = R"(
+in vec3 ray;
+out vec4 outColour;
+uniform vec3 uHorizon;
+uniform vec3 uSolar;
+uniform vec4 uAir; // night, cover, low mist, lightning
+uniform vec2 uWind;
+uniform sampler2D uCloud;
+void main() {
+  vec3 d = normalize(ray);
+  float y = max(d.y, 0.0);
+  float day = 1.0 - uAir.x;
+  float overcast = smoothstep(0.0, 0.75, uAir.y);
+  float toward = max(0.0, dot(d, uSolar));
+  float sunset = day * (1.0 - smoothstep(0.02, 0.42, uSolar.y));
+  vec3 top = mix(vec3(0.047, 0.186, 0.44), vec3(0.205, 0.25, 0.31), overcast);
+  top = mix(vec3(0.0012, 0.0026, 0.009), top, day);
+  vec3 sky = mix(uHorizon, top, 1.0 - exp(-3.6 * y));
+  sky += vec3(0.76, 0.28, 0.07) * sunset * (0.15 + toward * toward) * exp(-6.0 * y) * (1.0 - overcast);
+
+  // Two scales of wind-sheared cloud. A second sample towards the light
+  // gives the sun-facing edges a bright lining and the undersides depth.
+  vec2 uv = d.xz * (0.31 / (y + 0.085)) + uWind;
+  float body = texture(uCloud, uv).r;
+  float fine = texture(uCloud, uv * 2.76 + uWind * 0.5).r;
+  float density = body * 0.78 + fine * 0.22;
+  float edge = 0.59 - uAir.y * 0.46;
+  float cloud = smoothstep(edge - 0.045, edge + 0.09, density);
+  float light = clamp(0.54 + 3.1 * (body - texture(uCloud, uv + uSolar.xz * 0.014).r)
+                      - 1.45 * (density - edge) + uSolar.y * 0.36, 0.0, 1.0);
+  vec3 cloudColour = mix(vec3(0.24, 0.31, 0.40), vec3(1.02, 1.0, 0.974), light);
+  cloudColour *= 1.0 - 0.46 * overcast;
+  cloudColour = mix(cloudColour, cloudColour * vec3(1.21, 0.69, 0.48), sunset);
+  cloudColour = mix(vec3(0.007, 0.011, 0.024) * (0.5 + light), cloudColour, day);
+  sky = mix(sky, cloudColour, cloud * smoothstep(0.0, 0.16, y));
+
+  float angle = length(d - uSolar);
+  float disc = 1.0 - smoothstep(0.0037, 0.0058, angle);
+  vec3 sunTint = mix(vec3(1.0, 0.95, 0.83), vec3(1.0, 0.53, 0.2), sunset);
+  sky += sunTint * (disc * 3.0 + 0.66 * exp(-angle * 15.0) + 0.16 * pow(toward, 6.0))
+         * day * (1.0 - cloud * 0.97) * (1.0 - overcast);
+  sky = mix(uHorizon, sky, smoothstep(0.0, 0.065, y) * (1.0 - uAir.z));
+  outColour = vec4(pow(max(sky * uAir.w, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
+}
+)";
+
+// One repeatable 256 KiB tile, generated once. Filtered mip levels keep
+// the clouds stable near the horizon without tracing through a volume.
+std::vector<uint8_t> cloudTile() {
+  constexpr int size = 512;
+  std::vector<uint8_t> pixels(size * size);
+  auto value = [](int x, int z, int period) {
+    uint32_t h = uint32_t(x % period) * 0x9e3779b9u ^ uint32_t(z % period) * 0x85ebca6bu ^ uint32_t(period);
+    h = (h ^ (h >> 16)) * 0x7feb352du;
+    h = (h ^ (h >> 15)) * 0x846ca68bu;
+    return float((h ^ (h >> 16)) & 65535u) / 65535.f;
+  };
+  for (int z = 0; z < size; ++z) for (int x = 0; x < size; ++x) {
+    float sum = 0, total = 0, weight = 1;
+    for (int n = 4; n <= 256; n *= 2) {
+      const float a = float(x * n) / size, b = float(z * n) / size;
+      const int i = int(a), j = int(b);
+      const float u = glm::smoothstep(0.f, 1.f, a - i), v = glm::smoothstep(0.f, 1.f, b - j);
+      sum += weight * glm::mix(glm::mix(value(i, j, n), value(i + 1, j, n), u),
+                               glm::mix(value(i, j + 1, n), value(i + 1, j + 1, n), u), v);
+      total += weight;
+      weight *= 0.65f;
+    }
+    pixels[z * size + x] = uint8_t(255 * sum / total);
+  }
+  return pixels;
+}
+
+unsigned compile(unsigned kind, const char* src, bool instanced = false, bool eryri = false) {
   unsigned s = glCreateShader(kind);
-  const char* parts[2] = {shaderHeader(instanced), src};
-  glShaderSource(s, 2, parts, nullptr);
+  const char* parts[3] = {shaderHeader(instanced), eryri ? "#define ERYRI 1\n" : "", src};
+  glShaderSource(s, 3, parts, nullptr);
   glCompileShader(s);
   int ok = 0;
   glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
@@ -209,13 +391,19 @@ unsigned compile(unsigned kind, const char* src, bool instanced = false) {
 
 }  // namespace
 
-Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl) {
-  const std::string fs = fogGlsl + waterGlsl + FS;
-  auto make = [&fs](bool instanced) {
+Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl) : fs_(fogGlsl + waterGlsl + FS) {
+  plain_ = make(false, false);
+  instanced_ = make(true, false);
+  plainP_ = &plain_;
+  instancedP_ = &instanced_;
+}
+
+Renderer::Program Renderer::make(bool instanced, bool eryri) const {
+  {
     Program p;
     p.id = glCreateProgram();
-    glAttachShader(p.id, compile(GL_VERTEX_SHADER, VS, instanced));
-    glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, fs.c_str()));
+    glAttachShader(p.id, compile(GL_VERTEX_SHADER, VS, instanced, eryri));
+    glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, fs_.c_str(), false, eryri));
     glLinkProgram(p.id);
     int ok = 0;
     glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
@@ -227,6 +415,7 @@ Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl) {
     p.eye = glGetUniformLocation(p.id, "uEye");
     p.fog = glGetUniformLocation(p.id, "uFog");
     p.light = glGetUniformLocation(p.id, "uLight");
+    p.surface = glGetUniformLocation(p.id, "uSurface");
     p.mat = glGetUniformLocation(p.id, "uMat");
     p.photo = glGetUniformLocation(p.id, "uPhoto");
     p.photoTone = glGetUniformLocation(p.id, "uPhotoTone");
@@ -248,10 +437,85 @@ Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl) {
     glUniform1i(p.water, 0);
     glUniform1i(p.photo, 0);
     glUniform1i(p.detail, 0);
+    // ERYRI's: the mask 5, the cliff's colour 6, relief 7 and mask 8 (none of them in Classic's programs: -1)
+    p.packed = glGetUniformLocation(p.id, "uPacked");
+    p.weather = glGetUniformLocation(p.id, "uWeather");
+    p.cliff = glGetUniformLocation(p.id, "uCliff");
+    if (eryri) {
+      glUniform1i(glGetUniformLocation(p.id, "uPhotoMask"), 5);
+      glUniform1i(glGetUniformLocation(p.id, "uCliffColour"), 6);
+      glUniform1i(glGetUniformLocation(p.id, "uCliffNormal"), 7);
+      glUniform1i(glGetUniformLocation(p.id, "uCliffMask"), 8);
+      glUniform1i(p.packed, 0);
+      glUniform1i(p.weather, 0);
+      glUniform1i(p.cliff, 0);
+    }
     return p;
-  };
-  plain_ = make(false);
-  instanced_ = make(true);
+  }
+}
+
+void Renderer::makeSky() {
+  skyProgram_ = glCreateProgram();
+  const unsigned vs = compile(GL_VERTEX_SHADER, SKY_VS), fs = compile(GL_FRAGMENT_SHADER, SKY_FS);
+  glAttachShader(skyProgram_, vs);
+  glAttachShader(skyProgram_, fs);
+  glDeleteShader(vs);
+  glDeleteShader(fs);
+  glLinkProgram(skyProgram_);
+  int ok = 0;
+  glGetProgramiv(skyProgram_, GL_LINK_STATUS, &ok);
+  if (!ok) throw std::runtime_error("sky program didn't link");
+  glGenVertexArrays(1, &skyVao_);
+  glGenTextures(1, &cloud_);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, cloud_);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 512, 512, 0, GL_RED, GL_UNSIGNED_BYTE, cloudTile().data());
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  glGenerateMipmap(GL_TEXTURE_2D);
+}
+
+void Renderer::drawSky() {
+  if (plainP_ != &plainE_) return;
+  glUseProgram(skyProgram_);
+  bound_ = nullptr;
+  const auto loc = [&](const char* name) { return glGetUniformLocation(skyProgram_, name); };
+  const glm::mat4 inverse = glm::inverse(frame_.viewProjRel);
+  glUniformMatrix4fv(loc("uInverse"), 1, GL_FALSE, glm::value_ptr(inverse));
+  glUniform3fv(loc("uHorizon"), 1, glm::value_ptr(frame_.sky));
+  glUniform3fv(loc("uSolar"), 1, glm::value_ptr(frame_.solar));
+  glUniform4f(loc("uAir"), frame_.night, frame_.cover, frame_.mist, frame_.flash);
+  glUniform2f(loc("uWind"), frame_.time * 0.0017f, frame_.time * 0.00064f);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, cloud_);
+  glUniform1i(loc("uCloud"), 0);
+  glBindVertexArray(skyVao_);
+  glDepthFunc(GL_LEQUAL);
+  glDepthMask(GL_FALSE);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
+  glDepthMask(GL_TRUE);
+  glDepthFunc(GL_LESS);
+  ++draws;
+  ++triangles;
+}
+
+bool Renderer::useEryri(bool on, std::string& why) {
+  if (on && !eryriReady_) {
+    // (compiled the first time it's chosen: Classic never builds them; one that won't compile is ERYRI failing)
+    try {
+      plainE_ = make(false, true);
+      instancedE_ = make(true, true);
+      makeSky();
+      eryriReady_ = true;
+    } catch (const std::exception& e) {
+      why = e.what();
+      on = false;
+    }
+  }
+  plainP_ = on ? &plainE_ : &plain_;
+  instancedP_ = on ? &instancedE_ : &instanced_;
+  plainLook_ = -2;  // (the look's set again on the next draw, in the program now drawing)
+  cutting_ = -1;    // (and the room's cut told to it)
+  return on;
 }
 
 void Renderer::setLooks(const Looks* looks) { looks_ = looks; }
@@ -262,7 +526,15 @@ void Renderer::look(const Program& p, int k) {
   glUniform1i(p.photo, l ? l->photo : 0);
   glUniform1i(p.detail, l ? l->detail : 0);
   glUniform1i(p.water, l && l->water ? 1 : 0);
-  if (!l) return;
+  if (!l) {
+    if (p.packed >= 0) glUniform1i(p.cliff, 0);
+    return;
+  }
+  if (p.packed >= 0) {
+    glUniform1i(p.packed, l->packed ? 1 : 0);
+    glUniform1i(p.weather, l->weathering ? 1 : 0);
+    glUniform1i(p.cliff, l->cliffColour ? 1 : 0);
+  }
   if (l->photo) {
     glUniform1i(p.photoTone, l->brightness ? 1 : 0);
     glUniform4f(p.photoK, l->photoScale, l->wash, l->relief, l->gain);
@@ -270,6 +542,18 @@ void Renderer::look(const Program& p, int k) {
     glBindTexture(GL_TEXTURE_2D, l->colour);
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, l->normal);
+    if (p.packed >= 0) {
+      glActiveTexture(GL_TEXTURE5);
+      glBindTexture(GL_TEXTURE_2D, l->mask);
+      if (l->cliffColour) {
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, l->cliffColour);
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, l->cliffNormal);
+        glActiveTexture(GL_TEXTURE8);
+        glBindTexture(GL_TEXTURE_2D, l->cliffMask);
+      }
+    }
   } else if (l->detail) {
     glUniform2f(p.detailK, l->detailScale, l->strength);
     glActiveTexture(GL_TEXTURE3);
@@ -286,9 +570,16 @@ glm::mat4 Renderer::relative(const glm::mat4& model) const {
   return glm::mat4(d);
 }
 
-void Renderer::use(const Program& p) {
+void Renderer::bind(const Program& p) {
+  if (bound_ == &p) return;
   glUseProgram(p.id);
+  bound_ = &p;
+}
+
+void Renderer::use(const Program& p) {
+  bind(p);
   glUniformMatrix4fv(p.viewProj, 1, GL_FALSE, glm::value_ptr(frame_.viewProjRel));
+  glUniform2f(p.surface, 1, 0);
   glUniform3fv(p.sun, 1, glm::value_ptr(frame_.sunDir));
   glUniform3fv(p.sky, 1, glm::value_ptr(frame_.sky));
   glUniform3fv(p.eye, 1, glm::value_ptr(frame_.eye));
@@ -331,36 +622,48 @@ void Renderer::begin(const Frame& f, int width, int height) {
   glEnable(GL_CULL_FACE);
   glCullFace(GL_BACK);
   glFrontFace(GL_CCW);
-  use(plain_);
-  look(plain_, -1);
+  // HUD and post-processing use their own programs. Frame uniforms are
+  // persistent per program, including across instanced and plain draws.
+  bound_ = nullptr;
+  instanceLook_ = -2;
+  surface_ = glm::vec2(1, 0);
+  use(*instancedP_);
+  use(*plainP_);
+  look(*plainP_, -1);
+  const glm::mat4 rows = glm::transpose(f.viewProjRel);
+  for (int axis = 0; axis < 3; ++axis) {
+    planes_[axis * 2] = rows[3] + rows[axis];
+    planes_[axis * 2 + 1] = rows[3] - rows[axis];
+  }
   plainLook_ = -1;
 }
 
 void Renderer::setCut(bool indoors, const float box[7]) {
   cutOn_ = indoors;
   if (indoors) std::copy(box, box + 7, cut_);
-  cutting_ = -1;  // (set again on the next ground drawn)
+  if (indoors) cutting_ = -1;  // a different room may have a different cut
 }
 
 void Renderer::cutGround(bool ground) {
   const int want = cutOn_ && ground ? 1 : 0;
   if (want == cutting_) return;
   cutting_ = want;
-  GLint was = 0;
-  glGetIntegerv(GL_CURRENT_PROGRAM, &was);  // (put back as it was: whoever's drawing goes on with their own)
-  for (const Program* p : {&plain_, &instanced_}) {
+  for (const Program* p : {plainP_, instancedP_}) {
+    if (!p->id) continue;  // (ERYRI's, before it's first chosen)
     if (p->cutB < 0) continue;
     glUseProgram(p->id);
     glUniform4f(p->cutA, cut_[0], cut_[1], cut_[2], cut_[3]);
     glUniform4f(p->cutB, cut_[4], cut_[5], cut_[6], float(want));
   }
-  glUseProgram(GLuint(was));
+  glUseProgram(bound_->id);
 }
 
 void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod, int lk) {
   if (!m.ready()) return;
+  bind(*plainP_);
   if (lk != plainLook_) {
-    look(plain_, lk);
+    instanceLook_ = -2;
+    look(*plainP_, lk);
     plainLook_ = lk;
   }
   if (offset) {
@@ -369,7 +672,7 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod,
   }
   if (m.twoSided) glDisable(GL_CULL_FACE);
   const glm::mat4 rel = relative(model);
-  glUniformMatrix4fv(plain_.model, 1, GL_FALSE, glm::value_ptr(rel));
+  glUniformMatrix4fv(plainP_->model, 1, GL_FALSE, glm::value_ptr(rel));
   glBindVertexArray(m.vao);
   const bool coarse = lod > 0 && lod <= int(m.lods.size());
   const int n = coarse ? m.lods[size_t(lod - 1)].second : m.count;
@@ -450,13 +753,20 @@ void Instanced::free() {
 
 void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, bool unlit, int lk) {
   if (!m.count || alpha <= 0) return;
-  use(instanced_);
-  look(instanced_, lk);
-  plainLook_ = -2;  // (its textures are bound now: the plain program's look, cached, binds its own again)
+  bind(*instancedP_);
+  if (instancedP_->surface >= 0 && surface_ != m.shape.surface) {
+    surface_ = m.shape.surface;
+    glUniform2fv(instancedP_->surface, 1, glm::value_ptr(surface_));
+  }
+  if (lk != instanceLook_) {
+    look(*instancedP_, lk);
+    instanceLook_ = lk;
+    plainLook_ = -2;
+  }
   const glm::mat4 rel = relative(model);
-  glUniformMatrix4fv(instanced_.model, 1, GL_FALSE, glm::value_ptr(rel));
+  glUniformMatrix4fv(instancedP_->model, 1, GL_FALSE, glm::value_ptr(rel));
   const bool see = alpha < 1;
-  if (see || unlit) glUniform2f(instanced_.mat, alpha, unlit ? 1.0f : 0.0f);
+  if (see || unlit) glUniform2f(instancedP_->mat, alpha, unlit ? 1.0f : 0.0f);
   if (see) {
     // see-through (drawn after everything solid): blended, and not hiding what's behind it
     glEnable(GL_BLEND);
@@ -474,26 +784,21 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
   }
-  if (see || unlit) glUniform2f(instanced_.mat, 1.0f, 0.0f);
-  use(plain_);
+  if (see || unlit) glUniform2f(instancedP_->mat, 1.0f, 0.0f);
 }
 
 bool Renderer::visible(const glm::vec3& lo, const glm::vec3& hi, float range) const {
   const glm::vec3 c = (lo + hi) * 0.5f;
   const float r = glm::length(hi - lo) * 0.5f;
   if (glm::length(glm::vec2(c.x - frame_.eye.x, c.z - frame_.eye.z)) - r > range) return false;
-  // in front of the camera: test the box's corners against the clip-space frustum
-  int outside[6] = {0, 0, 0, 0, 0, 0};
-  for (int k = 0; k < 8; k++) {
-    const glm::vec4 p = frame_.viewProj * glm::vec4(k & 1 ? hi.x : lo.x, k & 2 ? hi.y : lo.y, k & 4 ? hi.z : lo.z, 1);
-    outside[0] += p.x < -p.w;
-    outside[1] += p.x > p.w;
-    outside[2] += p.y < -p.w;
-    outside[3] += p.y > p.w;
-    outside[4] += p.z < -p.w;
-    outside[5] += p.z > p.w;
+  // The corner furthest inside each plane is enough to reject the box.
+  // Work relative to the camera, as the vertex shader does.
+  const glm::vec3 a = lo - frame_.eye, b = hi - frame_.eye;
+  for (const auto& p : planes_) {
+    const float d = p.w + p.x * (p.x >= 0 ? b.x : a.x)
+                        + p.y * (p.y >= 0 ? b.y : a.y)
+                        + p.z * (p.z >= 0 ? b.z : a.z);
+    if (d < -0.001f) return false;
   }
-  for (int o : outside)
-    if (o == 8) return false;
   return true;
 }

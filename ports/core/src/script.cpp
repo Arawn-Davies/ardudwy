@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "script.h"
 #include "files.h"
 
@@ -164,8 +165,18 @@ JSValue storageSet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     removeFile(path + ".tmp");
     return JS_UNDEFINED;
   }
-  removeFile(path);  // (rename won't replace a file on every system)
-  renameFile(path + ".tmp", path);
+#ifdef _WIN32
+  // Windows CRT rename cannot replace a file. Keep the previous copy
+  // until the replacement is safely in place.
+  const std::string backup = path + ".bak";
+  removeFile(backup);
+  const bool moved = renameFile(path, backup) == 0;
+  if (renameFile(path + ".tmp", path) != 0) {
+    if (moved) renameFile(backup, path);
+  } else if (moved) removeFile(backup);
+#else
+  renameFile(path + ".tmp", path);  // atomic replacement on POSIX
+#endif
   return JS_UNDEFINED;
 }
 JSValue storageRemove(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -301,7 +312,9 @@ View Script::step(const PadInput& pad, float dt) {
   v.place = s ? s : "";
   JS_FreeCString(ctx, s);
   JS_FreeValue(ctx, place);
-  v.driving = str(ctx, r, "mode") == "drive";
+  const auto modeName = str(ctx, r, "mode");
+  v.driving = modeName == "drive";
+  v.flying = modeName == "pilot" || modeName == "fly";
   v.mph = float(num(ctx, r, "mph"));
   {
     const double tank = num(ctx, r, "nitroTank");
@@ -359,6 +372,8 @@ View Script::step(const PadInput& pad, float dt) {
     }
     JS_FreeValue(ctx, u);
   }
+  const double scale = num(ctx, r, "sceneScale");
+  v.sceneScale = scale >= 0.7 && scale <= 1 ? float(scale) : 0;
   v.fovScale = float(num(ctx, r, "fovScale"));
   {
     const double n = num(ctx, r, "near");
@@ -421,6 +436,12 @@ std::unordered_map<std::string, uint32_t> Script::coverColours() {
 }
 
 
+// The original logic bundle did not export material properties.
+static float surfaceValue(JSContext* ctx, JSValueConst m, const char* name, float fallback) {
+  const double v = num(ctx, m, name);
+  return std::isfinite(v) ? std::clamp(float(v), 0.f, 1.f) : fallback;
+}
+
 void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed) {
   JSContext* ctx = impl_->ctx;
   JSValue args[2] = {JS_NewFloat64(ctx, camX), JS_NewFloat64(ctx, camZ)};
@@ -428,7 +449,7 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
   JSValue a = JS_GetPropertyStr(ctx, r, "added");
   for (int k = 0, n = int(num(ctx, a, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, a, uint32_t(k));
-    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), num(ctx, m, "twoSided") > 0.5}});
+    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), num(ctx, m, "twoSided") > 0.5}});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, a);
@@ -474,6 +495,22 @@ int Script::setSectors(const std::string& json, float radius) {
   JS_ToInt32(ctx, &n, r);
   JS_FreeValue(ctx, r);
   return n;
+}
+
+void Script::nativeVideo(bool& eryri, int& textures) {
+  JSContext* ctx = impl_->ctx;
+  JSValue r = callMethod(ctx, impl_->game, "nativeVideo", 0, nullptr);
+  const char* s = JS_ToCString(ctx, r);
+  const nlohmann::json j = nlohmann::json::parse(s ? s : "{}", nullptr, false);
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, r);
+  eryri = j.is_object() && j.value("engine", std::string()) == "eryri";
+  textures = j.is_object() ? j.value("textures", 1) : 1;
+}
+
+void Script::nativeEryriFailed(const std::string& reason) {
+  JSValue args[1] = {JS_NewString(impl_->ctx, reason.c_str())};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "nativeEryriFailed", 1, args));
 }
 
 std::string Script::travelPending() {
@@ -631,7 +668,7 @@ std::vector<Script::Shape> Script::townShapes() {
   const int n = int(num(ctx, r, "length"));
   for (int k = 0; k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, r, uint32_t(k));
-    out.push_back({readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), num(ctx, m, "twoSided") > 0.5});
+    out.push_back({readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), num(ctx, m, "twoSided") > 0.5});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, r);
@@ -837,10 +874,10 @@ HudView Script::hud() {
   return h;
 }
 
-void Script::createMenu(const std::string& about) {
-  JSValue args[1] = {JS_NewString(impl_->ctx, about.c_str())};
+void Script::createMenu(const std::string& about, const std::string& worlds) {
+  JSValue args[2] = {JS_NewString(impl_->ctx, about.c_str()), JS_NewString(impl_->ctx, worlds.c_str())};
   JS_FreeValue(impl_->ctx, impl_->menu);
-  impl_->menu = callMethod(impl_->ctx, impl_->game, "createMenu", 1, args);
+  impl_->menu = callMethod(impl_->ctx, impl_->game, "createMenu", 2, args);
 }
 
 void Script::menuCommand(const std::string& name) {
@@ -857,6 +894,8 @@ MenuView Script::menuView() {
   MenuView v;
   v.open = j.value("open", false);
   v.quit = j.value("quit", false);
+  v.restart = j.value("restart", "");
+  v.portrait = j.value("portrait", 0);
   v.h1 = j.value("h1", false);
   v.grid = j.value("grid", false);
   v.title = j.value("title", "");
@@ -891,6 +930,8 @@ Sky Script::tickSky(float dt) {
   s.ambient = float(num(ctx, r, "ambient"));
   s.fog = float(num(ctx, r, "fog"));
   s.rain = float(num(ctx, r, "rain"));
+  const double cover = num(ctx, r, "cover");
+  s.cover = cover >= 0 && cover <= 1 ? float(cover) : s.rain;
   s.night = float(num(ctx, r, "night"));
   s.floodRise = float(num(ctx, r, "floodRise"));
   s.fogBeta = float(num(ctx, r, "fogBeta"));

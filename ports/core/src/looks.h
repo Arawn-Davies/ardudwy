@@ -18,6 +18,11 @@ struct SurfaceLook {
   unsigned detailMap = 0;
   // shaded as water (world/waterLook.ts): the sea and the lakes
   bool water = false;
+  // ERYRI's scans (docs/eryri.md, photo.ts): occlusion in red and roughness in green of `mask` (packed), broad
+  // weathering of hue and exposure, and steep ground in the cliff's rock (its colour, relief and mask)
+  bool packed = false, weathering = false;
+  unsigned mask = 0;
+  unsigned cliffColour = 0, cliffNormal = 0, cliffMask = 0;
 };
 
 class Looks {
@@ -25,6 +30,11 @@ class Looks {
   /** Read looks.json and its textures from the baked world (`worldDir`, ending in '/'). A look whose
    * textures aren't there draws plain (its photo falls back to its detail, else nothing). */
   explicit Looks(const std::string& worldDir);
+  /** ERYRI's: Classic's looks (the same, in the same order: a mesh's look is the same index in either), the ones
+   * with a scan drawn with it (looks-eryri.json), each map `shrink` times smaller (Texture quality: 1, 2 or 4).
+   * failed() says why, if it can't be drawn (a scan that wouldn't load): then it's Classic. */
+  Looks(const std::string& worldDir, int shrink);
+  const std::string& failed() const { return failed_; }
   ~Looks();
   /** A look by name (as each baked mesh names it): its index, or -1 (plain). */
   int index(const std::string& name) const;
@@ -35,4 +45,6 @@ class Looks {
   std::vector<SurfaceLook> looks_;
   std::unordered_map<std::string, int> byName_;
   std::vector<unsigned> textures_;
+  std::string failed_;
+  void read(const std::string& worldDir, int shrink, bool eryri);
 };

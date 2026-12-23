@@ -153,3 +153,23 @@ def test_the_areas_on_a_tile_are_the_same_looked_up_by_tile_as_searched_for():
     assert any(areas_on_tile(areas, tx, tz, small) for tx, tz in tiles)
     for tx, tz in tiles:
         assert areas_on_tile(areas, tx, tz, small, index) == areas_on_tile(areas, tx, tz, small)
+
+
+@pytest.mark.parametrize(
+    "tags",
+    [{"landuse": "retail"}, {"landuse": "commercial"}, {"landuse": "industrial"}, {"landuse": "railway"},
+     {"highway": "pedestrian", "area": "yes"}, {"amenity": "marketplace"}, {"place": "square"}],
+)
+def test_a_towns_hard_ground_is_paved_not_grass(cfg, tags):
+    """A city centre's shops, offices, works and squares: paved (Leicester's Haymarket was lawn)."""
+    cover = build_landcover(0, 0, cfg, flat(), [way(1, square(20, 40, 60), **tags)])
+    assert cover[35, 25] == C["paved"]
+
+
+def test_a_park_in_a_retail_area_stays_a_park_and_a_square_paves_over_gardens(cfg):
+    retail = way(1, square(0, 0, 200), landuse="retail")
+    park = way(2, square(20, 40, 60), leisure="park")
+    assert build_landcover(0, 0, cfg, flat(), [retail, park])[35, 25] == C["field"]
+    gardens = way(3, square(0, 0, 200), landuse="residential")
+    sq = way(4, square(20, 40, 60), place="square")
+    assert build_landcover(0, 0, cfg, flat(), [gardens, sq])[35, 25] == C["paved"]

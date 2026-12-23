@@ -69,6 +69,13 @@ function crankParts(parts: Parts) {
 
 /** The frame, saddle, bars and the chain: what doesn't move. */
 function frameParts(parts: Parts, colour: number) {
+  for (const side of [-1, 1]) {
+    const grip = new THREE.Vector3(side * BARS.x, BARS.y, BARS.z);
+    tube(parts, grip, grip.clone().add(new THREE.Vector3(-side * 0.105, 0, 0)), 0.021, BLACK);
+    tube(parts, grip.clone().add(new THREE.Vector3(-side * 0.11, 0, 0)),
+      grip.clone().add(new THREE.Vector3(-side * 0.02, -0.035, -0.055)), 0.007, STEEL);
+  }
+  painted(parts, new THREE.BoxGeometry(0.07, 0.042, 0.024).translate(0, 0.857, HIPS_Z + 0.105), 0xab1912);
   tube(parts, SEAT, HEAD_TOP, 0.018, colour); // top tube
   tube(parts, BB, SEAT, 0.02, colour); // seat tube
   tube(parts, BB, HEAD_FOOT, 0.022, colour); // down tube

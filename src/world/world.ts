@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { tileExtent } from "./tileExtent";
 import { COVER_COLOURS, SEA_LEVEL, STRUCTURE_COLOUR } from "../shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { cutGateway } from "./reservoir";
@@ -30,10 +31,14 @@ import { type Water, WATER_LIFT, buildWaterGeometry, parseWater } from "./water"
 import { WATER, addWaterLook } from "./waterLook";
 import { detailWanted } from "./surfaces";
 import { applyLook } from "./applyLook";
+import { eryri } from "../render/eryri";
+import { wetRoad } from "../render/atmosphere";
+import { grove } from "./grove";
 import { graphicsWanted } from "../ui/graphics";
 
 /** Photographed materials where there's a browser to load them and the graphics are set high; made-up detail otherwise. */
-const photos = () => typeof document !== "undefined" && detailWanted() && graphicsWanted().surfaces === "photos";
+// (ERYRI draws in its scans: photographed surfaces, whatever the Surfaces setting; render/eryri.ts)
+const photos = () => typeof document !== "undefined" && detailWanted() && (graphicsWanted().surfaces === "photos" || eryri());
 import { region } from "../region/active";
 import { tileKey, tileOf, tileOrigin } from "./tileGrid";
 import { usableAirfield } from "./usableAirfield";
@@ -45,6 +50,13 @@ export { usableAirfield };
  * a path or public steps, as many treads as fit there over that way's edge. Its flight ends at the kerb (doorSteps
  * stops there), never across it, and reaches the ground where it does.
  */
+/** The buildings drawn: all but those a region's landmark replaces (drawn instead; their footprints stay solid). */
+export function withoutReplaced<B extends { id: number }>(list: B[], replaced: number[]): B[] {
+  if (!replaced.length) return list;
+  const gone = new Set(replaced);
+  return list.filter((b) => !gone.has(b.id));
+}
+
 export function floorForDoor(roads: Road[], groundHeight: (x: number, z: number) => number, kerb = roadRoom(roads, 1, "every way")) {
   const onWay = (x: number, z: number) => kerb(x, z).room === 0;
   const reach = MAX_STEPS * STEP_TREAD + STEP_TREAD; // (as far as a flight can ever run)
@@ -74,6 +86,8 @@ export type Airfield = {
 export type LoadResult = {
   group: THREE.Group;
   failed: { key: string; reason: string }[];
+  /** ERYRI: paved roads darker and shinier in the rain, 0 dry to 1 pouring (render/atmosphere.ts). */
+  setRoadWetness: (rain: number) => void;
   /** Height of the drawn ground under a world position: detailed tiles, else the backdrop, else 0. */
   groundHeight: (x: number, z: number) => number;
   /**
@@ -239,6 +253,16 @@ export async function loadWorld(
     farStandIns?: boolean;
     /** Metres round you the far level's stand-ins are built (beyond: the backdrop). 20 km if not given. */
     farRange?: number;
+    /** The tiles whose stand-ins (4 m and far) are built, every sector held (a native bake's shard: its own band's,
+     * each stand-in a mesh of its own and every tile's held a county's gigabytes). All of them if not given. Every
+     * tile's heights are held either way. */
+    standInTiles?: (tx: number, tz: number) => boolean;
+    /** The tiles whose 4 m heights are held (a bake shard's band and a margin: the rest, the far level's 16 m).
+     * All of them if not given. */
+    heightTiles?: (tx: number, tz: number) => boolean;
+    /** The sectors held, every one of them from the start and never let go (a bake shard's: those round its band,
+     * not a county's every road, house and tree). Those round you, by sectorRadius, if not given. */
+    holdSectors?: (sx: number, sz: number) => boolean;
   } = {},
 ): Promise<LoadResult> {
   const group = new THREE.Group();
@@ -257,8 +281,8 @@ export async function loadWorld(
   const tileMaterial = new THREE.MeshStandardMaterial({ color: COVER_COLOURS.grass /* (the grass everywhere else: 0x6f8f5a was paler) */, roughness: 1 });
   const coveredMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
   // grass and earth grain on the ground (materials.ts)
-  applyLook(tileMaterial, "ground", photos());
-  applyLook(coveredMaterial, "ground-covered", photos());
+  applyLook(tileMaterial, "ground", photos(), eryri(), graphicsWanted().eryriTextures);
+  applyLook(coveredMaterial, "ground-covered", photos(), eryri(), graphicsWanted().eryriTextures);
   const COVER_VARIATION = 0.07;
   // the backdrop (OS Terrain 50, past the detailed tiles) coloured by its height, as the land is: the tidal
   // sands and shore just above the sea (Traeth Bach, the Glaslyn), then grass, heath on the hills, rock on
@@ -467,7 +491,7 @@ export async function loadWorld(
         const cov = covers?.subarray(k * cper, (k + 1) * cper);
         if (cov) farCovers.set(key, cov);
         // (the bake's: every tile's stand-in now; the web game's: those within the far range, as you go, farSet)
-        if (!sectoredGround) farStandIn(t, farTiles);
+        if (!sectoredGround && (!opts.standInTiles || opts.standInTiles(t.tx, t.tz))) farStandIn(t, farTiles);
       });
     } catch (e) {
       // (said so, and the whole 4 m file read instead, as a world without a far level: no ground lost)
@@ -501,6 +525,7 @@ export async function loadWorld(
         }
       }
       manifest.tiles.forEach((t, k) => {
+        if (opts.heightTiles && !opts.heightTiles(t.tx, t.tz)) return;
         const h = decodeHeights(all.slice(k * per, (k + 1) * per), c.samples, height);
         const key = tileKey(t.tx, t.tz);
         coarseHeights.set(key, h);
@@ -510,6 +535,7 @@ export async function loadWorld(
           coarseCovers.set(key, covers.subarray(k * per2, (k + 1) * per2));
           coverSamples = cc.samples;
         }
+        if (opts.standInTiles && !opts.standInTiles(t.tx, t.tz)) return;
         const colour =
           covers && cc && manifest.cover
             ? coverColourer(covers.subarray(k * per2, (k + 1) * per2), cc.samples, (c.samples - 1) / (cc.samples - 1), manifest.cover.classes, COVER_VARIATION)
@@ -736,7 +762,8 @@ export async function loadWorld(
         const chunk: Chunk = { build: fineBuild(t, heights, colour), parent: group, ...centreOf(t), range: fineRange, standIn: coarseStandIns.get(key) };
         // whatever was built on this tile's coarse heights meanwhile (far-off buildings, or roads and walls
         // after a failed fetch) is built again on the detailed ones
-        for (const c of chunks) if ((c.tile === key || c.tiles?.has(key)) && c.object) free(c);
+        // (only the built ones can need it: the list's `live`, not every chunk in a county, a fetch at a time)
+        for (const c of (chunks as ChunkList).live) if ((c.tile === key || c.tiles?.has(key)) && c.object) free(c);
         chunks.push(chunk);
         fineChunks.set(key, chunk);
       })
@@ -870,6 +897,12 @@ export async function loadWorld(
     const pl = platforms ? deckAt(platforms, x, z) : undefined;
     return pl !== undefined && pl > top ? pl : top;
   };
+  /** The height a road's bridge carries it at: its deck, whatever passes under it (groundHeight there is the way's). */
+  const bridgeHeight = (x: number, z: number) => {
+    const g = terrainHeight(x, z);
+    const d = roadBridges ? deckAt(roadBridges, x, z) : undefined;
+    return d !== undefined && d > g ? d : g;
+  };
   /** The height the railway runs at: the terrain, or a railway bridge's deck (never a road bridge's). */
   const railHeight = (x: number, z: number) => {
     const g = terrainHeight(x, z);
@@ -877,14 +910,13 @@ export async function loadWorld(
     return d !== undefined && d > g ? d : g;
   };
 
-  const txs = manifest.tiles.map((t) => t.tx);
-  const tzs = manifest.tiles.map((t) => t.tz);
+  const span = tileExtent(manifest.tiles); // (not Math.min(...): a whole region's tiles overflow the stack)
   const edge = 1e-6; // stay just inside the last tile when clamping onto its far edge
   const extent = {
-    x0: Math.min(...txs) * tileSize,
-    x1: (Math.max(...txs) + 1) * tileSize - edge,
-    z0: Math.min(...tzs) * tileSize,
-    z1: (Math.max(...tzs) + 1) * tileSize - edge,
+    x0: span.tx0 * tileSize,
+    x1: (span.tx1 + 1) * tileSize - edge,
+    z0: span.tz0 * tileSize,
+    z1: (span.tz1 + 1) * tileSize - edge,
   };
   const floorHeight = (x: number, z: number, y?: number) => {
     // the stations' platforms: stood on (walking goes by this, not groundHeight: they were walked through)
@@ -929,7 +961,8 @@ export async function loadWorld(
   type Held = { roads: unknown[]; water: unknown[]; buildings: unknown[]; barriers: unknown[]; plants: Record<string, { plants: Float32Array; idx: Uint32Array }> };
   const held = new Map<string, Held>();
   const sec = manifest.sectors;
-  const sectorSet = sec ? new SectorSet(sec.size, sec.list, opts.sectorRadius ?? Infinity) : undefined;
+  const hold = opts.holdSectors;
+  const sectorSet = sec ? new SectorSet(sec.size, hold ? sec.list.filter(([sx, sz]) => hold(sx, sz)) : sec.list, hold ? Infinity : (opts.sectorRadius ?? Infinity)) : undefined;
   const jsonAt = async (url: string) => JSON.parse(new TextDecoder().decode(await fetchBuf(url)));
   const PLANT_KINDS = [["tree", "trees"], ["bush", "bushes"]] as const;
   const fetchSector = async (key: string): Promise<Held> => {
@@ -1024,7 +1057,7 @@ export async function loadWorld(
   roadGroup.name = "roads";
   const roadMaterials = Object.fromEntries((["paved", "track", "path"] as const).map((surface) => {
     const material = new THREE.MeshStandardMaterial({ color: ROAD_COLOURS[surface], roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    applyLook(material, surface === "paved" ? "road-paved" : "road-unpaved", photos());
+    applyLook(material, surface === "paved" ? "road-paved" : "road-unpaved", photos(), eryri(), graphicsWanted().eryriTextures);
     return [surface, material];
   })) as Record<"paved" | "track" | "path", THREE.MeshStandardMaterial>;
   if (manifest.roads) group.add(roadGroup);
@@ -1038,8 +1071,8 @@ export async function loadWorld(
   // (each house's own colour by vertex, buildings.ts buildingColours: the stone, painted, the slate)
   const wallMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1 });
   const roofMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.75 });
-  applyLook(wallMaterial, "wall", photos()); // Harlech's stone walls
-  applyLook(roofMaterial, "roof", photos()); // and slate roofs
+  applyLook(wallMaterial, "wall", photos(), eryri(), graphicsWanted().eryriTextures); // Harlech's stone walls
+  applyLook(roofMaterial, "roof", photos(), eryri(), graphicsWanted().eryriTextures); // and slate roofs
   // window glass you can see through up close, where the rooms behind are furnished, turning to
   // dark reflective glass with distance, so a far building is never seen straight through
   const glassMaterial = new THREE.MeshStandardMaterial({ color: 0x2b3946, roughness: 0.08, metalness: 0.4, transparent: true, depthWrite: false });
@@ -1060,6 +1093,14 @@ export async function loadWorld(
   barrierGroup.name = "barriers";
   const barrierMaterials = new Map<string, THREE.MeshStandardMaterial>();
   for (const [kind, spec] of Object.entries(BARRIER_KINDS)) if (kind !== "fence") barrierMaterials.set(kind, new THREE.MeshStandardMaterial({ color: spec.colour, roughness: 1 }));
+  // (grove.ts: ERYRI's near trees, within its range: Video Settings, Detailed trees)
+  const nearTrees = typeof document !== "undefined" && eryri() ? graphicsWanted().eryriTrees : 0;
+  const detailedPlants = nearTrees > 0;
+  if (eryri()) {
+    // ERYRI: the field walls in their stone scan, the hedges in leaves (Classic's are plain colour)
+    applyLook(barrierMaterials.get("wall")!, "wall", photos(), true, graphicsWanted().eryriTextures);
+    applyLook(barrierMaterials.get("hedge")!, "leaves", false);
+  }
   // barbed-wire fences: wooden posts and three strands of wire; ordinary fences: wooden posts and two rails
   const postMaterial = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95 });
   const wireMaterial = new THREE.LineBasicMaterial({ color: 0x7d8286 });
@@ -1089,7 +1130,7 @@ export async function loadWorld(
             const material = roadMaterials[surface];
             for (const [key, list] of byTile(some)) {
               const build = () => {
-                const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT), material);
+                const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT, bridgeHeight), material);
                 mesh.name = `roads:${surface}:${key}`;
                 return shade(mesh);
               };
@@ -1154,7 +1195,17 @@ export async function loadWorld(
                 mesh.name = `vegetation:${name}:${key}`;
                 return shade(mesh);
               };
-              put("vegetation", `${name}:${key}`, `${list.length}:${some[0]}:${some[some.length - 1]}`, { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: vegetationGroup, ...chunkCentre(key), range: kind === "tree" ? TREE_RANGE : BUSH_RANGE, ready: groundReady(key), tile: key });
+              const centre = chunkCentre(key);
+              const far = recentred(build, centre.x, centre.z);
+              const range = kind === "tree" ? TREE_RANGE : BUSH_RANGE;
+              // ERYRI: within 310 m each tree and bush in detail, branches and leaves (grove.ts), the usual beyond
+              const near = () => {
+                const group = grove(some, groundHeight, kind, Math.floor(Math.abs(some[0])) % 11);
+                group.name = `vegetation:${name}:${key}`;
+                return shade(group);
+              };
+              const lod = detailedPlants ? { build: recentred(near, centre.x, centre.z), range: nearTrees, far: { build: far, range } } : { build: far, range };
+              put("vegetation", `${name}:${key}`, `${list.length}:${some[0]}:${some[some.length - 1]}`, { ...lod, parent: vegetationGroup, ...centre, ready: groundReady(key), tile: key });
             }
           } catch (e) {
             failed.push({ key: `vegetation:${name}`, reason: reasonOf(e) });
@@ -1214,7 +1265,8 @@ export async function loadWorld(
           buildingSolids = bs.length;
           buildingList = all;
           yield;
-          const byChunk = groupByChunk(all, (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
+          const replaced = (region().landmarks ?? []).flatMap((l) => l.replaces ?? []);
+          const byChunk = groupByChunk(withoutReplaced(all, replaced), (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
           let chunks = 0;
           for (const [key, list] of byChunk) {
             if (++chunks % 60 === 0) yield;
@@ -1369,7 +1421,7 @@ export async function loadWorld(
 
 
   const structureMaterial = new THREE.MeshStandardMaterial({ color: STRUCTURE_COLOUR, roughness: 1 });
-  applyLook(structureMaterial, "castle", photos()); // the castle's masonry
+  applyLook(structureMaterial, "castle", photos(), eryri(), graphicsWanted().eryriTextures); // the castle's masonry
   // Floodlit at night, as Harlech castle is: warm lamps at the foot of the walls wash the stone brightest at the
   // base, fading with height, on the wall faces rather than the tops
   const floodlit = { value: 0 };
@@ -1527,7 +1579,11 @@ export async function loadWorld(
     const i = Math.round((x - tx * tileSize) / step), j = Math.round((z - tz * tileSize) / step);
     return manifest.cover.classes[cov[j * n + i]];
   };
-  return { group, failed, groundHeight, floorHeight, detailed, chunks, solid, solidTops, solidBottoms, coverAt, get roads() {
+  return { group, failed, setRoadWetness(rain: number) {
+    const wet = wetRoad(rain);
+    roadMaterials.paved.roughness = wet.roughness;
+    roadMaterials.paved.color.setHex(ROAD_COLOURS.paved).multiplyScalar(wet.shade);
+  }, groundHeight, floorHeight, detailed, chunks, solid, solidTops, solidBottoms, coverAt, get roads() {
       return roadList;
     },
     get buildings() {

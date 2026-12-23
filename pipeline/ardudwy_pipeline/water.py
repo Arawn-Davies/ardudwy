@@ -16,6 +16,9 @@ from .terrain import sample_grid
 
 
 MAX_FALL = 4.5  # metres of ground above the level inside an outline before it is not a pond
+# cells of ground read for one body at most: a pond is read every metre; an estuary tens of km² across on a coarser
+# grid (each cell is tested against every edge of the outline: at 1 m, half an hour and gigabytes for one body)
+MAX_CELLS = 1_000_000
 
 
 def _level(polygon, dtm: Path) -> float | None:
@@ -26,24 +29,25 @@ def _level(polygon, dtm: Path) -> float | None:
     es = [p[0] for p in polygon]
     ns = [p[1] for p in polygon]
     e_min, n_max = math.floor(min(es)), math.ceil(max(ns))
-    cols = max(1, math.ceil(max(es)) - e_min)
-    rows = max(1, n_max - math.floor(min(ns)))
-    ground = sample_grid(dtm, e_min + 0.5, n_max - 0.5, 1.0, cols, rows)
+    width, height = max(1, math.ceil(max(es)) - e_min), max(1, n_max - math.floor(min(ns)))
+    step = max(1, math.ceil(math.sqrt(width * height / MAX_CELLS)))
+    cols, rows = max(1, math.ceil(width / step)), max(1, math.ceil(height / step))
+    ground = sample_grid(dtm, e_min + step / 2, n_max - step / 2, float(step), cols, rows)
 
     rim = []
     for (e1, n1), (e2, n2) in zip(polygon, polygon[1:]):
-        steps = max(1, math.ceil(math.hypot(e2 - e1, n2 - n1)))
+        steps = max(1, math.ceil(math.hypot(e2 - e1, n2 - n1) / step))
         for k in range(steps + 1):
             e, n = e1 + (e2 - e1) * k / steps, n1 + (n2 - n1) * k / steps
-            i = min(max(int(e - e_min), 0), cols - 1)
-            j = min(max(int(n_max - n), 0), rows - 1)
+            i = min(max(int((e - e_min) / step), 0), cols - 1)
+            j = min(max(int((n_max - n) / step), 0), rows - 1)
             rim.append(ground[j, i])
     rim = np.array(rim)
     if np.isnan(rim).all():
         return None
     level = float(np.nanmin(rim))
 
-    ee, nn = np.meshgrid(e_min + 0.5 + np.arange(cols), n_max - 0.5 - np.arange(rows))
+    ee, nn = np.meshgrid(e_min + step / 2 + step * np.arange(cols), n_max - step / 2 - step * np.arange(rows))
     within = _inside(polygon, ee, nn) & ~np.isnan(ground)
     # (the 99th percentile, not the highest: an islet, or a bank the outline overlaps, is a few cells of a
     # reservoir; an outline across a slope has a good share of its ground high above its lowest point)

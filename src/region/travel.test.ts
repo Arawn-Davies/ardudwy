@@ -38,3 +38,11 @@ test("what you carry across (money, wanted level, the time, the weather, the pla
   expect(carried(null, "leicestershire", now)).toBeUndefined();
   expect(carried(JSON.stringify({ to: "leicestershire", at: now, cash: "lots" }), "leicestershire", now)).toBeUndefined();
 });
+
+test("the expanded Welsh map stays playable through Wrecsam and transfers beyond its east edge",async()=>{
+  const {gogleddCymru}=await import("../../regions/gogledd-cymru");
+  const links=gogleddCymru.neighbours!;
+  for(const x of [36501,75000,91904]) expect(leaving(links,x,0,true)).toBeUndefined();
+  expect(leaving(links,92901,0,true)?.region).toBe("leicestershire");
+  expect(leaving(links,92901,0,false)).toBeUndefined();
+});

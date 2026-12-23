@@ -25,6 +25,7 @@ CLASSES = (
     "shore",
     "tarmac",  # a car park, surfaced
     "gravel",  # a car park, not
+    "paved",  # a town's hard ground: shops, offices, works, squares (appended: the classes before keep their numbers)
 )
 STEP = 2  # metres between cover samples; matches the finest terrain mesh
 ROCK_SLOPE = 0.78  # rise per metre (38 degrees): steeper than this is bare rock
@@ -33,6 +34,8 @@ SHORE_HEIGHT = 1.5  # metres: ground lower than this by the sea is wet sand
 # (tag, values, class), weakest first: later rules paint over earlier ones.
 RULES = (
     ("landuse", {"residential"}, "gardens"),
+    # a town's hard ground: weak (a park or a wood in a retail park is still one)
+    ("landuse", {"retail", "commercial", "industrial", "railway"}, "paved"),
     ("landuse", {"grass", "village_green"}, "grass"),
     ("natural", {"grassland"}, "grass"),
     ("landuse", {"farmland", "meadow", "farmyard"}, "field"),
@@ -46,6 +49,10 @@ RULES = (
     ("natural", {"sand", "beach", "dune"}, "sand"),
     ("golf", {"bunker"}, "sand"),
     ("natural", {"bare_rock", "scree"}, "rock"),
+    # squares, marketplaces and pedestrian areas: paved over whatever they're in (Leicester's Haymarket)
+    ("place", {"square"}, "paved"),
+    ("amenity", {"marketplace"}, "paved"),
+    ("highway", {"pedestrian"}, "paved"),  # (an area only: _rank)
     ("amenity", {"parking"}, "tarmac"),  # (last: a car park is laid over whatever it's in)
 )
 # a car park's surface: these aren't tarmac
@@ -57,6 +64,8 @@ def _rank(tags: dict) -> tuple[int, int] | None:
     """(priority, class) for an area, or None if it does not colour the ground."""
     best = None
     for priority, (key, values, name) in enumerate(RULES):
+        if key == "highway" and tags.get("area") != "yes":
+            continue  # (a pedestrian street is a line; only one mapped as an area is ground)
         if tags.get(key) in values:
             best = (priority, CLASS[name])
     if best is not None and best[1] == CLASS["tarmac"] and tags.get("surface") in UNPAVED:

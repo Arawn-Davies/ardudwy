@@ -4,6 +4,7 @@
  * image. Polygons fill even-odd; roads stroke with round caps and joins (as the canvas does).
  */
 import { BAKE_MAX, BAKE_PIXELS, MAP_STYLE, airfieldMap } from "../../../src/ui/minimap";
+import { COAST, LAND, SEA, seaCells } from "../../../src/ui/seaMap";
 
 const rgb = (hex: string) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
 
@@ -14,6 +15,10 @@ export function rasterMap(o: {
   water: { points: number[]; holes?: number[][] }[];
   airfield?: Parameters<typeof airfieldMap>[0];
   lines?: { points: number[]; colour: string; width: number }[];
+  /** The ground's height (undefined where none is known), and the sea's: at or below it, the sea, drawn as water
+   * (no polygon holds it), and the unknown joined to it; a line along the coast (seaMap.ts). */
+  ground?: (x: number, z: number) => number | undefined;
+  seaLevel?: number;
 }) {
   const { x0, z0, x1, z1 } = o.extent;
   const scale = Math.min(BAKE_MAX, Math.sqrt(BAKE_PIXELS / Math.max(1, (x1 - x0) * (z1 - z0))));
@@ -73,6 +78,22 @@ export function rasterMap(o: {
   };
 
   const water = rgb(MAP_STYLE.water);
+  if (o.ground) {
+    const sea = o.seaLevel ?? 0;
+    const ground = o.ground;
+    const cells = seaCells({ cols: w, rows: h, at: (col, row) => ground(x0 + (col + 0.5) / scale, z0 + (row + 0.5) / scale), seaLevel: sea });
+    const coast = rgb(MAP_STYLE.coast);
+    for (let i = 0; i < w * h; i++) {
+      if (cells[i] === SEA) img.set(water, i * 3);
+      else if (cells[i] === COAST) {
+        img.set(coast, i * 3);
+        // two pixels wide, the second inland (clear at the whole region's scale)
+        const c = i % w;
+        for (const j of [c < w - 1 ? i + 1 : -1, c > 0 ? i - 1 : -1, i + w < w * h ? i + w : -1, i >= w ? i - w : -1])
+          if (j >= 0 && cells[j] === LAND) img.set(coast, j * 3);
+      }
+    }
+  }
   for (const wa of o.water) fill(wa.points, water);
   for (const wa of o.water) for (const h of wa.holes ?? []) fill(h, land); // (islands: land again)
   // the airfield: aprons, then the runways and taxiways over them (as the web game's map)

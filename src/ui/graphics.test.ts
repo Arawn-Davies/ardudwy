@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { GRAPHICS_KEY, PRESETS, PRESET_NAMES, graphicsWanted, lighterThan, parseGraphics, presetOf, startingPreset } from "./graphics";
+import { GRAPHICS_KEY, PRESETS, PRESET_NAMES, fallBackToClassic, graphicsWanted, lighterThan, parseGraphics, presetOf, startingPreset, takeFallbackNote } from "./graphics";
 
 test("five presets from ultra low to ultra, each a full set of settings", () => {
   expect(PRESET_NAMES).toEqual(["ultra low", "low", "medium", "high", "ultra"]);
@@ -103,4 +103,43 @@ test("a frame rate limit (30 or 60, else none): off in every preset, kept when s
   expect(parseGraphics(JSON.stringify({ ...PRESETS.high, frameCap: 45 })).frameCap).toBe(0);
   expect(presetOf({ ...PRESETS.medium, frameCap: 30 })).toBe("medium");
   expect(lighterThan({ ...PRESETS.high, frameCap: 30 }).frameCap).toBe(30);
+});
+
+test("the rendering engine: Classic unless ERYRI is saved, kept whatever the preset", () => {
+  expect(parseGraphics(null).engine).toBe("classic");
+  expect(parseGraphics(JSON.stringify({ ...PRESETS.high, engine: "eryri" })).engine).toBe("eryri");
+  expect(parseGraphics(JSON.stringify({ ...PRESETS.high, engine: "unreal" })).engine).toBe("classic");
+  for (const name of PRESET_NAMES) expect(PRESETS[name].engine).toBe("classic");
+  // (not part of a preset, as the frame rate limit isn't: high on ERYRI is still high)
+  expect(presetOf({ ...PRESETS.high, engine: "eryri" })).toBe("high");
+});
+
+test("out of graphics memory on ERYRI, the first step down is back to Classic, the rest as it was", () => {
+  const g = { ...PRESETS.ultra, engine: "eryri" as const };
+  expect(lighterThan(g)).toEqual({ ...g, engine: "classic" });
+  expect(lighterThan(PRESETS.ultra).engine).toBe("classic"); // (and on Classic, a preset down as before)
+  expect(presetOf(lighterThan(PRESETS.ultra))).toBe("high");
+});
+
+test("ERYRI failing to start: saved back on Classic, and the reason told once on the next start", () => {
+  const local = new Map<string, string>(), session = new Map<string, string>();
+  const store = (m: Map<string, string>) => ({ getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) });
+  local.set(GRAPHICS_KEY, JSON.stringify({ ...PRESETS.ultra, engine: "eryri" }));
+  const back = fallBackToClassic(store(local), store(session), "a scan wouldn't load");
+  expect(back).toEqual({ ...PRESETS.ultra, engine: "classic" });
+  expect(parseGraphics(local.get(GRAPHICS_KEY)!).engine).toBe("classic");
+  expect(takeFallbackNote(store(session))).toBe("a scan wouldn't load");
+  expect(takeFallbackNote(store(session)), "told once").toBeUndefined();
+});
+
+test("ERYRI's own settings: scan size, ground cover and detailed trees, set by the presets and read back", () => {
+  expect(PRESETS["ultra low"]).toMatchObject({ eryriTextures: 4, eryriGrass: "off", eryriTrees: 0 });
+  expect(PRESETS.medium).toMatchObject({ eryriTextures: 2, eryriGrass: "standard", eryriTrees: 310 });
+  expect(PRESETS.ultra).toMatchObject({ eryriTextures: 1, eryriGrass: "dense", eryriTrees: 500 });
+  const g = parseGraphics(JSON.stringify({ ...PRESETS.high, eryriTextures: 4, eryriGrass: "off", eryriTrees: 0 }));
+  expect(g).toMatchObject({ eryriTextures: 4, eryriGrass: "off", eryriTrees: 0 });
+  expect(presetOf(g)).toBe("custom");
+  expect(parseGraphics(JSON.stringify({ ...PRESETS.high, eryriTextures: 3, eryriGrass: "jungle", eryriTrees: 9000 }))).toMatchObject({ eryriTextures: 1, eryriGrass: "standard", eryriTrees: 310 });
+  // (a lighter preset never asks more of them than these settings did)
+  expect(lighterThan({ ...PRESETS.high, eryriTextures: 4 }).eryriTextures).toBe(4);
 });

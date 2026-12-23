@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ARRIVE, arrived, distanceText, edgePin, routePoints, strayed, toggleWaypoint } from "./waypoint";
+import { ARRIVE, arrived, distanceText, edgePin, routePoints, strayed, toggleWaypoint, wayDue } from "./waypoint";
 
 test("a click on the map sets the waypoint there; a click on it again (near enough, for the zoom) clears it", () => {
   const a = toggleWaypoint(undefined, { x: 100, z: 200 }, 10);
@@ -39,4 +39,16 @@ test("off the round corner map, the waypoint is pinned to its edge, in its direc
   expect(p.pinned).toBe(true);
   expect(p.px).toBeCloseTo(110);
   expect(p.py).toBeCloseTo(110 - (110 - 10));
+});
+
+test("the way there: flying, straight every frame; on the ground, by road when it's due, and at once after flying", () => {
+  const ground = { flying: false, flown: false, since: 0.2, strayed: false, roadsChanged: false };
+  expect(wayDue({ ...ground, flying: true })).toBe("straight"); // (in the air: no roads, whatever's due)
+  expect(wayDue({ ...ground, flying: true, since: 5, strayed: true })).toBe("straight");
+  expect(wayDue(ground)).toBeUndefined(); // (the road route kept: nothing's changed)
+  expect(wayDue({ ...ground, since: 2 })).toBeUndefined(); // (due, but still on it)
+  expect(wayDue({ ...ground, since: 2, strayed: true })).toBe("road");
+  expect(wayDue({ ...ground, since: 2, roadsChanged: true })).toBe("road");
+  expect(wayDue({ ...ground, since: 0.5, strayed: true })).toBeUndefined(); // (at most once a second)
+  expect(wayDue({ ...ground, flown: true })).toBe("road"); // (just landed: by road straight away)
 });

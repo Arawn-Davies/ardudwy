@@ -5,6 +5,9 @@
 //   ardudwy [--world DIR/] [--logic FILE] [--lang en|cy] [--at X Z] [--time HH:MM] [--shot OUT.ppm [--frames N]] [--size WxH]
 //           [--press plus,down,a,...]   (buttons pressed one by one, for checking the menu in a shot)
 #include <SDL.h>
+#ifdef _WIN32
+#include <process.h>
+#endif
 
 #include "audio.h"
 #include "files.h"
@@ -474,6 +477,25 @@ int main(int argc, char** argv) {
 #endif
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 
+  bool restarting = false;
+  auto worldFor = [&](const std::string& region) {
+    if (region == (cfg.region.empty() ? "gogledd-cymru" : cfg.region)) return cfg.worldDir;
+    std::string base = cfg.worldDir;
+    while (!base.empty() && (base.back() == '/' || base.back() == '\\')) base.pop_back();
+    base.resize(base.find_last_of("/\\") + 1);
+    return base + (region == "gogledd-cymru" ? "world/" : "world-" + region + "/");
+  };
+  for (const std::string region : {"gogledd-cymru", "leicestershire"}) {
+    if (auto* index = openFile(worldFor(region) + "pack.json", "rb")) {
+      std::fclose(index);
+      cfg.installedWorlds += region + " ";
+    }
+  }
+#ifdef __SWITCH__
+  // Re-enter the same SDL shell after the previous App has released its
+  // world and QuickJS runtime. Homebrew has no desktop execv handoff.
+  for (;;) {
+#endif
   std::string travelTo;  // (flown past this region's edge: the region to start once this one's closed)
   try {
     // the logo while the world loads, with the web game's bar and its line of what's going on, redrawn as
@@ -489,7 +511,10 @@ int main(int argc, char** argv) {
         splash.draw(w, h);
         const float sc = h / 720.0f, barW = std::min(380 * sc, w * 0.6f), top = h * 0.715f;
         text.begin(w, h);
-        text.write("LOADING THE COAST…", w / 2.0f, top, 13 * sc, glm::vec3(0.79f, 0.73f, 0.66f), 0.5f);
+        const char* phase = f < 0.02f ? "STARTING…" : f < 0.22f ? "READING WORLD INDEX…" :
+                            f < 0.55f ? "LOADING NEARBY TERRAIN…" : f < 0.85f ? "PREPARING TRAFFIC…" :
+                            f < 0.90f ? "LOADING TEXTURES…" : "PREPARING SCENERY…";
+        text.write(phase, w / 2.0f, top, 13 * sc, glm::vec3(0.79f, 0.73f, 0.66f), 0.5f);
         text.rect((w - barW) / 2, top + 14 * sc, barW, 5 * sc, glm::vec3(1), 0.12f);
         text.rect((w - barW) / 2, top + 14 * sc, barW * std::clamp(f, 0.0f, 1.0f), 5 * sc, glm::vec3(0.784f, 0.063f, 0.18f));
         text.write(line, w / 2.0f, top + 44 * sc, 14 * sc, glm::vec3(0.91f, 0.86f, 0.81f), 0.5f);
@@ -554,7 +579,7 @@ int main(int argc, char** argv) {
       ox = x * float(dw) / float(std::max(ww, 1));
       oy = y * float(dh) / float(std::max(wh, 1));
     };
-    float mouseDX = 0, mouseDY = 0;
+    float mouseDX = 0, mouseDY = 0, wheelRemainder = 0;
     const bool logInput = std::getenv("ARDUDWY_LOG_INPUT") != nullptr;  // (a check: the input each frame)
     Uint64 last = SDL_GetPerformanceCounter();
     bool running = true;
@@ -601,7 +626,15 @@ int main(int argc, char** argv) {
             default: break;
           }
         }
-        if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+        if (e.type == SDL_KEYDOWN && app.menuOpen() &&
+            (e.key.keysym.scancode == SDL_SCANCODE_UP || e.key.keysym.scancode == SDL_SCANCODE_DOWN ||
+             e.key.keysym.scancode == SDL_SCANCODE_LEFT || e.key.keysym.scancode == SDL_SCANCODE_RIGHT)) {
+          // Physical arrows always navigate, including OS repeats, independent of game bindings.
+          pressed.up |= e.key.keysym.scancode == SDL_SCANCODE_UP;
+          pressed.down |= e.key.keysym.scancode == SDL_SCANCODE_DOWN;
+          pressed.left |= e.key.keysym.scancode == SDL_SCANCODE_LEFT;
+          pressed.right |= e.key.keysym.scancode == SDL_SCANCODE_RIGHT;
+        } else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
           keyDown(pressed, e.key.keysym.scancode);
           // the menu's own keys: Enter chooses and Backspace goes back (as A and B; the arrows move in it: App)
           if (e.key.keysym.scancode == SDL_SCANCODE_RETURN) pressed.a = true;
@@ -644,7 +677,22 @@ int main(int argc, char** argv) {
             mouseDY += float(e.motion.yrel);
           }
           if (e.type == SDL_MOUSEMOTION && !mouseHeld) toDrawable(float(e.motion.x), float(e.motion.y), pointerX, pointerY);
-          if (e.type == SDL_MOUSEWHEEL) pressed.wheel += e.wheel.y > 0 ? 1 : e.wheel.y < 0 ? -1 : 0;
+          if (e.type == SDL_MOUSEWHEEL) {
+            float delta = float(e.wheel.y);
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+            if (e.wheel.preciseY != 0) delta = e.wheel.preciseY;
+#endif
+            if (app.menuOpen()) {
+              wheelRemainder = 0;
+              pressed.menuWheel += delta;
+            } else {
+              if (delta * wheelRemainder < 0) wheelRemainder = 0;
+              wheelRemainder += delta;
+              const int clicks = int(wheelRemainder);
+              pressed.wheel += clicks;
+              wheelRemainder -= clicks;
+            }
+          }
         }
 #endif
       }
@@ -691,6 +739,7 @@ int main(int argc, char** argv) {
           m.button.y = scriptedPoint.second;
           SDL_PushEvent(&m);
         }
+        if (p == "wheelDown" || p == "wheelUp") in.wheel += p == "wheelDown" ? -1 : 1;
         gas |= p == "gas";
         rise |= p == "rise";
       }
@@ -746,6 +795,10 @@ int main(int argc, char** argv) {
       app.frame(in, dt, w, h);
       if (app.quit()) running = false;
       if (!app.travelTo().empty()) travelTo = app.travelTo();
+      if (!app.restart().empty()) {
+        restarting = true;
+        travelTo = app.restart();
+      }
 #if !defined(__SWITCH__) && !defined(_WIN32)
       if (frameWanted) {  // (kill -USR1: the frame as the player sees it, read back from the game itself)
         frameWanted = 0;
@@ -762,6 +815,7 @@ int main(int argc, char** argv) {
       }
       SDL_GL_SwapWindow(win);
     }
+    if (pad) SDL_GameControllerClose(pad);
   } catch (const std::exception& ex) {
     std::fprintf(stderr, "error: %s\n", ex.what());
     std::fflush(stdout);
@@ -773,23 +827,31 @@ int main(int argc, char** argv) {
     SDL_Quit();
     return 1;
   }
+#ifdef __SWITCH__
+    if (travelTo.empty()) break;
+    cfg.worldDir = worldFor(travelTo);
+    cfg.region = travelTo;
+    cfg.startX = cfg.startZ = cfg.startYaw = NAN;
+    cfg.startMinutes = -1;
+    cfg.commands.clear();
+    presses.clear();
+    restarting = false;
+  }
+#endif
   SDL_GL_DeleteContext(gl);
   SDL_DestroyWindow(win);
   SDL_Quit();
 #ifdef __SWITCH__
   romfsExit();
 #endif
-#if !defined(__SWITCH__) && !defined(_WIN32)
-  // flown to another region: this one closed (and not saved again), the game started again in that one, its world
-  // beside this one's (world/ for the default region, world-<id>/ for another), what you carry left in travel.json
+#ifndef __SWITCH__
   if (!travelTo.empty()) {
-    std::string base = cfg.worldDir;
-    while (!base.empty() && base.back() == '/') base.pop_back();
-    base = base.substr(0, base.find_last_of('/') + 1);
-    const std::string world = base + (travelTo == "gogledd-cymru" ? "world/" : "world-" + travelTo + "/");
+    const std::string world = worldFor(travelTo);
     std::vector<std::string> args{argv[0]};
     for (int k = 1; k < argc; k++) {
       const std::string a = argv[k];
+      if (restarting && a == "--at") { k += 2; continue; }
+      if (restarting && (a == "--time" || a == "--yaw" || a == "--command" || a == "--press")) { ++k; continue; }
       if ((a == "--region" || a == "--world") && k + 1 < argc) {
         k++;
         continue;
@@ -802,7 +864,11 @@ int main(int argc, char** argv) {
     cargs.push_back(nullptr);
     std::printf("travel: to %s (%s)\n", travelTo.c_str(), world.c_str());
     std::fflush(stdout);
+#ifdef _WIN32
+    _execv(argv[0], cargs.data());
+#else
     execv(argv[0], cargs.data());
+#endif
     std::fprintf(stderr, "travel: couldn't start %s: %s\n", argv[0], std::strerror(errno));
     return 1;
   }

@@ -26,6 +26,7 @@ export const COVER_COLOURS: Record<string, number> = {
   shore: 0x9c9379,
   tarmac: 0x3e4144, // a car park (a little lighter than the roads, so its edges read)
   gravel: 0x8e877a,
+  paved: 0x8f8b84, // a town's hard ground: flagstones, a square, a retail park
 };
 
 export const WALL_COLOUR = 0xa39c8f;

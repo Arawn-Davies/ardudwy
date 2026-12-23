@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { eryri } from "../render/eryri";
+import { type Outfit, accessories, face, facialFeatures, hair } from "./wardrobe";
 import { type Pedestrian, type WalkGraph, pedestrianPoseInto, type PedestrianPose } from "./pedestrians";
 
 /**
@@ -71,12 +74,25 @@ function colourFor(look: Part["look"], seed: number, police: boolean, dealer = f
   return pick(LOOKS[look], seed, salt);
 }
 
-/** People are drawn at this fraction of life size, to sit with the rest of the world. */
-export const FIGURE_SCALE = 0.6;
+/** People are drawn at this fraction of life size: life size, 1.77 m, with the life-size cars and buildings (at 0.6
+ * they were 1.06 m, a child's height, up to a car's waist). */
+export const FIGURE_SCALE = 1;
 const STRIDE = 1.5 * FIGURE_SCALE; // metres per full cycle of the legs
 
 /** A leg's length, hip to sole, and an arm's, shoulder to hand (the figure's own units). */
 const LEG = 0.9;
+
+// ERYRI's people (from f60f31f): limbs and a jacket turned as tapering sections, not boxes; a shaped face and hair
+// (wardrobe.ts). Both ports use these for the player. Crowds can use the cheaper shapes.
+function profile(points: [number, number][], depth: number) {
+  return new THREE.LatheGeometry(points.map(([y, radius]) => new THREE.Vector2(radius, y)), 12).scale(1, 1, depth);
+}
+const trouser = () => profile([[-0.9, 0], [-0.89, 0.068], [-0.63, 0.081], [-0.45, 0.075], [-0.15, 0.095], [0, 0.096], [0.04, 0]], 1.09);
+const sleeve = () => profile([[-0.65, 0], [-0.633, 0.046], [-0.6, 0.047], [-0.587, 0.056], [-0.36, 0.06], [-0.28, 0.058], [-0.08, 0.072], [0, 0.066], [0.045, 0.038], [0.054, 0]], 1.04);
+const jacket = () => profile([[-0.035, 0], [-0.02, 0.212], [0.08, 0.205], [0.21, 0.182], [0.42, 0.217], [0.54, 0.247], [0.588, 0.228], [0.64, 0.14], [0.667, 0.13], [0.67, 0]], 0.64);
+const DETAILED: Record<string, () => THREE.BufferGeometry> = { leftLeg: trouser, rightLeg: trouser, torso: jacket, leftArm: sleeve, rightArm: sleeve, head: face, hair };
+/** A part's shape: ERYRI's when `detailed`, else the plain one. */
+const shapeOf = (part: Part, detailed: boolean) => (detailed && DETAILED[part.name]) || part.make;
 const ARM = 0.64;
 
 /** Swimming, how far forward a figure lies (radians from upright): face down, nearly flat in the water. */
@@ -84,13 +100,13 @@ const SWIM_LEAN = 1.3;
 /** Swimming, how far its feet are lifted from where they'd stand: its back at the water's surface (walker.ts SWIM_SINK under it). */
 /** Seated (`seat()`), how far the hips (the cushion) are over the figure's origin: put it that far under a seat. */
 export const SEATED_DROP = 0.9 * FIGURE_SCALE;
-export const SWIM_LIFT = 0.56; // (its feet 0.2 m under: lying in the water, the head and shoulders out)
+export const SWIM_LIFT = 0.93; // (its feet 0.32 m under: lying in the water, the head and shoulders out)
 
 /** One figure as a scene object, for the player; `animate` poses it at a point in its stride. */
 const POSE: PedestrianPose = { x: 0, z: 0, heading: 0, fallen: 0 };
-export function buildHumanFigure(seed: number): {
+export function buildHumanFigure(seed: number, detailed = eryri(), player = false): {
   group: THREE.Group;
-  animate: (phase: number) => void;
+  animate: (phase: number, pitch?: number, aiming?: boolean) => void;
   /** Pose as if sitting in a car seat: legs forward, hands out to the wheel. */
   sit: () => void;
   /** Sat as a passenger: thighs forward, knees bent square, the shins down to the floor, the hands on the lap. */
@@ -115,6 +131,8 @@ export function buildHumanFigure(seed: number): {
   group.scale.setScalar(FIGURE_SCALE);
   const joints: { joint: THREE.Object3D; part: Part }[] = [];
   const knees = new Map<string, THREE.Object3D>(); // each leg's knee: its shin hangs from it
+  const elbows: THREE.Group[] = [];
+  const ankles: THREE.Group[] = [];
   let held = false;
   for (const part of PARTS) {
     const joint = new THREE.Group();
@@ -122,22 +140,76 @@ export function buildHumanFigure(seed: number): {
     const material = new THREE.MeshStandardMaterial({ color: colourFor(part.look, seed, false), roughness: 0.85 });
     if (part.name.endsWith("Leg")) {
       // a leg in two, thigh and shin, hinged at the knee (straight, it's the one box it was)
-      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.15, LEG / 2, 0.17).translate(0, -LEG / 4, 0), material);
+      const thigh = new THREE.Mesh(detailed ? profile([[-0.47, 0], [-0.45, 0.075], [-0.4, 0.08], [-0.15, 0.095], [0, 0.096], [0.045, 0]], 1.1) : new THREE.BoxGeometry(0.15, LEG / 2, 0.17).translate(0, -LEG / 4, 0), material);
       thigh.name = part.name;
       const knee = new THREE.Group();
       knee.position.y = -LEG / 2;
-      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.15, LEG / 2, 0.17).translate(0, -LEG / 4, 0), material);
+      const shin = new THREE.Mesh(detailed ? profile([[-0.4, 0], [-0.39, 0.072], [-0.29, 0.068], [-0.14, 0.082], [0, 0.075], [0.03, 0]], 1.06) : new THREE.BoxGeometry(0.15, LEG / 2, 0.17).translate(0, -LEG / 4, 0), material);
       shin.name = part.name.replace("Leg", "Shin");
       knee.add(shin);
+      if (detailed) {
+        // ERYRI: a shoe on the end of it
+        const shoe = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), new THREE.MeshStandardMaterial({ color: 0x282421, roughness: 0.57 }));
+        shoe.scale.set(0.079, 0.064, 0.14);
+        shoe.position.set(0, -0.386, -0.046);
+        shoe.name = part.name.replace("Leg", "Shoe");
+        if (player) {
+          const ankle = new THREE.Group();
+          ankle.name = part.name.replace("Leg","Ankle");
+          ankle.position.y = -0.35;
+          shoe.position.y += 0.35;
+          ankle.add(shoe);
+          knee.add(ankle);
+          ankles.push(ankle);
+        } else knee.add(shoe);
+      }
       joint.add(thigh, knee);
       knees.set(part.name, knee);
     } else {
-      const mesh = new THREE.Mesh(part.make(), material);
+      const mesh = new THREE.Mesh(shapeOf(part, detailed)(), material);
       mesh.name = part.name;
       joint.add(mesh);
+      if (detailed && part.name.endsWith("Arm")) {
+        // ERYRI: a hand at the end of the sleeve
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshStandardMaterial({ color: colourFor("skin", seed, false) }));
+        hand.scale.set(0.044, 0.074, 0.052);
+        hand.position.y = -0.654;
+        hand.name = part.name.replace("Arm", "Hand");
+        if (player) {
+          const elbow = new THREE.Group();
+          elbow.name = part.name.replace("Arm","Elbow");
+          elbow.position.set(0,-0.327,0.021);
+          hand.position.sub(elbow.position);
+          elbow.add(hand);
+          joint.add(elbow);
+          elbows.push(elbow);
+        } else joint.add(hand);
+      }
     }
     group.add(joint);
     joints.push({ joint, part });
+  }
+  if (player) {
+    // Two extra draws for the close-up figure only. The trim follows the
+    // existing joints, including in the driver's seat and on a bicycle.
+    const trim = new THREE.MeshStandardMaterial({ color: 0x282128, roughness: 0.78 });
+    const head = joints.find((j) => j.part.name === "head")!.joint;
+    const faceTrim = new THREE.Mesh(facialFeatures(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+    faceTrim.name = "facialFeatures";
+    head.add(faceTrim);
+    const chest = joints.find((j) => j.part.name === "torso")!.joint;
+    const collar = profile([[0.568, 0.156], [0.605, 0.162], [0.679, 0.123], [0.682, 0.091], [0.616, 0.085]], 0.88);
+    const hem = profile([[-0.019, 0.212], [0.002, 0.215], [0.028, 0.213]], 0.65);
+    const zip = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, -0.138), new THREE.Vector3(0, 0.21, -0.118),
+      new THREE.Vector3(0, 0.52, -0.155), new THREE.Vector3(0, 0.653, -0.127),
+    ]), 14, 0.006, 5);
+    const pockets = [-1, 1].map((side) => new THREE.TubeGeometry(new THREE.LineCurve3(
+      new THREE.Vector3(side * 0.137, 0.09, -0.098), new THREE.Vector3(side * 0.082, 0.227, -0.108),
+    ), 1, 0.006, 5));
+    const jacketTrim = new THREE.Mesh(mergeGeometries([collar, hem, zip, ...pockets]), trim);
+    jacketTrim.name = "jacketTrim";
+    chest.add(jacketTrim);
   }
   group.rotation.order = "YXZ"; // (turned to face its way first, then lying forward to swim)
   /** Back to standing: every joint at its pivot, knees straight, upright (after riding, which moves them). */
@@ -148,12 +220,14 @@ export function buildHumanFigure(seed: number): {
       joint.rotation.set(0, 0, 0);
     }
     for (const k of knees.values()) k.rotation.x = 0;
+    for (const elbow of elbows) elbow.rotation.set(0,0,0);
+    for (const ankle of ankles) ankle.rotation.set(0,0,0);
   };
   /** The angle (about x) a limb hanging straight down turns to point from `from` to `to` (y, z), as rotation.x. */
   const aim = (fy: number, fz: number, ty: number, tz: number) => Math.atan2(-(tz - fz), -(ty - fy));
   return {
     group,
-    animate(phase: number) {
+    animate(phase: number, pitch = 0, aiming = true) {
       stand();
       for (const { joint, part } of joints) joint.rotation.x = part.swing * Math.sin(phase) * part.reach;
       // the knee bends as the leg swings back (the heel coming up), straight as it reaches forward
@@ -161,13 +235,14 @@ export function buildHumanFigure(seed: number): {
         const knee = knees.get(part.name);
         if (knee) knee.rotation.x = Math.min(0, joint.rotation.x) * 1.4;
       }
-      if (held) joints.find((j) => j.part.name === "rightArm")!.joint.rotation.x = Math.PI / 2; // aiming
+      if (held && aiming) joints.find((j) => j.part.name === "rightArm")!.joint.rotation.x = Math.PI / 2 + pitch; // follow the crosshair
     },
     hold(item: THREE.Object3D | undefined, aim: boolean) {
-      const arm = joints.find((j) => j.part.name === "rightArm")!.joint;
+      const arm = elbows[1] ?? joints.find((j) => j.part.name === "rightArm")!.joint;
       for (const c of [...arm.children]) if (c.name.startsWith("weapon:")) arm.remove(c);
       if (item) {
-        item.position.set(0, -0.62, 0.02); // in the hand, at the end of the arm
+        item.position.set(arm.userData.gripX ?? 0, -0.62, 0.02);
+        if (elbows.length) item.position.sub(arm.position); // in the hand, at the end of the arm
         // models are full size, like the figure's own parts, and scale with it
         item.rotation.set(aim ? -Math.PI / 2 : 2.1, 0, 0); // a gun's barrel along the raised arm; a club held up and forward
         arm.add(item);
@@ -183,6 +258,7 @@ export function buildHumanFigure(seed: number): {
       }
     },
     swim(phase: number) {
+      stand();
       group.rotation.x = -SWIM_LEAN;
       for (const { joint, part } of joints) {
         if (part.name === "leftArm") joint.rotation.x = Math.PI + phase; // (straight up past the head, then pulling)
@@ -252,16 +328,30 @@ export function strideAfter(phase: number, distance: number): number {
 const LIE_LIFT = 0.12 * FIGURE_SCALE; // metres: half the body's depth, so a fallen figure lies on the ground
 
 /** Every pedestrian as a figure, one instanced mesh per body part, room for `capacity`. */
-export function createCrowd(capacity: number) {
+export function createCrowd(capacity: number, detailed = eryri()) {
   const group = new THREE.Group();
   group.name = "crowd";
   const cap = Math.max(capacity, 1);
   const meshes = PARTS.map((part) => {
-    const mesh = new THREE.InstancedMesh(part.make(), new THREE.MeshStandardMaterial({ roughness: 0.85 }), cap);
+    const mesh = new THREE.InstancedMesh(shapeOf(part, detailed)(), new THREE.MeshStandardMaterial({ roughness: 0.85 }), cap);
     mesh.name = `crowd:${part.name}`;
     mesh.frustumCulled = false; // they move, so the mesh's bounds are never right for long
     group.add(mesh);
     return mesh;
+  });
+  // ERYRI: small things (eyes and brows, a beard, long hair, a hood, a zip, police caps and vests, boots, hands),
+  // each moving with its part, drawn only on those within TRIM_NEAR (wardrobe.ts)
+  const TRIM_NEAR = 42;
+  const outfits: Outfit[] = [];
+  const sizes = new Float32Array(cap*3);
+  const proportion = new THREE.Vector3();
+  const trim = (detailed ? accessories() : []).map((item) => {
+    const mesh = new THREE.InstancedMesh(item.geometry, new THREE.MeshStandardMaterial({ roughness: 0.75, vertexColors: item.geometry.hasAttribute("color") }), cap);
+    mesh.frustumCulled = false;
+    mesh.name = "crowd:" + item.name;
+    mesh.count = 0;
+    group.add(mesh);
+    return { mesh, source: meshes[PARTS.findIndex((p) => p.name === item.joint)], colour: item.colour };
   });
   const colour = new THREE.Color();
   // everyone's clothes, a colour per part: only those drawn are packed into the meshes, at the front, so
@@ -273,6 +363,18 @@ export function createCrowd(capacity: number) {
       colour.setHex(colourFor(part.look, seed, police, dealer, hairy));
       clothes.set([colour.r, colour.g, colour.b], (i * PARTS.length + k) * 3);
     });
+    if (detailed) {
+      const long = !police && !hairy && seed % 4 === 1;
+      const width = pick([0.87,0.94,1,1.06,1.14],seed,8);
+      sizes.set([width,pick([0.92,0.96,1,1.04],seed,9),width],i*3);
+      outfits[i] = {
+        style: police ? 0 : pick([1,2,3,4,5,6],seed,10),
+        hair: colourFor("hair", seed, police, dealer, hairy),
+        coat: colourFor("coat", seed, police, dealer, hairy),
+        skin: colourFor("skin", seed, police, dealer, hairy),
+        police, long, beard: hairy || (!long && seed % 3 === 0), hood: dealer || (!police && seed % 2 === 0),
+      };
+    }
   };
   for (let i = 0; i < cap; i++) dress(i, false);
   for (const m of meshes) m.setColorAt(0, colour); // (makes the meshes' colour arrays)
@@ -314,6 +416,7 @@ export function createCrowd(capacity: number) {
     ): number {
       const count = Math.min(peds.length, cap);
       let drawn = 0;
+      for (const item of trim) item.mesh.count = 0;
       for (let i = 0; i < count; i++) {
         const pose = pedestrianPoseInto(peds[i], graph, POSE);
         const near = Math.hypot(pose.x - viewerX, pose.z - viewerZ) <= range;
@@ -342,6 +445,7 @@ export function createCrowd(capacity: number) {
           quat.copy(turn.setFromAxisAngle(up, pose.heading)).multiply(tip.setFromAxisAngle(across, (-Math.PI / 2) * pose.fallen));
           body.compose(pos, quat, sized.copy(one).multiplyScalar(peds[i].scale ?? 1));
         }
+        if (detailed && !rag) body.scale(proportion.fromArray(sizes,i*3));
         const walking = pose.fallen === 0 && moved > 1e-4 ? 1 : 0;
         if (rag) {
           PARTS.forEach((part, k) => {
@@ -372,12 +476,26 @@ export function createCrowd(capacity: number) {
             e[o + 15] = b[3] * px + b[7] * py + b[11] * pz + b[15];
           }
         }
+        // ERYRI: their details, on those near, each where its part is now
+        if (trim.length && Math.hypot(pose.x - viewerX, pose.z - viewerZ) < TRIM_NEAR)
+          for (const item of trim) {
+            const tint = item.colour(outfits[i]);
+            if (tint === undefined) continue;
+            item.source.getMatrixAt(slot, out);
+            item.mesh.setMatrixAt(item.mesh.count, out);
+            item.mesh.setColorAt(item.mesh.count++, colour.setHex(tint));
+          }
       }
       for (const m of meshes) {
         m.count = drawn;
         m.instanceMatrix.needsUpdate = true;
         m.instanceColor!.needsUpdate = true;
       }
+      for (const { mesh } of trim)
+        if (mesh.count) {
+          mesh.instanceMatrix.needsUpdate = true;
+          mesh.instanceColor!.needsUpdate = true;
+        }
       return drawn;
     },
   };

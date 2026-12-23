@@ -102,3 +102,14 @@ def test_no_coarse_no_far(tmp_path):
     man = json.loads((out / "manifest.json").read_text())
     assert "far" not in man and "coarse" not in man["sectors"]["layers"]
     assert not (out / "far.bin").exists()
+
+
+def test_a_plant_is_in_the_sector_where_it_stands_not_where_its_height_puts_it(tmp_path):
+    # (a plant is x, z, height: read as x, y, z, every tree went in the row its height is in, row 0, and three
+    # sectors of the six counties held a whole column of the map's woods each)
+    out = _world(tmp_path)
+    (out / "vegetation" / "trees.bin").write_bytes(struct.pack("<6f", 5, SECTOR + 7, 12, 9, -3, 6))
+    write_sectors(out)
+    assert struct.unpack("<3f", (out / "sectors" / "0_1" / "trees.bin").read_bytes()) == (5, SECTOR + 7, 12)
+    assert struct.unpack("<I", (out / "sectors" / "0_1" / "trees.idx").read_bytes()) == (0,)
+    assert struct.unpack("<3f", (out / "sectors" / "0_-1" / "trees.bin").read_bytes()) == (9, -3, 6)

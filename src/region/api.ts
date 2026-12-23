@@ -33,10 +33,15 @@ export type RegionLook = {
   step?: number;
   /** A terraced house's width along its row, and the depths [shallow, deep] a row of them is taken to have. */
   terraceHouse?: { width: number; depth: [number, number] };
-  /** Towns split by height: above `splitAbove` metres the `upper` part, else the `lower`. */
-  districts?: { splitAbove: number; upper: string; lower: string };
+  /** A town split by height (`town`: Harlech's Upper and Lower Town; none named, every town): above `splitAbove`
+   * metres the `upper` part, else the `lower`. */
+  districts?: { town?: string; splitAbove: number; upper: string; lower: string };
   /** The big map's widest zoom, metres across. */
   mapRange?: number;
+  /** The buildings' walls (multiplying their photo: Gwynedd's stone, Leicestershire's red brick) and roofs (slate,
+   * clay tile), sRGB. */
+  wall?: number;
+  roof?: number;
 };
 
 /** Private land round a water body, reached through one gate you hold the key to: the water's OSM way, the gate,
@@ -83,6 +88,9 @@ export type Region = {
   /** Where a new game's camera starts. */
   start: View;
   /** The regions reached from this one, by air (src/region/travel.ts): past an edge, arriving on approach to theirs. */
+  /** Landmarks drawn from the engine's own models (src/world/landmarks.ts), each where it stands (world metres,
+   * facing `heading`), in place of the map's building(s) `replaces` (OSM ids: their footprints stay solid). */
+  landmarks?: { model: "clockTower" | "maidOfHarlech"; x: number; z: number; heading?: number; replaces?: number[] }[];
   neighbours?: Neighbour[];
   /** Where the native ports put you down in a new game (a street, not the camera's view): the view's, if not given. */
   walkStart?: { x: number; z: number };

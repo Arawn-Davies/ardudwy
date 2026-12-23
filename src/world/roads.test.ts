@@ -83,3 +83,16 @@ test("a road fitted between houses is drawn to its own half-widths either side (
   expect(at(k * 2).z).toBeCloseTo(-1.6);
   expect(() => parseRoads({ roads: [{ id: "x", kind: "residential", width: 5, points: [0, 0, 10, 0], edges: [1, 2] }] })).toThrow(/edges/);
 });
+
+test("a bridge's road is laid on its deck all the way, a way passing under it or not; the way under stays on the ground", () => {
+  const ground = () => 2;
+  const deck = () => 8;
+  const over = { id: "a", kind: "primary", points: [0, 0, 40, 0], width: 7, bridge: true };
+  const under = { id: "b", kind: "residential", points: [20, -20, 20, 20], width: 5 };
+  const ys = (roads: Parameters<typeof buildRoadGeometry>[0]) => {
+    const p = buildRoadGeometry(roads, ground, 0.15, deck).getAttribute("position");
+    return Array.from({ length: p.count }, (_, i) => p.getY(i));
+  };
+  for (const y of ys([over])) expect(y).toBeCloseTo(8.15, 5);
+  for (const y of ys([under])) expect(y).toBeCloseTo(2.15, 5);
+});

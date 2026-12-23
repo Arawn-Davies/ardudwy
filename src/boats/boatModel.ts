@@ -15,19 +15,40 @@ const HULL_COLOURS: Record<BoatKind, number> = { rowing: 0x6b4a2e, dinghy: 0xe8e
 const DRAFT: Record<BoatKind, number> = { rowing: 0.2, dinghy: 0.25, motor: 0.5, yacht: 1.2, jetski: 0.2 };
 const FREEBOARD: Record<BoatKind, number> = { rowing: 0.4, dinghy: 0.45, motor: 0.8, yacht: 0.9, jetski: 0.5 };
 
-function hullGeometry(kind: BoatKind): THREE.BufferGeometry {
-  const { length, width } = BOATS[kind];
+function section(kind: BoatKind, u: number) {
+  const { width } = BOATS[kind];
   const draft = DRAFT[kind], free = FREEBOARD[kind];
+  const fine = Math.sin(Math.min(1, u * 1.6) * (Math.PI / 2)); // (fine at the bow, full aft)
+  const transom = kind === "rowing" || kind === "dinghy" || kind === "motor" || kind === "jetski" ? 0.85 : 0.6;
+  const half = (width / 2) * fine * (u > 0.75 ? 1 - (1 - transom) * ((u - 0.75) / 0.25) : 1);
+  return { half, bilge: half * 0.75, keel: draft * (0.4 + 0.6 * fine), sheer: free * (1 + 0.25 * (1 - u) ** 2) };
+}
+
+// Follow both sides of the hull exactly, including the tapered bow and transom.
+function sole(kind: BoatKind): THREE.BufferGeometry {
+  const y = kind === "rowing" || kind === "dinghy" ? 0.13 : FREEBOARD[kind] * 0.98;
+  const pos: number[] = [], indices: number[] = [];
+  for (let i = 0; i <= 16; i++) {
+    const u = i / 16;
+    const { half, bilge, keel, sheer } = section(kind, u);
+    const w = bilge + (half - bilge) * (y + keel * 0.6) / (sheer + keel * 0.6);
+    const z = (u - 0.5) * BOATS[kind].length;
+    pos.push(-w, y, z, w, y, z);
+    const k = i * 2;
+    if (i) indices.push(k - 2, k, k + 1, k - 2, k + 1, k - 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return g;
+}
+
+function hullGeometry(kind: BoatKind): THREE.BufferGeometry {
+  const { length } = BOATS[kind];
   const N = 16; // sections along it
-  // a section: its half-width at the gunwale, at the bilge, and its keel's depth, along u (0 bow .. 1 stern)
-  const section = (u: number) => {
-    const fine = Math.sin(Math.min(1, u * 1.6) * (Math.PI / 2)); // (fine at the bow, full aft)
-    const transom = kind === "rowing" || kind === "dinghy" || kind === "motor" || kind === "jetski" ? 0.85 : 0.6;
-    const half = (width / 2) * fine * (u > 0.75 ? 1 - (1 - transom) * ((u - 0.75) / 0.25) : 1);
-    return { half, bilge: half * 0.75, keel: draft * (0.4 + 0.6 * fine), sheer: free * (1 + 0.25 * (1 - u) ** 2) };
-  };
   const ring = (u: number): THREE.Vector3[] => {
-    const s = section(u), z = -length / 2 + u * length;
+    const s = section(kind, u), z = -length / 2 + u * length;
     return [
       new THREE.Vector3(-s.half, s.sheer, z),
       new THREE.Vector3(-s.bilge, -s.keel * 0.6, z),
@@ -58,17 +79,14 @@ function hullGeometry(kind: BoatKind): THREE.BufferGeometry {
 
 /** The hull's top edge, port and starboard, as thin strips (the gunwales). */
 function gunwaleGeometry(kind: BoatKind): THREE.BufferGeometry {
-  const { length, width } = BOATS[kind];
-  const free = FREEBOARD[kind];
   const parts: THREE.BufferGeometry[] = [];
-  for (const side of [-1, 1])
-    for (let i = 0; i < 8; i++) {
-      const u0 = i / 8, u1 = (i + 1) / 8, u = (u0 + u1) / 2;
-      const fine = Math.sin(Math.min(1, u * 1.6) * (Math.PI / 2));
-      const seg = new THREE.BoxGeometry(0.06, 0.06, length / 8 + 0.02);
-      seg.translate(side * ((width / 2) * fine - 0.03), free * (1 + 0.25 * (1 - u) ** 2) + 0.03, -length / 2 + u * length);
-      parts.push(seg);
-    }
+  for (const side of [-1, 1]) {
+    const path = Array.from({ length: 17 }, (_, i) => {
+      const u = i / 16, { half, sheer } = section(kind, u);
+      return new THREE.Vector3(side * half, sheer, (u - 0.5) * BOATS[kind].length);
+    });
+    parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), 20, 0.029, 5));
+  }
   return mergeGeometries(parts)!;
 }
 
@@ -88,7 +106,7 @@ export function buildBoat(kind: BoatKind): THREE.Group {
   if (kind === "jetski") {
     g.add(mesh("hull", hullGeometry(kind), HULL_COLOURS.jetski, { roughness: 0.35, side: THREE.DoubleSide }));
     // closed over: a jet ski's a sealed hull, its deck just under the sheer
-    g.add(mesh("deck", box(width * 0.85, 0.08, length * 0.8, 0, free - 0.04, 0.08 * length), 0xf2f2ee, { roughness: 0.35 }));
+    g.add(mesh("deck", sole(kind), 0xf2f2ee, { roughness: 0.35 }));
     g.add(mesh("seat", box(0.45, 0.2, 1.1, 0, free + 0.1, 0.35), 0x1a1a1a));
     const bars = mergeGeometries([box(0.12, 0.45, 0.12, 0, free + 0.22, -0.45), rod(0.025, 0.7).rotateZ(Math.PI / 2).translate(0, free + 0.45, -0.5)])!;
     g.add(mesh("handlebars", bars, 0x2b2b2b));
@@ -97,6 +115,7 @@ export function buildBoat(kind: BoatKind): THREE.Group {
   g.add(mesh("hull", hullGeometry(kind), HULL_COLOURS[kind], { side: THREE.DoubleSide }));
   g.add(mesh("gunwale", gunwaleGeometry(kind), kind === "rowing" ? 0x4a3220 : 0x8a6a48));
   if (kind === "rowing" || kind === "dinghy") {
+    g.add(mesh("floor", sole(kind), kind === "rowing" ? 0x94633b : 0x989d94));
     // thwarts across it
     const thwarts = [-0.2, 0.25].map((u) => box(width * 0.8, 0.05, 0.3, 0, free * 0.55, u * length));
     g.add(mesh("seats", mergeGeometries(thwarts)!, 0x8a6a48));
@@ -119,7 +138,7 @@ export function buildBoat(kind: BoatKind): THREE.Group {
     g.add(mesh("outboard", ob, 0x2b2b2b));
   }
   if (kind === "motor" || kind === "yacht") {
-    g.add(mesh("deck", box(width * 0.82, 0.06, length * 0.7, 0, free * 0.95, length * 0.05), 0xd9cfb8));
+    g.add(mesh("deck", sole(kind), 0xd9cfb8));
   }
   if (kind === "motor") {
     g.add(mesh("cabin", box(width * 0.7, 0.9, length * 0.3, 0, free + 0.45, -length * 0.05), 0xf2f2ee));
