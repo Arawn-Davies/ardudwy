@@ -162,3 +162,20 @@ test("wide trousers stay inside the default shirt at the hip pivots",()=>{
     expect(max).toBeLessThan(.92);
   }
 });
+
+test("cropped outfits taper from the thigh into a fitted waistband", () => {
+  const figure = buildHumanFigure(4242,true,true);
+  dressFigures({...defaults,sex:"Female",build:"Regular",top:"Ribbed crop",legs:"Denim shorts"},figure.group);
+  const torso = figure.group.getObjectByName("torso") as T.Mesh;
+  const p = torso.geometry.attributes.position;
+  const radius = (low:number, high:number) => {
+    let r = 0;
+    for (let i=0;i<p.count;i++) {
+      if (p.getY(i)>=low && p.getY(i)<high) r=Math.max(r,Math.abs(p.getX(i)));
+    }
+    return r;
+  };
+  expect(radius(0,0.05)).toBeCloseTo(0.205,2);
+  expect(radius(0.12,0.15)).toBeGreaterThan(0.155);
+  expect(radius(0.12,0.15)).toBeLessThan(0.18);
+});

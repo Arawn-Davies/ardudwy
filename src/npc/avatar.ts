@@ -326,10 +326,16 @@ function outfit(base: Appearance, weather: string) {
     [0.607,0.16*shoulders,0.092*depth],[0.628,0.093,0.076],[0.632,0.065,0.058],[0.626,0,0],
   ];
   if (crop) {
-    sections[1][1] *= 0.87;
-    sections[1][2] *= 0.84;
-    sections[2][1] *= 0.92;
-    sections[2][2] *= 0.91;
+    // Match the outer thigh at the pivot, then taper into the natural waist.
+    const seat = 0.1 + 0.105*limb;
+    const waistRadius = 0.172*w;
+    sections.splice(0,4,
+      [-0.046,0.001,0.001],[-0.022,seat*0.966,0.113*depth],
+      [0.006,seat,0.123*depth],[0.039,seat*0.994,0.127*depth],
+      [0.084,waistRadius+(seat-waistRadius)*0.72,0.125*depth],
+      [0.122,waistRadius+(seat-waistRadius)*0.32,0.119*depth],
+      [0.136,waistRadius+(seat-waistRadius)*0.19,0.117*depth],
+      [0.139,waistRadius+(seat-waistRadius)*0.16,0.116*depth]);
   }
   if (boxy) sections[0][0] -= 0.075;
   if (boxy || varsity || moto) {
@@ -380,9 +386,9 @@ function outfit(base: Appearance, weather: string) {
   for (let i=0;i<cloth.count;i++) {
     const x=cloth.getX(i), y=cloth.getY(i), z=cloth.getZ(i);
     if (crop && y<hemY) {
-      const waistband = y<0.145;
+      const waistband = y<0.138;
       const c = waistband ? waistbandColour : flesh;
-      const ao = waistband ? 0.93 : 0.88 + 0.12*Math.sin((y-0.145)*23);
+      const ao = waistband ? (y>0.121 ? 0.82 : 1) : 0.88 + 0.12*Math.sin((y-0.138)*23);
       panel.setXYZ(i,c.r*ao,c.g*ao,c.b*ao);
     }
     if (moto && z<0 && Math.abs(x) < 0.056*w + 0.06*T.MathUtils.smoothstep(y,0.36,0.59))
@@ -390,9 +396,6 @@ function outfit(base: Appearance, weather: string) {
   }
   const add = (g: G, colour: number) => torso.push(tint(g,colour));
   if (crop) {
-    const band = new T.Color(trousers).multiplyScalar(0.65).getHex();
-    add(loft([[0.092,hips*0.97,0.132*depth],[0.121,hips*0.945,0.13*depth],
-      [0.148,(hips*0.39+0.108*w),0.125*depth]],52),band);
     add(loft([[hemY-0.006,0.178*w,0.12*depth],[hemY+0.008,0.179*w,0.121*depth]],48),coat);
   }
   if (moto || varsity) {
@@ -651,7 +654,8 @@ function outfit(base: Appearance, weather: string) {
     if (!skirt) {
       const points = thigh.attributes.position;
       const seam = sections[1][0];
-      const halfWidth = sections[1][1]*.90, halfDepth = sections[1][2]*.90;
+      const inset = crop ? 0.99 : 0.90;
+      const halfWidth = sections[1][1]*inset, halfDepth = sections[1][2]*inset;
       for (let i=0;i<points.count;i++) {
         // Fit the fabric against the torso ellipse in body space. Shrinking
         // around each thigh separately leaves a gap along the inside seam.
