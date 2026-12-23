@@ -159,7 +159,7 @@ App::App(const AppConfig& cfg) {
     const std::string path = cfg.saveDir + "travel.json";
     const std::string text = readText(path);
     if (!text.empty()) {
-      std::remove(filePath(path).c_str());
+      removeFile(path);
       if (script_->arrive(text)) {
         std::printf("travel: arrived from another region\n");
         fade_ = 1;  // (in from black: you were faded out leaving the other)
@@ -223,6 +223,19 @@ App::App(const AppConfig& cfg) {
 }
 
 App::~App() {
+  // what's on the GPU, let go (the Switch goes to another region, or another game, in the same program)
+  for (Unit& u : units_)
+    for (Drawn& d : u.drawn) {
+      d.instanced.free();
+      d.mesh.free();
+      d.farInstanced.free();
+      d.farMesh.free();
+    }
+  for (auto& [id, m] : movers_) m.free();
+  for (auto& [id, m] : moverShapes_) m.free();
+  for (Instanced& m : town_) m.free();
+  for (Mesh& m : townShapes_) m.free();
+  sea_.free();
   // leaving: saved, as the web game is on leaving the page; but not while an error is unwinding (the game's
   // state may be half-way through a step: the last good save, two seconds old at most, stands), and a
   // destructor must never throw
@@ -777,8 +790,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   // Ignore menu edits and isolated stalls. Recover more slowly than we
   // back off, keeping near detail and the normal cache eviction radius.
   if (!menu_.open && dt > 0 && dt < 0.1f) {
-    if (dt > 0.019f) detailPressure_ = std::min(1.f, detailPressure_ + dt * 0.85f);
-    else if (dt < 0.0175f) detailPressure_ = std::max(0.f, detailPressure_ - dt * 0.15f);
+    if (dt > frameBudget_ * 1.14f) detailPressure_ = std::min(1.f, detailPressure_ + dt * 0.85f);
+    else if (dt < frameBudget_ * 1.05f) detailPressure_ = std::max(0.f, detailPressure_ - dt * 0.15f);
   }
   const float altitude = view_.flying ? glm::smoothstep(25.f, 180.f, clearance) : 0.f;
   const float wanted = std::max(altitude, 0.65f * glm::smoothstep(0.12f, 1.f, detailPressure_));
@@ -1665,9 +1678,20 @@ bool App::mapSearch(const PadInput& pad, int width, int height) {
     if (mapQuery_.size() + pad.searchText.size() <= 64) mapQuery_ += pad.searchText;
     matches_.clear();
     selectedMatch_ = 0;
-    auto fold = [](std::string name) {
-      for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
-      return name;
+    // (as the web game's foldName: no case, no accents, every apostrophe a plain one)
+    auto fold = [](const std::string& name) {
+      static const std::string latin =  // U+00C0 to U+00FF
+          "AAAAAA\1CEEEEIIII\1NOOOOO\1\1UUUUY\1\1aaaaaa\1ceeeeiiii\1nooooo\1\1uuuuy\1y";
+      std::string out;
+      for (size_t i = 0; i < name.size(); ++i) {
+        const auto c = static_cast<unsigned char>(name[i]);
+        const auto next = i + 1 < name.size() ? static_cast<unsigned char>(name[i + 1]) : 0;
+        if (c == 0xc3 && next >= 0x80 && latin[next - 0x80] != '\1') { out += char(std::tolower(latin[next - 0x80])); ++i; }
+        else if (c == 0xc5 && next >= 0xb4 && next <= 0xb8) { out += next < 0xb6 ? 'w' : 'y'; ++i; }  // ŵ ŷ
+        else if (c == 0xe2 && next == 0x80 && i + 2 < name.size() && (name[i + 2] == '\x98' || name[i + 2] == '\x99')) { out += '\''; i += 2; }
+        else out += char(c < 0x80 ? std::tolower(c) : c);
+      }
+      return out;
     };
     const auto query = fold(mapQuery_);
     if (!query.empty()) {

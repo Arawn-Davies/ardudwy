@@ -5,12 +5,16 @@ import { lineSolids } from "./solids";
 /** Origin and unit tangent along a house wall. Depth runs out into the plot. */
 export type GardenRow = { front?:boolean; x:number; z:number; dx:number; dz:number; width:number; depth:number };
 type Point = [number,number];
+const PATH = 1.3;
 export function gardenPlots({x,z,dx,dz,width,depth,front}:GardenRow) {
   const at = (s:number,t:number):Point => [x+dx*s+dz*t,z+dz*s-dx*t];
   const drive = front ? Math.min(2.8,width*.48) : 1.2;
   const gate = (width-drive)/2;
+  // (behind the houses, a path along the backs from one plot to the next: many
+  // a rear gate opens on another garden, and neither had a way out)
+  const path = front ? 0 : Math.min(PATH,depth/2);
   const fences = [
-    [...at(0,0),...at(0,depth)], [...at(width,0),...at(width,depth)],
+    [...at(0,path),...at(0,depth)], [...at(width,path),...at(width,depth)],
     [...at(0,depth),...at(gate,depth)], [...at(width-gate,depth),...at(width,depth)]
   ];
   return {at,gate,fences};
@@ -99,7 +103,8 @@ function buildBlock(block:Block,ground:Ground) {
   return mesh;
 }
 
-export function gardens(parent:T.Object3D, rows:GardenRow[], ground:Ground) {
+/** `ready`: whether the ground's own heights are in there yet (a block waits for them: it's built once, on what's there). */
+export function gardens(parent:T.Object3D, rows:GardenRow[], ground:Ground, ready:(x:number,z:number)=>boolean=()=>true) {
   const blocks=new Map<string,Block>();
   for(const row of rows) {
     const x=Math.floor(row.x/80)*80+40,z=Math.floor(row.z/80)*80+40;
@@ -118,7 +123,7 @@ export function gardens(parent:T.Object3D, rows:GardenRow[], ground:Ground) {
           block.mesh.material.dispose();
           block.mesh=undefined;
         }
-      } else if(d<nearest) {
+      } else if(d<nearest && [-40,40].every(i=>[-40,40].every(j=>ready(block.x+i,block.z+j)))) {
         next=block;
         nearest=d;
       }

@@ -416,6 +416,15 @@ unsigned compile(unsigned kind, const char* src, bool instanced = false, bool er
 
 }  // namespace
 
+Renderer::~Renderer() {
+  for (const Program* p : {&plain_, &instanced_, &plainE_, &instancedE_})
+    if (p->id) glDeleteProgram(p->id);
+  if (skyProgram_) glDeleteProgram(skyProgram_);
+  if (skyVao_) glDeleteVertexArrays(1, &skyVao_);
+  if (cloud_) glDeleteTextures(1, &cloud_);
+  if (ground_) glDeleteTextures(1, &ground_);
+}
+
 Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl) : fs_(fogGlsl + waterGlsl + FS) {
   plain_ = make(false, false);
   instanced_ = make(true, false);

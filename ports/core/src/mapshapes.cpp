@@ -114,7 +114,7 @@ MapShapes::MapShapes(const std::string& dir) {
   text << f.rdbuf();
   const nlohmann::json j = nlohmann::json::parse(text.str(), nullptr, false);
   if (j.is_discarded()) return;
-  file_ = std::fopen(filePath(dir + j.value("file", "map-shapes.bin")).c_str(), "rb");
+  file_ = openFile(dir + j.value("file", "map-shapes.bin"), "rb");
   if (!file_) return;
   size_t cells = 0;
   for (const auto& l : j["levels"]) {

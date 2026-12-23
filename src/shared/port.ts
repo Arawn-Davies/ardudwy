@@ -918,6 +918,12 @@ function nearSector(key: string): boolean {
   const dz = Math.max(j * size - z, 0, z - (j + 1) * size);
   return dx * dx + dz * dz <= 1400 ** 2;
 }
+/** Whether the ground at (x, z) is in: its sector's been read (or the world has none there). */
+function groundIn(x: number, z: number): boolean {
+  if (!sectorSet) return true;
+  const i = Math.floor(x / sectorSet.size), j = Math.floor(z / sectorSet.size), key = `${i}_${j}`;
+  return heldSectors.has(key) || pendingSectors.has(key) || decoding.has(key) || stagedSectors.has(key) || !sectorSet.exists(i, j);
+}
 /** The bake's sectors.json, and how far round you to hold them (metres). */
 export function setSectors(json: string, radius: number): number {
   const j = JSON.parse(json) as { size: number; list: [number, number][] };
@@ -1126,7 +1132,7 @@ const deadzone = (v: number) => (Math.abs(v) < settings.deadzone ? 0 : (v - Math
 export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJson: unknown, language: Lang = "en") {
   indoors = undefined; // (a new player starts outdoors, wherever the last was left)
   const floorAt = onDecks(hostFloor);
-  showGardens = gardens(movers,region().gardens ?? [],floorAt);
+  showGardens = gardens(movers,region().gardens ?? [],floorAt,groundIn);
   useLang(language);
   const places: Places = parsePlaces(placesJson);
   const walker: Walker = { pos: { x, y: floorAt(x, z), z } as Walker["pos"], vy: 0, grounded: true };
@@ -2663,7 +2669,7 @@ export function createTrains(railJson: unknown, hostFloor: FloorAt) {
         }
     return best >= 0 ? h[best + 2] : floorAt(x, z);
   };
-  nearbyTracks = branchTracks(movers,railJson,railHeight);
+  nearbyTracks = branchTracks(movers,railJson,railHeight,groundIn);
   trainService = createTrainService(rail, railHeight, (car) => movers.add(car));
   railway = rail;
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);

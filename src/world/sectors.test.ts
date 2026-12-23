@@ -58,3 +58,9 @@ test("the 4 m ground: in full in the sectors near you, every other sample (8 m) 
   expect(groundStride(2600, 2)).toBe(2);
   expect(groundStride(2200, 2)).toBe(1);
 });
+
+test("the sector you're in is read first, then the nearest", () => {
+  const { fetch } = new SectorSet(SIZE, LIST, SIZE * 2).update(SIZE * 5.2, SIZE / 2);
+  expect(fetch[0]).toEqual([5, 0]);
+  expect(fetch.map(([x]) => x)).toEqual([5, 4, 6, 3, 7]);
+});

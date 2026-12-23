@@ -68,6 +68,11 @@ export function presetOf(g: Graphics): PresetName | "custom" {
   return "custom";
 }
 
+/** `g` put on a preset: what's no part of one (the renderer, the frame rate limit, adaptive resolution) stays as it was. */
+export function withPreset(g: Graphics, name: PresetName): Graphics {
+  return { ...PRESETS[name], engine: g.engine, frameCap: g.frameCap, ...(g.adaptive ? { adaptive: true } : {}) };
+}
+
 const clamp = (v: unknown, lo: number, hi: number, fallback: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
 
@@ -81,7 +86,7 @@ export function parseGraphics(text: string | null): Graphics {
     return { ...d };
   }
   const pick = <T extends string>(v: unknown, options: readonly T[], fallback: T): T => (options.includes(v as T) ? (v as T) : fallback);
-  return {
+  const g: Graphics = {
     resolution: clamp(o.resolution, 0.5, 1.25, d.resolution),
     distance: clamp(o.distance, 0.5, 1.5, d.distance),
     shadows: pick(o.shadows, ["off", "low", "medium", "high", "ultra"] as const, d.shadows),
@@ -99,6 +104,14 @@ export function parseGraphics(text: string | null): Graphics {
     eryriGrass: pick(o.eryriGrass, ["off", "standard", "dense"] as const, d.eryriGrass),
     eryriTrees: o.eryriTrees === 0 || o.eryriTrees === 310 || o.eryriTrees === 500 ? o.eryriTrees : d.eryriTrees,
   };
+  if (o.eryriTextures !== undefined || o.eryriGrass !== undefined || o.eryriTrees !== undefined) return g;
+  // (saved before ERYRI had settings of its own: those of the preset the rest are)
+  for (const name of PRESET_NAMES) {
+    const { eryriTextures, eryriGrass, eryriTrees } = PRESETS[name];
+    const was = { ...g, eryriTextures, eryriGrass, eryriTrees };
+    if (presetOf(was) === name) return was;
+  }
+  return g;
 }
 
 /**

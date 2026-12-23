@@ -18,6 +18,9 @@
 #if !defined(__SWITCH__) && !defined(_WIN32)
 #include <unistd.h>  // (execv: going to another region)
 #endif
+#ifdef _WIN32
+#include <process.h>  // (_wexecv: the same)
+#endif
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
@@ -830,6 +833,10 @@ int main(int argc, char** argv) {
         SDL_Delay(16);
         continue;
       }
+      if (frame % 120 == 0) {  // (the display it's on now: the window can be moved to another)
+        SDL_DisplayMode shown;
+        if (SDL_GetCurrentDisplayMode(std::max(0, SDL_GetWindowDisplayIndex(win)), &shown) == 0 && shown.refresh_rate > 0) app.setRefresh(shown.refresh_rate);
+      }
       app.frame(in, dt, w, h);
       if (screenshot) {
         const auto stamp = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -908,14 +915,30 @@ int main(int argc, char** argv) {
       args.push_back(a);
     }
     for (const std::string& a : {std::string("--region"), travelTo, std::string("--world"), world}) args.push_back(a);
-    std::vector<char*> cargs;
-    for (std::string& a : args) cargs.push_back(a.data());
-    cargs.push_back(nullptr);
     std::printf("travel: to %s (%s)\n", travelTo.c_str(), world.c_str());
     std::fflush(stdout);
 #ifdef _WIN32
-    _execv(argv[0], cargs.data());
+    // (Windows joins them into one line, to be split again by the new program: each quoted, as it splits them)
+    std::vector<std::wstring> quoted;
+    for (const std::string& a : args) {
+      std::wstring q = L"\"";
+      size_t slashes = 0;
+      for (const wchar_t c : std::filesystem::u8path(a).wstring()) {
+        if (c == L'"') q.append(slashes + 1, L'\\');
+        slashes = c == L'\\' ? slashes + 1 : 0;
+        q += c;
+      }
+      q.append(slashes, L'\\');
+      quoted.push_back(q + L"\"");
+    }
+    std::vector<const wchar_t*> cargs;
+    for (const std::wstring& q : quoted) cargs.push_back(q.c_str());
+    cargs.push_back(nullptr);
+    _wexecv(filePath(argv[0]).c_str(), cargs.data());
 #else
+    std::vector<char*> cargs;
+    for (std::string& a : args) cargs.push_back(a.data());
+    cargs.push_back(nullptr);
     execv(argv[0], cargs.data());
 #endif
     std::fprintf(stderr, "travel: couldn't start %s: %s\n", argv[0], std::strerror(errno));

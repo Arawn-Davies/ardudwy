@@ -78,6 +78,9 @@ class Renderer {
   /** `fogGlsl`: the fog's function (world/fog.ts's FOG_GLSL, from the bundle); `waterGlsl`: the water's look
    * (world/waterLook.ts's WATER_GLSL), the same both renderers. */
   Renderer(const std::string& fogGlsl, const std::string& waterGlsl);
+  ~Renderer();
+  Renderer(const Renderer&) = delete;
+  Renderer& operator=(const Renderer&) = delete;
   /** The ground heights round the camera, for the water's depth (waterLook.ts groundWindow): `size` by `size`,
    * `step` metres apart from (x0, z0). */
   void setGround(const std::vector<float>& heights, int size, float x0, float z0, float step);

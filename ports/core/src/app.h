@@ -52,6 +52,8 @@ class App {
   explicit App(const AppConfig& cfg);
   ~App();
   void frame(const PadInput& pad, float dt, int width, int height);
+  /** The display's refresh rate (Hz): a frame each refresh is on time, however slow the display. */
+  void setRefresh(int hz) { frameBudget_ = 1.f / float(std::clamp(hz, 30, 60)); }
   /** Whether the pause menu is up (the desktops leave the mouse free while it is). */
   bool menuOpen() const { return menu_.open; }
   /** The large map's up: the mouse is free on it (its pointer drags it round, its wheel zooms). */
@@ -176,6 +178,7 @@ class App {
   float sinceSectors_ = 0;
   bool paleWalls_ = false;
   float detailPressure_ = 0;
+  float frameBudget_ = 1.f / 60;  // (setRefresh)
   float flightLod_ = 0, streamedLod_ = 0;
   // In pack order. Recompute the candidate list after moving through its
   // margin. A far terrain range must not force a county-wide sort per frame.

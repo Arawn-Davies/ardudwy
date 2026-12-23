@@ -183,6 +183,14 @@ export const BIG_RANGE_MAX = resolvedLook(region()).mapRange; // (the region's: 
 export const BIG_DETAIL_BELOW = 900;
 const BIG_RANGE_START = 1800;
 
+/** How far across to show a place that's been searched for: its streets, where they're loaded (they're only drawn from
+ * the roads near you); further off, just far enough out for the whole map's picture. */
+export function foundRange(roads: Parameters<typeof localRoads>[0], p: { x: number; z: number }): number {
+  // (localRoads is a cheap first pass: it can hand back roads further off)
+  const near = (pts: number[]) => pts.some((x, i) => i % 2 === 0 && Math.abs(x - p.x) < 500 && Math.abs(pts[i + 1] - p.z) < 500);
+  return localRoads(roads, p.x, p.z, 225).some((r) => near(r.points)) ? 450 : BIG_DETAIL_BELOW;
+}
+
 /** One step of zoom: in (dir > 0) or out (dir < 0), within the limits. */
 export function zoomRange(range: number, dir: number, max = BIG_RANGE_MAX): number {
   return Math.min(max, Math.max(BIG_RANGE_MIN, range * (dir > 0 ? 0.8 : 1.25)));
@@ -649,7 +657,7 @@ export function createMinimap(base: {
   };
   const goToPlace = (p: { x: number; z: number }) => {
     panned = clampView({ x: p.x, z: p.z });
-    bigRange = 450;
+    bigRange = foundRange(base.roads, p);
     closeSearch();
   };
   searchInput.addEventListener("input", () => {

@@ -14,3 +14,15 @@ test("track outside the timetable loads near the camera and retires after a jump
   expect(near.parent).toBeNull();
   expect(scene.children).toHaveLength(1);
 });
+
+test("track waits for the ground under it, and is laid once that's in, without your moving", () => {
+  const scene = new T.Scene();
+  let inYet = false;
+  const update = branchTracks(scene, { branches: [[0, 0, 0, 100]] }, () => (inYet ? 5 : 0), () => inYet);
+  update(0, 0);
+  update(0, 0);
+  expect(scene.children).toHaveLength(0);
+  inYet = true;
+  update(0, 0);
+  expect(scene.children).toHaveLength(1);
+});

@@ -103,7 +103,7 @@ import { ERYRI_SHADOW, cloudsFor, skyLightScale } from "./render/atmosphere";
 import { meadow } from "./world/meadow";
 import { photoMemory } from "./world/photo";
 import { windTime } from "./world/grove";
-import { type Engine, GRAPHICS_KEY, type Graphics, PRESETS, takeFallbackNote, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
+import { type Engine, GRAPHICS_KEY, type Graphics, takeFallbackNote, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf, withPreset } from "./ui/graphics";
 import { CAR_POUND, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
 import { type GodState, keepIntact, keepNitrous } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
@@ -1331,15 +1331,20 @@ async function start(): Promise<void> {
   let onBus: number | undefined; // the coach or bus you're riding (its index)
   let busRoute: BusStop[] = []; // the stops in the order the coast road passes them
   let busesSentTo = -1; // minutes into the day the bus timetable has been sent out up to
-  const showGardens = gardens(scene,region().gardens ?? [],world.groundHeight);
+  const builtTiles = new Set(manifest.tiles.map((t) => `${t.tx}_${t.tz}`));
+  /** Whether the ground at (x, z) is in, at its full detail (or the world has none there). */
+  const groundIn = (x: number, z: number) => {
+    const tx = Math.floor(x / manifest.tileSize), tz = Math.floor(z / manifest.tileSize);
+    return !builtTiles.has(`${tx}_${tz}`) || world.detailed(tx, tz);
+  };
+  const showGardens = gardens(scene,region().gardens ?? [],world.groundHeight,groundIn);
   let nearbyTracks: ReturnType<typeof branchTracks> | undefined;
   fetch(`${WORLD_URL}railway.json`)
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`railway.json: ${r.status}`))))
     .then((j) => {
       if (!hasRailway(j)) return; // (a region with no railway: its file's line empty)
       // only the stations in the built world (the line runs on south, to Dyffryn and beyond, off the map)
-      const built = new Set(manifest.tiles.map((t) => `${t.tx}_${t.tz}`));
-      const r = trimRailway(parseRailway(j), (x, z) => built.has(`${Math.floor(x / manifest.tileSize)}_${Math.floor(z / manifest.tileSize)}`));
+      const r = trimRailway(parseRailway(j), (x, z) => builtTiles.has(`${Math.floor(x / manifest.tileSize)}_${Math.floor(z / manifest.tileSize)}`));
       rail = r;
       trainService = createTrainService(r, (x, z) => world.railHeight(x, z), (car) => scene.add(car));
       trains = trainService.trains;
@@ -1348,7 +1353,7 @@ async function start(): Promise<void> {
       // the line's bridges (Pont Briwet): the ground follows their decks, so the track and trains cross them
       const bridgesOfLine = (j as { bridges?: number[][] }).bridges ?? [];
       if (bridgesOfLine.length) world.addBridges(bridgesOfLine.map((points) => ({ points, width: 6 })), "rail");
-      nearbyTracks = branchTracks(scene,j,ground);
+      nearbyTracks = branchTracks(scene,j,ground,groundIn);
       world.setRailLine(r.points); // (a footbridge or a road over the line: lifted clear of the trains)
       // the track (trackMesh.ts): ballast, sleepers and two rails along every road: the line, each passing
       // loop's other road, the sidings
@@ -2322,7 +2327,7 @@ async function start(): Promise<void> {
     // cycles through the five presets; from custom settings it starts again at ultra low
     ui.cycle<PresetName | "custom">("Preset", [...PRESET_NAMES], (v) => v, () => presetOf(gfx), (v) => {
       if (v === "custom") return;
-      gfx = { ...PRESETS[v], frameCap: gfx.frameCap, adaptive: gfx.adaptive }; // (the frame rate limit stays as it was)
+      gfx = withPreset(gfx, v);
       applyGraphics();
     });
     ui.note("A preset sets everything below; change any one and it becomes custom.");
@@ -3424,10 +3429,8 @@ async function start(): Promise<void> {
     }
     showGardens(camera.position.x,camera.position.z);
     nearbyTracks?.(camera.position.x,camera.position.z);
-    if (groundCover) {
-      windTime.value += dt * (1 + light.rain); // (the grass and leaves sway, more in the rain)
-      groundCover(camera.position, !indoors);
-    }
+    windTime.value += dt * (1 + light.rain); // (the grass and leaves sway, more in the rain)
+    groundCover?.(camera.position, !indoors);
     // the water's light and time, and the ground under it round the camera (for its depth)
     WATER.uTime.value = now / 1000; // (seconds, as the native clock and the boats)
     WATER.uWaterSun.value.set(SUN_DIR.x, Math.max(SUN_DIR.y, 0.05), SUN_DIR.z).normalize();

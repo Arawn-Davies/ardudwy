@@ -6,8 +6,9 @@ import { trackOf } from "./railway";
 import { trackGeometry } from "./trackMesh";
 
 // Keep only source coordinates county-wide. Build one nearby mesh per
-// frame, evicting behind the camera with a one-cell margin.
-export function branchTracks(parent: T.Object3D, data: unknown, ground: (x:number,z:number)=>number) {
+// frame, evicting behind the camera with a one-cell margin. `ready`: whether
+// the ground's own heights are in there yet (a cell waits for them).
+export function branchTracks(parent: T.Object3D, data: unknown, ground: (x:number,z:number)=>number, ready: (x:number,z:number)=>boolean = () => true) {
   const profile = region().railProfile;
   const bed = (x:number,z:number) => profile ? bedAt(profile,x,z,ground(x,z),true) : ground(x,z);
   const cells = new Map<string,number[][]>();
@@ -47,14 +48,16 @@ export function branchTracks(parent: T.Object3D, data: unknown, ground: (x:numbe
         else m.geometry.dispose();
       }
     }
-    let best = 350, key = "", cx = 0, cz = 0;
+    let best = 350, key = "", cx = 0, cz = 0, waiting = false;
     for (let i=Math.floor(x/size)-3;i<=Math.floor(x/size)+3;i++)
       for (let j=Math.floor(z/size)-3;j<=Math.floor(z/size)+3;j++) {
         const px=(i+0.5)*size, pz=(j+0.5)*size, d=Math.hypot(x-px,z-pz);
         const k=i+"_"+j;
-        if (d<best && cells.has(k) && !active.has(k)) { best=d; key=k; cx=px; cz=pz; }
+        if (d>=best || !cells.has(k) || active.has(k)) continue;
+        if (![-size/2,size/2].every(a => [-size/2,size/2].every(b => ready(px+a,pz+b)))) { waiting=true; continue; }
+        best=d; key=k; cx=px; cz=pz;
       }
-    if (!key) { prevX=x; prevZ=z; return; }
+    if (!key) { if (!waiting) { prevX=x; prevZ=z; } return; }
     const tracks = trackGeometry(cells.get(key)!.map(trackOf),bed);
     const g = new T.Group();
     g.position.set(cx,0,cz);

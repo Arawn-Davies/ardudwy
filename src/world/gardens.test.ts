@@ -25,3 +25,14 @@ test("nearby gardens stream one mesh per block and unload together",()=>{
   update(0,0);
   expect(scene.children).toHaveLength(0);
 });
+
+test("a garden waits for the ground under it", () => {
+  const scene = new T.Scene();
+  let inYet = false;
+  const update = gardens(scene, rows, () => 76, () => inYet);
+  update(-666, 9574);
+  expect(scene.children).toHaveLength(0);
+  inYet = true;
+  update(-666, 9574);
+  expect(scene.children).toHaveLength(1);
+});
