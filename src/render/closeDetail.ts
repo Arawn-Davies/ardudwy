@@ -1,0 +1,63 @@
+import type { MeshStandardMaterial } from "three";
+
+/** Object-space patterns stay attached to spinning wheels and moving joints.
+ * Filter each frequency by its projected footprint before it can shimmer. */
+export const CLOSE_DETAIL_GLSL = `
+float textileThread(float phase) {
+  float fade = 1.0 - smoothstep(0.18, 0.48, fwidth(phase));
+  return fade * cos(6.2831853 * phase);
+}
+float stoneGrain(vec2 uv) {
+  vec2 q = floor(uv);
+  vec2 f = fract(uv);
+  f *= f * (3.0 - 2.0 * f);
+  vec4 cell = dot(q, vec2(1.0, 157.0)) + vec4(0.0, 1.0, 157.0, 158.0);
+  vec4 v = fract(sin(cell) * 43758.5453);
+  return mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y) - 0.5;
+}
+float closeDetail(vec3 p, float kind) {
+  if (kind > 3.5) {
+    vec2 uv = p.xz + vec2(0.51, 0.91) * p.y;
+    float pixel = length(fwidth(uv));
+    float fine = 1.0 - smoothstep(0.006, 0.04, pixel);
+    float aggregate = stoneGrain(uv * 39.0) * fine;
+    float wear = stoneGrain(uv * vec2(3.7, 0.64));
+    float lane = abs(abs(p.x) - 2.1);
+    float track = 1.0 - smoothstep(0.08, 0.42, abs(lane - 0.77));
+    return 1.0 + 0.48 * aggregate + 0.21 * wear - 0.13 * track;
+  }
+  if (kind < 1.5) {
+    float warp = textileThread((p.x + p.z * 0.73) * 210.0);
+    float weft = textileThread(p.y * 195.0);
+    float twill = textileThread((p.x - p.y + p.z * 0.46) * 78.0);
+    return 1.0 + 0.074 * warp * weft + 0.042 * twill;
+  }
+  if (kind < 2.5) {
+    float angle = atan(p.y, p.z);
+    float groove = abs(fract(p.x * 28.0 + 0.5) - 0.5);
+    float aa = clamp(fwidth(p.x) * 28.0, 0.01, 0.5);
+    float channel = (1.0 - smoothstep(0.07-aa, 0.07+aa, groove)) * (1.0 - smoothstep(0.22, 0.5, aa));
+    float blocks = textileThread(angle * (56.0 / 6.2831853) + abs(p.x) * 21.0);
+    float tread = smoothstep(0.262, 0.282, length(p.yz));
+    return 1.0 + tread * (0.09 * blocks - 0.47 * channel);
+  }
+  float flake = textileThread(dot(p, vec3(227.0, 119.0, -176.0)))
+              * textileThread(dot(p, vec3(67.0, 249.0, 137.0)));
+  return 1.0 + 0.065 * flake;
+}
+`;
+
+const patterns = { twill: 1, rubber: 2, paint: 3, stone: 4 } as const;
+
+export function closeDetail(material: MeshStandardMaterial, pattern: keyof typeof patterns) {
+  const kind = patterns[pattern];
+  material.userData.detailKind = kind;
+  material.customProgramCacheKey = () => "closeDetail" + kind;
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = "varying vec3 vDetailPosition;\n" + shader.vertexShader.replace(
+      "#include <begin_vertex>", "#include <begin_vertex>\n vDetailPosition = position;");
+    shader.fragmentShader = "varying vec3 vDetailPosition;\n" + CLOSE_DETAIL_GLSL + shader.fragmentShader.replace(
+      "#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb *= closeDetail(vDetailPosition, " + kind + ".0);");
+  };
+  return material;
+}

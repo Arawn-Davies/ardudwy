@@ -83,12 +83,16 @@ uniform mat4 uViewProj;
 uniform mat4 uModel;
 uniform vec3 uEye;
 out vec3 vNormal;
+#ifdef INSTANCED
+out vec3 vDetailPosition;
+#endif
 out vec3 vColour;
 out vec3 vWorld;
 out float vGlow;
 void main() {
 #ifdef INSTANCED
   mat4 m = uModel * mat4(aM0, aM1, aM2, aM3);
+  vDetailPosition = aPos;
   vColour = aColour * aTint;
 #else
   mat4 m = uModel;
@@ -104,6 +108,9 @@ void main() {
 
 const char* FS = R"(
 in vec3 vNormal;
+#ifdef INSTANCED
+in vec3 vDetailPosition;
+#endif
 in vec3 vColour;
 in vec3 vWorld;
 in float vGlow;
@@ -112,7 +119,7 @@ uniform vec3 uSky;
 uniform vec3 uEye;
 uniform vec3 uFog;    // the fog: extinction at sea level, its scale height, the sea level
 uniform vec3 uLight;  // the sun's strength, the ambient, and the night (0 day to 1 night)
-uniform vec2 uSurface; // roughness and metallic fraction
+uniform vec3 uSurface; // roughness, metallic fraction and close detail pattern
 uniform vec2 uMat;    // the material: its opacity, and 1 if unlit (as three.js's MeshBasicMaterial: flames, smoke)
 // what the surface is made of (src/world/materials.ts), laid on by world position as the web game's photo.ts
 // and surfaces.ts do: a photograph (0 none, 1 from above, 2 from all sides), or else a surface detail
@@ -156,6 +163,9 @@ void main() {
   vec3 n = normalize(vNormal);
   if (!gl_FrontFacing) n = -n;  // (a two-sided surface seen from behind, lit as three.js lights it)
   vec3 base = vColour;
+#ifdef INSTANCED
+  if (uSurface.z > 0.5) base *= closeDetail(vDetailPosition, uSurface.z);
+#endif
   float dist = length(vWorld - uEye);
 #ifdef ERYRI
   float rough = max(uSurface.x, 0.20);  // (the roughness: three.js's 1 where nothing says)
@@ -403,7 +413,7 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
     Program p;
     p.id = glCreateProgram();
     glAttachShader(p.id, compile(GL_VERTEX_SHADER, VS, instanced, eryri));
-    glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, fs_.c_str(), false, eryri));
+    glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, fs_.c_str(), instanced, eryri));
     glLinkProgram(p.id);
     int ok = 0;
     glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
@@ -579,7 +589,7 @@ void Renderer::bind(const Program& p) {
 void Renderer::use(const Program& p) {
   bind(p);
   glUniformMatrix4fv(p.viewProj, 1, GL_FALSE, glm::value_ptr(frame_.viewProjRel));
-  glUniform2f(p.surface, 1, 0);
+  glUniform3f(p.surface, 1, 0, 0);
   glUniform3fv(p.sun, 1, glm::value_ptr(frame_.sunDir));
   glUniform3fv(p.sky, 1, glm::value_ptr(frame_.sky));
   glUniform3fv(p.eye, 1, glm::value_ptr(frame_.eye));
@@ -626,7 +636,7 @@ void Renderer::begin(const Frame& f, int width, int height) {
   // persistent per program, including across instanced and plain draws.
   bound_ = nullptr;
   instanceLook_ = -2;
-  surface_ = glm::vec2(1, 0);
+  surface_ = glm::vec3(1, 0, 0);
   use(*instancedP_);
   use(*plainP_);
   look(*plainP_, -1);
@@ -756,7 +766,7 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
   bind(*instancedP_);
   if (instancedP_->surface >= 0 && surface_ != m.shape.surface) {
     surface_ = m.shape.surface;
-    glUniform2fv(instancedP_->surface, 1, glm::value_ptr(surface_));
+    glUniform3fv(instancedP_->surface, 1, glm::value_ptr(surface_));
   }
   if (lk != instanceLook_) {
     look(*instancedP_, lk);

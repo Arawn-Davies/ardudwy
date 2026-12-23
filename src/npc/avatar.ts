@@ -1,3 +1,4 @@
+import { closeDetail } from "../render/closeDetail";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { weatherLayer, type Appearance, tones, fabric, hairDyes } from "./appearance";
@@ -469,6 +470,11 @@ function outfit(base: Appearance, weather: string) {
     map[k+"Shin"] = mergeGeometries(below).scale((exposed?0.84:width)*limb,1,limb);
     map[k+"Shoe"] = mergeGeometries(footwear).scale(female?0.78:0.86,1,female?0.9:0.97);
   }
+  map.torso.userData.woven = a.top !== "Raincoat" && layer !== "Leather jacket";
+  for (const side of ["left", "right"]) {
+    map[side+"Arm"].userData.woven = !short && map.torso.userData.woven;
+    map[side+"Leg"].userData.woven = map[side+"Shin"].userData.woven = !exposed;
+  }
   return map;
 }
 
@@ -480,6 +486,7 @@ export function dressFigures(a: Appearance, ...groups: T.Group[]) {
 export function dressForWeather(a: Appearance, weather: string, ...groups: T.Group[]) {
   const parts = outfit(a,weather);
   const cloth = new T.MeshStandardMaterial({vertexColors:true, roughness:0.82});
+  const woven = closeDetail(cloth.clone(), "twill");
   const oldGeometry = new Set<G>(), oldMaterials = new Set<T.Material>();
   for (const group of groups) {
     for (const name of ["hair","facialFeatures","jacketTrim","cabinHead"]) {
@@ -488,7 +495,7 @@ export function dressForWeather(a: Appearance, weather: string, ...groups: T.Gro
     }
     for (const [name,g] of Object.entries(parts)) {
       const old = group.getObjectByName(name) as T.Mesh;
-      const mesh = new T.Mesh(g,cloth);
+      const mesh = new T.Mesh(g,g.userData.woven ? woven : cloth);
       mesh.name = name;
       if (old.parent!.name.endsWith("Ankle")) mesh.position.y = -old.parent!.position.y;
       mesh.castShadow = mesh.receiveShadow = true;

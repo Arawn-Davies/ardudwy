@@ -88,7 +88,7 @@ export type Region = {
   /** Where a new game's camera starts. */
   start: View;
   /** Tower centres in world metres, aligned with the road deck. */
-  suspensionSpans?: { from: [number, number]; to: [number, number] }[];
+  suspensionSpans?: import("../world/suspensionBridge").Span[];
   /** Landmarks drawn from the engine's own models (src/world/landmarks.ts), each where it stands (world metres,
    * facing `heading`), in place of the map's building(s) `replaces` (OSM ids: their footprints stay solid). */
   landmarks?: { model: "clockTower" | "maidOfHarlech"; x: number; z: number; heading?: number; replaces?: number[] }[];

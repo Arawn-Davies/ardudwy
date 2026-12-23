@@ -134,7 +134,7 @@ App::App(const AppConfig& cfg) {
     townShapes_.emplace_back();
     townShapes_.back().upload(fromArrays(sh.arrays, sh.hex, sh.glow));
     townShapes_.back().twoSided = sh.twoSided;
-    townShapes_.back().surface = {sh.roughness, sh.metalness};
+    townShapes_.back().surface = {sh.roughness, sh.metalness, sh.detailKind};
   }
   town_.resize(townShapes_.size());
   stage(0.85f);
@@ -160,7 +160,7 @@ App::App(const AppConfig& cfg) {
   if (sectored_) holdSectors(startX, startZ, true);  // (where the game carries on: its sectors before the first frame)
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
-  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL"));
+  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL"));
 #ifdef ARDUDWY_LOOKS
   // what the surfaces are made of (the web game's photos and details), where this build draws them
   looks_ = std::make_unique<Looks>(cfg.worldDir);
@@ -873,7 +873,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     for (const auto& a : added) {
       moverShapes_[a.id].upload(fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow));
       moverShapes_[a.id].twoSided = a.shape.twoSided;
-      moverShapes_[a.id].surface = {a.shape.roughness, a.shape.metalness};
+      moverShapes_[a.id].surface = {a.shape.roughness, a.shape.metalness, a.shape.detailKind};
     }
     for (auto& [id, inst] : movers_) inst.count = 0;
     // the solid ones first, then the see-through (flames, smoke) over them

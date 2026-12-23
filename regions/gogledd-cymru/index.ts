@@ -37,7 +37,11 @@ export const gogleddCymru: Region = {
   // the Maid of Harlech, the P-38 in the sands of Morfa Harlech, where Cadw schedules her (ME269, SH 55998 32744)
   // Pont y Borth. Midpoints of the paired A5 carriageways at the portals
   // in the region's OpenStreetMap snapshot (ways 1174528522/23 and 1174528517/18).
-  suspensionSpans: [{ from: [-2466.365, -40230.485], to: [-2381.7525, -40076.1725] }],
+  suspensionSpans: [{
+    from: [-2466.365, -40230.485], to: [-2381.7525, -40076.1725],
+    // Surveyed ground at the two ends of the approach roads in the installed terrain.
+    approaches: [[-2523.21, -40336.1, 28.32], [-2349.1, -40017.33, 22.83]],
+  }],
   landmarks: [{ model: "maidOfHarlech", x: 255998 - 258100, z: 331250 - 332744, heading: 0.6 }],
   structures: { "Castell Harlech": { plan: harlechPlan, towers: harlechTowers } },
 };

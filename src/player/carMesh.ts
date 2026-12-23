@@ -1,3 +1,4 @@
+import { closeDetail } from "../render/closeDetail";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { TRACK, WHEELBASE } from "./car";
@@ -127,6 +128,8 @@ export function buildCarMesh(): THREE.Group {
   const glass = new THREE.MeshStandardMaterial({ color: 0x9fb8c4, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.3, depthWrite: false });
   const trim = new THREE.MeshStandardMaterial({ color: 0x18191c, roughness: 0.7 });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x121315, roughness: 0.95 });
+  closeDetail(rubber, "rubber");
+  closeDetail(paint, "paint");
   const silver = new THREE.MeshStandardMaterial({ color: 0xc4c8cc, roughness: 0.3, metalness: 0.8 });
   const lamp = new THREE.MeshStandardMaterial({ color: 0xe8ecef, emissive: 0x605a40, roughness: 0.1, metalness: 0.3 });
   const tail = new THREE.MeshStandardMaterial({ color: 0x6a0306, emissive: 0x3a0000, roughness: 0.15, metalness: 0.2 });

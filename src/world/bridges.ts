@@ -8,7 +8,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
  */
 
 export type BridgeLine = { points: number[]; width: number };
-type Segment = { ax: number; az: number; bx: number; bz: number; ya: number; yb: number; half: number };
+type Segment = { suspended?: boolean; ax: number; az: number; bx: number; bz: number; ya: number; yb: number; half: number };
 export type Bridges = { segments: Segment[]; cells: Map<string, Segment[]>; cell: number };
 
 const CLEARANCE = 3; // metres above the sea, at least
@@ -236,6 +236,7 @@ export function bridgeGeometry(b: Bridges, ground: (x: number, z: number) => num
     slab.rotateY(angle);
     slab.translate((s.ax + s.bx) / 2, top - SLAB / 2, (s.az + s.bz) / 2);
     parts.push(slab);
+    if (s.suspended) continue;
     for (let d = PIER_EVERY / 2; d < len; d += PIER_EVERY) {
       const x = s.ax + (dx * d) / len, z = s.az + (dz * d) / len;
       const deck = s.ya + ((s.yb - s.ya) * d) / len - 0.05 - SLAB;

@@ -38,7 +38,7 @@ struct Mesh {
   std::vector<std::pair<int, int>> lods;  // coarser versions: offsets and counts in the index buffer
   float gridStep = 0;                     // their grid's spacing at full detail (m)
   glm::vec3 lo{0}, hi{0};
-  glm::vec2 surface{1, 0};
+  glm::vec3 surface{1, 0, 0};
   bool twoSided = false;  // drawn from either face (not culled)
   void upload(const Geometry& g);
   void free();
@@ -136,7 +136,7 @@ class Renderer {
   Frame frame_{};
   glm::vec4 planes_[6]{};
   const Program* bound_ = nullptr;
-  glm::vec2 surface_{1, 0};
+  glm::vec3 surface_{1, 0, 0};
   int instanceLook_ = -2;
   void bind(const Program& p);
 };

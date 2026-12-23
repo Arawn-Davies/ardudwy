@@ -33,7 +33,7 @@ import { DEFAULT_SETTINGS, KEY_TILT, KEY_TURN, MOUSE_LOOK, SETTINGS_KEY, padX, p
 import { addOptions, createMenuModel } from "../ui/menuModel";
 import { adaptiveScale } from "../ui/adaptiveScale";
 import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeVideo, nativeVideoFailed, parseNativeVideo } from "../ui/nativeVideo";
-import { suspensionBridge } from "../world/suspensionBridge";
+import { alignSpans, suspensionBridge } from "../world/suspensionBridge";
 import * as THREE from "three";
 import type { Road } from "../world/roads";
 import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeStranded, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
@@ -119,6 +119,7 @@ import { region } from "../region/active";
 
 export { look };
 /** The fog's GLSL (world/fog.ts): the native shader uses the very same function. */
+export { CLOSE_DETAIL_GLSL } from "../render/closeDetail";
 export { FOG_GLSL } from "../world/fog";
 export { WATER_GLSL } from "../world/waterLook";
 export { loadingLine } from "../ui/loading";
@@ -132,6 +133,7 @@ let decks: Decks | undefined;
 /** Read the bake's decks.json. */
 export function setDecks(json: unknown): void {
   decks = json && typeof json === "object" ? decksFromJson(json as Record<string, number[]>) : undefined;
+  alignSpans(decks?.road, region().suspensionSpans);
 }
 /** The host's floor (a 2 m grid: too coarse for a footbridge 1.5 m wide, whose edges it let you sink through),
  * with every deck exactly where there is one. */
@@ -2880,13 +2882,14 @@ const PEOPLE_REFRESH = 0.5;
 /** Meshes lit after dark by the web game's own clock (trainService), which natively glow by the shader's night. */
 const GLOWS_AFTER_DARK = new Set(["ceilingLights", "trainWindows"]);
 /** A shape to draw many of: its arrays, colour (sRGB hex) and whether it glows after dark. */
-type Shape = { roughness: number; metalness: number; name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array; twoSided?: number };
+type Shape = { detailKind: number; roughness: number; metalness: number; name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array; twoSided?: number };
 const shapeOf = (m: THREE.InstancedMesh, glow = 0): Shape => meshShape(m, glow);
 export function meshShape(m: THREE.Mesh, glow = 0): Shape {
   const g = m.geometry.index ? m.geometry : m.geometry;
   const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
   return {
     name: m.name,
+    detailKind: mat?.userData?.detailKind ?? 0,
     roughness: mat?.roughness ?? 1,
     metalness: mat?.metalness ?? 0,
     position: g.getAttribute("position").array as Float32Array,

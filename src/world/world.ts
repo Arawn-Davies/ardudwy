@@ -8,6 +8,7 @@ import { type Building, buildBuildingGeometries, canopySolids, parseBuildings } 
 import { type Chunk, ChunkList, free, groupByChunk, groupPointsByChunk, splitAtTiles } from "./chunks";
 import { type LayoutStep, runSteps, spreadSteps } from "./layoutRun";
 import { replaceFront } from "./arrays";
+import { alignSpans } from "./suspensionBridge";
 import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildSurface, deckAt, upOnDeck } from "./bridges";
 import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
@@ -861,7 +862,8 @@ export async function loadWorld(
     railBridges = railBridgeLines.length ? buildBridges(railBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
     const all = [...roadBridgeLines, ...railBridgeLines];
     // (the structure: the road bridges lifted as their decks are, the railway's as theirs)
-    const lifted = roadBridgeLines.length ? buildBridges(roadBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES, railFor) : undefined;
+    alignSpans(roadBridges, region().suspensionSpans);
+    const lifted = roadBridges;
     const bridges = all.length
       ? { ...(lifted ?? { segments: [], cells: new Map(), cell: 64 }), segments: [...(lifted?.segments ?? []), ...(railBridges?.segments ?? [])] }
       : undefined;

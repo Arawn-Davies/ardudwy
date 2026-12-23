@@ -189,7 +189,7 @@ class Script {
     Arrays arrays;
     uint32_t hex = 0xffffff;
     float glow = 0;
-    float roughness = 1, metalness = 0;
+    float roughness = 1, metalness = 0, detailKind = 0;
     bool twoSided = false;  // seen from either face (three.js's DoubleSide): not culled
   };
   std::vector<Shape> townShapes();

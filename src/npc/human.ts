@@ -1,3 +1,4 @@
+import { closeDetail } from "../render/closeDetail";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { eryri } from "../render/eryri";
@@ -89,7 +90,23 @@ function profile(points: [number, number][], depth: number) {
 }
 const trouser = () => profile([[-0.9, 0], [-0.89, 0.068], [-0.63, 0.081], [-0.45, 0.075], [-0.15, 0.095], [0, 0.096], [0.04, 0]], 1.09);
 const sleeve = () => profile([[-0.65, 0], [-0.633, 0.046], [-0.6, 0.047], [-0.587, 0.056], [-0.36, 0.06], [-0.28, 0.058], [-0.08, 0.072], [0, 0.066], [0.045, 0.038], [0.054, 0]], 1.04);
-const jacket = () => profile([[-0.035, 0], [-0.02, 0.212], [0.08, 0.205], [0.21, 0.182], [0.42, 0.217], [0.54, 0.247], [0.588, 0.228], [0.64, 0.14], [0.667, 0.13], [0.67, 0]], 0.64);
+// The collar and shoulder slope follow the neck. Keep the same ring count
+// for instanced crowds, with more room across the chest than the lower back.
+function jacket() {
+  const g = profile([[-0.035, 0], [-0.02, 0.204], [0.08, 0.201], [0.21, 0.174],
+    [0.42, 0.199], [0.535, 0.218], [0.58, 0.196], [0.625, 0.105], [0.657, 0.092], [0.661, 0]], 1);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i), z = p.getZ(i);
+    const shoulder = THREE.MathUtils.smoothstep(y, 0.41, 0.54);
+    const neck = THREE.MathUtils.smoothstep(y, 0.54, 0.65);
+    const depth = 0.66 - 0.125 * shoulder + 0.28 * neck;
+    const chest = Math.exp(-(((y - 0.43) / 0.12) ** 2));
+    p.setZ(i, z * (depth + (z < 0 ? 0.084 * chest : 0)) + 0.012 * neck);
+  }
+  g.computeVertexNormals();
+  return g;
+}
 const DETAILED: Record<string, () => THREE.BufferGeometry> = { leftLeg: trouser, rightLeg: trouser, torso: jacket, leftArm: sleeve, rightArm: sleeve, head: face, hair };
 /** A part's shape: ERYRI's when `detailed`, else the plain one. */
 const shapeOf = (part: Part, detailed: boolean) => (detailed && DETAILED[part.name]) || part.make;
@@ -138,6 +155,7 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
     const joint = new THREE.Group();
     joint.position.set(...part.pivot);
     const material = new THREE.MeshStandardMaterial({ color: colourFor(part.look, seed, false), roughness: 0.85 });
+    if (part.look === "coat" || part.look === "trousers") closeDetail(material, "twill");
     if (part.name.endsWith("Leg")) {
       // a leg in two, thigh and shin, hinged at the knee (straight, it's the one box it was)
       const thigh = new THREE.Mesh(detailed ? profile([[-0.47, 0], [-0.45, 0.075], [-0.4, 0.08], [-0.15, 0.095], [0, 0.096], [0.045, 0]], 1.1) : new THREE.BoxGeometry(0.15, LEG / 2, 0.17).translate(0, -LEG / 4, 0), material);
@@ -334,6 +352,7 @@ export function createCrowd(capacity: number, detailed = eryri()) {
   const cap = Math.max(capacity, 1);
   const meshes = PARTS.map((part) => {
     const mesh = new THREE.InstancedMesh(shapeOf(part, detailed)(), new THREE.MeshStandardMaterial({ roughness: 0.85 }), cap);
+    if (part.look === "coat" || part.look === "trousers") closeDetail(mesh.material, "twill");
     mesh.name = `crowd:${part.name}`;
     mesh.frustumCulled = false; // they move, so the mesh's bounds are never right for long
     group.add(mesh);

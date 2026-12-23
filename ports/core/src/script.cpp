@@ -442,6 +442,13 @@ static float surfaceValue(JSContext* ctx, JSValueConst m, const char* name, floa
   return std::isfinite(v) ? std::clamp(float(v), 0.f, 1.f) : fallback;
 }
 
+// Pattern IDs are discrete. The [0,1] range used for roughness would
+// silently turn every patterned surface into cloth.
+static float detailKind(JSContext* ctx, JSValueConst m) {
+  const double v = num(ctx, m, "detailKind");
+  return v >= 1 && v <= 4 && v == std::floor(v) ? float(v) : 0.f;
+}
+
 void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed) {
   JSContext* ctx = impl_->ctx;
   JSValue args[2] = {JS_NewFloat64(ctx, camX), JS_NewFloat64(ctx, camZ)};
@@ -449,7 +456,7 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
   JSValue a = JS_GetPropertyStr(ctx, r, "added");
   for (int k = 0, n = int(num(ctx, a, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, a, uint32_t(k));
-    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), num(ctx, m, "twoSided") > 0.5}});
+    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m), num(ctx, m, "twoSided") > 0.5}});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, a);
@@ -668,7 +675,7 @@ std::vector<Script::Shape> Script::townShapes() {
   const int n = int(num(ctx, r, "length"));
   for (int k = 0; k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, r, uint32_t(k));
-    out.push_back({readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), num(ctx, m, "twoSided") > 0.5});
+    out.push_back({readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m), num(ctx, m, "twoSided") > 0.5});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, r);
