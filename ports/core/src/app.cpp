@@ -86,6 +86,9 @@ App::App(const AppConfig& cfg) {
   // a world in sectors: those round the start held (their floor, solids, decks, roads and buildings); else the
   // whole map's, read now
   worldDir_ = cfg.worldDir;
+  const auto profile = nlohmann::json::parse(script_->text("RAIL_PROFILE"), nullptr, false);
+  if (profile.is_array()) for (const auto& p : profile)
+    railProfile_.emplace_back(p.at(0).get<float>(),p.at(2).get<float>(),p.at(1).get<float>());
   sectored_ = pack_->sectored();
   if (sectored_) {
     std::printf("sectors: %d in the world\n", script_->setSectors(readText(cfg.worldDir + "sectors.json"), SECTOR_RADIUS));
@@ -361,9 +364,24 @@ void App::relayerIfReady(double ms) {
   std::printf("sectors: %zu held, merged in %.0f ms\n", sectorTiles_.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }
 
+// Same shoulder and approach transitions as src/world/railBed.ts for existing packs.
+float App::cutBed(float x, float z, float terrain) const {
+  if (railProfile_.empty() || z < railProfile_.front().z || z > railProfile_.back().z) return terrain;
+  for (size_t i=1; i<railProfile_.size(); ++i) {
+    const auto& a = railProfile_[i-1];
+    const auto& b = railProfile_[i];
+    if (z > b.z) continue;
+    const auto p = glm::mix(a,b,(z-a.z)/(b.z-a.z));
+    const float weight = std::min({1.f,(11-std::abs(x-p.x))/4,(z-railProfile_.front().z)/25,(railProfile_.back().z-z)/25});
+    if (weight > 0) return terrain + weight * std::min(0.f,p.y-terrain);
+    break;
+  }
+  return terrain;
+}
+
 float App::floorAt(float x, float z) const {
   const float h = pack_->floorAt(x, z);
-  return std::isnan(h) ? seaLevel_ : h;
+  return std::isnan(h) ? seaLevel_ : cutBed(x,z,h);
 }
 
 int App::lookOf(const PackMesh& pm) const {
@@ -382,6 +400,15 @@ void App::upload(LoadedUnit& l) {
     // triangles. Collapse only narrow vertical boxes inside a clear span.
     const auto& mesh = pu.meshes[k];
     auto& vertices = l.geometry[k].v;
+    if (mesh.lod && !railProfile_.empty() && mesh.hi.z >= railProfile_.front().z && mesh.lo.z <= railProfile_.back().z) {
+      for (size_t i=1; i<railProfile_.size(); ++i) {
+        if (mesh.hi.x < std::min(railProfile_[i-1].x,railProfile_[i].x)-11 ||
+            mesh.lo.x > std::max(railProfile_[i-1].x,railProfile_[i].x)+11) continue;
+        for (auto& v : vertices)
+          v.y = cutBed(v.x+mesh.matrix[3].x,v.z+mesh.matrix[3].z,v.y);
+        break;
+      }
+    }
     if (mesh.name == "bridges" && !mesh.indices && vertices.size() % 36 == 0) {
       const auto cuts = nlohmann::json::parse(script_->text("RAIL_CUTTINGS"), nullptr, false);
       if (cuts.is_array()) for (const auto& cut : cuts) {

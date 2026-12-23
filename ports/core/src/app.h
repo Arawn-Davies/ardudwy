@@ -86,6 +86,8 @@ class App {
   };
   void upload(LoadedUnit& u);
   void stream(float x, float z);
+  std::vector<glm::vec3> railProfile_;
+  float cutBed(float x, float z, float terrain) const;
   float floorAt(float x, float z) const;
   /** A world in sectors: hold those round (x, z) (read the new ones, let the far ones go, and the script merges them). */
   void holdSectors(float x, float z, bool now);

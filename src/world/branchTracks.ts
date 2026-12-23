@@ -1,3 +1,4 @@
+import { bedAt } from "./railBed";
 import { region } from "../region/active";
 import * as T from "three";
 import { trackOf } from "./railway";
@@ -6,17 +7,8 @@ import { trackGeometry } from "./trackMesh";
 // Keep only source coordinates county-wide. Build one nearby mesh per
 // frame, evicting behind the camera with a one-cell margin.
 export function branchTracks(parent: T.Object3D, data: unknown, ground: (x:number,z:number)=>number) {
-  // Older native floors include the road deck. Use the measured rail
-  // bed through the cutting and ease back to the terrain at either end.
-  const bed = (x:number,z:number) => {
-    for (const c of region().railCuttings ?? []) {
-      if (Math.abs(x-c.x)>c.halfWidth) continue;
-      const d = Math.abs(z-c.z);
-      if (d<=c.halfLength) return c.height;
-      if (d<c.halfLength+10) return T.MathUtils.lerp(c.height,ground(x,z),(d-c.halfLength)/10);
-    }
-    return ground(x,z);
-  };
+  const profile = region().railProfile;
+  const bed = (x:number,z:number) => profile ? bedAt(profile,x,z,ground(x,z),true) : ground(x,z);
   const cells = new Map<string,number[][]>();
   const active = new Map<string,T.Group>();
   const size = 128;

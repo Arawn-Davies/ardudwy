@@ -1,3 +1,4 @@
+import { cutRailBed } from "./railBed";
 import * as THREE from "three";
 import { tileExtent } from "./tileExtent";
 import { COVER_COLOURS, SEA_LEVEL, STRUCTURE_COLOUR } from "../shared/look";
@@ -308,6 +309,11 @@ export async function loadWorld(
   const fetchTile = async (t: Tile) => {
     if (t.flatBed !== undefined && t.flatBed < SEA_LEVEL - 1) return bedTile(t.flatBed);
     const heights = decodeHeights(await fetchBuf(baseUrl + t.file), samples, height);
+    const profile = region().railProfile;
+    if (profile) {
+      const origin = tileOrigin(t.tx,t.tz,tileSize);
+      cutRailBed(profile,origin.x,origin.z,samples,spacing,heights);
+    }
     // Older packs have no marker. Still skip their cover fetch and fine meshes.
     if (heights[0] === -3 && heights[0] < SEA_LEVEL - 1) {
       let i = 1;

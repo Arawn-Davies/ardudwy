@@ -13,6 +13,10 @@ export const leicestershire: Region = {
       points:[...corner(a,0),...corner(b,0),...corner(b,-11),...corner(a,-11)]};
   })],
   gardens,
+  railProfile: [
+    [-811,9450,73.05],[-788.74,9568,73.42],[-780.36,9614,73.56],
+    [-764.16,9722,73.92],[-741.96,9869,74.32],[-717.95,10067,74.94],
+  ],
   railCuttings: [{x:-760,z:9722,halfWidth:46,halfLength:21,height:73.92}],
   id: "leicestershire",
   names: { en: "Leicestershire" },

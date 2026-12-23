@@ -22,7 +22,7 @@ test("as main.ts laid it: sleepers every 0.7 m at +0.2, ballast at +0.12 and rai
   expect(g.ballast[1]).toBeCloseTo(10.12, 5);
   expect(g.rails[1]).toBeCloseTo(10.32, 5);
   // two triangles per 3 m step: the ballast strip, and each of two rails
-  const steps = Math.floor(r.length / 3);
+  const steps = Math.ceil(r.length / 3);
   expect(g.ballast.length).toBe(steps * 18);
   expect(g.rails.length).toBe(steps * 36);
 });
