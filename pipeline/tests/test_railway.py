@@ -155,3 +155,12 @@ def test_a_region_with_no_railway_snapshot_gets_no_railway_not_a_failed_build(tm
 
     out = railway_from(tmp_path / "osm" / "osm-railway.json", cfg)
     assert out["line"] == [] and out["stations"] == []
+
+
+def test_disconnected_running_tracks_survive_without_duplicate_edges():
+    snap = dict(rails=[{"points": [[1000, 2000], [1100, 2000], [1200, 2000]]},
+                       {"points": [[1300, 2100], [1400, 2100]]},
+                       {"points": [[1400, 2100], [1300, 2100]]}],
+                platforms=[], stations=[], crossings=[])
+    result = build_railway(snap, CFG)
+    assert result["branches"] == [[300, -100, 400, -100]]

@@ -1,3 +1,6 @@
+import { gardens, gardenSolids } from "../world/gardens";
+import { infillBlocks } from "./infill";
+import { branchTracks } from "../world/branchTracks";
 import { createWalkSteering } from "../player/walkSteering";
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
 import { createLocomotion } from "../npc/locomotion";
@@ -120,6 +123,7 @@ import { region } from "../region/active";
 
 export { look };
 /** The fog's GLSL (world/fog.ts): the native shader uses the very same function. */
+export const RAIL_CUTTINGS = JSON.stringify(region().railCuttings ?? []);
 export { GRASS_LIGHT_GLSL } from "../render/grassLight";
 export { CLOSE_DETAIL_GLSL } from "../render/closeDetail";
 export { FOG_GLSL } from "../world/fog";
@@ -268,6 +272,7 @@ export function travelPending(): string {
   return out;
 }
 /** Put you on approach in the air (set by createPlayer). */
+let parkAtStart = () => {};
 let arriveFlying: (c: Carried) => boolean = () => false;
 /** Arriving from another region: what was carried (the host hands over what it kept), taken up if it's for here and
  * fresh: your money, wanted level, the time, the weather; and you in the air on approach to this region's airfield.
@@ -278,6 +283,7 @@ export function arrive(text: string): boolean {
   if (c.kind === "walk") {
     if (!you) return false;
     you.controls.respawn(region().start.x,region().start.z);
+    parkAtStart();
   } else if (!arriveFlying(c)) return false;
   if (c.appearance) dressPlayer(c.appearance);
   wallet.cash = c.cash;
@@ -653,6 +659,9 @@ let ramming = false; // driving an indestructible car (God Mode): it rams the tr
 
 /** Things that move, drawn by the port: built from the web game's own models (your figure, your car). */
 const movers = new THREE.Group();
+let showGardens: ReturnType<typeof gardens> | undefined;
+let nearbyHouses: ReturnType<typeof infillBlocks> | undefined;
+let nearbyTracks: ReturnType<typeof branchTracks> | undefined;
 /** The fireballs and the smoke off the fires (world/explosions.ts, the web game's), drawn with the movers. */
 const explosions = createExplosions((o) => movers.add(o), (o) => movers.remove(o));
 /** The boats at their moorings (boats/boatSystem.ts, the web game's), drawn with the movers; made the first time asked. */
@@ -672,6 +681,9 @@ const moverBaked = new Map<number, THREE.Color>(); // each mover's colour when i
  * mesh's world matrix), grouped by shape.
  */
 export function moversFrame(camX = NaN, camZ = NaN) {
+  if (!mannequin?.visible) nearbyTracks?.(camX,camZ);
+  if (!mannequin?.visible) showGardens?.(camX,camZ);
+  if (!mannequin?.visible) nearbyHouses?.(camX,camZ);
   cullX = camX;
   cullZ = camZ;
   movers.updateMatrix();
@@ -900,6 +912,16 @@ export function setSectors(json: string, radius: number): number {
   airTops = buildTopIndex([], [], SECTOR_BUCKET);
   buildingObstacles = buildObstacleIndex([], SECTOR_BUCKET);
   spans = new Map();
+  const gardenFences = gardenSolids(region().gardens ?? []);
+  addToIndex(obstacles,gardenFences);
+  for (const f of gardenFences) hopObstacles.except!.add(f);
+  const houses = region().infill ?? [];
+  const footprints = houses.map(b=>b.points);
+  addToIndex(obstacles,footprints);
+  addToIndex(buildingObstacles,footprints);
+  addTops(airTops,footprints,houses.map(b=>b.top));
+  for (const b of houses) spans.set(b.points,{bottom:-Infinity,top:b.top});
+  nearbyHouses = houses.length ? infillBlocks(movers,houses) : undefined;
   return j.list.length;
 }
 /** Moving to (x, z): the sectors for the host to read now, and those to let go, as JSON {fetch, drop} of keys. */
@@ -1085,6 +1107,7 @@ const deadzone = (v: number) => (Math.abs(v) < settings.deadzone ? 0 : (v - Math
 export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJson: unknown, language: Lang = "en") {
   indoors = undefined; // (a new player starts outdoors, wherever the last was left)
   const floorAt = onDecks(hostFloor);
+  showGardens = gardens(movers,region().gardens ?? [],floorAt);
   useLang(language);
   const places: Places = parsePlaces(placesJson);
   const walker: Walker = { pos: { x, y: floorAt(x, z), z } as Walker["pos"], vy: 0, grounded: true };
@@ -1550,6 +1573,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     say(`${region().names.en}: ${t("on approach.")}`);
     return true;
   };
+  parkAtStart = () => { parkNear(region().start.x, region().start.z, false); };
   const carStart = { x: car.x, z: car.z };
   settleCar = () => {
     if (mode !== "drive" && car.x === carStart.x && car.z === carStart.z) parkNear(walker.pos.x, walker.pos.z, true);
@@ -2612,6 +2636,7 @@ export function createTrains(railJson: unknown, hostFloor: FloorAt) {
         }
     return best >= 0 ? h[best + 2] : floorAt(x, z);
   };
+  nearbyTracks = branchTracks(movers,railJson,railHeight);
   trainService = createTrainService(rail, railHeight, (car) => movers.add(car));
   railway = rail;
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
@@ -2701,6 +2726,7 @@ export function command(line: string): string {
       const to = "leicestershire";
       if (region().id === to) {
         me.controls.respawn(region().start.x,region().start.z);
+        parkAtStart();
         return true;
       }
       if (installedRegions && !installedRegions.has(to)) return false;

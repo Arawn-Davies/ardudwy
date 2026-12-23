@@ -229,7 +229,7 @@ def build_buildings(
         mapped = [
             [tuple(p) for p in w["points"]]
             for w in ways
-            if ("building" in w["tags"] or w["tags"].get("historic") == "castle")
+            if (w["tags"].get("building") not in (None, "no") or w["tags"].get("historic") == "castle")
             and len(w["points"]) >= 4
             and w["points"][0] == w["points"][-1]
         ]
@@ -280,7 +280,7 @@ def build_buildings(
     # another was the better part of an hour), forked with what they read (parallel.py); the same, in order
     _BUILD.clear()
     _BUILD.update(cfg=cfg, box=(lo_x, lo_z, hi_x, hi_z), dsm=dsm, dtm=dtm, coarse=coarse, roads=RoadSegments(roads))
-    candidates = [w for w in ways if "building" in w["tags"]]
+    candidates = [w for w in ways if w["tags"].get("building") not in (None, "no")]
     batch = 1024
     # Per-batch geometry and tags replace the region-wide OSM hash. All road
     # segments remain a dependency because door placement searches them.

@@ -74,6 +74,7 @@ App::App(const AppConfig& cfg) {
   pack_ = std::make_unique<Pack>(cfg.worldDir, [&](float part) { stage(0.02f + part * 0.20f); });
   stage(0.22f);
   // the look comes from the web game's own code, through the bundle
+  paleWalls_ = cfg.region == "leicestershire";
   seaLevel_ = float(script_->look("SEA_LEVEL"));
   Look look;
   look.sea = uint32_t(script_->look("SEA_COLOUR"));
@@ -107,7 +108,7 @@ App::App(const AppConfig& cfg) {
   script_->createSky();
   script_->createMenu(
       "Contains OS data © Crown copyright and database right; LiDAR from Natural Resources Wales (Open Government Licence); "
-      "map data © OpenStreetMap contributors (ODbL).", cfg.installedWorlds);
+      "map data © OpenStreetMap contributors (ODbL).\nContains Ordnance Survey data © Crown copyright and database right 2026.", cfg.installedWorlds);
   menu_ = script_->menuView();
   // the people: the web game's walkers, near you
   stage(0.55f);
@@ -372,6 +373,41 @@ void App::upload(LoadedUnit& l) {
   const PackUnit& pu = pack_->units()[size_t(l.unit)];
   u.drawn.resize(pu.meshes.size());
   for (size_t k = 0; k < pu.meshes.size(); k++) {
+    // Legacy bridge batches store each slab or pier as 12 consecutive
+    // triangles. Collapse only narrow vertical boxes inside a clear span.
+    const auto& mesh = pu.meshes[k];
+    auto& vertices = l.geometry[k].v;
+    if (mesh.name == "bridges" && !mesh.indices && vertices.size() % 36 == 0) {
+      const auto cuts = nlohmann::json::parse(script_->text("RAIL_CUTTINGS"), nullptr, false);
+      if (cuts.is_array()) for (const auto& cut : cuts) {
+        const float x = cut.at("x"), z = cut.at("z"), w = cut.at("halfWidth"), h = cut.at("halfLength");
+        for (size_t i = 0; i < vertices.size(); i += 36) {
+          const auto& a = vertices[i];
+          if (std::abs(a.x - x) > w || std::abs(a.z - z) > h) continue;
+          glm::vec3 lo(a.x, a.y, a.z), hi = lo;
+          for (size_t j = i + 1; j < i + 36; ++j) {
+            const auto& v = vertices[j];
+            const glm::vec3 p(v.x, v.y, v.z);
+            lo = glm::min(lo, p);
+            hi = glm::max(hi, p);
+          }
+          if (hi.x-lo.x < 3 && hi.z-lo.z < 3 && hi.y-lo.y > 1.4f)
+            std::fill(vertices.begin()+i+1, vertices.begin()+i+36, a);
+        }
+      }
+    }
+    // Older packs baked red brick into vertex colours. Convert only
+    // those wall vertices, retaining their shading and leaving roofs alone.
+    if (paleWalls_ && pu.meshes[k].look == "wall") {
+      for (auto& v : l.geometry[k].v) {
+        if (v.r > 2.f * v.g && v.r > 3.f * v.b) {
+          const float shade = std::min(1.f, v.r * 2.48f);
+          v.r = shade;
+          v.g = shade * 0.97f;
+          v.b = shade * 0.90f;
+        }
+      }
+    }
     u.drawn[k].mesh.upload(l.geometry[k]);
     u.drawn[k].mesh.twoSided = pu.meshes[k].twoSided;
     if (!l.instances[k].empty()) u.drawn[k].instanced.upload(u.drawn[k].mesh, l.instances[k], l.tints[k]);

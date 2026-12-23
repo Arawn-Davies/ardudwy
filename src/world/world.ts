@@ -887,6 +887,12 @@ export async function loadWorld(
     const all = [...roadBridgeLines, ...railBridgeLines];
     // (the structure: the road bridges lifted as their decks are, the railway's as theirs)
     alignSpans(roadBridges, region().suspensionSpans);
+    for (const cut of region().railCuttings ?? []) {
+      for (const s of roadBridges?.segments ?? []) {
+        if (Math.abs((s.ax+s.bx)/2-cut.x)<cut.halfWidth && Math.abs((s.az+s.bz)/2-cut.z)<cut.halfLength)
+          s.suspended = true;
+      }
+    }
     const lifted = roadBridges;
     const bridges = all.length
       ? { ...(lifted ?? { segments: [], cells: new Map(), cell: 64 }), segments: [...(lifted?.segments ?? []), ...(railBridges?.segments ?? [])] }
@@ -1002,6 +1008,14 @@ export async function loadWorld(
         const list = ((await jsonAt(at(layer, entry.file))) as Record<string, unknown> | null)?.[field];
         if (!Array.isArray(list)) throw new Error(`${layer}: expected an object with a ${field} array`);
         h[layer] = numbered(list);
+        // Native adds these to existing packs at runtime.
+        if (layer === "buildings" && !opts.farStandIns && region().infill) {
+          const size = sec?.size ?? 1;
+          for (const b of region().infill!) {
+            if (whole || key === Math.floor(b.points[0]/size)+"_"+Math.floor(b.points[1]/size))
+              h.buildings.push({...b,n:b.id});
+          }
+        }
       } catch (e) {
         failed.push({ key: layer, reason: reasonOf(e) });
       }

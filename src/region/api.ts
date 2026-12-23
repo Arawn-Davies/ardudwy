@@ -73,6 +73,9 @@ export type Character = {
 export type View = { x: number; z: number; y: number; yaw: number; pitch: number };
 
 export type Region = {
+  gardens?: import("../world/gardens").GardenRow[];
+  railCuttings?: {x:number; z:number; halfWidth:number; halfLength:number; height:number}[];
+  infill?: { id:number; base:number; top:number; points:number[]; kind:string }[];
   api: typeof REGION_API;
   /** Lower-case letters, digits and dashes: its pack's folder, and its world's under public/regions/. */
   id: string;

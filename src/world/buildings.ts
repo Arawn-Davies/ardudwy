@@ -56,7 +56,7 @@ export function parseBuildings(json: unknown): Building[] {
     const d = o.door;
     if (Array.isArray(d) && d.length === 2 && d.every((v) => Number.isFinite(v))) building.door = [d[0], d[1]];
     return building;
-  });
+  }).filter(b => b.kind !== "no");
 }
 
 type V = [number, number, number];

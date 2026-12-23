@@ -1,3 +1,5 @@
+import { gardens, gardenSolids } from "./world/gardens";
+import { branchTracks } from "./world/branchTracks";
 import { vehicleZoom } from "./camera/zoom";
 import { createLocomotion } from "./npc/locomotion";
 import { garageMenu, readGarage } from "./player/garage";
@@ -484,6 +486,7 @@ async function start(): Promise<void> {
     (x, z) => (roadIndex && onRoad(x, z, roadIndex) ? ROAD_SURFACE : GROUND_SURFACE),
     (x, z, feet) => (indoors ? -Infinity : topUnder(x, z, feet, airTops)), // (the castle's wall-walk, a roof)
   );
+  if (region().infill?.length) manifest.attribution.push("Contains Ordnance Survey data © Crown copyright and database right 2026.");
   const overlay = createOverlay(manifest.attribution);
   controls.setTell((text) => overlay.say(text));
   {
@@ -1318,6 +1321,8 @@ async function start(): Promise<void> {
   let onBus: number | undefined; // the coach or bus you're riding (its index)
   let busRoute: BusStop[] = []; // the stops in the order the coast road passes them
   let busesSentTo = -1; // minutes into the day the bus timetable has been sent out up to
+  const showGardens = gardens(scene,region().gardens ?? [],world.groundHeight);
+  let nearbyTracks: ReturnType<typeof branchTracks> | undefined;
   fetch(`${WORLD_URL}railway.json`)
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`railway.json: ${r.status}`))))
     .then((j) => {
@@ -1333,6 +1338,7 @@ async function start(): Promise<void> {
       // the line's bridges (Pont Briwet): the ground follows their decks, so the track and trains cross them
       const bridgesOfLine = (j as { bridges?: number[][] }).bridges ?? [];
       if (bridgesOfLine.length) world.addBridges(bridgesOfLine.map((points) => ({ points, width: 6 })), "rail");
+      nearbyTracks = branchTracks(scene,j,ground);
       world.setRailLine(r.points); // (a footbridge or a road over the line: lifted clear of the trains)
       // the track (trackMesh.ts): ballast, sleepers and two rails along every road: the line, each passing
       // loop's other road, the sidings
@@ -2034,6 +2040,7 @@ async function start(): Promise<void> {
         if (region().id === to) {
           leaveEverything();
           controls.respawn(region().start.x,region().start.z);
+          controls.bringCar();
           return true;
         }
         try {
@@ -2779,8 +2786,10 @@ async function start(): Promise<void> {
   let windowStart = last;
   // Everything solid besides buildings: walls, fences and hedges (not where the map has one across a road),
   // tree trunks, lampposts, the things outside front doors, and station shelters
+  const gardenFences = gardenSolids(region().gardens ?? []);
   const solidThings = () => {
     const parts = worldSolidParts(world, manifest.tileSize);
+    parts.fences.push(...gardenFences);
     obstacles = buildObstacleIndex([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids], SOLID_CHUNK);
     hopIndex = { ...obstacles, except: new Set(parts.fences) }; // (the same cells, the fences passed over)
   };
@@ -2802,6 +2811,7 @@ async function start(): Promise<void> {
   /** solidThings, its index made a slice a frame. */
   const solidThingsSpread = async () => {
     const parts = worldSolidParts(world, manifest.tileSize);
+    parts.fences.push(...gardenFences);
     await nextFrame();
     const next = await indexSpread([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids]);
     obstacles = next;
@@ -3361,6 +3371,8 @@ async function start(): Promise<void> {
       skyUniforms.cloudDensity.value = clouds.density;
       world.setRoadWetness(light.rain);
     }
+    showGardens(camera.position.x,camera.position.z);
+    nearbyTracks?.(camera.position.x,camera.position.z);
     if (groundCover) {
       windTime.value += dt * (1 + light.rain); // (the grass and leaves sway, more in the rain)
       groundCover(camera.position, !indoors);
@@ -3862,7 +3874,10 @@ async function start(): Promise<void> {
       ownPlane = craft;
       controls.setPiloting();
       overlay.say(`${region().names.en}: on approach. W/S throttle · ↑/↓ pitch · A/D roll and steer`);
-    } else controls.respawn(region().start.x, region().start.z);
+    } else {
+      controls.respawn(region().start.x, region().start.z);
+      if (arriving.kind === "walk") controls.bringCar();
+    }
     } catch (e) {
       // (an arrival that goes wrong never stops the game: you're put down at the region's start)
       console.error("arriving", e);

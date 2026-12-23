@@ -228,3 +228,7 @@ test("a canopy measured too low for a car is raised to clear one", () => {
 test("a canopy has no windows or door", () => {
   expect(facadeLayout({ ...canopy, door: [10, 0] }, () => canopy.base)).toEqual({ windows: [] });
 });
+
+test("shop outlines tagged building=no do not create conflicting roofs", () => {
+  expect(parseBuildings({buildings:[sq(CCW),{...sq(CW),id:2,kind:"no"}]})).toEqual([sq(CCW)]);
+});

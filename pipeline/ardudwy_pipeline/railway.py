@@ -177,9 +177,30 @@ def build_railway(snap: dict, cfg) -> dict:
     def loop_ref(points: list[list[float]]) -> str:
         return ref_of.get(tuple(map(tuple, points))) or ref_of.get(tuple(map(tuple, points[::-1]))) or ""
 
+    # The timetable follows one path. Keep the other physical tracks,
+    # including parallel lines and branches beyond the last stop.
+    def edge(a, b):
+        return tuple(sorted((tuple(a), tuple(b))))
+
+    used = {edge(a, b) for path in [line, *loops] for a, b in zip(path, path[1:])}
+    branches = []
+    for way in snap["rails"]:
+        run = []
+        for a, b in zip(way["points"], way["points"][1:]):
+            key = edge(a, b)
+            if a == b or key in used:
+                run = []
+                continue
+            used.add(key)
+            if not run:
+                run = world(*a)
+                branches.append(run)
+            run.extend(world(*b))
+
     return {
         "source": "OpenStreetMap",
         "licence": "ODbL-1.0",
+        "branches": branches,
         "line": flat,
         "stations": [
             {"name": s["name"], **dict(zip(("x", "z"), world(*s["point"])))}
