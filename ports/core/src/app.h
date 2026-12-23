@@ -204,6 +204,8 @@ class App {
   Sky sky_;
   MenuView menu_;
   float menuScroll_ = 0;  // in 720p layout units
+  float menuLimit_ = 0;   // how far the page scrolls (0: all of it shows)
+  float menuClicks_ = 0;  // the wheel, short of a row, on a page that all shows
   bool revealFocus_ = true;
   std::string scrollPage_;
   int focusAbove_ = -1, focusBelow_ = -1, menuColumn_ = 0;

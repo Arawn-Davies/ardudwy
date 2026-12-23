@@ -3,7 +3,7 @@ import { type ObstacleIndex, type Spans, eachNear } from "../world/obstacles";
 /** How far short of the first thing in the way the camera stops, metres (along its line). */
 export const CLEAR_GAP = 0.3;
 /** How fast the camera goes back out once the way is clear, of its full reach a second (in is at once). */
-export const EASE_OUT = 2.4;
+export const EASE_OUT = 1.1; // (slow enough not to pump in and out as you pass posts and parked cars)
 /** A footprint no wider than this both ways (a trunk, a lamp post) doesn't stop the camera: you see past it. */
 const THIN = 0.7;
 /**

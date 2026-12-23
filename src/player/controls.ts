@@ -5,7 +5,7 @@ import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } f
 import { keepInside } from "../world/interiors";
 import { type Probe, clearView, easeReach } from "../camera/clearView";
 import { coast, driveStep } from "./drive";
-import { createWalkSteering } from "./walkSteering";
+import { SHOULDER_REST, createDriveView, createWalkView, driveTrail, walkTrail } from "../camera/followView";
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
 import { CHASE_LIFT, CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, stepWalker, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
 
@@ -146,9 +146,10 @@ export function attachControls(
   parkCarAt(x: number, z: number, heading: number): void;
 } {
   let yaw = start.yaw;
-  const steerWalk = createWalkSteering();
+  const walkView = createWalkView(), driveView = createDriveView(); // how the camera follows you (followView.ts)
+  const walkBehind = walkTrail(), driveBehind = driveTrail();
+  let driveWide = 1, tilt = 0; // driving: the view's widening with speed, and a hill's tilt
   let aiming = false, shoulderBlend = 0;
-  let orbit = 0;
   let pitch = start.pitch;
   let mode: Mode = "fly";
   let parachute = false;
@@ -177,7 +178,7 @@ export function attachControls(
   let sensitivity = 1;
   let invert = 1;
   let car: Car | undefined;
-  let look = 0; // how far the chase camera is swung round from the car's heading
+  let look = 0; // how far the arrow keys have swung the chase camera round from the car's heading (it's held)
   // the mouse wheel's zoom: driving, on the chase camera's distance (and into your seat); flying, on the view's width
   const walkZoom = createWalkZoom();
   const {car:driveZoom,free:flyZoom,bus:busZoom} = vehicleZoom();
@@ -359,9 +360,9 @@ export function attachControls(
   };
 
   const turn = (dx: number, dy: number, flip = invert) => {
-    if (dx || dy) { yaw += orbit; orbit = 0; }
     const k = LOOK_SENSITIVITY * sensitivity;
-    if (mode === "drive") look -= dx * k;
+    walkView.look();
+    if (mode === "drive") driveView.look(-dx * k);
     else yaw -= dx * k;
     pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch - dy * k * flip));
   };
@@ -395,6 +396,7 @@ export function attachControls(
       if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= REACH) {
         mode = "drive";
         look = 0;
+        driveView.reset();
         pitch = -0.15;
       } else if (mode === "drive" && car) {
         const door = beside(car.x, car.z, car.heading, -2);
@@ -463,7 +465,7 @@ export function attachControls(
       else if (mode === "drive") driveZoom.by(steps);
       else if (mode === "fly") flyZoom.by(steps);
     },
-    fovScale: () => (mode === "fly" ? flyZoom.now() : 1),
+    fovScale: () => (mode === "fly" ? flyZoom.now() : driveWide),
     firstPerson: () => mode === "drive" && driveZoom.firstPerson(),
     setSeatEye: (eye: THREE.Vector3 | undefined) => {
       seatEye = eye;
@@ -550,6 +552,7 @@ export function attachControls(
       if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= REACH + 2) {
         mode = "drive";
         look = 0;
+        driveView.reset();
         pitch = -0.15;
         figure.visible = false;
       }
@@ -616,10 +619,8 @@ export function attachControls(
         carMesh.position.set(car.x, car.y, car.z);
         carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean)); // the body on its springs
       }
-      if (mode !== "walk" || seated || rideView || aiming) {
-        orbit = 0;
-        steerWalk(0,0,0,dt);
-      }
+      tilt = 0;
+      driveWide = 1;
       if (mode === "pilot") return; // the game flies the aircraft and its camera
       const inside = mode === "drive" && !!car && driveZoom.firstPerson() && !!seatEye; // (the near plane in: main.ts)
       const zoomed = driveZoom.step(dt);
@@ -631,17 +632,22 @@ export function attachControls(
           look -= turnX * KEY_TURN * dt;
           pitch += tiltY * KEY_TILT * dt;
         }
-        yaw = car.heading + look;
+        // the camera swings after the car as it turns, and settles behind it when you leave it alone (followView.ts)
+        const view = driveView.step({ heading: car.heading, speed: car.speed, slope: car.pitch }, inside ? pitch : Math.min(0.2, Math.max(-0.7, pitch)), dt, inside);
+        pitch = view.pitch;
+        yaw = view.yaw + look;
+        tilt = view.tilt;
+        driveWide = view.wide;
+        const behind = driveBehind.step(car, dt); // (over the bumps)
         if (inside) {
           // from your seat: your eyes, where the car's carried them
           pitch = Math.min(0.6, Math.max(-0.9, pitch));
           carMesh.updateMatrixWorld();
           p.copy(carMesh.localToWorld(seatEye!.clone()));
         } else {
-          pitch = Math.min(0.2, Math.max(-0.7, pitch));
-          p.copy(chaseCamera(car, yaw, pitch, CHASE_DISTANCE * zoomed, CHASE_LIFT));
+          p.copy(chaseCamera(behind, yaw, pitch + tilt, CHASE_DISTANCE * zoomed * view.back, CHASE_LIFT));
           keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
-          clearOut({ x: car.x, y: car.y + 1.2, z: car.z }, p, dt); // (not through a wall, a bank or a bus behind)
+          clearOut({ x: car.x, y: behind.y + 1.2, z: car.z }, p, dt); // (not through a wall, a bank or a bus behind)
         }
       } else if (mode === "fly") {
         // the arrow keys turn and tilt the view, as on foot
@@ -664,8 +670,8 @@ export function attachControls(
         // from another computer stops at the screen's edge)
         const turnX = axis("ArrowRight", "ArrowLeft"), tiltY = axis("ArrowUp", "ArrowDown");
         if (turnX || tiltY) {
-          if (seated || rideView || aiming) yaw -= turnX * KEY_TURN * dt;
-          else orbit -= turnX * KEY_TURN * dt;
+          yaw -= turnX * KEY_TURN * dt;
+          walkView.look();
           pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch + tiltY * KEY_TILT * dt));
         }
         if (seated) {
@@ -673,10 +679,10 @@ export function attachControls(
           return;
         }
         swimNow = swimAt ? swimAt(walker.pos.x, walker.pos.z).swimming : false;
-        const side = aiming || rideView || lookHeld ? 0 : keyAxis("KeyD", "KeyA");
-        const walk = steerWalk(side,axis("KeyD","KeyA"),axis("KeyW","KeyS"),dt);
-        yaw += walk.yaw;
-        const [right, forward] = impairment.move(walk.right,walk.forward,dt);
+        // you go where the camera looks; it only comes round behind you when you leave it alone
+        const mx = axis("KeyD","KeyA"), mz = axis("KeyW","KeyS");
+        if (!aiming && !rideView && !lookHeld && shift()) yaw += walkView.step(mx, mz, dt); // (running only: walking, you may be on a wall's top, going straight along it)
+        const [right, forward] = impairment.move(mx, mz, dt);
         stepWalker(
           walker,
           { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, parachute, pace: pace * (swimNow ? SWIM_PACE : 1) },
@@ -698,16 +704,20 @@ export function attachControls(
         figure.position.copy(walker.pos);
         figure.rotation.y = yaw;
         const walkScale = walkZoom.step(dt, !!indoors);
+        // (what the camera follows: you a moment ago, over your shoulder; aiming, right with you)
+        const trail = walkBehind.step(walker.pos, dt);
+        const follow = new THREE.Vector3(trail.x, trail.y, trail.z).lerp(walker.pos, shoulderBlend);
+        const shoulder = SHOULDER * (SHOULDER_REST + (1 - SHOULDER_REST) * shoulderBlend);
         if (indoors) {
           // close in over the shoulder, and never through the walls
-          p.copy(followCamera(walker.pos, yaw, Math.max(pitch, -0.6), INDOOR_DISTANCE * walkScale, shoulderBlend * SHOULDER * 0.4, orbit));
+          p.copy(followCamera(walker.pos, yaw, Math.max(pitch, -0.6), INDOOR_DISTANCE * walkScale, shoulderBlend * SHOULDER * 0.4));
           const held = keepInside(p.x, p.z, 0.15, indoors);
           p.x = held.x;
           p.z = held.z;
           p.y = Math.min(p.y, walker.pos.y + INDOOR_HEIGHT);
         } else {
           // (riding a bus or coach: behind and over it, as the chase camera; on foot over your shoulder)
-          p.copy(rideView ? chaseCamera(walker.pos, yaw, pitch, RIDE_DISTANCE * busZoom.step(dt), RIDE_LIFT) : followCamera(walker.pos, yaw, pitch, FOLLOW_DISTANCE * walkScale, shoulderBlend * SHOULDER, orbit));
+          p.copy(rideView ? chaseCamera(walker.pos, yaw, pitch, RIDE_DISTANCE * busZoom.step(dt), RIDE_LIFT) : followCamera(follow, yaw, pitch, FOLLOW_DISTANCE * walkScale, shoulder));
           // not through what's behind you (a building, a wall or a fence higher than the line, the ground, a car):
           // out from your head as far as the first of them, 0.3 m short; in at once, eased back out; not under a
           // parachute (whatever's far below isn't behind you)
@@ -728,7 +738,7 @@ export function attachControls(
           keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
         }
       }
-      camera.rotation.set(pitch, yaw + orbit, 0);
+      camera.rotation.set(pitch + tilt, yaw, 0);
     },
   };
 }

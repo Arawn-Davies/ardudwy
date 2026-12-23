@@ -12,11 +12,16 @@ export function createLocomotion(figure: ReturnType<typeof buildHumanFigure>) {
     ankle: figure.group.getObjectByName(side+"Ankle")!, sign: i === 0 ? 1 : -1,
   }));
   let cycle = 0, weight = 0, run = 0, forward = 1, lateral = 0;
-  let facing = 0, goal = 0;
+  let facing = 0, goal = 0, seen: number | undefined; // (facing and goal: round from the view)
   return (dx: number, dz: number, dt: number, pitch: number, aiming = false, view = 0) => {
     // Controls supply camera yaw each frame. Only the rendered skeleton
     // turns towards travel, leaving the camera and the next input stable.
     const distance = Math.hypot(dx,dz);
+    // Looking round leaves you facing the way you were; setting off, you
+    // turn to go where the view points.
+    const turned = seen===undefined ? 0 : view-seen;
+    seen = view;
+    if (!aiming) { facing -= turned; goal -= turned; }
     if (!Number.isFinite(distance) || distance >= 3) {
       weight = run = cycle = facing = goal = 0;
     } else if (dt>0) {

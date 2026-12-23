@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import { SEATED_DROP, buildHumanFigure, createCrowd } from "./human";
 import { buildWalkGraph } from "./pedestrians";
+import { dressFigures } from "./avatar";
+import { type Appearance, defaultLook, defaults } from "./appearance";
 
 const size = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
 const box = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);
@@ -210,16 +212,48 @@ test("close-up features follow the player's joints within a bounded mesh budget"
 
 test("under canopy both hands stay on the risers while the legs swing", () => {
   const player = buildHumanFigure(4242,true,true);
+  dressFigures(defaults, player.group);
   const point = (name:string) => player.group.getObjectByName(name)!.getWorldPosition(new THREE.Vector3());
   player.glide(0);
   const foot = point("leftShin");
+  player.group.updateMatrixWorld(true);
   for (const side of ["left","right"]) {
-    const hand = point(side+"Hand");
-    expect(hand.y).toBeCloseTo(2.07,1);
-    expect(Math.abs(hand.x)).toBeCloseTo(0.33,1);
+    // (the hand itself: the top of the forearm's mesh, raised)
+    const arm = new THREE.Box3().setFromObject(player.group.getObjectByName(side+"Hand")!, true);
+    const mesh = player.group.getObjectByName(side+"Hand") as THREE.Mesh, p = mesh.geometry.attributes.position;
+    const palm = new THREE.Box3(), v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) if (v.fromBufferAttribute(p,i).applyMatrix4(mesh.matrixWorld).y > arm.max.y-0.15) palm.expandByPoint(v);
+    const hand = palm.getCenter(v);
+    // (the risers' grips: air/airport.ts buildCanopy)
+    expect(Math.hypot(Math.abs(hand.x)-0.33, hand.y-2.07)).toBeLessThan(0.08);
   }
   player.glide(1);
   expect(point("leftShin").distanceTo(foot)).toBeGreaterThan(0.01);
   player.animate(0);
-  expect(point("leftHand").y).toBeLessThan(1);
+  player.group.updateMatrixWorld(true);
+  expect(new THREE.Box3().setFromObject(player.group.getObjectByName("leftHand")!, true).min.y).toBeLessThan(1);
+});
+
+const looks: [string, Appearance][] = [
+  ...(["Regular", "Slim", "Broad", "Full"] as const).map((build): [string, Appearance] => [build, { ...defaults, build }]),
+  ["Female", defaultLook("Female")],
+];
+test.each(looks)("under canopy the raised arms join the body at the shoulders (%s)", (_, look) => {
+  const player = buildHumanFigure(4242, true, true);
+  dressFigures(look, player.group);
+  const hung = player.group.getObjectByName("leftArm")!.parent!.position.clone();
+  player.glide(0.5);
+  player.group.updateMatrixWorld(true);
+  const torso = new THREE.Box3().setFromObject(player.group.getObjectByName("torso")!, true);
+  for (const [side, s] of [["left", -1], ["right", 1]] as const) {
+    // the sleeve's top end: its middle is inside the body, so there's no gap to see through
+    const arm = player.group.getObjectByName(side + "Arm") as THREE.Mesh, p = arm.geometry.attributes.position;
+    const end = new THREE.Box3(), v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) if (p.getY(i) > -0.07) end.expandByPoint(v.fromBufferAttribute(p, i).applyMatrix4(arm.matrixWorld));
+    const middle = end.getCenter(v);
+    expect(middle.x * s).toBeLessThan(s > 0 ? torso.max.x : -torso.min.x);
+    expect(middle.y).toBeLessThan(torso.max.y);
+  }
+  player.animate(0); // and down again, hanging where they did
+  expect(player.group.getObjectByName("leftArm")!.parent!.position.distanceTo(hung)).toBeCloseTo(0);
 });

@@ -230,6 +230,22 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
     jacketTrim.name = "jacketTrim";
     chest.add(jacketTrim);
   }
+  /** How far across from its joint a sleeve's shoulder end is, as it's dressed now (avatar.ts). */
+  const insets = new WeakMap<THREE.BufferGeometry, number>();
+  const shoulderInset = (joint: THREE.Object3D) => {
+    const g = (joint.children.find((c) => c.name.endsWith("Arm")) as THREE.Mesh).geometry;
+    let inset = insets.get(g);
+    if (inset === undefined) {
+      const p = g.attributes.position;
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < p.count; i++) if (p.getY(i) > -0.07) {
+        lo = Math.min(lo, p.getX(i));
+        hi = Math.max(hi, p.getX(i));
+      }
+      insets.set(g, (inset = lo <= hi ? (lo + hi) / 2 : 0));
+    }
+    return inset;
+  };
   group.rotation.order = "YXZ"; // (turned to face its way first, then lying forward to swim)
   /** Back to standing: every joint at its pivot, knees straight, upright (after riding, which moves them). */
   let gliding = false;
@@ -290,9 +306,13 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
       for (const {joint, part} of joints) {
         const side = part.name.startsWith("left") ? -1 : 1;
         if (part.name.endsWith("Arm")) {
-          joint.rotation.z = side * 2.68;
+          // (raised about its own shoulder: a dressed sleeve's is in from the joint, and turned about that, it swung
+          // out clear of the body)
+          const turn = side * 2.3, inset = shoulderInset(joint);
+          joint.rotation.z = turn;
+          joint.position.set(part.pivot[0] + inset * (1 - Math.cos(turn)), part.pivot[1] - inset * Math.sin(turn), part.pivot[2]);
           const elbow = elbows[side < 0 ? 0 : 1];
-          if (elbow) elbow.rotation.z = side * 0.80;
+          if (elbow) elbow.rotation.z = side * 0.95;
         } else if (part.name.endsWith("Leg")) {
           joint.rotation.set(0.42 + 0.12*swing + side*0.06, 0, side*0.09);
           const knee = knees.get(part.name);

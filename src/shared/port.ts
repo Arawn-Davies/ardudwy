@@ -2,7 +2,7 @@ import { gardens, gardenSolids } from "../world/gardens";
 import { infillBlocks } from "./infill";
 import { contactShade } from "../render/contactShade";
 import { branchTracks } from "../world/branchTracks";
-import { createWalkSteering } from "../player/walkSteering";
+import { SHOULDER_REST, createDriveView, createWalkView, driveTrail, walkTrail } from "../camera/followView";
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
 import { createLocomotion } from "../npc/locomotion";
 import { garageMenu, readGarage } from "../player/garage";
@@ -1142,10 +1142,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const places: Places = parsePlaces(placesJson);
   const walker: Walker = { pos: { x, y: floorAt(x, z), z } as Walker["pos"], vy: 0, grounded: true };
   let yaw = 0;
-  let orbit = 0;
   let pitch = -0.15;
   let keyOrbit = 0;
-  let lookRound = 0; // how far round from the car's heading you're looking, when driving
   let mode: "walk" | "drive" | "pilot" | "fly" = "walk";
   const flyAt = new THREE.Vector3(); // the free camera, flying
   const flyVelocity = new THREE.Vector3(); // it eases up to speed and drifts to a stop
@@ -1177,7 +1175,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let timetable: string | undefined; // the timetable, while it's up
   let rbChoseAt = -Infinity; // when RB last chose something to take
   let lastMode = "";
-  const steerWalk = createWalkSteering();
+  const walkView = createWalkView(), driveView = createDriveView(); // how the camera follows you (followView.ts)
+  const walkBehind = walkTrail(), driveBehind = driveTrail();
+  let driveWide = 1; // the view's widening with a car's speed
   const walkZoom = createWalkZoom();
   const zoom = vehicleZoom();
   const seatEye = new THREE.Vector3();
@@ -1871,7 +1871,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
         showBikeBody(true);
         mode = "drive";
-        lookRound = 0;
+        driveView.reset();
         const off = t(best.motor ? "On the motorbike. E to get off." : "On your bike. E to get off.");
         say(keyboardLast ? off : off.replace(/\bE\b/, "Y"));
         return;
@@ -1906,7 +1906,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       car = newCar(p.x, p.z, p.heading);
       stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
       mode = "drive";
-      lookRound = 0;
+      driveView.reset();
       say(t("You haul the driver out and take the car."));
       return;
     }
@@ -1930,7 +1930,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     }
     if (own < REACH) {
       mode = "drive";
-      lookRound = 0;
+      driveView.reset();
     }
   };
 
@@ -2225,28 +2225,25 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const lx = deadzone(pad.lookX), ly = deadzone(pad.lookY) * (settings.invertY ? -1 : 1);
       // the arrow keys, as the web game's: at their own rates, not the stick's (and not by the sensitivity)
       const orbiting = (pad.brake ?? 0) < 0.5 && mode === "walk" && !riding && !boatSeat && onBus === undefined && ads < 0.01;
-      if (!orbiting) steerWalk(0,0,0,dt);
       if (mode !== "drive") keyOrbit = 0;
-      if (!orbiting) orbit = 0;
-      else if (lx || ly || pad.mouseX || pad.mouseY) {
-        yaw += orbit;
-        orbit = 0;
-      }
+      if (orbiting && (lx || ly || pad.mouseX || pad.mouseY)) walkView.look();
       if (pad.keyLookX || pad.keyLookY) {
+        walkView.look();
         if (mode === "drive") keyOrbit -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
-        else if (orbiting) orbit -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
         else yaw -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
         pitch = Math.max(-1.5, Math.min(1.5, pitch - (pad.keyLookY ?? 0) * KEY_TILT * dt));
       }
       // the mouse, as the web game's: so far for each pixel, whatever the frame time
       if (pad.mouseX || pad.mouseY) {
         const k = MOUSE_LOOK * settings.sensitivity * aimZoom;
-        if (mode === "drive") lookRound -= (pad.mouseX ?? 0) * k;
+        if (mode === "drive") driveView.look(-(pad.mouseX ?? 0) * k);
         else yaw -= (pad.mouseX ?? 0) * k;
         pitch = Math.max(-1.5, Math.min(1.5, pitch - (pad.mouseY ?? 0) * k * (settings.invertY ? -1 : 1)));
       }
       let cam: { x: number; y: number; z: number };
       let target: { x: number; y: number; z: number };
+      let tilt = 0; // (a hill's, driving)
+      driveWide = 1;
       const me = walker.pos;
       // what the third-person camera stops short of, as the web game's: the solids, and the vehicles near you
       const cameraProbe = (withBoxes: boolean): Probe => {
@@ -2356,25 +2353,30 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           surfaceAt,
         );
         knocks(true);
-        // look about with the right stick; it swings back behind when let go
-        lookRound = lx ? lookRound - lx * speed * dt : lookRound * Math.max(0, 1 - dt * 2);
-        pitch = Math.min(0.2, Math.max(-0.7, pitch - ly * speed * dt));
-        yaw = car.heading + keyOrbit + lookRound;
-        const distance = CHASE_DISTANCE * zoom.car.step(dt);
+        // look about with the right stick or the mouse; left alone, the camera comes round behind the car again, and
+        // swings after it as it turns (followView.ts)
+        if (lx || ly) driveView.look(-lx * speed * dt);
+        const view = driveView.step({ heading: car.heading, speed: car.speed, slope: car.pitch }, Math.min(0.2, Math.max(-0.7, pitch - ly * speed * dt)), dt, inside);
+        pitch = view.pitch;
+        yaw = view.yaw + keyOrbit;
+        tilt = view.tilt;
+        driveWide = view.wide;
+        const distance = CHASE_DISTANCE * zoom.car.step(dt) * view.back;
+        const behind = driveBehind.step(car, dt); // (over the bumps)
         if (inside) {
           const seat = driver.group.position;
           seatEye.set(seat.x, seat.y+1.69, seat.z-0.12);
           seatEye.applyEuler(carMesh.rotation.set(car.pitch+car.dive,car.heading,-(car.roll+car.lean)));
           cam = {x:car.x+seatEye.x,y:car.y+seatEye.y,z:car.z+seatEye.z};
         } else {
-          const c0 = chaseCamera(car, yaw, pitch, distance, CHASE_LIFT);
+          const c0 = chaseCamera(behind, yaw, pitch + tilt, distance, CHASE_LIFT);
           c0.y = Math.max(c0.y, floorAt(c0.x, c0.z) + CAMERA_CLEARANCE);
-          const pivot = { x: car.x, y: car.y + 1.2, z: car.z };
+          const pivot = { x: car.x, y: behind.y + 1.2, z: car.z };
           camReach = easeReach(camReach, clearView(pivot, c0, cameraProbe(true)), dt);
           cam = clearOut(pivot, c0, camReach);
         }
         const c = cam;
-        const dir = lookDirection(yaw, pitch); // the camera looks where it's turned, as the web game's
+        const dir = lookDirection(yaw, pitch + tilt); // the camera looks where it's turned, as the web game's
         target = { x: c.x + dir.x, y: c.y + dir.y, z: c.z + dir.z };
         me.x = car.x;
         me.z = car.z;
@@ -2395,11 +2397,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           // sat in your seat: carried, not walking, swimming, falling or pushed out of anything (placed above)
           swimming = false;
         } else {
-          const side = orbiting && !wheelOpen && !talking && !ordering && !downed
-            ? Number(!!pad.keysHeld?.includes("right")) - Number(!!pad.keysHeld?.includes("left")) : 0;
-          const walk = steerWalk(side,deadzone(pad.moveX),-deadzone(pad.moveY),dt);
-          yaw += walk.yaw;
-          const [right, forward] = impairment.move(walk.right,walk.forward,dt);
+          // you go where the camera looks; it only comes round behind you when you leave it alone
+          const mx = deadzone(pad.moveX), mz = -deadzone(pad.moveY);
+          if (orbiting && !wheelOpen && !talking && !ordering && !downed && pad.run) yaw += walkView.step(mx, mz, dt); // (running only: walking, you may be on a wall's top, going straight along it)
+          const [right, forward] = impairment.move(mx, mz, dt);
           swimming = !indoors && swimHere(walker.pos.x, walker.pos.z).swimming;
           stepWalker(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, parachute, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere);
           // coming down too hard on your feet hurts, and from high enough it kills
@@ -2421,8 +2422,12 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // in over the shoulder and never through the walls or the ceiling
         const walkScale = walkZoom.step(dt, !!indoors);
         let c: THREE.Vector3;
+        // (what it follows: you a moment ago, over your shoulder; aiming, right with you)
+        const trail = walkBehind.step(me, dt);
+        const follow = new THREE.Vector3(trail.x, trail.y, trail.z).lerp(me, ads);
+        const shoulder = SHOULDER * (SHOULDER_REST + (1 - SHOULDER_REST) * ads);
         if (indoors) {
-          c = followCamera(me, yaw, Math.max(pitch, -0.6), INDOOR_DISTANCE * walkScale, SHOULDER * 0.4 * ads, orbit);
+          c = followCamera(me, yaw, Math.max(pitch, -0.6), INDOOR_DISTANCE * walkScale, SHOULDER * 0.4 * ads);
           const held = keepInside(c.x, c.z, 0.15, indoors.building.points);
           c.x = held.x;
           c.z = held.z;
@@ -2440,7 +2445,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           c.set(held.x, held.y, held.z);
         } else {
           // (riding a bus or coach: behind and over it, as the web game's; on foot over your shoulder)
-          c = onBus !== undefined ? chaseCamera(me, yaw, pitch, RIDE_DISTANCE * zoom.bus.step(dt), RIDE_LIFT) : followCamera(me, yaw, pitch, FOLLOW_DISTANCE * walkScale, SHOULDER * ads, orbit);
+          c = onBus !== undefined ? chaseCamera(me, yaw, pitch, RIDE_DISTANCE * zoom.bus.step(dt), RIDE_LIFT) : followCamera(follow, yaw, pitch, FOLLOW_DISTANCE * walkScale, shoulder);
           c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE); // never under the ground
           // not through what's behind you, as the web game's (not under a parachute: what's far below isn't behind you)
           const head = { x: me.x, y: me.y + 1.6, z: me.z };
@@ -2449,7 +2454,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           c.set(held.x, held.y, held.z);
         }
         cam = c;
-        const dir = lookDirection(yaw + orbit, pitch);
+        const dir = lookDirection(yaw, pitch);
         target = { x: c.x + dir.x, y: c.y + dir.y, z: c.z + dir.z };
         // what you could do here
         const near = Math.hypot(car.x - me.x, car.z - me.z) < REACH;
@@ -2595,7 +2600,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         up: planeUp,
         roll: planeRoll + Math.sin(clockNow * 1.1) * 0.035 * Math.min(1, high.wobble + drunkWobble(drunk)),
         sceneScale,
-        fovScale: (mode==="fly" ? zoom.free.step(dt) : 1) * (aimZoom + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble + drunkWobble(drunk))) / 60) * nitroZoom,
+        fovScale: (mode==="fly" ? zoom.free.step(dt) : 1) * (aimZoom + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble + drunkWobble(drunk))) / 60) * nitroZoom * driveWide,
         near: inside ? 0.05 : riding ? RIDING_NEAR : mode === "walk" && Math.hypot(cam.x-me.x,cam.z-me.z)<1.7 ? 0.12 : 0.5,
         scope,
         wheel: wheelOpen && combat

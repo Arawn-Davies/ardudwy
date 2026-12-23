@@ -615,7 +615,19 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       if (pad.pointerX >= h.x && pad.pointerX <= h.x + h.w && pad.pointerY >= h.y && pad.pointerY <= h.y + h.h) hit = &h;
     const float wheel = pad.menuWheel + pad.wheel;
     const bool moved = !wheel && (pad.pointerX != pointerX_ || pad.pointerY != pointerY_);
-    if (wheel) menuScroll_ -= wheel * 50.f;
+    if (wheel && menuLimit_ > 0) menuScroll_ -= wheel * 50.f;
+    else if (wheel) {
+      // (all of the page showing already: there's nothing to scroll, so it moves the highlight, a row a click)
+      if (wheel * menuClicks_ < 0) menuClicks_ = 0;
+      menuClicks_ += wheel;
+      const int rows = std::clamp(int(menuClicks_), -1, 1);
+      menuClicks_ = rows ? 0 : menuClicks_;
+      const int to = rows > 0 ? focusAbove_ : rows < 0 ? focusBelow_ : -1;
+      if (to >= 0) {
+        script_->menuCommand("focus:" + std::to_string(to));
+        menu_ = script_->menuView();
+      }
+    }
     if (hit && (moved || pad.click)) script_->menuCommand("focus:" + std::to_string(hit->focus));
     if (hit && pad.click) {
       if (hit->slider && hit->trackW > 0)
@@ -1314,6 +1326,7 @@ void App::drawMenu(int width, int height) {
   int selected = -1;
   float lastY = -1;
   const float limit = std::max(0.f, y - view);
+  menuLimit_ = limit;
   float scroll = std::clamp(menuScroll_ * s, 0.f, limit);
   for (const Box& b : boxes) {
     if (b.item->kind == "note") continue;

@@ -217,16 +217,6 @@ test("riding a bus or coach, the camera clears the whole vehicle, behind and abo
   expect(cam.y - 10).toBeGreaterThanOrEqual(3.5); // (over its roof)
 });
 
-test("orbiting to the front centres the face without turning the walker", () => {
-  const w = standing();
-  const front = followCamera(w.pos, 0, 0, 4.5, 0.9, Math.PI);
-  expect(front.x).toBeCloseTo(0);
-  expect(front.z).toBeLessThan(-2);
-  stepWalker(w, { ...idle, forward: 1 }, 0, 0.1, flat);
-  expect(w.pos.z).toBeLessThan(0);
-  expect(w.pos.x).toBeCloseTo(0);
-});
-
 test("the canopy eases into a slow descent at both frame rates", () => {
   for (const fps of [30,60]) {
     const w = { pos:new THREE.Vector3(0,100,0), vy:0, grounded:false };
