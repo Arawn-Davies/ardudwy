@@ -268,6 +268,14 @@ export function buildFacadeGeometries(
       upright(frames, fx, fz, ux, uz, nx, nz, w + 2 * FRAME, y1, y1 + FRAME); // head
       upright(frames, fx - ux * side, fz - uz * side, ux, uz, nx, nz, FRAME, y0, y1); // jambs
       upright(frames, fx + ux * side, fz + uz * side, ux, uz, nx, nz, FRAME, y0, y1);
+      // The upper fanlight and the two casements sit proud of the glazing.
+      // Keep the bars in the existing near-only trim batch.
+      if (b.kind === "house" || b.kind === "terrace" || b.kind === "semidetached_house") {
+        const cx = x + nx * .069, cz = z + nz * .069;
+        const transom = y1 - .31;
+        upright(frames, cx, cz, ux, uz, nx, nz, w, transom, transom + .045);
+        upright(frames, cx, cz, ux, uz, nx, nz, .05, y0, transom);
+      }
       upright(glass, x + nx * PROUD.glass, z + nz * PROUD.glass, ux, uz, nx, nz, w, y0, y1);
     }
   }

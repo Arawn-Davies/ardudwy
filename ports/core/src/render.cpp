@@ -164,7 +164,12 @@ void main() {
   if (!gl_FrontFacing) n = -n;  // (a two-sided surface seen from behind, lit as three.js lights it)
   vec3 base = vColour;
 #ifdef INSTANCED
-  if (uSurface.z > 0.5) base *= closeDetail(vDetailPosition, uSurface.z);
+  if (uSurface.z > 7.5 && uSurface.z < 8.5) {
+    outColour = vec4(pow(vColour,vec3(1.0/2.2)),uMat.x*contactOpacity(vDetailPosition.xz));
+    return;
+  }
+  float surfaceLight = uSurface.z > 0.5 ? closeDetail(vDetailPosition, uSurface.z) : 1.0;
+  base *= surfaceLight;
 #endif
   float dist = length(vWorld - uEye);
 #ifdef ERYRI
@@ -289,7 +294,11 @@ void main() {
   }
 #endif
   // lit windows after dark
-  lit += vGlow * uLight.z * vec3(1.0, 0.72, 0.38) * 0.9;
+  float emission = vGlow * uLight.z;
+#ifdef INSTANCED
+  if (uSurface.z > 8.5) emission *= surfaceLight;
+#endif
+  lit += emission * vec3(1.0, 0.72, 0.38) * 0.9;
   if (uWater == 1) lit = waterShade(vColour, vWorld, uEye, uSun, uSky, uLight.x, uLight.y, uTime, vWorld.y - groundUnder(uGround, uGroundK, vWorld.xz));
   if (uMat.y > 0.5) lit = vColour;
   // haze and fog as the air makes them (world/fog.ts): thicker low down, exponential with distance

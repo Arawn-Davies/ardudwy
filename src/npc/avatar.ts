@@ -648,12 +648,20 @@ function outfit(base: Appearance, weather: string) {
     }
     // Taper the upper trouser fabric under the hem. Leave the actual
     // hip pivot in place for walking, pedalling and the seated pose.
-    if (outer && !skirt) {
+    if (!skirt) {
       const points = thigh.attributes.position;
+      const seam = sections[1][0];
+      const halfWidth = sections[1][1]*.90, halfDepth = sections[1][2]*.90;
       for (let i=0;i<points.count;i++) {
-        const tuck = T.MathUtils.smoothstep(points.getY(i),-0.145,-0.018);
-        points.setX(i,points.getX(i)*(1-0.21*tuck));
-        points.setZ(i,points.getZ(i)*(1-0.31*tuck));
+        // Fit the fabric against the torso ellipse in body space. Shrinking
+        // around each thigh separately leaves a gap along the inside seam.
+        const tuck = T.MathUtils.smoothstep(points.getY(i),seam-.085,seam);
+        if (!tuck) continue;
+        const x=points.getX(i)+side*.1, z=points.getZ(i);
+        const radius=Math.hypot(x/halfWidth,z/halfDepth);
+        const scale=1-tuck*(1-1/Math.max(1,radius));
+        points.setX(i,x*scale-side*.1);
+        points.setZ(i,z*scale);
       }
       thigh.computeVertexNormals();
     }

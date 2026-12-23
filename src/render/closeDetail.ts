@@ -16,6 +16,49 @@ float stoneGrain(vec2 uv) {
   return mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y) - 0.5;
 }
 float closeDetail(vec3 p, float kind) {
+  if (kind > 8.5) {
+    // The lamp surface curves around the nose and tail. Project the outer
+    // edge along the return so the lenses continue around both corners.
+    bool rear = p.z > 0.0;
+    float u = abs(p.x) + max(0.0, 1.835 - abs(p.z)) * 0.65;
+    float v = p.y - (rear ? 0.816 : 0.634);
+    float aa = max(0.001, fwidth(v) + fwidth(u) * 0.45);
+    float ribs = textileThread(u * 92.0);
+    if (rear) {
+      float band = 1.0 - smoothstep(0.022-aa, 0.022+aa, abs(abs(v)-0.062));
+      return 0.46 + 0.89 * band + 0.12 * ribs;
+    }
+    float r = length(vec2(min(abs(u-0.49), abs(u-0.669)), v));
+    float projector = 1.0 - smoothstep(0.047-aa, 0.047+aa, r);
+    float ring = 1.0 - smoothstep(0.008-aa, 0.008+aa, abs(r-0.061));
+    float strip = 1.0 - smoothstep(0.009-aa, 0.009+aa, abs(v+0.079));
+    return 0.14 + 0.39 * projector + 0.91 * ring + 0.76 * strip + 0.052 * ribs;
+  }
+  if (kind > 6.5) {
+    vec2 uv = p.xz + vec2(0.57, -0.83) * p.y;
+    float fine = 1.0 - smoothstep(0.02, 0.14, length(fwidth(uv)));
+    float clumps = stoneGrain(uv * 2.8);
+    float leaves = stoneGrain(uv * 17.0);
+    return 1.0 + 0.53 * clumps + fine * (0.86 * leaves + 0.27 * stoneGrain(uv * 53.0));
+  }
+  if (kind > 5.5) {
+    // Longitudinal grain and darkened bearing plates beneath both running rails.
+    vec2 uv = vec2(p.x, p.z + p.y * 0.7);
+    float aa = max(fwidth(p.x), 0.004);
+    float plate = 1.0 - smoothstep(0.12-aa, 0.12+aa, abs(abs(p.x)-0.72));
+    float grain = stoneGrain(uv * vec2(4.0, 106.0));
+    float fine = 1.0 - smoothstep(0.003,0.038,fwidth(uv.y));
+    return (1.0 + 0.42 * stoneGrain(uv * vec2(2.2, 13.0)) + 0.54 * grain * fine)
+         * (1.0 - 0.63 * plate) * (0.76 + 0.24 * smoothstep(-0.07,0.04,p.y));
+  }
+  if (kind > 4.5) {
+    vec2 uv = p.xz;
+    float pixel = length(fwidth(uv));
+    float fade = 1.0 - smoothstep(0.015,0.11,pixel);
+    float chips = stoneGrain(uv * 34.0);
+    float grit = stoneGrain(uv * 94.0) * (1.0 - smoothstep(0.004,0.022,pixel));
+    return 1.0 + 0.32 * stoneGrain(uv * 1.64) + fade * (1.22 * chips + 0.56 * grit);
+  }
   if (kind > 3.5) {
     vec2 uv = p.xz + vec2(0.51, 0.91) * p.y;
     float pixel = length(fwidth(uv));
@@ -47,7 +90,7 @@ float closeDetail(vec3 p, float kind) {
 }
 `;
 
-const patterns = { twill: 1, rubber: 2, paint: 3, stone: 4 } as const;
+const patterns = { twill: 1, rubber: 2, paint: 3, stone: 4, ballast: 5, sleeper: 6, garden: 7, lens: 9 } as const;
 
 export function closeDetail(material: MeshStandardMaterial, pattern: keyof typeof patterns) {
   const kind = patterns[pattern];

@@ -19,6 +19,7 @@
 #include <unistd.h>  // (execv: going to another region)
 #endif
 #include <cstdlib>
+#include <chrono>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -598,6 +599,7 @@ int main(int argc, char** argv) {
     for (int frame = 0; running; frame++) {
       SDL_Event e;
       PadInput pressed;
+      bool screenshot = false;
       const bool editingMap = app.searchingMap();
       while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT) running = false;
@@ -626,6 +628,10 @@ int main(int argc, char** argv) {
             case SDL_CONTROLLER_BUTTON_RIGHTSTICK: pressed.summon = true; break;  // R3: your car, as the web pad's
             default: break;
           }
+        }
+        if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F10) {
+          if (!e.key.repeat) screenshot = true;
+          continue;
         }
         if (editingMap && e.type == SDL_TEXTINPUT) pressed.searchText += e.text.text;
         if (editingMap && e.type == SDL_KEYDOWN) {
@@ -811,6 +817,13 @@ int main(int argc, char** argv) {
         continue;
       }
       app.frame(in, dt, w, h);
+      if (screenshot) {
+        const auto stamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        const std::string path = cfg.saveDir + "Annwn-" + std::to_string(stamp) + ".ppm";
+        savePpm(path, w, h);
+        std::printf("framebuffer: %s\n", path.c_str());
+      }
       if (app.searchingMap() != editingMap) {
         if (app.searchingMap()) SDL_StartTextInput();
         else SDL_StopTextInput();

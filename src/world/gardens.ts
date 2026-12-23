@@ -1,4 +1,5 @@
 import * as T from "three";
+import { closeDetail } from "../render/closeDetail";
 import { lineSolids } from "./solids";
 
 /** Origin and unit tangent along a house wall. Depth runs out into the plot. */
@@ -26,11 +27,11 @@ type Vertex = [number,number,number];
 function buildBlock(block:Block,ground:Ground) {
   const positions:number[]=[], colours:number[]=[], indices:number[]=[];
   const colour = new T.Color();
-  function quad(a:Vertex,b:Vertex,c:Vertex,d:Vertex,rgb:number) {
+  function quad(a:Vertex,b:Vertex,c:Vertex,d:Vertex,rgb:number,start=1,end=1) {
     const i=positions.length/3;
     positions.push(...a,...b,...c,...d);
     colour.setHex(rgb);
-    for(let j=0;j<4;j++) colours.push(colour.r,colour.g,colour.b);
+    for(const light of [start,start,end,end]) colours.push(colour.r*light,colour.g*light,colour.b*light);
     indices.push(i,i+1,i+2,i,i+2,i+3);
   }
   function point([x,z]:Point,h:number):Vertex {
@@ -55,22 +56,35 @@ function buildBlock(block:Block,ground:Ground) {
     const height=row.front ? .72 : hedge ? 1.55 : 1.45;
     for(const [x,z,u,v] of fences) {
       const len=Math.hypot(u-x,v-z), n=Math.ceil(len/(hedge ? 1.3 : 2));
-      const half=hedge ? .18 : .045, ox=(v-z)*half/len, oz=(x-u)*half/len;
-      const section=(i:number)=>{
+      const ox=(v-z)/len, oz=(x-u)/len;
+      // Rounded, uneven crowns with dark lower foliage. Sample the ground
+      // once per section so steep banks cannot pull the two sides apart.
+      const section=(i:number):Vertex[]=>{
         const px=x+(u-x)*i/n,pz=z+(v-z)*i/n;
-        const top=height+(hedge ? .12*Math.sin(px+pz) : 0);
-        return [point([px-ox,pz-oz],-.12),point([px-ox,pz-oz],top),
-          point([px+ox,pz+oz],top),point([px+ox,pz+oz],-.12)];
+        const y=ground(px,pz);
+        const vertex=(off:number,h:number):Vertex=>[px-block.x+ox*off,y+h,pz-block.z+oz*off];
+        if(!hedge) return [vertex(-.045,-.2),vertex(-.045,height),vertex(.045,height),vertex(.045,-.2)];
+        const radius=.245+.045*Math.sin(px*3.8+pz*5.2);
+        const top=height+.11*Math.sin(px*2.3+pz*1.7);
+        return [vertex(-radius,-.24),vertex(-radius,top-.21),vertex(-radius*.56,top),
+          vertex(radius*.56,top),vertex(radius,top-.21),vertex(radius,-.24)];
       };
       let a=section(0);
       const side=hedge ? [0x39572b,0x354e29,0x405a2c,0x415f31][variant%4] : 0x775942;
-      quad(a[0],a[1],a[2],a[3],side);
+      const light=hedge ? [.28,.93,1.52,1.52,.93,.28] : [.49,1,1,.49];
+      const cap=(points:Vertex[])=>{
+        const last=points.length-1;
+        quad(points[0],points[1],points[last-1],points[last],side);
+        if(hedge) quad(points[1],points[2],points[3],points[4],side);
+      };
+      cap(a);
       for(let i=1;i<=n;i++) {
         const b=section(i);
-        for(let j=0;j<3;j++) quad(a[j],b[j],b[j+1],a[j+1],j===1?(hedge?0x537339:0x987a57):side);
+        for(let j=0;j<a.length-1;j++)
+          quad(a[j],b[j],b[j+1],a[j+1],side,light[j],light[j+1]);
         a=b;
       }
-      quad(a[3],a[2],a[1],a[0],side);
+      cap(a.reverse());
     }
   }
   const geometry=new T.BufferGeometry();
@@ -79,6 +93,8 @@ function buildBlock(block:Block,ground:Ground) {
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide}));
+  closeDetail(mesh.material,"garden");
+  mesh.receiveShadow=true;
   mesh.position.set(block.x,0,block.z);
   return mesh;
 }

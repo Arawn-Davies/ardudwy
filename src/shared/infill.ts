@@ -13,6 +13,9 @@ export function infillBlocks(parent:T.Group, buildings:Building[]) {
   }
   const pending = [...groups.values()];
   const surface = new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide});
+  const wall = surface.clone(), roof = surface.clone();
+  wall.userData.worldLook = "wall";
+  roof.userData.worldLook = "roof";
   const glass = new T.MeshStandardMaterial({color:0x334656,roughness:0.12,side:T.DoubleSide});
   const trim = new T.MeshStandardMaterial({color:0xe1ded3,side:T.DoubleSide});
   return (x:number,z:number) => {
@@ -28,7 +31,8 @@ export function infillBlocks(parent:T.Group, buildings:Building[]) {
     const facade = buildFacadeGeometries(list,ground);
     for (const g of [walls,roofs,stacks,facade.glass,facade.frames,facade.doors]) {
       if (!g.attributes.position.count) continue;
-      group.add(new T.Mesh(g.translate(-cx,0,-cz),g===facade.glass?glass:g===facade.frames?trim:surface));
+      group.add(new T.Mesh(g.translate(-cx,0,-cz),
+        g===walls || g===stacks ? wall : g===roofs ? roof : g===facade.glass ? glass : g===facade.frames ? trim : surface));
     }
     parent.add(group);
   };

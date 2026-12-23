@@ -146,3 +146,19 @@ test("editing the portrait keeps body geometry until clothing or skin changes", 
   dressFigures({...defaults,hair:"Bald",skin:"Umber"}, f);
   expect(f.getObjectByName("rightHand") === hand).toBe(false);
 });
+
+test("wide trousers stay inside the default shirt at the hip pivots",()=>{
+  const figure=buildHumanFigure(4242,true,true);
+  dressFigures(defaults,figure.group);
+  for(const side of [-1,1]) {
+    const leg=figure.group.getObjectByName(side<0?"leftLeg":"rightLeg") as T.Mesh;
+    const points=leg.geometry.attributes.position;
+    let max=0;
+    for(let i=0;i<points.count;i++) {
+      if(points.getY(i)<-.085) continue;
+      max=Math.max(max,Math.hypot((points.getX(i)+side*.1)/(.201*1.12),points.getZ(i)/(.134*1.08)));
+    }
+    expect(max).toBeGreaterThan(.65);
+    expect(max).toBeLessThan(.92);
+  }
+});

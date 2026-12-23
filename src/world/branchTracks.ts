@@ -1,6 +1,7 @@
 import { bedAt } from "./railBed";
 import { region } from "../region/active";
 import * as T from "three";
+import { closeDetail } from "../render/closeDetail";
 import { trackOf } from "./railway";
 import { trackGeometry } from "./trackMesh";
 
@@ -33,6 +34,8 @@ export function branchTracks(parent: T.Object3D, data: unknown, ground: (x:numbe
   const wood = new T.MeshStandardMaterial({color:0x4a3a2c});
   const rock = new T.MeshStandardMaterial({color:0x6f6a62,side:T.DoubleSide});
   const steel = new T.MeshStandardMaterial({color:0x8c8f93,side:T.DoubleSide,metalness:0.8,roughness:0.3});
+  closeDetail(rock,"ballast");
+  closeDetail(wood,"sleeper");
   let prevX = Infinity, prevZ = Infinity;
   return (x:number,z:number) => {
     if (!cells.size || !Number.isFinite(x+z) || Math.hypot(x-prevX,z-prevZ)<12) return;
@@ -69,7 +72,11 @@ export function branchTracks(parent: T.Object3D, data: unknown, ground: (x:numbe
     if (tracks.sleepers.length) {
       const ties = new T.InstancedMesh(sleeper,wood,tracks.sleepers.length);
       const m = new T.Matrix4();
-      tracks.sleepers.forEach((s,i)=>ties.setMatrixAt(i,m.makeRotationY(s.heading).setPosition(s.x-cx,s.y,s.z-cz)));
+      const tint = new T.Color();
+      tracks.sleepers.forEach((s,i)=>{
+        ties.setMatrixAt(i,m.makeRotationY(s.heading).setPosition(s.x-cx,s.y,s.z-cz));
+        ties.setColorAt(i,tint.setScalar(.94+.16*Math.sin(s.x*23+s.z*7)));
+      });
       ties.userData.still = true;
       g.add(ties);
     }

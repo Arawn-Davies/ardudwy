@@ -956,6 +956,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     for (const auto& a : added) {
       moverShapes_[a.id].upload(fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow));
       moverShapes_[a.id].twoSided = a.shape.twoSided;
+      moverShapes_[a.id].worldLook = looks_ && !a.look.empty() ? looks_->index(a.look) : -1;
       moverShapes_[a.id].surface = {a.shape.roughness, a.shape.metalness, a.shape.detailKind};
     }
     for (auto& [id, inst] : movers_) inst.count = 0;
@@ -967,7 +968,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
         if (shape == moverShapes_.end() || !shape->second.ready()) continue;
         Instanced& inst = movers_[d.id];
         inst.update(shape->second, d.matrices, d.colours.size() * 16 == d.matrices.size() * 3 ? d.colours : std::vector<float>(d.matrices.size() / 16 * 3, 1.0f));
-        renderer_->draw(inst, glm::mat4(1), d.alpha, d.unlit);
+        renderer_->draw(inst, glm::mat4(1), d.alpha, d.unlit, shape->second.worldLook);
       }
   }
   const auto f5 = Clock::now();

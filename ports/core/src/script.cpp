@@ -446,7 +446,7 @@ static float surfaceValue(JSContext* ctx, JSValueConst m, const char* name, floa
 // silently turn every patterned surface into cloth.
 static float detailKind(JSContext* ctx, JSValueConst m) {
   const double v = num(ctx, m, "detailKind");
-  return v >= 1 && v <= 4 && v == std::floor(v) ? float(v) : 0.f;
+  return v >= 1 && v <= 9 && v == std::floor(v) ? float(v) : 0.f;
 }
 
 void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed) {
@@ -456,7 +456,7 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
   JSValue a = JS_GetPropertyStr(ctx, r, "added");
   for (int k = 0, n = int(num(ctx, a, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, a, uint32_t(k));
-    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m), num(ctx, m, "twoSided") > 0.5}});
+    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m), num(ctx, m, "twoSided") > 0.5}, str(ctx, m, "look")});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, a);

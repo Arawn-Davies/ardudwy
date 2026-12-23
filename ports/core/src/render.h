@@ -38,6 +38,7 @@ struct Mesh {
   std::vector<std::pair<int, int>> lods;  // coarser versions: offsets and counts in the index buffer
   float gridStep = 0;                     // their grid's spacing at full detail (m)
   glm::vec3 lo{0}, hi{0};
+  int worldLook = -1;
   glm::vec3 surface{1, 0, 0};
   bool twoSided = false;  // drawn from either face (not culled)
   void upload(const Geometry& g);

@@ -14,7 +14,7 @@ import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges
 import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
-import { type Road, type Surface, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
+import { type Road, type Surface, ROAD_LIFT, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
 import { buildStructureGeometry, fillDropouts } from "./structures";
 import { type CastleGrid, archOver, carveWalks, layStairs, refine } from "./castlePlan";
 import { dressCastle } from "./castleDrawing";
@@ -170,7 +170,6 @@ const SKIRT_PER_STRIDE = 1.5; // metres of skirt per metre of cell, hiding gaps 
 const BACKDROP_PIECES = [8, 4, 2, 1]; // pieces per side, the largest that divides the grid
 const BACKDROP_STRIDE = 1;
 
-const ROAD_LIFT = 0.15; // metres above the terrain
 const ROAD_COLOURS: Record<Surface, number> = { paved: 0x3c3f42, track: 0x8a7a5e, path: 0xb5a98c };
 const WATER_COLOUR = 0x3f6478;
 const STRUCTURE_FOOTING = 0.5; // metres the castle walls continue below ground
@@ -395,7 +394,9 @@ export async function loadWorld(
     const byMaterial = new Map<THREE.Material, StandIns>();
     for (const c of list) {
       const m = c.mesh.material as THREE.Material;
-      byMaterial.set(m, [...(byMaterial.get(m) ?? []), c]);
+      const bucket = byMaterial.get(m);
+      if (bucket) bucket.push(c);
+      else byMaterial.set(m, [c]);
     }
     const at = new THREE.Matrix4();
     for (const [material, list] of byMaterial) {
@@ -403,6 +404,8 @@ export async function loadWorld(
       const indices = list.reduce((n, c) => n + (c.mesh.geometry.index?.count ?? 0), 0);
       const batch = new THREE.BatchedMesh(list.length, vertices, indices, material);
       batch.name = name;
+      // Opaque ground tiles do not overlap except at their skirts.
+      batch.sortObjects = false;
       for (const c of list) {
         const id = batch.addInstance(batch.addGeometry(c.mesh.geometry));
         // the tile's corner at its origin: the marker at its centre, the mesh back half a tile from that
@@ -494,7 +497,9 @@ export async function loadWorld(
     const cov = farCovers.get(key);
     const colour = cov && fc && manifest.cover ? coverColourer(cov, fc.samples, (n - 1) / (fc.samples - 1), manifest.cover.classes, COVER_VARIATION) : undefined;
     const standIn = coarseMesh(t, levelMesh(farHeights.get(key)!, n, tileSize / (n - 1), stride, colour), "far", list);
-    group.add(standIn);
+    // The batch draws these tiles. The markers only switch individual
+    // instances, so leave them out of scene traversal and shadow passes.
+    if (!opts.batchCoarse) group.add(standIn);
     farStandIns.set(key, standIn);
     if (coarseHeights.has(key)) standIn.visible = false;
     return standIn;
@@ -670,8 +675,10 @@ export async function loadWorld(
       }
       const colour = cov && cc && manifest.cover ? coverColourer(cov, cc.samples, (c.samples - 1) / (cc.samples - 1), manifest.cover.classes, COVER_VARIATION) : undefined;
       const standIn = coarseMesh(t, levelMesh(h, c.samples, step, Math.max(1, coarsest.stride / c.stride) * stride, colour), "coarse", list);
-      group.add(standIn);
-      objects.push(standIn);
+      if (!opts.batchCoarse) {
+        group.add(standIn);
+        objects.push(standIn);
+      }
       coarseStandIns.set(tkey, standIn);
       const f = farStandIns.get(tkey);
       if (f) f.visible = false;
@@ -728,7 +735,9 @@ export async function loadWorld(
   if (farSet)
     for (const t of manifest.tiles) {
       const sk = `${Math.floor((t.tx * tileSize) / farSet.size)}_${Math.floor((t.tz * tileSize) / farSet.size)}`;
-      tilesOfSector.set(sk, [...(tilesOfSector.get(sk) ?? []), t]);
+      const tiles = tilesOfSector.get(sk);
+      if (tiles) tiles.push(t);
+      else tilesOfSector.set(sk, [t]);
     }
   const farHeld = new Map<string, THREE.Object3D[]>();
   // each held sector's far ground at a step for its distance (sectors.ts farStride): coarser further off
@@ -740,7 +749,7 @@ export async function loadWorld(
   const holdFar = (sk: string, stride = 1) => {
     const list: StandIns = [];
     const objects = (tilesOfSector.get(sk) ?? []).map((t) => farStandIn(t, list, stride));
-    farHeld.set(sk, [...objects, ...batchCoarse(list, "tile:far")]);
+    farHeld.set(sk, opts.batchCoarse ? batchCoarse(list, "tile:far") : objects);
     farStrides.set(sk, stride);
   };
   const dropFar = (sk: string) => {
@@ -754,19 +763,45 @@ export async function loadWorld(
     farStrides.delete(sk);
   };
   let farCheckedAt = { x: Infinity, z: Infinity };
+  let lastFarX = Infinity, lastFarZ = Infinity;
+  const resample = new Set<string>();
   const streamFar = (x: number, z: number) => {
     if (!farSet) return;
-    const { fetch, drop } = farSet.update(x, z);
-    for (const [sx, sz] of drop) dropFar(`${sx}_${sz}`);
-    for (const [sx, sz] of fetch) holdFar(`${sx}_${sz}`, farStride(sectorDistance(`${sx}_${sz}`, x, z)));
-    // (moved a way: the held sectors whose step should change, made again at it; a few at most, past a band's edge)
-    if (Math.hypot(x - farCheckedAt.x, z - farCheckedAt.z) < 250) return;
-    farCheckedAt = { x, z };
-    for (const [sk, stride] of [...farStrides]) {
-      const want = farStride(sectorDistance(sk, x, z), stride);
+    // Distant sectors start 20 km away and have a full sector of
+    // hysteresis. Avoid scanning the entire region on each camera tick.
+    if (Math.hypot(x-lastFarX,z-lastFarZ) < 32) {
+      if (!resample.size) return;
+    } else {
+      lastFarX=x;
+      lastFarZ=z;
+      const { fetch, drop } = farSet.update(x, z);
+      for (const [sx, sz] of drop) {
+        const key = sx + "_" + sz;
+        resample.delete(key);
+        dropFar(key);
+      }
+      for (const [sx, sz] of fetch) {
+        const key = sx + "_" + sz;
+        holdFar(key, farStride(sectorDistance(key,x,z)));
+      }
+    }
+    if (Math.hypot(x-farCheckedAt.x,z-farCheckedAt.z) >= 250) {
+      farCheckedAt = { x, z };
+      for (const [sk, stride] of farStrides) {
+        if (farStride(sectorDistance(sk,x,z),stride) !== stride) resample.add(sk);
+      }
+    }
+    // Rebuild one existing sector per frame. Recheck its distance in
+    // case the player turned round or teleported while it was queued.
+    for (const sk of resample) {
+      resample.delete(sk);
+      const stride = farStrides.get(sk);
+      if (stride === undefined) continue;
+      const want = farStride(sectorDistance(sk,x,z),stride);
       if (want === stride) continue;
       dropFar(sk);
-      holdFar(sk, want);
+      holdFar(sk,want);
+      break;
     }
   };
   streamFar(near?.x ?? 0, near?.z ?? 0);

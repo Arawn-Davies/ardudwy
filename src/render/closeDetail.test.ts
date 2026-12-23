@@ -21,6 +21,8 @@ test("web and native use the same pattern on each part without texturing bare sk
   };
   check(car, "tyre", 2);
   check(car, "body", 3);
+  check(car, "headlamps", 9);
+  check(car, "taillamps", 9);
   dressForWeather({ ...defaults, top: "Shirt", outerwear: "Automatic" }, "clear", figure.group);
   check(figure.group, "torso", 1);
   check(figure.group, "head", 0);

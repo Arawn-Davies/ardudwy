@@ -1,5 +1,6 @@
 import { gardens, gardenSolids } from "../world/gardens";
 import { infillBlocks } from "./infill";
+import { contactShade } from "../render/contactShade";
 import { branchTracks } from "../world/branchTracks";
 import { createWalkSteering } from "../player/walkSteering";
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
@@ -126,7 +127,9 @@ export { look };
 export const RAIL_PROFILE = JSON.stringify(region().railProfile ?? []);
 export const RAIL_CUTTINGS = JSON.stringify(region().railCuttings ?? []);
 export { GRASS_LIGHT_GLSL } from "../render/grassLight";
-export { CLOSE_DETAIL_GLSL } from "../render/closeDetail";
+import { CLOSE_DETAIL_GLSL as patterns } from "../render/closeDetail";
+import { CONTACT_GLSL } from "../render/contactShade";
+export const CLOSE_DETAIL_GLSL = patterns + CONTACT_GLSL;
 export { FOG_GLSL } from "../world/fog";
 export { WATER_GLSL } from "../world/waterLook";
 export { loadingLine } from "../ui/loading";
@@ -1166,6 +1169,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const carBody = carMesh.getObjectByName("shell")!; // (its nitrous flames are on it)
   let nitroZoom = 1; // the view's widening, burning nitrous
   movers.add(carMesh);
+  const carShade = contactShade(movers,true);
+  const footShade = contactShade(movers,false);
   const driver = buildHumanFigure(4242, true, true);
   let showCabin: (enclosed:boolean)=>void;
   const preview = buildHumanFigure(4242, true, true).group;
@@ -2482,6 +2487,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       carMesh.position.set(car.x, car.y, car.z);
       if (!cycling) turnCarWheels(carMesh, car.speed * dt, car.steerAngle);
       carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean));
+      carShade(carMesh,floorAt,!cycling,town?.roadIndex,carBody.scale);
+      footShade(figure.group,floorAt,!swimming && !riding && !boatSeat && !parachute,town?.roadIndex);
       // pedalling (as the web game's): the cranks turned by the distance ridden, the rider's feet on them
       if (cycling && mode === "drive") {
         const ridden = Math.abs(car.speed) * dt;
@@ -2938,13 +2945,14 @@ const PEOPLE_REFRESH = 0.5;
 /** Meshes lit after dark by the web game's own clock (trainService), which natively glow by the shader's night. */
 const GLOWS_AFTER_DARK = new Set(["ceilingLights", "trainWindows"]);
 /** A shape to draw many of: its arrays, colour (sRGB hex) and whether it glows after dark. */
-type Shape = { detailKind: number; roughness: number; metalness: number; name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array; twoSided?: number };
+type Shape = { look: string; detailKind: number; roughness: number; metalness: number; name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array; twoSided?: number };
 const shapeOf = (m: THREE.InstancedMesh, glow = 0): Shape => meshShape(m, glow);
 export function meshShape(m: THREE.Mesh, glow = 0): Shape {
   const g = m.geometry.index ? m.geometry : m.geometry;
   const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
   return {
     name: m.name,
+    look: mat?.userData?.worldLook ?? "",
     detailKind: mat?.userData?.detailKind ?? 0,
     roughness: mat?.roughness ?? 1,
     metalness: mat?.metalness ?? 0,

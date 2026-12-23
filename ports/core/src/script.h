@@ -204,6 +204,7 @@ class Script {
   struct MoverShape {
     int id;
     Shape shape;
+    std::string look;
   };
   struct MoverDraw {
     int id;

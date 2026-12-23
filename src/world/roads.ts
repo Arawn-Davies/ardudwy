@@ -1,5 +1,7 @@
 import * as THREE from "three";
 
+export const ROAD_LIFT = 0.15; // render clearance above the terrain, in metres
+
 export type Road = {
   id: string;
   kind: string;

@@ -1,4 +1,6 @@
 import { gardens, gardenSolids } from "./world/gardens";
+import { closeDetail } from "./render/closeDetail";
+import { contactShade } from "./render/contactShade";
 import { branchTracks } from "./world/branchTracks";
 import { vehicleZoom } from "./camera/zoom";
 import { createLocomotion } from "./npc/locomotion";
@@ -203,6 +205,12 @@ async function start(): Promise<void> {
   // ?e=&n=&h=&heading=&pitch= in the address starts the camera somewhere else
   const START = parseStartView(window.location.search, manifest.origin, DEFAULT_START);
   const canvas = document.getElementById("view") as HTMLCanvasElement;
+  let captureFrame = false;
+  window.addEventListener("keydown", e => {
+    if (e.code !== "F10" || e.repeat) return;
+    e.preventDefault();
+    captureFrame = true;
+  }, {capture:true});
   // anti-aliasing is done after the scene (the effect composer's samples, set by the graphics settings), not on the canvas too.
   // Depth: reversed, into the effects pass's float depth buffer, wherever the browser can (it keeps the
   // precision 80 km off that the view needs); logarithmic only where it can't, or when the scene is drawn
@@ -371,6 +379,8 @@ async function start(): Promise<void> {
   nitroBar.append(nitroLabel, nitroTrack);
   document.body.append(nitroBar);
   scene.add(carMesh);
+  const carShade = contactShade(scene,true);
+  const footShade = contactShade(scene,false);
   // You, at the wheel: right-hand drive, seen through the glass while driving.
   const driver = buildHumanFigure(4242, true, true);
   let showCabin: (enclosed:boolean)=>void;
@@ -1349,6 +1359,7 @@ async function start(): Promise<void> {
         g.computeVertexNormals();
         const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: colour, roughness: rough, metalness: metal, side: THREE.DoubleSide }));
         m.receiveShadow = true;
+        if (pos === track.ballast) closeDetail(m.material,"ballast");
         m.name = "railway";
         scene.add(m);
       };
@@ -1363,6 +1374,7 @@ async function start(): Promise<void> {
         q.setFromAxisAngle(up, sl.heading);
         sleepers.setMatrixAt(i, m4.compose(new THREE.Vector3(sl.x, sl.y, sl.z), q, one));
       });
+      closeDetail(sleepers.material,"sleeper");
       sleepers.receiveShadow = true;
       scene.add(sleepers);
       // platforms and stations: a raised slab, a shelter and the name on a sign
@@ -1812,6 +1824,9 @@ async function start(): Promise<void> {
   const baseFov = camera.fov;
   let aimZoom = 1;
 
+  // Initialise the view before walking, restoring a save or arriving from
+  // another region. Otherwise a coordinate link respawns at the origin.
+  camera.position.set(START.x, Math.max(START.y, world.groundHeight(START.x, START.z) + 20), START.z);
   // Carry on where you left off, unless the address asks to start somewhere.
   const asked = /[?&](e|n)=/.test(window.location.search);
   const saved = asked ? undefined : parseSave(localStorage.getItem(games.key));
@@ -2780,7 +2795,6 @@ async function start(): Promise<void> {
       : f.key.charAt(0).toUpperCase() + f.key.slice(1);
     overlay.showError(`${what} failed to load: ${f.reason}`);
   }
-  camera.position.set(START.x, Math.max(START.y, world.groundHeight(START.x, START.z) + 20), START.z);
 
   let last = performance.now();
   let frames = 0;
@@ -3810,6 +3824,9 @@ async function start(): Promise<void> {
       dt,
     );
     renderer.info.reset();
+    const carY=carMesh.position.y, footY=figure.position.y;
+    carShade(carMesh,world.floorHeight,!cycling,roadIndex,carBody.scale);
+    footShade(figure,world.floorHeight,controls.mode()==="walk" && !controls.swimming(),roadIndex);
     const preview = portrait();
     if (preview) {
       mannequin.rotation.y = preview.angle;
@@ -3835,6 +3852,21 @@ async function start(): Promise<void> {
       }
     }
 
+    // Read the composited WebGL frame before the browser discards it. Keeping
+    // preserveDrawingBuffer off avoids a copy on every ordinary frame.
+    if (captureFrame) {
+      captureFrame = false;
+      canvas.toBlob(blob => {
+        if (!blob) return;
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "Annwn-" + Date.now() + ".png";
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      });
+    }
+    carMesh.position.y=carY;
+    figure.position.y=footY;
     frames++;
     if (now - windowStart >= 500) {
       const ms = (now - windowStart) / frames;
