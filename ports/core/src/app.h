@@ -150,6 +150,7 @@ class App {
   std::unique_ptr<Pack> pack_;
   std::unique_ptr<Script> script_;
   std::unique_ptr<Renderer> renderer_;
+  std::unique_ptr<Skins> skins_, eryriSkins_;  // the buildings' scans, at 512 and (ERYRI, full textures) 1024
   std::unique_ptr<Looks> looks_;  // what the surfaces are made of (photos, details), where drawn
   // ERYRI (docs/eryri.md): its looks (the scans, at the texture quality chosen) while it's the renderer
   std::unique_ptr<Looks> eryriLooks_;

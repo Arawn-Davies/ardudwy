@@ -92,6 +92,7 @@ Arrays readArrays(JSContext* ctx, JSValueConst obj) {
   a.position = typedArray<float>(ctx, obj, "position");
   a.normal = typedArray<float>(ctx, obj, "normal");
   a.colour = typedArray<float>(ctx, obj, "colour");
+  a.code = typedArray<float>(ctx, obj, "code");
   a.index = typedArray<uint32_t>(ctx, obj, "index");
   return a;
 }

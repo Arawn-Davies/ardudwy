@@ -10,6 +10,7 @@
  * OUT/pack-meta.bin (a JSON array a unit, read when the unit is)
  * OUT/floor.bin   the web game's floorHeight (decks included) on a 2 m grid over every tile, u16 encoded
  */
+import { packUp, paneByte, skinTable } from "../../../src/world/skins";
 import "./regionArg"; // (first: the region baked, before anything reads it)
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync, writeFileSync, writeSync, closeSync } from "node:fs";
@@ -110,6 +111,17 @@ const writeEryriLooks = () => {
   writeFileSync(out + "looks-eryri.json", JSON.stringify(looks));
   console.log(`eryri: ${Object.keys(looks).length} looks, ${sets.length} scans`);
 };
+// the scans the buildings and streets are drawn in (skins.ts), in either renderer
+function writeSkins() {
+  for (const { set } of skinTable()) {
+    mkdirSync(`${out}textures/skins/${set}`, { recursive: true });
+    for (const map of ["color.jpg", "normal.jpg", "roughness.jpg"]) {
+      const bytes = read(`textures/skins/${set}/${map}`);
+      if (bytes) writeFileSync(`${out}textures/skins/${set}/${map}`, new Uint8Array(bytes));
+      else console.log(`bake: no textures/skins/${set}/${map} (buildings draw in plain colours)`);
+    }
+  }
+}
 // what the meshes are made of (materials.ts): the table, the photographs it names, and the surface details,
 // beside the world, for the native renderer to draw them as the web game does
 function writeTextures() {
@@ -124,6 +136,7 @@ function writeTextures() {
       else console.log(`bake: no textures/${set}/${map} (that look draws plain)`);
     }
   }
+  writeSkins();
   writeEryriLooks();
   const kinds = new Set(Object.values(LOOKS).flatMap((l) => (l.detail ? [l.detail.kind] : [])));
   for (const kind of kinds) {
@@ -137,6 +150,7 @@ if (process.env.ARDUDWY_BAKE_TEXTURES_ONLY === "1") {
   process.exit(0);
 }
 if (process.env.ARDUDWY_BAKE_LOOKS_ONLY === "1") {
+  writeSkins();
   writeEryriLooks();
   process.exit(0);
 }
@@ -213,16 +227,21 @@ function packMesh(m: THREE.Mesh, extra: Partial<MeshEntry>): MeshEntry | undefin
     const v = nor ? [nor.getX(i), nor.getY(i), nor.getZ(i)] : [0, 1, 0];
     for (let k = 0; k < 3; k++) q[i * 4 + k] = Math.round(Math.max(-1, Math.min(1, v[k])) * 127);
   }
+  // (what it's faced with, and its height above the ground, in the bytes to spare: skins.ts; a window's glass, where
+  // each corner is in it: glass.ts)
+  const skin = g.getAttribute("skin"), pane = g.getAttribute("pane");
+  if (skin) for (let i = 0; i < n; i++) q[i * 4 + 3] = packUp(skin.getY(i));
   const entry: Partial<MeshEntry> = {
     position: put(new Uint8Array(p.buffer)),
     origin,
     extent,
     normal: put(new Uint8Array(q.buffer)),
   };
-  const col = mat?.vertexColors ? g.getAttribute("color") : undefined;
+  const col = pane ?? (mat?.vertexColors ? g.getAttribute("color") : undefined);
   if (col) {
     const c = new Uint8Array(n * 4);
     for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) c[i * 4 + k] = Math.round(Math.max(0, Math.min(1, col.getComponent(i, k))) * 255);
+    if (skin || pane) for (let i = 0; i < n; i++) c[i * 4 + 3] = skin ? skin.getX(i) : paneByte(pane!.getW(i));
     entry.colour = put(c);
   }
   const idx = g.getIndex();

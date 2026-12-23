@@ -62,6 +62,73 @@ std::vector<unsigned char> smaller(const unsigned char* px, int& w, int& h, int 
 
 }  // namespace
 
+Skins::Skins(const std::string& worldDir, const std::string& table, int size) {
+  const auto list = nlohmann::json::parse(table, nullptr, false);
+  if (!list.is_array() || list.empty()) return;
+  int most = 0;
+  glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &most);
+  const int layers = int(list.size());
+  if (layers > most) return;
+  const size_t one = size_t(size) * size * 4;
+  std::vector<unsigned char> colours(one * layers), surfaces(one * layers);
+  auto pixels = [&](const std::string& file) {
+    int w = 0, h = 0, n = 0;
+    const std::string bytes = readAll(file);
+    unsigned char* px = bytes.empty() ? nullptr : stbi_load_from_memory(reinterpret_cast<const unsigned char*>(bytes.data()), int(bytes.size()), &w, &h, &n, 4);
+    std::vector<unsigned char> out;
+    if (px && w == h && w >= size && w % size == 0) out = smaller(px, w, h, w / size);
+    if (px) stbi_image_free(px);
+    return out;
+  };
+  for (int k = 0; k < layers; k++) {
+    const auto& s = list[size_t(k)];
+    const std::string dir = worldDir + "textures/skins/" + s.value("set", std::string()) + "/";
+    const auto c = pixels(dir + "color.jpg"), n = pixels(dir + "normal.jpg"), r = pixels(dir + "roughness.jpg");
+    if (c.empty() || n.empty() || r.empty()) {
+      std::printf("skins: no %s in the world (its buildings draw in plain colours)\n", dir.c_str());
+      mean.clear();
+      depth.clear();
+      return;
+    }
+    std::copy(c.begin(), c.end(), colours.begin() + long(one * k));
+    for (size_t i = 0; i < one; i += 4) {
+      unsigned char* to = &surfaces[one * k + i];
+      to[0] = n[i], to[1] = n[i + 1], to[2] = r[i + 1], to[3] = r[i];
+    }
+    for (int j = 0; j < 3; j++) mean.push_back(s["mean"][size_t(j)].get<float>());
+    mean.push_back(1.0f / s.value("metres", 2.0f));
+    depth.push_back(s.value("relief", 1.0f));
+    depth.push_back(s.value("tone", 1.0f));
+  }
+  auto array = [&](const std::vector<unsigned char>& px, bool srgb) {
+    unsigned t = 0;
+    glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, t);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, size, size, layers, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    float best = 0;
+    glGetFloatv(0x84FF /* GL_MAX_TEXTURE_MAX_ANISOTROPY */, &best);
+    if (glGetError() == GL_NO_ERROR && best > 1) glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, best < 8 ? best : 8);
+    while (glGetError() != GL_NO_ERROR) {
+    }
+    glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+    return t;
+  };
+  colour = array(colours, true);
+  surface = array(surfaces, false);
+  std::printf("skins: %d scans at %d\n", layers, size);
+}
+
+Skins::~Skins() {
+  if (colour) glDeleteTextures(1, &colour);
+  if (surface) glDeleteTextures(1, &surface);
+}
+
 Looks::Looks(const std::string& worldDir) { read(worldDir, 1, false); }
 
 Looks::Looks(const std::string& worldDir, int shrink) { read(worldDir, std::max(1, shrink), true); }

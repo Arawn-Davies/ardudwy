@@ -67,7 +67,7 @@ struct MenuView {
 
 /** A geometry's arrays from the JS side: positions, normals, colours (if any), indices (if any). */
 struct Arrays {
-  std::vector<float> position, normal, colour;
+  std::vector<float> position, normal, colour, code;  // (code: its scan, or its window: src/world/skins.ts)
   std::vector<uint32_t> index;
 };
 

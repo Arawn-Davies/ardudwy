@@ -114,6 +114,7 @@ class Renderer {
     int surface = -1;
     int photo = -1, photoTone = -1, photoK = -1, detail = -1, detailK = -1;
     int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1;
+    int origin = -1, skins = -1, skinMean = -1, skinDepth = -1;  // the buildings' scans (looks.h Skins)
     int packed = -1, weather = -1, cliff = -1;  // ERYRI's (-1 in Classic's)
   };
   std::string fs_;  // the fragment shader's source (the fog's and the water's functions in front)

@@ -16,7 +16,7 @@ export function infillBlocks(parent:T.Group, buildings:Building[]) {
   const wall = surface.clone(), roof = surface.clone();
   wall.userData.worldLook = "wall";
   roof.userData.worldLook = "roof";
-  const glass = new T.MeshStandardMaterial({color:0x334656,roughness:0.12,side:T.DoubleSide});
+  const glass = new T.MeshStandardMaterial({color:0xffffff,roughness:0.12,side:T.DoubleSide});
   return (x:number,z:number) => {
     const i = pending.findIndex(([b])=>Math.hypot(b.points[0]-x,b.points[1]-z)<550);
     if (i < 0) return;

@@ -61,11 +61,29 @@ export const UP_STEP = 0.15;
 export const UP_LOW = -3;
 export const packUp = (up: number): number => Math.round(Math.max(0, Math.min(127, (up - UP_LOW) / UP_STEP)));
 
+/** What a native vertex carries in one number (render.cpp's vGlow): 2 and up, its skin and its height; from 1 to 2,
+ * window glass, by its window's width; the pack's bytes make the same (pack.cpp). */
+export const skinCode = (skin: number, up: number): number => (skin > 0 ? 2 + skin * 128 + packUp(up) + 0.5 : 0);
+export const paneByte = (width: number): number => Math.max(1, Math.min(255, Math.round(width * 255)));
+/** Those numbers for a geometry with a `skin` or a `pane` attribute, and a pane's colour (where it is in its window). */
+export function vertexCodes(g: THREE.BufferGeometry): { code?: Float32Array; colour?: Float32Array } {
+  const skin = g.getAttribute("skin"), pane = g.getAttribute("pane");
+  if (skin) return { code: Float32Array.from({ length: skin.count }, (_, i) => skinCode(skin.getX(i), skin.getY(i))) };
+  if (!pane) return {};
+  const colour = new Float32Array(pane.count * 3);
+  for (let i = 0; i < pane.count; i++) colour.set([pane.getX(i), pane.getY(i), pane.getZ(i)], i * 3);
+  return { code: Float32Array.from({ length: pane.count }, (_, i) => 1 + paneByte(pane.getW(i)) / 256), colour };
+}
+/** The skins as the native renderer reads them. */
+export const skinTable = () => SKIN_NAMES.map((n) => ({ set: SKINS[n].set, metres: SKINS[n].metres, mean: SKINS[n].mean, relief: SKINS[n].relief, tone: SKINS[n].tone ?? 1 }));
+
 /**
  * The shader both games lay skins with (GLSL ES 3). `p` is the surface's place in its own mesh (small numbers, so
  * the scans stay sharp 80 km from the origin), its courses level along the wall whichever way the wall runs.
  */
 export const SKIN_GLSL = `
+#define SKIN_UP_STEP ${UP_STEP.toFixed(3)}
+#define SKIN_UP_LOW ${UP_LOW.toFixed(1)}
 uniform mediump sampler2DArray skinColour;  // the scans (sRGB)
 uniform mediump sampler2DArray skinSurface; // relief in red and green, roughness in blue, occlusion in alpha
 uniform vec4 skinMean[${SKIN_NAMES.length}]; // each skin's average colour, and 1 / metres

@@ -345,6 +345,14 @@ LoadedUnit Pack::load(int unit) {
       a.colour.resize(n * 3);
       for (size_t i = 0; i < n; i++)
         for (int k = 0; k < 3; k++) a.colour[i * 3 + k] = c[i * 4 + k] / 255.0f;
+      // the bytes to spare: a skin and a height above the ground, or a window's width (src/world/skins.ts skinCode);
+      // nothing in a pack baked before them
+      for (size_t i = 0; i < n; i++) {
+        const int extra = c[i * 4 + 3];
+        if (!extra) continue;
+        if (a.code.empty()) a.code.assign(n, 0.0f);
+        a.code[i] = m.glow > 0 ? 1.0f + float(extra) / 256.0f : 2.0f + float(extra) * 128.0f + float(uint8_t(q[i * 4 + 3]) & 127) + 0.5f;
+      }
     }
     if (m.index.present()) {
       const std::vector<uint8_t> ix = inflate(m.index);

@@ -127,8 +127,13 @@ export { look };
 export const RAIL_PROFILE = JSON.stringify(region().railProfile ?? []);
 export const RAIL_CUTTINGS = JSON.stringify(region().railCuttings ?? []);
 export { GRASS_LIGHT_GLSL } from "../render/grassLight";
+import { SKIN_GLSL, skinTable, vertexCodes } from "../world/skins";
+import { GLASS_GLSL } from "../world/glass";
 import { CLOSE_DETAIL_GLSL as patterns } from "../render/closeDetail";
 import { CONTACT_GLSL } from "../render/contactShade";
+/** The buildings' and streets' scans and the rooms behind their windows, for the native renderer (skins.ts, glass.ts). */
+export const SURFACE_GLSL = SKIN_GLSL + GLASS_GLSL;
+export const SKIN_TABLE = JSON.stringify(skinTable());
 export const CLOSE_DETAIL_GLSL = patterns + CONTACT_GLSL;
 export { FOG_GLSL } from "../world/fog";
 export { WATER_GLSL } from "../world/waterLook";
@@ -2984,6 +2989,7 @@ export function meshShape(m: THREE.Mesh, glow = 0): Shape {
     twoSided: mat?.side === THREE.DoubleSide ? 1 : 0,
     // its vertex colours, where the material uses them (a bike's frame and tyres: without them, all white)
     ...(mat?.vertexColors && g.getAttribute("color")?.itemSize === 3 ? { colour: new Float32Array(g.getAttribute("color").array) } : {}),
+    ...vertexCodes(g), // (its scan, or its window: skins.ts)
   };
 }
 /** An instanced mesh's matrices and colours this frame, for the port to draw. */
