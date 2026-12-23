@@ -242,3 +242,36 @@ test("striped tee has continuous accent colour around each fabric row", () => {
     expect(count).toBe(52);
   }
 });
+
+test("mini skirt and bodycon dress taper to a narrower hem", () => {
+  const figure=buildHumanFigure(4242,true,true);
+  for (const top of ["Ribbed crop","Mini dress"] as const) {
+    dressFigures({...defaults,sex:"Female",top,legs:"Mini skirt"},figure.group);
+    const leg = figure.group.getObjectByName("rightLeg") as T.Mesh;
+    const p = leg.geometry.attributes.position;
+    const width = (y:number) => {
+      let max=0;
+      for(let i=0;i<p.count;i++) if(Math.abs(p.getY(i)-y)<0.001) max=Math.max(max,p.getX(i)+0.1);
+      return max;
+    };
+    expect(width(-0.205)).toBeGreaterThan(0.17);
+    expect(width(-0.205)).toBeLessThan(width(-0.065));
+    expect(width(-0.065)).toBeLessThan(0.19);
+  }
+});
+
+test("track stripes follow both sides from knee to ankle", () => {
+  const figure=buildHumanFigure(4242,true,true);
+  dressFigures({...defaults,sex:"Female",top:"Track jacket",legs:"Track pants",accent:"White",legColour:"Navy"},figure.group);
+  for(const side of [-1,1]){
+    const shin=figure.group.getObjectByName(side<0?"leftShin":"rightShin") as T.Mesh;
+    const {position:p,color:c}=shin.geometry.attributes;
+    let rows=0;
+    for(let i=0;i<p.count;i++){
+      if (c.getX(i)<0.8 || p.getY(i)<-0.38 || p.getY(i)>0) continue;
+      expect(side*p.getX(i)).toBeGreaterThan(0.035);
+      rows++;
+    }
+    expect(rows).toBeGreaterThanOrEqual(21);
+  }
+});

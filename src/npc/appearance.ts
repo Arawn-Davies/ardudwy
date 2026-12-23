@@ -75,6 +75,7 @@ const outfits: Record<string, ReturnType<typeof look>> = {
   "Street sport": look("Ribbed crop","Ivory","Bike shorts","Graphite","Court trainers","White","Chain","Bare legs","Sage"),
   "Night ride": look("Moto jacket","Black","Skinny jeans","Graphite","Ankle boots","Black","Chain","Bare legs","Ivory"),
   "Boardwalk": look("Baby tee","Lilac","Denim shorts","Ice","Trainers","White","Chain","Bare legs","White"),
+  "Bodycon mini dress": look("Mini dress","Coral","Mini skirt","Coral","Heels","Ivory","Chain","Bare legs","Ivory"),
   "Skate": look("Boxy tee","Ivory","Parachute cargos","Graphite","Court trainers","White","Chain","Bare legs","Black"),
   "Varsity": look("Varsity jacket","Forest","Baggy jeans","Denim","High tops","White","None","Bare legs","Ivory"),
   "After dark": look("Ribbed crop","Black","Mini skirt","Black","Tall boots","Black","Chain","Black tights","Charcoal"),
@@ -83,7 +84,6 @@ const outfits: Record<string, ReturnType<typeof look>> = {
   "Track day": look("Track jacket","Teal","Track pants","Navy","Running shoes","White"),
   "South Beach": look("Linen blazer","Linen","Linen trousers","Linen","Loafers","Sand","Chain","Bare legs","Lagoon"),
   "Ocean Drive": look("Linen blazer","Mint","Linen trousers","Mint","Court trainers","White","None","Bare legs","Flamingo"),
-  "Sunset": look("Mini dress","Coral","Mini skirt","Coral","Heels","Ivory","Chain","Bare legs","Ivory"),
   "Courtside": look("Ribbed crop","White","Tennis skirt","White","Court trainers","White","None","Bare legs","Lagoon"),
   "Poolside": look("Bikini top","Lagoon","Bikini bottoms","Lagoon","Sandals","Ivory","None","Bare legs","White"),
   "Surf club": look("Vest","White","Beach shorts","Coral","Sandals","Black","None","Bare legs","Lagoon"),
@@ -103,8 +103,9 @@ export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a
   const radians = [0, -0.68, -Math.PI / 2, Math.PI, Math.PI / 2];
   let view = 0, angle = 0;
   let original = get();
+  let customSelected = false;
   const looks = new Map<Appearance["sex"],Appearance>();
-  page.onShow = () => { original = get(); angle = 0; view = 0; };
+  page.onShow = () => { original = get(); customSelected = false; angle = 0; view = 0; };
   ui.cycle("View", views, v => v, () => views[view], v => { view = views.indexOf(v); });
   ui.cycle("Rotate", angles, v => v, () => angles[angle], v => { angle = angles.indexOf(v); });
   for (const key of keys) {
@@ -115,10 +116,11 @@ export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a
         return {top,topColour,legs,legColour,shoes,shoeColour,accessory,hosiery,accent,hat,outerwear};
       };
       ui.cycle("Outfit", ["Custom", ...names], v => v,
-        () => names.find(n => Object.entries(outfits[n]).every(([k,v]) => get()[k as keyof Appearance] === v)) ?? "Custom",
-        v => { apply({...get(), outerwear:"Automatic", ...(outfits[v] ?? custom())}); view = 0; });
+        () => customSelected ? "Custom" : names.find(n => Object.entries(outfits[n]).every(([k,v]) => get()[k as keyof Appearance] === v)) ?? "Custom",
+        v => { customSelected = v === "Custom"; apply({...get(), outerwear:"Automatic", ...(outfits[v] ?? custom())}); view = 0; });
     }
-    ui.cycle<string>(labels[key], [...choices[key]].filter(v => !retired.has(v)), v => v, () => get()[key], v => {
+    ui.cycle<string>(labels[key], [...choices[key]].filter(v => !retired.has(v)), v => v === "Mini dress" ? "Bodycon mini dress" : v, () => get()[key], v => {
+      customSelected = false;
       if (key === "sex") {
         const previous = get();
         looks.set(previous.sex, previous);
@@ -129,7 +131,8 @@ export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a
       }
       const next = { ...get(), [key]: v };
       if (next.top.endsWith("dress")) {
-        if (key === "legs" && !v.endsWith("skirt")) next.top = "Shirt";
+        if (key === "legs" && next.top === "Mini dress" && v !== "Mini skirt") next.top = "Ribbed crop";
+        else if (key === "legs" && !v.endsWith("skirt")) next.top = "Shirt";
         else if (key === "top") next.legs = v === "Mini dress" ? "Mini skirt" : v === "Day dress" ? "A-line skirt" : "Pencil skirt";
         if (key === "legColour") next.topColour = next.legColour;
         else next.legColour = next.topColour;
