@@ -316,3 +316,15 @@ def test_the_world_built_on_several_cores_is_the_world_built_on_one(tmp_path, ra
         build_world(SMALL, rasters[0], rasters[1], SOURCES, dest)
         out[n] = {p.relative_to(dest).as_posix(): p.read_bytes() for p in sorted(dest.rglob("*")) if p.is_file()}
     assert len(out[1]) > 3 and out[3] == out[1]
+
+
+def test_flat_seabed_requires_every_sample_including_edges():
+    from ardudwy_pipeline.build import _flat_seabed
+    from ardudwy_pipeline.terrain import SEA_BED, encode_heights
+
+    bed = encode_heights(np.full((257, 257), SEA_BED))
+    assert _flat_seabed(bed)
+    for index in [(0, 256), (153, 87), (256, 256)]:
+        coast = bed.copy()
+        coast[index] += 1
+        assert not _flat_seabed(coast)

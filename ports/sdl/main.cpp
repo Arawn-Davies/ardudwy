@@ -18,7 +18,11 @@
 #if !defined(__SWITCH__) && !defined(_WIN32)
 #include <unistd.h>  // (execv: going to another region)
 #endif
+#ifdef _WIN32
+#include <process.h>  // (_wexecv: the same)
+#endif
 #include <cstdlib>
+#include <chrono>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -284,7 +288,7 @@ int main(int argc, char** argv) {
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
     if (a == "--version") {  // (before any window: a check a build machine without a GPU can run)
-      std::printf("Ardudwy 0.1.0\n");
+      std::printf("Annwn 0.1.0\n");
       return 0;
     }
     if (a == "--world" && k + 1 < argc) cfg.worldDir = argv[++k];
@@ -325,7 +329,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "can't read %s\n", logic.c_str());
 #ifndef __SWITCH__
     if (shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr)
-      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", ("Ardudwy can't read its rules (" + logic + "): the download is incomplete.").c_str(), nullptr);
+      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", ("Annwn can't read its rules (" + logic + "): the download is incomplete.").c_str(), nullptr);
 #endif
     return 1;
   }
@@ -342,6 +346,27 @@ int main(int argc, char** argv) {
       cfg.saveDir = pref;
       SDL_free(pref);
     }
+#endif
+  // a region's world, beside the one played
+  auto worldFor = [&](const std::string& region) {
+    if (region == (cfg.region.empty() ? "gogledd-cymru" : cfg.region)) return cfg.worldDir;
+    std::string base = cfg.worldDir;
+    while (!base.empty() && (base.back() == '/' || base.back() == '\\')) base.pop_back();
+    base.resize(base.find_last_of("/\\") + 1);
+    return base + (region == "gogledd-cymru" ? "world/" : "world-" + region + "/");
+  };
+  // the region the game was left in (src/region/active.ts REGION_KEY, kept with the save), unless one's asked for
+  if (cfg.region.empty() && cfg.worldDir == WORLD_DIR && std::isnan(cfg.startX) && !cfg.saveDir.empty()) {
+    const std::string left = readText(cfg.saveDir + "ardudwy-region.json");
+    if (left == "leicestershire") {
+      if (auto* index = openFile(worldFor(left) + "pack.json", "rb")) {
+        std::fclose(index);
+        cfg.worldDir = worldFor(left);
+        cfg.region = left;
+      }
+    }
+  }
+#ifndef __SWITCH__
   // problems before the game starts are said in a box too (a program started from Finder or Explorer has no
   // console to read), unless it's a check run (a shot, the bench) or a build machine (ARDUDWY_NO_DIALOG)
   const bool dialogs = shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr;
@@ -350,9 +375,9 @@ int main(int argc, char** argv) {
     std::string looked;
     for (const auto& p : dataPlaces("world/", "ports/build/world/")) looked += "\n  " + p;
     if (cfg.worldDir != WORLD_DIR) looked += "\n  " + cfg.worldDir;
-    const std::string said = "Ardudwy can't find its world (looked in:" + looked + "\n). Download the full zip from the share.";
+    const std::string said = "Annwn can't find its world (looked in:" + looked + "\n). Download the full zip from the share.";
     std::fprintf(stderr, "%s\n", said.c_str());
-    if (dialogs) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", said.c_str(), nullptr);
+    if (dialogs) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", said.c_str(), nullptr);
     return 1;
   }
 #endif
@@ -416,7 +441,7 @@ int main(int argc, char** argv) {
   // doesn't either with ARDUDWY_HIDDEN: check runs that don't take over the desktop or the keyboard's focus
   if (!shot.empty() || (!bench.empty() && std::getenv("ARDUDWY_HIDDEN") != nullptr)) windowFlags |= SDL_WINDOW_HIDDEN;
 #endif
-  SDL_Window* win = SDL_CreateWindow("Ardudwy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
+  SDL_Window* win = SDL_CreateWindow("Annwn", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
   if (!win) {
     std::fprintf(stderr, "window: %s\n", SDL_GetError());
     return 1;
@@ -424,17 +449,17 @@ int main(int argc, char** argv) {
   SDL_GLContext gl = SDL_GL_CreateContext(win);
 #ifdef ARDUDWY_DESKTOP_GL
   const bool loaded = gl && gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress));
-  const char* needs = "Ardudwy needs OpenGL 3.3 or later";
+  const char* needs = "Annwn needs OpenGL 3.3 or later";
 #else
   const bool loaded = gl && gladLoadGLES2(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress));
-  const char* needs = "Ardudwy needs OpenGL ES 3.0";
+  const char* needs = "Annwn needs OpenGL ES 3.0";
 #endif
   if (!loaded) {
     // said plainly, and in a box where there's a desktop to show one (an old graphics driver, a VM)
     const char* offered = gl ? reinterpret_cast<const char*>(glGetString ? glGetString(GL_VERSION) : nullptr) : nullptr;
     const std::string said = std::string(needs) + " (this computer offers: " + (offered ? offered : "none") + "). " + SDL_GetError();
     std::fprintf(stderr, "%s\n", said.c_str());
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", said.c_str(), win);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", said.c_str(), win);
     return 1;
   }
   SDL_GL_SetSwapInterval(1);
@@ -478,13 +503,6 @@ int main(int argc, char** argv) {
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 
   bool restarting = false;
-  auto worldFor = [&](const std::string& region) {
-    if (region == (cfg.region.empty() ? "gogledd-cymru" : cfg.region)) return cfg.worldDir;
-    std::string base = cfg.worldDir;
-    while (!base.empty() && (base.back() == '/' || base.back() == '\\')) base.pop_back();
-    base.resize(base.find_last_of("/\\") + 1);
-    return base + (region == "gogledd-cymru" ? "world/" : "world-" + region + "/");
-  };
   for (const std::string region : {"gogledd-cymru", "leicestershire"}) {
     if (auto* index = openFile(worldFor(region) + "pack.json", "rb")) {
       std::fclose(index);
@@ -598,6 +616,8 @@ int main(int argc, char** argv) {
     for (int frame = 0; running; frame++) {
       SDL_Event e;
       PadInput pressed;
+      bool screenshot = false;
+      const bool editingMap = app.searchingMap();
       while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT) running = false;
         if (e.type == SDL_CONTROLLERDEVICEADDED && !pad) pad = SDL_GameControllerOpen(e.cdevice.which);
@@ -625,6 +645,26 @@ int main(int argc, char** argv) {
             case SDL_CONTROLLER_BUTTON_RIGHTSTICK: pressed.summon = true; break;  // R3: your car, as the web pad's
             default: break;
           }
+        }
+        if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F10) {
+          if (!e.key.repeat) screenshot = true;
+          continue;
+        }
+        if (editingMap && e.type == SDL_TEXTINPUT) pressed.searchText += e.text.text;
+        if (editingMap && e.type == SDL_KEYDOWN) {
+          switch (e.key.keysym.scancode) {
+            case SDL_SCANCODE_ESCAPE: pressed.b = true; break;
+            case SDL_SCANCODE_UP: pressed.up = true; break;
+            case SDL_SCANCODE_DOWN: pressed.down = true; break;
+            case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: pressed.a = true; break;
+            case SDL_SCANCODE_BACKSPACE: pressed.eraseLetter = true; break;
+            default: break;
+          }
+          continue;
+        }
+        if (app.bigMapOpen() && e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_SLASH) {
+          pressed.findPlace = true;
+          continue;
         }
         if (e.type == SDL_KEYDOWN && app.menuOpen() &&
             (e.key.keysym.scancode == SDL_SCANCODE_UP || e.key.keysym.scancode == SDL_SCANCODE_DOWN ||
@@ -756,6 +796,7 @@ int main(int argc, char** argv) {
       // the keys held: buttons as the controller's, actions for the rules to read for what you're doing
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       for (const auto& b : keymap) {
+        if (editingMap) break;
         if (!keys[b.key] && std::find(scriptedHeld.begin(), scriptedHeld.end(), b.key) == scriptedHeld.end()) continue;
         if (b.button >= 0) holdButton(in, b.button);
         else if (b.does != "zoomIn" && b.does != "zoomOut" && b.does != "cornerMap") in.keysHeld.push_back(b.does);
@@ -792,7 +833,22 @@ int main(int argc, char** argv) {
         SDL_Delay(16);
         continue;
       }
+      if (frame % 120 == 0) {  // (the display it's on now: the window can be moved to another)
+        SDL_DisplayMode shown;
+        if (SDL_GetCurrentDisplayMode(std::max(0, SDL_GetWindowDisplayIndex(win)), &shown) == 0 && shown.refresh_rate > 0) app.setRefresh(shown.refresh_rate);
+      }
       app.frame(in, dt, w, h);
+      if (screenshot) {
+        const auto stamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        const std::string path = cfg.saveDir + "Annwn-" + std::to_string(stamp) + ".ppm";
+        savePpm(path, w, h);
+        std::printf("framebuffer: %s\n", path.c_str());
+      }
+      if (app.searchingMap() != editingMap) {
+        if (app.searchingMap()) SDL_StartTextInput();
+        else SDL_StopTextInput();
+      }
       if (app.quit()) running = false;
       if (!app.travelTo().empty()) travelTo = app.travelTo();
       if (!app.restart().empty()) {
@@ -822,7 +878,7 @@ int main(int argc, char** argv) {
 #ifndef __SWITCH__
     // said in a box too, unless it's a check run (a shot or the bench): a desktop program started from Finder
     // or Explorer has nowhere else to say it
-    if (shot.empty() && bench.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", (std::string("Ardudwy stopped: ") + ex.what()).c_str(), win);
+    if (shot.empty() && bench.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", (std::string("Annwn stopped: ") + ex.what()).c_str(), win);
 #endif
     SDL_Quit();
     return 1;
@@ -859,14 +915,30 @@ int main(int argc, char** argv) {
       args.push_back(a);
     }
     for (const std::string& a : {std::string("--region"), travelTo, std::string("--world"), world}) args.push_back(a);
-    std::vector<char*> cargs;
-    for (std::string& a : args) cargs.push_back(a.data());
-    cargs.push_back(nullptr);
     std::printf("travel: to %s (%s)\n", travelTo.c_str(), world.c_str());
     std::fflush(stdout);
 #ifdef _WIN32
-    _execv(argv[0], cargs.data());
+    // (Windows joins them into one line, to be split again by the new program: each quoted, as it splits them)
+    std::vector<std::wstring> quoted;
+    for (const std::string& a : args) {
+      std::wstring q = L"\"";
+      size_t slashes = 0;
+      for (const wchar_t c : std::filesystem::u8path(a).wstring()) {
+        if (c == L'"') q.append(slashes + 1, L'\\');
+        slashes = c == L'\\' ? slashes + 1 : 0;
+        q += c;
+      }
+      q.append(slashes, L'\\');
+      quoted.push_back(q + L"\"");
+    }
+    std::vector<const wchar_t*> cargs;
+    for (const std::wstring& q : quoted) cargs.push_back(q.c_str());
+    cargs.push_back(nullptr);
+    _wexecv(filePath(argv[0]).c_str(), cargs.data());
 #else
+    std::vector<char*> cargs;
+    for (std::string& a : args) cargs.push_back(a.data());
+    cargs.push_back(nullptr);
     execv(argv[0], cargs.data());
 #endif
     std::fprintf(stderr, "travel: couldn't start %s: %s\n", argv[0], std::strerror(errno));

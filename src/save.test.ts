@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type SaveState, parseSave, serialiseSave } from "./save";
+import { type SaveState, parseSave, savedIn, serialiseSave } from "./save";
 
 const state: SaveState = {
   version: 1,
@@ -102,4 +102,20 @@ test("each region keeps its own save; the default region's is where saves always
   const { saveKey } = await import("./save");
   expect(saveKey("gogledd-cymru")).toBe("ardudwy.save");
   expect(saveKey("test-dolgellau")).toBe("ardudwy.save.test-dolgellau");
+});
+
+test("a save read in the other region: all of you, none of where you were, and each region's car its own", () => {
+  const p = { x: 1, y: 2, z: 3 };
+  const cy = "gogledd-cymru", le = "leicestershire";
+  const s: SaveState = { version: 1, region: cy, mode: "drive", camera: p, walker: p, yaw: 0, pitch: 0, health: 50, wanted: 1, weapon: 2, cash: 9, car: { x: 5, z: 6, heading: 0, speed: 20 }, boat: { mooring: 1, x: 0, z: 0, heading: 0 }, elsewhere: { [le]: { x: 70, z: 80, heading: 1, speed: 0 } } };
+  expect(savedIn(s, cy)).toEqual({ here: true, state: s });
+  const there = savedIn(s, le);
+  expect(there.here).toBe(false);
+  expect(there.state).toMatchObject({ region: le, mode: "walk", health: 50, cash: 9, car: { x: 70, z: 80 }, elsewhere: { [cy]: { x: 5, z: 6, speed: 0 } } });
+  expect(there.state.boat).toBeUndefined();
+  expect(there.state.elsewhere![le]).toBeUndefined();
+  expect(savedIn(there.state, cy).state.car).toMatchObject({ x: 5, z: 6 });
+  expect(parseSave(serialiseSave(s))).toEqual(s);
+  expect(parseSave(JSON.stringify({ ...s, region: "atlantis", elsewhere: { atlantis: s.car, [le]: { x: "?" } } }))).toMatchObject({ cash: 9 });
+  expect(parseSave(JSON.stringify({ ...s, region: "atlantis" }))!.region).toBeUndefined();
 });

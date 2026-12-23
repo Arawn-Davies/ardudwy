@@ -248,6 +248,7 @@ const ENGINE_CY: Record<string, string> = {
   "⌖ Back to you": "⌖ Yn ôl atoch chi",
   "drag to move · scroll to zoom · double-click to go there · right-click: waypoint": "llusgo i symud · sgrolio i chwyddo · clic dwbl i fynd yno · clic de: cyfeirbwynt",
   Waypoint: "Cyfeirbwynt",
+  "You can't fly on: the next region isn't here, or your game couldn't be saved.": "Allwch chi ddim hedfan ymlaen: dyw'r ardal nesaf ddim yma, neu doedd dim modd cadw'ch gêm.",
   "You've reached your waypoint.": "Rydych chi wedi cyrraedd eich cyfeirbwynt.",
   "Your way to the waypoint": "Eich ffordd i'r cyfeirbwynt",
   "Map key   (Map to close · drag to move · pinch to zoom · double-tap to go there)": "Allwedd y map   (Map i gau · llusgo i symud · pinsio i chwyddo · tapio dwbl i fynd yno)",

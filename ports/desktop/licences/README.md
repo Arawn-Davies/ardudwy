@@ -1,7 +1,7 @@
 # Licences of what the Mac app bundles
 
 When `ports/desktop/angle.sh` has fetched ANGLE, `ports/desktop/native.sh` puts these in
-`Ardudwy.app/Contents/Resources/licences/`:
+`Annwn.app/Contents/Resources/licences/`:
 
 - `ANGLE-LICENSE.txt`: ANGLE (libEGL.dylib, libGLESv2.dylib), BSD 3-clause, from
   https://chromium.googlesource.com/angle/angle/+/refs/heads/main/LICENSE

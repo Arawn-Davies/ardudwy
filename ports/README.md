@@ -58,9 +58,9 @@ Windows), CMake and Node; SDL2 is built from source and linked in, so playing it
 One script for every desktop:
 
 ```sh
-ports/desktop/native.sh               # ports/desktop/out/package/  (Ardudwy.app on macOS, Ardudwy/ elsewhere)
+ports/desktop/native.sh               # ports/desktop/out/package/  (Annwn.app on macOS, Annwn/ elsewhere)
 ports/desktop/native.sh --gles        # the OpenGL ES flavour, for ANGLE
-ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and zips Ardudwy-<platform>.zip into SHARE_DIR
+ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and zips Annwn-<platform>.zip into SHARE_DIR
 ```
 
 - **ANGLE on the Mac** (faster than Apple's OpenGL: `docs/desktop-bench.md`): prebuilt, Mozilla's, out of a
@@ -68,7 +68,7 @@ ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and 
   SHA-256 Mozilla publishes, and takes out libEGL, libGLESv2 and the libmozglue they link against, into
   `ports/build/angle/`. Building it ourselves took about an hour of CI a time. Electron and Firefox ESR no
   longer ship it as separate libraries. With it there, `native.sh` builds the OpenGL ES app and puts ANGLE in
-  `Ardudwy.app/Contents/Frameworks`, with its licences (`ports/desktop/licences/`); the app points SDL at it.
+  `Annwn.app/Contents/Frameworks`, with its licences (`ports/desktop/licences/`); the app points SDL at it.
   Without it, the app uses OpenGL 4.1.
 - **Graphics**: desktop OpenGL, core profile (4.1 on macOS, 3.3 or later elsewhere); the Switch, and the
   `--gles` flavour, use OpenGL ES 3.0. One renderer and one copy of each shader for both
@@ -103,7 +103,7 @@ ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and 
   baked beside the world (`looks.json`, `textures/`) and drawn natively the same way (`core/src/looks.*`).
   On by default (`ARDUDWY_LOOKS`); the Switch keeps its plain look until its quality setting can turn them
   down.
-- **The bench**: `Ardudwy --bench` times the ten reference views in `ports/views.json` (1920×1080, or
+- **The bench**: `Annwn --bench` times the ten reference views in `ports/views.json` (1920×1080, or
   `--size`; `--retina` at the screen's own sharpness) and writes `bench.csv`. On macOS, double-click
   `bench.command` beside the app. With `ARDUDWY_HIDDEN=1` its window stays hidden, as a `--shot` run's always
   does (the frame is read from the GL back buffer, not the screen; on a Mac neither takes the focus or the Dock).

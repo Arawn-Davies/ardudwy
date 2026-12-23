@@ -28,7 +28,7 @@ export class SectorSet {
 
   /** Move to (x, z): the sectors to fetch now, and those to drop. */
   update(x: number, z: number): { fetch: Sector[]; drop: Sector[] } {
-    const fetch: Sector[] = [];
+    const fetch: Sector[] = []; // (the one you're in first, then the nearest)
     for (const s of sectorsWanted(x, z, this.radius, this.size, this.list)) {
       const k = `${s[0]}_${s[1]}`;
       if (this.held.has(k)) continue;
@@ -41,7 +41,13 @@ export class SectorSet {
         this.held.delete(k);
         drop.push(s);
       }
+    fetch.sort((a, b) => distanceTo(x, z, a, this.size) - distanceTo(x, z, b, this.size));
     return { fetch, drop };
+  }
+
+  /** Whether the world has a sector there at all. */
+  exists(sx: number, sz: number): boolean {
+    return this.list.some((s) => s[0] === sx && s[1] === sz);
   }
 
   /** The sectors held now, in the world's order. */

@@ -1,10 +1,12 @@
 import { GOD_DEFAULTS, GOD_KEY, parseGod, type GodState } from "./god";
-import { parseSave, saveKey } from "../save";
+import { parseSave, saveKey, type SaveState } from "../save";
+import { REGION_KEY } from "../region/active";
 import type { MenuModel } from "../ui/menuModel";
 
 type Mode = "Creative" | "Survival";
 type Slot = { key: string; region: string; mode: Mode; manual: boolean; created: number };
-type Index = { active: Record<string, string>; slots: Slot[] };
+/** `active`: the key of the game being played, in every region (each region had its own once: by region). */
+type Index = { active: string | Record<string, string>; slots: Slot[] };
 type Disk = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 const INDEX = "ardudwy-games-v1";
 const CY = "gogledd-cymru", LE = "leicestershire";
@@ -37,7 +39,7 @@ export function saveGames(region: string, disk: Disk) {
     const raw = disk.getItem(INDEX);
     if (!raw) return { active: {}, slots: [] };
     const j = JSON.parse(raw) as Index;
-    if (!j?.active || !Array.isArray(j.slots) || !j.slots.every(s => s && typeof s.key === "string" &&
+    if (!j || (typeof j.active !== "string" && (typeof j.active !== "object" || !j.active)) || !Array.isArray(j.slots) || !j.slots.every(s => s && typeof s.key === "string" &&
       /^ardudwy[.]game[.]\d+$/.test(s.key) && (s.region === CY || s.region === LE) &&
       (s.mode === "Creative" || s.mode === "Survival"))) throw new Error("Invalid game list");
     return j;
@@ -46,10 +48,29 @@ export function saveGames(region: string, disk: Disk) {
     disk.setItem(key, text);
     if (disk.getItem(key) !== text) throw new Error("Save failed");
   }
-  let index: Index;
-  try { index = read(); } catch { index = { active: {}, slots: [] }; }
-  const active = index.slots.find(s => s.key === index.active[region] && s.region === region && !s.manual);
-  const key = active?.key ?? saveKey(region);
+  let index: Index, readable = true;
+  try { index = read(); } catch { index = { active: {}, slots: [] }; readable = false; }
+  const running = (k: string | undefined) => index.slots.find(s => s.key === k && !s.manual);
+  const legacy = [CY, LE].map(saveKey);
+  // The one game, whichever region this is. The first time after each region
+  // had its own, the region opened supplies it; the other's stays in the list.
+  function choose(): string {
+    const { active } = index;
+    if (typeof active === "string" && (running(active) || legacy.includes(active))) return active;
+    const was = typeof active === "string" ? {} : active;
+    for (const r of [region, region === CY ? LE : CY]) {
+      if (running(was[r])) return was[r];
+      if (parseSave(disk.getItem(saveKey(r)))) return saveKey(r);
+    }
+    return saveKey(CY);
+  }
+  const key = choose();
+  const active = running(key);
+  if (readable && index.active !== key) {
+    try { write(INDEX, JSON.stringify({ ...index, active: key })); } catch { /* read-only storage */ }
+  }
+  /** The region a game is in: as saved, or for an older save, whose it was. */
+  const regionOf = (k: string, s: SaveState, slot?: Slot) => s.region ?? slot?.region ?? (k === saveKey(LE) ? LE : CY);
   const initial = disk.getItem(key);
   const settings = disk.getItem(key + ".god") ?? (active ? null : disk.getItem(GOD_KEY));
   const rules = settings ? parseGod(settings) : preset(active?.mode ?? (initial ? "Survival" : "Creative"));
@@ -69,23 +90,37 @@ export function saveGames(region: string, disk: Disk) {
     if (state) write(slot.key, state);
     write(slot.key + ".god", JSON.stringify(god));
     j.slots.unshift(slot);
-    if (!manual) j.active[r] = slot.key;
+    if (!manual) j.active = slot.key;
     write(INDEX, JSON.stringify(j));
+    if (!manual) write(REGION_KEY, r);
     return slot;
   }
   function list(): Slot[] {
-    const slots = read().slots.filter(s => !!parseSave(disk.getItem(s.key)));
-    for (const r of [CY, LE]) {
-      const k = saveKey(r);
-      if (parseSave(disk.getItem(k))) {
+    const slots = read().slots.flatMap(s => {
+      const state = parseSave(disk.getItem(s.key));
+      return state ? [{ ...s, region: regionOf(s.key, state, s) }] : [];
+    });
+    for (const k of legacy) {
+      const state = parseSave(disk.getItem(k));
+      if (state) {
         const legacy = parseGod(disk.getItem(k + ".god") ?? disk.getItem(GOD_KEY));
-        slots.push({ key: k, region: r, mode: legacy.on ? "Creative" : "Survival", manual: false, created: 0 });
+        slots.push({ key: k, region: regionOf(k, state), mode: legacy.on ? "Creative" : "Survival", manual: false, created: 0 });
       }
     }
     return slots;
   }
   return {
     key, rules, mode, list,
+    /** The game to carry on with, and the region it's in; undefined for a new one. */
+    current(): (SaveState & { region: string }) | undefined {
+      const s = parseSave(disk.getItem(key));
+      return s && { ...s, region: regionOf(key, s, active) };
+    },
+    /** Keep the game (its state names the region it's in); throws if it can't be. */
+    keep(state: string) {
+      disk.setItem(key, state);
+      if (disk.getItem(REGION_KEY) !== region) disk.setItem(REGION_KEY, region);
+    },
     keepGod: (g: GodState) => disk.setItem(key + ".god", JSON.stringify(g)),
     start: (r: string, m: Mode) => {
       if (m === "Survival" && r !== LE) throw new Error("Survival starts in Leicestershire");
@@ -102,8 +137,9 @@ export function saveGames(region: string, disk: Disk) {
       const g = parseGod(disk.getItem(slot.key + ".god") ?? (slot.created ? null : disk.getItem(GOD_KEY)));
       if (!slot.manual && slot.created) {
         const j = read();
-        j.active[slot.region] = slot.key;
+        j.active = slot.key;
         write(INDEX, JSON.stringify(j));
+        write(REGION_KEY, slot.region);
         return slot;
       }
       return create(slot.region, slot.mode, false, state, g);

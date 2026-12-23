@@ -1,3 +1,4 @@
+import { closeDetail } from "../render/closeDetail";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { TRACK, WHEELBASE } from "./car";
@@ -127,10 +128,14 @@ export function buildCarMesh(): THREE.Group {
   const glass = new THREE.MeshStandardMaterial({ color: 0x9fb8c4, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.3, depthWrite: false });
   const trim = new THREE.MeshStandardMaterial({ color: 0x18191c, roughness: 0.7 });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x121315, roughness: 0.95 });
+  closeDetail(rubber, "rubber");
+  closeDetail(paint, "paint");
   const silver = new THREE.MeshStandardMaterial({ color: 0xc4c8cc, roughness: 0.3, metalness: 0.8 });
   const lamp = new THREE.MeshStandardMaterial({ color: 0xe8ecef, emissive: 0x605a40, roughness: 0.1, metalness: 0.3 });
   const tail = new THREE.MeshStandardMaterial({ color: 0x6a0306, emissive: 0x3a0000, roughness: 0.15, metalness: 0.2 });
-  const plate = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.6 });
+  closeDetail(lamp, "lens");
+  closeDetail(tail, "lens");
+  const plate = new THREE.MeshStandardMaterial({ color: 0xcdcfc8, roughness: 0.6 });
   const plateRear = new THREE.MeshStandardMaterial({ color: 0xf2d230, roughness: 0.6 });
   const mirrorGlass = new THREE.MeshStandardMaterial({ color: 0x8a96a0, roughness: 0.05, metalness: 0.9 });
 
@@ -200,6 +205,7 @@ export function buildCarMesh(): THREE.Group {
   taillights.add(tl);
   car.add(taillights);
   // number plates, white at the front and yellow at the back, each standing PLATE proud of its bumper
+  const fittings: THREE.BufferGeometry[] = [];
   const plates = new THREE.Group();
   plates.name = "plates";
   for (const [bumper, m, y, s] of [[front, plate, 0.385, -1], [rear, plateRear, 0.44, 1]] as const) {
@@ -208,6 +214,30 @@ export function buildCarMesh(): THREE.Group {
     const p = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.111, PLATE), m);
     p.position.set(0, y, face + (s * PLATE) / 2);
     plates.add(p);
+    // A fictional showroom plate. Keep its lettering and surround in
+    // the same opaque trim draw as the handles and exhausts.
+    const ink = face + s * (PLATE + .004);
+    const stroke = (x:number, dy:number, w:number, h:number, tilt=0) => {
+      const g = new THREE.PlaneGeometry(w,h).rotateZ(tilt);
+      if (s < 0) g.rotateY(Math.PI);
+      fittings.push(g.translate(x*s,y+dy,ink));
+    };
+    for (const sign of [-1,1]) {
+      stroke(0,sign*.053,.52,.005);
+      stroke(sign*.257,0,.006,.102);
+    }
+    for (const [i,letter] of [..."ANNWN"].entries()) {
+      const x=(i-2)*.071;
+      for(const sign of [-1,1]) {
+        if(letter==="A") stroke(x+sign*.013,0,.01,.078,sign*.31);
+        else if(letter==="W") {
+          stroke(x+sign*.022,0,.009,.075,sign*-.17);
+          stroke(x+sign*.008,-.01,.009,.055,sign*.28);
+        } else stroke(x+sign*.021,0,.01,.074);
+      }
+      if(letter==="A") stroke(x,-.009,.03,.009);
+      if(letter==="N") stroke(x,0,.01,.081,.52);
+    }
   }
   car.add(plates);
   // the door mirrors, on stalks off the doors at the A pillars' feet, their glass facing back
@@ -228,7 +258,6 @@ export function buildCarMesh(): THREE.Group {
   car.add(mirrors);
 
   // Recesses, sill strips, handles and exhaust outlets share one draw.
-  const fittings: THREE.BufferGeometry[] = [];
   for (const side of [-1, 1]) {
     for (const z of [0.22, 0.91]) {
       fittings.push(blob(0.036, 0.043, 0.165, 0.4, 6).translate(0.827 * side, 0.816, z));

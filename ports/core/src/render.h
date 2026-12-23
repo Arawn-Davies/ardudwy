@@ -38,7 +38,8 @@ struct Mesh {
   std::vector<std::pair<int, int>> lods;  // coarser versions: offsets and counts in the index buffer
   float gridStep = 0;                     // their grid's spacing at full detail (m)
   glm::vec3 lo{0}, hi{0};
-  glm::vec2 surface{1, 0};
+  int worldLook = -1;
+  glm::vec3 surface{1, 0, 0};
   bool twoSided = false;  // drawn from either face (not culled)
   void upload(const Geometry& g);
   void free();
@@ -77,6 +78,9 @@ class Renderer {
   /** `fogGlsl`: the fog's function (world/fog.ts's FOG_GLSL, from the bundle); `waterGlsl`: the water's look
    * (world/waterLook.ts's WATER_GLSL), the same both renderers. */
   Renderer(const std::string& fogGlsl, const std::string& waterGlsl);
+  ~Renderer();
+  Renderer(const Renderer&) = delete;
+  Renderer& operator=(const Renderer&) = delete;
   /** The ground heights round the camera, for the water's depth (waterLook.ts groundWindow): `size` by `size`,
    * `step` metres apart from (x0, z0). */
   void setGround(const std::vector<float>& heights, int size, float x0, float z0, float step);
@@ -136,7 +140,7 @@ class Renderer {
   Frame frame_{};
   glm::vec4 planes_[6]{};
   const Program* bound_ = nullptr;
-  glm::vec2 surface_{1, 0};
+  glm::vec3 surface_{1, 0, 0};
   int instanceLook_ = -2;
   void bind(const Program& p);
 };

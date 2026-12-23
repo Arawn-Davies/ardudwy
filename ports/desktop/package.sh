@@ -4,8 +4,8 @@
 #   ports/desktop/package.sh SHARE_DIR
 # Builds the game here (ports/desktop/native.sh), captures the scenery afresh (ports/capture.sh: needs Google
 # Chrome, and no other Vite dev server of this project running), bakes the world if it's changed, puts
-# the world inside (macOS: Ardudwy.app/Contents/Resources/world; elsewhere Ardudwy/world), and zips it as
-# Ardudwy-<platform>.zip. The share's path is given each time, never written into the repo.
+# the world inside (macOS: Annwn.app/Contents/Resources/world; elsewhere Annwn/world), and zips it as
+# Annwn-<platform>.zip. The share's path is given each time, never written into the repo.
 set -e
 share="$1"
 if [ -z "$share" ] || [ ! -d "$share" ]; then
@@ -27,7 +27,7 @@ ports/desktop/native.sh
 ports/capture.sh
 ports/bake.sh
 pkg=ports/desktop/out/package
-if [ -d "$pkg/Ardudwy.app" ]; then data="$pkg/Ardudwy.app/Contents/Resources"; else data="$pkg/Ardudwy"; fi
+if [ -d "$pkg/Annwn.app" ]; then data="$pkg/Annwn.app/Contents/Resources"; else data="$pkg/Annwn"; fi
 # the world, mirrored in (not linked: the zip carries it): exactly the baked one, so a file a re-bake dropped
 # doesn't ride along; then the Mac app signed again, as its contents changed
 if command -v rsync > /dev/null 2>&1; then
@@ -37,12 +37,12 @@ elif command -v robocopy > /dev/null 2>&1; then
 else
   cmake -E copy_directory ports/build/world "$data/world"  # (nothing to mirror with: copied over what's there)
 fi
-if [ -d "$pkg/Ardudwy.app" ]; then codesign --force --deep -s - "$pkg/Ardudwy.app"; fi
-zip="Ardudwy-$platform.zip"
+if [ -d "$pkg/Annwn.app" ]; then codesign --force --deep -s - "$pkg/Annwn.app"; fi
+zip="Annwn-$platform.zip"
 out="ports/desktop/out/$zip"
 # written fresh under its own name, then moved into place (zip -y keeps the bundle's links; no macOS metadata)
 fresh="ports/desktop/out/.$zip.$$"
-(cd "$pkg" && COPYFILE_DISABLE=1 zip -qry "../$(basename "$fresh")" . -x '*.DS_Store' -x '._*')
+(cd "$pkg" && COPYFILE_DISABLE=1 zip -qry "../$(basename "$fresh")" . -x 'Ardudwy.app/*' -x 'Ardudwy/*' -x '*.DS_Store' -x '._*')
 mv -f "$fresh" "$out"
 # onto the share: the latest only, no ._ files left there
 if [ "$platform" = macos ]; then cp -X "$out" "$share/$zip"; else cp "$out" "$share/$zip"; fi

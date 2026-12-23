@@ -42,15 +42,29 @@ test("D steers gradually with the follow camera, mouse adds yaw and aiming keeps
   expect(frame(["lookLeft"]).yaw).toBeCloseTo(aim.yaw);
 });
 
-test("walking after looking around restores a centred view along the movement vector",()=>{
+test("walking preserves the released arrow angle without changing the movement vector",()=>{
   const player=createPlayer(0,0,flat,places);
   const frame=(keysHeld:string[])=>player.step({...still,keysHeld},1/60);
   for(let i=0;i<45;i++) frame(["lookLeft"]);
   const start=frame([]);
   expect(Math.abs(start.camera.x-start.x)).toBeGreaterThan(1);
-  const end=frame(["forward"]);
-  expect(end.camera.x).toBeCloseTo(end.x);
+  let end=start;
+  for(let i=0;i<60;i++) end=frame(["forward"]);
+  expect(end.camera.x-end.x).toBeCloseTo(start.camera.x-start.x);
+  expect(end.camera.z-end.z).toBeCloseTo(start.camera.z-start.z);
   expect(end.x).toBeCloseTo(start.x);
   expect(end.z).toBeLessThan(start.z);
-  expect(end.target.x).toBeCloseTo(end.x);
+  expect(end.target.x-end.x).toBeCloseTo(start.target.x-start.x);
+});
+
+test("releasing the arrows keeps a car camera offset after the stick settles",()=>{
+  const player=createPlayer(0,0,flat,places);
+  const start=player.step({...still,use:true},1/60);
+  expect(start.mode).toBe("drive");
+  let turned=start;
+  for(let i=0;i<30;i++) turned=player.step({...still,keyLookX:1},1/60);
+  expect(Math.abs(turned.yaw-start.yaw)).toBeGreaterThan(0.9);
+  let end=turned;
+  for(let i=0;i<120;i++) end=player.step(still,1/60);
+  expect(end.yaw).toBeCloseTo(turned.yaw);
 });

@@ -6,7 +6,7 @@ game in Chrome, at the ten reference views (`ports/views.json`).
 
 ## macOS: Apple M1 Pro, 2026-12-14
 
-1920×1080 (the web game's render cap). Native: `Ardudwy --bench`, 5 s to settle then 10 s timed per view,
+1920×1080 (the web game's render cap). Native: `Annwn --bench`, 5 s to settle then 10 s timed per view,
 without vsync; "5th pct" is the frame rate the slowest 5% of frames fall below.
 
 | View | OpenGL 4.1 mean fps | OpenGL 4.1 5th pct | ANGLE (Metal) mean fps | ANGLE 5th pct |

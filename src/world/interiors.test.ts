@@ -277,3 +277,27 @@ test("the inner doors stand inside the room on a footprint that isn't convex (a 
     }
   });
 });
+
+test("older packs cannot offer a sliver as an entrance or place the walker across a gap", () => {
+  const thin = { ...house, points: [0,6, 10,6, 10,5.7, 0,5.7] };
+  expect(doorNear(5, 6, [thin])).toBeUndefined();
+  const wing = { ...house, points: [0,6, 10,6, 10,5.3, 2,5.3, 2,5.1, 10,5.1, 10,0, 0,0] };
+  for (const points of [wing.points, [0,0,10,0,10,5.1,2,5.1,2,5.3,10,5.3,10,6,0,6]]) {
+    const b = { ...wing, points };
+    expect(doorNear(5, 6, [b])).toBe(b);
+    const at = stepInside(b);
+    expect(at.z).toBeCloseTo(5.6);
+    expect(keepInside(at.x, at.z, 0.25, points)).toEqual(at);
+  }
+});
+
+test("garden access works on either side of a spatial cell boundary", () => {
+  const home = {...house, points:[0,59,8,59,8,69,0,69], door:[4,69] as [number,number]};
+  const street = [home,...Array.from({length:70},(_,id)=>({...house,id:id+10}))];
+  expect(doorNear(4,58,street)).toBe(home);
+  expect(doorNear(4,70,street)).toBe(home);
+  expect(stepInside(home,{x:4,z:58})).toEqual({x:4,z:60});
+  expect(stepOutside(home,{x:4,z:60}).z).toBeCloseTo(57.8);
+  expect(stepOutside(home,{x:4,z:68}).z).toBeCloseTo(70.2);
+  expect(doorNear(4,58,[{...home,kind:"retail"}])).toBeUndefined();
+});

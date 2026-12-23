@@ -1,4 +1,4 @@
-# Ardudwy: handoff
+# Annwn: handoff
 
 Written 2026-12-12; brought up to date 2026-12-14. State of the project for whoever picks it up
 next, human or agent. `README.md` and the rest of `docs/` cover how to build and play; this covers

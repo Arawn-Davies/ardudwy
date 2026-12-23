@@ -83,12 +83,16 @@ uniform mat4 uViewProj;
 uniform mat4 uModel;
 uniform vec3 uEye;
 out vec3 vNormal;
+#ifdef INSTANCED
+out vec3 vDetailPosition;
+#endif
 out vec3 vColour;
 out vec3 vWorld;
 out float vGlow;
 void main() {
 #ifdef INSTANCED
   mat4 m = uModel * mat4(aM0, aM1, aM2, aM3);
+  vDetailPosition = aPos;
   vColour = aColour * aTint;
 #else
   mat4 m = uModel;
@@ -104,6 +108,9 @@ void main() {
 
 const char* FS = R"(
 in vec3 vNormal;
+#ifdef INSTANCED
+in vec3 vDetailPosition;
+#endif
 in vec3 vColour;
 in vec3 vWorld;
 in float vGlow;
@@ -112,7 +119,7 @@ uniform vec3 uSky;
 uniform vec3 uEye;
 uniform vec3 uFog;    // the fog: extinction at sea level, its scale height, the sea level
 uniform vec3 uLight;  // the sun's strength, the ambient, and the night (0 day to 1 night)
-uniform vec2 uSurface; // roughness and metallic fraction
+uniform vec3 uSurface; // roughness, metallic fraction and close detail pattern
 uniform vec2 uMat;    // the material: its opacity, and 1 if unlit (as three.js's MeshBasicMaterial: flames, smoke)
 // what the surface is made of (src/world/materials.ts), laid on by world position as the web game's photo.ts
 // and surfaces.ts do: a photograph (0 none, 1 from above, 2 from all sides), or else a surface detail
@@ -156,6 +163,14 @@ void main() {
   vec3 n = normalize(vNormal);
   if (!gl_FrontFacing) n = -n;  // (a two-sided surface seen from behind, lit as three.js lights it)
   vec3 base = vColour;
+#ifdef INSTANCED
+  if (uSurface.z > 7.5 && uSurface.z < 8.5) {
+    outColour = vec4(pow(vColour,vec3(1.0/2.2)),uMat.x*contactOpacity(vDetailPosition.xz));
+    return;
+  }
+  float surfaceLight = uSurface.z > 0.5 ? closeDetail(vDetailPosition, uSurface.z) : 1.0;
+  base *= surfaceLight;
+#endif
   float dist = length(vWorld - uEye);
 #ifdef ERYRI
   float rough = max(uSurface.x, 0.20);  // (the roughness: three.js's 1 where nothing says)
@@ -180,7 +195,7 @@ void main() {
     float near = 1.0 - smoothstep(60.0, 260.0, dist);
     vec3 photo = laid(uPhotoColour, p, w, uPhoto).rgb;
     float b = dot(photo, vec3(0.299, 0.587, 0.114));
-    vec3 tone = uPhotoTone == 1 ? vec3(b * uPhotoK.w * 1.1) : mix(photo, vec3(b), uPhotoK.y) * uPhotoK.w;
+    vec3 tone = uPhotoTone == 1 ? vec3(b * uPhotoK.w * 1.1) * grassLight(base, photo, b, vWorld.xz, uTime, n.y) : mix(photo, vec3(b), uPhotoK.y) * uPhotoK.w;
 #ifdef ERYRI
     // as photo.ts: broad changes of hue and exposure, the tone kept in range; the cliff's rock on steep ground;
     // the mask's occlusion darkening and its roughness
@@ -279,7 +294,11 @@ void main() {
   }
 #endif
   // lit windows after dark
-  lit += vGlow * uLight.z * vec3(1.0, 0.72, 0.38) * 0.9;
+  float emission = vGlow * uLight.z;
+#ifdef INSTANCED
+  if (uSurface.z > 8.5) emission *= surfaceLight;
+#endif
+  lit += emission * vec3(1.0, 0.72, 0.38) * 0.9;
   if (uWater == 1) lit = waterShade(vColour, vWorld, uEye, uSun, uSky, uLight.x, uLight.y, uTime, vWorld.y - groundUnder(uGround, uGroundK, vWorld.xz));
   if (uMat.y > 0.5) lit = vColour;
   // haze and fog as the air makes them (world/fog.ts): thicker low down, exponential with distance
@@ -328,11 +347,17 @@ void main() {
   float fine = texture(uCloud, uv * 2.76 + uWind * 0.5).r;
   float density = body * 0.78 + fine * 0.22;
   float edge = 0.59 - uAir.y * 0.46;
-  float cloud = smoothstep(edge - 0.045, edge + 0.09, density);
+  // Integrate a second, higher slice along the view ray. Thin fringes
+  // transmit sunlight while the denser core shades the lower deck.
+  float upper = texture(uCloud, uv - d.xz * 0.023 + uWind * 0.14).r;
+  float depth = max(0.0, density - edge + 0.035) + 0.58 * max(0.0, upper - edge);
+  float cloud = 1.0 - exp(-15.0 * depth);
   float light = clamp(0.54 + 3.1 * (body - texture(uCloud, uv + uSolar.xz * 0.014).r)
                       - 1.45 * (density - edge) + uSolar.y * 0.36, 0.0, 1.0);
   vec3 cloudColour = mix(vec3(0.24, 0.31, 0.40), vec3(1.02, 1.0, 0.974), light);
-  cloudColour *= 1.0 - 0.46 * overcast;
+  cloudColour *= (1.0 - 0.46 * overcast) * (1.0 - 0.36 * smoothstep(0.04, 0.38, depth));
+  float rim = 4.0 * cloud * (1.0 - cloud);
+  cloudColour += vec3(1.0, 0.91, 0.75) * rim * pow(toward, 14.0) * (1.0 - overcast);
   cloudColour = mix(cloudColour, cloudColour * vec3(1.21, 0.69, 0.48), sunset);
   cloudColour = mix(vec3(0.007, 0.011, 0.024) * (0.5 + light), cloudColour, day);
   sky = mix(sky, cloudColour, cloud * smoothstep(0.0, 0.16, y));
@@ -391,6 +416,15 @@ unsigned compile(unsigned kind, const char* src, bool instanced = false, bool er
 
 }  // namespace
 
+Renderer::~Renderer() {
+  for (const Program* p : {&plain_, &instanced_, &plainE_, &instancedE_})
+    if (p->id) glDeleteProgram(p->id);
+  if (skyProgram_) glDeleteProgram(skyProgram_);
+  if (skyVao_) glDeleteVertexArrays(1, &skyVao_);
+  if (cloud_) glDeleteTextures(1, &cloud_);
+  if (ground_) glDeleteTextures(1, &ground_);
+}
+
 Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl) : fs_(fogGlsl + waterGlsl + FS) {
   plain_ = make(false, false);
   instanced_ = make(true, false);
@@ -403,7 +437,7 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
     Program p;
     p.id = glCreateProgram();
     glAttachShader(p.id, compile(GL_VERTEX_SHADER, VS, instanced, eryri));
-    glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, fs_.c_str(), false, eryri));
+    glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, fs_.c_str(), instanced, eryri));
     glLinkProgram(p.id);
     int ok = 0;
     glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
@@ -579,7 +613,7 @@ void Renderer::bind(const Program& p) {
 void Renderer::use(const Program& p) {
   bind(p);
   glUniformMatrix4fv(p.viewProj, 1, GL_FALSE, glm::value_ptr(frame_.viewProjRel));
-  glUniform2f(p.surface, 1, 0);
+  glUniform3f(p.surface, 1, 0, 0);
   glUniform3fv(p.sun, 1, glm::value_ptr(frame_.sunDir));
   glUniform3fv(p.sky, 1, glm::value_ptr(frame_.sky));
   glUniform3fv(p.eye, 1, glm::value_ptr(frame_.eye));
@@ -626,7 +660,7 @@ void Renderer::begin(const Frame& f, int width, int height) {
   // persistent per program, including across instanced and plain draws.
   bound_ = nullptr;
   instanceLook_ = -2;
-  surface_ = glm::vec2(1, 0);
+  surface_ = glm::vec3(1, 0, 0);
   use(*instancedP_);
   use(*plainP_);
   look(*plainP_, -1);
@@ -756,7 +790,7 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
   bind(*instancedP_);
   if (instancedP_->surface >= 0 && surface_ != m.shape.surface) {
     surface_ = m.shape.surface;
-    glUniform2fv(instancedP_->surface, 1, glm::value_ptr(surface_));
+    glUniform3fv(instancedP_->surface, 1, glm::value_ptr(surface_));
   }
   if (lk != instanceLook_) {
     look(*instancedP_, lk);

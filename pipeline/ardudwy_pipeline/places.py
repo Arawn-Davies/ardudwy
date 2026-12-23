@@ -137,4 +137,39 @@ def build_places(places_snap: dict, osm_snap: dict, cfg) -> dict:
             # named on the map too, at the middle of its bounds (no settlement names it: it's out on the morfa)
             xs, zs = flat[0::2], flat[1::2]
             out_places.append({"name": tags["name"], "kind": kind, "x": round((min(xs) + max(xs)) / 2, 2), "z": round((min(zs) + max(zs)) / 2, 2)})
-    return {"source": "OpenStreetMap", "licence": "ODbL-1.0", "places": out_places, "areas": areas}
+    return {"source": "OpenStreetMap", "licence": "ODbL-1.0", "places": out_places, "areas": areas,
+            "streets": street_index(osm_snap["ways"], cfg.origin_e, cfg.origin_n)}
+
+
+def street_index(ways, origin_e=0, origin_n=0):
+    """Keep a point on the longest section of each named street per neighbourhood."""
+    from math import hypot
+
+    groups = {}
+    for way in ways:
+        tags = way["tags"]
+        name = tags.get("name")
+        pts = way["points"]
+        if not name or not tags.get("highway") or len(pts) < 2:
+            continue
+        lengths = [hypot(x-u, y-v) for (x, y), (u, v) in zip(pts, pts[1:])]
+        length = sum(lengths)
+        remaining = length / 2
+        for i, size in enumerate(lengths):
+            if size and remaining <= size:
+                x, y = pts[i]
+                u, v = pts[i+1]
+                x = round(x + (u-x)*remaining/size - origin_e, 2)
+                z = round(origin_n - y - (v-y)*remaining/size, 2)
+                entries = groups.setdefault(name, [])
+                for j, (old, a, b) in enumerate(entries):
+                    if hypot(x-a, z-b) < 800:
+                        if length > old:
+                            entries[j] = (length, x, z)
+                        break
+                else:
+                    entries.append((length, x, z))
+                break
+            remaining -= size
+    return [{"name": name, "kind": "street", "x": x, "z": z}
+            for name, entries in groups.items() for _, x, z in entries]

@@ -1,3 +1,4 @@
+import { Matrix4, type BatchedMesh } from "three";
 import { expect, test } from "vitest";
 import type { WorldManifest } from "./manifest";
 import { loadWorld } from "./world";
@@ -52,20 +53,32 @@ test("with only the sectors near you held, the ground beyond them is the far lev
   expect(world.groundHeight(4001, 1)).toBeCloseTo(40, 1); // the far level
 });
 
-test("a tile's far stand-in is hidden while its sector is held, and shown again when it's let go", async () => {
-  const world = await loadWorld(far, "world/", farFetch([]), { x: 0, z: 0 }, { sectorRadius: 0, batchCoarse: true });
-  const farOf = (k: string) => world.group.getObjectByName(`tile:${k}:far`)!;
-  expect(farOf("0_0").visible).toBe(false);
-  expect(world.group.getObjectByName("tile:0_0:coarse")).toBeDefined();
-  expect(farOf("1000_0").visible).toBe(true);
-  expect(world.group.getObjectByName("tile:1000_0:coarse")).toBeUndefined();
+test.each([false, true])("batchCoarse=%s, a tile's far stand-in is hidden while its sector is held, and shown again when it's let go", async (batchCoarse) => {
+  const world = await loadWorld(far, "world/", farFetch([]), { x: 0, z: 0 }, { sectorRadius: 0, batchCoarse });
+  // Batched markers stay outside the scene. Inspect the actual draw instances.
+  const tile = (tx: number, kind: "far" | "coarse") => {
+    if (!batchCoarse) return world.group.getObjectByName(`tile:${tx}_0:${kind}`);
+    const matrix = new Matrix4();
+    for (const object of world.group.children) {
+      if (object.name !== `tile:${kind}`) continue;
+      const batch = object as BatchedMesh;
+      for (let i = 0; i < batch.instanceCount; i++) {
+        batch.getMatrixAt(i, matrix);
+        if (matrix.elements[12] === tx * far.tileSize) return { visible: batch.getVisibleAt(i) };
+      }
+    }
+  };
+  expect(tile(0, "far")?.visible).toBe(false);
+  expect(tile(0, "coarse")).toBeDefined();
+  expect(tile(1000, "far")?.visible).toBe(true);
+  expect(tile(1000, "coarse")).toBeUndefined();
   world.update(4002, 2);
   for (let i = 0; i < 5; i++) await settle();
-  expect(farOf("1000_0").visible).toBe(false);
-  expect(world.group.getObjectByName("tile:1000_0:coarse")).toBeDefined();
+  expect(tile(1000, "far")?.visible).toBe(false);
+  expect(tile(1000, "coarse")).toBeDefined();
   expect(world.groundHeight(4001, 1)).not.toBeCloseTo(40, 1);
-  expect(farOf("0_0").visible).toBe(true);
-  expect(world.group.getObjectByName("tile:0_0:coarse")).toBeUndefined();
+  expect(tile(0, "far")?.visible).toBe(true);
+  expect(tile(0, "coarse")).toBeUndefined();
   expect(world.groundHeight(41, 1)).toBeCloseTo(40, 1);
 });
 

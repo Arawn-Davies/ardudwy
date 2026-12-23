@@ -73,6 +73,10 @@ export type Character = {
 export type View = { x: number; z: number; y: number; yaw: number; pitch: number };
 
 export type Region = {
+  gardens?: import("../world/gardens").GardenRow[];
+  railProfile?: import("../world/railBed").RailProfile;
+  railCuttings?: {x:number; z:number; halfWidth:number; halfLength:number; height:number}[];
+  infill?: { id:number; base:number; top:number; points:number[]; kind:string }[];
   api: typeof REGION_API;
   /** Lower-case letters, digits and dashes: its pack's folder, and its world's under public/regions/. */
   id: string;
@@ -87,11 +91,15 @@ export type Region = {
   bridgeDatum: number;
   /** Where a new game's camera starts. */
   start: View;
-  /** The regions reached from this one, by air (src/region/travel.ts): past an edge, arriving on approach to theirs. */
+  /** Tower centres in world metres, aligned with the road deck. */
+  suspensionSpans?: import("../world/spanGrade").Span[];
   /** Landmarks drawn from the engine's own models (src/world/landmarks.ts), each where it stands (world metres,
    * facing `heading`), in place of the map's building(s) `replaces` (OSM ids: their footprints stay solid). */
   landmarks?: { model: "clockTower" | "maidOfHarlech"; x: number; z: number; heading?: number; replaces?: number[] }[];
+  /** The regions reached from this one, by air (src/region/travel.ts): past an edge, arriving on approach to theirs. */
   neighbours?: Neighbour[];
+  /** Console destination names for the on-foot spawn, primary name first. */
+  teleportNames?: string[];
   /** Where the native ports put you down in a new game (a street, not the camera's view): the view's, if not given. */
   walkStart?: { x: number; z: number };
   /** What it says that names its places: the loading screen's lines by language, Welsh (or another language)

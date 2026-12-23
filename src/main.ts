@@ -1,3 +1,7 @@
+import { gardens, gardenSolids } from "./world/gardens";
+import { closeDetail } from "./render/closeDetail";
+import { contactShade } from "./render/contactShade";
+import { branchTracks } from "./world/branchTracks";
 import { vehicleZoom } from "./camera/zoom";
 import { createLocomotion } from "./npc/locomotion";
 import { garageMenu, readGarage } from "./player/garage";
@@ -16,11 +20,12 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { clockText, holdWeather, lightingAt, newWeather, placeStreetLights, stepClock, stepWeather, sunAt } from "./world/sky";
 import { parseStartView } from "./camera/startView";
 import { gameWallet, saveGames, gameMenu } from "./game/saveGames";
-import { parseSave, serialiseSave } from "./save";
+import { savedIn, serialiseSave, type SaveState } from "./save";
 import { STARTING_CASH, dropCash } from "./items/cash";
 import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/dealers";
 import { ROUTE_COLOUR, createMinimap, type MapMarker } from "./ui/minimap";
 import { playCrossing } from "./ui/crossingScene";
+import { suspensionBridge } from "./world/suspensionBridge";
 import { LANDMARK_MODELS } from "./world/landmarks";
 import { arrived, distanceText, routePoints, strayed, toggleWaypoint, wayDue } from "./ui/waypoint";
 import { routeBetween } from "./npc/busroute";
@@ -82,7 +87,7 @@ import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "./world/obstacles";
-import { buildInterior, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
+import { buildInterior, doorDistance, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import { type Building, isShopName } from "./world/buildings";
 import { type Plan, floorLevel, floorUnder } from "./world/storeys";
@@ -98,7 +103,7 @@ import { ERYRI_SHADOW, cloudsFor, skyLightScale } from "./render/atmosphere";
 import { meadow } from "./world/meadow";
 import { photoMemory } from "./world/photo";
 import { windTime } from "./world/grove";
-import { type Engine, GRAPHICS_KEY, type Graphics, PRESETS, takeFallbackNote, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
+import { type Engine, GRAPHICS_KEY, type Graphics, takeFallbackNote, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf, withPreset } from "./ui/graphics";
 import { CAR_POUND, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
 import { type GodState, keepIntact, keepNitrous } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
@@ -140,7 +145,7 @@ import { buildGodMode as buildGodModePage } from "./game/godMenu";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "./game/talk";
 import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf } from "./game/wakeUp";
 import { loadWorld } from "./world/world";
-import { region } from "./region/active";
+import { PACKS, destinations, region, walkingStart } from "./region/active";
 import { type Neighbour, TRAVEL_KEY, approach, carried as carriedHere, carry, leaving } from "./region/travel";
 
 const WORLD_URL = region().worldPath; // (the region's world, under public/regions/)
@@ -200,6 +205,12 @@ async function start(): Promise<void> {
   // ?e=&n=&h=&heading=&pitch= in the address starts the camera somewhere else
   const START = parseStartView(window.location.search, manifest.origin, DEFAULT_START);
   const canvas = document.getElementById("view") as HTMLCanvasElement;
+  let captureFrame = false;
+  window.addEventListener("keydown", e => {
+    if (e.code !== "F10" || e.repeat) return;
+    e.preventDefault();
+    captureFrame = true;
+  }, {capture:true});
   // anti-aliasing is done after the scene (the effect composer's samples, set by the graphics settings), not on the canvas too.
   // Depth: reversed, into the effects pass's float depth buffer, wherever the browser can (it keeps the
   // precision 80 km off that the view needs); logarithmic only where it can't, or when the scene is drawn
@@ -348,6 +359,7 @@ async function start(): Promise<void> {
   scene.add(figure);
   figure.traverse((o) => (o.castShadow = true));
   const locomotion = createLocomotion(player);
+  let glideTime = 0;
   let stroke = 0; // swimming: where its arms are in the stroke
   const lastFigure = new THREE.Vector3(NaN, 0, 0);
   const carMesh = buildCarMesh();
@@ -367,6 +379,8 @@ async function start(): Promise<void> {
   nitroBar.append(nitroLabel, nitroTrack);
   document.body.append(nitroBar);
   scene.add(carMesh);
+  const carShade = contactShade(scene,true);
+  const footShade = contactShade(scene,false);
   // You, at the wheel: right-hand drive, seen through the glass while driving.
   const driver = buildHumanFigure(4242, true, true);
   let showCabin: (enclosed:boolean)=>void;
@@ -482,6 +496,7 @@ async function start(): Promise<void> {
     (x, z) => (roadIndex && onRoad(x, z, roadIndex) ? ROAD_SURFACE : GROUND_SURFACE),
     (x, z, feet) => (indoors ? -Infinity : topUnder(x, z, feet, airTops)), // (the castle's wall-walk, a roof)
   );
+  if (region().infill?.length) manifest.attribution.push("Contains Ordnance Survey data © Crown copyright and database right 2026.");
   const overlay = createOverlay(manifest.attribution);
   controls.setTell((text) => overlay.say(text));
   {
@@ -558,6 +573,11 @@ async function start(): Promise<void> {
   // everything in range of the start, built before the first frame (shadows are set as each piece is built)
   streamChunks(world.chunks, START.x, START.z, gfx.distance, Infinity);
   // the region's landmarks, drawn from the engine's models where they stand (Leicester's Clock Tower)
+  for (const span of region().suspensionSpans ?? []) {
+    const bridge = suspensionBridge(span, world.groundHeight);
+    scene.add(bridge);
+    freeze(bridge);
+  }
   for (const l of region().landmarks ?? []) {
     const make = LANDMARK_MODELS[l.model];
     if (!make) continue;
@@ -798,7 +818,7 @@ async function start(): Promise<void> {
       // indoors, E is only ever the door
       const me = controls.player();
       if (me.y > indoors.plan.floor0 + 1 || !doorNear(me.x, me.z, [indoors.building])) return true;
-      const out = stepOutside(indoors.building);
+      const out = stepOutside(indoors.building, me);
       leaveIndoors();
       controls.respawn(out.x, out.z);
       return true;
@@ -831,7 +851,7 @@ async function start(): Promise<void> {
       const ownD = own ? Math.hypot(own.x - me.x, own.z - me.z) : Infinity;
       // (at a front door as the traffic goes by, E is the door: only a car nearer than the door is taken)
       const door = doorNear(me.x, me.z, world.buildings);
-      const doorD = door?.door ? Math.hypot(door.door[0] - me.x, door.door[1] - me.z) : Infinity;
+      const doorD = door?.door ? doorDistance(door, me) : Infinity;
       let best = -1;
       let bestD = STEAL_REACH;
       trafficPoses.forEach((p, k) => {
@@ -926,7 +946,7 @@ async function start(): Promise<void> {
     controls.setIndoors(b.points);
     // (the hill a house on a steep plot holds back: not drawn up through its rooms)
     world.setGroundCut({ points: b.points, floor: plan?.floor0 ?? (b as { floor?: number }).floor ?? b.base });
-    const at = stepInside(b);
+    const at = stepInside(b, me);
     controls.respawn(at.x, at.z);
     overlay.say(furnished.arrival);
     return true;
@@ -1311,13 +1331,20 @@ async function start(): Promise<void> {
   let onBus: number | undefined; // the coach or bus you're riding (its index)
   let busRoute: BusStop[] = []; // the stops in the order the coast road passes them
   let busesSentTo = -1; // minutes into the day the bus timetable has been sent out up to
+  const builtTiles = new Set(manifest.tiles.map((t) => `${t.tx}_${t.tz}`));
+  /** Whether the ground at (x, z) is in, at its full detail (or the world has none there). */
+  const groundIn = (x: number, z: number) => {
+    const tx = Math.floor(x / manifest.tileSize), tz = Math.floor(z / manifest.tileSize);
+    return !builtTiles.has(`${tx}_${tz}`) || world.detailed(tx, tz);
+  };
+  const showGardens = gardens(scene,region().gardens ?? [],world.groundHeight,groundIn);
+  let nearbyTracks: ReturnType<typeof branchTracks> | undefined;
   fetch(`${WORLD_URL}railway.json`)
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`railway.json: ${r.status}`))))
     .then((j) => {
       if (!hasRailway(j)) return; // (a region with no railway: its file's line empty)
       // only the stations in the built world (the line runs on south, to Dyffryn and beyond, off the map)
-      const built = new Set(manifest.tiles.map((t) => `${t.tx}_${t.tz}`));
-      const r = trimRailway(parseRailway(j), (x, z) => built.has(`${Math.floor(x / manifest.tileSize)}_${Math.floor(z / manifest.tileSize)}`));
+      const r = trimRailway(parseRailway(j), (x, z) => builtTiles.has(`${Math.floor(x / manifest.tileSize)}_${Math.floor(z / manifest.tileSize)}`));
       rail = r;
       trainService = createTrainService(r, (x, z) => world.railHeight(x, z), (car) => scene.add(car));
       trains = trainService.trains;
@@ -1326,6 +1353,7 @@ async function start(): Promise<void> {
       // the line's bridges (Pont Briwet): the ground follows their decks, so the track and trains cross them
       const bridgesOfLine = (j as { bridges?: number[][] }).bridges ?? [];
       if (bridgesOfLine.length) world.addBridges(bridgesOfLine.map((points) => ({ points, width: 6 })), "rail");
+      nearbyTracks = branchTracks(scene,j,ground,groundIn);
       world.setRailLine(r.points); // (a footbridge or a road over the line: lifted clear of the trains)
       // the track (trackMesh.ts): ballast, sleepers and two rails along every road: the line, each passing
       // loop's other road, the sidings
@@ -1336,6 +1364,7 @@ async function start(): Promise<void> {
         g.computeVertexNormals();
         const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: colour, roughness: rough, metalness: metal, side: THREE.DoubleSide }));
         m.receiveShadow = true;
+        if (pos === track.ballast) closeDetail(m.material,"ballast");
         m.name = "railway";
         scene.add(m);
       };
@@ -1350,6 +1379,7 @@ async function start(): Promise<void> {
         q.setFromAxisAngle(up, sl.heading);
         sleepers.setMatrixAt(i, m4.compose(new THREE.Vector3(sl.x, sl.y, sl.z), q, one));
       });
+      closeDetail(sleepers.material,"sleeper");
       sleepers.receiveShadow = true;
       scene.add(sleepers);
       // platforms and stations: a raised slab, a shelter and the name on a sign
@@ -1526,6 +1556,7 @@ async function start(): Promise<void> {
     .then((j) => {
       places = parsePlaces(j);
       minimap.setPlaces(places.places);
+      if (Array.isArray(j.streets)) minimap.setSearchStreets(parsePlaces({places:j.streets,areas:[]}).places);
     })
     .catch((e) => console.warn(e));
   let district = "";
@@ -1798,9 +1829,16 @@ async function start(): Promise<void> {
   const baseFov = camera.fov;
   let aimZoom = 1;
 
+  // Initialise the view before walking, restoring a save or arriving from
+  // another region. Otherwise a coordinate link respawns at the origin.
+  camera.position.set(START.x, Math.max(START.y, world.groundHeight(START.x, START.z) + 20), START.z);
   // Carry on where you left off, unless the address asks to start somewhere.
   const asked = /[?&](e|n)=/.test(window.location.search);
-  const saved = asked ? undefined : parseSave(localStorage.getItem(games.key));
+  const game = asked ? undefined : games.current();
+  // (saved in another region: all of you, but not where you were: src/save.ts)
+  const { state: saved, here: placed = false } = game ? savedIn(game, region().id) : {};
+  /** Your car where you left it in the other regions. */
+  const elsewhere: NonNullable<SaveState["elsewhere"]> = { ...saved?.elsewhere };
   const garage = readGarage(saved?.garage ?? {kind:carKindFor(Math.random())});
   carKind = garage.kind;
   let appearance = appearanceFrom(saved?.appearance);
@@ -1818,7 +1856,7 @@ async function start(): Promise<void> {
     showCabin = driverDetail(driver.group,appearance);
   };
   redrawOutfit();
-  // arriving from another region, by air (src/region/travel.ts): what you carry, taken up once
+  // arriving from another region (src/region/travel.ts): how, taken up once
   const arriving = (() => {
     try {
       const c = carriedHere(sessionStorage.getItem(TRAVEL_KEY), region().id, Date.now());
@@ -1829,7 +1867,11 @@ async function start(): Promise<void> {
     }
   })();
   if (saved) {
-    controls.restore(saved);
+    if (placed) controls.restore(saved);
+    else if (saved.car) {
+      const { car: _car, ...now } = controls.snapshot();
+      controls.restore({ ...now, car: saved.car });
+    }
     combat.restore(saved);
     for (const [id, n] of Object.entries(saved.stash ?? {})) habit.stash[id as SubstanceId] = n;
     if (saved.sanity !== undefined) habit.sanity = saved.sanity;
@@ -1859,20 +1901,20 @@ async function start(): Promise<void> {
   // unless the address asks for a height to look from (?h=: a view, not a game)
   if (!/[?&]h=/.test(window.location.search) && controls.mode() === "fly") controls.respawn(camera.position.x, camera.position.z);
   // a new game starts at the health centre (the start view's spot was the castle's ward, the car parked in it)
-  if (!saved && !asked && !arriving)
+  if (!placed && !asked && !arriving)
     void placesReady.then(() => {
       const start = hospitalWake() ?? nearbyStreet();
       controls.respawn(start.x, start.z);
-      controls.bringCar(); // (and your car with you, on the road there: not left where the start view was)
+      if (!saved?.car) controls.bringCar(); // (and your car with you, on the road there: not left where the start view was)
     });
-  // on your way to another region: this one isn't saved again (you'd come back in the air past its edge; its last
-  // save stands, and what you carry goes with you)
+  // on your way to another region, or another game: not saved again (you'd come back in the air past the edge, or it
+  // would be written over)
   let travelling = false;
   const save = (verify = false) => {
     if (travelling) return false;
     try {
-      const state = serialiseSave({ version: 1, garage, appearance, ...savedControls(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
-      localStorage.setItem(games.key, state);
+      const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...savedControls(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
+      games.keep(state);
       if (verify) games.keepGod(god);
       return !verify || localStorage.getItem(games.key) === state;
     } catch {
@@ -1880,6 +1922,39 @@ async function start(): Promise<void> {
     }
   };
   setInterval(save, 2000);
+  // (back to a page you travelled from, kept by the browser as you left it: read again, with the game as it is now)
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted && travelling) window.location.reload();
+  });
+  /** The other regions whose worlds are here to go to: looked for at the start, and again when one's refused. */
+  const reachable = new Set([region().id]);
+  const lookFor = async (id: string) => {
+    try {
+      const r = await fetch(`${PACKS[id].worldPath}manifest.json`, { method: "HEAD" });
+      // (a server that answers anything missing with the game's own page hasn't got it)
+      if (r.ok && !r.headers.get("content-type")?.includes("html")) reachable.add(id);
+    } catch {
+      /* not reached: not gone to */
+    }
+  };
+  for (const { id } of destinations) if (id !== region().id) void lookFor(id);
+  const canReach = (id: string) => {
+    if (!reachable.has(id)) void lookFor(id);
+    return reachable.has(id);
+  };
+  const openRegion = (id: string) => window.location.assign(`${window.location.pathname}?region=${encodeURIComponent(id)}`);
+  /** Set off for region `to`: the game kept whole (it's read there), and how you arrive handed over. False, and you
+   * stay, if that region's world isn't here or the game couldn't be kept. */
+  const setOff = (to: string, how: { kind: string; out: number; height: number }): boolean => {
+    if (travelling || !canReach(to) || !save(true)) return false;
+    try {
+      sessionStorage.setItem(TRAVEL_KEY, carry({ from: region().id, to, ...how }, Date.now()));
+    } catch {
+      return false;
+    }
+    travelling = true;
+    return true;
+  };
   window.addEventListener("pagehide", () => save());
 
   // Settings, the pause menu, and controllers (wired or Bluetooth, through the Gamepad API).
@@ -1928,7 +2003,7 @@ async function start(): Promise<void> {
     redrawOutfit();
   });
   gameMenu(menu.model, games, () => save(true), () => god,
-    r => window.location.assign(window.location.pathname + "?region=" + encodeURIComponent(r)), () => true);
+    r => { travelling = true; openRegion(r); }, canReach);
   menu.onClose(() => {
     if (!connectedPad()) void canvas.requestPointerLock?.();
   });
@@ -2022,6 +2097,17 @@ async function start(): Promise<void> {
   // The command console: ` or / opens it
   const consoleUi = createConsole((line) =>
     runCommand(line, {
+      travelTo: (to) => {
+        if (region().id === to) {
+          leaveEverything();
+          controls.respawn(walkingStart().x,walkingStart().z);
+          controls.bringCar();
+          return true;
+        }
+        if (!setOff(to, { kind: "walk", out: 0, height: 0 })) return false;
+        openRegion(to);
+        return true;
+      },
       teleport: (x, z) => {
         leaveEverything();
         controls.respawn(x, z);
@@ -2241,7 +2327,7 @@ async function start(): Promise<void> {
     // cycles through the five presets; from custom settings it starts again at ultra low
     ui.cycle<PresetName | "custom">("Preset", [...PRESET_NAMES], (v) => v, () => presetOf(gfx), (v) => {
       if (v === "custom") return;
-      gfx = { ...PRESETS[v], frameCap: gfx.frameCap, adaptive: gfx.adaptive }; // (the frame rate limit stays as it was)
+      gfx = withPreset(gfx, v);
       applyGraphics();
     });
     ui.note("A preset sets everything below; change any one and it becomes custom.");
@@ -2750,15 +2836,16 @@ async function start(): Promise<void> {
       : f.key.charAt(0).toUpperCase() + f.key.slice(1);
     overlay.showError(`${what} failed to load: ${f.reason}`);
   }
-  camera.position.set(START.x, Math.max(START.y, world.groundHeight(START.x, START.z) + 20), START.z);
 
   let last = performance.now();
   let frames = 0;
   let windowStart = last;
   // Everything solid besides buildings: walls, fences and hedges (not where the map has one across a road),
   // tree trunks, lampposts, the things outside front doors, and station shelters
+  const gardenFences = gardenSolids(region().gardens ?? []);
   const solidThings = () => {
     const parts = worldSolidParts(world, manifest.tileSize);
+    parts.fences.push(...gardenFences);
     obstacles = buildObstacleIndex([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids], SOLID_CHUNK);
     hopIndex = { ...obstacles, except: new Set(parts.fences) }; // (the same cells, the fences passed over)
   };
@@ -2780,6 +2867,7 @@ async function start(): Promise<void> {
   /** solidThings, its index made a slice a frame. */
   const solidThingsSpread = async () => {
     const parts = worldSolidParts(world, manifest.tileSize);
+    parts.fences.push(...gardenFences);
     await nextFrame();
     const next = await indexSpread([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids]);
     obstacles = next;
@@ -3339,10 +3427,10 @@ async function start(): Promise<void> {
       skyUniforms.cloudDensity.value = clouds.density;
       world.setRoadWetness(light.rain);
     }
-    if (groundCover) {
-      windTime.value += dt * (1 + light.rain); // (the grass and leaves sway, more in the rain)
-      groundCover(camera.position, !indoors);
-    }
+    showGardens(camera.position.x,camera.position.z);
+    nearbyTracks?.(camera.position.x,camera.position.z);
+    windTime.value += dt * (1 + light.rain); // (the grass and leaves sway, more in the rain)
+    groundCover?.(camera.position, !indoors);
     // the water's light and time, and the ground under it round the camera (for its depth)
     WATER.uTime.value = now / 1000; // (seconds, as the native clock and the boats)
     WATER.uWaterSun.value.set(SUN_DIR.x, Math.max(SUN_DIR.y, 0.05), SUN_DIR.z).normalize();
@@ -3762,7 +3850,8 @@ async function start(): Promise<void> {
     } else if (riding || boating >= 0) {
       player.seat(); // (sat in your seat on the train, or in a boat)
     } else {
-      locomotion(dx,dz,dt,camera.rotation.x,mouseAiming || padAiming || adsAmount>0.01 || combatClock<firingUntil,controls.heading());
+      if (controls.parachuting()) player.glide(glideTime += dt);
+      else locomotion(dx,dz,dt,camera.rotation.x,mouseAiming || padAiming || adsAmount>0.01 || combatClock<firingUntil,controls.heading());
     }
     const peopleNear = figures.update(
       pedestrians,
@@ -3774,6 +3863,9 @@ async function start(): Promise<void> {
       dt,
     );
     renderer.info.reset();
+    const carY=carMesh.position.y, footY=figure.position.y;
+    carShade(carMesh,world.floorHeight,!cycling,roadIndex,carBody.scale);
+    footShade(figure,world.floorHeight,controls.mode()==="walk" && !controls.swimming(),roadIndex);
     const preview = portrait();
     if (preview) {
       mannequin.rotation.y = preview.angle;
@@ -3799,6 +3891,21 @@ async function start(): Promise<void> {
       }
     }
 
+    // Read the composited WebGL frame before the browser discards it. Keeping
+    // preserveDrawingBuffer off avoids a copy on every ordinary frame.
+    if (captureFrame) {
+      captureFrame = false;
+      canvas.toBlob(blob => {
+        if (!blob) return;
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "Annwn-" + Date.now() + ".png";
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      });
+    }
+    carMesh.position.y=carY;
+    figure.position.y=footY;
     frames++;
     if (now - windowStart >= 500) {
       const ms = (now - windowStart) / frames;
@@ -3816,21 +3923,12 @@ async function start(): Promise<void> {
   // the splash (index.html) fades out once the world is up and the first frame is drawn
   const splash = document.getElementById("splash");
   let splashGone = false;
-  // Arriving from another region: what you carried, and you in the air on approach to its airfield (else, with no
+  // Arriving from another region: you in the air on approach to its airfield (else, with no
   // runway, at its start)
   if (arriving)
     try {
-    if (arriving.appearance) {
-      appearance = arriving.appearance;
-      redrawOutfit();
-    }
-    wallet.cash = arriving.cash;
-    combat.setWanted(arriving.wanted);
-    clock.minutes = arriving.minutes;
-    clock.day = arriving.day;
-    weather.kind = weather.next = arriving.weather as typeof weather.kind;
     const home = world.airfield && region().airfield ? homeField(world.airfield, region().airfield!.at) : world.airfield;
-    const a = approach(home?.runways ?? [], arriving.out, arriving.height); // (the region's own airfield: Llanbedr, not RAF Valley)
+    const a = arriving.kind === "walk" ? undefined : approach(home?.runways ?? [], arriving.out, arriving.height); // (the region's own airfield: Llanbedr, not RAF Valley)
     const kind = (arriving.kind in AIRCRAFT ? arriving.kind : "light") as Aircraft["kind"];
     if (a) {
       wheelOut({ x: a.x, z: a.z, heading: a.heading, kind });
@@ -3839,7 +3937,14 @@ async function start(): Promise<void> {
       ownPlane = craft;
       controls.setPiloting();
       overlay.say(`${region().names.en}: on approach. W/S throttle · ↑/↓ pitch · A/D roll and steer`);
-    } else controls.respawn(region().start.x, region().start.z);
+    } else {
+      const at = arriving.kind === "walk" ? walkingStart() : region().start;
+      controls.respawn(at.x,at.z);
+      if (arriving.kind === "walk") {
+        controls.bringCar();
+        delete elsewhere[arriving.from]; // (your car's come with you)
+      }
+    }
     } catch (e) {
       // (an arrival that goes wrong never stops the game: you're put down at the region's start)
       console.error("arriving", e);
@@ -3847,17 +3952,19 @@ async function start(): Promise<void> {
       controls.respawn(region().start.x, region().start.z);
     }
   /** Past this region's edge towards a neighbour, in the air: the screen fades, where you're going said, and the
-   * other region opened, what you carry handed over. */
+   * other region opened. */
+  let refusedAt = -Infinity; // (you can't go: said now and then, not every frame past the edge)
   const leaveFor = (n: Neighbour) => {
-    travelling = true;
-    try {
-      sessionStorage.setItem(TRAVEL_KEY, carry({ appearance, from: region().id, to: n.region, cash: wallet.cash, wanted: combat.view().wanted, minutes: clock.minutes, day: clock.day ?? 0, weather: weather.blend >= 1 ? weather.kind : weather.next, kind: ownPlane.kind, out: n.arrive.out, height: n.arrive.height }, Date.now()));
-    } catch {
-      // (no session storage: you arrive with nothing carried, a new game there)
+    if (!setOff(n.region, { kind: ownPlane.kind, ...n.arrive })) {
+      if (performance.now() - refusedAt > 10_000) {
+        refusedAt = performance.now();
+        overlay.say(t("You can't fly on: the next region isn't here, or your game couldn't be saved."));
+      }
+      return;
     }
     // the fade, the flight between over the clouds (crossing.ts), then the other region
     playCrossing((lang() === "cy" && n.scene.cy) || n.scene.en, n.leave.edge === "west" ? -1 : 1, () =>
-      window.location.assign(`${window.location.pathname}?region=${encodeURIComponent(n.region)}`),
+      openRegion(n.region),
     );
   };
   const frameDue = createFrameCap();

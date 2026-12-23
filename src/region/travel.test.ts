@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { startRegion } from "./active";
 import { type Neighbour, approach, carried, carry, leaving } from "./travel";
 
 const east: Neighbour = { region: "leicestershire", leave: { edge: "east", at: 36000 }, arrive: { out: 6000, height: 450 }, scene: { en: "Flying east" } };
@@ -27,16 +28,24 @@ test("you arrive on approach to the longest runway: out along its line, up, head
   expect(approach([], 6000, 450)).toBeUndefined();
 });
 
-test("what you carry across (money, wanted level, the time, the weather, the plane) is taken up only by where it's going, and soon", () => {
+test("how you arrive is taken up only by where you're going, and soon (all else is in the one save)", () => {
   const now = 1_000_000;
-  const going = { from: "gogledd-cymru", to: "leicestershire", cash: 420, wanted: 2, minutes: 600, day: 20807, weather: "rain", kind: "light", out: 6000, height: 450 };
+  const going = { from: "gogledd-cymru", to: "leicestershire", kind: "light", out: 6000, height: 450 };
   const text = carry(going, now);
   expect(carried(text, "leicestershire", now + 2000)).toEqual(going);
   expect(carried(text, "gogledd-cymru", now + 2000)).toBeUndefined(); // (meant for the other)
   expect(carried(text, "leicestershire", now + 10 * 60_000)).toBeUndefined(); // (stale: a page opened later)
   expect(carried("not json", "leicestershire", now)).toBeUndefined();
   expect(carried(null, "leicestershire", now)).toBeUndefined();
-  expect(carried(JSON.stringify({ to: "leicestershire", at: now, cash: "lots" }), "leicestershire", now)).toBeUndefined();
+  expect(carried(JSON.stringify({ to: "leicestershire", at: now, kind: "light", out: "far" }), "leicestershire", now)).toBeUndefined();
+});
+
+test("the game opens in the region it was saved in, unless the address says where", () => {
+  expect(startRegion("", "leicestershire").id).toBe("leicestershire");
+  expect(startRegion("?region=gogledd-cymru", "leicestershire").id).toBe("gogledd-cymru");
+  expect(startRegion("?e=258000&n=331000", "leicestershire").id).toBe("gogledd-cymru"); // (a link to a place in the default)
+  expect(startRegion("", null).id).toBe("gogledd-cymru");
+  expect(startRegion("", "atlantis").id).toBe("gogledd-cymru");
 });
 
 test("the expanded Welsh map stays playable through Wrecsam and transfers beyond its east edge",async()=>{

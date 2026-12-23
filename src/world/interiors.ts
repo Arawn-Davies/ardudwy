@@ -1,6 +1,7 @@
+import { WALKER_RADIUS } from "../player/walker";
 import { around, spatialCells } from "./spatialCells";
 import * as THREE from "three";
-import { type Building, rectangleOf, roofOf } from "./buildings";
+import { type Building, gardenEntrance, rectangleOf, roofOf } from "./buildings";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { type Opening, facadeLayout } from "./facades";
 import { STOREY, type Stairs, floorLevel, planOf } from "./storeys";
@@ -76,16 +77,40 @@ export function keepInside(x: number, z: number, radius: number, points: number[
   return p;
 }
 
-const nearbyDoors = spatialCells<Building>(64, (b) => b.door ? around(b.door[0], b.door[1], DOOR_REACH) : undefined);
+const nearbyDoors = spatialCells<Building>(64, (b) => {
+  if (!b.door) return;
+  const [x,z] = b.door;
+  const other = gardenEntrance(b)?.door;
+  if (!other) return around(x,z,DOOR_REACH);
+  return {x0:Math.min(x,other[0])-DOOR_REACH, x1:Math.max(x,other[0])+DOOR_REACH,
+    z0:Math.min(z,other[1])-DOOR_REACH, z1:Math.max(z,other[1])+DOOR_REACH};
+});
+
+function nearestEntrance(b: Building, at?: Pt) {
+  if (!at) return b;
+  const rear = gardenEntrance(b);
+  if (!rear) return b;
+  return distanceTo(at,rear)<distanceTo(at,b) ? rear : b;
+}
+
+function distanceTo(at: Pt, b: Building) {
+  return Math.hypot(b.door![0]-at.x,b.door![1]-at.z);
+}
+
+export function doorDistance(b: Building, at: Pt) {
+  return distanceTo(at, nearestEntrance(b,at));
+}
 
 /** The building whose door is within reach of (x, z), if any. */
 export function doorNear(x: number, z: number, buildings: Building[]): Building | undefined {
   let best: Building | undefined;
   let bestD = DOOR_REACH;
+  const at = {x,z};
   for (const b of nearbyDoors(buildings, x, z)) {
     if (!b.door) continue;
-    const d = Math.hypot(b.door[0] - x, b.door[1] - z);
-    if (d <= bestD) {
+    const entrance = nearestEntrance(b,at);
+    const d = distanceTo(at,entrance);
+    if (d <= bestD && entryPoint(entrance)) {
       best = b;
       bestD = d;
     }
@@ -99,15 +124,39 @@ function doorNormal(b: Building): Pt & { dx: number; dz: number } {
   return { x: w.nx, z: w.nz, dx, dz };
 }
 
-/** Where you stand on coming in: a metre inside the door. */
-export function stepInside(b: Building): Pt {
+// Older packs contain doors on lean-tos and narrow returns. Check the
+// actual clearance only when the door first comes within reach. Sector
+// eviction releases the cached point along with its building.
+const entries = new WeakMap<Building, Pt | null>();
+
+function entryPoint(b: Building): Pt | null {
+  const cached = entries.get(b);
+  if (cached !== undefined) return cached;
   const n = doorNormal(b);
-  return { x: n.dx + n.x * 1.0, z: n.dz + n.z * 1.0 };
+  const poly = corners(b.points);
+  let last: Pt | null = null;
+  // Follow the inward normal from the threshold. Stop at the first
+  // obstruction so a concave footprint cannot put us in another wing.
+  for (let step = 0; step <= 7; step++) {
+    const depth = (3 + step) / 10;
+    const x = n.dx + n.x * depth, z = n.dz + n.z * depth;
+    if (!inside(poly, x, z) || nearestWall(poly, x, z).d < WALKER_RADIUS) break;
+    last = { x, z };
+  }
+  entries.set(b, last);
+  return last;
+}
+
+/** Stand up to a metre inside a reachable doorway. */
+export function stepInside(b: Building, from?: Pt): Pt {
+  const at = entryPoint(nearestEntrance(b,from));
+  if (!at) throw new Error("No clearance inside building " + b.id);
+  return { ...at };
 }
 
 /** Where you stand on going out: just outside the door. */
-export function stepOutside(b: Building): Pt {
-  const n = doorNormal(b);
+export function stepOutside(b: Building, from?: Pt): Pt {
+  const n = doorNormal(nearestEntrance(b,from));
   return { x: n.dx - n.x * 1.2, z: n.dz - n.z * 1.2 };
 }
 
@@ -230,6 +279,7 @@ export function buildInterior(
   const layout = facadeLayout(b, groundHeight);
   const openings: (Opening & { door: boolean })[] = [
     ...layout.windows.filter((w) => w.y0 < ceilY).map((w) => ({ ...w, door: false })),
+    ...(layout.rear ? [{ ...layout.rear, door: true }] : []),
     ...(layout.door ? [{ ...layout.door, door: true }] : []),
   ];
 
@@ -371,7 +421,7 @@ export function buildInterior(
   panes.name = "panes";
   room.add(panes);
   if (layout.door) {
-    const door = new THREE.Mesh(pane([layout.door]), doorMaterial()); // a solid panelled door
+    const door = new THREE.Mesh(pane(layout.rear ? [layout.door,layout.rear] : [layout.door]), doorMaterial()); // a solid panelled door
     (door.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
     door.name = "door";
     room.add(door);
@@ -393,7 +443,7 @@ export function buildInterior(
       const len = Math.hypot(c.x - a.x, c.z - a.z);
       const mid = { x: (a.x + c.x) / 2, z: (a.z + c.z) / 2 };
       const fromFront = b.door ? Math.hypot(mid.x - b.door[0], mid.z - b.door[1]) : 0;
-      if (len < 2) continue;
+      if (len < 2 || i === layout.rear?.wall) continue;
       const score = len + fromFront * 0.5;
       if (score > bestScore) {
         bestScore = score;
@@ -502,6 +552,7 @@ function furnish(
   const wood = new THREE.MeshStandardMaterial({ color: 0x6e4a2c, roughness: 0.7 });
   const cloth = new THREE.MeshStandardMaterial({ color: 0x55606e, roughness: 1 });
   const steel = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.5, metalness: 0.3 });
+  const rear = gardenEntrance(b)?.door;
   const door = b.door ? { x: b.door[0], z: b.door[1] } : undefined;
 
   /** A box `w` along the building, `d` across, `h` high, centred at local (a, b). */
@@ -514,6 +565,7 @@ function furnish(
       const [cx, , cz] = r.at(a + (sa * w) / 2, bb + (sb * d) / 2, 0);
       if (!inside(poly, cx, cz)) return;
     }
+    if (rear && Math.hypot(x-rear[0],z-rear[1]) < 1.6) return;
     if (door && Math.hypot(x - door.x, z - door.z) < 1.6) return; // keep the doorway clear
     const half = Math.hypot(w, d) / 2;
     for (const p of poly) if (Math.hypot(p.x - x, p.z - z) < half * 0.5) return;

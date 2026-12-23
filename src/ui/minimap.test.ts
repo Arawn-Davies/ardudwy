@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { BAKE_PIXELS, mapImageFits, toMap } from "./minimap";
+import { BAKE_PIXELS, foundRange, mapImageFits, toMap } from "./minimap";
 
 test("the player is at the middle of the map", () =>
   expect(toMap(100, -50, { x: 100, z: -50 }, 300, 200)).toEqual({ px: 100, py: 100 }));
@@ -68,4 +68,10 @@ test("past the map's edges its edge is carried on (the sea goes on out to sea, n
   calls.length = 0;
   drawCarried(g, { width: 100, height: 50 }, 10, 5, 20, 20, 40, 40);
   expect(calls).toEqual([[10, 5, 20, 20, 0, 0, 40, 40]]); // (inside it: just the picture)
+});
+
+test("a place found is shown close in where its streets are loaded, else from where the whole map's picture is used", () => {
+  const roads = [{ points: [0, 0, 100, 0], name: "High Street", kind: "residential", width: 5 }] as Parameters<typeof foundRange>[0];
+  expect(foundRange(roads, { x: 50, z: 20 })).toBe(450);
+  expect(foundRange(roads, { x: 30000, z: 20 })).toBe(BIG_DETAIL_BELOW);
 });

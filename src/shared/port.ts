@@ -1,3 +1,7 @@
+import { gardens, gardenSolids } from "../world/gardens";
+import { infillBlocks } from "./infill";
+import { contactShade } from "../render/contactShade";
+import { branchTracks } from "../world/branchTracks";
 import { createWalkSteering } from "../player/walkSteering";
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
 import { createLocomotion } from "../npc/locomotion";
@@ -33,6 +37,8 @@ import { DEFAULT_SETTINGS, KEY_TILT, KEY_TURN, MOUSE_LOOK, SETTINGS_KEY, padX, p
 import { addOptions, createMenuModel } from "../ui/menuModel";
 import { adaptiveScale } from "../ui/adaptiveScale";
 import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeVideo, nativeVideoFailed, parseNativeVideo } from "../ui/nativeVideo";
+import { alignSpans } from "../world/spanGrade";
+import { suspensionBridge } from "../world/suspensionBridge";
 import * as THREE from "three";
 import type { Road } from "../world/roads";
 import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeStranded, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
@@ -84,7 +90,7 @@ import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pub
 import { CRIME } from "../combat/wanted";
 import { type Mind, treeFor } from "../npc/dialogue";
 import { type Building, parseBuildings } from "../world/buildings";
-import { doorNear, keepInside, stepInside, stepOutside } from "../world/interiors";
+import { doorDistance, doorNear, keepInside, stepInside, stepOutside } from "../world/interiors";
 import { type Plan, floorUnder } from "../world/storeys";
 import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "../world/rooms";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "../game/talk";
@@ -92,7 +98,7 @@ import { PRICES, dealerOffer } from "../items/dealers";
 import { type Tree, choose as chooseLine } from "../npc/dialogue";
 import { gameWallet, saveGames, gameMenu } from "../game/saveGames";
 import { GOD_DEFAULTS, keepIntact, keepNitrous, type GodState } from "../game/god";
-import { parseSave, serialiseSave, type SaveState } from "../save";
+import { savedIn, serialiseSave, type SaveState } from "../save";
 import { buildGodMode } from "../game/godMenu";
 import { runCommand } from "../game/runCommand";
 import { dropCash } from "../items/cash";
@@ -114,10 +120,16 @@ import { buildCarMesh, driverPlace, turnCarWheels, setCarPaint, setCarShape } fr
 import { nitroFov, showNitro } from "../player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor } from "../player/carKinds";
 import { type RoadIndex, buildRoadIndex, onRoad } from "../world/roadIndex";
-import { region } from "../region/active";
+import { region, walkingStart } from "../region/active";
 
 export { look };
 /** The fog's GLSL (world/fog.ts): the native shader uses the very same function. */
+export const RAIL_PROFILE = JSON.stringify(region().railProfile ?? []);
+export const RAIL_CUTTINGS = JSON.stringify(region().railCuttings ?? []);
+export { GRASS_LIGHT_GLSL } from "../render/grassLight";
+import { CLOSE_DETAIL_GLSL as patterns } from "../render/closeDetail";
+import { CONTACT_GLSL } from "../render/contactShade";
+export const CLOSE_DETAIL_GLSL = patterns + CONTACT_GLSL;
 export { FOG_GLSL } from "../world/fog";
 export { WATER_GLSL } from "../world/waterLook";
 export { loadingLine } from "../ui/loading";
@@ -131,6 +143,7 @@ let decks: Decks | undefined;
 /** Read the bake's decks.json. */
 export function setDecks(json: unknown): void {
   decks = json && typeof json === "object" ? decksFromJson(json as Record<string, number[]>) : undefined;
+  alignSpans(decks?.road, region().suspensionSpans);
 }
 /** The host's floor (a 2 m grid: too coarse for a footbridge 1.5 m wide, whose edges it let you sink through),
  * with every deck exactly where there is one. */
@@ -256,29 +269,39 @@ let leftForAnother = false;
 let travelDir = 1;
 /** What's said as you go ("Flying east to Leicestershire"): named over the flight between. */
 let travelText = "";
-/** Taken once by the host: what you carry, going to another region (carry: "to" names it); "" if you're not going. */
+/** Set off for region `to`: the game kept whole (it's read there), then how you arrive left for the host. False, and
+ * you stay, if that region's world isn't here or the game couldn't be kept. */
+function setOff(to: string, how: { kind: string; out: number; height: number }, text: string): boolean {
+  if (leftForAnother || (installedRegions && !installedRegions.has(to)) || !saveGame(true)) return false;
+  leftForAnother = true; // (not saved again: you'd come back in the air past the edge)
+  travelOut = carry({ from: region().id, to, ...how }, Date.now());
+  travelDir = region().neighbours?.find((n) => n.region === to)?.leave.edge === "west" ? -1 : 1;
+  travelText = text;
+  return true;
+}
+/** When you were last told you can't leave (not every frame past the edge). */
+let refusedAt = -Infinity;
+/** Taken once by the host: how you arrive, going to another region (carry: "to" names it); "" if you're not going. */
 export function travelPending(): string {
   const out = travelOut;
   travelOut = "";
   return out;
 }
 /** Put you on approach in the air (set by createPlayer). */
+let parkAtStart = () => {};
 let arriveFlying: (c: Carried) => boolean = () => false;
-/** Arriving from another region: what was carried (the host hands over what it kept), taken up if it's for here and
- * fresh: your money, wanted level, the time, the weather; and you in the air on approach to this region's airfield.
+/** Arriving from another region (the game loaded already): what the host handed over, taken up if it's for here and
+ * fresh: you at its start with your car, or in the air on approach to its airfield.
  * False if there was nothing to take up, or nowhere to arrive (you're left where you'd have been). */
 export function arrive(text: string): boolean {
   const c = carriedFor(text, region().id, Date.now());
   if (!c) return false;
-  if (!arriveFlying(c)) return false;
-  if (c.appearance) dressPlayer(c.appearance);
-  wallet.cash = c.cash;
-  combat?.setWanted(c.wanted);
-  if (skyClock) {
-    skyClock.minutes = c.minutes;
-    skyClock.day = c.day;
-  }
-  if (skyWeather) skyWeather.kind = skyWeather.next = c.weather as typeof skyWeather.kind;
+  if (c.kind === "walk") {
+    if (!you) return false;
+    you.controls.respawn(walkingStart().x,walkingStart().z);
+    parkAtStart();
+    delete elsewhere[c.from]; // (your car's come with you)
+  } else if (!arriveFlying(c)) return false;
   return true;
 }
 
@@ -457,6 +480,8 @@ const kept = (key: string): string | null => {
   }
 };
 const games = saveGames(region().id, { getItem: kept, setItem: keep });
+/** Your car where you left it in the other regions (src/save.ts). */
+let elsewhere: NonNullable<SaveState["elsewhere"]> = {};
 const garage = readGarage();
 let parked = () => false;
 let selectCar: (k:CarKind)=>void = () => {};
@@ -489,19 +514,26 @@ export function saveGame(verify = false) {
   if (leftForAnother) return; // (on your way to another region: this one's last save stands, as the web game's)
   if (!you || !combat) return;
   const weather = skyWeather ? (skyWeather.blend >= 1 ? skyWeather.kind : skyWeather.next) : undefined;
-  const state = serialiseSave({ version: 1, garage, appearance, ...you.snapshot(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), minutes: skyClock?.minutes, day: skyClock?.day, weather });
-  keep(games.key, state);
+  const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...you.snapshot(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), minutes: skyClock?.minutes, day: skyClock?.day, weather });
+  games.keep(state);
   if (verify) games.keepGod(god);
   return !verify || kept(games.key) === state;
 }
 
 /** Carry on where you left off, if there's a game saved (once you, the town and the sky are made): where you are, if so. */
 export function loadGame(): [number, number] | null {
-  const saved = parseSave(kept(games.key));
-  if (!saved || !you) return null;
+  const game = games.current();
+  if (!game || !you) return null;
+  const { state: saved, here } = savedIn(game, region().id);
+  elsewhere = { ...saved.elsewhere };
   if (saved.garage) { Object.assign(garage,saved.garage); selectCar(garage.kind); }
   if (saved.appearance) dressPlayer(saved.appearance);
-  you.restore(saved);
+  // (saved in the other region: you stay where this one starts you, your car where you last left it here)
+  if (here) you.restore(saved);
+  else if (saved.car) {
+    const { car: _car, boat: _boat, ...now } = you.snapshot();
+    you.restore({ ...saved, ...now, car: saved.car });
+  }
   combat?.restore(saved);
   for (const [id, n] of Object.entries(saved.stash ?? {})) habit.stash[id as SubstanceId] = n;
   if (saved.sanity !== undefined) habit.sanity = saved.sanity;
@@ -516,6 +548,7 @@ export function loadGame(): [number, number] | null {
     you.say(t(`You come round at ${w.name}.`));
     return [w.x, w.z];
   }
+  if (!here) return null;
   // you start on your feet, on the ground (saved in the free camera, it came up flying), as the web game's
   if (saved.mode === "fly") {
     you.controls.respawn(saved.camera.x, saved.camera.z);
@@ -639,11 +672,15 @@ function followWaypoint(you: { x: number; z: number }, dt: number, say: (text: s
 /** The traffic and the roads, once the town's made (for taking cars, and the car's grip on the road). */
 let town: { traffic: ReturnType<typeof createTraffic>; roadIndex: RoadIndex } | undefined;
 /** The town's roads given again (a sector come or gone): set once the town's made. */
-let townSetRoads: (roads: Road[]) => void = () => {};
+let townSetRoads: (roads: Road[]) => Generator<void> = function* () {};
+let townRefresh: Generator<void> | undefined;
 let ramming = false; // driving an indestructible car (God Mode): it rams the traffic (ramTraffic), the traffic isn't solid to it
 
 /** Things that move, drawn by the port: built from the web game's own models (your figure, your car). */
 const movers = new THREE.Group();
+let showGardens: ReturnType<typeof gardens> | undefined;
+let nearbyHouses: ReturnType<typeof infillBlocks> | undefined;
+let nearbyTracks: ReturnType<typeof branchTracks> | undefined;
 /** The fireballs and the smoke off the fires (world/explosions.ts, the web game's), drawn with the movers. */
 const explosions = createExplosions((o) => movers.add(o), (o) => movers.remove(o));
 /** The boats at their moorings (boats/boatSystem.ts, the web game's), drawn with the movers; made the first time asked. */
@@ -663,6 +700,9 @@ const moverBaked = new Map<number, THREE.Color>(); // each mover's colour when i
  * mesh's world matrix), grouped by shape.
  */
 export function moversFrame(camX = NaN, camZ = NaN) {
+  if (!mannequin?.visible) nearbyTracks?.(camX,camZ);
+  if (!mannequin?.visible) showGardens?.(camX,camZ);
+  if (!mannequin?.visible) nearbyHouses?.(camX,camZ);
   cullX = camX;
   cullZ = camZ;
   movers.updateMatrix();
@@ -878,11 +918,18 @@ function nearSector(key: string): boolean {
   const dz = Math.max(j * size - z, 0, z - (j + 1) * size);
   return dx * dx + dz * dz <= 1400 ** 2;
 }
+/** Whether the ground at (x, z) is in: its sector's been read (or the world has none there). */
+function groundIn(x: number, z: number): boolean {
+  if (!sectorSet) return true;
+  const i = Math.floor(x / sectorSet.size), j = Math.floor(z / sectorSet.size), key = `${i}_${j}`;
+  return heldSectors.has(key) || pendingSectors.has(key) || decoding.has(key) || stagedSectors.has(key) || !sectorSet.exists(i, j);
+}
 /** The bake's sectors.json, and how far round you to hold them (metres). */
 export function setSectors(json: string, radius: number): number {
   const j = JSON.parse(json) as { size: number; list: [number, number][] };
   sectorCentre = undefined;
   stagedSectors.clear();
+  townRefresh = undefined;
   sectorSet = new SectorSet(j.size, j.list, radius);
   // the held sectors' indices, empty till the first comes
   obstacles = buildObstacleIndex([], SECTOR_BUCKET);
@@ -890,6 +937,16 @@ export function setSectors(json: string, radius: number): number {
   airTops = buildTopIndex([], [], SECTOR_BUCKET);
   buildingObstacles = buildObstacleIndex([], SECTOR_BUCKET);
   spans = new Map();
+  const gardenFences = gardenSolids(region().gardens ?? []);
+  addToIndex(obstacles,gardenFences);
+  for (const f of gardenFences) hopObstacles.except!.add(f);
+  const houses = region().infill ?? [];
+  const footprints = houses.map(b=>b.points);
+  addToIndex(obstacles,footprints);
+  addToIndex(buildingObstacles,footprints);
+  addTops(airTops,footprints,houses.map(b=>b.top));
+  for (const b of houses) spans.set(b.points,{bottom:-Infinity,top:b.top});
+  nearbyHouses = houses.length ? infillBlocks(movers,houses) : undefined;
   return j.list.length;
 }
 /** Moving to (x, z): the sectors for the host to read now, and those to let go, as JSON {fetch, drop} of keys. */
@@ -972,6 +1029,12 @@ export function addSector(key: string, solids: ArrayBuffer, decksJson: string, r
  */
 export function sectorWork(ms: number): boolean {
   const until = Date.now() + (ms > 0 ? ms : Infinity);
+  // Finish one snapshot before publishing the next. Each subsystem swaps
+  // its complete index, without rebuilding every system in the same frame.
+  while (townRefresh) {
+    if (townRefresh.next().done) townRefresh = undefined;
+    if (ms > 0 && Date.now() >= until) return false;
+  }
   for (const [key, decoder] of decoding) {
     for (;;) {
       if (Date.now() >= until) return false;
@@ -1039,7 +1102,7 @@ export function relayerSectors(tileSize: number): void {
   const m = mergeScenery([...heldSectors.values()]);
   setDecks(m.decks);
   setBuildings({ buildings: m.buildings });
-  if (townPeople) townSetRoads(m.roads);
+  if (townPeople) townRefresh = townSetRoads(m.roads);
   else townRoads = m.roads;
 }
 
@@ -1069,12 +1132,14 @@ const deadzone = (v: number) => (Math.abs(v) < settings.deadzone ? 0 : (v - Math
 export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJson: unknown, language: Lang = "en") {
   indoors = undefined; // (a new player starts outdoors, wherever the last was left)
   const floorAt = onDecks(hostFloor);
+  showGardens = gardens(movers,region().gardens ?? [],floorAt,groundIn);
   useLang(language);
   const places: Places = parsePlaces(placesJson);
   const walker: Walker = { pos: { x, y: floorAt(x, z), z } as Walker["pos"], vy: 0, grounded: true };
   let yaw = 0;
   let orbit = 0;
   let pitch = -0.15;
+  let keyOrbit = 0;
   let lookRound = 0; // how far round from the car's heading you're looking, when driving
   let mode: "walk" | "drive" | "pilot" | "fly" = "walk";
   const flyAt = new THREE.Vector3(); // the free camera, flying
@@ -1101,6 +1166,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   figure.group.add(canopy);
   const locomotion = createLocomotion(figure);
   let swimming = false; // out of your depth (swimFloor): the figure swims
+  let glideTime = 0;
   let stroke = 0; // where its arms are in the stroke
   let heldId = "";
   let timetable: string | undefined; // the timetable, while it's up
@@ -1125,6 +1191,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const carBody = carMesh.getObjectByName("shell")!; // (its nitrous flames are on it)
   let nitroZoom = 1; // the view's widening, burning nitrous
   movers.add(carMesh);
+  const carShade = contactShade(movers,true);
+  const footShade = contactShade(movers,false);
   const driver = buildHumanFigure(4242, true, true);
   let showCabin: (enclosed:boolean)=>void;
   const preview = buildHumanFigure(4242, true, true).group;
@@ -1533,6 +1601,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     say(`${region().names.en}: ${t("on approach.")}`);
     return true;
   };
+  parkAtStart = () => { parkNear(walkingStart().x, walkingStart().z, false); };
   const carStart = { x: car.x, z: car.z };
   settleCar = () => {
     if (mode !== "drive" && car.x === carStart.x && car.z === carStart.z) parkNear(walker.pos.x, walker.pos.z, true);
@@ -1706,7 +1775,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const me0 = walker.pos;
       if (indoors) {
         if (me0.y > indoors.plan.floor0 + 1 || !doorNear(me0.x, me0.z, [indoors.building])) return;
-        const out = stepOutside(indoors.building);
+        const out = stepOutside(indoors.building, me0);
         leaveIndoors();
         walker.pos.x = out.x;
         walker.pos.z = out.z;
@@ -1807,7 +1876,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     // a car in the traffic, nearer than your own: haul the driver out and take it (at a front door as the
     // traffic goes by, E is the door: only a car nearer than the door is taken, as the web game's)
     const doorAt = mode === "walk" && !indoors ? doorNear(me.x, me.z, buildings) : undefined;
-    const doorD = doorAt?.door ? Math.hypot(doorAt.door[0] - me.x, doorAt.door[1] - me.z) : Infinity;
+    const doorD = doorAt?.door ? doorDistance(doorAt, me) : Infinity;
     const poses = town?.traffic.poses() ?? [];
     let best = -1;
     let bestD = STEAL_REACH;
@@ -1844,7 +1913,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const f = furnishRoom(b, (px, pz) => floorAt(px, pz), pubNames.get(b.id), clockNow);
         movers.add(f.room);
         indoors = { building: b, room: f.room, plan: f.plan, people: f.people, pub: f.pub };
-        const at = stepInside(b);
+        const at = stepInside(b, me0);
         walker.pos.x = at.x;
         walker.pos.z = at.z;
         walker.pos.y = f.plan.floor0;
@@ -2152,9 +2221,14 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       // the arrow keys, as the web game's: at their own rates, not the stick's (and not by the sensitivity)
       const orbiting = (pad.brake ?? 0) < 0.5 && mode === "walk" && !riding && !boatSeat && onBus === undefined && ads < 0.01;
       if (!orbiting) steerWalk(0,0,0,dt);
-      if (!orbiting || lx || ly || pad.mouseX || pad.mouseY) orbit = 0;
+      if (mode !== "drive") keyOrbit = 0;
+      if (!orbiting) orbit = 0;
+      else if (lx || ly || pad.mouseX || pad.mouseY) {
+        yaw += orbit;
+        orbit = 0;
+      }
       if (pad.keyLookX || pad.keyLookY) {
-        if (mode === "drive") lookRound -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
+        if (mode === "drive") keyOrbit -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
         else if (orbiting) orbit -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
         else yaw -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
         pitch = Math.max(-1.5, Math.min(1.5, pitch - (pad.keyLookY ?? 0) * KEY_TILT * dt));
@@ -2217,12 +2291,11 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // past this region's edge towards a neighbour, in the air: going (the host takes what you carry, and goes)
         if (!leftForAnother && !plane.grounded && !plane.wrecked) {
           const n = leaving(region().neighbours ?? [], plane.x, plane.z, true);
-          if (n && (!installedRegions || installedRegions.has(n.region))) {
-            leftForAnother = true;
-            travelOut = carry({ appearance, from: region().id, to: n.region, cash: wallet.cash, wanted: combat?.view().wanted ?? 0, minutes: skyClock?.minutes ?? 600, day: skyClock?.day ?? 0, weather: skyWeather?.kind ?? "clear", kind: plane.kind, out: n.arrive.out, height: n.arrive.height }, Date.now());
-            travelDir = n.leave.edge === "west" ? -1 : 1;
-            travelText = (language === "cy" && n.scene.cy) || n.scene.en;
-            say(travelText);
+          const text = n && ((language === "cy" && n.scene.cy) || n.scene.en);
+          if (n && setOff(n.region, { kind: plane.kind, ...n.arrive }, text!)) say(text!);
+          else if (n && clockNow - refusedAt > 10) {
+            refusedAt = clockNow;
+            say(t("You can't fly on: the next region isn't here, or your game couldn't be saved."));
           }
         }
         let ev = stepAircraft(plane, tow ? { throttle: 0, pitch: 0, roll: 0, yaw: 0 } : { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: -(pad.rudder ?? 0), nitro: pad.run }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
@@ -2281,7 +2354,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // look about with the right stick; it swings back behind when let go
         lookRound = lx ? lookRound - lx * speed * dt : lookRound * Math.max(0, 1 - dt * 2);
         pitch = Math.min(0.2, Math.max(-0.7, pitch - ly * speed * dt));
-        yaw = car.heading + lookRound;
+        yaw = car.heading + keyOrbit + lookRound;
         const distance = CHASE_DISTANCE * zoom.car.step(dt);
         if (inside) {
           const seat = driver.group.position;
@@ -2320,11 +2393,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           const side = orbiting && !wheelOpen && !talking && !ordering && !downed
             ? Number(!!pad.keysHeld?.includes("right")) - Number(!!pad.keysHeld?.includes("left")) : 0;
           const walk = steerWalk(side,deadzone(pad.moveX),-deadzone(pad.moveY),dt);
-          if ((walk.forward || walk.right) && !pad.keyLookX && !pad.keyLookY) orbit = 0;
           yaw += walk.yaw;
           const [right, forward] = impairment.move(walk.right,walk.forward,dt);
           swimming = !indoors && swimHere(walker.pos.x, walker.pos.z).swimming;
-          stepWalker(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere);
+          stepWalker(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, parachute, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere);
           // coming down too hard on your feet hurts, and from high enough it kills
           const hit = fallDamage(walker.landed ?? 0);
           if (hit > 0) combat?.hurt(hit, clockNow, "Fell");
@@ -2434,11 +2506,14 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         figure.swim(stroke);
       } else {
         figure.group.position.set(me.x, me.y, me.z);
-        locomotion(dx,dz,dt,pitch,!orbiting || you!.attack,yaw);
+        if (parachute) figure.glide(glideTime += dt);
+        else locomotion(dx,dz,dt,pitch,!orbiting || you!.attack,yaw);
       }
       carMesh.position.set(car.x, car.y, car.z);
       if (!cycling) turnCarWheels(carMesh, car.speed * dt, car.steerAngle);
       carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean));
+      carShade(carMesh,floorAt,!cycling,town?.roadIndex,carBody.scale);
+      footShade(figure.group,floorAt,!swimming && !riding && !boatSeat && !parachute,town?.roadIndex);
       // pedalling (as the web game's): the cranks turned by the distance ridden, the rider's feet on them
       if (cycling && mode === "drive") {
         const ridden = Math.abs(car.speed) * dt;
@@ -2594,6 +2669,7 @@ export function createTrains(railJson: unknown, hostFloor: FloorAt) {
         }
     return best >= 0 ? h[best + 2] : floorAt(x, z);
   };
+  nearbyTracks = branchTracks(movers,railJson,railHeight,groundIn);
   trainService = createTrainService(rail, railHeight, (car) => movers.add(car));
   railway = rail;
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
@@ -2679,6 +2755,14 @@ export function command(line: string): string {
   const me = you;
   const fight = combat;
   return runCommand(line, {
+    travelTo: (to,label) => {
+      if (region().id === to) {
+        me.controls.respawn(walkingStart().x,walkingStart().z);
+        parkAtStart();
+        return true;
+      }
+      return setOff(to, { kind: "walk", out: 0, height: 0 }, label);
+    },
     teleport: (x, z) => me.controls.respawn(x, z),
     spots: () => [
       ...me.places.places,
@@ -2812,7 +2896,7 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
   const aboutPage = model.makePage("about", "About & Credits");
   model.uiFor(aboutPage).note(about);
   let restart = "";
-  gameMenu(model, games, () => !!saveGame(true), () => god, r => { restart = r; }, r => worlds.split(" ").includes(r));
+  gameMenu(model, games, () => !!saveGame(true), () => god, r => { restart = r; leftForAnother = true; }, r => worlds.split(" ").includes(r));
   const portrait = characterMenu(model, () => appearance, dressPlayer);
   garageMenu(model,garage,habit,()=>parked(),k=>selectCar(k));
   model.linkLast("Controls…", "controls");
@@ -2879,13 +2963,15 @@ const PEOPLE_REFRESH = 0.5;
 /** Meshes lit after dark by the web game's own clock (trainService), which natively glow by the shader's night. */
 const GLOWS_AFTER_DARK = new Set(["ceilingLights", "trainWindows"]);
 /** A shape to draw many of: its arrays, colour (sRGB hex) and whether it glows after dark. */
-type Shape = { roughness: number; metalness: number; name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array; twoSided?: number };
+type Shape = { look: string; detailKind: number; roughness: number; metalness: number; name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array; twoSided?: number };
 const shapeOf = (m: THREE.InstancedMesh, glow = 0): Shape => meshShape(m, glow);
 export function meshShape(m: THREE.Mesh, glow = 0): Shape {
   const g = m.geometry.index ? m.geometry : m.geometry;
   const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
   return {
     name: m.name,
+    look: mat?.userData?.worldLook ?? "",
+    detailKind: mat?.userData?.detailKind ?? 0,
     roughness: mat?.roughness ?? 1,
     metalness: mat?.metalness ?? 0,
     position: g.getAttribute("position").array as Float32Array,
@@ -2922,6 +3008,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
   townPeople = people;
   const traffic = createTraffic(roads, (x, z, y) => floorAt(x, z, y));
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
+  // Runtime scenery also works with existing packs. Share the mover distance cull.
+  for (const span of region().suspensionSpans ?? []) movers.add(suspensionBridge(span, ground));
   placeBikesNow(roads, ground);
   // the lamps' pools of light after dark (the web game's textured ones, as rings: lampPools.ts)
   const pools = createLampPools((o) => movers.add(o), ground);
@@ -2979,15 +3067,21 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
     };
   }
   town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
-  townSetRoads = (next: Road[]) => {
+  townSetRoads = function* (next: Road[]) {
     townRoads = next;
     buildReservoirZone();
+    yield;
     people.setRoads(next);
     resetHospitals(); // (the sectors held changed: their hospitals with them)
+    yield;
     traffic.setRoads(next);
+    yield;
     placeBikesNow(next, ground);
+    yield;
     pools.setRoads(next);
+    yield;
     loot?.hold(next, buildings, (b) => floorLevel(b as Building, floorAt)); // (and what lies on them, and in their houses)
+    yield;
     town = { traffic, roadIndex: buildRoadIndex(next, 256) };
   };
 

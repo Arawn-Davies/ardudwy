@@ -207,3 +207,19 @@ test("close-up features follow the player's joints within a bounded mesh budget"
   });
   expect(triangles).toBeLessThan(6000);
 });
+
+test("under canopy both hands stay on the risers while the legs swing", () => {
+  const player = buildHumanFigure(4242,true,true);
+  const point = (name:string) => player.group.getObjectByName(name)!.getWorldPosition(new THREE.Vector3());
+  player.glide(0);
+  const foot = point("leftShin");
+  for (const side of ["left","right"]) {
+    const hand = point(side+"Hand");
+    expect(hand.y).toBeCloseTo(2.07,1);
+    expect(Math.abs(hand.x)).toBeCloseTo(0.33,1);
+  }
+  player.glide(1);
+  expect(point("leftShin").distanceTo(foot)).toBeGreaterThan(0.01);
+  player.animate(0);
+  expect(point("leftHand").y).toBeLessThan(1);
+});

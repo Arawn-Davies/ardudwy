@@ -52,9 +52,12 @@ class App {
   explicit App(const AppConfig& cfg);
   ~App();
   void frame(const PadInput& pad, float dt, int width, int height);
+  /** The display's refresh rate (Hz): a frame each refresh is on time, however slow the display. */
+  void setRefresh(int hz) { frameBudget_ = 1.f / float(std::clamp(hz, 30, 60)); }
   /** Whether the pause menu is up (the desktops leave the mouse free while it is). */
   bool menuOpen() const { return menu_.open; }
   /** The large map's up: the mouse is free on it (its pointer drags it round, its wheel zooms). */
+  bool searchingMap() const { return bigOpen_ && searchActive_; }
   bool bigMapOpen() const { return bigOpen_; }
   /** The desktops' keyboard and mouse map, from the rules (JSON). */
   std::string keymap();
@@ -85,6 +88,8 @@ class App {
   };
   void upload(LoadedUnit& u);
   void stream(float x, float z);
+  std::vector<glm::vec3> railProfile_;
+  float cutBed(float x, float z, float terrain) const;
   float floorAt(float x, float z) const;
   /** A world in sectors: hold those round (x, z) (read the new ones, let the far ones go, and the script merges them). */
   void holdSectors(float x, float z, bool now);
@@ -133,6 +138,11 @@ class App {
     float x, z;
   };
   std::vector<MapPlace> places_;  // (places.json: the map's names)
+  std::vector<MapPlace> streets_, matches_;
+  std::string mapQuery_;
+  bool searchActive_ = false;
+  int selectedMatch_ = 0;
+  bool mapSearch(const PadInput& pad, int width, int height);
   void drawBigMap(int width, int height);
   void drawBoards(int width, int height);
   void drawPerf(int width, int height);
@@ -166,6 +176,9 @@ class App {
   bool sectored_ = false;
   std::unordered_map<std::string, std::vector<std::pair<int, int>>> sectorTiles_;
   float sinceSectors_ = 0;
+  bool paleWalls_ = false;
+  float detailPressure_ = 0;
+  float frameBudget_ = 1.f / 60;  // (setRefresh)
   float flightLod_ = 0, streamedLod_ = 0;
   // In pack order. Recompute the candidate list after moving through its
   // margin. A far terrain range must not force a county-wide sort per frame.

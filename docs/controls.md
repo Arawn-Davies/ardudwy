@@ -99,6 +99,7 @@ back through what you've typed, Tab finishes a command's name, and Esc or `` ` `
 | Command | What it does |
 |---|---|
 | `help` | the list of commands |
+| `tp harlech` or `tp leics` | travel on foot to Harlech or Leicester, switching regions if needed |
 | `tp <place>` or `tp <x> <z>` | go to a town, village or station by name, or to world x, z |
 | `spawn car\|plane\|jet\|widebody\|bike` | a vehicle beside you (plane: light aircraft; jet: twin-jet; widebody: tri-jet) |
 | `give <weapon>\|all\|ammo` | a weapon, every weapon, or full ammunition |
@@ -153,3 +154,9 @@ The native desktop game takes the same keys and mouse as the web game, and a con
   G: skip), and after a controller they show buttons (Y, X).
 - **Large map:** the mouse is freed on it. Drag to move it, scroll to zoom.
 - **Window:** it opens maximised. The stats box, top left, shows where you are (x, y, z).
+
+## Frame captures
+
+Press **F10** to save the next rendered frame. The desktop game writes a timestamped
+PPM to its save folder. The browser downloads a PNG of the WebGL canvas, which
+excludes the HTML menus and HUD. On Macs using the top row for media keys, use Fn + F10.

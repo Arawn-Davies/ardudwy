@@ -1,3 +1,4 @@
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
 import { releaseWreck, setWrecked } from "../world/wreck";
 import { inPoly } from "../world/publicLand";
@@ -281,15 +282,27 @@ export function buildCanopy(): THREE.Group {
   const stripe = new THREE.Mesh(new THREE.SphereGeometry(3.22, 16, 2, 0, Math.PI * 2, Math.PI / 6, Math.PI / 12), new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
   stripe.position.y = 4.2;
   stripe.scale.y = 0.55;
-  const lineMat = new THREE.LineBasicMaterial({ color: 0x333333 });
-  const pts: number[] = [];
-  for (let k = 0; k < 8; k++) {
-    const a = (k / 8) * Math.PI * 2;
-    pts.push(0, 1.4, 0, Math.cos(a) * 2.6, 4.2 + 0.3, Math.sin(a) * 2.6);
+  // Native captures triangle meshes. Batch the risers and suspension
+  // lines together and anchor them to the actual edge of the scaled dome.
+  const lines: THREE.BufferGeometry[] = [];
+  const up = new THREE.Vector3(0,1,0);
+  function cord(from: THREE.Vector3, to: THREE.Vector3, radius: number) {
+    const axis = to.clone().sub(from);
+    const mesh = new THREE.CylinderGeometry(radius,radius,axis.length(),5,1,true);
+    mesh.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up,axis.normalize()));
+    mesh.translate((from.x+to.x)/2,(from.y+to.y)/2,(from.z+to.z)/2);
+    lines.push(mesh);
   }
-  const lg = new THREE.BufferGeometry();
-  lg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pts), 3));
-  g.add(dome, stripe, new THREE.LineSegments(lg, lineMat));
+  const rim = Math.PI/2.4, r = 3.2*Math.sin(rim);
+  for (const side of [-1,1]) {
+    const grip = new THREE.Vector3(side*0.33,2.07,0);
+    cord(new THREE.Vector3(side*0.18,1.33,0.05),grip,0.018);
+    for (let k=0;k<8;k++) {
+      const angle = (k-3.5)*Math.PI/8;
+      cord(grip,new THREE.Vector3(side*r*Math.cos(angle),4.2+1.76*Math.cos(rim),r*Math.sin(angle)),0.007);
+    }
+  }
+  g.add(dome,stripe,new THREE.Mesh(mergeGeometries(lines),new THREE.MeshStandardMaterial({color:0x393639})));
   g.visible = false;
   return g;
 }

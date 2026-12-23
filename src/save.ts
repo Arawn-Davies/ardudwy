@@ -1,11 +1,17 @@
 import { readGarage, type Garage } from "./player/garage";
 import { appearanceFrom, type Appearance } from "./npc/appearance";
-import { DEFAULT_REGION, region } from "./region/active";
+import { DEFAULT_REGION, PACKS } from "./region/active";
 import { SUBSTANCE_IDS } from "./items/substances";
 
-/** What is kept between visits, in the browser's local storage. */
+export type SavedCar = { x: number; z: number; heading: number; speed: number; damage?: number };
+
+/** What is kept between visits, in the browser's local storage: one game, whichever region you're in. */
 export type SaveState = {
   version: 1;
+  /** The region you're in: the camera, walker, car and boat are places there. All the rest is you, whichever it is. */
+  region?: string;
+  /** Your car where you left it in the other regions, by region. */
+  elsewhere?: Record<string, SavedCar>;
   garage?: Garage;
   appearance?: Appearance;
   mode: "fly" | "walk" | "drive";
@@ -13,7 +19,7 @@ export type SaveState = {
   yaw: number;
   pitch: number;
   walker: { x: number; y: number; z: number };
-  car?: { x: number; z: number; heading: number; speed: number; damage?: number };
+  car?: SavedCar;
   health: number;
   wanted: number;
   /** 1-based weapon number. */
@@ -40,11 +46,20 @@ export type SaveState = {
   boat?: { mooring: number; x: number; z: number; heading: number };
 };
 
-/** Where a region's game is kept (localStorage, or a file natively): the default region's where saves always were,
- * any other's its own, so a game made in one region never loads in another. */
+/** Where games were kept when each region had its own (localStorage, or a file natively). One of them goes on as the
+ * game for every region, the other's kept to load (game/saveGames.ts). */
 export const saveKey = (regionId: string) => (regionId === DEFAULT_REGION ? "ardudwy.save" : `ardudwy.save.${regionId}`);
-/** The region being played's. */
-export const SAVE_KEY = saveKey(region().id);
+
+/** The game as it's taken up in region `id`: as it is, if you were there (`here`). Else all of you, but none of where
+ * you were: on foot, wherever the region starts you; the car you left there; and yours here left where it is. */
+export function savedIn(s: SaveState, id: string): { state: SaveState; here: boolean } {
+  if (!s.region || s.region === id) return { state: s, here: true };
+  const { car, boat: _boat, down, ...you } = s;
+  const { [id]: mine, ...elsewhere } = s.elsewhere ?? {};
+  if (car) elsewhere[s.region] = { ...car, speed: 0 };
+  // (gone down as you left: you've come round by now)
+  return { state: { ...you, ...(down ? { health: 100 } : {}), region: id, mode: "walk", elsewhere, ...(mine ? { car: mine } : {}) }, here: false };
+}
 
 export function serialiseSave(s: SaveState): string {
   return JSON.stringify(s);
@@ -53,6 +68,13 @@ export function serialiseSave(s: SaveState): string {
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const point = (v: unknown, keys: string[]) =>
   typeof v === "object" && v !== null && keys.every((k) => finite((v as Record<string, unknown>)[k]));
+
+const isRegion = (v: unknown): v is string => typeof v === "string" && Object.hasOwn(PACKS, v);
+const readCar = (c: { x: number; z: number; heading: number; speed: number; damage?: unknown }): SavedCar => ({
+  x: c.x, z: c.z, heading: c.heading,
+  speed: Math.max(-20, Math.min(80, c.speed)), // no car goes faster
+  ...(finite(c.damage) ? { damage: Math.max(0, Math.min(100, c.damage)) } : {}), // a wreck stays a wreck
+});
 
 /** A saved game, or undefined for anything missing, old or damaged. */
 export function parseSave(text: string | null): SaveState | undefined {
@@ -79,17 +101,18 @@ export function parseSave(text: string | null): SaveState | undefined {
     wanted: Math.min(5, Math.max(0, Math.round(o.wanted as number))),
     weapon: o.weapon as number,
   };
+  if (isRegion(o.region)) s.region = o.region;
+  if (typeof o.elsewhere === "object" && o.elsewhere !== null) {
+    s.elsewhere = {};
+    for (const [id, c] of Object.entries(o.elsewhere)) if (isRegion(id) && point(c, ["x", "z", "heading", "speed"])) s.elsewhere[id] = readCar(c as SavedCar);
+  }
   if (o.garage) s.garage = readGarage(o.garage as Garage);
   if (o.appearance) s.appearance = appearanceFrom(o.appearance);
   if (point(o.boat, ["mooring", "x", "z", "heading"])) {
     const b = o.boat as { mooring: number; x: number; z: number; heading: number };
     s.boat = { mooring: Math.trunc(b.mooring), x: b.x, z: b.z, heading: b.heading }; // (a damaged one: left out, the rest loads)
   }
-  if (o.car !== undefined) {
-    const c = o.car as { x: number; z: number; heading: number; speed: number; damage?: unknown };
-    s.car = { x: c.x, z: c.z, heading: c.heading, speed: Math.max(-20, Math.min(80, c.speed)) }; // no car goes faster
-    if (typeof c.damage === "number" && Number.isFinite(c.damage)) s.car.damage = Math.max(0, Math.min(100, c.damage)); // a wreck stays a wreck
-  }
+  if (o.car !== undefined) s.car = readCar(o.car as SavedCar);
   if (o.ammo && typeof o.ammo === "object") {
     s.ammo = {};
     for (const [id, v] of Object.entries(o.ammo as Record<string, unknown>)) {

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { GRAPHICS_KEY, PRESETS, PRESET_NAMES, fallBackToClassic, graphicsWanted, lighterThan, parseGraphics, presetOf, startingPreset, takeFallbackNote } from "./graphics";
+import { GRAPHICS_KEY, PRESETS, PRESET_NAMES, fallBackToClassic, graphicsWanted, lighterThan, parseGraphics, presetOf, startingPreset, takeFallbackNote, withPreset } from "./graphics";
 
 test("five presets from ultra low to ultra, each a full set of settings", () => {
   expect(PRESET_NAMES).toEqual(["ultra low", "low", "medium", "high", "ultra"]);
@@ -142,4 +142,16 @@ test("ERYRI's own settings: scan size, ground cover and detailed trees, set by t
   expect(parseGraphics(JSON.stringify({ ...PRESETS.high, eryriTextures: 3, eryriGrass: "jungle", eryriTrees: 9000 }))).toMatchObject({ eryriTextures: 1, eryriGrass: "standard", eryriTrees: 310 });
   // (a lighter preset never asks more of them than these settings did)
   expect(lighterThan({ ...PRESETS.high, eryriTextures: 4 }).eryriTextures).toBe(4);
+});
+
+test("choosing a preset keeps the renderer, the frame rate limit and adaptive resolution", () => {
+  const mine = { ...PRESETS.high, engine: "eryri" as const, frameCap: 30 as const, adaptive: true };
+  expect(withPreset(mine, "low")).toEqual({ ...PRESETS.low, engine: "eryri", frameCap: 30, adaptive: true });
+});
+
+test("a preset saved before ERYRI had settings of its own is still that preset", () => {
+  for (const name of PRESET_NAMES) {
+    const { eryriTextures: _t, eryriGrass: _g, eryriTrees: _n, ...old } = PRESETS[name];
+    expect(presetOf(parseGraphics(JSON.stringify(old)))).toBe(name);
+  }
 });

@@ -56,7 +56,7 @@ export function parseBuildings(json: unknown): Building[] {
     const d = o.door;
     if (Array.isArray(d) && d.length === 2 && d.every((v) => Number.isFinite(v))) building.door = [d[0], d[1]];
     return building;
-  });
+  }).filter(b => b.kind !== "no");
 }
 
 type V = [number, number, number];
@@ -368,3 +368,26 @@ export function buildBuildingGeometries(
   return { walls: geometry(wallPos, wallNor, wallCol), roofs: geometry(roofPos, roofNor, roofCol), stacks: geometry(stackPos, stackNor, stackCol) };
 }
 
+
+// Infer a garden entrance only for a single, rectangular home with a
+// centred entrance. Leave shops, blocks, extensions and small sheds alone.
+const gardenEntrances = new WeakMap<Building, Building | null>();
+export function gardenEntrance(b: Building): Building | null {
+  if (!b.door || b.points.length !== 8 || !["house","detached","semidetached_house","bungalow"].includes(b.kind ?? "")) return null;
+  const cached = gardenEntrances.get(b);
+  if (cached !== undefined) return cached;
+  const p = b.points;
+  for (let i=0;i<8;i+=2) {
+    const x = (j:number) => p[(i+2*j)%8], z = (j:number) => p[(i+2*j+1)%8];
+    const dx=x(1)-x(0), dz=z(1)-z(0), sx=x(3)-x(0), sz=z(3)-z(0);
+    const width=Math.hypot(dx,dz), depth=Math.hypot(sx,sz);
+    if (width<4 || width>12 || depth<7 || depth>18) continue;
+    if (Math.abs(dx*sx+dz*sz)>0.04*width*depth || Math.hypot(x(2)-x(3)-dx,z(2)-z(3)-dz)>0.15) continue;
+    if (Math.hypot((x(0)+x(1))/2-b.door[0],(z(0)+z(1))/2-b.door[1])>0.1) continue;
+    const rear: Building = {...b,door:[(x(2)+x(3))/2,(z(2)+z(3))/2]};
+    gardenEntrances.set(b,rear);
+    return rear;
+  }
+  gardenEntrances.set(b,null);
+  return null;
+}

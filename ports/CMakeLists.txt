@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.16)
 if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
   set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0 CACHE STRING "The oldest macOS the app runs on" FORCE)
 endif()
-project(ardudwy_native C CXX)
+project(annwn_native C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
@@ -75,7 +75,7 @@ else()
   find_package(SDL2 REQUIRED)
 endif()
 
-# The program: on macOS an app bundle (Ardudwy.app), on Windows a windowed program (no console); its data
+# The program: on macOS an app bundle (Annwn.app), on Windows a windowed program (no console); its data
 # (the logic bundle, the font, the logo, the sounds and the world) goes beside it: see the install rules.
 add_executable(ardudwy MACOSX_BUNDLE WIN32 sdl/main.cpp sdl/audio.cpp)
 target_link_libraries(ardudwy PRIVATE core)
@@ -91,25 +91,35 @@ else()
   target_link_libraries(ardudwy PRIVATE ${SDL2_LIBRARIES})
 endif()
 if(APPLE)
+  set(app_icon "${CMAKE_CURRENT_BINARY_DIR}/Annwn.icns")
+  set(icon_script "${CMAKE_CURRENT_SOURCE_DIR}/desktop/icon.sh")
+  set(icon_source "${CMAKE_CURRENT_SOURCE_DIR}/../public/logo.png")
+  add_custom_command(OUTPUT "${app_icon}"
+    COMMAND /bin/sh "${icon_script}" "${icon_source}" "${app_icon}"
+    DEPENDS "${icon_script}" "${icon_source}" VERBATIM)
+  set_source_files_properties("${app_icon}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  target_sources(ardudwy PRIVATE "${app_icon}")
   # (and libraries inside the app, ANGLE's, found in its Frameworks)
-  set_target_properties(ardudwy PROPERTIES OUTPUT_NAME Ardudwy MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/desktop/Info.plist
+  set_target_properties(ardudwy PROPERTIES OUTPUT_NAME Annwn MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/desktop/Info.plist
     BUILD_RPATH "@executable_path/../Frameworks" INSTALL_RPATH "@executable_path/../Frameworks")
 endif()
 
 # `cmake --install BUILD --component game --prefix OUT` lays out a playable copy (only the game: not the
-# libraries' own install rules): OUT/Ardudwy.app (macOS: the data in its
-# Contents/Resources) or OUT/Ardudwy/ (elsewhere: the data beside the program). The world isn't included
+# libraries' own install rules): OUT/Annwn.app (macOS: the data in its
+# Contents/Resources) or OUT/Annwn/ (elsewhere: the data beside the program). The world isn't included
 # (it's large, and baked on the machine that packages it: ports/desktop/package.sh adds it).
 if(NOT NINTENDO_SWITCH)
   if(APPLE)
     install(TARGETS ardudwy BUNDLE DESTINATION . COMPONENT game)
-    set(ARDUDWY_DATA_DIR Ardudwy.app/Contents/Resources)
+    set(ARDUDWY_DATA_DIR Annwn.app/Contents/Resources)
   else()
-    install(TARGETS ardudwy RUNTIME DESTINATION Ardudwy COMPONENT game)
-    set(ARDUDWY_DATA_DIR Ardudwy)
+    set_target_properties(ardudwy PROPERTIES OUTPUT_NAME Annwn)
+    install(TARGETS ardudwy RUNTIME DESTINATION Annwn COMPONENT game)
+    set(ARDUDWY_DATA_DIR Annwn)
   endif()
   install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/build/logic.js ${CMAKE_CURRENT_SOURCE_DIR}/core/assets/DejaVuSans-Bold.ttf
           ${CMAKE_CURRENT_SOURCE_DIR}/../public/logo.png DESTINATION ${ARDUDWY_DATA_DIR} COMPONENT game)
+  install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../LICENSES DESTINATION ${ARDUDWY_DATA_DIR} COMPONENT game)
   install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/build/sounds DESTINATION ${ARDUDWY_DATA_DIR} COMPONENT game)
   install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/views.json DESTINATION ${ARDUDWY_DATA_DIR} COMPONENT game)  # the bench's reference views
   if(APPLE)
@@ -120,6 +130,6 @@ endif()
 if(NINTENDO_SWITCH)
   # the logic bundle and the logo go inside the .nro (romfs:/); the world data is on the SD card
   target_link_libraries(ardudwy PRIVATE EGL glapi drm_nouveau)
-  nx_generate_nacp(ardudwy.nacp NAME "Ardudwy" AUTHOR "Arawn-Davies" VERSION "0.1.0")
+  nx_generate_nacp(ardudwy.nacp NAME "Annwn" AUTHOR "Arawn-Davies" VERSION "0.1.0")
   nx_create_nro(ardudwy NACP ardudwy.nacp ICON ${CMAKE_CURRENT_SOURCE_DIR}/switch/icon.jpg ROMFS ${ROMFS_DIR})
 endif()

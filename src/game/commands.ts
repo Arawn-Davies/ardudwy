@@ -1,10 +1,12 @@
 /** The command console's commands (cheats included): what they're called, how to use them, what they do. */
 
+import { destinations } from "../region/active";
+
 export type Command = { name: string; usage: string; help: string };
 
 export const COMMANDS: Command[] = [
   { name: "help", usage: "help", help: "this list" },
-  { name: "tp", usage: "tp <place> | tp <x> <z>", help: "go to a town, village or station by name, or to world x, z" },
+  { name: "tp", usage: "tp <place> | tp <x> <z>", help: `go to a place or coordinates. Region shortcuts: ${destinations.map(p=>"tp "+p.shortcut).join(", ")}` },
   { name: "spawn", usage: "spawn car|plane|jet|widebody|fighter|vtol|jumpjet|bike|motorbike", help: "a vehicle beside you (plane: light aircraft; jet: twin-jet airliner; widebody: tri-jet; fighter: fighter jet; vtol or jumpjet: a jump jet that hovers)" },
   { name: "give", usage: "give <weapon>|all|ammo|<drug> [n]|drugs", help: "a weapon (all: every one; ammo: full ammunition), or a substance (n of it, default 5; drugs: five of each)" },
   { name: "money", usage: "money <pounds>", help: "set the cash in your pocket" },
@@ -24,7 +26,7 @@ export const COMMANDS: Command[] = [
 export function parseCommand(line: string): { name: string; args: string[] } | { error: string } | undefined {
   const parts = line.trim().match(/"[^"]*"|\S+/g);
   if (!parts) return undefined;
-  const name = parts[0].toLowerCase();
+  const name = parts[0].replace(/^\//, "").toLowerCase();
   if (!COMMANDS.some((c) => c.name === name)) return { error: `No such command "${parts[0]}". Type help for the list.` };
   return { name, args: parts.slice(1).map((a) => a.replace(/^"|"$/g, "")) };
 }

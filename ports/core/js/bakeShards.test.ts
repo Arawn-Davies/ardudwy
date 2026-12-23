@@ -98,3 +98,37 @@ test("a later shard holds its rows and a margin either side: the tiles' 4 m heig
   expect([-5, -4, 0, 1].map(south.row)).toEqual([false, true, true, false]);
   expect([-2, -1, 0, 1].map(south.sector)).toEqual([false, true, true, false]);
 });
+
+test("a tall region retains every sector at band joins and moves offsets beyond 4 GiB", () => {
+  const rows = Array.from({ length: 1025 }, (_, i) => i - 513);
+  const band = bandOf(rows, 8);
+  const units: ShardOut["units"] = [{ meshes: [] }];
+  const start = { pre: 1, preBytes: 1024 };
+  const stride = 8 * 1024 * 1024;
+  let base = start.preBytes;
+  for (let k = 0; k < 8; k++) {
+    const own = rows.filter(z => band(z) === k);
+    const hold = shardHold({ tz0: own[0], tz1: own[own.length - 1] }, 2, 256, 4096);
+    for (let z = own[0] - 2; z <= own[own.length - 1] + 2; z++)
+      if (!hold.row(z) || !hold.sector(Math.floor(z / 16))) throw new Error("Missing margin at row " + z);
+    const shard: ShardOut = {
+      pre: 1, preBytes: 0, parts: [{file: "band" + k, at: 0}], packed: own.length * stride, units: [],
+    };
+    for (const [i] of own.entries()) {
+      shard.units.push({ kind: "standin", meshes: [] }, {
+        kind: "chunk", standIn: 1 + 2 * i,
+        meshes: [{ position: [stride * i, 50, 100], normal: [stride * i + 50, 20, 40] }],
+      });
+    }
+    const joined = mergeShard(units, shard, start, base);
+    expect(joined.parts[0].at).toBe(base);
+    base = joined.packed;
+  }
+  expect(base).toBe(start.preBytes + rows.length * stride);
+  expect(units).toHaveLength(1 + 2 * rows.length);
+  for (const [i] of rows.entries()) {
+    const chunk = units[2 + i * 2];
+    expect(chunk.standIn).toBe(1 + i * 2);
+    expect(chunk.meshes[0].position[0]).toBe(start.preBytes + stride * i);
+  }
+});

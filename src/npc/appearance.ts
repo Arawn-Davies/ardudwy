@@ -1,9 +1,12 @@
 import type { MenuModel } from "../ui/menuModel";
 
 export const fabric = {
+  Graphite: 0x343337, Clay: 0xa95644, Sage: 0x829078, Ice: 0xb2cada, Lilac: 0xab8bac,
   Slate: 0x465368, Charcoal: 0x262934, Navy: 0x223854, Denim: 0x486988, Ivory: 0xe6deca,
   Ochre: 0xc88a34, Rust: 0xa74832, Forest: 0x305542, Plum: 0x673d57, Teal: 0x226463,
   Sand: 0xbc9974, Red: 0xbb2734, Moss: 0x777958, White: 0xeeeeea, Black: 0x17191d,
+  Cobalt: 0x2254cd, Aqua: 0x59e3ef, Lemon: 0xf9db45, Orchid: 0xa042eb, Espresso: 0x55362b,
+  Coral: 0xf35e65, Lagoon: 0x19c5be, Flamingo: 0xed80ab, Mint: 0xa2e4cb, Linen: 0xf1e5d1,
 };
 export const tones = { Porcelain: 0xf5ceba, Fair: 0xedbb9c, Peach: 0xd99e7b, Olive: 0xc08e67,
   Tan: 0xb87850, Caramel: 0xa56745, Umber: 0x804931, Walnut: 0x603828, Espresso: 0x40261f };
@@ -15,39 +18,51 @@ export const choices = {
   skin: Object.keys(tones) as (keyof typeof tones)[], face: ["Oval", "Angular", "Round", "Long"],
   eyes: ["Brown", "Blue", "Green", "Grey"], hair: ["Swept", "Crop", "Bob", "Long", "Bun", "Ponytail", "Plait", "Curls", "Afro", "Centre part", "Fade", "Bald"],
   dye: Object.keys(hairDyes) as (keyof typeof hairDyes)[], beard: ["Clean shaven", "Stubble", "Beard", "Moustache"],
-  top: ["Field jacket", "T-shirt", "Polo", "Shirt", "Jumper", "Hoodie", "Raincoat", "Puffer", "Blazer", "Vest", "Track jacket", "Sports jersey", "Day dress", "Evening dress", "V-neck tee", "Long sleeve tee", "Striped tee", "Oversized tee", "Oxford shirt", "Short sleeve shirt", "Flannel shirt", "Henley"],
+  top: ["Ribbed crop", "Baby tee", "Boxy tee", "Varsity jacket", "Moto jacket", "Field jacket", "T-shirt", "Polo", "Shirt", "Jumper", "Hoodie", "Raincoat", "Puffer", "Blazer", "Vest", "Track jacket", "Sports jersey", "Day dress", "Evening dress", "V-neck tee", "Long sleeve tee", "Striped tee", "Oversized tee", "Oxford shirt", "Short sleeve shirt", "Flannel shirt", "Henley", "Linen blazer", "Mini dress", "Bikini top"],
   outerwear: ["Automatic", "None", "Raincoat", "Wool coat", "Puffer", "Leather jacket", "Denim jacket"],
-  topColour: colours, legs: ["Jeans", "Chinos", "Joggers", "Cargo trousers", "Shorts", "Leggings", "Suit trousers", "Track pants", "Running shorts", "A-line skirt", "Pleated skirt", "Pencil skirt", "Mini skirt", "Denim skirt", "Wrap skirt", "Midi skirt", "Skinny jeans", "Bootcut jeans", "Baggy jeans", "Wide trousers", "Cropped trousers", "Slim trousers"],
+  topColour: colours, legs: ["Bike shorts", "Denim shorts", "Parachute cargos", "Jeans", "Chinos", "Joggers", "Cargo trousers", "Shorts", "Leggings", "Suit trousers", "Track pants", "Running shorts", "A-line skirt", "Pleated skirt", "Pencil skirt", "Mini skirt", "Denim skirt", "Wrap skirt", "Midi skirt", "Skinny jeans", "Bootcut jeans", "Baggy jeans", "Wide trousers", "Cropped trousers", "Slim trousers", "Linen trousers", "Tennis skirt", "Beach shorts", "Bikini bottoms"],
   legColour: colours, hosiery: ["Bare legs", "Sheer tights", "Black tights", "Coloured tights", "Knee socks"],
-  shoes: ["Trainers", "Boots", "Dress shoes", "High tops", "Running shoes", "Loafers", "Flats", "Heels", "Sandals", "Ankle boots", "Tall boots", "Court shoes", "Canvas shoes", "Brogues", "Platform shoes"], shoeColour: colours,
+  shoes: ["Court trainers", "Trainers", "Boots", "Dress shoes", "High tops", "Running shoes", "Loafers", "Flats", "Heels", "Sandals", "Ankle boots", "Tall boots", "Court shoes", "Canvas shoes", "Brogues", "Platform shoes"], shoeColour: colours, shoeTrim: ["Original", ...colours],
   hat: ["None", "Beanie", "Baseball cap", "Brimmed hat"], glasses: ["None", "Spectacles", "Sunglasses"],
-  accessory: ["None", "Scarf", "Backpack", "Tie"], accent: colours,
+  accessory: ["None", "Chain", "Scarf", "Backpack", "Tie"], accent: colours,
 } as const;
 export type Appearance = { -readonly [K in keyof typeof choices]: typeof choices[K][number] };
 export const defaults: Appearance = {
   sex: "Male", build: "Regular", skin: "Olive", face: "Oval", eyes: "Brown", hair: "Swept", dye: "Brown",
-  beard: "Clean shaven", outerwear: "Automatic", top: "Field jacket", topColour: "Forest", legs: "Jeans", legColour: "Denim",
-  hosiery: "Bare legs", shoes: "Boots", shoeColour: "Charcoal", hat: "None", glasses: "None", accessory: "None", accent: "Ochre",
+  beard: "Clean shaven", outerwear: "Automatic", top: "Boxy tee", topColour: "Ivory", legs: "Parachute cargos", legColour: "Graphite",
+  hosiery: "Bare legs", shoes: "Court trainers", shoeColour: "White", shoeTrim: "Original", hat: "None", glasses: "None", accessory: "Chain", accent: "Black",
 };
 export function defaultLook(sex: Appearance["sex"]): Appearance {
   return sex === "Male" ? {...defaults} : {
     ...defaults, sex, face: "Round", hair: "Long", dye: "Chestnut",
-    top: "Day dress", topColour: "Plum", legs: "A-line skirt", legColour: "Plum",
-    hosiery: "Sheer tights", shoes: "Flats", shoeColour: "Black", accent: "Sand",
+    top: "Ribbed crop", topColour: "Ivory", legs: "Bike shorts", legColour: "Graphite",
+    hosiery: "Bare legs", shoes: "Court trainers", shoeColour: "White", accent: "Sage",
   };
 }
 const labels: Record<keyof Appearance, string> = {
   sex: "Character", build: "Body type", skin: "Skin tone", face: "Face shape", eyes: "Eyes", hair: "Hairstyle",
   dye: "Hair colour", beard: "Facial hair", top: "Top", outerwear: "Outerwear", topColour: "Top colour", legs: "Bottoms",
-  legColour: "Bottom colour", hosiery: "Hosiery", shoes: "Footwear", shoeColour: "Shoe colour", hat: "Headwear",
+  legColour: "Bottom colour", hosiery: "Hosiery", shoes: "Footwear", shoeColour: "Shoe colour", shoeTrim: "Shoe trim", hat: "Headwear",
   glasses: "Eyewear", accessory: "Accessory", accent: "Accent colour",
 };
 const keys = Object.keys(choices) as (keyof Appearance)[];
+// Keep legacy values in the save schema. The editor only offers the current collection.
+const retired = new Set(["Field jacket","Day dress","Evening dress","Blazer","Oxford shirt","Henley",
+  "Suit trousers","A-line skirt","Pencil skirt","Midi skirt","Cropped trousers","Dress shoes",
+  "Court shoes","Brogues","Flats","Tie"]);
+
 export function appearanceFrom(input: unknown): Appearance {
   const a = defaultLook((input as Partial<Appearance> | null)?.sex === "Female" ? "Female" : "Male");
   if (input && typeof input === "object") for (const k of keys) {
     const v = (input as Record<string, unknown>)[k];
     if (typeof v === "string" && (choices[k] as readonly string[]).includes(v)) Object.assign(a, { [k]: v });
+  }
+  // Move the two original starter outfits to their replacements, preserving
+  // the player's face, hair, body, accessories and other individual choices.
+  if ((a.top === "Day dress" && a.legs === "A-line skirt" && a.topColour === "Plum" && a.shoes === "Flats") ||
+      (a.top === "Field jacket" && a.topColour === "Forest" && a.legs === "Jeans" && a.shoes === "Boots")) {
+    const {top,topColour,legs,legColour,hosiery,shoes,shoeColour,accent} = defaultLook(a.sex);
+    Object.assign(a,{top,topColour,legs,legColour,hosiery,shoes,shoeColour,accent});
   }
   return a;
 }
@@ -58,15 +73,22 @@ function look(top: Appearance["top"], topColour: Appearance["topColour"], legs: 
   return {top, topColour, legs, legColour, shoes, shoeColour, accessory, hosiery, accent, hat: "None" as const};
 }
 const outfits: Record<string, ReturnType<typeof look>> = {
-  "Business suit": look("Blazer","Navy","Suit trousers","Navy","Dress shoes","Black","Tie","Bare legs","Red"),
-  "Skirt suit": look("Blazer","Charcoal","Pencil skirt","Charcoal","Heels","Black","None","Sheer tights"),
-  Casual: look("T-shirt","Ivory","Jeans","Denim","Trainers","White"),
-  Sportswear: look("Track jacket","Teal","Track pants","Navy","Running shoes","White"),
-  Running: look("Sports jersey","Red","Running shorts","Black","Running shoes","Slate"),
-  Hiking: look("Raincoat","Ochre","Cargo trousers","Moss","Boots","Rust","Backpack","Bare legs","Forest"),
-  "Day dress": look("Day dress","Teal","A-line skirt","Teal","Flats","Sand","None","Bare legs","Sand"),
-  "Evening dress": look("Evening dress","Plum","Pencil skirt","Plum","Heels","Black","None","Sheer tights","Black"),
-  "Pleated skirt": look("Jumper","Rust","Pleated skirt","Navy","Loafers","Black","None","Black tights"),
+  "Street sport": look("Ribbed crop","Ivory","Bike shorts","Graphite","Court trainers","White","Chain","Bare legs","Sage"),
+  "Night ride": look("Moto jacket","Black","Skinny jeans","Graphite","Ankle boots","Black","Chain","Bare legs","Ivory"),
+  "Boardwalk": look("Baby tee","Lilac","Denim shorts","Ice","Trainers","White","Chain","Bare legs","White"),
+  "Bodycon mini dress": look("Mini dress","Coral","Mini skirt","Coral","Heels","Ivory","Chain","Bare legs","Ivory"),
+  "Skate": look("Boxy tee","Ivory","Parachute cargos","Graphite","Court trainers","White","Chain","Bare legs","Black"),
+  "Varsity": look("Varsity jacket","Forest","Baggy jeans","Denim","High tops","White","None","Bare legs","Ivory"),
+  "After dark": look("Ribbed crop","Black","Mini skirt","Black","Tall boots","Black","Chain","Black tights","Charcoal"),
+  "Studio": look("Baby tee","Sage","Leggings","Graphite","Running shoes","White"),
+  "Off duty": look("Hoodie","Slate","Joggers","Charcoal","Court trainers","Ivory","None","Bare legs","Ice"),
+  "Track day": look("Track jacket","Teal","Track pants","Navy","Running shoes","White"),
+  "South Beach": look("Linen blazer","Linen","Linen trousers","Linen","Loafers","Sand","Chain","Bare legs","Lagoon"),
+  "Ocean Drive": look("Linen blazer","Mint","Linen trousers","Mint","Court trainers","White","None","Bare legs","Flamingo"),
+  "Courtside": look("Ribbed crop","White","Tennis skirt","White","Court trainers","White","None","Bare legs","Lagoon"),
+  "Poolside": look("Bikini top","Lagoon","Bikini bottoms","Lagoon","Sandals","Ivory","None","Bare legs","White"),
+  "Surf club": look("Vest","White","Beach shorts","Coral","Sandals","Black","None","Bare legs","Lagoon"),
+  "Trail": look("Raincoat","Ochre","Cargo trousers","Moss","Boots","Rust","Backpack","Bare legs","Forest"),
 };
 
 export function weatherLayer(a: Appearance, weather: string) {
@@ -82,22 +104,26 @@ export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a
   const radians = [0, -0.68, -Math.PI / 2, Math.PI, Math.PI / 2];
   let view = 0, angle = 0;
   let original = get();
+  let selected: string | undefined;
   const looks = new Map<Appearance["sex"],Appearance>();
-  page.onShow = () => { original = get(); angle = 0; view = 0; };
+  page.onShow = () => { original = get(); selected = undefined; angle = 0; view = 0; };
   ui.cycle("View", views, v => v, () => views[view], v => { view = views.indexOf(v); });
   ui.cycle("Rotate", angles, v => v, () => angles[angle], v => { angle = angles.indexOf(v); });
   for (const key of keys) {
     if (key === "top") {
       const names = Object.keys(outfits);
       const custom = () => {
-        const {top,topColour,legs,legColour,shoes,shoeColour,accessory,hosiery,accent,hat} = original;
-        return {top,topColour,legs,legColour,shoes,shoeColour,accessory,hosiery,accent,hat};
+        const {top,topColour,legs,legColour,shoes,shoeColour,shoeTrim,accessory,hosiery,accent,hat,outerwear} = original;
+        return {top,topColour,legs,legColour,shoes,shoeColour,shoeTrim,accessory,hosiery,accent,hat,outerwear};
       };
       ui.cycle("Outfit", ["Custom", ...names], v => v,
-        () => names.find(n => Object.entries(outfits[n]).every(([k,v]) => get()[k as keyof Appearance] === v)) ?? "Custom",
-        v => { apply({...get(), ...(outfits[v] ?? custom())}); view = 0; });
+        () => selected ?? names.find(n => Object.entries(outfits[n]).every(([k,v]) => get()[k as keyof Appearance] === v)) ?? "Custom",
+        v => { selected = v; apply({...get(), outerwear:"Automatic", shoeTrim:"Original", ...(outfits[v] ?? custom())}); view = 0; });
     }
-    ui.cycle<string>(labels[key], [...choices[key]], v => v, () => get()[key], v => {
+    ui.cycle<string>(labels[key], [...choices[key]].filter(v => !retired.has(v)), v => v === "Mini dress" ? "Bodycon mini dress" : v, () => get()[key], v => {
+      if (["topColour","legColour","shoeColour","shoeTrim","accent"].includes(key)) {
+        selected ??= Object.keys(outfits).find(n => Object.entries(outfits[n]).every(([k,value]) => get()[k as keyof Appearance] === value));
+      } else if (["sex","top","legs","shoes","hosiery","accessory","hat","outerwear"].includes(key)) selected = undefined;
       if (key === "sex") {
         const previous = get();
         looks.set(previous.sex, previous);
@@ -108,8 +134,9 @@ export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a
       }
       const next = { ...get(), [key]: v };
       if (next.top.endsWith("dress")) {
-        if (key === "legs" && !v.endsWith("skirt")) next.top = "Shirt";
-        else if (key === "top") next.legs = v === "Day dress" ? "A-line skirt" : "Pencil skirt";
+        if (key === "legs" && next.top === "Mini dress" && v !== "Mini skirt") next.top = "Ribbed crop";
+        else if (key === "legs" && !v.endsWith("skirt")) next.top = "Shirt";
+        else if (key === "top") next.legs = v === "Mini dress" ? "Mini skirt" : v === "Day dress" ? "A-line skirt" : "Pencil skirt";
         if (key === "legColour") next.topColour = next.legColour;
         else next.legColour = next.topColour;
       }
@@ -117,8 +144,8 @@ export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a
       view = ["skin", "face", "eyes", "hair", "dye", "beard", "glasses", "hat"].includes(key) ? 1 : 0;
     });
   }
-  ui.action("Undo changes", () => { apply(original); view = angle = 0; });
-  ui.action("Reset to defaults", () => { apply(defaultLook(get().sex)); view = angle = 0; });
+  ui.action("Undo changes", () => { selected = undefined; apply(original); view = angle = 0; });
+  ui.action("Reset to defaults", () => { selected = undefined; apply(defaultLook(get().sex)); view = angle = 0; });
   model.link("Character…", "character");
   return () => model.current() === page ? { view, angle: radians[angle] } : undefined;
 }

@@ -359,7 +359,7 @@ export function attachControls(
   };
 
   const turn = (dx: number, dy: number, flip = invert) => {
-    if (dx || dy) orbit = 0;
+    if (dx || dy) { yaw += orbit; orbit = 0; }
     const k = LOOK_SENSITIVITY * sensitivity;
     if (mode === "drive") look -= dx * k;
     else yaw -= dx * k;
@@ -675,12 +675,11 @@ export function attachControls(
         swimNow = swimAt ? swimAt(walker.pos.x, walker.pos.z).swimming : false;
         const side = aiming || rideView || lookHeld ? 0 : keyAxis("KeyD", "KeyA");
         const walk = steerWalk(side,axis("KeyD","KeyA"),axis("KeyW","KeyS"),dt);
-        if ((walk.forward || walk.right) && !turnX && !tiltY) orbit = 0;
         yaw += walk.yaw;
         const [right, forward] = impairment.move(walk.right,walk.forward,dt);
         stepWalker(
           walker,
-          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, pace: pace * (swimNow ? SWIM_PACE : 1) },
+          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, parachute, pace: pace * (swimNow ? SWIM_PACE : 1) },
           yaw,
           dt,
           // (up on a wall: the castle's wall-walk; in the water, wading or swimming)

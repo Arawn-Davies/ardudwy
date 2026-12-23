@@ -13,6 +13,8 @@
 
 
 struct PadInput {
+  bool findPlace = false, eraseLetter = false;
+  std::string searchText;
   float moveX = 0, moveY = 0, lookX = 0, lookY = 0;
   bool run = false, jump = false;
   float throttle = 0, brake = 0;  // the triggers, 0 to 1
@@ -189,7 +191,7 @@ class Script {
     Arrays arrays;
     uint32_t hex = 0xffffff;
     float glow = 0;
-    float roughness = 1, metalness = 0;
+    float roughness = 1, metalness = 0, detailKind = 0;
     bool twoSided = false;  // seen from either face (three.js's DoubleSide): not culled
   };
   std::vector<Shape> townShapes();
@@ -202,6 +204,7 @@ class Script {
   struct MoverShape {
     int id;
     Shape shape;
+    std::string look;
   };
   struct MoverDraw {
     int id;

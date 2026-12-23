@@ -33,8 +33,8 @@ export function trackGeometry(roads: Track[], ground: (x: number, z: number) => 
     out.push(...a0, ...b0, ...a1, ...a1, ...b0, ...b1);
   };
   for (const road of roads) {
-    for (let s = 0; s + STEP <= road.length; s += STEP) {
-      const a = trackAt(road, s), b = trackAt(road, s + STEP);
+    for (let s = 0; s < road.length; s += STEP) {
+      const a = trackAt(road, s), b = trackAt(road, Math.min(road.length, s + STEP));
       strip(ballast, a, b, 0, 1.6, 0.12);
       strip(rails, a, b, -0.72, 0.04, 0.32);
       strip(rails, a, b, 0.72, 0.04, 0.32);

@@ -138,7 +138,9 @@ std::string keyFile(JSContext* ctx, JSValueConst key) {
 }
 JSValue storageGet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (storageDir.empty() || argc < 1) return JS_NULL;
-  std::ifstream f(filePath(keyFile(ctx, argv[0])), std::ios::binary);
+  const std::string path = keyFile(ctx, argv[0]);
+  std::ifstream f(filePath(path), std::ios::binary);
+  if (!f) f.open(filePath(path + ".bak"), std::ios::binary);  // (cut off between storageSet's two renames)
   if (!f) return JS_NULL;
   std::stringstream ss;
   ss << f.rdbuf();
@@ -165,22 +167,24 @@ JSValue storageSet(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     removeFile(path + ".tmp");
     return JS_UNDEFINED;
   }
-#ifdef _WIN32
-  // Windows CRT rename cannot replace a file. Keep the previous copy
-  // until the replacement is safely in place.
-  const std::string backup = path + ".bak";
-  removeFile(backup);
-  const bool moved = renameFile(path, backup) == 0;
-  if (renameFile(path + ".tmp", path) != 0) {
-    if (moved) renameFile(backup, path);
-  } else if (moved) removeFile(backup);
-#else
-  renameFile(path + ".tmp", path);  // atomic replacement on POSIX
-#endif
+  if (renameFile(path + ".tmp", path) != 0) {  // (an atomic replacement, where rename can replace a file)
+    // Windows' can't, nor the Switch's card's. Keep the previous copy
+    // until the replacement is safely in place.
+    const std::string backup = path + ".bak";
+    removeFile(backup);
+    const bool moved = renameFile(path, backup) == 0;
+    if (renameFile(path + ".tmp", path) != 0) {
+      if (moved) renameFile(backup, path);
+    } else if (moved) removeFile(backup);
+  }
   return JS_UNDEFINED;
 }
 JSValue storageRemove(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-  if (!storageDir.empty() && argc >= 1) removeFile(keyFile(ctx, argv[0]));
+  if (!storageDir.empty() && argc >= 1) {
+    const std::string path = keyFile(ctx, argv[0]);
+    removeFile(path);
+    removeFile(path + ".bak");
+  }
   return JS_UNDEFINED;
 }
 
@@ -442,6 +446,13 @@ static float surfaceValue(JSContext* ctx, JSValueConst m, const char* name, floa
   return std::isfinite(v) ? std::clamp(float(v), 0.f, 1.f) : fallback;
 }
 
+// Pattern IDs are discrete. The [0,1] range used for roughness would
+// silently turn every patterned surface into cloth.
+static float detailKind(JSContext* ctx, JSValueConst m) {
+  const double v = num(ctx, m, "detailKind");
+  return v >= 1 && v <= 9 && v == std::floor(v) ? float(v) : 0.f;
+}
+
 void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed) {
   JSContext* ctx = impl_->ctx;
   JSValue args[2] = {JS_NewFloat64(ctx, camX), JS_NewFloat64(ctx, camZ)};
@@ -449,7 +460,7 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
   JSValue a = JS_GetPropertyStr(ctx, r, "added");
   for (int k = 0, n = int(num(ctx, a, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, a, uint32_t(k));
-    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), num(ctx, m, "twoSided") > 0.5}});
+    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m), num(ctx, m, "twoSided") > 0.5}, str(ctx, m, "look")});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, a);
@@ -668,7 +679,7 @@ std::vector<Script::Shape> Script::townShapes() {
   const int n = int(num(ctx, r, "length"));
   for (int k = 0; k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, r, uint32_t(k));
-    out.push_back({readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), num(ctx, m, "twoSided") > 0.5});
+    out.push_back({readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m), num(ctx, m, "twoSided") > 0.5});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, r);

@@ -226,3 +226,12 @@ test("orbiting to the front centres the face without turning the walker", () => 
   expect(w.pos.z).toBeLessThan(0);
   expect(w.pos.x).toBeCloseTo(0);
 });
+
+test("the canopy eases into a slow descent at both frame rates", () => {
+  for (const fps of [30,60]) {
+    const w = { pos:new THREE.Vector3(0,100,0), vy:0, grounded:false };
+    for (let i=0;i<fps*2;i++) stepWalker(w,{...idle,parachute:true},0,1/fps,flat);
+    expect(w.vy).toBeCloseTo(-3.6,2);
+    expect(w.pos.y).toBeCloseTo(93.6,0);
+  }
+});

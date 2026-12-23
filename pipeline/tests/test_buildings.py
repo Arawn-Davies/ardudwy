@@ -307,3 +307,9 @@ def test_resume_after_measurement_interruption(cfg, rasters, tmp_path, monkeypat
     snapshot["ways"][-1]["tags"]["name"] = "Local edit"
     run(2)
     assert len(calls) == 2052
+
+
+def test_negative_building_tag_is_not_a_second_building(cfg, rasters):
+    block = way(7, square(0, 0), building="yes")
+    shop = way(8, square(1, 1, 6), building="no")
+    assert [b["id"] for b in build_buildings(snap(block, shop), cfg, *rasters)] == [7]

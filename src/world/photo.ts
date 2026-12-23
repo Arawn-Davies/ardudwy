@@ -1,3 +1,5 @@
+import { GRASS_LIGHT_GLSL } from "../render/grassLight";
+import { windTime } from "./grove";
 import * as THREE from "three";
 
 /**
@@ -89,6 +91,7 @@ export function addPhoto(material: THREE.MeshStandardMaterial, set: PhotoSet, op
       shader.uniforms.cliffNormal = { value: opts.cliff.normal };
       shader.uniforms.cliffMask = { value: opts.cliff.roughness };
     }
+    if (colour === "brightness") shader.uniforms.grassTime = windTime;
     shader.uniforms.photoColor = { value: set.color };
     shader.uniforms.photoNormal = { value: set.normal };
     shader.uniforms.photoRough = { value: set.roughness };
@@ -117,6 +120,7 @@ export function addPhoto(material: THREE.MeshStandardMaterial, set: PhotoSet, op
       .replace(
         "#include <common>",
         `#include <common>
+        ${colour === "brightness" ? "uniform float grassTime;\n" + GRASS_LIGHT_GLSL : ""}
         uniform sampler2D photoColor;
         uniform sampler2D photoNormal;
         uniform sampler2D photoRough;
@@ -148,7 +152,7 @@ export function addPhoto(material: THREE.MeshStandardMaterial, set: PhotoSet, op
           float photoBrightness = dot(photo, vec3(0.299, 0.587, 0.114));
           ${
             colour === "brightness"
-              ? "vec3 tone = vec3(photoBrightness * photoGain * 1.1);"
+              ? "vec3 tone = vec3(photoBrightness * photoGain * 1.1) * grassLight(diffuseColor.rgb, photo, photoBrightness, vPhotoPos.xz, grassTime, normalize(vPhotoNormal).y);"
               : "vec3 tone = mix(photo, vec3(photoBrightness), photoWash) * photoGain;"
           }
           ${opts.weathering || opts.cliff ? `

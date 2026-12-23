@@ -53,15 +53,19 @@ test("no window is put over the door", () => {
   }
 });
 
-test("each window has a frame round its glass: sill, head and two jambs, leaving the glass clear", () => {
+test("residential windows have an outer frame, a transom and a central mullion", () => {
   const { glass, frames } = buildFacadeGeometries([house], flat);
   const g = quads(glass);
   const f = quads(frames);
-  expect(f).toHaveLength(g.length * 4);
+  expect(f).toHaveLength(g.length * 6);
+  expect(f[4].w).toBeCloseTo(g[0].w);
+  expect(f[4].y).toBeGreaterThan(g[0].y);
+  expect(f[5].w).toBeCloseTo(.05);
+  expect(f[5].h).toBeLessThan(g[0].h);
   const bars = f.slice(0, 4);
   expect(Math.max(...bars.map((b) => b.w))).toBeGreaterThan(g[0].w); // sill and head span the glass
   expect(Math.max(...bars.map((b) => b.h))).toBeCloseTo(g[0].h); // jambs run its height
-  // no bar covers the middle of the glass
+  // No outer bar covers the middle of the glass.
   for (const b of bars) expect(Math.abs(b.y - g[0].y) < b.h / 2 && b.w > g[0].w * 0.5).toBe(false);
 });
 
@@ -177,4 +181,16 @@ test("a flight never runs out onto a road: it stops at the kerb, however far the
     const zs = st.points.filter((_, i) => i % 2 === 1);
     expect(Math.max(...zs), "no step on the road").toBeLessThanOrEqual(7.5 + 1e-6);
   }
+});
+
+test("garden doors replace only ground floor windows and have their own steps", () => {
+  const b = {...house,points:[0,0,10,0,10,10,0,10],door:[5,10] as [number,number], floor:0.6, top:12};
+  const g = buildFacadeGeometries([b],flat);
+  expect(quads(g.doors)).toHaveLength(2);
+  const above = quads(g.glass).filter(w=>w.z<0 && Math.abs(w.x-5)<1);
+  expect(above.length).toBeGreaterThan(0);
+  expect(above.every(w=>w.y>3)).toBe(true);
+  const steps = doorSteps(b,flat);
+  expect(steps.some(s=>s.points[3]<0 || s.points[5]<0)).toBe(true);
+  expect(steps.some(s=>s.points[3]>10 || s.points[5]>10)).toBe(true);
 });
