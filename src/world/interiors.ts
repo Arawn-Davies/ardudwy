@@ -3,6 +3,7 @@ import { around, spatialCells } from "./spatialCells";
 import * as THREE from "three";
 import { type Building, gardenEntrance, rectangleOf, roofOf } from "./buildings";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { RECESS } from "./buildings";
 import { type Opening, facadeLayout } from "./facades";
 import { STOREY, type Stairs, floorLevel, planOf } from "./storeys";
 
@@ -371,17 +372,19 @@ export function buildInterior(
       const y0 = Math.max(o.y0, low);
       const y1 = Math.min(o.y1, ceilY);
       if (y1 <= y0) continue;
+      // (from the window, set back RECESS in the outer wall, to the room's)
+      const ox = o.x - o.nx * RECESS, oz = o.z - o.nz * RECESS;
       const hx = (o.ux * o.w) / 2;
       const hz = (o.uz * o.w) / 2;
-      const ix = -o.nx * LINING;
-      const iz = -o.nz * LINING;
+      const ix = -o.nx * (LINING - RECESS);
+      const iz = -o.nz * (LINING - RECESS);
       const quad = (a: number[], b: number[], c: number[], d: number[]) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
       for (const side of [-1, 1]) {
-        const x = o.x + side * hx;
-        const z = o.z + side * hz;
+        const x = ox + side * hx;
+        const z = oz + side * hz;
         quad([x, y0, z], [x + ix, y0, z + iz], [x + ix, y1, z + iz], [x, y1, z]); // a jamb
       }
-      const edge = (y: number) => quad([o.x - hx, y, o.z - hz], [o.x + hx, y, o.z + hz], [o.x + hx + ix, y, o.z + hz + iz], [o.x - hx + ix, y, o.z - hz + iz]);
+      const edge = (y: number) => quad([ox - hx, y, oz - hz], [ox + hx, y, oz + hz], [ox + hx + ix, y, oz + hz + iz], [ox - hx + ix, y, oz - hz + iz]);
       edge(y1); // the head
       if (!o.door) edge(y0); // a window's sill
     }
@@ -393,7 +396,7 @@ export function buildInterior(
     room.add(reveals);
   }
 
-  // see-through glass in the window openings, and a glazed front door, on the wall line
+  // see-through glass in the window openings, and a glazed front door, set back in the wall as they are outside
   const pane = (list: Opening[]) => {
     const pos: number[] = [];
     const nor: number[] = [];
@@ -404,7 +407,8 @@ export function buildInterior(
       const hz = (o.uz * o.w) / 2;
       const y0 = Math.max(o.y0, low);
       const y1 = Math.min(o.y1, ceilY);
-      pos.push(o.x - hx, y0, o.z - hz, o.x + hx, y0, o.z + hz, o.x + hx, y1, o.z + hz, o.x - hx, y1, o.z - hz);
+      const x = o.x - o.nx * RECESS, z = o.z - o.nz * RECESS;
+      pos.push(x - hx, y0, z - hz, x + hx, y0, z + hz, x + hx, y1, z + hz, x - hx, y1, z - hz);
       for (let k = 0; k < 4; k++) nor.push(-o.nx, 0, -o.nz);
       idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }

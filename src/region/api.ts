@@ -1,3 +1,4 @@
+import type { RegionBuilding } from "../world/houseStyle";
 import type { SubstanceId } from "../items/substances";
 import type { Neighbour } from "./travel";
 import type { Tower } from "../world/castleDrawing";
@@ -25,8 +26,6 @@ export type Circuit = { over: { x: Span; z: Span }; out: { x: Span; z: Span }; r
 
 /** How a region dresses its buildings and names its towns' parts (each part optional: src/region/look.ts). */
 export type RegionLook = {
-  /** House paints (sRGB). */
-  paints?: number[];
   /** Front door colours (sRGB). */
   doors?: number[];
   /** The colour of the steps up to doors (sRGB). */
@@ -38,10 +37,8 @@ export type RegionLook = {
   districts?: { town?: string; splitAbove: number; upper: string; lower: string };
   /** The big map's widest zoom, metres across. */
   mapRange?: number;
-  /** The buildings' walls (multiplying their photo: Gwynedd's stone, Leicestershire's red brick) and roofs (slate,
-   * clay tile), sRGB. */
-  wall?: number;
-  roof?: number;
+  /** What its places are built of: brick terraces, stone cottages, estates (world/houseStyle.ts). */
+  building?: RegionBuilding;
 };
 
 /** Private land round a water body, reached through one gate you hold the key to: the water's OSM way, the gate,

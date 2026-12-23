@@ -27,8 +27,8 @@ test("a house has its front door where the door is, about 2 m tall", () => {
   const d = quads(doors);
   expect(d).toHaveLength(1);
   expect(d[0].x).toBeCloseTo(5);
-  expect(d[0].z).toBeGreaterThan(6); // just proud of the south wall
-  expect(d[0].z).toBeLessThan(6.1);
+  expect(d[0].z).toBeLessThan(6); // set back in the south wall
+  expect(d[0].z).toBeGreaterThan(5.85);
   expect(d[0].h).toBeCloseTo(2.05);
   expect(d[0].y).toBeCloseTo(0.03 + 2.05 / 2); // on the floor level, a hair above the ground
 });
@@ -37,10 +37,10 @@ test("windows sit on every wall, on each floor up to the eaves", () => {
   const { glass } = buildFacadeGeometries([house], flat);
   const w = quads(glass);
   const onWall = (pred: (q: (typeof w)[number]) => boolean) => w.filter(pred).length;
-  expect(onWall((q) => q.z < 0)).toBeGreaterThan(0); // north
-  expect(onWall((q) => q.z > 6)).toBeGreaterThan(0); // south
-  expect(onWall((q) => q.x < 0)).toBeGreaterThan(0); // west
-  expect(onWall((q) => q.x > 10)).toBeGreaterThan(0); // east
+  expect(onWall((q) => q.z < 0.2)).toBeGreaterThan(0); // north
+  expect(onWall((q) => q.z > 5.8)).toBeGreaterThan(0); // south
+  expect(onWall((q) => q.x < 0.2)).toBeGreaterThan(0); // west
+  expect(onWall((q) => q.x > 9.8)).toBeGreaterThan(0); // east
   const levels = new Set(w.map((q) => Math.round(q.y)));
   expect(levels.size).toBe(2); // eaves at 5.9 m: two storeys
   for (const q of w) expect(q.y + q.h / 2).toBeLessThan(8 - 0.35 * 6); // below the eaves
@@ -49,24 +49,43 @@ test("windows sit on every wall, on each floor up to the eaves", () => {
 test("no window is put over the door", () => {
   const { glass } = buildFacadeGeometries([house], flat);
   for (const q of quads(glass)) {
-    if (q.z > 6 && q.y < 2.5) expect(Math.abs(q.x - 5)).toBeGreaterThan(1.0);
+    if (q.z > 5.8 && q.y < 2.5) expect(Math.abs(q.x - 5)).toBeGreaterThan(1.0);
   }
 });
 
-test("residential windows have an outer frame, a transom and a central mullion", () => {
+test("each window is set back in its wall, framed, with a sill standing out under it", () => {
   const { glass, frames } = buildFacadeGeometries([house], flat);
-  const g = quads(glass);
+  const north = quads(glass).filter((q) => q.z < 0.2);
+  expect(north.length).toBeGreaterThan(0);
   const f = quads(frames);
-  expect(f).toHaveLength(g.length * 6);
-  expect(f[4].w).toBeCloseTo(g[0].w);
-  expect(f[4].y).toBeGreaterThan(g[0].y);
-  expect(f[5].w).toBeCloseTo(.05);
-  expect(f[5].h).toBeLessThan(g[0].h);
-  const bars = f.slice(0, 4);
-  expect(Math.max(...bars.map((b) => b.w))).toBeGreaterThan(g[0].w); // sill and head span the glass
-  expect(Math.max(...bars.map((b) => b.h))).toBeCloseTo(g[0].h); // jambs run its height
-  // No outer bar covers the middle of the glass.
-  for (const b of bars) expect(Math.abs(b.y - g[0].y) < b.h / 2 && b.w > g[0].w * 0.5).toBe(false);
+  for (const g of north) {
+    expect(g.z).toBeGreaterThan(0.05); // (the wall's face is at 0, the house behind it)
+    const round = f.filter((b) => Math.abs(b.x - g.x) < g.w / 2 + 0.2 && Math.abs(b.y - g.y) < g.h / 2 + 0.2 && b.z < 0.2);
+    expect(round.some((b) => b.z < -0.03 && b.y < g.y - g.h / 2), "a sill, proud of the wall").toBe(true);
+    expect(round.filter((b) => Math.abs(b.h - (g.h - 0.11)) < 0.01 && b.w < 0.07).length, "a jamb each side").toBeGreaterThanOrEqual(2);
+  }
+});
+
+test("each pane says where it is in its window and which house it's in, for the room behind it", async () => {
+  const { paneSeed } = await import("./glass");
+  const { glass } = buildFacadeGeometries([house], flat);
+  const pane = glass.getAttribute("pane"), p = glass.getAttribute("position");
+  expect(pane.count).toBe(p.count);
+  for (let i = 0; i < p.count; i++) {
+    expect(pane.getZ(i)).toBeCloseTo(paneSeed(house.id), 5);
+    const up = pane.getY(i) * 3;
+    expect(up).toBeGreaterThan(0.4);
+    expect(up).toBeLessThan(2.7); // above its own storey's floor
+  }
+});
+
+test("a shop has plate glass either side of its door, and its fascia over them", () => {
+  const shop = { ...house, id: 8, kind: "retail", points: [0, 0, 12, 0, 12, 8, 0, 8], door: [6, 8] as [number, number] };
+  const { glass, frames } = buildFacadeGeometries([shop], flat);
+  const front = quads(glass).filter((q) => q.z > 7.8 && q.y < 2.2);
+  expect(front.some((q) => q.x < 5 && q.w > 1.8)).toBe(true);
+  expect(front.some((q) => q.x > 7 && q.w > 1.8)).toBe(true);
+  expect(quads(frames).some((q) => q.w > 11 && q.y > 2.3 && q.z > 8)).toBe(true);
 });
 
 test("windows and doors face outwards", () => {
@@ -187,7 +206,7 @@ test("garden doors replace only ground floor windows and have their own steps", 
   const b = {...house,points:[0,0,10,0,10,10,0,10],door:[5,10] as [number,number], floor:0.6, top:12};
   const g = buildFacadeGeometries([b],flat);
   expect(quads(g.doors)).toHaveLength(2);
-  const above = quads(g.glass).filter(w=>w.z<0 && Math.abs(w.x-5)<1);
+  const above = quads(g.glass).filter(w=>w.z<0.2 && Math.abs(w.x-5)<1);
   expect(above.length).toBeGreaterThan(0);
   expect(above.every(w=>w.y>3)).toBe(true);
   const steps = doorSteps(b,flat);

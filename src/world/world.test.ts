@@ -117,7 +117,7 @@ test("loadWorld adds roads draped on the terrain", async () => {
   const { group, failed } = await loadNear(withExtras, "world/", extrasFetch);
   expect(failed).toEqual([]);
   const roads = group.getObjectByName("roads")!;
-  expect(roads.children.map((c) => c.name)).toEqual(["roads:paved:0_0"]);
+  expect(roads.children.map((c) => c.name)).toEqual(["roads:paved:0_0", "roads:street:0_0"]);
 });
 
 test("loadWorld places a structure at its world position", async () => {
@@ -282,6 +282,8 @@ test("loadWorld splits roads, buildings and plants by chunk and gives each a dra
   expect(group.getObjectByName("roads")!.children.map((c) => c.name).sort()).toEqual([
     "roads:paved:0_0",
     "roads:paved:1_0",
+    "roads:street:0_0",
+    "roads:street:1_0",
   ]);
   expect(group.getObjectByName("buildings:walls:-1_0")).toBeDefined();
   expect(group.getObjectByName("buildings:walls:0_0")).toBeDefined();

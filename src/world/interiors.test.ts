@@ -215,7 +215,7 @@ test("the front door stands in the doorway of the front wall", () => {
   door.geometry.computeBoundingBox();
   const b = door.geometry.boundingBox!;
   expect((b.min.x + b.max.x) / 2).toBeCloseTo(5);
-  expect(b.max.z).toBeCloseTo(6, 1);
+  expect(b.max.z).toBeCloseTo(5.9, 1); // (set back in the wall, as it is outside)
 });
 
 test("nothing inside a building rises above its eaves, however low the building", () => {

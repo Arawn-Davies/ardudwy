@@ -1,5 +1,6 @@
 import { gardens, gardenSolids } from "./world/gardens";
 import { closeDetail } from "./render/closeDetail";
+import { setFurnished } from "./world/glass";
 import { contactShade } from "./render/contactShade";
 import { branchTracks } from "./world/branchTracks";
 import { vehicleZoom } from "./camera/zoom";
@@ -1513,7 +1514,7 @@ async function start(): Promise<void> {
 
   // Rooms you can see into: the furnished interiors of the buildings nearest you, built a few at a time.
   const glimpses = new Map<number, THREE.Group>();
-  const GLIMPSE_RANGE = 40; // metres: past this the glass has gone dark (see GLASS_CLEAR, GLASS_OPAQUE)
+  const GLIMPSE_RANGE = 40; // metres: ready before the glass turns clear (GLASS_OPAQUE), whatever corner of the building is nearest
   const GLIMPSE_MAX = () => gfx.rooms; // the graphics setting: how many nearby buildings show their rooms
   let glimpseCheck = 0;
   const updateGlimpses = (now: number) => {
@@ -1541,6 +1542,7 @@ async function start(): Promise<void> {
       scene.add(room);
       glimpses.set(next.id, room);
     }
+    setFurnished(glimpses.keys());
   };
 
   // Traffic: cars on the roads, more by day and at rush hour, few at night, coming and going out of sight.
@@ -2822,7 +2824,7 @@ async function start(): Promise<void> {
   roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
   // ERYRI: grass and flowers round you on the grassy ground (meadow.ts), off the roads and out of buildings;
   // not made at all on Classic
-  const groundCover = eryri() && gfx.eryriGrass !== "off" ? meadow(scene, world, (x, z) => !!(roadIndex && onRoad(x, z, roadIndex)) || !!(obstacles && insideAny(x, z, obstacles)), gfx.eryriGrass === "dense" ? 1.7 : 1) : undefined;
+  const groundCover = eryri() && gfx.eryriGrass !== "off" ? meadow(scene, world, (x, z) => !!(roadIndex && onRoad(x, z, roadIndex)) || world.pavedAt(x, z) || !!(obstacles && insideAny(x, z, obstacles)), gfx.eryriGrass === "dense" ? 1.7 : 1) : undefined;
   // sheep in the fields: flocks over the farmland and meadows, not on a road, in a building or in water
   const flocks = placeSheep(manifest.tiles, manifest.tileSize, world.coverAt, (x, z) =>
     wet(x, z) || (roadIndex ? onRoad(x, z, roadIndex) : false) || (obstacles ? insideAny(x, z, obstacles) : false));
