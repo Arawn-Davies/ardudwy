@@ -13,6 +13,8 @@
 
 
 struct PadInput {
+  bool findPlace = false, eraseLetter = false;
+  std::string searchText;
   float moveX = 0, moveY = 0, lookX = 0, lookY = 0;
   bool run = false, jump = false;
   float throttle = 0, brake = 0;  // the triggers, 0 to 1

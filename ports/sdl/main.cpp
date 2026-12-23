@@ -598,6 +598,7 @@ int main(int argc, char** argv) {
     for (int frame = 0; running; frame++) {
       SDL_Event e;
       PadInput pressed;
+      const bool editingMap = app.searchingMap();
       while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT) running = false;
         if (e.type == SDL_CONTROLLERDEVICEADDED && !pad) pad = SDL_GameControllerOpen(e.cdevice.which);
@@ -625,6 +626,22 @@ int main(int argc, char** argv) {
             case SDL_CONTROLLER_BUTTON_RIGHTSTICK: pressed.summon = true; break;  // R3: your car, as the web pad's
             default: break;
           }
+        }
+        if (editingMap && e.type == SDL_TEXTINPUT) pressed.searchText += e.text.text;
+        if (editingMap && e.type == SDL_KEYDOWN) {
+          switch (e.key.keysym.scancode) {
+            case SDL_SCANCODE_ESCAPE: pressed.b = true; break;
+            case SDL_SCANCODE_UP: pressed.up = true; break;
+            case SDL_SCANCODE_DOWN: pressed.down = true; break;
+            case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: pressed.a = true; break;
+            case SDL_SCANCODE_BACKSPACE: pressed.eraseLetter = true; break;
+            default: break;
+          }
+          continue;
+        }
+        if (app.bigMapOpen() && e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_SLASH) {
+          pressed.findPlace = true;
+          continue;
         }
         if (e.type == SDL_KEYDOWN && app.menuOpen() &&
             (e.key.keysym.scancode == SDL_SCANCODE_UP || e.key.keysym.scancode == SDL_SCANCODE_DOWN ||
@@ -756,6 +773,7 @@ int main(int argc, char** argv) {
       // the keys held: buttons as the controller's, actions for the rules to read for what you're doing
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       for (const auto& b : keymap) {
+        if (editingMap) break;
         if (!keys[b.key] && std::find(scriptedHeld.begin(), scriptedHeld.end(), b.key) == scriptedHeld.end()) continue;
         if (b.button >= 0) holdButton(in, b.button);
         else if (b.does != "zoomIn" && b.does != "zoomOut" && b.does != "cornerMap") in.keysHeld.push_back(b.does);
@@ -793,6 +811,10 @@ int main(int argc, char** argv) {
         continue;
       }
       app.frame(in, dt, w, h);
+      if (app.searchingMap() != editingMap) {
+        if (app.searchingMap()) SDL_StartTextInput();
+        else SDL_StopTextInput();
+      }
       if (app.quit()) running = false;
       if (!app.travelTo().empty()) travelTo = app.travelTo();
       if (!app.restart().empty()) {

@@ -1539,6 +1539,7 @@ async function start(): Promise<void> {
     .then((j) => {
       places = parsePlaces(j);
       minimap.setPlaces(places.places);
+      if (Array.isArray(j.streets)) minimap.setSearchStreets(parsePlaces({places:j.streets,areas:[]}).places);
     })
     .catch((e) => console.warn(e));
   let district = "";

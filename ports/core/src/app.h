@@ -55,6 +55,7 @@ class App {
   /** Whether the pause menu is up (the desktops leave the mouse free while it is). */
   bool menuOpen() const { return menu_.open; }
   /** The large map's up: the mouse is free on it (its pointer drags it round, its wheel zooms). */
+  bool searchingMap() const { return bigOpen_ && searchActive_; }
   bool bigMapOpen() const { return bigOpen_; }
   /** The desktops' keyboard and mouse map, from the rules (JSON). */
   std::string keymap();
@@ -133,6 +134,11 @@ class App {
     float x, z;
   };
   std::vector<MapPlace> places_;  // (places.json: the map's names)
+  std::vector<MapPlace> streets_, matches_;
+  std::string mapQuery_;
+  bool searchActive_ = false;
+  int selectedMatch_ = 0;
+  bool mapSearch(const PadInput& pad, int width, int height);
   void drawBigMap(int width, int height);
   void drawBoards(int width, int height);
   void drawPerf(int width, int height);

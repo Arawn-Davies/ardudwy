@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <cctype>
 #include <cstdlib>
 #include <exception>
 #include <chrono>
@@ -99,6 +100,10 @@ App::App(const AppConfig& cfg) {
   // the places, for naming on the large map
   {
     const nlohmann::json pj = nlohmann::json::parse(readText(cfg.worldDir + "places.json"), nullptr, false);
+    if (pj.is_object() && pj.contains("streets") && pj["streets"].is_array())
+      for (const auto& p : pj["streets"])
+        if (p.is_object() && p.contains("name") && p.contains("x") && p.contains("z"))
+          streets_.push_back({p.value("name", std::string()), "street", p.value("x", 0.0f), p.value("z", 0.0f)});
     if (pj.is_object() && pj.contains("places") && pj["places"].is_array())
       for (const auto& p : pj["places"])
         if (p.is_object() && p.contains("name") && p.contains("x") && p.contains("z"))
@@ -527,7 +532,9 @@ void App::stream(float x, float z) {
   }
 }
 
-void App::frame(const PadInput& pad, float dt, int width, int height) {
+void App::frame(const PadInput& input, float dt, int width, int height) {
+  const PadInput idle{};
+  const PadInput& pad = bigOpen_ && !menu_.open && mapSearch(input, width, height) ? idle : input;
   using Clock = std::chrono::steady_clock;
   const auto ms = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
   const auto f0 = Clock::now();
@@ -1604,6 +1611,67 @@ void App::drawMarkNames(float cx, float cz, float range, float x0, float y0, flo
   }
 }
 
+bool App::mapSearch(const PadInput& pad, int width, int height) {
+  const float scale = height / 720.f;
+  const float x = (width - pad.pointerX) / scale, y = pad.pointerY / scale - 12;
+  const bool click = pad.click && x >= 30 && x < 364 && y >= 0;
+  if (pad.findPlace || (click && y < 32)) {
+    searchActive_ = true;
+    dragFromX_ = -1;
+    return true;
+  }
+  if (!searchActive_) return false;
+  auto close = [&]() {
+    matches_.clear();
+    mapQuery_.clear();
+    selectedMatch_ = 0;
+    searchActive_ = false;
+  };
+  if (pad.b) { close(); return true; }
+  if (pad.eraseLetter || !pad.searchText.empty()) {
+    if (pad.eraseLetter && !mapQuery_.empty()) {
+      size_t i = mapQuery_.size() - 1;
+      while (i && (mapQuery_[i] & 0xc0) == 0x80) --i;
+      mapQuery_.resize(i);
+    }
+    if (mapQuery_.size() + pad.searchText.size() <= 64) mapQuery_ += pad.searchText;
+    matches_.clear();
+    selectedMatch_ = 0;
+    auto fold = [](std::string name) {
+      for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
+      return name;
+    };
+    const auto query = fold(mapQuery_);
+    if (!query.empty()) {
+      struct Hit { int rank; float distance; const MapPlace* place; };
+      std::vector<Hit> hits;
+      for (const auto* list : {&places_, &streets_}) for (const auto& p : *list) {
+        const auto name = fold(p.name);
+        const auto pos = name.find(query);
+        if (pos == std::string::npos) continue;
+        const int rank = name == query ? 0 : pos == 0 ? 1 : name[pos-1] == ' ' ? 2 : 3;
+        hits.push_back({rank, std::hypot(p.x-view_.x, p.z-view_.z), &p});
+      }
+      const size_t count = std::min<size_t>(8, hits.size());
+      std::partial_sort(hits.begin(), hits.begin()+count, hits.end(), [](const Hit& a, const Hit& b) {
+        return a.rank != b.rank ? a.rank < b.rank : a.distance < b.distance;
+      });
+      for (size_t i=0; i<count; ++i) matches_.push_back(*hits[i].place);
+    }
+  }
+  const int count = int(matches_.size());
+  if (count) selectedMatch_ = (selectedMatch_ + count + int(pad.down) - int(pad.up)) % count;
+  if (click) selectedMatch_ = int((y-32)/30);
+  if ((pad.a || click) && selectedMatch_ >= 0 && selectedMatch_ < count) {
+    bigX_ = matches_[selectedMatch_].x;
+    bigZ_ = matches_[selectedMatch_].z;
+    bigPanned_ = true;
+    bigRange_ = 450;
+    close();
+  } else if (pad.click) close();
+  return true;
+}
+
 void App::drawBigMap(int width, int height) {
   // the large map, as the web game's: most of the screen, north up, with every marker and the places named
   const float s = height / 720.0f, pad = 30 * s;
@@ -1627,6 +1695,25 @@ void App::drawBigMap(int width, int height) {
   if (bigPanned_) {
     text_->rect(x0 + w / 2 - 8 * s, y0 + h / 2 - 1, 16 * s, 2, glm::vec3(1));
     text_->rect(x0 + w / 2 - 1, y0 + h / 2 - 8 * s, 2, 16 * s, glm::vec3(1));
+  }
+  const float left = width - 364*s;
+  text_->rect(left, 12*s, 334*s, 32*s, rgb(0x102421), .96f);
+  auto label = [&](std::string title, float y, float room) {
+    const float size = 15*s;
+    text_->write(title, left+10*s, y*s, size * std::min(1.f,room*s/std::max(1.f,text_->width(title,size))), glm::vec3(1));
+  };
+  label(searchActive_ ? mapQuery_ + "|" : "Search places and streets  ( / )", 34, 312);
+  if (searchActive_ && !mapQuery_.empty()) {
+    for (int i=0; i<std::max(1,int(matches_.size())); ++i) {
+      const float y = 44 + i*30;
+      text_->rect(left,y*s,334*s,30*s,rgb(i==selectedMatch_ ? 0x356a58 : 0x102421),.96f);
+      if (matches_.empty()) { label("No matches", y+20, 312); break; }
+      const auto& p = matches_[i];
+      label(p.name,y+20,231);
+      char distance[32];
+      std::snprintf(distance,sizeof(distance),"%.1f km",std::hypot(p.x-view_.x,p.z-view_.z)/1000.);
+      text_->write(distance,left+324*s,(y+20)*s,13*s,rgb(0xcee2dc),1.f);
+    }
   }
   // (along the foot of the screen, clear of the stats box and the HUD)
   // (the keys and mouse named when they were used last, as the web game's; the controller's buttons otherwise)

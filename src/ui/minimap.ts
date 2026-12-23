@@ -597,13 +597,13 @@ export function createMinimap(base: {
     const left = e.touches[0];
     touchAt = left ? { x: left.clientX, y: left.clientY } : undefined;
   });
-  // find a place by name (placeSearch.ts): the map goes there and the waypoint's set on it
+  // find a place by name (placeSearch.ts): centre the crosshair without changing the route
   const searchBox = document.createElement("div");
   // (bottom right, clear of the hints along the top and the scale bar at the bottom left; the list opens upwards)
   searchBox.style.cssText = "position:absolute;bottom:0;right:0;margin:10px;width:min(260px,55vw);pointer-events:auto;display:flex;flex-direction:column-reverse;";
   const searchInput = document.createElement("input");
   searchInput.type = "search";
-  searchInput.placeholder = t("Search places  ( / )");
+  searchInput.placeholder = t("Search places and streets  ( / )");
   searchInput.spellcheck = false;
   searchInput.autocomplete = "off";
   searchInput.style.cssText =
@@ -613,6 +613,7 @@ export function createMinimap(base: {
   searchList.style.cssText = "margin-bottom:4px;background:rgba(20,24,20,.95);border-radius:5px;overflow:hidden;display:none;";
   searchBox.append(searchInput, searchList);
   mapBox.appendChild(searchBox);
+  let searchable: typeof places = [];
   let found: { name: string; kind: string; x: number; z: number }[] = [];
   let chosen = 0;
   const showFound = () => {
@@ -648,11 +649,11 @@ export function createMinimap(base: {
   };
   const goToPlace = (p: { x: number; z: number }) => {
     panned = clampView({ x: p.x, z: p.z });
-    onWaypoint?.(p.x, p.z, -1); // (-1: set there, never taken as a click on the waypoint to clear it)
+    bigRange = 450;
     closeSearch();
   };
   searchInput.addEventListener("input", () => {
-    found = searchPlaces(places, searchInput.value, lastCentre);
+    found = searchPlaces(searchable, searchInput.value, lastCentre);
     chosen = 0;
     showFound();
   });
@@ -731,6 +732,10 @@ export function createMinimap(base: {
     /** Towns, villages and hamlets to name on the large map. */
     setPlaces(list: { name: string; kind: string; x: number; z: number }[]) {
       places = list;
+      searchable = list;
+    },
+    setSearchStreets(streets: typeof places) {
+      searchable = places.concat(streets);
     },
     /** Zoom the large map in (dir > 0) or out. */
     zoomBig(dir: number) {

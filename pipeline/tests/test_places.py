@@ -182,3 +182,14 @@ def test_a_plaque_or_a_bench_in_memory_of_someone_is_no_landmark():
 def test_a_city_is_a_place():
     raw = {"elements": [{"type": "node", "id": 50, "lat": 52.63, "lon": -1.13, "tags": {"place": "city", "name": "Leicester"}}]}
     assert [(p["name"], p["place"]) for p in normalise_places(raw, fake_to_bng, "x")["places"]] == [("Leicester", "city")]
+
+
+def test_street_search_keeps_distant_namesakes_and_uses_a_point_on_the_line():
+    from ardudwy_pipeline.places import street_index
+
+    def street(points):
+        return {"tags": {"highway": "residential", "name": "Market Road"}, "points": points}
+
+    results = street_index([street([(0, 0), (2, 0)]), street([(0, 0), (10, 0), (10, 30)]),
+                            street([(1000, 0), (1020, 0)])])
+    assert [(p["x"], p["z"]) for p in results] == [(10, -10), (1010, 0)]
