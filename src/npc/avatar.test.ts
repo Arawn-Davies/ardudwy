@@ -1,0 +1,116 @@
+import { expect, test } from "vitest";
+import * as T from "three";
+import { appearanceFrom, characterMenu, choices, defaults } from "./appearance";
+import { dressFigures, driverDetail } from "./avatar";
+import { buildHumanFigure } from "./human";
+import { createMenuModel } from "../ui/menuModel";
+import { parseSave, serialiseSave } from "../save";
+
+test("every wardrobe choice builds finite indexed geometry and keeps joints and attachments", () => {
+  const figure = buildHumanFigure(4242, true, true);
+  const driver = buildHumanFigure(4242, true, true);
+  const weapon = new T.Group();
+  weapon.name = "weapon:test";
+  figure.hold(weapon,true);
+  driver.seat();
+  const knee = driver.group.getObjectByName("leftShin")!.parent!;
+  const rows = Object.values(choices);
+  for (let i = 0; i < Math.max(...rows.map(r => r.length)); i++) {
+    const look = appearanceFrom(Object.fromEntries(Object.entries(choices).map(([k,r]) => [k,r[i % r.length]])));
+    dressFigures(look,figure.group,driver.group);
+    expect(weapon.parent).toBe(figure.group.getObjectByName("rightElbow"));
+    expect(driver.group.getObjectByName("leftShin")!.parent).toBe(knee);
+    expect(knee.rotation.x).toBeCloseTo(-Math.PI/2);
+    let tris = 0, meshes = 0;
+    figure.group.traverse(obj => {
+      if (!(obj instanceof T.Mesh)) return;
+      const g = obj.geometry;
+      expect(g.index).toBeTruthy();
+      expect(g.attributes.color.count).toBe(g.attributes.position.count);
+      expect(g.attributes.position.array.every(Number.isFinite)).toBe(true);
+      expect(g.attributes.normal.array.every(Number.isFinite)).toBe(true);
+      tris += g.index!.count / 3;
+      meshes++;
+    });
+    expect(meshes).toBe(12);
+    expect(tris).toBeLessThan(16000);
+  }
+});
+test("editor rotates, previews changes, supports undo, and saves a validated appearance", () => {
+  const menu = createMenuModel();
+  let a = { ...defaults };
+  const preview = characterMenu(menu, () => a, next => { a = next; });
+  menu.open(); menu.show("character");
+  menu.adjust(1);
+  expect(preview()?.view).toBe(1);
+  menu.move(1); menu.adjust(-1);
+  expect(preview()?.angle).toBe(Math.PI / 2);
+  menu.move(1); menu.choose();
+  expect(a.sex).toBe("Female");
+  expect(a.hair).toBe("Long");
+  expect(a.top).toBe("Day dress");
+  menu.focusAt(7); menu.adjust(1);
+  menu.focusAt(2); menu.choose();
+  expect(a).toEqual(defaults);
+  menu.choose();
+  expect(a.hair).toBe("Bun");
+  menu.focusAt(4+Object.keys(choices).length); menu.choose();
+  expect(a.sex).toBe("Female");
+  expect(a.hair).toBe("Long");
+  const pos = {x:0,y:0,z:0};
+  const text = serialiseSave({version:1,mode:"walk",walker:pos,camera:pos,yaw:0,pitch:0,weapon:1,health:100,wanted:0,appearance:a});
+  expect(parseSave(text)?.appearance).toEqual(a);
+  expect(appearanceFrom({top:"not present",skin:"Umber"})).toEqual({...defaults,skin:"Umber"});
+  menu.focusAt(10); menu.adjust(1);
+  expect(a.legs).toBe("Suit trousers");
+  expect(a.sex).toBe("Female");
+  menu.adjust(1);
+  expect(a.hosiery).toBe("Sheer tights");
+  menu.focusAt(3+Object.keys(choices).length); menu.choose();
+  expect(a).toEqual(defaults);
+  menu.back();
+  expect(preview()).toBeUndefined();
+});
+
+test("regular figure keeps metre scale beside the hatchback and gripping hand follows the arm", async () => {
+  const {buildCarMesh} = await import("../player/carMesh");
+  const car = buildCarMesh();
+  const figure = buildHumanFigure(4242,true,true);
+  dressFigures(defaults,figure.group);
+  const box = new T.Box3().setFromObject(figure.group,true);
+  const body = new T.Box3().setFromObject(car.getObjectByName("body")!,true);
+  const height = box.max.y-box.min.y;
+  expect(box.min.y).toBeCloseTo(0,2);
+  expect(height).toBeGreaterThan(1.75);
+  expect(height).toBeLessThan(1.85);
+  expect(box.max.x-box.min.x).toBeLessThan(0.58);
+  expect((body.max.z-body.min.z)/height).toBeCloseTo(2.1,1);
+  const weapon = new T.Group();
+  weapon.name = "weapon:test";
+  figure.hold(weapon,true);
+  for (const build of choices.build) {
+    dressFigures({...defaults,build},figure.group);
+    figure.animate(0.5);
+    figure.group.updateMatrixWorld();
+    const palm = new T.Box3().setFromObject(figure.group.getObjectByName("rightHand")!,true);
+    expect(palm.containsPoint(weapon.getWorldPosition(new T.Vector3()))).toBe(true);
+  }
+});
+
+test("enclosed drivers use a lighter head, riders keep the full face and aim follows pitch",()=>{
+  const f = buildHumanFigure(4242,true,true);
+  dressFigures(defaults,f.group);
+  const detail = driverDetail(f.group,defaults);
+  const full = f.group.getObjectByName("head") as T.Mesh;
+  detail(true);
+  const cabin = f.group.getObjectByName("cabinHead") as T.Mesh;
+  expect(cabin.geometry.index!.count).toBeLessThan(full.geometry.index!.count);
+  expect(cabin.visible && !full.visible).toBe(true);
+  detail(false);
+  expect(!cabin.visible && full.visible).toBe(true);
+  f.hold(new T.Group(),true);
+  f.animate(0,0.35);
+  expect(f.group.getObjectByName("rightArm")!.parent!.rotation.x).toBeCloseTo(Math.PI/2+0.35);
+  dressFigures(defaults,f.group);
+  expect(f.group.getObjectByName("cabinHead")).toBeUndefined();
+});

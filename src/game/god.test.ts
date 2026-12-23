@@ -26,7 +26,7 @@ test("saved god settings are read back, and anything out of range is pulled back
 test("nonsense gives the defaults", () => {
   expect(parseGod("nope")).toEqual(GOD_DEFAULTS);
   expect(parseGod(null)).toEqual(GOD_DEFAULTS);
-  expect(parseGod(JSON.stringify({ weather: "snow", infiniteHealth: "yes" }))).toEqual(GOD_DEFAULTS);
+  expect(parseGod(JSON.stringify({ weather: "unknown", infiniteHealth: "yes" }))).toEqual(GOD_DEFAULTS);
 });
 
 test("time can be frozen or run very fast; you and the car can be very quick", () => {

@@ -3,7 +3,7 @@
  * Nothing here applies until `on` is set. Kept in the browser between visits.
  */
 
-export type GodWeather = "any" | "clear" | "cloudy" | "rain" | "fog";
+export type GodWeather = "any" | "clear" | "cloudy" | "rain" | "fog" | "snow" | "thunderstorm";
 
 export type GodState = {
   /** The master switch: none of the rest applies while it's off. */
@@ -13,6 +13,7 @@ export type GodState = {
   /** Sanity never falls. */
   infiniteSanity: boolean;
   /** The magazine never runs down. */
+  infiniteMoney: boolean;
   infiniteAmmo: boolean;
   /** No wait between shots or swings. */
   rapidFire: boolean;
@@ -40,6 +41,7 @@ export const GOD_DEFAULTS: GodState = {
   on: false,
   infiniteHealth: true, // (God Mode on means nothing kills you, unless you turn this off)
   infiniteSanity: false,
+  infiniteMoney: false,
   infiniteAmmo: false,
   rapidFire: false,
   wantedLock: -1,
@@ -62,7 +64,7 @@ export const LIMITS = {
   wantedLock: [-1, 5],
 } as const;
 
-const WEATHERS: GodWeather[] = ["any", "clear", "cloudy", "rain", "fog"];
+const WEATHERS: GodWeather[] = ["any", "clear", "cloudy", "rain", "fog", "snow", "thunderstorm"];
 
 /** Where God Mode's switches are kept. */
 export const GOD_KEY = "ardudwy-god";
@@ -85,6 +87,7 @@ export function parseGod(text: string | null): GodState {
     on: flag("on"),
     infiniteHealth: flag("infiniteHealth"),
     infiniteSanity: flag("infiniteSanity"),
+    infiniteMoney: flag("infiniteMoney"),
     infiniteAmmo: flag("infiniteAmmo"),
     rapidFire: flag("rapidFire"),
     wantedLock: Math.round(num("wantedLock")),

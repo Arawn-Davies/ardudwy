@@ -127,7 +127,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       return [`It's ${clockText(d.clock.minutes)}.`];
     }
     case "weather": {
-      if (a0 !== "clear" && a0 !== "cloudy" && a0 !== "rain" && a0 !== "fog") return ["! weather clear|cloudy|rain|fog"];
+      if (a0 !== "clear" && a0 !== "cloudy" && a0 !== "rain" && a0 !== "fog" && a0 !== "snow" && a0 !== "thunderstorm") return ["! weather clear|cloudy|rain|fog|snow|thunderstorm"];
       if (!d.weather) return ["! No weather here."];
       d.weather.kind = d.weather.next = a0;
       d.weather.blend = 1;

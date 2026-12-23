@@ -29,6 +29,7 @@ struct PadInput {
   std::vector<std::string> keysHeld, keysPressed;
   float mouseDX = 0, mouseDY = 0;
   int zoom = 0;
+  float menuWheel = 0;  // fractional trackpad deltas while paused
   int wheel = 0;  // the mouse wheel, notches this frame (up positive): the large map's zoom, else the rules' scroll
   // the pointer while the mouse is free (drawable pixels; -1: none), and a left click this frame (the menu's)
   float pointerX = -1, pointerY = -1;
@@ -57,7 +58,8 @@ struct MenuView {
     float at = -1;  // a slider's place, 0 to 1 (-1: not a slider)
   };
   bool open = false, quit = false, h1 = false, grid = false;
-  std::string title;
+  int portrait = 0;
+  std::string title, restart;
   std::vector<Item> items;
 };
 
@@ -69,6 +71,7 @@ struct Arrays {
 
 /** The clock, the weather and the light, from the web game's own sky. */
 struct Sky {
+  float cover = 0;
   float minutes = 0, sunX = 0, sunY = 1, sunZ = 0, sunStrength = 1, ambient = 0.6f, fog = 0, rain = 0, night = 0;
   bool lampsOn = false;
   float floodRise = 0, quake = 0;
@@ -81,7 +84,7 @@ struct View {
   float x = 0, y = 0, z = 0, yaw = 0, pitch = 0;
   float camX = 0, camY = 0, camZ = 0, lookX = 0, lookY = 0, lookZ = 0;
   std::string place;
-  bool driving = false;
+  bool driving = false, flying = false;
   float mph = 0;
   float nitroTank = -1;  // in a vehicle, its nitrous (0 to 1; -1 on foot)
   bool nitroOn = false;  // burning it
@@ -186,6 +189,7 @@ class Script {
     Arrays arrays;
     uint32_t hex = 0xffffff;
     float glow = 0;
+    float roughness = 1, metalness = 0;
     bool twoSided = false;  // seen from either face (three.js's DoubleSide): not culled
   };
   std::vector<Shape> townShapes();
@@ -266,7 +270,7 @@ class Script {
   std::string loadingLine(float seconds, int start, const std::string& lang);
 
   /** The pause menu, with `about` on its About page. */
-  void createMenu(const std::string& about);
+  void createMenu(const std::string& about, const std::string& worlds);
   /** "toggle", "back", "choose", "up", "down", "left" or "right". */
   void menuCommand(const std::string& name);
   MenuView menuView();

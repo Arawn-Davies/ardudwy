@@ -302,7 +302,11 @@ export function buildCoach(bus = false): THREE.Group {
   }
   // six wheels: the front axle, and the two at the back (a tag axle)
   const tyreG = new THREE.CylinderGeometry(0.5, 0.5, 0.32, 16).rotateZ(Math.PI / 2);
-  const hubG = new THREE.CylinderGeometry(0.28, 0.28, 0.34, 10).rotateZ(Math.PI / 2);
+  const hubG = mergeGeometries([
+    new THREE.CylinderGeometry(0.275, 0.275, 0.34, 18).rotateZ(Math.PI / 2),
+    new THREE.CylinderGeometry(0.117, 0.117, 0.39, 12).rotateZ(Math.PI / 2),
+    ...[-1, 1].map(s => new THREE.TorusGeometry(0.258, 0.018, 5, 18).rotateY(Math.PI / 2).translate(s * 0.17, 0, 0)),
+  ]);
   for (const z of [-L / 2 + 2.4, L / 2 - 2.8, L / 2 - 1.75]) {
     for (const s of [-1, 1]) {
       const w = named(new THREE.Mesh(tyreG, black), "wheel");

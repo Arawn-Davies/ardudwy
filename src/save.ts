@@ -1,9 +1,13 @@
+import { readGarage, type Garage } from "./player/garage";
+import { appearanceFrom, type Appearance } from "./npc/appearance";
 import { DEFAULT_REGION, region } from "./region/active";
 import { SUBSTANCE_IDS } from "./items/substances";
 
 /** What is kept between visits, in the browser's local storage. */
 export type SaveState = {
   version: 1;
+  garage?: Garage;
+  appearance?: Appearance;
   mode: "fly" | "walk" | "drive";
   camera: { x: number; y: number; z: number };
   yaw: number;
@@ -29,7 +33,7 @@ export type SaveState = {
   /** Game time, minutes past midnight. */
   minutes?: number;
   /** The weather. */
-  weather?: "clear" | "cloudy" | "rain" | "fog";
+  weather?: "clear" | "cloudy" | "rain" | "fog" | "snow" | "thunderstorm";
   /** Saved while down (the Wasted screen up): you come round at a health centre, not where you fell. */
   down?: boolean;
   /** Saved in a boat: which mooring's boat (boats/moorings.json), and where it lay. */
@@ -75,6 +79,8 @@ export function parseSave(text: string | null): SaveState | undefined {
     wanted: Math.min(5, Math.max(0, Math.round(o.wanted as number))),
     weapon: o.weapon as number,
   };
+  if (o.garage) s.garage = readGarage(o.garage as Garage);
+  if (o.appearance) s.appearance = appearanceFrom(o.appearance);
   if (point(o.boat, ["mooring", "x", "z", "heading"])) {
     const b = o.boat as { mooring: number; x: number; z: number; heading: number };
     s.boat = { mooring: Math.trunc(b.mooring), x: b.x, z: b.z, heading: b.heading }; // (a damaged one: left out, the rest loads)
@@ -94,7 +100,7 @@ export function parseSave(text: string | null): SaveState | undefined {
   if (Array.isArray(o.owned) && o.owned.every((v) => typeof v === "string")) s.owned = o.owned as string[];
   if (Number.isInteger(o.day)) s.day = o.day as number;
   if (finite(o.minutes)) s.minutes = ((o.minutes % 1440) + 1440) % 1440;
-  if (o.weather === "clear" || o.weather === "cloudy" || o.weather === "rain" || o.weather === "fog") s.weather = o.weather;
+  if (o.weather === "clear" || o.weather === "cloudy" || o.weather === "rain" || o.weather === "fog" || o.weather === "snow" || o.weather === "thunderstorm") s.weather = o.weather;
   if (o.down === true) s.down = true;
   if (finite(o.cash)) s.cash = Math.max(0, Math.round(o.cash * 100) / 100); // to the penny: drinks cost £4.20
   if (finite(o.sanity)) s.sanity = Math.min(100, Math.max(1, o.sanity));

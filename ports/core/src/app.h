@@ -6,6 +6,9 @@
 
 #include <chrono>
 #include <functional>
+#ifndef __SWITCH__
+#include <future>
+#endif
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -24,6 +27,7 @@
 struct AppConfig {
   std::string worldDir;     // the baked world (pack.json, pack.bin, floor.bin) and places.json, ending in '/'
   std::string logicSource;  // the logic bundle's text
+  std::string installedWorlds;
   std::string region;       // the region played (its pack's id: the logic's ?region=); empty: the default
   std::string fontFile;     // a TrueType font for the HUD
   std::string lang = "en";
@@ -61,9 +65,10 @@ class App {
   /** The ground round the start is read before play, so the world is always ready. */
   bool worldReady() const { return true; }
   /** Quit Game was chosen in the menu. */
-  bool quit() const { return menu_.quit || !travelTo_.empty(); }
+  bool quit() const { return menu_.quit || !menu_.restart.empty() || !travelTo_.empty(); }
   /** Flown past this region's edge: the region to go to (the host starts it, what you carry left for it in the
    * save folder's travel.json); empty otherwise. */
+  const std::string& restart() const { return menu_.restart; }
   const std::string& travelTo() const { return travelTo_; }
 
  private:
@@ -83,6 +88,20 @@ class App {
   float floorAt(float x, float z) const;
   /** A world in sectors: hold those round (x, z) (read the new ones, let the far ones go, and the script merges them). */
   void holdSectors(float x, float z, bool now);
+  struct SectorData {
+    std::vector<std::pair<int, int>> tiles;
+    std::vector<uint16_t> heights;
+    std::vector<uint8_t> solids;
+    std::string decks, roads, buildings;
+  };
+  static SectorData readSector(std::string dir);
+  void adoptSector(const std::string& key, SectorData data);
+#ifndef __SWITCH__
+  std::future<SectorData> sectorRead_;
+  std::vector<std::string> waitingSectors_;
+  std::string readingKey_;
+  void pumpSector();
+#endif
   /** Whether a unit is read in and let go by how far you are from it (else it's there from the start). */
   static bool byDistance(const PackUnit& u);
   /** The sectors read indexed for up to `ms` (0: all), and the held sectors laid out again once they're done. */
@@ -147,6 +166,7 @@ class App {
   bool sectored_ = false;
   std::unordered_map<std::string, std::vector<std::pair<int, int>>> sectorTiles_;
   float sinceSectors_ = 0;
+  float flightLod_ = 0, streamedLod_ = 0;
   // In pack order. Recompute the candidate list after moving through its
   // margin. A far terrain range must not force a county-wide sort per frame.
   struct Reach { float x, z, range; int id; };
@@ -169,6 +189,10 @@ class App {
   View view_;
   Sky sky_;
   MenuView menu_;
+  float menuScroll_ = 0;  // in 720p layout units
+  bool revealFocus_ = true;
+  std::string scrollPage_;
+  int focusAbove_ = -1, focusBelow_ = -1, menuColumn_ = 0;
   std::vector<Script::Mark> marks_;  // the maps' markers, refreshed a few times a second
   Script::Way way_;                  // the waypoint and the way there (src/ui/waypoint.ts), with the markers
   float marksAge_ = 1;

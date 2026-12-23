@@ -224,3 +224,25 @@ test("a region with no railway (its file's line empty, as the pipeline writes it
   expect(hasRailway(null)).toBe(false);
   expect(hasRailway({ line: [0, 0, 100, 0], stations: [] })).toBe(true);
 });
+
+test("nearest track matches a full scan across block boundaries, bends and duplicate points",async()=>{
+  const {trackOf,nearestAlong}=await import("./railway");
+  const pts:number[]=[];
+  for(let k=0;k<260;k++){
+    const i=k===128?127:k;
+    pts.push(130*Math.sin(i/11),100*Math.cos(i/13));
+  }
+  const r=trackOf(pts);
+  for(let k=0;k<300;k++){
+    const x=170*Math.cos(k*3),z=160*Math.sin(k*5);
+    let best=Infinity, along=0;
+    for(let j=0;j<r.at.length-1;j++){
+      const i=2*j, dx=x-pts[i], dz=z-pts[i+1], a=pts[i+2]-pts[i], b=pts[i+3]-pts[i+1];
+      const t=Math.min(1,Math.max(0,(dx*a+dz*b)/(a*a+b*b||1)));
+      const d=Math.hypot(dx-a*t,dz-b*t);
+      if(d<best){best=d;along=r.at[j]+t*Math.hypot(a,b);}
+    }
+    expect(nearestAlong(r,x,z)).toBeCloseTo(along,7);
+  }
+  expect(trackAt(trackOf([0,0,1,0,1,1]),1).heading).toBeCloseTo(-Math.PI/2);
+});

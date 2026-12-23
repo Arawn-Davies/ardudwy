@@ -112,6 +112,7 @@ uniform vec3 uSky;
 uniform vec3 uEye;
 uniform vec3 uFog;    // the fog: extinction at sea level, its scale height, the sea level
 uniform vec3 uLight;  // the sun's strength, the ambient, and the night (0 day to 1 night)
+uniform vec2 uSurface; // roughness and metallic fraction
 uniform vec2 uMat;    // the material: its opacity, and 1 if unlit (as three.js's MeshBasicMaterial: flames, smoke)
 // what the surface is made of (src/world/materials.ts), laid on by world position as the web game's photo.ts
 // and surfaces.ts do: a photograph (0 none, 1 from above, 2 from all sides), or else a surface detail
@@ -157,7 +158,7 @@ void main() {
   vec3 base = vColour;
   float dist = length(vWorld - uEye);
 #ifdef ERYRI
-  float rough = 1.0;  // (the roughness: three.js's 1 where nothing says)
+  float rough = max(uSurface.x, 0.20);  // (the roughness: three.js's 1 where nothing says)
 #endif
 #ifdef LOOKS
   // Past the scan fade, keep the broad cliff/colour variation. No
@@ -244,18 +245,37 @@ void main() {
 #endif
   float sun = max(dot(n, uSun), 0.0) * uLight.x * 0.45;
   float skyLight = (0.5 + 0.5 * n.y) * uLight.y;
-  vec3 lit = base * (vec3(1.0, 0.96, 0.88) * sun + uSky * skyLight * 0.9 + vec3(0.03));
+  vec3 direct = vec3(1.0, 0.96, 0.88);
+  vec3 fill = uSky * skyLight * 0.9 + vec3(0.03);
+#ifdef ERYRI
+  direct = mix(vec3(1.0, 0.56, 0.32), direct, smoothstep(0.05, 0.43, uSun.y));
+  // Soft ground bounce below the horizon keeps shaded eaves and cars legible.
+  fill += vec3(0.103, 0.081, 0.060) * uLight.y * (0.5 - 0.5 * n.y);
+#endif
+  vec3 lit = base * (direct * sun + fill);
 #ifdef ERYRI
   // the sun's highlight off the surface, by its roughness (GGX, Schlick's Fresnel on a dielectric's 4%): the wet
   // sheen on slate and tarmac, none on grass
   {
     vec3 v = normalize(uEye - vWorld);
     vec3 h = normalize(uSun + v);
+    // Sky above, diffuse ground below. The horizon softens for rougher
+    // finishes. Only glossy movers need this reflection approximation.
+    if (uSurface.x < 0.72) {
+      vec3 ray = reflect(-v, n);
+      float blur = 0.03 + 0.52 * rough * rough;
+      float sky = smoothstep(-blur, blur, ray.y);
+      vec3 env = mix(vec3(0.10, 0.085, 0.07) * uLight.y, uSky * (1.0 - 0.40 * max(ray.y, 0.0)), sky);
+      float grazing = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
+      vec3 f0 = mix(vec3(0.04), base, uSurface.y);
+      vec3 coat = mix(f0, vec3(1.0), grazing) * (1.0 - rough * rough);
+      lit = lit * (1.0 - coat) * (1.0 - 0.65 * uSurface.y) + env * coat;
+    }
     float a2 = rough * rough * rough * rough;
     float nh = max(dot(n, h), 0.0);
     float d = nh * nh * (a2 - 1.0) + 1.0;
     float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(h, v), 0.0), 5.0);
-    lit += vec3(1.0, 0.96, 0.88) * (a2 / (3.14159 * d * d)) * fresnel * 0.25 * max(dot(n, uSun), 0.0) * uLight.x * 0.45;
+    lit += direct * (a2 / (3.14159 * d * d)) * fresnel * 0.25 * max(dot(n, uSun), 0.0) * uLight.x * 0.45;
   }
 #endif
   // lit windows after dark
@@ -268,6 +288,91 @@ void main() {
   outColour = vec4(pow(c, vec3(1.0 / 2.2)), uMat.x);
 }
 )";
+
+// The sky is one far-plane triangle. Opaque scenery has filled the depth
+// buffer before this pass, so the fragment work stays in the open sky.
+const char* SKY_VS = R"(
+uniform mat4 uInverse;
+out vec3 ray;
+void main() {
+  vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+  ray = (uInverse * vec4(p, 0.0, 1.0)).xyz;
+  gl_Position = vec4(p, 1.0, 1.0);
+}
+)";
+
+const char* SKY_FS = R"(
+in vec3 ray;
+out vec4 outColour;
+uniform vec3 uHorizon;
+uniform vec3 uSolar;
+uniform vec4 uAir; // night, cover, low mist, lightning
+uniform vec2 uWind;
+uniform sampler2D uCloud;
+void main() {
+  vec3 d = normalize(ray);
+  float y = max(d.y, 0.0);
+  float day = 1.0 - uAir.x;
+  float overcast = smoothstep(0.0, 0.75, uAir.y);
+  float toward = max(0.0, dot(d, uSolar));
+  float sunset = day * (1.0 - smoothstep(0.02, 0.42, uSolar.y));
+  vec3 top = mix(vec3(0.047, 0.186, 0.44), vec3(0.205, 0.25, 0.31), overcast);
+  top = mix(vec3(0.0012, 0.0026, 0.009), top, day);
+  vec3 sky = mix(uHorizon, top, 1.0 - exp(-3.6 * y));
+  sky += vec3(0.76, 0.28, 0.07) * sunset * (0.15 + toward * toward) * exp(-6.0 * y) * (1.0 - overcast);
+
+  // Two scales of wind-sheared cloud. A second sample towards the light
+  // gives the sun-facing edges a bright lining and the undersides depth.
+  vec2 uv = d.xz * (0.31 / (y + 0.085)) + uWind;
+  float body = texture(uCloud, uv).r;
+  float fine = texture(uCloud, uv * 2.76 + uWind * 0.5).r;
+  float density = body * 0.78 + fine * 0.22;
+  float edge = 0.59 - uAir.y * 0.46;
+  float cloud = smoothstep(edge - 0.045, edge + 0.09, density);
+  float light = clamp(0.54 + 3.1 * (body - texture(uCloud, uv + uSolar.xz * 0.014).r)
+                      - 1.45 * (density - edge) + uSolar.y * 0.36, 0.0, 1.0);
+  vec3 cloudColour = mix(vec3(0.24, 0.31, 0.40), vec3(1.02, 1.0, 0.974), light);
+  cloudColour *= 1.0 - 0.46 * overcast;
+  cloudColour = mix(cloudColour, cloudColour * vec3(1.21, 0.69, 0.48), sunset);
+  cloudColour = mix(vec3(0.007, 0.011, 0.024) * (0.5 + light), cloudColour, day);
+  sky = mix(sky, cloudColour, cloud * smoothstep(0.0, 0.16, y));
+
+  float angle = length(d - uSolar);
+  float disc = 1.0 - smoothstep(0.0037, 0.0058, angle);
+  vec3 sunTint = mix(vec3(1.0, 0.95, 0.83), vec3(1.0, 0.53, 0.2), sunset);
+  sky += sunTint * (disc * 3.0 + 0.66 * exp(-angle * 15.0) + 0.16 * pow(toward, 6.0))
+         * day * (1.0 - cloud * 0.97) * (1.0 - overcast);
+  sky = mix(uHorizon, sky, smoothstep(0.0, 0.065, y) * (1.0 - uAir.z));
+  outColour = vec4(pow(max(sky * uAir.w, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
+}
+)";
+
+// One repeatable 256 KiB tile, generated once. Filtered mip levels keep
+// the clouds stable near the horizon without tracing through a volume.
+std::vector<uint8_t> cloudTile() {
+  constexpr int size = 512;
+  std::vector<uint8_t> pixels(size * size);
+  auto value = [](int x, int z, int period) {
+    uint32_t h = uint32_t(x % period) * 0x9e3779b9u ^ uint32_t(z % period) * 0x85ebca6bu ^ uint32_t(period);
+    h = (h ^ (h >> 16)) * 0x7feb352du;
+    h = (h ^ (h >> 15)) * 0x846ca68bu;
+    return float((h ^ (h >> 16)) & 65535u) / 65535.f;
+  };
+  for (int z = 0; z < size; ++z) for (int x = 0; x < size; ++x) {
+    float sum = 0, total = 0, weight = 1;
+    for (int n = 4; n <= 256; n *= 2) {
+      const float a = float(x * n) / size, b = float(z * n) / size;
+      const int i = int(a), j = int(b);
+      const float u = glm::smoothstep(0.f, 1.f, a - i), v = glm::smoothstep(0.f, 1.f, b - j);
+      sum += weight * glm::mix(glm::mix(value(i, j, n), value(i + 1, j, n), u),
+                               glm::mix(value(i, j + 1, n), value(i + 1, j + 1, n), u), v);
+      total += weight;
+      weight *= 0.65f;
+    }
+    pixels[z * size + x] = uint8_t(255 * sum / total);
+  }
+  return pixels;
+}
 
 unsigned compile(unsigned kind, const char* src, bool instanced = false, bool eryri = false) {
   unsigned s = glCreateShader(kind);
@@ -310,6 +415,7 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
     p.eye = glGetUniformLocation(p.id, "uEye");
     p.fog = glGetUniformLocation(p.id, "uFog");
     p.light = glGetUniformLocation(p.id, "uLight");
+    p.surface = glGetUniformLocation(p.id, "uSurface");
     p.mat = glGetUniformLocation(p.id, "uMat");
     p.photo = glGetUniformLocation(p.id, "uPhoto");
     p.photoTone = glGetUniformLocation(p.id, "uPhotoTone");
@@ -348,12 +454,57 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
   }
 }
 
+void Renderer::makeSky() {
+  skyProgram_ = glCreateProgram();
+  const unsigned vs = compile(GL_VERTEX_SHADER, SKY_VS), fs = compile(GL_FRAGMENT_SHADER, SKY_FS);
+  glAttachShader(skyProgram_, vs);
+  glAttachShader(skyProgram_, fs);
+  glDeleteShader(vs);
+  glDeleteShader(fs);
+  glLinkProgram(skyProgram_);
+  int ok = 0;
+  glGetProgramiv(skyProgram_, GL_LINK_STATUS, &ok);
+  if (!ok) throw std::runtime_error("sky program didn't link");
+  glGenVertexArrays(1, &skyVao_);
+  glGenTextures(1, &cloud_);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, cloud_);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 512, 512, 0, GL_RED, GL_UNSIGNED_BYTE, cloudTile().data());
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  glGenerateMipmap(GL_TEXTURE_2D);
+}
+
+void Renderer::drawSky() {
+  if (plainP_ != &plainE_) return;
+  glUseProgram(skyProgram_);
+  bound_ = nullptr;
+  const auto loc = [&](const char* name) { return glGetUniformLocation(skyProgram_, name); };
+  const glm::mat4 inverse = glm::inverse(frame_.viewProjRel);
+  glUniformMatrix4fv(loc("uInverse"), 1, GL_FALSE, glm::value_ptr(inverse));
+  glUniform3fv(loc("uHorizon"), 1, glm::value_ptr(frame_.sky));
+  glUniform3fv(loc("uSolar"), 1, glm::value_ptr(frame_.solar));
+  glUniform4f(loc("uAir"), frame_.night, frame_.cover, frame_.mist, frame_.flash);
+  glUniform2f(loc("uWind"), frame_.time * 0.0017f, frame_.time * 0.00064f);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, cloud_);
+  glUniform1i(loc("uCloud"), 0);
+  glBindVertexArray(skyVao_);
+  glDepthFunc(GL_LEQUAL);
+  glDepthMask(GL_FALSE);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
+  glDepthMask(GL_TRUE);
+  glDepthFunc(GL_LESS);
+  ++draws;
+  ++triangles;
+}
+
 bool Renderer::useEryri(bool on, std::string& why) {
   if (on && !eryriReady_) {
     // (compiled the first time it's chosen: Classic never builds them; one that won't compile is ERYRI failing)
     try {
       plainE_ = make(false, true);
       instancedE_ = make(true, true);
+      makeSky();
       eryriReady_ = true;
     } catch (const std::exception& e) {
       why = e.what();
@@ -428,6 +579,7 @@ void Renderer::bind(const Program& p) {
 void Renderer::use(const Program& p) {
   bind(p);
   glUniformMatrix4fv(p.viewProj, 1, GL_FALSE, glm::value_ptr(frame_.viewProjRel));
+  glUniform2f(p.surface, 1, 0);
   glUniform3fv(p.sun, 1, glm::value_ptr(frame_.sunDir));
   glUniform3fv(p.sky, 1, glm::value_ptr(frame_.sky));
   glUniform3fv(p.eye, 1, glm::value_ptr(frame_.eye));
@@ -474,6 +626,7 @@ void Renderer::begin(const Frame& f, int width, int height) {
   // persistent per program, including across instanced and plain draws.
   bound_ = nullptr;
   instanceLook_ = -2;
+  surface_ = glm::vec2(1, 0);
   use(*instancedP_);
   use(*plainP_);
   look(*plainP_, -1);
@@ -601,6 +754,10 @@ void Instanced::free() {
 void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, bool unlit, int lk) {
   if (!m.count || alpha <= 0) return;
   bind(*instancedP_);
+  if (instancedP_->surface >= 0 && surface_ != m.shape.surface) {
+    surface_ = m.shape.surface;
+    glUniform2fv(instancedP_->surface, 1, glm::value_ptr(surface_));
+  }
   if (lk != instanceLook_) {
     look(*instancedP_, lk);
     instanceLook_ = lk;

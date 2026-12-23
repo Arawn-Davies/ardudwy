@@ -83,18 +83,20 @@ PackMesh meshOf(const json& m) {
 
 }  // namespace
 
-Pack::Pack(const std::string& dir) : dir_(dir) {
+Pack::Pack(const std::string& dir, std::function<void(float)> progress) : dir_(dir) {
   std::ifstream f(filePath(dir + "pack.json"), std::ios::binary);
   if (!f) throw std::runtime_error("can't read " + dir + "pack.json");
-  std::stringstream ss;
-  ss << f.rdbuf();
-  const json j = json::parse(ss.str());
-  const int version = j.value("version", 0);
-  if (version != 2 && version != 3) throw std::runtime_error("pack.json: an older bake; bake the world again");
-  if (version == 3) {
-    // the units, small; each one's meshes in pack-meta.bin, read when it's loaded
-    meta_ = openFile(dir + j["meta"].get<std::string>(), "rb");
-    for (const auto& u : j["units"]) {
+  // Consume each compact v3 row as it closes. Keep the header and legacy
+  // object rows, but never build a second copy of the whole county's index.
+  f.seekg(0, std::ios::end);
+  const auto bytes = f.tellg();
+  f.seekg(0);
+  bool inUnits = false;
+  using Event = json::parse_event_t;
+  const json j = json::parse(f, [&](int depth, Event event, json& u) {
+    if (depth == 1 && event == Event::key) inUnits = u == "units";
+    if (inUnits && depth == 2 && event == Event::array_end) {
+      if (u.size() != 7) throw std::runtime_error("pack.json: bad unit row");
       PackUnit unit;
       const int kind = u[0].get<int>();
       unit.kind = kind == 1 ? PackUnit::Chunk : kind == 2 ? PackUnit::StandIn : PackUnit::Always;
@@ -106,8 +108,14 @@ Pack::Pack(const std::string& dir) : dir_(dir) {
       unit.metaAt = u[5].get<uint64_t>();
       unit.metaSize = u[6].get<uint32_t>();
       units_.push_back(std::move(unit));
+      if (progress && units_.size() % 65536 == 0 && bytes > 0) progress(float(f.tellg()) / float(bytes));
+      return false;
     }
-  }
+    return true;
+  });
+  const int version = j.value("version", 0);
+  if (version != 2 && version != 3) throw std::runtime_error("pack.json: an older bake; bake the world again");
+  if (version == 3) meta_ = openFile(dir + j["meta"].get<std::string>(), "rb");
   for (const auto& u : version == 2 ? j["units"] : json::array()) {
     PackUnit unit;
     const std::string kind = u["kind"].get<std::string>();
@@ -271,6 +279,44 @@ void Pack::forget(int unit) {
   if (u.lazy) std::vector<PackMesh>().swap(u.meshes);
 }
 
+// The original packs retain the ordered 24-vertex boxes from buildBarbedWire,
+// but discard THREE.LineSegments. Rebuild the strands in the post mesh so
+// both old and new worlds draw them without another material or draw call.
+static void addFenceWire(Geometry& g) {
+  const size_t n = g.v.size();
+  if (n % 24 || g.i.size() != n / 24 * 36) return;
+  glm::vec3 prev(0);
+  for (size_t i = 0; i < n; i += 24) {
+    glm::vec3 centre(0);
+    for (size_t j = i; j < i + 24; ++j) {
+      const auto& v = g.v[j];
+      centre += glm::vec3(v.x, v.y, v.z);
+    }
+    centre /= 24.f;
+    const glm::vec3 d = centre - prev;
+    const float span = std::hypot(d.x, d.z);
+    // The source rounds segment length / 2.5 to a post count. Skip
+    // repeated endpoints and gaps between independent runs in the tile.
+    if (i && span > 0.08f && span < 3.77f) {
+      const glm::vec3 side = glm::normalize(glm::vec3(-d.z, 0, d.x));
+      const glm::vec3 up = glm::normalize(glm::cross(side, d));
+      for (float y : {-0.10f, 0.25f, 0.60f}) {
+        const auto base = uint32_t(g.v.size());
+        for (glm::vec3 end : {prev, centre})
+          for (glm::vec3 normal : {up, side, -up, -side}) {
+            const glm::vec3 p = end + glm::vec3(0, y, 0) + normal * 0.012f;
+            g.v.push_back({p.x, p.y, p.z, normal.x, normal.y, normal.z, 0.14f, 0.15f, 0.15f});
+          }
+        for (uint32_t k = 0; k < 4; ++k) {
+          const auto a = base + k, b = base + (k + 1) % 4;
+          g.i.insert(g.i.end(), {a, b, a + 4, b, b + 4, a + 4});
+        }
+      }
+    }
+    prev = centre;
+  }
+}
+
 LoadedUnit Pack::load(int unit) {
   LoadedUnit out;
   out.unit = unit;
@@ -309,6 +355,7 @@ LoadedUnit Pack::load(int unit) {
         for (uint32_t i = 0; i < m.indices; i++) a.index[i] = reinterpret_cast<const uint16_t*>(ix.data())[i];
     }
     out.geometry.push_back(fromArrays(a, m.hex, m.glow));
+    if (m.name.rfind("barriers:barbed:", 0) == 0) addFenceWire(out.geometry.back());
     // terrain grids (the tiles, the backdrop): their coarser versions for far away, made here off the main thread
     if (!m.instance.present() && (m.name.rfind("tile", 0) == 0 || units_[size_t(unit)].kind == PackUnit::Always)) addGridLods(out.geometry.back());
     std::vector<float> inst, tint;
@@ -354,13 +401,26 @@ bool Pack::cancel(int unit) {
   return todo_.erase(unit) > 0;
 }
 
+// Bound the decoded backlog by payload as well as count. A single
+// oversize unit may finish, then the worker sleeps until uploads catch up.
+static size_t payload(const LoadedUnit& u) {
+  size_t bytes = 0;
+  for (const auto* list : {&u.geometry, &u.far})
+    for (const auto& g : *list) bytes += g.v.capacity() * sizeof(Vertex) + g.i.capacity() * sizeof(uint32_t);
+  for (const auto* list : {&u.instances, &u.tints})
+    for (const auto& v : *list) bytes += v.capacity() * sizeof(float);
+  return bytes;
+}
+
 bool Pack::take(LoadedUnit& out) {
   std::lock_guard<std::mutex> g(lock_);
   if (done_.empty()) return false;
   const auto next = std::min_element(done_.begin(), done_.end(), [this](const LoadedUnit& a, const LoadedUnit& b) { return awayFrom(a.unit) < awayFrom(b.unit); });
+  queuedBytes_ -= payload(*next);
   out = std::move(*next);
   if (&*next != &done_.back()) *next = std::move(done_.back());
   done_.pop_back();
+  wake_.notify_one();
   return true;
 }
 
@@ -379,7 +439,7 @@ void Pack::run() {
     int unit;
     {
       std::unique_lock<std::mutex> g(lock_);
-      wake_.wait(g, [this] { return stop_.load() || !todo_.empty(); });
+      wake_.wait(g, [this] { return stop_.load() || (!todo_.empty() && done_.size() < 32 && queuedBytes_ < 16 * 1024 * 1024); });
       if (stop_) return;
       // (nearest first: in the pack's order, a jump's far hills came in before the road you'd landed on)
       const auto next = std::min_element(todo_.begin(), todo_.end(), [this](int a, int b) { return awayFrom(a) < awayFrom(b); });
@@ -389,6 +449,7 @@ void Pack::run() {
     try {
       LoadedUnit u = load(unit);
       std::lock_guard<std::mutex> g(lock_);
+      queuedBytes_ += payload(u);
       done_.push_back(std::move(u));
     } catch (const std::exception& e) {
       std::lock_guard<std::mutex> g(lock_);

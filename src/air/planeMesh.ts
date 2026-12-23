@@ -83,12 +83,29 @@ function loft(sections: [number, number, number, number][], around = 16): THREE.
   return g;
 }
 
-/** A flat plate of outline `pts` (x, z), `thick` thick, lying level at `y` (a wing, a tailplane). */
+/** Loft a rounded leading edge and thin trailing edge between the
+ * root and tip chords. Each section follows the sweep of its own wing. */
 function plate(pts: [number, number][], thick: number, y: number): THREE.BufferGeometry {
-  const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
-  const g = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false });
-  g.rotateX(-Math.PI / 2); // (the shape's x, y as x, -z; extruded upwards)
-  g.translate(0, y - thick / 2, 0);
+  const profile = [[0,0], [0.035,0.27], [0.16,0.45], [0.31,0.5], [0.68,0.29], [1,0.035],
+    [1,-0.035], [0.68,-0.21], [0.31,-0.35], [0.16,-0.34], [0.035,-0.2]];
+  const vertices: number[] = [], indices: number[] = [];
+  const n = profile.length;
+  for (const [a, b, scale] of [[0,3,1], [1,2,0.48]]) {
+    for (const [t, h] of profile) {
+      const x = THREE.MathUtils.lerp(pts[a][0], pts[b][0], t);
+      const z = THREE.MathUtils.lerp(pts[a][1], pts[b][1], t);
+      vertices.push(x, y + h * thick * scale, z);
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    indices.push(i, j, i + n, j, j + n, i + n);
+  }
+  for (let i = 1; i < n - 1; i++) indices.push(0, i + 1, i, n, n + i, n + i + 1);
+  if (pts[1][0] < pts[0][0]) indices.reverse();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  g.setIndex(indices);
   g.computeVertexNormals();
   return g;
 }

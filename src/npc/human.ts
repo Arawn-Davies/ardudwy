@@ -88,8 +88,8 @@ function profile(points: [number, number][], depth: number) {
   return new THREE.LatheGeometry(points.map(([y, radius]) => new THREE.Vector2(radius, y)), 12).scale(1, 1, depth);
 }
 const trouser = () => profile([[-0.9, 0], [-0.89, 0.068], [-0.63, 0.081], [-0.45, 0.075], [-0.15, 0.095], [0, 0.096], [0.04, 0]], 1.09);
-const sleeve = () => profile([[-0.65, 0], [-0.62, 0.049], [-0.36, 0.06], [-0.28, 0.058], [-0.08, 0.072], [0, 0.066], [0.045, 0.038], [0.054, 0]], 1.04);
-const jacket = () => profile([[-0.035, 0], [-0.02, 0.212], [0.08, 0.205], [0.21, 0.182], [0.42, 0.217], [0.54, 0.24], [0.6, 0.215], [0.64, 0.14], [0.667, 0.13], [0.67, 0]], 0.64);
+const sleeve = () => profile([[-0.65, 0], [-0.633, 0.046], [-0.6, 0.047], [-0.587, 0.056], [-0.36, 0.06], [-0.28, 0.058], [-0.08, 0.072], [0, 0.066], [0.045, 0.038], [0.054, 0]], 1.04);
+const jacket = () => profile([[-0.035, 0], [-0.02, 0.212], [0.08, 0.205], [0.21, 0.182], [0.42, 0.217], [0.54, 0.247], [0.588, 0.228], [0.64, 0.14], [0.667, 0.13], [0.67, 0]], 0.64);
 const DETAILED: Record<string, () => THREE.BufferGeometry> = { leftLeg: trouser, rightLeg: trouser, torso: jacket, leftArm: sleeve, rightArm: sleeve, head: face, hair };
 /** A part's shape: ERYRI's when `detailed`, else the plain one. */
 const shapeOf = (part: Part, detailed: boolean) => (detailed && DETAILED[part.name]) || part.make;
@@ -106,7 +106,7 @@ export const SWIM_LIFT = 0.93; // (its feet 0.32 m under: lying in the water, th
 const POSE: PedestrianPose = { x: 0, z: 0, heading: 0, fallen: 0 };
 export function buildHumanFigure(seed: number, detailed = eryri(), player = false): {
   group: THREE.Group;
-  animate: (phase: number) => void;
+  animate: (phase: number, pitch?: number, aiming?: boolean) => void;
   /** Pose as if sitting in a car seat: legs forward, hands out to the wheel. */
   sit: () => void;
   /** Sat as a passenger: thighs forward, knees bent square, the shins down to the floor, the hands on the lap. */
@@ -131,6 +131,8 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
   group.scale.setScalar(FIGURE_SCALE);
   const joints: { joint: THREE.Object3D; part: Part }[] = [];
   const knees = new Map<string, THREE.Object3D>(); // each leg's knee: its shin hangs from it
+  const elbows: THREE.Group[] = [];
+  const ankles: THREE.Group[] = [];
   let held = false;
   for (const part of PARTS) {
     const joint = new THREE.Group();
@@ -151,7 +153,15 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
         shoe.scale.set(0.079, 0.064, 0.14);
         shoe.position.set(0, -0.386, -0.046);
         shoe.name = part.name.replace("Leg", "Shoe");
-        knee.add(shoe);
+        if (player) {
+          const ankle = new THREE.Group();
+          ankle.name = part.name.replace("Leg","Ankle");
+          ankle.position.y = -0.35;
+          shoe.position.y += 0.35;
+          ankle.add(shoe);
+          knee.add(ankle);
+          ankles.push(ankle);
+        } else knee.add(shoe);
       }
       joint.add(thigh, knee);
       knees.set(part.name, knee);
@@ -165,7 +175,15 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
         hand.scale.set(0.044, 0.074, 0.052);
         hand.position.y = -0.654;
         hand.name = part.name.replace("Arm", "Hand");
-        joint.add(hand);
+        if (player) {
+          const elbow = new THREE.Group();
+          elbow.name = part.name.replace("Arm","Elbow");
+          elbow.position.set(0,-0.327,0.021);
+          hand.position.sub(elbow.position);
+          elbow.add(hand);
+          joint.add(elbow);
+          elbows.push(elbow);
+        } else joint.add(hand);
       }
     }
     group.add(joint);
@@ -176,7 +194,7 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
     // existing joints, including in the driver's seat and on a bicycle.
     const trim = new THREE.MeshStandardMaterial({ color: 0x282128, roughness: 0.78 });
     const head = joints.find((j) => j.part.name === "head")!.joint;
-    const faceTrim = new THREE.Mesh(facialFeatures(), trim);
+    const faceTrim = new THREE.Mesh(facialFeatures(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
     faceTrim.name = "facialFeatures";
     head.add(faceTrim);
     const chest = joints.find((j) => j.part.name === "torso")!.joint;
@@ -202,12 +220,14 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
       joint.rotation.set(0, 0, 0);
     }
     for (const k of knees.values()) k.rotation.x = 0;
+    for (const elbow of elbows) elbow.rotation.set(0,0,0);
+    for (const ankle of ankles) ankle.rotation.set(0,0,0);
   };
   /** The angle (about x) a limb hanging straight down turns to point from `from` to `to` (y, z), as rotation.x. */
   const aim = (fy: number, fz: number, ty: number, tz: number) => Math.atan2(-(tz - fz), -(ty - fy));
   return {
     group,
-    animate(phase: number) {
+    animate(phase: number, pitch = 0, aiming = true) {
       stand();
       for (const { joint, part } of joints) joint.rotation.x = part.swing * Math.sin(phase) * part.reach;
       // the knee bends as the leg swings back (the heel coming up), straight as it reaches forward
@@ -215,13 +235,14 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
         const knee = knees.get(part.name);
         if (knee) knee.rotation.x = Math.min(0, joint.rotation.x) * 1.4;
       }
-      if (held) joints.find((j) => j.part.name === "rightArm")!.joint.rotation.x = Math.PI / 2; // aiming
+      if (held && aiming) joints.find((j) => j.part.name === "rightArm")!.joint.rotation.x = Math.PI / 2 + pitch; // follow the crosshair
     },
     hold(item: THREE.Object3D | undefined, aim: boolean) {
-      const arm = joints.find((j) => j.part.name === "rightArm")!.joint;
+      const arm = elbows[1] ?? joints.find((j) => j.part.name === "rightArm")!.joint;
       for (const c of [...arm.children]) if (c.name.startsWith("weapon:")) arm.remove(c);
       if (item) {
-        item.position.set(0, -0.62, 0.02); // in the hand, at the end of the arm
+        item.position.set(arm.userData.gripX ?? 0, -0.62, 0.02);
+        if (elbows.length) item.position.sub(arm.position); // in the hand, at the end of the arm
         // models are full size, like the figure's own parts, and scale with it
         item.rotation.set(aim ? -Math.PI / 2 : 2.1, 0, 0); // a gun's barrel along the raised arm; a club held up and forward
         arm.add(item);
@@ -237,6 +258,7 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
       }
     },
     swim(phase: number) {
+      stand();
       group.rotation.x = -SWIM_LEAN;
       for (const { joint, part } of joints) {
         if (part.name === "leftArm") joint.rotation.x = Math.PI + phase; // (straight up past the head, then pulling)
@@ -321,8 +343,10 @@ export function createCrowd(capacity: number, detailed = eryri()) {
   // each moving with its part, drawn only on those within TRIM_NEAR (wardrobe.ts)
   const TRIM_NEAR = 42;
   const outfits: Outfit[] = [];
+  const sizes = new Float32Array(cap*3);
+  const proportion = new THREE.Vector3();
   const trim = (detailed ? accessories() : []).map((item) => {
-    const mesh = new THREE.InstancedMesh(item.geometry, new THREE.MeshStandardMaterial({ roughness: 0.75 }), cap);
+    const mesh = new THREE.InstancedMesh(item.geometry, new THREE.MeshStandardMaterial({ roughness: 0.75, vertexColors: item.geometry.hasAttribute("color") }), cap);
     mesh.frustumCulled = false;
     mesh.name = "crowd:" + item.name;
     mesh.count = 0;
@@ -341,7 +365,10 @@ export function createCrowd(capacity: number, detailed = eryri()) {
     });
     if (detailed) {
       const long = !police && !hairy && seed % 4 === 1;
+      const width = pick([0.87,0.94,1,1.06,1.14],seed,8);
+      sizes.set([width,pick([0.92,0.96,1,1.04],seed,9),width],i*3);
       outfits[i] = {
+        style: police ? 0 : pick([1,2,3,4,5,6],seed,10),
         hair: colourFor("hair", seed, police, dealer, hairy),
         coat: colourFor("coat", seed, police, dealer, hairy),
         skin: colourFor("skin", seed, police, dealer, hairy),
@@ -418,6 +445,7 @@ export function createCrowd(capacity: number, detailed = eryri()) {
           quat.copy(turn.setFromAxisAngle(up, pose.heading)).multiply(tip.setFromAxisAngle(across, (-Math.PI / 2) * pose.fallen));
           body.compose(pos, quat, sized.copy(one).multiplyScalar(peds[i].scale ?? 1));
         }
+        if (detailed && !rag) body.scale(proportion.fromArray(sizes,i*3));
         const walking = pose.fallen === 0 && moved > 1e-4 ? 1 : 0;
         if (rag) {
           PARTS.forEach((part, k) => {

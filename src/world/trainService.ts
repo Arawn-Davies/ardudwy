@@ -129,7 +129,11 @@ export function buildTrainCar(front: boolean): THREE.Group {
   const bogies = named(new THREE.Group(), "bogies");
   const wheelG = new THREE.CylinderGeometry(0.42, 0.42, 0.14, 14).rotateZ(Math.PI / 2);
   for (const bz of [-len / 2 + 3.2, len / 2 - 3.2]) {
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.35, 2.9), dark);
+    const frame = new THREE.Mesh(mergeGeometries([
+      new THREE.BoxGeometry(2.2, 0.35, 2.9),
+      ...[-1, 1].flatMap(side => [-1.05, 1.05].map(z =>
+        new THREE.CylinderGeometry(0.145, 0.145, 0.25, 10).rotateZ(Math.PI / 2).translate(side * 1.06, -0.18, z))),
+    ]), dark);
     frame.position.set(0, 0.6, bz);
     bogies.add(frame);
     for (const az of [-1.05, 1.05]) {
@@ -220,6 +224,8 @@ const JUMP_CLEAR = 100;
 
 export function createTrainService(rail: Railway, railHeight: (x: number, z: number) => number, add: (car: THREE.Group) => void) {
   const trains: RunningTrain[] = [];
+  let timetableDay: number | undefined;
+  let timetable: { svc: ReturnType<typeof servicesFor>[number]; leaves: number; ends: number }[] = [];
   const sent = new Set<string>(); // services already under way today
   const pose = (k: number, car: number) => {
     const t = trains[k].t;
@@ -241,12 +247,23 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
      * the caller to run.
      */
     dispatch(day: number, minutes: number, viewer?: { x: number; z: number }) {
-      const window = sightWindow(rail, viewer);
+      if (day !== timetableDay) {
+        timetable = servicesAround(day,rail).map(svc => {
+          const terminal = rail.stations[svc.dir === 1 ? rail.stations.length-1 : 0];
+          const arrival = terminal ? timeAt(svc,rail,terminal.name) : undefined;
+          return {svc, leaves:svc.depart+svc.delay, ends:(arrival ?? svc.depart)+svc.delay};
+        });
+        timetableDay = day;
+      }
       const replaced: { svc: ReturnType<typeof servicesFor>[number]; minutesIn: number }[] = [];
-      for (const svc of servicesAround(day, rail)) {
-        const leaves = svc.depart + svc.delay;
-        const runFor = (timeAt(svc, rail, svc.dir === 1 ? rail.stations[rail.stations.length - 1].name : rail.stations[0].name) ?? svc.depart) - svc.depart;
-        if (sent.has(svc.id) || minutes < leaves || minutes > leaves + runFor) continue;
+      let window: ReturnType<typeof sightWindow>;
+      let checked = false;
+      for (const {svc,leaves,ends} of timetable) {
+        if (minutes < leaves || minutes > ends || sent.has(svc.id)) continue;
+        if (!checked) {
+          window = sightWindow(rail,viewer);
+          checked = true;
+        }
         const minutesIn = minutes - leaves; // already on its way when the game began
         if (!svc.replaced) {
           // (where the timetable has it: running, and stood at each station it's passed; but further back along

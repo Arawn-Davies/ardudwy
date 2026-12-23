@@ -1,3 +1,8 @@
+import { vehicleZoom } from "./camera/zoom";
+import { createLocomotion } from "./npc/locomotion";
+import { garageMenu, readGarage } from "./player/garage";
+import { weatherLayer, appearanceFrom, characterMenu } from "./npc/appearance";
+import { driverDetail, dressForWeather } from "./npc/avatar";
 import { boatControl, triggersFight } from "./boats/boatInput";
 import { tileExtent } from "./world/tileExtent";
 import * as THREE from "three";
@@ -10,7 +15,8 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { clockText, holdWeather, lightingAt, newWeather, placeStreetLights, stepClock, stepWeather, sunAt } from "./world/sky";
 import { parseStartView } from "./camera/startView";
-import { SAVE_KEY, parseSave, serialiseSave } from "./save";
+import { gameWallet, saveGames, gameMenu } from "./game/saveGames";
+import { parseSave, serialiseSave } from "./save";
 import { STARTING_CASH, dropCash } from "./items/cash";
 import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/dealers";
 import { ROUTE_COLOUR, createMinimap, type MapMarker } from "./ui/minimap";
@@ -45,7 +51,7 @@ import { runCommand } from "./game/runCommand";
 import { MAX_POLICE, createCombat } from "./combat/session";
 import { CRIME } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
-import { SEATED_DROP, SWIM_LIFT, buildHumanFigure, createCrowd, strideAfter } from "./npc/human";
+import { SEATED_DROP, SWIM_LIFT, buildHumanFigure, createCrowd } from "./npc/human";
 import {
   PEDESTRIANS,
   PEDESTRIAN_RANGE,
@@ -94,7 +100,7 @@ import { photoMemory } from "./world/photo";
 import { windTime } from "./world/grove";
 import { type Engine, GRAPHICS_KEY, type Graphics, PRESETS, takeFallbackNote, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf } from "./ui/graphics";
 import { CAR_POUND, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
-import { GOD_DEFAULTS, type GodState, keepIntact, keepNitrous, parseGod, GOD_KEY } from "./game/god";
+import { type GodState, keepIntact, keepNitrous } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
@@ -341,7 +347,7 @@ async function start(): Promise<void> {
   figure.name = "figure";
   scene.add(figure);
   figure.traverse((o) => (o.castShadow = true));
-  let stride = 0;
+  const locomotion = createLocomotion(player);
   let stroke = 0; // swimming: where its arms are in the stroke
   const lastFigure = new THREE.Vector3(NaN, 0, 0);
   const carMesh = buildCarMesh();
@@ -363,6 +369,7 @@ async function start(): Promise<void> {
   scene.add(carMesh);
   // You, at the wheel: right-hand drive, seen through the glass while driving.
   const driver = buildHumanFigure(4242, true, true);
+  let showCabin: (enclosed:boolean)=>void;
   driver.sit();
   driver.group.position.set(...driverPlace([1, 1, 1]));
   driver.group.visible = false;
@@ -377,6 +384,7 @@ async function start(): Promise<void> {
   let waterWindow: GroundWindow | undefined; // the ground heights round the camera, for the water's depth
   let boating = -1; // the boat you're in (boats/boatSystem.ts), or -1
   let padBoat = { throttle: 0, steer: 0 }; // a controller's (or touch screen's) drive for it, this frame
+  const {boat:boatZoom,flight:flightZoom} = vehicleZoom();
   let boatReach = 1; // how far out its camera is (drawn in by what's behind it)
   let planeReach = 1; // how far out the plane's chase camera is, of its full distance (drawn in by a hangar behind it)
   let airTops: TopIndex | undefined;
@@ -673,7 +681,12 @@ async function start(): Promise<void> {
   const figures = createCrowd(pedestrians.length + MAX_POLICE);
   for (const [i, c] of NAMED) figures.dress(i, false, false, i, !!c.hairy);
   // Money, and the dealers among the crowd.
-  const wallet = { cash: STARTING_CASH };
+  const games = saveGames(region().id, {
+    getItem(key) { try { return localStorage.getItem(key); } catch { return null; } },
+    setItem(key, text) { localStorage.setItem(key, text); },
+  });
+  let god = games.rules;
+  const wallet = gameWallet(STARTING_CASH, () => god);
   // what lies about to be picked up: packets (outdoors and in), cash, weapon crates
   const loot = createLoot((x, z) => world.groundHeight(x, z));
   // (on the streets held and in their houses: each road's and building's own, held again as sectors come and go)
@@ -1787,7 +1800,24 @@ async function start(): Promise<void> {
 
   // Carry on where you left off, unless the address asks to start somewhere.
   const asked = /[?&](e|n)=/.test(window.location.search);
-  const saved = asked ? undefined : parseSave(localStorage.getItem(SAVE_KEY));
+  const saved = asked ? undefined : parseSave(localStorage.getItem(games.key));
+  const garage = readGarage(saved?.garage ?? {kind:carKindFor(Math.random())});
+  carKind = garage.kind;
+  let appearance = appearanceFrom(saved?.appearance);
+  const mannequin = buildHumanFigure(4242, true, true).group;
+  const studio = new THREE.Scene();
+  studio.background = new THREE.Color(0x394652);
+  const keyLight = new THREE.DirectionalLight(0xfff0da, 2.2);
+  keyLight.position.set(2, 3, -3);
+  studio.add(mannequin, keyLight, new THREE.HemisphereLight(0xe0efff, 0xad9586, 1.6));
+  const portraitCamera = new THREE.PerspectiveCamera(30, 1, 0.02, 12);
+  let layer = weatherLayer(appearance,weather.kind);
+  const redrawOutfit = () => {
+    layer = weatherLayer(appearance,weather.kind);
+    dressForWeather(appearance,weather.kind,player.group,driver.group,mannequin);
+    showCabin = driverDetail(driver.group,appearance);
+  };
+  redrawOutfit();
   // arriving from another region, by air (src/region/travel.ts): what you carry, taken up once
   const arriving = (() => {
     try {
@@ -1803,7 +1833,7 @@ async function start(): Promise<void> {
     combat.restore(saved);
     for (const [id, n] of Object.entries(saved.stash ?? {})) habit.stash[id as SubstanceId] = n;
     if (saved.sanity !== undefined) habit.sanity = saved.sanity;
-    if (saved.cash !== undefined) wallet.cash = saved.cash;
+    if (saved.cash !== undefined) wallet.restore(saved.cash);
     if (saved.minutes !== undefined) clock.minutes = saved.minutes;
     if (saved.day !== undefined) clock.day = saved.day;
     if (saved.weather) weather.kind = weather.next = saved.weather;
@@ -1838,16 +1868,19 @@ async function start(): Promise<void> {
   // on your way to another region: this one isn't saved again (you'd come back in the air past its edge; its last
   // save stands, and what you carry goes with you)
   let travelling = false;
-  const save = () => {
-    if (travelling) return;
+  const save = (verify = false) => {
+    if (travelling) return false;
     try {
-      localStorage.setItem(SAVE_KEY, serialiseSave({ version: 1, ...savedControls(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.cash, minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next }));
+      const state = serialiseSave({ version: 1, garage, appearance, ...savedControls(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
+      localStorage.setItem(games.key, state);
+      if (verify) games.keepGod(god);
+      return !verify || localStorage.getItem(games.key) === state;
     } catch {
-      // storage full or blocked: the game goes on unsaved
+      return false;
     }
   };
   setInterval(save, 2000);
-  window.addEventListener("pagehide", save);
+  window.addEventListener("pagehide", () => save());
 
   // Settings, the pause menu, and controllers (wired or Bluetooth, through the Gamepad API).
   let settings = (() => {
@@ -1885,6 +1918,17 @@ async function start(): Promise<void> {
       }
     },
   });
+  garageMenu(menu.model,garage,habit,()=>{
+    const c=controls.car(), p=controls.player();
+    return !!c && !cycling && Math.abs(c.speed)<0.5 && (controls.mode()==="drive" ||
+      (controls.mode()==="walk" && Math.hypot(p.x-c.x,p.z-c.z)<5));
+  }, k=>{ carKind=k; setCarShape(carMesh,CAR_KINDS[k].scale); });
+  const portrait = characterMenu(menu.model, () => appearance, next => {
+    appearance = next;
+    redrawOutfit();
+  });
+  gameMenu(menu.model, games, () => save(true), () => god,
+    r => window.location.assign(window.location.pathname + "?region=" + encodeURIComponent(r)), () => true);
   menu.onClose(() => {
     if (!connectedPad()) void canvas.requestPointerLock?.();
   });
@@ -2131,7 +2175,10 @@ async function start(): Promise<void> {
     padBoat = boatControl({ moveX: st.move.x, moveY: st.move.y, throttle: st.throttle, brake: st.brake });
     const fights = triggersFight(controls.mode(), boating);
     padAiming = !driving && fights && st.brake > 0.5;
-    if (!driving && fights && st.throttle > 0.5) combat.attack(combatClock);
+    if (!driving && fights && st.throttle > 0.5) {
+      firingUntil = combatClock+0.25;
+      combat.attack(combatClock);
+    }
     if (wheel.isOpen()) wheel.move(st.look.x * 14, st.look.y * 14);
     else controls.lookBy(st.look.x * 900 * dt, st.look.y * 600 * dt);
     // dragging on the right of a touch screen looks about (or points the weapon wheel)
@@ -2144,16 +2191,9 @@ async function start(): Promise<void> {
   void FIRE;
 
   // God mode: a switchboard in the menu for bending the rules; applied each frame while it's on
-  let god: GodState = (() => {
-    try {
-      return parseGod(localStorage.getItem(GOD_KEY));
-    } catch {
-      return { ...GOD_DEFAULTS };
-    }
-  })();
   const saveGod = () => {
     try {
-      localStorage.setItem(GOD_KEY, JSON.stringify(god));
+      games.keepGod(god);
     } catch {
       /* not kept */
     }
@@ -2322,11 +2362,18 @@ async function start(): Promise<void> {
   });
   let wheelRolled = 0; // (a trackpad's many small rolls, added up to a mouse wheel's clicks)
   window.addEventListener("wheel", (e) => {
-    if (minimap.bigOpen()) minimap.zoomBig(e.deltaY < 0 ? 1 : -1);
+    if (menu.isOpen() || !e.deltaY) return;
+    if (minimap.bigOpen()) return minimap.zoomBig(e.deltaY < 0 ? 1 : -1);
     const slot = wheel.isOpen() ? wheel.hovered() : undefined;
     if (slot) combat.cycle(slot, e.deltaY > 0 ? 1 : -1);
-    // otherwise the camera's zoom: driving, nearer or farther (and nearest, into your seat); flying, the view's width
-    if (minimap.bigOpen() || wheel.isOpen() || menu.isOpen()) return;
+    if (wheel.isOpen() || talk || ordering) return;
+    const steps = -(e.deltaMode === 1 ? e.deltaY / 3 : e.deltaMode === 2 ? e.deltaY : e.deltaY / 100);
+    if (boating >= 0) return boatZoom.by(steps);
+    if (controls.mode() === "pilot") return flightZoom.by(steps);
+    if (controls.mode() === "walk") {
+      controls.zoomBy(steps);
+      return;
+    }
     wheelRolled += e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
     while (Math.abs(wheelRolled) >= 100) {
       controls.zoomBy(wheelRolled < 0 ? 1 : -1);
@@ -2338,7 +2385,10 @@ async function start(): Promise<void> {
   let heldId = "";
   canvas.addEventListener("mousedown", (e) => {
     if (wheel.isOpen()) return;
-    if (e.button === 0 && document.pointerLockElement === canvas) combat.attack(combatClock);
+    if (e.button === 0 && document.pointerLockElement === canvas) {
+      firingUntil = combatClock+0.25;
+      combat.attack(combatClock);
+    }
     if (e.button === 2) mouseAiming = true;
   });
   window.addEventListener("mouseup", (e) => {
@@ -2347,7 +2397,7 @@ async function start(): Promise<void> {
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   // Aiming down the sights: right mouse or LT, on foot with a gun: the view closes in (a rifle's scope
   // most), the shots go truer, and the look slows for fine aim
-  let mouseAiming = false;
+  let mouseAiming = false, firingUntil = 0;
   let padAiming = false;
   let rbChoseAt = -Infinity; // when RB last chose something to take (X then takes it, gun or no gun)
   let adsAmount = 0; // 0 hip, 1 fully aimed
@@ -2862,10 +2912,16 @@ async function start(): Promise<void> {
     }
     last = now;
     pollPad(now, real);
+    controls.setAiming(mouseAiming || padAiming || adsAmount>0.01, adsAmount);
     controls.update(dt);
+    if (controls.mode()==="drive") showCabin!(!cycling);
     driver.group.visible = controls.mode() === "drive" && !controls.firstPerson(); // (from your seat, not your own head)
+    // A close front orbit can place the face inside the normal near plane.
+    const closeWalk = controls.mode()==="walk" &&
+      Math.hypot(camera.position.x-figure.position.x,camera.position.z-figure.position.z)<1.7;
+    const playNear = controls.firstPerson() ? SEAT_NEAR : closeWalk ? 0.12 : 1;
     if (!rail) {
-      const near = controls.firstPerson() ? SEAT_NEAR : 1; // (with a railway, set with the carriages' below)
+      const near = playNear; // (with a railway, set with the carriages' below)
       if (camera.near !== near) {
         camera.near = near;
         camera.updateProjectionMatrix();
@@ -3230,7 +3286,8 @@ async function start(): Promise<void> {
     // the clock, the weather and the light
     stepClock(clock, dt * (god.on ? god.timeScale : 1));
     holdWeather(weather, god.on && god.weather !== "any" ? god.weather : undefined);
-    stepWeather(weather, dt, Math.random);
+    stepWeather(weather, dt, Math.random, clock.day);
+    if (layer !== weatherLayer(appearance,weather.kind)) redrawOutfit();
     // natural disasters: a one-in-a-hundred chance each game hour
     {
       const driving = controls.mode() === "drive" ? controls.car() : undefined;
@@ -3315,7 +3372,7 @@ async function start(): Promise<void> {
       carSeen = myCar;
       carYear = 1996 + Math.floor(Math.random() * 29);
       // the kind of car (and its paint): the one you took, or one of the two kinds at random
-      carKind = nextCar?.kind ?? carKindFor(Math.random());
+      carKind = garage.kind = nextCar?.kind ?? garage.kind;
       setCarShape(carMesh, CAR_KINDS[carKind].scale);
       setCarPaint(carMesh, nextCar?.colour ?? 0xb4202a);
       nextCar = undefined;
@@ -3325,7 +3382,7 @@ async function start(): Promise<void> {
       : controls.mode() === "drive" && myCar ? `\n${carYear} ${cycling ? (cycling.motor ? "motorbike" : "bicycle") : CAR_KINDS[carKind].name} · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
     const gauge = controls.mode() === "pilot" ? nitrousText(ownPlane, t) : controls.mode() === "drive" && myCar ? nitrousText(myCar, t) : "";
     const wayLine = waypoint ? `\n${t("Waypoint")} ${distanceText(Math.hypot(waypoint.x - controls.player().x, waypoint.z - controls.player().z))}` : "";
-    clockEl.textContent = `${t(district)}${wayLine}${tLines(carLine)}${gauge}\n${t(dateText(clock.day))}\n${clockText(clock.minutes)} · ${t({ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog" }[weather.blend >= 1 ? weather.kind : weather.next])}${light.night > 0.5 ? `\n${t(lunar.name)}` : ""}`;
+    clockEl.textContent = `${t(district)}${wayLine}${tLines(carLine)}${gauge}\n${t(dateText(clock.day))}\n${clockText(clock.minutes)} · ${t({ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog", snow: "Snow", thunderstorm: "Thunderstorm" }[weather.blend >= 1 ? weather.kind : weather.next])}${light.night > 0.5 ? `\n${t(lunar.name)}` : ""}`;
 
     // (moved a way: the lamps near drawn again)
     if (Math.hypot(camera.position.x - lampsAt.x, camera.position.z - lampsAt.z) > LAMP_REPICK) drawLampsNear(camera.position.x, camera.position.z);
@@ -3378,13 +3435,15 @@ async function start(): Promise<void> {
     rainLines.visible = light.rain > 0.03 && !indoors;
     if (rainLines.visible) {
       const c = camera.position;
-      const fall = 14 * dt;
+      const snow = weather.kind === "snow";
+      rainMat.color.setHex(snow?0xffffff:0xaab8c4);
+      const fall = (snow?1.9:14) * dt;
       for (let i = 0; i < DROPS; i++) {
         let y = rainPos[i * 6 + 1] - fall;
         if (y < -15) y += 30;
         rainPos[i * 6 + 1] = y;
         rainPos[i * 6 + 3] = rainPos[i * 6];
-        rainPos[i * 6 + 4] = y + 0.6;
+        rainPos[i * 6 + 4] = y + (snow?0.065:0.6);
         rainPos[i * 6 + 5] = rainPos[i * 6 + 2];
       }
       rainLines.position.set(c.x, c.y, c.z);
@@ -3507,11 +3566,12 @@ async function start(): Promise<void> {
       boats.step(dt, now / 1000, clock.minutes, waterUnder, boating, boating >= 0 ? drive : { throttle: 0, steer: 0 }); // (aground at the shore, it stops)
       if (boating >= 0) {
         const i = boating;
+        boatZoom.step(dt);
         const seat = boats.seat(i);
         const b = boats.list[i].boat;
         controls.seatAt({ ...seat, y: seat.y - SEATED_DROP }, (_feet, yaw, pitch) => {
           // behind and over it; not through a quay, a wall or a bank behind it (camera/clearView.ts)
-          const c = boats.camera(i, yaw, pitch);
+          const c = boats.camera(i, yaw, pitch, boatZoom.now());
           const over = { x: b.x, y: b.y + 1.5, z: b.z };
           boatReach = easeReach(boatReach, clearView(over, c, { solids: obstacles ? { index: obstacles, spans } : undefined, ground: (x, z) => world.groundHeight(x, z) }), dt);
           return { x: over.x + (c.x - over.x) * boatReach, y: over.y + (c.y - over.y) * boatReach, z: over.z + (c.z - over.z) * boatReach };
@@ -3523,7 +3583,7 @@ async function start(): Promise<void> {
       const events = trainService!.step(dt, light.lampsOn, (k) => riding?.train === k, riding ? trainService!.pose(riding.train, 0) : controls.player());
       // riding, the camera close in a carriage: its near plane in too (at a metre, the wall beside you vanished)
       // (and from your seat in a car, the dashboard half a metre off: controls.ts)
-      const near = riding ? RIDING_NEAR : controls.firstPerson() ? SEAT_NEAR : 1;
+      const near = riding ? RIDING_NEAR : playNear;
       if (camera.near !== near) {
         camera.near = near;
         camera.updateProjectionMatrix();
@@ -3606,7 +3666,7 @@ async function start(): Promise<void> {
           // the chase camera, behind and a little above
           const h = ownPlane.heading, pt = ownPlane.pitch;
           const fx = -Math.sin(h) * Math.cos(pt), fy = Math.sin(pt), fz = -Math.cos(h) * Math.cos(pt);
-          const back = Math.max(16, AIRCRAFT[ownPlane.kind].length * 1.4), up = Math.max(4.5, AIRCRAFT[ownPlane.kind].length * 0.25);
+          const back = Math.max(16, AIRCRAFT[ownPlane.kind].length * 1.4) * flightZoom.step(dt), up = Math.max(4.5, AIRCRAFT[ownPlane.kind].length * 0.25);
           camera.position.set(ownPlane.x - fx * back, ownPlane.y + up - fy * back, ownPlane.z - fz * back);
           camera.position.y = Math.max(camera.position.y, airGround(camera.position.x, camera.position.z) + 1.5);
           // (not through a hangar or a hill behind it: in from over the plane as far as the first, eased back out)
@@ -3691,9 +3751,9 @@ async function start(): Promise<void> {
     for (const [i, c] of NAMED) steerCharacter(c, pedestrians[i], combatClock); // (each haunt for a while, in turn)
     stepPedestrians(pedestrians, walkGraph, dt, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (x, z) => (obstacles ? resolve(x, z, 0.3, obstacles) : { x, z }));
     pedGrid = poseGrid(pedestrians, walkGraph, pedGrid); // where everyone is, once a frame (its arrays reused)
-    const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(figure.position.x - lastFigure.x, figure.position.z - lastFigure.z);
+    const dx = figure.position.x-lastFigure.x, dz = figure.position.z-lastFigure.z;
+    const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(dx,dz);
     lastFigure.copy(figure.position);
-    if (moved < 3) stride = strideAfter(stride, moved);
     if (controls.swimming()) {
       // swimming: lying in the water, its back at the surface, the arms going round (slowly, treading water)
       stroke += dt * (moved > 1e-4 ? 4 : 1.5);
@@ -3702,7 +3762,7 @@ async function start(): Promise<void> {
     } else if (riding || boating >= 0) {
       player.seat(); // (sat in your seat on the train, or in a boat)
     } else {
-      player.animate(moved > 1e-4 ? stride : 0);
+      locomotion(dx,dz,dt,camera.rotation.x,mouseAiming || padAiming || adsAmount>0.01 || combatClock<firingUntil,controls.heading());
     }
     const peopleNear = figures.update(
       pedestrians,
@@ -3714,7 +3774,17 @@ async function start(): Promise<void> {
       dt,
     );
     renderer.info.reset();
-    if (gfx.direct) renderer.render(scene, camera);
+    const preview = portrait();
+    if (preview) {
+      mannequin.rotation.y = preview.angle;
+      const aspect = canvas.width / canvas.height;
+      portraitCamera.aspect = aspect;
+      const y = [0.92, 1.65, 1.17][preview.view];
+      portraitCamera.position.set(0, y, -[3.96, 1.05, 2.53][preview.view] / Math.min(1, aspect));
+      portraitCamera.lookAt(0, y, 0);
+      portraitCamera.setViewOffset(canvas.width, canvas.height, canvas.width * 0.23, 0, canvas.width, canvas.height);
+      renderer.render(studio, portraitCamera);
+    } else if (gfx.direct) renderer.render(scene, camera);
     else {
       composer.render();
       // a graphics error in the first frames (the effects pass not supported here): draw directly from now on
@@ -3750,6 +3820,10 @@ async function start(): Promise<void> {
   // runway, at its start)
   if (arriving)
     try {
+    if (arriving.appearance) {
+      appearance = arriving.appearance;
+      redrawOutfit();
+    }
     wallet.cash = arriving.cash;
     combat.setWanted(arriving.wanted);
     clock.minutes = arriving.minutes;
@@ -3777,7 +3851,7 @@ async function start(): Promise<void> {
   const leaveFor = (n: Neighbour) => {
     travelling = true;
     try {
-      sessionStorage.setItem(TRAVEL_KEY, carry({ from: region().id, to: n.region, cash: wallet.cash, wanted: combat.view().wanted, minutes: clock.minutes, day: clock.day ?? 0, weather: weather.blend >= 1 ? weather.kind : weather.next, kind: ownPlane.kind, out: n.arrive.out, height: n.arrive.height }, Date.now()));
+      sessionStorage.setItem(TRAVEL_KEY, carry({ appearance, from: region().id, to: n.region, cash: wallet.cash, wanted: combat.view().wanted, minutes: clock.minutes, day: clock.day ?? 0, weather: weather.blend >= 1 ? weather.kind : weather.next, kind: ownPlane.kind, out: n.arrive.out, height: n.arrive.height }, Date.now()));
     } catch {
       // (no session storage: you arrive with nothing carried, a new game there)
     }

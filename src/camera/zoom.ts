@@ -30,3 +30,26 @@ export function createZoom(o: { min: number; max: number; firstPerson?: boolean 
     },
   };
 }
+
+/** Preserve the closer indoor framing and leave room for the head when orbiting. */
+export function createWalkZoom() {
+  const zoom = createZoom({ min: 0.32, max: 2.5 });
+  return {
+    by: zoom.by,
+    step(dt: number, indoors: boolean) {
+      const factor = zoom.step(dt);
+      return indoors ? 1 + (factor - 1) * 0.55 : factor;
+    },
+  };
+}
+
+// Separate targets prevent switching vehicles from inheriting a close zoom.
+export function vehicleZoom() {
+  return {
+    car: createZoom({min:0.4,max:2.5,firstPerson:true}),
+    flight: createZoom({min:0.65,max:2.5}),
+    boat: createZoom({min:0.5,max:2.5}),
+    bus: createZoom({min:0.65,max:2.5}),
+    free: createZoom({min:0.15,max:1}),
+  };
+}

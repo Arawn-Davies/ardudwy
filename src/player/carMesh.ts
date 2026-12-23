@@ -87,6 +87,8 @@ function rimGeometry(): THREE.BufferGeometry {
   b.add(turned(new THREE.CylinderGeometry(RIM - 0.004, RIM - 0.004, 0.08, 24, 1, true).rotateZ(Math.PI / 2).translate(face - 0.045, 0, 0)));
   for (let s = 0; s < 5; s++) {
     const a = (s / 5) * Math.PI * 2;
+    b.add(new THREE.CylinderGeometry(0.008, 0.009, 0.006, 6).rotateZ(Math.PI / 2)
+      .translate(face + 0.041, 0.035 * Math.cos(a), 0.035 * Math.sin(a)));
     const dir = new THREE.Vector3(0, Math.cos(a), Math.sin(a)), across = new THREE.Vector3(0, -Math.sin(a), Math.cos(a));
     // each a tapered bar, the hub's end further out: [hub, lip] x [one edge, the other] x [front, back]
     const P = (o: number, sd: number, back: number) => {
@@ -132,6 +134,14 @@ export function buildCarMesh(): THREE.Group {
   const plateRear = new THREE.MeshStandardMaterial({ color: 0xf2d230, roughness: 0.6 });
   const mirrorGlass = new THREE.MeshStandardMaterial({ color: 0x8a96a0, roughness: 0.05, metalness: 0.9 });
 
+  const aero = new THREE.Mesh(mergeGeometries([
+    new THREE.BoxGeometry(1.84,0.042,0.23).translate(0,1.44,1.81),
+    new THREE.BoxGeometry(1.72,0.048,0.32).translate(0,0.17,-1.89),
+    ...[-1,1].map(s=>new THREE.BoxGeometry(0.045,0.58,0.102).translate(s*0.53,1.15,1.76)),
+  ]),trim);
+  aero.name = "raceAero";
+  aero.visible = false;
+  car.add(aero);
   const body = new THREE.Mesh(carBodyGeometry(), paint);
   body.name = "body";
   car.add(body);
@@ -271,6 +281,8 @@ export function turnCarWheels(root: THREE.Group, metres: number, steer: number) 
 
 /** Size the car's body for its kind (a hatchback as built; an SUV bigger all round). */
 export function setCarShape(root: THREE.Object3D, scale: [number, number, number]): void {
+  const aero = root.getObjectByName("raceAero");
+  if (aero) aero.visible = scale[1]<1;
   root.getObjectByName("shell")?.scale.set(...scale);
 }
 

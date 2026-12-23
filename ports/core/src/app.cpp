@@ -1,4 +1,5 @@
 #include "app.h"
+#include "gl.h"
 #include "files.h"
 #include "json.hpp"
 
@@ -67,10 +68,11 @@ App::App(const AppConfig& cfg) {
   };
   script_ = std::make_unique<Script>(cfg.logicSource, [this](float x, float z) { return floorAt(x, z); }, cfg.saveDir, cfg.region);
   // your settings, God Mode and language, as you left them
-  const std::string lang = cfg.langGiven ? cfg.lang : script_->loadSettings();
+  const std::string storedLang = script_->loadSettings();
+  const std::string lang = cfg.langGiven ? cfg.lang : storedLang;
   stage(0.02f);
-  pack_ = std::make_unique<Pack>(cfg.worldDir);
-  stage(0.1f);
+  pack_ = std::make_unique<Pack>(cfg.worldDir, [&](float part) { stage(0.02f + part * 0.20f); });
+  stage(0.22f);
   // the look comes from the web game's own code, through the bundle
   seaLevel_ = float(script_->look("SEA_LEVEL"));
   Look look;
@@ -86,6 +88,7 @@ App::App(const AppConfig& cfg) {
   if (sectored_) {
     std::printf("sectors: %d in the world\n", script_->setSectors(readText(cfg.worldDir + "sectors.json"), SECTOR_RADIUS));
     holdSectors(regionX, regionZ, true);
+    stage(0.48f);
   } else {
     // every deck stood on, exactly (an older bake has none: the floor grid alone, as before)
     const std::string decks = readText(cfg.worldDir + "decks.json");
@@ -104,7 +107,7 @@ App::App(const AppConfig& cfg) {
   script_->createSky();
   script_->createMenu(
       "Contains OS data © Crown copyright and database right; LiDAR from Natural Resources Wales (Open Government Licence); "
-      "map data © OpenStreetMap contributors (ODbL).");
+      "map data © OpenStreetMap contributors (ODbL).", cfg.installedWorlds);
   menu_ = script_->menuView();
   // the people: the web game's walkers, near you
   stage(0.55f);
@@ -131,6 +134,7 @@ App::App(const AppConfig& cfg) {
     townShapes_.emplace_back();
     townShapes_.back().upload(fromArrays(sh.arrays, sh.hex, sh.glow));
     townShapes_.back().twoSided = sh.twoSided;
+    townShapes_.back().surface = {sh.roughness, sh.metalness};
   }
   town_.resize(townShapes_.size());
   stage(0.85f);
@@ -163,6 +167,7 @@ App::App(const AppConfig& cfg) {
   renderer_->setLooks(looks_.get());
   applyVideo();  // (ERYRI, if that's what was chosen last time)
 #endif
+  stage(0.89f);
   sea_.upload(seaMesh(45000, seaLevel_));
   text_ = std::make_unique<Text>(cfg.fontFile);
   map_ = std::make_unique<MapView>(cfg.worldDir);
@@ -180,19 +185,31 @@ App::App(const AppConfig& cfg) {
       fixedUnits_.push_back(int(k));
     }
   }
+  std::vector<int> initial;
   for (size_t k = 0; k < units_.size(); k++) {
     const PackUnit& u = pack_->units()[k];
     const bool start = byDistance(u) && std::hypot(u.x - startX, u.z - startZ) <= u.range;
     if (byDistance(u) && !start) continue;
+    // Keep the full landscape and nearby streets. Let the nearest-first
+    // worker bring in distant chunks once their fallback is on screen.
+    if (start && u.kind == PackUnit::Chunk && u.standIn >= 0 &&
+        std::hypot(u.x - startX, u.z - startZ) > 850) continue;
     if (start) activeUnits_.push_back(int(k));
-    LoadedUnit l = pack_->loadNow(int(k));
+    initial.push_back(int(k));
+  }
+  auto lastProgress = t0;
+  for (size_t k = 0; k < initial.size(); k++) {
+    LoadedUnit l = pack_->loadNow(initial[k]);
     upload(l);
-    if (k % 64 == 0) stage(0.85f + 0.13f * float(k) / float(units_.size()));
+    if (std::chrono::steady_clock::now() - lastProgress > std::chrono::milliseconds(100)) {
+      stage(0.90f + 0.09f * float(k) / float(initial.size()));
+      lastProgress = std::chrono::steady_clock::now();
+    }
   }
   askText_ = cfg.askText;
   playSound_ = cfg.playSound;
   pendingCommands_ = cfg.commands;
-  stage(0.98f);
+  stage(1.f);
   std::printf("world: read in %.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
 }
 
@@ -245,6 +262,51 @@ void App::applyVideo() {
 #endif
 }
 
+App::SectorData App::readSector(std::string dir) {
+  SectorData data;
+  const auto sj = nlohmann::json::parse(readText(dir + "sector.json"));
+  for (const auto& t : sj.at("tiles")) data.tiles.emplace_back(t.at(0).get<int>(), t.at(1).get<int>());
+  auto binary = [&](const char* name, auto& dest) {
+    std::ifstream file(filePath(dir + name), std::ios::binary | std::ios::ate);
+    const auto bytes = file.tellg();
+    if (bytes < 0 || size_t(bytes) % sizeof(dest[0])) throw std::runtime_error("Invalid sector file " + dir + name);
+    dest.resize(size_t(bytes) / sizeof(dest[0]));
+    file.seekg(0);
+    if (bytes > 0 && !file.read(reinterpret_cast<char*>(dest.data()), bytes))
+      throw std::runtime_error("Short sector read " + dir + name);
+  };
+  binary("floor.bin", data.heights);
+  binary("solids.bin", data.solids);
+  data.decks = readText(dir + "decks.json");
+  data.roads = readText(dir + "roads-public.json");
+  data.buildings = readText(dir + "buildings.json");
+  return data;
+}
+
+void App::adoptSector(const std::string& key, SectorData data) {
+  pack_->addFloor(data.tiles, data.heights);
+  sectorTiles_[key] = std::move(data.tiles);
+  script_->addSector(key, data.solids, data.decks, data.roads, data.buildings);
+}
+
+#ifndef __SWITCH__
+// One read in flight. The worker owns its bytes and never touches QuickJS
+// or the live floor. A cancelled read is discarded when it finishes.
+void App::pumpSector() {
+  if (sectorRead_.valid()) {
+    if (sectorRead_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    auto data = sectorRead_.get();
+    if (!readingKey_.empty()) adoptSector(readingKey_, std::move(data));
+    readingKey_.clear();
+  }
+  if (!waitingSectors_.empty()) {
+    readingKey_ = waitingSectors_.front();
+    waitingSectors_.erase(waitingSectors_.begin());
+    sectorRead_ = std::async(std::launch::async, &App::readSector, worldDir_ + "sectors/" + readingKey_ + "/");
+  }
+}
+#endif
+
 void App::holdSectors(float x, float z, bool now) {
   const auto tRead = std::chrono::steady_clock::now();
   const nlohmann::json j = nlohmann::json::parse(script_->sectorUpdate(x, z), nullptr, false);
@@ -252,6 +314,11 @@ void App::holdSectors(float x, float z, bool now) {
   bool changed = false;
   for (const auto& k : j.value("drop", nlohmann::json::array())) {
     const std::string key = k.get<std::string>();
+#ifndef __SWITCH__
+    if (readingKey_ == key) readingKey_.clear();
+    waitingSectors_.erase(std::remove(waitingSectors_.begin(), waitingSectors_.end(), key), waitingSectors_.end());
+#endif
+    if (!sectorTiles_.count(key)) continue;
     script_->dropSector(key);
     pack_->dropFloor(sectorTiles_[key]);
     sectorTiles_.erase(key);
@@ -259,18 +326,13 @@ void App::holdSectors(float x, float z, bool now) {
   }
   for (const auto& k : j.value("fetch", nlohmann::json::array())) {
     const std::string key = k.get<std::string>();
-    const std::string dir = worldDir_ + "sectors/" + key + "/";
-    std::vector<std::pair<int, int>> tiles;
-    const nlohmann::json sj = nlohmann::json::parse(readText(dir + "sector.json"), nullptr, false);
-    if (sj.is_object())
-      for (const auto& t : sj.value("tiles", nlohmann::json::array())) tiles.emplace_back(t[0].get<int>(), t[1].get<int>());
-    const std::string fl = readText(dir + "floor.bin");
-    std::vector<uint16_t> heights(fl.size() / 2);
-    std::memcpy(heights.data(), fl.data(), heights.size() * 2);
-    pack_->addFloor(tiles, heights);
-    sectorTiles_[key] = tiles;
-    const std::string solids = readText(dir + "solids.bin");
-    script_->addSector(key, std::vector<uint8_t>(solids.begin(), solids.end()), readText(dir + "decks.json"), readText(dir + "roads-public.json"), readText(dir + "buildings.json"));
+#ifndef __SWITCH__
+    if (!now) {
+      waitingSectors_.push_back(key);
+      continue;
+    }
+#endif
+    adoptSector(key, readSector(worldDir_ + "sectors/" + key + "/"));
     changed = true;
   }
   if (changed) std::printf("sectors: read in %.0f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tRead).count());
@@ -327,14 +389,17 @@ void App::stream(float x, float z) {
     sinceSectors_ = 0;
     holdSectors(x, z, false);
   }
+#ifndef __SWITCH__
+  if (sectored_) pumpSector();
+#endif
   // a few milliseconds a frame indexing the sectors read
-  if (sectored_) relayerIfReady(SECTOR_WORK_MS);
+  if (sectored_) relayerIfReady(view_.flying ? 2.0 : SECTOR_WORK_MS);
   // what the loader has read since
   pack_->around(x, z);
   LoadedUnit l;
   const auto t0 = std::chrono::steady_clock::now();
-  const double budget = missingNear_ > 0 ? UPLOAD_NEAR_MS : UPLOAD_MS;
-  for (int n = 0; (n < UPLOADS_PER_FRAME || std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < budget) && pack_->take(l); n++) {
+  const double budget = view_.flying ? 1.5 : missingNear_ > 0 ? UPLOAD_NEAR_MS : UPLOAD_MS;
+  for (int n = 0; (n < (view_.flying ? 1 : UPLOADS_PER_FRAME) || std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < budget) && pack_->take(l); n++) {
     upload(l);
     uploads_++;
   }
@@ -342,7 +407,8 @@ void App::stream(float x, float z) {
   if (const std::string e = pack_->error(); !e.empty()) throw std::runtime_error("world: " + e);
   // Movement and completed uploads are the only changes to visibility.
   // Sector work, the loader, and the view frustum still run each frame.
-  if (haveCandidates_ && !uploads_ && streamedX_ == x && streamedZ_ == z) return;
+  if (haveCandidates_ && !uploads_ && streamedX_ == x && streamedZ_ == z && streamedLod_ == flightLod_) return;
+  streamedLod_ = flightLod_;
   streamedX_ = x;
   streamedZ_ = z;
   const auto& units = pack_->units();
@@ -370,7 +436,12 @@ void App::stream(float x, float z) {
     Unit& u = units_[k];
     const float dx = pu.x - x, dz = pu.z - z, d2 = dx * dx + dz * dz;
     const float release = pu.range * FREE_FACTOR + FREE_MARGIN;
-    if (d2 <= pu.range * pu.range) {
+    // Only shorten the range of detail with a coarser terrain replacement.
+    // Keep the original eviction radius to avoid churn while banking.
+    float range = pu.range;
+    if (flightLod_ > 0 && units[k].kind == PackUnit::Chunk && units[k].standIn >= 0 && range > NEAR_YOU)
+      range = glm::mix(range, std::max(NEAR_YOU, range * 0.62f), flightLod_);
+    if (d2 <= range * range) {
       if (u.state == Unit::Out) {
         u.state = Unit::Loading;
         pack_->request(int(k));
@@ -449,15 +520,16 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     const MenuHit* hit = nullptr;
     for (const auto& h : menuHits_)
       if (pad.pointerX >= h.x && pad.pointerX <= h.x + h.w && pad.pointerY >= h.y && pad.pointerY <= h.y + h.h) hit = &h;
-    const bool moved = pad.pointerX != pointerX_ || pad.pointerY != pointerY_;
+    const float wheel = pad.menuWheel + pad.wheel;
+    const bool moved = !wheel && (pad.pointerX != pointerX_ || pad.pointerY != pointerY_);
+    if (wheel) menuScroll_ -= wheel * 50.f;
     if (hit && (moved || pad.click)) script_->menuCommand("focus:" + std::to_string(hit->focus));
     if (hit && pad.click) {
       if (hit->slider && hit->trackW > 0)
         script_->menuCommand("slide:" + std::to_string(std::clamp((pad.pointerX - hit->trackX) / hit->trackW, 0.0f, 1.0f)));
       else script_->menuCommand("choose");
     }
-    for (int k = 0; k < std::abs(pad.wheel); k++) script_->menuCommand(pad.wheel > 0 ? "up" : "down");
-    if ((hit && (moved || pad.click)) || pad.wheel) menu_ = script_->menuView();
+    if (hit && (moved || pad.click)) menu_ = script_->menuView();
     if (pad.click) applyVideo();
   }
   pointerX_ = pad.pointerX;
@@ -467,10 +539,17 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   const bool mUp = pad.up || kUp, mDown = pad.down || kDown, mLeft = pad.left || kLeft, mRight = pad.right || kRight;
   const char* cmd = escBack ? "back" : pad.plus && !escDialog ? "toggle" : !menu_.open ? nullptr : pad.b ? "back" : pad.a ? "choose" : mUp ? "up" : mDown ? "down" : mLeft ? "left" : mRight ? "right" : nullptr;
   if (cmd) {
-    script_->menuCommand(cmd);
+    const int target = !std::strcmp(cmd, "up") ? focusAbove_ : !std::strcmp(cmd, "down") ? focusBelow_ : -1;
+    if (target < 0 && (!std::strcmp(cmd, "up") || !std::strcmp(cmd, "down")) &&
+        std::none_of(menu_.items.begin(), menu_.items.end(), [](const auto& i) { return !i.done && i.kind != "note"; }))
+      menuScroll_ += mUp ? -50.f : 50.f;
+    else if (target >= 0) script_->menuCommand("focus:" + std::to_string(target));
+    else script_->menuCommand(cmd);
+    revealFocus_ = true;
     menu_ = script_->menuView();
     applyVideo();  // (the renderer, if it's just been changed)
   }
+  if (!menu_.open) scrollPage_.clear();
   // the large map (D-pad up, as the web pad's): the left stick moves it, the D-pad's left and right zoom,
   // A brings it back to you, X takes you to its middle, B or D-pad up closes it; the game goes on
   PadInput in = pad;
@@ -618,6 +697,10 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     f3 = Clock::now();
   } else
     f1 = f2 = f3 = Clock::now();
+  // Altitude above local terrain, not sea level. Ease changes over ridges.
+  const float clearance = view_.camY - floorAt(view_.camX, view_.camZ);
+  const float wanted = view_.flying ? glm::smoothstep(25.f, 180.f, clearance) : 0.f;
+  flightLod_ = view_.flying ? glm::mix(flightLod_, wanted, 1.f - std::exp(-3.f * dt)) : 0.f;
   stream(view_.x, view_.z);
 
   Frame f;
@@ -645,6 +728,10 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   f.sunDir = glm::normalize(glm::vec3(sky_.sunX, std::max(sky_.sunY, 0.05f), sky_.sunZ));
   // lightning lights everything, a moment (the web game's exposure, 3.5 times)
   const float bolt = lightning_ > 0 && !menu_.open ? 3.5f : 1.0f;  // (a flash caught as the menu opened stays out)
+  f.solar = glm::vec3(sky_.sunX, sky_.sunY, sky_.sunZ);
+  f.cover = sky_.cover;
+  f.mist = glm::smoothstep(0.00014f, 0.0012f, sky_.fog) * std::exp(-std::max(eye.y - seaLevel_, 0.0f) / 150.f);
+  f.flash = bolt;
   f.sun = sky_.sunStrength * bolt;
   f.ambient = std::min(1.0f, sky_.ambient * bolt);
   f.night = sky_.night;
@@ -676,16 +763,34 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   // drawable resolution. Match the web budget on Retina and 4K screens.
   const float scale = view_.sceneScale > 0 ? view_.sceneScale * std::min({1.f, 1920.f / std::max(1, width), 1080.f / std::max(1, height)}) : 1.f;
   const int rw = std::max(1, int(std::round(width * scale))), rh = std::max(1, int(std::round(height * scale)));
-  const bool filtered = view_.filtered() || scale < 1;
+  const bool preview = menu_.open && menu_.portrait > 0;
+  if (preview) {
+    // A fixed, well-lit fitting room. Never move the player or stream a
+    // different part of the world just to look at their clothes.
+    const float aspect = float(width) / std::max(1, height);
+    const float y = menu_.portrait == 2 ? 1.65f : menu_.portrait == 3 ? 1.17f : 0.92f;
+    const float distance = menu_.portrait == 2 ? 1.05f : menu_.portrait == 3 ? 2.53f : 3.96f;
+    f.eye = glm::vec3(0, y, -distance / std::min(1.f, aspect));
+    auto lens = glm::perspective(glm::radians(30.f), aspect, 0.02f, 12.f);
+    lens[2][0] = 0.46f;
+    f.viewProjRel = lens * glm::lookAt(glm::vec3(0), glm::vec3(0,0,1), glm::vec3(0,1,0));
+    f.sky = glm::vec3(0.052f,0.073f,0.096f);
+    f.sunDir = glm::normalize(glm::vec3(2,3,-4));
+    f.sun = 2.1f;
+    f.ambient = 1.5f;
+    f.night = f.fogBeta = 0;
+  }
+  const bool filtered = !preview && (view_.filtered() || scale < 1);
   if (filtered) post_.begin(rw, rh);
-  renderer_->begin(f, rw, rh);
+  renderer_->begin(f, preview ? width : rw, preview ? height : rh);
   {
     // indoors: the ground not drawn in the room (a hill behind a house on a steep plot came up through it)
     float box[7];
-    const bool in = script_->groundCut(box);
+    const bool in = !preview && script_->groundCut(box);
     renderer_->setCut(in, box);
   }
 
+  if (!preview) {
   // up in a surge; shaded as water (the lakes are too, by their baked look)
   renderer_->draw(sea_, glm::translate(glm::mat4(1), glm::vec3(eye.x, sky_.floodRise, eye.z)), false, 0, looks_ ? looks_->index("water") : -1);
   const auto& units = pack_->units();
@@ -720,7 +825,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
       if (dr.instanced.count) {
         // trees past 300 m (their chunk's nearest edge): the cheap shape
         const float dx = std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), dz = std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z});
-        if (dr.farInstanced.count && std::hypot(dx, dz) > 300) renderer_->draw(dr.farInstanced, pm.matrix, 1, false, lookOf(pm));
+        if (dr.farInstanced.count && std::hypot(dx, dz) > 300 - 170 * flightLod_) renderer_->draw(dr.farInstanced, pm.matrix, 1, false, lookOf(pm));
         else renderer_->draw(dr.instanced, pm.matrix, 1, false, lookOf(pm));
       }
       else {
@@ -732,7 +837,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
           if (big || dr.mesh.gridStep >= 50) lod = 1;
           else {
             const float dx = std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), dz = std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z});
-            const float want = std::hypot(dx, dz) / 75 / std::max(dr.mesh.gridStep, 0.01f);
+            const float want = std::hypot(dx, dz) / (75 - 25 * flightLod_) / std::max(dr.mesh.gridStep, 0.01f);
             lod = std::min(int(dr.mesh.lods.size()), want >= 8 ? 3 : want >= 4 ? 2 : want >= 2 ? 1 : 0);
           }
         }
@@ -743,6 +848,8 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   renderer_->cutGround(false);  // (nothing after the world's units is ground)
   for (const Instanced& t : town_)
     if (t.count) renderer_->draw(t);
+  renderer_->drawSky();
+  } else renderer_->cutGround(false);
   const auto f4 = Clock::now();
   // you and your car, as the web game builds them
   {
@@ -766,6 +873,7 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
     for (const auto& a : added) {
       moverShapes_[a.id].upload(fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow));
       moverShapes_[a.id].twoSided = a.shape.twoSided;
+      moverShapes_[a.id].surface = {a.shape.roughness, a.shape.metalness};
     }
     for (auto& [id, inst] : movers_) inst.count = 0;
     // the solid ones first, then the see-through (flames, smoke) over them
@@ -783,8 +891,8 @@ void App::frame(const PadInput& pad, float dt, int width, int height) {
   perf_.draws += renderer_->draws;
   perf_.triangles += renderer_->triangles;
   if (filtered) post_.end(view_.colour, view_.offset, view_.blur * scale, width, height);
-  hud(width, height);
-  if (bigOpen_) drawBigMap(width, height);
+  if (!preview) hud(width, height);
+  if (!preview && bigOpen_) drawBigMap(width, height);
   if (menu_.open) drawMenu(width, height);
   const auto f6 = Clock::now();
   // a frame that took long enough to be seen: logged with where the time went (ARDUDWY_HITCHES)
@@ -1018,11 +1126,12 @@ void App::drawMenu(int width, int height) {
   const float s = height / 720.0f;
   const glm::vec3 white(0.93f, 0.95f, 0.96f), red(0.784f, 0.063f, 0.18f), muted(0.62f, 0.69f, 0.74f);
   text_->begin(width, height);
-  text_->rect(0, 0, float(width), float(height), glm::vec3(0.02f, 0.03f, 0.04f), 0.7f);
-  const float cw = std::min(720 * s, width * 0.94f), x0 = (width - cw) / 2, pad = 26 * s;
+  if (!menu_.portrait) text_->rect(0, 0, float(width), float(height), glm::vec3(0.02f, 0.03f, 0.04f), 0.7f);
+  const float cw = menu_.portrait ? std::min(454 * s, width * 0.46f) : std::min(720 * s, width * 0.94f);
+  const float x0 = menu_.portrait ? width * 0.96f - cw : (width - cw) / 2, pad = 26 * s;
   const float bh = 44 * s, gap = 6 * s;
   // lay the items out first, to size the card
-  struct Box { float x, y, w, h; const MenuView::Item* item; };
+  struct Box { float x, y, w, h; const MenuView::Item* item; std::string line{}; };
   std::vector<Box> boxes;
   menuHits_.clear();
   // each button's place among the buttons (the notes between them aren't buttons): what "focus:N" names
@@ -1052,7 +1161,29 @@ void App::drawMenu(int width, int height) {
       y += bh + gap;
       col = 0;
     }
-    const float h = it.kind == "note" ? 26 * s : bh;
+    if (it.kind == "note") {
+      const float w = menu_.grid ? inner : colW;
+      std::istringstream paragraphs(it.text);
+      std::string paragraph;
+      while (std::getline(paragraphs, paragraph)) {
+        std::istringstream words(paragraph);
+        std::string word, line;
+        auto emit = [&] {
+          boxes.push_back({colX, y, w, 20 * s, &it, line});
+          y += 20 * s;
+          line.clear();
+        };
+        while (words >> word) {
+          if (!line.empty() && text_->width(line + " " + word, 13 * s) > w - 4 * s) emit();
+          if (!line.empty()) line += " ";
+          line += word;
+        }
+        emit();
+      }
+      y += gap;
+      continue;
+    }
+    const float h = bh;
     if (full) {
       boxes.push_back({menu_.grid ? colX : colX, y, menu_.grid ? inner : colW, h, &it});
       y += h + gap;
@@ -1069,27 +1200,78 @@ void App::drawMenu(int width, int height) {
   const float cardH = std::min(fullH, height - 20 * s);
   const float y0 = std::max(10 * s, (height - cardH) / 2);
   const float view = cardH - (fullH - y);  // the room the items have
-  float scroll = 0;
-  for (const Box& b : boxes)
-    if (b.item->focused) scroll = std::max(0.0f, std::min(b.y + b.h + gap - view, y - view));
+  if (scrollPage_ != menu_.title) {
+    scrollPage_ = menu_.title;
+    menuScroll_ = 0;
+    menuColumn_ = 0;
+    revealFocus_ = true;
+  }
+  // Build vertical neighbours from the actual rows, including off-screen
+  // controls. Keep the preferred column through full-width rows.
+  std::vector<std::pair<int, int>> rows;
+  int selected = -1;
+  float lastY = -1;
+  const float limit = std::max(0.f, y - view);
+  float scroll = std::clamp(menuScroll_ * s, 0.f, limit);
+  for (const Box& b : boxes) {
+    if (b.item->kind == "note") continue;
+    const int id = placeOf(b.item);
+    if (lastY != b.y) rows.emplace_back(id, id);
+    else rows.back().second = id;
+    lastY = b.y;
+    if (!b.item->focused) continue;
+    selected = int(rows.size()) - 1;
+    if (menu_.grid && !b.item->wide) menuColumn_ = b.x > colX ? 1 : 0;
+    if (revealFocus_) {
+      if (b.y < scroll) scroll = b.y;
+      if (b.y + b.h > scroll + view) scroll = b.y + b.h + gap - view;
+    }
+  }
+  if (done) {
+    if (done->focused) selected = int(rows.size());
+    rows.emplace_back(placeOf(done), placeOf(done));
+  }
+  focusAbove_ = focusBelow_ = -1;
+  if (selected >= 0 && rows.size() > 1) {
+    auto neighbour = [&](int dir) {
+      const auto& row = rows[(selected + dir + int(rows.size())) % int(rows.size())];
+      return menuColumn_ ? row.second : row.first;
+    };
+    focusAbove_ = neighbour(-1);
+    focusBelow_ = neighbour(1);
+  }
+  revealFocus_ = false;
+  scroll = std::clamp(scroll, 0.f, limit);
+  menuScroll_ = scroll / s;
   text_->rect(x0, y0, cw, cardH, glm::vec3(0.055f, 0.07f, 0.086f), 0.9f);
   const float ts = (menu_.h1 ? 30 : 21) * s;
   text_->write(menu_.title, x0 + pad, y0 + pad + ts * 0.8f, ts, white);
   text_->rect(x0 + pad, y0 + pad + ts + 8 * s, 56 * s, 3 * s, red);
   const float top = y0 + pad + titleH;
+  if (limit > 0) {
+    const float thumb = std::max(18 * s, view * view / y);
+    const float track = x0 + cw - 14 * s;
+    text_->rect(track, top, 4 * s, view, muted, 0.22f);
+    text_->rect(track, top + (view - thumb) * scroll / limit, 4 * s, thumb, white, 0.75f);
+  }
+  text_->end();
+  text_->begin(width, height);
+  glEnable(GL_SCISSOR_TEST);
+  glScissor(0, int(std::round(height - top - view)), width, int(std::round(view)));
   auto button = [&](const Box& b) {
     const auto& it = *b.item;
     const float by = top + b.y - scroll;
-    if (b.y - scroll < -1 || b.y + b.h - scroll > view + 1) return;  // scrolled out of the card
+    if (by + b.h <= top || by >= top + view) return;  // scrolled out of the card
     if (it.kind == "note") {
-      text_->write(it.text, b.x + 2 * s, by + 18 * s, 13 * s, muted);
+      text_->write(b.line, b.x + 2 * s, by + 15 * s, 13 * s, muted);
       return;
     }
     text_->rect(b.x, by, b.w, b.h, glm::vec3(1), it.focused ? 0.11f : 0.045f);
     if (it.focused) text_->rect(b.x, by + 8 * s, 3 * s, b.h - 16 * s, red);
     const float shift = it.focused ? 3 * s : 0;
     text_->write(it.text, b.x + 16 * s + shift, by + b.h / 2 + 5 * s - (it.at >= 0 ? 4 * s : 0), 15 * s, white);
-    menuHits_.push_back({b.x, by, b.w, b.h, placeOf(&it), it.at >= 0, b.x + 14 * s, b.w - 28 * s});
+    const float hitTop = std::max(top, by);
+    menuHits_.push_back({b.x, hitTop, b.w, std::min(top + view, by + b.h) - hitTop, placeOf(&it), it.at >= 0, b.x + 14 * s, b.w - 28 * s});
     if (it.at >= 0) {
       const float tx = b.x + 14 * s, tw = b.w - 28 * s;
       text_->rect(tx, by + b.h - 9 * s, tw * it.at, 3 * s, red);
@@ -1097,6 +1279,9 @@ void App::drawMenu(int width, int height) {
     }
   };
   for (const Box& b : boxes) button(b);
+  text_->end();
+  glDisable(GL_SCISSOR_TEST);
+  text_->begin(width, height);
   if (done) {
     const float by = top + std::min(y, view) + 8 * s;
     text_->rect(x0 + pad, by, inner, bh, red, done->focused ? 0.38f : 0.22f);

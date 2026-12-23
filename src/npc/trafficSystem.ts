@@ -51,6 +51,13 @@ export function trafficShapes(): { body: THREE.BufferGeometry; glass: THREE.Buff
   }
   const wheels = mergeGeometries(details);
   details.length = 0;
+  // Shadow line at the sill, mirror housings and a recessed lower grille.
+  for (const side of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.05, 0.045, 1.84).translate(side * 0.85, 0.28, 0), 0x292a2b);
+    add(new THREE.SphereGeometry(1, 6, 4).scale(0.105, 0.06, 0.084).translate(side * 0.936, 1, -0.75), 0x25282a);
+  }
+  add(new THREE.BoxGeometry(0.78, 0.13, 0.07).translate(0, 0.32, nose + 0.025), 0x17191b);
+  add(new THREE.BoxGeometry(0.51, 0.11, 0.035).translate(0, 0.46, nose), 0xeeeada);
   add(carGlassGeometry().scale(...stretch), 0x1c2630);
   for (const side of [-1, 1]) {
     add(new THREE.BoxGeometry(0.26, 0.125, 0.135).translate(side * 0.615, 0.68, rear - 0.093), 0xa20f14);

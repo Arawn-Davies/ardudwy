@@ -234,19 +234,55 @@ export function platformRise(ends: { x: number; z: number; ux: number; uz: numbe
   return rise;
 }
 
+// Track geometry is immutable. Trimming a line creates a fresh points array.
+// Cache bounds for short runs of consecutive segments, including both endpoints.
+const trackBounds = new WeakMap<number[], Float64Array>();
+const BLOCK = 64; // 32 x,z pairs
+
+function boundsFor(points: number[]) {
+  const cached = trackBounds.get(points);
+  if (cached) return cached;
+  const bounds = new Float64Array(4*Math.ceil((points.length-2)/BLOCK));
+  for (let start=0, b=0; start+3<points.length; start+=BLOCK, b+=4) {
+    let x0=Infinity, x1=-Infinity, z0=Infinity, z1=-Infinity;
+    const last = Math.min(start+BLOCK,points.length-2);
+    for (let i=start;i<=last;i+=2) {
+      x0=Math.min(x0,points[i]); x1=Math.max(x1,points[i]);
+      z0=Math.min(z0,points[i+1]); z1=Math.max(z1,points[i+1]);
+    }
+    bounds.set([x0,x1,z0,z1],b);
+  }
+  trackBounds.set(points,bounds);
+  return bounds;
+}
+
 /** How far along the line the point nearest (x, z) is. */
 export function nearestAlong(r: { points: number[]; at: number[] }, x: number, z: number): number {
-  let best = 0;
-  let bestD = Infinity;
-  for (let i = 0; i + 3 < r.points.length; i += 2) {
-    const ax = r.points[i], az = r.points[i + 1], bx = r.points[i + 2], bz = r.points[i + 3];
-    const ex = bx - ax, ez = bz - az;
-    const len2 = ex * ex + ez * ez || 1;
-    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / len2));
-    const d = Math.hypot(x - ax - ex * t, z - az - ez * t);
-    if (d < bestD) {
-      bestD = d;
-      best = r.at[i / 2] + t * Math.sqrt(len2);
+  const pts = r.points, bounds = boundsFor(pts);
+  let best = 0, bestD = Infinity;
+  // A sampled vertex gives an upper bound even when approaching from the
+  // far end of the line. Visit surviving segments in order to preserve ties.
+  for (let i=0;i<pts.length;i+=BLOCK) {
+    const dx=pts[i]-x, dz=pts[i+1]-z;
+    bestD=Math.min(bestD,dx*dx+dz*dz);
+  }
+  let limit = bestD + 1e-6;
+  bestD = Infinity;
+  for (let start=0,b=0;b<bounds.length;start+=BLOCK,b+=4) {
+    const dx=Math.max(0,bounds[b]-x,x-bounds[b+1]);
+    const dz=Math.max(0,bounds[b+2]-z,z-bounds[b+3]);
+    if (dx*dx+dz*dz > limit) continue;
+    const end=Math.min(start+BLOCK,pts.length-2);
+    for (let i=start;i<end;i+=2) {
+      const ax=pts[i], az=pts[i+1], ex=pts[i+2]-ax, ez=pts[i+3]-az;
+      const len2 = ex*ex+ez*ez || 1;
+      const t = Math.max(0, Math.min(1, ((x-ax)*ex+(z-az)*ez)/len2));
+      const d = Math.hypot(x-ax-ex*t,z-az-ez*t);
+      if (d < bestD) {
+        bestD = d;
+        limit = d*d+1e-6;
+        best = r.at[i/2]+t*Math.sqrt(len2);
+      }
     }
   }
   return best;
@@ -256,7 +292,12 @@ export function nearestAlong(r: { points: number[]; at: number[] }, x: number, z
 export function trackAt(r: Track, along: number): { x: number; z: number; heading: number } {
   const s = Math.max(0, Math.min(r.length, along));
   let i = 0;
-  while (i < r.at.length - 2 && r.at[i + 1] < s) i++;
+  let hi = r.at.length-2;
+  while (i < hi) {
+    const mid = (i+hi) >>> 1;
+    if (r.at[mid+1] < s) i = mid+1;
+    else hi = mid;
+  }
   const ax = r.points[i * 2], az = r.points[i * 2 + 1], bx = r.points[i * 2 + 2], bz = r.points[i * 2 + 3];
   const seg = r.at[i + 1] - r.at[i] || 1;
   const t = (s - r.at[i]) / seg;

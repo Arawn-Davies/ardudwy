@@ -123,6 +123,7 @@ export function createMenuModel() {
 
   return {
     pages,
+    show,
     makePage,
     uiFor,
     /** The page showing, and which of its buttons is highlighted. */

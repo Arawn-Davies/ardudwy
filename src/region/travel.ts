@@ -5,6 +5,8 @@
  * the time and weather, the plane) is handed over through the page's session (carry, carried).
  */
 
+import { appearanceFrom, type Appearance } from "../npc/appearance";
+
 /** A region reached from this one: leaving past an edge, in the air; arriving on approach to its airfield. */
 export type Neighbour = {
   region: string;
@@ -40,7 +42,7 @@ export function approach(runways: { points: number[] }[], out: number, height: n
 }
 
 /** What carries across. */
-export type Carried = { from: string; to: string; cash: number; wanted: number; minutes: number; day: number; weather: string; kind: string; out: number; height: number };
+export type Carried = { appearance?: Appearance; from: string; to: string; cash: number; wanted: number; minutes: number; day: number; weather: string; kind: string; out: number; height: number };
 
 /** Where it's kept between the two pages (sessionStorage). */
 export const TRAVEL_KEY = "ardudwy.travel";
@@ -60,7 +62,7 @@ export function carried(text: string | null | undefined, region: string, now: nu
     const str = (v: unknown) => typeof v === "string";
     if (j.to !== region || !num(j.at) || now - (j.at as number) > FRESH || now < (j.at as number)) return undefined;
     if (!str(j.from) || !num(j.cash) || !num(j.wanted) || !num(j.minutes) || !num(j.day) || !str(j.weather) || !str(j.kind) || !num(j.out) || !num(j.height)) return undefined;
-    return { from: j.from!, to: j.to, cash: j.cash!, wanted: j.wanted!, minutes: j.minutes!, day: j.day!, weather: j.weather!, kind: j.kind!, out: j.out!, height: j.height! };
+    return { ...(j.appearance ? {appearance:appearanceFrom(j.appearance)} : {}), from: j.from!, to: j.to, cash: j.cash!, wanted: j.wanted!, minutes: j.minutes!, day: j.day!, weather: j.weather!, kind: j.kind!, out: j.out!, height: j.height! };
   } catch {
     return undefined;
   }

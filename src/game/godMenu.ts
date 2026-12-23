@@ -71,6 +71,7 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
   ui.note("Nothing below applies until God mode is on. Kept between visits.");
   ui.toggle("Infinite health", () => god().infiniteHealth, d.set("infiniteHealth"));
   ui.toggle("Infinite sanity", () => god().infiniteSanity, d.set("infiniteSanity"));
+  ui.toggle("Infinite money", () => god().infiniteMoney, d.set("infiniteMoney"));
   ui.toggle("Infinite ammo", () => god().infiniteAmmo, d.set("infiniteAmmo"));
   ui.toggle("Rapid fire", () => god().rapidFire, d.set("rapidFire"));
   ui.toggle("Vehicles are indestructible", () => god().noCarDamage, d.set("noCarDamage"));
@@ -81,7 +82,7 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
   ui.slider("Fly speed (x)", LIMITS.flySpeed[0], LIMITS.flySpeed[1], 0.25, () => god().flySpeed, d.set("flySpeed"));
   ui.slider("Vehicle power (x)", LIMITS.carPower[0], LIMITS.carPower[1], 0.25, () => god().carPower, d.set("carPower"));
   ui.slider("Traffic (x)", LIMITS.traffic[0], LIMITS.traffic[1], 0.1, () => god().traffic, d.set("traffic"));
-  ui.cycle<GodWeather>("Weather", ["any", "clear", "cloudy", "rain", "fog"], (v) => (v === "any" ? "changes as it will" : `held: ${v}`), () => god().weather, d.set("weather"));
+  ui.cycle<GodWeather>("Weather", ["any", "clear", "cloudy", "rain", "fog", "snow", "thunderstorm"], (v) => (v === "any" ? "changes as it will" : `held: ${v}`), () => god().weather, d.set("weather"));
   ui.slider("Time of day (hours)", 0, 23.99, 0.25, () => d.clock.minutes / 60, (h) => (d.clock.minutes = h * 60));
   ui.slider("Health", 1, 100, 1, () => d.combat.view().health, (h) => d.combat.setHealth(h));
   ui.slider("Sanity", 0, 100, 1, () => d.habit.sanity, (v) => (d.habit.sanity = v));

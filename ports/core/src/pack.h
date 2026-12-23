@@ -4,6 +4,7 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
 #include <condition_variable>
 #include <cstdint>
 #include <cmath>
@@ -66,7 +67,7 @@ struct LoadedUnit {
 class Pack {
  public:
   /** `dir` holds pack.json, pack.bin and floor.bin. Throws if they can't be read. */
-  explicit Pack(const std::string& dir);
+  explicit Pack(const std::string& dir, std::function<void(float)> progress = {});
   ~Pack();
   const std::vector<PackUnit>& units() const { return units_; }
   /** Where you are: what's asked for is read, and handed back, nearest first. */
@@ -122,8 +123,13 @@ class Pack {
   std::condition_variable wake_;
   std::unordered_set<int> todo_;
   std::vector<LoadedUnit> done_;
+  size_t queuedBytes_ = 0;
   float aroundX_ = 0, aroundZ_ = 0;
-  float awayFrom(int unit) const { return std::hypot(units_[size_t(unit)].x - aroundX_, units_[size_t(unit)].z - aroundZ_); }
+  float awayFrom(int unit) const {
+    const auto& u = units_[size_t(unit)];
+    const float x = u.x - aroundX_, z = u.z - aroundZ_;
+    return x * x + z * z;
+  }
   std::string error_;
   std::atomic<bool> stop_{false};
   std::thread thread_;

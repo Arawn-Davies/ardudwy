@@ -66,7 +66,7 @@ test("weather changes now and then, to real states, blending over time", () => {
   for (let k = 0; k < 20000; k++) {
     stepWeather(w, 0.5, rand);
     seen.add(w.kind);
-    expect(["clear", "cloudy", "rain", "fog"]).toContain(w.kind);
+    expect(["clear", "cloudy", "rain", "fog", "snow", "thunderstorm"]).toContain(w.kind);
     expect(w.blend).toBeGreaterThanOrEqual(0);
     expect(w.blend).toBeLessThanOrEqual(1);
   }

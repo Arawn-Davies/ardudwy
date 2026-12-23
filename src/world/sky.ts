@@ -40,7 +40,7 @@ export function sunAt(minutes: number): { x: number; y: number; z: number; eleva
   };
 }
 
-export type WeatherKind = "clear" | "cloudy" | "rain" | "fog";
+export type WeatherKind = "clear" | "cloudy" | "rain" | "fog" | "snow" | "thunderstorm";
 /** The weather turning from `kind` to `next`; `blend` runs 0 to 1 as it does; `left` is seconds until the next change. */
 export type Weather = { kind: WeatherKind; next: WeatherKind; blend: number; left: number; /** Held by God Mode. */ held?: boolean };
 
@@ -48,13 +48,17 @@ const WEATHER: Record<WeatherKind, { sun: number; fog: number; rain: number; dim
   clear: { sun: 1, fog: 0.000032, rain: 0, dim: 0 },
   cloudy: { sun: 0.55, fog: 0.00006, rain: 0, dim: 0.35 },
   rain: { sun: 0.3, fog: 0.00014, rain: 1, dim: 0.7 },
+  snow: { sun: 0.42, fog: 0.00044, rain: 0.85, dim: 0.42 },
+  thunderstorm: { sun: 0.13, fog: 0.00023, rain: 1, dim: 0.93 },
   fog: { sun: 0.4, fog: 0.0012, rain: 0, dim: 0.75 },
 };
 // Where each kind of weather tends to go next (Welsh coast: rain is never far off).
 const NEXT: Record<WeatherKind, [WeatherKind, number][]> = {
   clear: [["clear", 0.45], ["cloudy", 0.45], ["fog", 0.1]],
   cloudy: [["clear", 0.35], ["cloudy", 0.2], ["rain", 0.35], ["fog", 0.1]],
-  rain: [["cloudy", 0.6], ["rain", 0.3], ["fog", 0.1]],
+  rain: [["cloudy", 0.55], ["rain", 0.25], ["fog", 0.1], ["thunderstorm", 0.1]],
+  thunderstorm: [["rain", 0.8], ["cloudy", 0.2]],
+  snow: [["cloudy", 0.7], ["snow", 0.3]],
   fog: [["cloudy", 0.5], ["clear", 0.3], ["fog", 0.2]],
 };
 const BLEND_TIME = 25; // real seconds to turn from one weather to the next
@@ -79,7 +83,7 @@ export function holdWeather(w: Weather, kind: WeatherKind | undefined, rand: () 
   }
 }
 
-export function stepWeather(w: Weather, dt: number, rand: () => number): void {
+export function stepWeather(w: Weather, dt: number, rand: () => number, day?: number): void {
   if (w.blend < 1) {
     w.blend = Math.min(1, w.blend + dt / BLEND_TIME);
     if (w.blend >= 1) w.kind = w.next;
@@ -94,6 +98,10 @@ export function stepWeather(w: Weather, dt: number, rand: () => number): void {
       to = k;
       break;
     }
+  }
+  if (to === "rain" && day !== undefined) {
+    const month = new Date(day*86400000).getUTCMonth();
+    if ((month === 11 || month < 2) && rand()<0.25) to = "snow";
   }
   w.next = to;
   w.blend = to === w.kind ? 1 : 0;
