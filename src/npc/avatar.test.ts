@@ -179,3 +179,20 @@ test("cropped outfits taper from the thigh into a fitted waistband", () => {
   expect(radius(0.12,0.15)).toBeGreaterThan(0.155);
   expect(radius(0.12,0.15)).toBeLessThan(0.18);
 });
+
+test("summer presets survive save and reload with their matching pieces", () => {
+  const menu = createMenuModel();
+  let a = {...defaults};
+  characterMenu(menu, () => a, next => { a = next; });
+  menu.open(); menu.show("character"); menu.focusAt(10);
+  const pos = {x:0,y:0,z:0};
+  const found = new Set<string>();
+  for (let i=0; i<17; i++) {
+    menu.adjust(1);
+    const text = serialiseSave({version:1,mode:"walk",walker:pos,camera:pos,yaw:0,pitch:0,weapon:1,health:100,wanted:0,appearance:a});
+    expect(parseSave(text)?.appearance).toEqual(a);
+    found.add(a.top+"/"+a.legs);
+  }
+  for (const pair of ["Linen blazer/Linen trousers","Mini dress/Mini skirt","Ribbed crop/Tennis skirt","Bikini top/Bikini bottoms","Vest/Beach shorts"])
+    expect(found.has(pair),pair).toBe(true);
+});

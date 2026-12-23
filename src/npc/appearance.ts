@@ -5,6 +5,7 @@ export const fabric = {
   Slate: 0x465368, Charcoal: 0x262934, Navy: 0x223854, Denim: 0x486988, Ivory: 0xe6deca,
   Ochre: 0xc88a34, Rust: 0xa74832, Forest: 0x305542, Plum: 0x673d57, Teal: 0x226463,
   Sand: 0xbc9974, Red: 0xbb2734, Moss: 0x777958, White: 0xeeeeea, Black: 0x17191d,
+  Coral: 0xf35e65, Lagoon: 0x19c5be, Flamingo: 0xed80ab, Mint: 0xa2e4cb, Linen: 0xf1e5d1,
 };
 export const tones = { Porcelain: 0xf5ceba, Fair: 0xedbb9c, Peach: 0xd99e7b, Olive: 0xc08e67,
   Tan: 0xb87850, Caramel: 0xa56745, Umber: 0x804931, Walnut: 0x603828, Espresso: 0x40261f };
@@ -16,9 +17,9 @@ export const choices = {
   skin: Object.keys(tones) as (keyof typeof tones)[], face: ["Oval", "Angular", "Round", "Long"],
   eyes: ["Brown", "Blue", "Green", "Grey"], hair: ["Swept", "Crop", "Bob", "Long", "Bun", "Ponytail", "Plait", "Curls", "Afro", "Centre part", "Fade", "Bald"],
   dye: Object.keys(hairDyes) as (keyof typeof hairDyes)[], beard: ["Clean shaven", "Stubble", "Beard", "Moustache"],
-  top: ["Ribbed crop", "Baby tee", "Boxy tee", "Varsity jacket", "Moto jacket", "Field jacket", "T-shirt", "Polo", "Shirt", "Jumper", "Hoodie", "Raincoat", "Puffer", "Blazer", "Vest", "Track jacket", "Sports jersey", "Day dress", "Evening dress", "V-neck tee", "Long sleeve tee", "Striped tee", "Oversized tee", "Oxford shirt", "Short sleeve shirt", "Flannel shirt", "Henley"],
+  top: ["Ribbed crop", "Baby tee", "Boxy tee", "Varsity jacket", "Moto jacket", "Field jacket", "T-shirt", "Polo", "Shirt", "Jumper", "Hoodie", "Raincoat", "Puffer", "Blazer", "Vest", "Track jacket", "Sports jersey", "Day dress", "Evening dress", "V-neck tee", "Long sleeve tee", "Striped tee", "Oversized tee", "Oxford shirt", "Short sleeve shirt", "Flannel shirt", "Henley", "Linen blazer", "Mini dress", "Bikini top"],
   outerwear: ["Automatic", "None", "Raincoat", "Wool coat", "Puffer", "Leather jacket", "Denim jacket"],
-  topColour: colours, legs: ["Bike shorts", "Denim shorts", "Parachute cargos", "Jeans", "Chinos", "Joggers", "Cargo trousers", "Shorts", "Leggings", "Suit trousers", "Track pants", "Running shorts", "A-line skirt", "Pleated skirt", "Pencil skirt", "Mini skirt", "Denim skirt", "Wrap skirt", "Midi skirt", "Skinny jeans", "Bootcut jeans", "Baggy jeans", "Wide trousers", "Cropped trousers", "Slim trousers"],
+  topColour: colours, legs: ["Bike shorts", "Denim shorts", "Parachute cargos", "Jeans", "Chinos", "Joggers", "Cargo trousers", "Shorts", "Leggings", "Suit trousers", "Track pants", "Running shorts", "A-line skirt", "Pleated skirt", "Pencil skirt", "Mini skirt", "Denim skirt", "Wrap skirt", "Midi skirt", "Skinny jeans", "Bootcut jeans", "Baggy jeans", "Wide trousers", "Cropped trousers", "Slim trousers", "Linen trousers", "Tennis skirt", "Beach shorts", "Bikini bottoms"],
   legColour: colours, hosiery: ["Bare legs", "Sheer tights", "Black tights", "Coloured tights", "Knee socks"],
   shoes: ["Court trainers", "Trainers", "Boots", "Dress shoes", "High tops", "Running shoes", "Loafers", "Flats", "Heels", "Sandals", "Ankle boots", "Tall boots", "Court shoes", "Canvas shoes", "Brogues", "Platform shoes"], shoeColour: colours,
   hat: ["None", "Beanie", "Baseball cap", "Brimmed hat"], glasses: ["None", "Spectacles", "Sunglasses"],
@@ -80,6 +81,12 @@ const outfits: Record<string, ReturnType<typeof look>> = {
   "Studio": look("Baby tee","Sage","Leggings","Graphite","Running shoes","White"),
   "Off duty": look("Hoodie","Slate","Joggers","Charcoal","Court trainers","Ivory","None","Bare legs","Ice"),
   "Track day": look("Track jacket","Teal","Track pants","Navy","Running shoes","White"),
+  "South Beach": look("Linen blazer","Linen","Linen trousers","Linen","Loafers","Sand","Chain","Bare legs","Lagoon"),
+  "Ocean Drive": look("Linen blazer","Mint","Linen trousers","Mint","Court trainers","White","None","Bare legs","Flamingo"),
+  "Sunset": look("Mini dress","Coral","Mini skirt","Coral","Heels","Ivory","Chain","Bare legs","Ivory"),
+  "Courtside": look("Ribbed crop","White","Tennis skirt","White","Court trainers","White","None","Bare legs","Lagoon"),
+  "Poolside": look("Bikini top","Lagoon","Bikini bottoms","Lagoon","Sandals","Ivory","None","Bare legs","White"),
+  "Surf club": look("Vest","White","Beach shorts","Coral","Sandals","Black","None","Bare legs","Lagoon"),
   "Trail": look("Raincoat","Ochre","Cargo trousers","Moss","Boots","Rust","Backpack","Bare legs","Forest"),
 };
 
@@ -123,7 +130,7 @@ export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a
       const next = { ...get(), [key]: v };
       if (next.top.endsWith("dress")) {
         if (key === "legs" && !v.endsWith("skirt")) next.top = "Shirt";
-        else if (key === "top") next.legs = v === "Day dress" ? "A-line skirt" : "Pencil skirt";
+        else if (key === "top") next.legs = v === "Mini dress" ? "Mini skirt" : v === "Day dress" ? "A-line skirt" : "Pencil skirt";
         if (key === "legColour") next.topColour = next.legColour;
         else next.legColour = next.topColour;
       }
