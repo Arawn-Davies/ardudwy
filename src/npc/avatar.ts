@@ -1,3 +1,5 @@
+import { locks } from "./locks";
+import { portraitMesh } from "./portraitMesh";
 import { closeDetail } from "../render/closeDetail";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -48,88 +50,126 @@ function tint(g: G, hex: number, variation = 0) {
 function portrait(a: Appearance, cabin = false) {
   const skin = tones[a.skin], dye = hairDyes[a.dye], female = a.sex === "Female";
   const jaw = (female ? 0.88 : 1) * (a.face === "Angular" ? 1.13 : a.face === "Oval" ? 0.94 : 1);
-  // More samples across the front of the face. The nose, lips and chin
-  // are part of the same skin surface, including their side silhouettes.
-  const rows: Ring[] = [
-    [0.017,0.004,0.004,-0.079],[0.02,0.027,0.027,-0.072],
-    [0.026,0.046*jaw,0.046,-0.059],[0.034,0.059*jaw,0.061,-0.047],
-    [0.043,0.071*jaw,0.076,-0.031],[0.052,0.076*jaw,0.084,-0.019],
-    [0.058,0.078*jaw,0.087,-0.016],[0.063,0.079*jaw,0.088,-0.016],
-    [0.067,0.08*jaw,0.089,-0.015],[0.071,0.081*jaw,0.09,-0.014],
-    [0.075,0.082*jaw,0.091,-0.013],[0.079,0.083*jaw,0.092,-0.012],
-    [0.086,0.082,0.093,-0.009],[0.092,0.084,0.094,-0.007],
-    [0.096,0.085,0.095,-0.005],[0.1,0.087,0.096,-0.004],
-    [0.105,0.089,0.097,-0.003],[0.11,0.091,0.099,-0.002],
-    [0.119,0.094,0.102],[0.127,0.094,0.101],[0.135,0.093,0.1],
-    [0.143,0.093,0.102],[0.153,0.093,0.106],[0.164,0.094,0.106],
-    [0.179,0.095,0.106,0.002],[0.207,0.088,0.097,0.007],
-    [0.236,0.067,0.075,0.009],[0.255,0.035,0.042,0.01],[0.262,0,0,0.01],
-  ];
-  // Ease out of the jaw shape over the cheek instead of a step at mouth height.
-  for (const row of rows) if (row[0]>=0.043 && row[0]<=0.079) {
-    row[1] *= T.MathUtils.lerp(1,1/jaw,T.MathUtils.smoothstep(row[0],0.043,0.082));
-  }
-  if (cabin) for (let i=rows.length-2;i>0;i-=2) rows.splice(i,1);
-  const segments = cabin ? 28 : 64;
-  const head = tint(loft(rows,segments),skin);
-  const p = head.attributes.position, rgb = head.attributes.color;
   const lip = new T.Color(skin).lerp(new T.Color(0x923e40),female?0.58:0.42).getHex();
-  const mouth = new T.Color(lip);
-  for (let i=0;i<p.count;i++) {
-    const [y,w,d,offset=0] = rows[Math.floor(i/segments)];
-    const t = (i%segments)*2*Math.PI/segments;
-    const theta = t-0.62*Math.sin(t);
-    const lateral = w*Math.sin(theta), x = Math.abs(lateral), front = Math.cos(theta);
-    const z = offset-d*front;
-    const jawRise = (1-front)*0.013*(1-T.MathUtils.smoothstep(y,0.034,0.11));
-    p.setXYZ(i,lateral,y+jawRise,z);
-    if (front<=0) continue;
-    const spot = (cx:number,cy:number,rx:number,ry:number) =>
-      Math.exp(-(((x-cx)/rx)**2+((y-cy)/ry)**2));
-    const socket = spot(0.035,0.134,0.023,0.013);
-    const cheek = spot(0.049,0.113,0.028,0.018);
-    const nose = 0.017*spot(0,0.118,0.011,0.026)+0.016*spot(0,0.104,0.011,0.009)
-      +0.011*spot(0.012,0.099,0.007,0.006);
-    const seam = 0.071+0.0015*Math.sin(x*210);
-    const lips = spot(0,seam-0.005,0.018,0.004)+spot(0.006,seam+0.004,0.014,0.003);
-    const crease = spot(0,seam,0.022,0.0025);
-    const shade = 1-0.32*socket-0.17*spot(0,0.055,0.022,0.005)-0.5*crease
-      -0.56*spot(0.009,0.096,0.004,0.0028)-0.23*spot(0,0.092,0.017,0.004);
-    p.setZ(i,z+0.005*socket-0.006*cheek-nose*(female?0.87:1)-0.006*lips
-      -0.004*spot(0,0.072,0.028,0.017)-0.004*spot(0.036,0.152,0.024,0.008));
-    const blend = Math.min(1,1.45*lips+crease);
-    rgb.setXYZ(i,T.MathUtils.lerp(rgb.getX(i),mouth.r,blend)*shade,
-      T.MathUtils.lerp(rgb.getY(i),mouth.g,blend)*(shade-0.09*cheek),
-      T.MathUtils.lerp(rgb.getZ(i),mouth.b,blend)*(shade-0.055*cheek));
-  }
-  // Smooth the sides along the vertical contours while retaining the
-  // central lip, nose and eyelid relief. Account for unequal ring spacing.
-  for (let pass=0;pass<(cabin?1:5);pass++) {
-    for (let i=segments;i<p.count-segments;i++) {
-      const a=i-segments, b=i+segments;
-      const u=(p.getY(i)-p.getY(a))/(p.getY(b)-p.getY(a));
-      const strength=0.52*T.MathUtils.smoothstep(Math.abs(p.getX(i)),0.018,0.049);
-      p.setX(i,T.MathUtils.lerp(p.getX(i),T.MathUtils.lerp(p.getX(a),p.getX(b),u),strength));
-      p.setZ(i,T.MathUtils.lerp(p.getZ(i),T.MathUtils.lerp(p.getZ(a),p.getZ(b),u),strength));
+  const parts: G[] = [];
+  if (!cabin) {
+    const face = portraitMesh(female,"head",skin);
+    const p = face.attributes.position;
+    for (let i=0;i<p.count;i++) {
+      const y=p.getY(i);
+      const taper = 1-T.MathUtils.smoothstep(y,0.042,0.112);
+      p.setX(i,p.getX(i)*(1+(jaw/(female?0.88:1)-1)*taper));
+      // Trim the hidden skull to fit beneath the close-cut scalp.
+      if (a.hair !== "Bald" && y>0.108) {
+        const back = T.MathUtils.smoothstep(p.getZ(i),-0.027,0.032);
+        const fit = back*T.MathUtils.smoothstep(y,0.108,0.18);
+        p.setX(i,p.getX(i)*(1-fit*0.08));
+        p.setZ(i,p.getZ(i)*(1-fit*0.11));
+      }
+      if (y<0.006) {
+        const fit = 1-T.MathUtils.smoothstep(y,-0.05,0.006);
+        p.setX(i,T.MathUtils.lerp(p.getX(i),T.MathUtils.clamp(p.getX(i),-0.057,0.057),fit));
+        p.setZ(i,T.MathUtils.lerp(p.getZ(i),T.MathUtils.clamp(p.getZ(i),-0.033,0.084),fit));
+      }
     }
+    face.computeVertexNormals();
+    parts.push(face);
+  } else {
+    // More samples across the front of the face. The nose, lips and chin
+    // are part of the same skin surface, including their side silhouettes.
+    const rows: Ring[] = [
+      [0.017,0.004,0.004,-0.079],[0.02,0.027,0.027,-0.072],
+      [0.026,0.046*jaw,0.046,-0.059],[0.034,0.059*jaw,0.061,-0.047],
+      [0.043,0.071*jaw,0.076,-0.031],[0.052,0.076*jaw,0.084,-0.019],
+      [0.058,0.078*jaw,0.087,-0.016],[0.063,0.079*jaw,0.088,-0.016],
+      [0.067,0.08*jaw,0.089,-0.015],[0.071,0.081*jaw,0.09,-0.014],
+      [0.075,0.082*jaw,0.091,-0.013],[0.079,0.083*jaw,0.092,-0.012],
+      [0.086,0.082,0.093,-0.009],[0.092,0.084,0.094,-0.007],
+      [0.096,0.085,0.095,-0.005],[0.1,0.087,0.096,-0.004],
+      [0.105,0.089,0.097,-0.003],[0.11,0.091,0.099,-0.002],
+      [0.119,0.094,0.102],[0.127,0.094,0.101],[0.135,0.093,0.1],
+      [0.143,0.093,0.102],[0.153,0.093,0.106],[0.164,0.094,0.106],
+      [0.179,0.095,0.106,0.002],[0.207,0.088,0.097,0.007],
+      [0.236,0.067,0.075,0.009],[0.255,0.035,0.042,0.01],[0.262,0,0,0.01],
+    ];
+    // Ease out of the jaw shape over the cheek instead of a step at mouth height.
+    for (const row of rows) if (row[0]>=0.043 && row[0]<=0.079) {
+      row[1] *= T.MathUtils.lerp(1,1/jaw,T.MathUtils.smoothstep(row[0],0.043,0.082));
+    }
+    for (let i=rows.length-2;i>0;i-=2) rows.splice(i,1);
+    const segments = 28;
+    const head = tint(loft(rows,segments),skin);
+    const p = head.attributes.position, rgb = head.attributes.color;
+
+    const mouth = new T.Color(lip);
+    for (let i=0;i<p.count;i++) {
+      const [y,w,d,offset=0] = rows[Math.floor(i/segments)];
+      const t = (i%segments)*2*Math.PI/segments;
+      const theta = t-0.62*Math.sin(t);
+      const lateral = w*Math.sin(theta), x = Math.abs(lateral), front = Math.cos(theta);
+      const z = offset-d*front;
+      const jawRise = (1-front)*0.013*(1-T.MathUtils.smoothstep(y,0.034,0.11));
+      p.setXYZ(i,lateral,y+jawRise,z);
+      if (front<=0) continue;
+      const spot = (cx:number,cy:number,rx:number,ry:number) =>
+        Math.exp(-(((x-cx)/rx)**2+((y-cy)/ry)**2));
+      const socket = spot(0.035,0.134,0.023,0.013);
+      const cheek = spot(0.049,0.113,0.028,0.018);
+      const nose = 0.017*spot(0,0.118,0.011,0.026)+0.016*spot(0,0.104,0.011,0.009)
+        +0.011*spot(0.012,0.099,0.007,0.006);
+      const seam = 0.071+0.0015*Math.sin(x*210);
+      const lips = spot(0,seam-0.005,0.018,0.004)+spot(0.006,seam+0.004,0.014,0.003);
+      const crease = spot(0,seam,0.022,0.0025);
+      const shade = 1-0.32*socket-0.17*spot(0,0.055,0.022,0.005)-0.5*crease
+        -0.56*spot(0.009,0.096,0.004,0.0028)-0.23*spot(0,0.092,0.017,0.004);
+      p.setZ(i,z+0.005*socket-0.006*cheek-nose*(female?0.87:1)-0.006*lips
+        -0.004*spot(0,0.072,0.028,0.017)-0.004*spot(0.036,0.152,0.024,0.008));
+      const blend = Math.min(1,1.45*lips+crease);
+      rgb.setXYZ(i,T.MathUtils.lerp(rgb.getX(i),mouth.r,blend)*shade,
+        T.MathUtils.lerp(rgb.getY(i),mouth.g,blend)*(shade-0.09*cheek),
+        T.MathUtils.lerp(rgb.getZ(i),mouth.b,blend)*(shade-0.055*cheek));
+    }
+    // Smooth the sides along the vertical contours while retaining the
+    // central lip, nose and eyelid relief. Account for unequal ring spacing.
+    for (let pass=0;pass<1;pass++) {
+      for (let i=segments;i<p.count-segments;i++) {
+        const a=i-segments, b=i+segments;
+        const u=(p.getY(i)-p.getY(a))/(p.getY(b)-p.getY(a));
+        const strength=0.52*T.MathUtils.smoothstep(Math.abs(p.getX(i)),0.018,0.049);
+        p.setX(i,T.MathUtils.lerp(p.getX(i),T.MathUtils.lerp(p.getX(a),p.getX(b),u),strength));
+        p.setZ(i,T.MathUtils.lerp(p.getZ(i),T.MathUtils.lerp(p.getZ(a),p.getZ(b),u),strength));
+      }
+    }
+    head.computeVertexNormals();
+    parts.push(head,tint(loft([[-0.086,0.084,0.074,0.032],[-0.041,0.065,0.062,0.029],
+      [0.012,0.054,0.055,0.02],[0.07,0.059,0.061,0.014],[0.118,0.066,0.073,0.013]],20),skin));
   }
-  head.computeVertexNormals();
-  const parts = [head,tint(loft([[-0.086,0.084,0.074,0.032],[-0.041,0.065,0.062,0.029],
-    [0.012,0.054,0.055,0.02],[0.07,0.059,0.061,0.014],[0.118,0.066,0.073,0.013]],20),skin)];
   const add = (g: G, colour = skin) => parts.push(tint(g,colour));
   const iris = { Brown:0x483125, Blue:0x486c80, Green:0x4e664f, Grey:0x72787d }[a.eyes];
   for (const side of [-1,1]) {
-    const x = side * 0.036;
-    add(oval(side*0.092,0.117,0.001,0.015,0.031,0.018));
-    add(oval(side*0.103,0.118,-0.005,0.005,0.017,0.011),lip);
-    const eye = (g: G) => g.rotateY(-side*0.36).translate(x,0.134,-0.092);
-    add(eye(oval(0,0,0,0.015,0.0055,0.005,14)),0xd0c4b8);
-    add(eye(oval(0,0,-0.004,0.0056,0.0056,0.002)),iris);
-    add(eye(oval(0,0,-0.006,0.003,0.0035,0.001)),0x161416);
-    add(eye(oval(-0.0015,0.0018,-0.007,0.001,0.001,0.0006)),0xfff8ed);
-    add(eye(cord(0.0016,[-0.015,0,0],[0,0.005,-0.004],[0.015,0,0])),0x412923);
-    add(eye(cord(female?0.002:0.0031,[-side*0.019,0.016,-0.013],[side*0.005,0.021,-0.009],[side*0.021,0.016,0])),dye);
+    if (!cabin) {
+      const x=side*(female?0.0324:0.0335);
+      const eye = (g:G) => g.rotateY(-side*0.10).translate(x,0.134,-0.073);
+      add(eye(oval(0,0,0,0.0182,0.017,0.0181,24)),0xb5a69b);
+      add(eye(oval(0,0,-0.017,0.0066,0.0066,0.0018,20)),0x302a28);
+      add(eye(oval(0,0,-0.0176,0.0057,0.0057,0.0016,20)),iris);
+      add(eye(oval(0,0,-0.0187,0.0029,0.0029,0.0008,14)),0x110f11);
+      add(eye(oval(-0.0019,0.002,-0.0193,0.0009,0.0009,0.0004)),0xfff8ea);
+      add(cord(0.0027,[side*0.014,0.149,-0.099],[side*0.032,0.153,-0.099],[side*0.048,0.155,-0.093],[side*0.061,0.149,-0.08]),dye);
+    } else {
+      const x = side * 0.036;
+      add(oval(side*0.092,0.117,0.001,0.015,0.031,0.018));
+      add(oval(side*0.103,0.118,-0.005,0.005,0.017,0.011),lip);
+      const eye = (g: G) => g.rotateY(-side*0.36).translate(x,0.134,-0.092);
+      add(eye(oval(0,0,0,0.015,0.0055,0.005,14)),0xd0c4b8);
+      add(eye(oval(0,0,-0.004,0.0056,0.0056,0.002)),iris);
+      add(eye(oval(0,0,-0.006,0.003,0.0035,0.001)),0x161416);
+      add(eye(oval(-0.0015,0.0018,-0.007,0.001,0.001,0.0006)),0xfff8ed);
+      add(eye(cord(0.0016,[-0.015,0,0],[0,0.005,-0.004],[0.015,0,0])),0x412923);
+      add(eye(cord(female?0.002:0.0031,[-side*0.019,0.016,-0.013],[side*0.005,0.021,-0.009],[side*0.021,0.016,0])),dye);
+    }
     if (a.glasses !== "None") {
+      const x = side * 0.036;
       add(new T.TorusGeometry(0.025,0.002,5,20).scale(1.11,0.78,1).translate(x,0.133,-0.124),0x202020);
       add(cord(0.002,[side*0.063,0.136,-0.124],[side*0.099,0.139,0]),0x252528);
       if (a.glasses === "Sunglasses") add(oval(x,0.133,-0.124,0.028,0.02,0.002,16),0x1a2329);
@@ -147,29 +187,32 @@ function portrait(a: Appearance, cabin = false) {
     add(beard,a.beard === "Beard" ? dye : new T.Color(skin).lerp(new T.Color(dye),0.44).getHex());
   }
   if (a.hair !== "Bald") {
-    const scalp = hair();
-    // Tuck the lower edge of the hair into the temples and nape.
-    const line = scalp.attributes.position;
-    for (let i=0;i<line.count;i++) {
-      const edge = Math.max(0,1-(line.getY(i)-0.138+(line.getZ(i)-0.008)*0.58)/0.052);
-      // The nape starts lower than the fringe. Round out the back of
-      // the cap so its upper rings stay outside the skull as they rise.
-      const back = Math.max(0,(line.getZ(i)-0.008)/0.119);
-      const crown = T.MathUtils.smoothstep(line.getY(i),0.12,0.22);
-      line.setX(i,(line.getX(i)-0.006*crown)*(1-0.19*edge+0.06*crown));
-      line.setZ(i,line.getZ(i)*(1-0.21*edge)+0.036*back*crown);
-    }
-    if (a.hair === "Swept" && a.hat === "None") {
+    if (!cabin) parts.push(locks(a.hair,dye,female));
+    else {
+      const scalp = hair();
+      // Tuck the lower edge of the hair into the temples and nape.
+      const line = scalp.attributes.position;
       for (let i=0;i<line.count;i++) {
-        const x=line.getX(i), y=line.getY(i), z=line.getZ(i);
-        const lift=T.MathUtils.smoothstep(y,0.191,0.25)*T.MathUtils.smoothstep(-z,0.01,0.095);
-        line.setY(i,y+lift*(0.018+x*0.11));
-        line.setZ(i,z-lift*0.014);
+        const edge = Math.max(0,1-(line.getY(i)-0.138+(line.getZ(i)-0.008)*0.58)/0.052);
+        // The nape starts lower than the fringe. Round out the back of
+        // the cap so its upper rings stay outside the skull as they rise.
+        const back = Math.max(0,(line.getZ(i)-0.008)/0.119);
+        const crown = T.MathUtils.smoothstep(line.getY(i),0.12,0.22);
+        line.setX(i,(line.getX(i)-0.006*crown)*(1-0.19*edge+0.06*crown));
+        line.setZ(i,line.getZ(i)*(1-0.21*edge)+0.036*back*crown);
       }
+      if (a.hair === "Swept" && a.hat === "None") {
+        for (let i=0;i<line.count;i++) {
+          const x=line.getX(i), y=line.getY(i), z=line.getZ(i);
+          const lift=T.MathUtils.smoothstep(y,0.191,0.25)*T.MathUtils.smoothstep(-z,0.01,0.095);
+          line.setY(i,y+lift*(0.018+x*0.11));
+          line.setZ(i,z-lift*0.014);
+        }
+      }
+      scalp.computeVertexNormals();
+      if (a.hair === "Crop") scalp.scale(0.98,0.985,0.99);
+      parts.push(tint(scalp,dye,0.22));
     }
-    scalp.computeVertexNormals();
-    if (a.hair === "Crop") scalp.scale(0.98,0.985,0.99);
-    parts.push(tint(scalp,dye,0.22));
     if (a.hair === "Fade") {
       add(oval(0,0.233,0.002,0.095,0.054,0.103,16),dye);
     }
@@ -196,8 +239,21 @@ function portrait(a: Appearance, cabin = false) {
           z*0.109,size,size,size,6),dye,0.31));
       }
     }
-    if (a.hair === "Bun") add(oval(0,a.hat === "None" ? 0.19 : 0.1,0.11,0.061,0.059,0.058,12),dye);
-    if (a.hair === "Bob" || a.hair === "Long") {
+    if (a.hair === "Bun") {
+      const high = a.hat === "None";
+      const y = high ? 0.265 : 0.1, z = high ? 0.064 : 0.11;
+      const bun = oval(0,y,z,0.053,0.058,0.058,cabin ? 10 : 32);
+      const p = bun.attributes.position;
+      for (let i=0;i<p.count;i++) {
+        const theta = Math.atan2(p.getZ(i)-z,p.getX(i));
+        const r = 1+0.073*Math.cos(13*theta+(p.getY(i)-y)*117);
+        p.setX(i,p.getX(i)*r);
+        p.setZ(i,z+(p.getZ(i)-z)*r);
+      }
+      bun.computeVertexNormals();
+      parts.push(tint(bun,dye,0.24));
+    }
+    if (cabin && (a.hair === "Bob" || a.hair === "Long")) {
       const h = a.hair === "Bob" ? 0.09 : 0.18;
       parts.push(tint(oval(0,0.18-h,0.076,0.113,h+0.038,0.072,14),dye,0.26));
       for (const side of [-1,1]) parts.push(tint(oval(side*0.089,0.177-h*0.8,0,0.028,h,0.077,10),dye,0.22));
@@ -218,12 +274,13 @@ function skirtPanel(style: string, side: number, hips: number, depth: number) {
   const pleats = style === "Pleated skirt", fitted = style === "Pencil skirt";
   const length = style === "Mini skirt" ? 0.245 : style === "Midi skirt" ? 0.56 : fitted ? 0.45 : 0.37;
   const flare = fitted ? 1.03 : style === "Denim skirt" ? 1.1 : 1.32;
-  const n = pleats ? 32 : 18;
+  const n = pleats ? 48 : 42;
   const xyz: number[] = [], index: number[] = [];
   [[-length,flare,0.162],[-length+0.014,flare,0.164],[-0.11,1.07,0.151],[0.04,1,0.135]].forEach(([y,w,d],j)=>{
     for(let i=0;i<=n;i++){
       const t = -0.21+(Math.PI+0.42)*i/n;
-      const fold = pleats && i%2 ? 1+0.09*j/3-0.09 : 1;
+      const drape = 0.023*Math.cos(t*14)+0.012*Math.cos(t*21+side);
+      const fold = pleats && i%2 ? 1+0.09*j/3-0.09 : 1+drape*(1-j/3);
       const overlap = style === "Wrap skirt" && side>0 ? Math.max(0,1-i/6) : 0;
       xyz.push(side*(Math.sin(t)*w*hips*fold-0.1)-overlap*0.08,y+overlap*0.05,
         -Math.cos(t)*d*depth*fold-overlap*0.012+side*0.001);
@@ -252,7 +309,10 @@ function outfit(base: Appearance, weather: string) {
   const skirt = a.legs.endsWith("skirt");
   const shirt = a.top.endsWith("shirt") || a.top === "Shirt";
   const sport = a.top === "Track jacket" || a.top === "Sports jersey";
-  const padded = a.top === "Puffer", short = ["Polo","T-shirt","Vest","Sports jersey","Day dress","Evening dress","V-neck tee","Striped tee","Oversized tee","Short sleeve shirt"].includes(a.top);
+  const crop = a.top === "Ribbed crop" || a.top === "Baby tee";
+  const moto = a.top === "Moto jacket", varsity = a.top === "Varsity jacket";
+  const boxy = a.top === "Boxy tee";
+  const padded = a.top === "Puffer", short = crop || boxy || ["Polo","T-shirt","Vest","Sports jersey","Day dress","Evening dress","V-neck tee","Striped tee","Oversized tee","Short sleeve shirt"].includes(a.top);
   const hips = (female?0.223:0.201) * limb;
   const outer = layer !== "None" || a.top === "Field jacket" || a.top === "Raincoat" || a.top === "Blazer";
   const hem = wool ? -0.23 : a.top === "Raincoat" ? -0.139 : outer ? -0.045 : -0.018;
@@ -265,19 +325,97 @@ function outfit(base: Appearance, weather: string) {
     [0.546,0.212*shoulders,0.115*depth,0.005],[0.586,0.205*shoulders,0.103*depth,0.006],
     [0.607,0.16*shoulders,0.092*depth],[0.628,0.093,0.076],[0.632,0.065,0.058],[0.626,0,0],
   ];
+  if (crop) {
+    sections[1][1] *= 0.87;
+    sections[1][2] *= 0.84;
+    sections[2][1] *= 0.92;
+    sections[2][2] *= 0.91;
+  }
+  if (boxy) sections[0][0] -= 0.075;
+  if (boxy || varsity || moto) {
+    for (const row of sections.slice(1,12)) {
+      row[1] *= boxy ? 1.12 : 1.08;
+      row[2] *= 1.08;
+      if (boxy) row[0] -= 0.075*(1-T.MathUtils.smoothstep(row[0],0.02,0.42));
+    }
+  }
   if (wool) for (const row of sections.slice(0,12)) { row[1]*=1.12; row[2]*=1.15; }
   if (a.top === "Oversized tee") for (const row of sections) row[1] *= 1.12;
-  const shell = loft(sections,32);
+  // Extra rings in the bodice let the cloth turn gradually over the ribcage.
+  const dress = a.top.endsWith("dress");
+  const fit = sections.flatMap((r,i): Ring[] => {
+    const next = sections[i+1];
+    if (!next || next[0]-r[0]<0.038) return [r];
+    const interpolate = (u: number): Ring => [r[0]+u*(next[0]-r[0]),r[1]+u*(next[1]-r[1]),
+      r[2]+u*(next[2]-r[2]),T.MathUtils.lerp(r[3]??0,next[3]??0,u)];
+    return [r,interpolate(1/3),interpolate(2/3)];
+  });
+  const shell = loft(fit,52);
   const cloth = shell.attributes.position;
   for (let i=0;i<cloth.count;i++) {
     const x=cloth.getX(i), y=cloth.getY(i), z=cloth.getZ(i);
-    const fold = Math.sin(y*61+x*19)*Math.sin(x*28)*0.004;
+    const waistFold = Math.exp(-(((y-0.194)/0.092)**2));
+    const fold = 0.004*(Math.sin(y*66+x*19)*Math.sin(x*28)+waistFold*Math.cos(y*146+x*32));
+    if (a.top === "Ribbed crop") {
+      const shoulder = T.MathUtils.smoothstep(y,0.455,0.57);
+      cloth.setX(i,x*(1-0.20*shoulder));
+      cloth.setY(i,y-0.028*shoulder*Math.abs(x)/0.2);
+    }
+    if (dress) {
+      // Turn the cloth in at the waist and slope it toward the neck.
+      cloth.setX(i,x*(1-0.06*waistFold));
+      cloth.setY(i,y-0.02*T.MathUtils.smoothstep(y,0.50,0.61)*Math.min(1,Math.abs(x)/0.2));
+    }
     const chestShape = Math.exp(-(((Math.abs(x)-0.078)/0.074)**2+((y-0.434)/0.077)**2));
-    cloth.setZ(i,z+fold-(z<0 ? chestShape*(female?0.027:0.008) : 0));
+    cloth.setZ(i,z+fold-(z<0 ? chestShape*(female?0.019:0.008) : 0));
   }
   shell.computeVertexNormals();
-  const torso = [tint(shell,coat,0.065)];
+  const torso = [tint(shell,coat,0.036)];
+  const panel = shell.attributes.color;
+  const hemY = a.top === "Baby tee" ? 0.221 : 0.278;
+  const trimColour = new T.Color(accent);
+  const flesh = new T.Color(skin), waistbandColour = new T.Color(trousers);
+  // Keep the lower torso and top on one continuous surface. The top of
+  // the trousers follows the same waist, including during a hip turn.
+  for (let i=0;i<cloth.count;i++) {
+    const x=cloth.getX(i), y=cloth.getY(i), z=cloth.getZ(i);
+    if (crop && y<hemY) {
+      const waistband = y<0.145;
+      const c = waistband ? waistbandColour : flesh;
+      const ao = waistband ? 0.93 : 0.88 + 0.12*Math.sin((y-0.145)*23);
+      panel.setXYZ(i,c.r*ao,c.g*ao,c.b*ao);
+    }
+    if (moto && z<0 && Math.abs(x) < 0.056*w + 0.06*T.MathUtils.smoothstep(y,0.36,0.59))
+      panel.setXYZ(i,trimColour.r,trimColour.g,trimColour.b);
+  }
   const add = (g: G, colour: number) => torso.push(tint(g,colour));
+  if (crop) {
+    const band = new T.Color(trousers).multiplyScalar(0.65).getHex();
+    add(loft([[0.092,hips*0.97,0.132*depth],[0.121,hips*0.945,0.13*depth],
+      [0.148,(hips*0.39+0.108*w),0.125*depth]],52),band);
+    add(loft([[hemY-0.006,0.178*w,0.12*depth],[hemY+0.008,0.179*w,0.121*depth]],48),coat);
+  }
+  if (moto || varsity) {
+    const metal = 0xbeb9aa;
+    const rib = new T.Color(coat).multiplyScalar(0.57).getHex();
+    add(loft([[-0.02,hips*1.08,0.15*depth],[0.018,hips*1.113,0.154*depth]],36),rib);
+    for (const side of [-1,1]) {
+      const path = sections.slice(1,13).map(([y,r,d,o]) => {
+        const x = moto ? 0.056*w+0.06*T.MathUtils.smoothstep(y,0.36,0.59) : 0.006;
+        const z = (o??0)-d*Math.sqrt(Math.max(0,1-(x/r)**2))-0.006;
+        return [side*x,y,z-(female && moto ? 0.019*Math.exp(-(((y-0.43)/0.09)**2)) : 0)] as [number,number,number];
+      });
+      add(cord(moto?0.003:0.005,...path),moto?metal:rib);
+      if (moto) {
+        add(box(0,0,0,0.065,0.19,0.016).rotateZ(-side*0.39).rotateY(-side*0.33)
+          .translate(side*0.115*w,0.50,-0.122*depth),rib);
+        add(oval(side*0.126*w,0.53,-0.138*depth,0.008,0.008,0.005),metal);
+        add(cord(0.004,[side*0.097*w,0.12,-0.137*depth],[side*0.155*w,0.216,-0.082*depth]),metal);
+      } else {
+        for (const [x,y,z] of path.filter((_,i)=>i%2===0)) if (side===1) add(oval(x,y,z-0.004,0.007,0.007,0.004),metal);
+      }
+    }
+  }
   if (wool) {
     add(loft([[0.535,0.17,0.156],[0.621,0.18,0.153],[0.694,0.127,0.112],[0.693,0.068,0.069]],20),0xc7b69a);
     for (const side of [-1,1]) for (const [y,,z,offset] of sections.slice(3,10).filter((_,i)=>i%2===0))
@@ -285,7 +423,13 @@ function outfit(base: Appearance, weather: string) {
   }
   if (layer === "Denim jacket" || layer === "Leather jacket") for (const side of [-1,1])
     add(box(side*0.101,0.438,-chest*0.91,0.097,layer==="Denim jacket"?0.103:0.014,0.027),layer==="Denim jacket"?coat:0xaba69b);
-  if (skirt) add(loft([[-0.014,Math.max(hips*1.07,0.1+0.115*limb),0.148*Math.max(depth,limb)],[0.049,Math.max(hips*1.04,0.1+0.109*limb),0.143*Math.max(depth,limb)]],20),a.top.endsWith("dress")?accent:trousers);
+  if (dress) {
+    const trim = new T.Color(coat).multiplyScalar(0.67).getHex();
+    add(loft([[0.602,0.145*shoulders,0.089],[0.613,0.125*shoulders,0.084],[0.627,0.094,0.077]],40),trim);
+    add(loft([[0.171,0.169*w,0.119*depth],[0.178,0.17*w,0.119*depth],[0.193,0.167*w,0.118*depth],
+      [0.197,0.167*w,0.119*depth]],44),trim);
+  }
+  if (skirt && !dress) add(loft([[-0.014,Math.max(hips*1.013,0.1+0.11*limb),0.148*Math.max(depth,limb)],[0.049,Math.max(hips,0.1+0.108*limb),0.143*Math.max(depth,limb)]],20),a.top.endsWith("dress")?coat:trousers);
   if (a.top === "Striped tee" || a.top === "Flannel shirt") {
     for (const [y,x,z,off] of sections.slice(2,12))
       add(loft([[y-0.009,x*1.025,z+0.005,off],[y+0.009,x*1.025,z+0.005,off]],20),accent);
@@ -337,7 +481,13 @@ function outfit(base: Appearance, weather: string) {
         [side*0.153*shoulders,0.46,-0.086*depth]),seam);
     }
   }
-  if (a.accessory === "Scarf") {
+  if (a.accessory === "Chain" && !outer) {
+    const gold = 0xe0b264;
+    for (const side of [-1,1]) add(cord(0.0022,[side*0.069,0.636,-0.065],
+      [side*0.054,0.594,-0.114*depth],[side*0.038,0.554,-0.134*depth],
+      [0,0.498,-chest*1.14-0.015]),gold);
+    add(oval(0,0.487,-chest*1.14-0.016,0.011,0.015,0.003,12),gold);
+  } else if (a.accessory === "Scarf") {
     add(loft([[0.56,0.135,0.128],[0.597,0.158,0.134],[0.67,0.112,0.108],[0.68,0.065,0.06]],16),accent);
     add(box(0.074,0.46,-chest-0.017,0.078,0.31,0.018),accent);
   } else if (a.accessory === "Backpack") {
@@ -353,35 +503,50 @@ function outfit(base: Appearance, weather: string) {
       [0.46,0.023,0.005,-chest-0.032],[0.595,0.016,0.005,-0.152*depth]]),accent);
     add(oval(0,0.593,-0.157*depth,0.025,0.028,0.02),accent);
   }
-  const bare = a.top === "Vest" || a.top === "Evening dress", cuff = bare ? -0.044 : short ? -0.266 : -0.593;
+  const bare = a.top === "Ribbed crop" || a.top === "Vest" || a.top === "Evening dress", cuff = bare ? -0.044 : boxy ? -0.316 : a.top === "Baby tee" ? -0.135 : short ? -0.266 : -0.593;
   // Overlap the two sleeve sections at a rounded elbow. The forearm
   // shares the hand draw, so articulated sleeves cost no extra draws.
   const arm: G[] = [];
   if (short) arm.push(tint(loft([[-0.374,0,0],[-0.358,0.038,0.039],[-0.327,0.05,0.051],
-    [-0.22,0.059,0.062],[-0.12,0.063,0.068],[0.005,0.066,0.068],[0.035,0.047,0.051],[0.051,0,0]],12),skin));
-  if (!bare) arm.push(tint(loft([[short?cuff:-0.384,0,0],[short?cuff:-0.368,short?0.069:0.047,short?0.073:0.05],
-    [short?cuff+0.027:-0.327,short?0.071:0.064,short?0.074:0.066],[-0.167,0.071,0.078],
-    [-0.055,0.078,0.083],[0,0.077,0.082],[0.038,0.059,0.069],[0.062,0.026,0.034],[0.065,0,0]],14),coat,0.045));
+    [-0.22,0.059,0.062],[-0.12,0.063,0.068],[0.005,0.066,0.068],[0.038,0.059,0.06],[0.062,0.042,0.045],[0.076,0.022,0.025],[0.08,0,0]],24),skin));
+  if (!bare) arm.push(tint(loft([[short?cuff:-0.384,0,0],[short?cuff:-0.368,short?0.059:0.047,short?0.066:0.05],
+    [short?cuff+0.027:-0.327,short?0.062:0.064,short?0.069:0.066],[-0.167,0.071,0.078],
+    [-0.09,0.075,0.081],[-0.055,0.078,0.083],[-0.025,0.078,0.083],[0,0.074,0.081],[0.024,0.065,0.076],[0.038,0.057,0.066],[0.051,0.043,0.052],[0.062,0.026,0.034],[0.065,0,0]],26),coat,0.045));
   const forearm = tint(loft(short ? [
-    [-0.63,0.032,0.036],[-0.55,0.039,0.041],[-0.408,0.054,0.056],
-    [-0.327,0.049,0.05],[-0.299,0.037,0.038],[-0.281,0,0],
+    [-0.629,0.023,0.028],[-0.59,0.03,0.036],[-0.553,0.033,0.039],[-0.408,0.054,0.056],
+    [-0.327,0.05,0.051],[-0.299,0.047,0.047],[-0.281,0,0],
   ] : [
     [cuff,0,0],[cuff,0.047,0.05],[cuff+0.027,0.048,0.05],[-0.554,0.056,0.061],
     [-0.39,0.067,0.069],[-0.327,0.063,0.065],[-0.294,0.054,0.055],[-0.268,0,0],
-  ]),short?skin:coat,0.045);
-  const exposed = a.legs === "Shorts" || a.legs === "Running shorts" || skirt;
+  ]),short?skin:coat,short?0:0.045);
+  const cycle = a.legs === "Bike shorts", denim = a.legs === "Denim shorts";
+  const exposed = cycle || denim || a.legs === "Shorts" || a.legs === "Running shorts" || skirt;
   const dark = 0x191820;
   const stocking = a.hosiery === "Black tights" ? dark : a.hosiery === "Coloured tights" ? accent :
     a.hosiery === "Sheer tights" ? new T.Color(skin).lerp(new T.Color(dark),0.72).getHex() : skin;
-  const narrow = ["Leggings","Skinny jeans","Slim trousers"].includes(a.legs), cargo = a.legs === "Cargo trousers";
-  const wide = ["Wide trousers","Baggy jeans"].includes(a.legs);
+  const narrow = ["Leggings","Skinny jeans","Slim trousers"].includes(a.legs), cargo = a.legs === "Cargo trousers" || a.legs === "Parachute cargos";
+  const wide = ["Parachute cargos","Wide trousers","Baggy jeans"].includes(a.legs);
   const width = narrow?0.9:wide?1.13:cargo?1.05:1;
-  const thighs = [tint(loft([[-0.47,0,0],[-0.448,0.065,0.073],[-0.38,0.069,0.079],[-0.26,0.085,0.096],
-    [-0.13,0.1,0.109],[0,0.108,0.12],[0.058,skirt?0.076:0.097,0.105],[0.064,0,0]]),exposed?stocking:trousers,0.04)];
-  const end = skirt ? -0.165 : a.legs === "Running shorts" ? -0.23 : -0.354;
-  if (exposed) thighs.push(tint(loft([[end,0.098,0.104],[end+0.014,0.099,0.105],[-0.088,0.109,0.124],[0.064,skirt?0.076:0.102,0.108],[0.065,0,0]]),trousers));
-  const shin = tint(loft([[-0.386,0,0],[-0.373,0.061,0.069],[-0.343,0.063,0.07],[-0.319,0.05,0.054],
-    [-0.19,0.064,0.074,0.012],[-0.128,0.071,0.079,0.013],[-0.053,0.061,0.066,0.004],[0,0.065,0.072],[0.042,0,0]]),
+  const thighs = [tint(loft([[-0.489,0,0],[-0.477,0.045,0.048],[-0.45,0.059,0.068],[-0.418,0.062,0.071],[-0.38,0.069,0.079],[-0.26,0.085,0.096],
+    [-0.19,0.095,0.105],[-0.13,0.1,0.109],[-0.06,0.105,0.115],[0,0.108,0.12],[0.058,skirt?0.069:0.097,0.105],[0.064,0,0]]),exposed?stocking:trousers,0.04)];
+  const end = cycle ? -0.255 : denim ? -0.202 : skirt ? -0.165 : a.legs === "Running shorts" ? -0.23 : -0.354;
+  // Tuck the hidden part of the leg inside the shorts, including during a stride.
+  if (exposed && !skirt) {
+    const p = thighs[0].attributes.position;
+    for (let i=0;i<p.count;i++) {
+      const inset = 1 - 0.2*T.MathUtils.smoothstep(p.getY(i),end-0.015,end+0.04);
+      p.setXYZ(i,p.getX(i)*inset,p.getY(i),p.getZ(i)*inset);
+    }
+    thighs[0].computeVertexNormals();
+  }
+  if (exposed && !skirt) thighs.push(tint(loft([[end,0.098,0.104],[end+0.014,0.099,0.105],[-0.088,0.109,0.124],[0.064,skirt?0.076:0.102,0.108],[0.065,0,0]]),trousers));
+  if (cycle || denim) {
+    const seam = new T.Color(trousers).multiplyScalar(denim?1.5:0.7).getHex();
+    thighs.push(tint(loft([[end-0.004,0.1,0.108],[end+(denim?0.031:0.012),0.101,0.109]],24),seam));
+  }
+  const highBootWidth = exposed ? 0.04 : 0.05;
+  const shin = tint(loft([[-0.386,0,0],[-0.373,highBootWidth,0.052],[-0.343,highBootWidth,0.053],[-0.319,0.044,0.051],
+    [-0.19,0.064,0.074,0.012],[-0.128,0.071,0.079,0.013],[-0.053,0.061,0.066,0.004],[0,0.06,0.069],[0.024,0.058,0.065],[0.042,0,0]]),
     exposed?stocking:trousers,0.045);
   const lower = [shin];
   if (wide || a.legs === "Bootcut jeans" || a.legs === "Suit trousers")
@@ -392,7 +557,7 @@ function outfit(base: Appearance, weather: string) {
   }
   if (exposed && a.hosiery === "Knee socks") lower.push(tint(loft([[-0.38,0.064,0.072],[-0.14,0.08,0.098],[-0.06,0.078,0.084]]),accent));
   const high = a.shoes.endsWith("boots") || a.shoes === "Boots" || a.shoes === "High tops";
-  const casual = ["Trainers","High tops","Running shoes","Canvas shoes"].includes(a.shoes);
+  const casual = ["Court trainers","Trainers","High tops","Running shoes","Canvas shoes"].includes(a.shoes);
   const heel = ["Heels","Court shoes"].includes(a.shoes);
   const lip = a.shoes === "Tall boots"?-0.118:a.shoes === "Ankle boots"?-0.29:high?-0.249:-0.33;
   const footwear = [tint(loft([[-0.45,0,0,-0.05],[-0.449,0.075,0.145,-0.05],[-0.421,0.078,0.147,-0.05]],16),casual?0xd6d4cb:0x24221e),
@@ -403,28 +568,45 @@ function outfit(base: Appearance, weather: string) {
     footwear[1].rotateX(-0.25).translate(0,0.026,-0.104);
     footwear.push(tint(box(0,-0.409,0.043,a.shoes==="Court shoes"?0.056:0.025,0.082,0.035),shoe));
   }
+  if (a.shoes === "Court trainers") {
+    footwear.push(tint(loft([[-0.449,0.075,0.147,-0.05],[-0.431,0.082,0.153,-0.05],
+      [-0.414,0.081,0.151,-0.05]],32),0xe1dfd5));
+    for (const side of [-1,1]) footwear.push(tint(cord(0.008,[side*0.075,-0.401,-0.095],
+      [side*0.079,-0.383,-0.049],[side*0.061,-0.368,0.025]),accent));
+  }
   if (a.shoes === "Platform shoes") footwear.push(tint(oval(0,-0.41,-0.05,0.081,0.04,0.154,16),accent));
-  if (a.shoes === "Flats" || a.shoes === "Sandals") {
+  if (a.shoes === "Flats") {
+    footwear[1] = tint(loft([[-0.424,0.077,0.146,-0.05],[-0.395,0.074,0.142,-0.05],
+      [-0.378,0.069,0.133,-0.047],[-0.373,0.056,0.09,-0.014]],28),shoe);
+    footwear.push(tint(loft([[-0.388,0.055,0.09,-0.013],[-0.366,0.054,0.083,-0.008],
+      [-0.34,0.05,0.061],[-0.323,0.044,0.05]],24),stocking));
+  }
+  if (a.shoes === "Sandals") {
     footwear[1] = tint(oval(0,-0.386,-0.048,0.069,0.056,0.137,16),stocking);
-    footwear.push(tint(oval(0,-0.401,-0.132,0.074,0.041,a.shoes==="Flats"?0.064:0.022,12),shoe));
+    footwear.push(tint(oval(0,-0.401,-0.132,0.074,0.041,0.022,12),shoe));
   }
   if (a.shoes === "Running shoes" || a.shoes === "Canvas shoes" || a.shoes === "Loafers")
     footwear.push(tint(oval(0,-0.374,a.shoes==="Running shoes"?-0.05:-0.111,0.078,0.014,a.shoes==="Canvas shoes"?0.061:0.021),accent));
   if (a.shoes === "Brogues") for(let i=-3;i<=3;i++) footwear.push(tint(oval(i*0.014,-0.375,-0.155+Math.abs(i)*0.01,0.005,0.005,0.005),accent));
   if (casual || high || a.shoes === "Dress shoes") for (let i=0;i<4;i++) footwear.push(tint(box(0,-0.37+i*0.008,-0.12+i*0.014,0.073,0.006,0.007),casual?0xdedbd4:0x42352c));
-  const map: Record<string,G> = {head:portrait(base), torso:mergeGeometries(torso)};
+  const map: Record<string,G> = {torso:mergeGeometries(torso)};
   for (const side of [-1,1]) {
     const k = side<0?"left":"right";
     // Arms rotate about X. Offset the shoulder inwards, then ease the
     // elbow and wrist out past the ribcage and hips as the arm descends.
-    const shoulderX = 0.192*shoulders;
-    const wristX = Math.max(hips+0.041,0.23*shoulders);
+    const shoulderX = 0.184*shoulders;
+    const wristX = Math.max(hips+(skirt?0.055:0.041),0.23*shoulders);
     const dx = side*(wristX-0.27);
-    const palm = [oval(0,-0.641,0,0.034,0.063,0.048),oval(-side*0.021,-0.661,-0.037,0.019,0.044,0.022)];
-    for (let i=0;i<4;i++) palm.push(oval(0,-0.683+Math.abs(i-1)*0.006,-0.026+i*0.018,0.018,0.038,0.011,6));
-    const hand = tint(mergeGeometries(palm).scale(0.93,1,0.94).translate(dx,0,0),skin);
+    const hand = portraitMesh(female,"hand",skin,side).translate(dx,0,0);
+    if (varsity) {
+      for (const g of [...arm,forearm]) {
+        const rgb = g.attributes.color;
+        for (let i=0;i<rgb.count;i++) rgb.setXYZ(i,trimColour.r,trimColour.g,trimColour.b);
+      }
+    }
     const lowerArm = [wool?forearm.clone().scale(1.17,1,1.17):forearm];
     const sleeve = wool ? arm.map(g=>g.clone().scale(1.17,1,1.17)) : [...arm];
+    if (varsity) lowerArm.push(tint(loft([[-0.596,0.052,0.055],[-0.559,0.061,0.064]],22),coat));
     if (sport) sleeve.push(tint(cord(0.009,[side*0.076,0,0],[side*0.071,-0.17,0],[side*0.063,short?cuff:-0.327,0]),accent));
     if (sport && !short) lowerArm.push(tint(cord(0.009,[side*0.063,-0.327,0],[side*0.05,cuff,0]),accent));
     const shapeSleeve = (pieces:G[]) => {
@@ -455,6 +637,15 @@ function outfit(base: Appearance, weather: string) {
       if (!exposed) below.push(tint(cord(0.009,[side*0.075,0,0],[side*0.078,-0.14,0],[side*0.061,-0.36,0]),accent));
     }
     const thigh = mergeGeometries(leg).scale(width*limb,1,limb);
+    if (skirt) {
+      const p = thigh.attributes.position;
+      for (let i=0;i<p.count;i++) {
+        const taper = 1-0.22*T.MathUtils.smoothstep(p.getY(i),-0.19,0);
+        p.setX(i,p.getX(i)*taper);
+        p.setZ(i,p.getZ(i)*taper);
+      }
+      thigh.computeVertexNormals();
+    }
     // Taper the upper trouser fabric under the hem. Leave the actual
     // hip pivot in place for walking, pedalling and the seated pose.
     if (outer && !skirt) {
@@ -467,10 +658,10 @@ function outfit(base: Appearance, weather: string) {
       thigh.computeVertexNormals();
     }
     map[k+"Leg"] = skirt ? mergeGeometries([thigh,tint(skirtPanel(a.legs,side,Math.max(hips,0.21*limb),Math.max(depth,limb)),trousers,0.04)]) : thigh;
-    map[k+"Shin"] = mergeGeometries(below).scale((exposed?0.84:width)*limb,1,limb);
+    map[k+"Shin"] = mergeGeometries(below).scale((exposed?1:width)*limb,1,limb);
     map[k+"Shoe"] = mergeGeometries(footwear).scale(female?0.78:0.86,1,female?0.9:0.97);
   }
-  map.torso.userData.woven = a.top !== "Raincoat" && layer !== "Leather jacket";
+  map.torso.userData.woven = !crop && !moto && a.top !== "Raincoat" && layer !== "Leather jacket";
   for (const side of ["left", "right"]) {
     map[side+"Arm"].userData.woven = !short && map.torso.userData.woven;
     map[side+"Leg"].userData.woven = map[side+"Shin"].userData.woven = !exposed;
@@ -485,17 +676,24 @@ export function dressFigures(a: Appearance, ...groups: T.Group[]) {
 }
 export function dressForWeather(a: Appearance, weather: string, ...groups: T.Group[]) {
   const parts = outfit(a,weather);
+  const headKey = [a.sex,a.skin,a.face,a.eyes,a.hair,a.dye,a.hat,a.beard,a.glasses,a.accent].join("/");
+  const keepHead = groups.every(group => group.getObjectByName("head")?.userData.headKey === headKey);
+  if (!keepHead) parts.head = portrait(a);
   const cloth = new T.MeshStandardMaterial({vertexColors:true, roughness:0.82});
   const woven = closeDetail(cloth.clone(), "twill");
   const oldGeometry = new Set<G>(), oldMaterials = new Set<T.Material>();
   for (const group of groups) {
     for (const name of ["hair","facialFeatures","jacketTrim","cabinHead"]) {
+      if (keepHead && name === "cabinHead") continue;
       const old = group.getObjectByName(name) as T.Mesh | undefined;
       if (old) { oldGeometry.add(old.geometry); oldMaterials.add(old.material as T.Material); old.removeFromParent(); }
     }
     for (const [name,g] of Object.entries(parts)) {
       const old = group.getObjectByName(name) as T.Mesh;
-      const mesh = new T.Mesh(g,g.userData.woven ? woven : cloth);
+      const mesh = new T.Mesh(g,name === "head"
+        ? new T.MeshStandardMaterial({vertexColors:true, roughness:0.61})
+        : g.userData.woven ? woven : cloth);
+      if (name === "head") mesh.userData.headKey = headKey;
       mesh.name = name;
       if (old.parent!.name.endsWith("Ankle")) mesh.position.y = -old.parent!.position.y;
       mesh.castShadow = mesh.receiveShadow = true;
@@ -518,7 +716,7 @@ export function dressForWeather(a: Appearance, weather: string, ...groups: T.Gro
 // only on entering a car and reuse it until the next appearance change.
 export function driverDetail(group: T.Group, a: Appearance) {
   const head = group.getObjectByName("head") as T.Mesh;
-  let cabin: T.Mesh | undefined;
+  let cabin = group.getObjectByName("cabinHead") as T.Mesh | undefined;
   return (enclosed: boolean) => {
     if (enclosed && !cabin) {
       cabin = new T.Mesh(portrait(a,true).translate(0,-0.026,0.015),head.material);

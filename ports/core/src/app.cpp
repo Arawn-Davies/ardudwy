@@ -160,7 +160,7 @@ App::App(const AppConfig& cfg) {
   if (sectored_) holdSectors(startX, startZ, true);  // (where the game carries on: its sectors before the first frame)
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
-  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL"));
+  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL") + "\n" + script_->text("GRASS_LIGHT_GLSL"));
 #ifdef ARDUDWY_LOOKS
   // what the surfaces are made of (the web game's photos and details), where this build draws them
   looks_ = std::make_unique<Looks>(cfg.worldDir);

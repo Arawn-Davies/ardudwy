@@ -1,0 +1,14 @@
+/** Shared by the web and desktop terrain shaders. Keep rock, sand and
+ * paving neutral. Use the existing mip-filtered scan for blade detail. */
+export const GRASS_LIGHT_GLSL = `
+vec3 grassLight(vec3 albedo, vec3 scan, float luminance, vec2 worldXZ, float seconds, float up) {
+  float green = smoothstep(0.005, 0.065, albedo.g - max(albedo.r, albedo.b));
+  float turf = green * smoothstep(0.62, 0.90, up);
+  vec2 phase = vec2(dot(worldXZ, vec2(0.46, 0.32)), dot(worldXZ, vec2(-0.19, 0.37)));
+  float drift = sin(phase.y + seconds * 0.53);
+  float gust = max(0.0, sin(phase.x + seconds * 1.8 + drift));
+  vec3 grain = clamp(scan / max(luminance, 0.025), vec3(0.45), vec3(1.65));
+  vec3 tips = vec3(0.98, 1.08, 0.92) + vec3(0.26, 0.18, 0.06) * gust * gust;
+  return mix(vec3(1.0), tips * mix(vec3(1.0), grain, 0.32), turf);
+}
+`;

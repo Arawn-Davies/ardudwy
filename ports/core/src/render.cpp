@@ -190,7 +190,7 @@ void main() {
     float near = 1.0 - smoothstep(60.0, 260.0, dist);
     vec3 photo = laid(uPhotoColour, p, w, uPhoto).rgb;
     float b = dot(photo, vec3(0.299, 0.587, 0.114));
-    vec3 tone = uPhotoTone == 1 ? vec3(b * uPhotoK.w * 1.1) : mix(photo, vec3(b), uPhotoK.y) * uPhotoK.w;
+    vec3 tone = uPhotoTone == 1 ? vec3(b * uPhotoK.w * 1.1) * grassLight(base, photo, b, vWorld.xz, uTime, n.y) : mix(photo, vec3(b), uPhotoK.y) * uPhotoK.w;
 #ifdef ERYRI
     // as photo.ts: broad changes of hue and exposure, the tone kept in range; the cliff's rock on steep ground;
     // the mask's occlusion darkening and its roughness
@@ -338,11 +338,17 @@ void main() {
   float fine = texture(uCloud, uv * 2.76 + uWind * 0.5).r;
   float density = body * 0.78 + fine * 0.22;
   float edge = 0.59 - uAir.y * 0.46;
-  float cloud = smoothstep(edge - 0.045, edge + 0.09, density);
+  // Integrate a second, higher slice along the view ray. Thin fringes
+  // transmit sunlight while the denser core shades the lower deck.
+  float upper = texture(uCloud, uv - d.xz * 0.023 + uWind * 0.14).r;
+  float depth = max(0.0, density - edge + 0.035) + 0.58 * max(0.0, upper - edge);
+  float cloud = 1.0 - exp(-15.0 * depth);
   float light = clamp(0.54 + 3.1 * (body - texture(uCloud, uv + uSolar.xz * 0.014).r)
                       - 1.45 * (density - edge) + uSolar.y * 0.36, 0.0, 1.0);
   vec3 cloudColour = mix(vec3(0.24, 0.31, 0.40), vec3(1.02, 1.0, 0.974), light);
-  cloudColour *= 1.0 - 0.46 * overcast;
+  cloudColour *= (1.0 - 0.46 * overcast) * (1.0 - 0.36 * smoothstep(0.04, 0.38, depth));
+  float rim = 4.0 * cloud * (1.0 - cloud);
+  cloudColour += vec3(1.0, 0.91, 0.75) * rim * pow(toward, 14.0) * (1.0 - overcast);
   cloudColour = mix(cloudColour, cloudColour * vec3(1.21, 0.69, 0.48), sunset);
   cloudColour = mix(vec3(0.007, 0.011, 0.024) * (0.5 + light), cloudColour, day);
   sky = mix(sky, cloudColour, cloud * smoothstep(0.0, 0.16, y));

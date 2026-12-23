@@ -33,7 +33,10 @@ test("every wardrobe choice builds finite indexed geometry and keeps joints and 
       meshes++;
     });
     expect(meshes).toBe(12);
-    expect(tris).toBeLessThan(16000);
+    // The close player has a subdivided head and two detailed hand meshes.
+    // Keep a separate ceiling for the cheaper driver portrait below.
+    expect(tris).toBeGreaterThan(40000);
+    expect(tris).toBeLessThan(80000);
   }
 });
 test("editor rotates, previews changes, supports undo, and saves a validated appearance", () => {
@@ -48,7 +51,7 @@ test("editor rotates, previews changes, supports undo, and saves a validated app
   menu.move(1); menu.choose();
   expect(a.sex).toBe("Female");
   expect(a.hair).toBe("Long");
-  expect(a.top).toBe("Day dress");
+  expect(a.top).toBe("Ribbed crop");
   menu.focusAt(7); menu.adjust(1);
   menu.focusAt(2); menu.choose();
   expect(a).toEqual(defaults);
@@ -62,10 +65,10 @@ test("editor rotates, previews changes, supports undo, and saves a validated app
   expect(parseSave(text)?.appearance).toEqual(a);
   expect(appearanceFrom({top:"not present",skin:"Umber"})).toEqual({...defaults,skin:"Umber"});
   menu.focusAt(10); menu.adjust(1);
-  expect(a.legs).toBe("Suit trousers");
+  expect(a.legs).toBe("Skinny jeans");
   expect(a.sex).toBe("Female");
   menu.adjust(1);
-  expect(a.hosiery).toBe("Sheer tights");
+  expect(a.legs).toBe("Denim shorts");
   menu.focusAt(3+Object.keys(choices).length); menu.choose();
   expect(a).toEqual(defaults);
   menu.back();
@@ -104,13 +107,30 @@ test("enclosed drivers use a lighter head, riders keep the full face and aim fol
   const full = f.group.getObjectByName("head") as T.Mesh;
   detail(true);
   const cabin = f.group.getObjectByName("cabinHead") as T.Mesh;
-  expect(cabin.geometry.index!.count).toBeLessThan(full.geometry.index!.count);
+  expect(cabin.geometry.index!.count / 3).toBeLessThan(8000);
+  expect(full.geometry.index!.count / 3).toBeGreaterThan(35000);
   expect(cabin.visible && !full.visible).toBe(true);
   detail(false);
   expect(!cabin.visible && full.visible).toBe(true);
   f.hold(new T.Group(),true);
   f.animate(0,0.35);
   expect(f.group.getObjectByName("rightArm")!.parent!.rotation.x).toBeCloseTo(Math.PI/2+0.35);
-  dressFigures(defaults,f.group);
+  dressFigures({...defaults, eyes:"Blue"},f.group);
   expect(f.group.getObjectByName("cabinHead")).toBeUndefined();
+});
+
+test("outfit changes reuse the fitted head and cabin until a facial feature changes", () => {
+  const f = buildHumanFigure(4242, true, true).group;
+  dressFigures(defaults, f);
+  driverDetail(f, defaults)(true);
+  const head = f.getObjectByName("head")!;
+  const cabin = f.getObjectByName("cabinHead")!;
+  dressFigures({ ...defaults, top: "Shirt" }, f);
+  expect(f.getObjectByName("head")).toBe(head);
+  expect(f.getObjectByName("cabinHead")).toBe(cabin);
+  driverDetail(f, defaults)(false);
+  expect(head.visible && !cabin.visible).toBe(true);
+  dressFigures({ ...defaults, hair: "Bald" }, f);
+  expect(f.getObjectByName("head")).not.toBe(head);
+  expect(f.getObjectByName("cabinHead")).toBeUndefined();
 });

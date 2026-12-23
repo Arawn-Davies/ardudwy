@@ -12,13 +12,13 @@ export function tuft(broad: boolean) {
   const pos: number[] = [], colours: number[] = [], indices: number[] = [];
   const vertex = (x: number, y: number, z: number, light: number) => {
     pos.push(x, y, z);
-    colours.push(light, light, light * 0.86);
+    colours.push(light * (0.76 + 0.25 * light), light, light * 0.78);
   };
   for (let i = 0; i < (broad ? 9 : 15); i++) {
     const a = i * 2.4 + rand() * 0.5, x = Math.cos(a), z = Math.sin(a);
     const r = broad ? 0.012 : rand() * 0.135;
-    const h = 0.105 + rand() * 0.18, bend = h * (0.23 + rand() * (broad ? 1.2 : 0.48));
-    const w = broad ? 0.045 : 0.006 + rand() * 0.008;
+    const h = 0.145 + rand() * 0.235, bend = h * (0.23 + rand() * (broad ? 1.2 : 0.48));
+    const w = broad ? 0.045 : 0.011 + rand() * 0.011;
     const k = pos.length / 3;
     for (const t of [0, 0.55]) {
       const width = w * (broad ? 0.2 + 1.5 * t : 1 - t * 0.45);
@@ -53,9 +53,12 @@ export function meadow(scene: THREE.Scene, world: Ground, blocked: (x: number, z
     shader.vertexShader = "uniform float windTime;\n" + shader.vertexShader.replace("#include <begin_vertex>", `
       #include <begin_vertex>
       vec2 root = instanceMatrix[3].xz;
-      float wind = sin(dot(root,vec2(0.46,0.32)) + windTime * 1.8);
-      transformed.xz += vec2(1.,0.45) * pow(max(position.y,0.),2.) * (wind + 0.38*sin(3.1*windTime + root.x));
-      transformed.y *= 1.0 - smoothstep(17.,26.,distance(cameraPosition.xz,root));
+      float wind = sin(dot(root,vec2(0.46,0.32)) + windTime * 1.8 + sin(dot(root,vec2(-0.19,0.37)) + windTime * 0.53));
+      // Undo the random tuft rotation so the whole field bends downwind.
+      vec2 breeze = vec2(1.,0.45) * (0.65 * wind + 0.2*sin(3.1*windTime + root.x));
+      float tip = max(position.y,0.);
+      transformed.xz += vec2(dot(instanceMatrix[0].xz,breeze),dot(instanceMatrix[2].xz,breeze)) * tip * tip;
+      transformed = mix(transformed, vec3(0.,-0.024,0.), smoothstep(17.,26.,distance(cameraPosition.xz,root)));
     `);
   };
   const cells = new Map<string, ReturnType<typeof patch>>();

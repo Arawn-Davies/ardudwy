@@ -120,6 +120,7 @@ import { region } from "../region/active";
 
 export { look };
 /** The fog's GLSL (world/fog.ts): the native shader uses the very same function. */
+export { GRASS_LIGHT_GLSL } from "../render/grassLight";
 export { CLOSE_DETAIL_GLSL } from "../render/closeDetail";
 export { FOG_GLSL } from "../world/fog";
 export { WATER_GLSL } from "../world/waterLook";
