@@ -21,6 +21,7 @@ import { STARTING_CASH, dropCash } from "./items/cash";
 import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/dealers";
 import { ROUTE_COLOUR, createMinimap, type MapMarker } from "./ui/minimap";
 import { playCrossing } from "./ui/crossingScene";
+import { suspensionBridge } from "./world/suspensionBridge";
 import { LANDMARK_MODELS } from "./world/landmarks";
 import { arrived, distanceText, routePoints, strayed, toggleWaypoint, wayDue } from "./ui/waypoint";
 import { routeBetween } from "./npc/busroute";
@@ -558,6 +559,11 @@ async function start(): Promise<void> {
   // everything in range of the start, built before the first frame (shadows are set as each piece is built)
   streamChunks(world.chunks, START.x, START.z, gfx.distance, Infinity);
   // the region's landmarks, drawn from the engine's models where they stand (Leicester's Clock Tower)
+  for (const span of region().suspensionSpans ?? []) {
+    const bridge = suspensionBridge(span, world.groundHeight);
+    scene.add(bridge);
+    freeze(bridge);
+  }
   for (const l of region().landmarks ?? []) {
     const make = LANDMARK_MODELS[l.model];
     if (!make) continue;

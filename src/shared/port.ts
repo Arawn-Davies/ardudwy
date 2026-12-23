@@ -33,6 +33,7 @@ import { DEFAULT_SETTINGS, KEY_TILT, KEY_TURN, MOUSE_LOOK, SETTINGS_KEY, padX, p
 import { addOptions, createMenuModel } from "../ui/menuModel";
 import { adaptiveScale } from "../ui/adaptiveScale";
 import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeVideo, nativeVideoFailed, parseNativeVideo } from "../ui/nativeVideo";
+import { suspensionBridge } from "../world/suspensionBridge";
 import * as THREE from "three";
 import type { Road } from "../world/roads";
 import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeStranded, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
@@ -2922,6 +2923,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
   townPeople = people;
   const traffic = createTraffic(roads, (x, z, y) => floorAt(x, z, y));
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
+  // Runtime scenery also works with existing packs. Share the mover distance cull.
+  for (const span of region().suspensionSpans ?? []) movers.add(suspensionBridge(span, ground));
   placeBikesNow(roads, ground);
   // the lamps' pools of light after dark (the web game's textured ones, as rings: lampPools.ts)
   const pools = createLampPools((o) => movers.add(o), ground);
