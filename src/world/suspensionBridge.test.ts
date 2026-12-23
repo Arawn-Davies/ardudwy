@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import { Raycaster, Vector3 } from "three";
 import { buildBridges, deckAt, decksFromJson, decksToJson } from "./bridges";
-import { alignSpans, suspensionBridge } from "./suspensionBridge";
+import { alignSpans } from "./spanGrade";
+import { suspensionBridge } from "./suspensionBridge";
 import { gogleddCymru } from "../../regions/gogledd-cymru";
 
 test("the suspension towers follow the mapped lane heights and leave both lanes clear", () => {

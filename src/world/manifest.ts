@@ -1,7 +1,7 @@
 import type { Origin } from "./coords";
 
 export type HeightEncoding = { scale: number; offset: number };
-export type TileEntry = { tx: number; tz: number; file: string; cover?: string };
+export type TileEntry = { tx: number; tz: number; file: string; flatBed?: number; cover?: string };
 export type StructureEntry = {
   name: string;
   file: string;
@@ -159,6 +159,7 @@ export function parseManifest(json: unknown): WorldManifest {
       const path = `tiles[${i}]`;
       const tile = obj(t, path);
       const entry: TileEntry = { tx: num(tile, "tx", path), tz: num(tile, "tz", path), file: str(tile, "file", path) };
+      if (tile.flatBed !== undefined) entry.flatBed = num(tile, "flatBed", path);
       if (tile.cover !== undefined) entry.cover = str(tile, "cover", path);
       return entry;
     }),

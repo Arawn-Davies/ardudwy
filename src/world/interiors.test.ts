@@ -277,3 +277,16 @@ test("the inner doors stand inside the room on a footprint that isn't convex (a 
     }
   });
 });
+
+test("older packs cannot offer a sliver as an entrance or place the walker across a gap", () => {
+  const thin = { ...house, points: [0,6, 10,6, 10,5.7, 0,5.7] };
+  expect(doorNear(5, 6, [thin])).toBeUndefined();
+  const wing = { ...house, points: [0,6, 10,6, 10,5.3, 2,5.3, 2,5.1, 10,5.1, 10,0, 0,0] };
+  for (const points of [wing.points, [0,0,10,0,10,5.1,2,5.1,2,5.3,10,5.3,10,6,0,6]]) {
+    const b = { ...wing, points };
+    expect(doorNear(5, 6, [b])).toBe(b);
+    const at = stepInside(b);
+    expect(at.z).toBeCloseTo(5.6);
+    expect(keepInside(at.x, at.z, 0.25, points)).toEqual(at);
+  }
+});

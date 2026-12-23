@@ -1,3 +1,4 @@
+import { WALKER_RADIUS } from "../player/walker";
 import { around, spatialCells } from "./spatialCells";
 import * as THREE from "three";
 import { type Building, rectangleOf, roofOf } from "./buildings";
@@ -85,7 +86,7 @@ export function doorNear(x: number, z: number, buildings: Building[]): Building 
   for (const b of nearbyDoors(buildings, x, z)) {
     if (!b.door) continue;
     const d = Math.hypot(b.door[0] - x, b.door[1] - z);
-    if (d <= bestD) {
+    if (d <= bestD && entryPoint(b)) {
       best = b;
       bestD = d;
     }
@@ -99,10 +100,34 @@ function doorNormal(b: Building): Pt & { dx: number; dz: number } {
   return { x: w.nx, z: w.nz, dx, dz };
 }
 
-/** Where you stand on coming in: a metre inside the door. */
-export function stepInside(b: Building): Pt {
+// Older packs contain doors on lean-tos and narrow returns. Check the
+// actual clearance only when the door first comes within reach. Sector
+// eviction releases the cached point along with its building.
+const entries = new WeakMap<Building, Pt | null>();
+
+function entryPoint(b: Building): Pt | null {
+  const cached = entries.get(b);
+  if (cached !== undefined) return cached;
   const n = doorNormal(b);
-  return { x: n.dx + n.x * 1.0, z: n.dz + n.z * 1.0 };
+  const poly = corners(b.points);
+  let last: Pt | null = null;
+  // Follow the inward normal from the threshold. Stop at the first
+  // obstruction so a concave footprint cannot put us in another wing.
+  for (let step = 0; step <= 7; step++) {
+    const depth = (3 + step) / 10;
+    const x = n.dx + n.x * depth, z = n.dz + n.z * depth;
+    if (!inside(poly, x, z) || nearestWall(poly, x, z).d < WALKER_RADIUS) break;
+    last = { x, z };
+  }
+  entries.set(b, last);
+  return last;
+}
+
+/** Stand up to a metre inside a reachable doorway. */
+export function stepInside(b: Building): Pt {
+  const at = entryPoint(b);
+  if (!at) throw new Error("No clearance inside building " + b.id);
+  return { ...at };
 }
 
 /** Where you stand on going out: just outside the door. */

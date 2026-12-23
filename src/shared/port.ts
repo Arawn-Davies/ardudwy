@@ -33,7 +33,8 @@ import { DEFAULT_SETTINGS, KEY_TILT, KEY_TURN, MOUSE_LOOK, SETTINGS_KEY, padX, p
 import { addOptions, createMenuModel } from "../ui/menuModel";
 import { adaptiveScale } from "../ui/adaptiveScale";
 import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeVideo, nativeVideoFailed, parseNativeVideo } from "../ui/nativeVideo";
-import { alignSpans, suspensionBridge } from "../world/suspensionBridge";
+import { alignSpans } from "../world/spanGrade";
+import { suspensionBridge } from "../world/suspensionBridge";
 import * as THREE from "three";
 import type { Road } from "../world/roads";
 import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeStranded, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";

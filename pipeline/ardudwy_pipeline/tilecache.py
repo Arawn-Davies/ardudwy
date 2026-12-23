@@ -23,7 +23,7 @@ LEGACY = "2596bc89680037599dc24a8574039fc2349a3ac019c6733dd1b773fc3648d74b"
 BASELINE = {
     "height": "80ce457ff54cac47aa857e441258f54ae359ba3a9d75e13763b228c06a4a9693",
     "cover": "adc9ef69c8de200d170b647bdfad5e1fea9a3c8b55b30b6b595e13596d57787a",
-    "level": "3b291aca871a4f651b10030c2ba251eef88113b5ee5a5f3fad7a4681e2570aee",
+    "level": "60fac0baf964da05332064f562abfda286ff8fe47dd006f7c353aede60317478",
 }
 PRODUCERS = {
     "height": ("terrain", {"_measure_tile", "_rasters_under", "_carve_on_tile", "_carve_index", "RASTER_KINDS", "WINDOW_MARGIN"}),

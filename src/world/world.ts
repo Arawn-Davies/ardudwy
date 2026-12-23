@@ -8,7 +8,7 @@ import { type Building, buildBuildingGeometries, canopySolids, parseBuildings } 
 import { type Chunk, ChunkList, free, groupByChunk, groupPointsByChunk, splitAtTiles } from "./chunks";
 import { type LayoutStep, runSteps, spreadSteps } from "./layoutRun";
 import { replaceFront } from "./arrays";
-import { alignSpans } from "./suspensionBridge";
+import { alignSpans } from "./spanGrade";
 import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildSurface, deckAt, upOnDeck } from "./bridges";
 import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
@@ -292,8 +292,28 @@ export async function loadWorld(
 
   type Tile = WorldManifest["tiles"][number];
   // A tile's detailed heights and land-cover colours, fetched
+  // Match the pipeline's all-samples check. A coarse grid alone can
+  // miss rocks and islands. Share one immutable height field per depth.
+  const beds = new Map<number, Float32Array>();
+  const flatBeds = new WeakSet<Float32Array>();
+  const bedTile = (depth: number) => {
+    let heights = beds.get(depth);
+    if (!heights) {
+      heights = new Float32Array(samples * samples).fill(depth);
+      beds.set(depth, heights);
+      flatBeds.add(heights);
+    }
+    return { heights, colour: undefined };
+  };
   const fetchTile = async (t: Tile) => {
+    if (t.flatBed !== undefined && t.flatBed < SEA_LEVEL - 1) return bedTile(t.flatBed);
     const heights = decodeHeights(await fetchBuf(baseUrl + t.file), samples, height);
+    // Older packs have no marker. Still skip their cover fetch and fine meshes.
+    if (heights[0] === -3 && heights[0] < SEA_LEVEL - 1) {
+      let i = 1;
+      while (i < heights.length && heights[i] === heights[0]) i++;
+      if (i === heights.length) return bedTile(heights[0]);
+    }
     let colour: ((i: number, j: number, out: number[]) => void) | undefined;
     if (t.cover && manifest.cover) {
       const c = manifest.cover;
@@ -392,7 +412,11 @@ export async function loadWorld(
   // the finer levels are built when you come near and freed when you leave
   const fineBuild = (t: Tile, heights: Float32Array, colour?: (i: number, j: number, out: number[]) => void) => () => {
     const lod = new THREE.LOD();
-    for (const level of valid.slice(0, -1)) lod.addLevel(levelMesh(heights, samples, spacing, level.stride, colour), level.distance);
+    if (flatBeds.has(heights)) {
+      const bed = new THREE.Mesh(buildTerrainGeometry(heights, samples, spacing, samples - 1), tileMaterial);
+      bed.position.set(-tileSize / 2, 0, -tileSize / 2);
+      lod.addLevel(bed, 0);
+    } else for (const level of valid.slice(0, -1)) lod.addLevel(levelMesh(heights, samples, spacing, level.stride, colour), level.distance);
     // Anchored at the tile's centre, because that is where the level's distance is measured from.
     lod.name = `tile:${tileKey(t.tx, t.tz)}`;
     const c = centreOf(t);

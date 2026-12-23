@@ -24,7 +24,7 @@ from .stagecache import code_of, kept
 from .vegetation import PLANT_BYTES, packed_vegetation
 from .water import build_water
 from .tilecache import TileCache, key as cache_key
-from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, build_tile, decode_heights, encode_heights
+from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, SEA_BED, build_tile, decode_heights, encode_heights
 
 MANIFEST_VERSION = 1
 BACKDROP_FILE = "backdrop/height.bin"
@@ -186,6 +186,12 @@ def _measure_tile(job):
     return height_key, raw, entry, strip, cache.hits, cache.misses
 
 
+def _flat_seabed(encoded):
+    """Only the exact fill height, including the entire shared border."""
+    bed = round((SEA_BED - HEIGHT_OFFSET) / HEIGHT_SCALE)
+    return bool(encoded[0, 0] == bed and np.all(encoded == bed))
+
+
 def _level_tile_job(job):
     """One tile's ground levelled across the roads reaching it (from the cache, or done), and its coarse strip,
     whether it was levelled, and the cache's hits and misses."""
@@ -213,7 +219,7 @@ def _level_tile_job(job):
             cache.put(level_key, np.ascontiguousarray(encoded, dtype="<u2").tobytes())
         _write_heights(out_dir / rel, encoded)
         did = 1
-    return encoded[::COARSE_STRIDE, ::COARSE_STRIDE].astype("<u2").tobytes(), did, cache.hits, cache.misses
+    return encoded[::COARSE_STRIDE, ::COARSE_STRIDE].astype("<u2").tobytes(), did, cache.hits, cache.misses, _flat_seabed(encoded)
 
 
 def _stage(name: str, since: list) -> None:
@@ -306,7 +312,9 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     _TILES.update(corridors=corridors, corridor_index=tile_index([c["box"] for c in corridors], cfg.tile_size), height_keys=height_keys)
     levels = parallel_map(_level_tile_job, every, chunksize=32, fork=True, progress=lambda n: print(f"tiles: {n} of {len(every)} levelled", flush=True))
     levelled = 0
-    for strip, did, hits, misses in levels:
+    for tile, (strip, did, hits, misses, seabed) in zip(tiles, levels, strict=True):
+        if seabed:
+            tile["flatBed"] = SEA_BED
         coarse.append(strip)
         levelled += did
         cache.hits += hits

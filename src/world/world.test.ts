@@ -745,3 +745,22 @@ test("a building a region's landmark replaces isn't drawn as a block (the landma
   expect(withoutReplaced(list, [233818601]).map((b) => b.id)).toEqual([1, 3]);
   expect(withoutReplaced(list, []).length).toBe(3);
 });
+
+test("certified sea skips network requests, old sea uses two triangles, one rock preserves detail", async () => {
+  const seen: string[] = [];
+  const tiles = manifest.tiles.map((t, i) => i ? t : { ...t, flatBed: -3 });
+  const world = await loadNear({ ...manifest, tiles }, "world/", async url => {
+    seen.push(url);
+    const h = new Uint16Array(25).fill(4850);
+    if (url.endsWith("1_0/height.bin")) h[12] = 5300;
+    return h.buffer;
+  });
+  expect(seen).not.toContain("world/tiles/-1_0/height.bin");
+  for (const key of ["-1_0", "0_0"]) {
+    const lod = world.group.getObjectByName("tile:" + key) as THREE.LOD;
+    expect(lod.levels).toHaveLength(1);
+    expect((lod.levels[0].object as THREE.Mesh).geometry.index!.count).toBe(6);
+  }
+  expect(world.groundHeight(-2, 2)).toBe(-3);
+  expect(world.groundHeight(6, 2)).toBeCloseTo(6);
+});
