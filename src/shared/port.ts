@@ -275,7 +275,10 @@ let arriveFlying: (c: Carried) => boolean = () => false;
 export function arrive(text: string): boolean {
   const c = carriedFor(text, region().id, Date.now());
   if (!c) return false;
-  if (!arriveFlying(c)) return false;
+  if (c.kind === "walk") {
+    if (!you) return false;
+    you.controls.respawn(region().start.x,region().start.z);
+  } else if (!arriveFlying(c)) return false;
   if (c.appearance) dressPlayer(c.appearance);
   wallet.cash = c.cash;
   combat?.setWanted(c.wanted);
@@ -2694,6 +2697,20 @@ export function command(line: string): string {
   const me = you;
   const fight = combat;
   return runCommand(line, {
+    leics: () => {
+      const to = "leicestershire";
+      if (region().id === to) {
+        me.controls.respawn(region().start.x,region().start.z);
+        return true;
+      }
+      if (installedRegions && !installedRegions.has(to)) return false;
+      travelOut = carry({appearance,from:region().id,to,cash:wallet.cash,wanted:fight.view().wanted,
+        minutes:skyClock?.minutes ?? 600,day:skyClock?.day ?? 0,weather:skyWeather?.kind ?? "clear",
+        kind:"walk",out:0,height:0},Date.now());
+      travelDir = 1;
+      travelText = "Leicestershire";
+      return true;
+    },
     teleport: (x, z) => me.controls.respawn(x, z),
     spots: () => [
       ...me.places.places,

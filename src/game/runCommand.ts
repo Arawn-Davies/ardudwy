@@ -12,6 +12,7 @@ type Spot = { name: string; x: number; z: number };
  */
 export type CommandDeps = {
   /** Put you at (x, z), out of whatever you were in. */
+  leics?: () => boolean;
   teleport: (x: number, z: number) => void;
   /** The places you can go by name (towns, villages, stations, the airfield). */
   spots: () => Spot[];
@@ -54,6 +55,9 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       d.clear?.();
       return [];
     case "tp": {
+      if (c.args.length === 1 && ["leics","leicestershire"].includes(a0.toLowerCase())) {
+        return [d.leics?.() ? "Travelling to Leicestershire." : "! Leicestershire is unavailable."];
+      }
       if (Number.isFinite(n(a0)) && Number.isFinite(n(a1))) {
         d.teleport(n(a0), n(a1));
         return [`At ${a0}, ${a1}.`];

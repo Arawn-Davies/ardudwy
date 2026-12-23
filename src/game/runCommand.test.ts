@@ -65,3 +65,15 @@ test("spawn motorbike puts a motorbike beside you", () => {
   expect(asked).toEqual(["motorbike"]);
   expect(out).toEqual(["a motorbike"]);
 });
+
+test("tp leics accepts the slash and bypasses local place matching", () => {
+  const { d, at } = deps();
+  expect(runCommand("/tp leics",d)[0]).toContain("unavailable");
+  let count = 0;
+  d.leics = () => { count++; return true; };
+  for (const line of ["/tp leics","tp LEICS","/tp Leicestershire"])
+    expect(runCommand(line,d)[0]).toContain("Travelling");
+  expect(count).toBe(3);
+  runCommand("/tp 4 -8",d);
+  expect(at).toEqual({x:4,z:-8});
+});

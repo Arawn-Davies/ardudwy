@@ -2029,6 +2029,21 @@ async function start(): Promise<void> {
   // The command console: ` or / opens it
   const consoleUi = createConsole((line) =>
     runCommand(line, {
+      leics: () => {
+        const to = "leicestershire";
+        if (region().id === to) {
+          leaveEverything();
+          controls.respawn(region().start.x,region().start.z);
+          return true;
+        }
+        try {
+          sessionStorage.setItem(TRAVEL_KEY, carry({appearance,from:region().id,to,cash:wallet.cash,
+            wanted:combat.view().wanted,minutes:clock.minutes,day:clock.day ?? 0,
+            weather:weather.blend >= 1 ? weather.kind : weather.next,kind:"walk",out:0,height:0},Date.now()));
+        } catch { return false; }
+        window.location.assign(window.location.pathname+"?region="+to);
+        return true;
+      },
       teleport: (x, z) => {
         leaveEverything();
         controls.respawn(x, z);
@@ -3838,7 +3853,7 @@ async function start(): Promise<void> {
     clock.day = arriving.day;
     weather.kind = weather.next = arriving.weather as typeof weather.kind;
     const home = world.airfield && region().airfield ? homeField(world.airfield, region().airfield!.at) : world.airfield;
-    const a = approach(home?.runways ?? [], arriving.out, arriving.height); // (the region's own airfield: Llanbedr, not RAF Valley)
+    const a = arriving.kind === "walk" ? undefined : approach(home?.runways ?? [], arriving.out, arriving.height); // (the region's own airfield: Llanbedr, not RAF Valley)
     const kind = (arriving.kind in AIRCRAFT ? arriving.kind : "light") as Aircraft["kind"];
     if (a) {
       wheelOut({ x: a.x, z: a.z, heading: a.heading, kind });
