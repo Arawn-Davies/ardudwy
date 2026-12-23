@@ -5,6 +5,7 @@ export const fabric = {
   Slate: 0x465368, Charcoal: 0x262934, Navy: 0x223854, Denim: 0x486988, Ivory: 0xe6deca,
   Ochre: 0xc88a34, Rust: 0xa74832, Forest: 0x305542, Plum: 0x673d57, Teal: 0x226463,
   Sand: 0xbc9974, Red: 0xbb2734, Moss: 0x777958, White: 0xeeeeea, Black: 0x17191d,
+  Cobalt: 0x2254cd, Aqua: 0x59e3ef, Lemon: 0xf9db45, Orchid: 0xa042eb, Espresso: 0x55362b,
   Coral: 0xf35e65, Lagoon: 0x19c5be, Flamingo: 0xed80ab, Mint: 0xa2e4cb, Linen: 0xf1e5d1,
 };
 export const tones = { Porcelain: 0xf5ceba, Fair: 0xedbb9c, Peach: 0xd99e7b, Olive: 0xc08e67,
@@ -21,7 +22,7 @@ export const choices = {
   outerwear: ["Automatic", "None", "Raincoat", "Wool coat", "Puffer", "Leather jacket", "Denim jacket"],
   topColour: colours, legs: ["Bike shorts", "Denim shorts", "Parachute cargos", "Jeans", "Chinos", "Joggers", "Cargo trousers", "Shorts", "Leggings", "Suit trousers", "Track pants", "Running shorts", "A-line skirt", "Pleated skirt", "Pencil skirt", "Mini skirt", "Denim skirt", "Wrap skirt", "Midi skirt", "Skinny jeans", "Bootcut jeans", "Baggy jeans", "Wide trousers", "Cropped trousers", "Slim trousers", "Linen trousers", "Tennis skirt", "Beach shorts", "Bikini bottoms"],
   legColour: colours, hosiery: ["Bare legs", "Sheer tights", "Black tights", "Coloured tights", "Knee socks"],
-  shoes: ["Court trainers", "Trainers", "Boots", "Dress shoes", "High tops", "Running shoes", "Loafers", "Flats", "Heels", "Sandals", "Ankle boots", "Tall boots", "Court shoes", "Canvas shoes", "Brogues", "Platform shoes"], shoeColour: colours,
+  shoes: ["Court trainers", "Trainers", "Boots", "Dress shoes", "High tops", "Running shoes", "Loafers", "Flats", "Heels", "Sandals", "Ankle boots", "Tall boots", "Court shoes", "Canvas shoes", "Brogues", "Platform shoes"], shoeColour: colours, shoeTrim: ["Original", ...colours],
   hat: ["None", "Beanie", "Baseball cap", "Brimmed hat"], glasses: ["None", "Spectacles", "Sunglasses"],
   accessory: ["None", "Chain", "Scarf", "Backpack", "Tie"], accent: colours,
 } as const;
@@ -29,7 +30,7 @@ export type Appearance = { -readonly [K in keyof typeof choices]: typeof choices
 export const defaults: Appearance = {
   sex: "Male", build: "Regular", skin: "Olive", face: "Oval", eyes: "Brown", hair: "Swept", dye: "Brown",
   beard: "Clean shaven", outerwear: "Automatic", top: "Boxy tee", topColour: "Ivory", legs: "Parachute cargos", legColour: "Graphite",
-  hosiery: "Bare legs", shoes: "Court trainers", shoeColour: "White", hat: "None", glasses: "None", accessory: "Chain", accent: "Black",
+  hosiery: "Bare legs", shoes: "Court trainers", shoeColour: "White", shoeTrim: "Original", hat: "None", glasses: "None", accessory: "Chain", accent: "Black",
 };
 export function defaultLook(sex: Appearance["sex"]): Appearance {
   return sex === "Male" ? {...defaults} : {
@@ -41,7 +42,7 @@ export function defaultLook(sex: Appearance["sex"]): Appearance {
 const labels: Record<keyof Appearance, string> = {
   sex: "Character", build: "Body type", skin: "Skin tone", face: "Face shape", eyes: "Eyes", hair: "Hairstyle",
   dye: "Hair colour", beard: "Facial hair", top: "Top", outerwear: "Outerwear", topColour: "Top colour", legs: "Bottoms",
-  legColour: "Bottom colour", hosiery: "Hosiery", shoes: "Footwear", shoeColour: "Shoe colour", hat: "Headwear",
+  legColour: "Bottom colour", hosiery: "Hosiery", shoes: "Footwear", shoeColour: "Shoe colour", shoeTrim: "Shoe trim", hat: "Headwear",
   glasses: "Eyewear", accessory: "Accessory", accent: "Accent colour",
 };
 const keys = Object.keys(choices) as (keyof Appearance)[];
@@ -103,24 +104,26 @@ export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a
   const radians = [0, -0.68, -Math.PI / 2, Math.PI, Math.PI / 2];
   let view = 0, angle = 0;
   let original = get();
-  let customSelected = false;
+  let selected: string | undefined;
   const looks = new Map<Appearance["sex"],Appearance>();
-  page.onShow = () => { original = get(); customSelected = false; angle = 0; view = 0; };
+  page.onShow = () => { original = get(); selected = undefined; angle = 0; view = 0; };
   ui.cycle("View", views, v => v, () => views[view], v => { view = views.indexOf(v); });
   ui.cycle("Rotate", angles, v => v, () => angles[angle], v => { angle = angles.indexOf(v); });
   for (const key of keys) {
     if (key === "top") {
       const names = Object.keys(outfits);
       const custom = () => {
-        const {top,topColour,legs,legColour,shoes,shoeColour,accessory,hosiery,accent,hat,outerwear} = original;
-        return {top,topColour,legs,legColour,shoes,shoeColour,accessory,hosiery,accent,hat,outerwear};
+        const {top,topColour,legs,legColour,shoes,shoeColour,shoeTrim,accessory,hosiery,accent,hat,outerwear} = original;
+        return {top,topColour,legs,legColour,shoes,shoeColour,shoeTrim,accessory,hosiery,accent,hat,outerwear};
       };
       ui.cycle("Outfit", ["Custom", ...names], v => v,
-        () => customSelected ? "Custom" : names.find(n => Object.entries(outfits[n]).every(([k,v]) => get()[k as keyof Appearance] === v)) ?? "Custom",
-        v => { customSelected = v === "Custom"; apply({...get(), outerwear:"Automatic", ...(outfits[v] ?? custom())}); view = 0; });
+        () => selected ?? names.find(n => Object.entries(outfits[n]).every(([k,v]) => get()[k as keyof Appearance] === v)) ?? "Custom",
+        v => { selected = v; apply({...get(), outerwear:"Automatic", shoeTrim:"Original", ...(outfits[v] ?? custom())}); view = 0; });
     }
     ui.cycle<string>(labels[key], [...choices[key]].filter(v => !retired.has(v)), v => v === "Mini dress" ? "Bodycon mini dress" : v, () => get()[key], v => {
-      customSelected = false;
+      if (["topColour","legColour","shoeColour","shoeTrim","accent"].includes(key)) {
+        selected ??= Object.keys(outfits).find(n => Object.entries(outfits[n]).every(([k,value]) => get()[k as keyof Appearance] === value));
+      } else if (["sex","top","legs","shoes","hosiery","accessory","hat","outerwear"].includes(key)) selected = undefined;
       if (key === "sex") {
         const previous = get();
         looks.set(previous.sex, previous);
@@ -141,8 +144,8 @@ export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a
       view = ["skin", "face", "eyes", "hair", "dye", "beard", "glasses", "hat"].includes(key) ? 1 : 0;
     });
   }
-  ui.action("Undo changes", () => { apply(original); view = angle = 0; });
-  ui.action("Reset to defaults", () => { apply(defaultLook(get().sex)); view = angle = 0; });
+  ui.action("Undo changes", () => { selected = undefined; apply(original); view = angle = 0; });
+  ui.action("Reset to defaults", () => { selected = undefined; apply(defaultLook(get().sex)); view = angle = 0; });
   model.link("Character…", "character");
   return () => model.current() === page ? { view, angle: radians[angle] } : undefined;
 }

@@ -275,3 +275,17 @@ test("track stripes follow both sides from knee to ankle", () => {
     expect(rows).toBeGreaterThanOrEqual(21);
   }
 });
+
+test("changing shoe trim recolours the sole independently of the upper and clothing",()=>{
+  const figure = buildHumanFigure(4242,true,true);
+  const colours = (name:string) => Array.from((figure.group.getObjectByName(name) as T.Mesh).geometry.attributes.color.array);
+  dressFigures({...defaults,shoeTrim:"Lemon"},figure.group);
+  const original = colours("rightShoe"), shirt = colours("torso");
+  dressFigures({...defaults,shoeTrim:"Cobalt"},figure.group);
+  const changed = colours("rightShoe");
+  expect(changed.slice(0,3)).not.toEqual(original.slice(0,3));
+  expect(changed.slice(144,192)).toEqual(original.slice(144,192));
+  expect(colours("torso")).toEqual(shirt);
+  expect(appearanceFrom({shoeTrim:"Cobalt"}).shoeTrim).toBe("Cobalt");
+  expect(appearanceFrom({}).shoeTrim).toBe("Original");
+});

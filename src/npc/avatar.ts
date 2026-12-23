@@ -665,7 +665,8 @@ function outfit(base: Appearance, weather: string) {
   const casual = ["Court trainers","Trainers","High tops","Running shoes","Canvas shoes"].includes(a.shoes);
   const heel = ["Heels","Court shoes"].includes(a.shoes);
   const lip = a.shoes === "Tall boots"?-0.118:a.shoes === "Ankle boots"?-0.29:high?-0.249:-0.33;
-  const footwear = [tint(loft([[-0.45,0,0,-0.05],[-0.449,0.075,0.145,-0.05],[-0.421,0.078,0.147,-0.05]],16),casual?0xd6d4cb:0x24221e),
+  const trim = a.shoeTrim === "Original" ? undefined : fabric[a.shoeTrim];
+  const footwear = [tint(loft([[-0.45,0,0,-0.05],[-0.449,0.075,0.145,-0.05],[-0.421,0.078,0.147,-0.05]],16),trim ?? (casual?0xd6d4cb:0x24221e)),
     tint(loft([[-0.422,0.078,0.147,-0.05],[-0.386,0.076,0.139,-0.05],[-0.367,0.071,0.116,-0.032],
     [-0.345,0.071,0.079],[lip,0.075,0.081],[lip+0.001,0,0]],16),shoe)];
   if (heel) {
@@ -675,11 +676,11 @@ function outfit(base: Appearance, weather: string) {
   }
   if (a.shoes === "Court trainers") {
     footwear.push(tint(loft([[-0.449,0.075,0.147,-0.05],[-0.431,0.082,0.153,-0.05],
-      [-0.414,0.081,0.151,-0.05]],32),0xe1dfd5));
+      [-0.414,0.081,0.151,-0.05]],32),trim ?? 0xe1dfd5));
     for (const side of [-1,1]) footwear.push(tint(cord(0.008,[side*0.075,-0.401,-0.095],
-      [side*0.079,-0.383,-0.049],[side*0.061,-0.368,0.025]),accent));
+      [side*0.079,-0.383,-0.049],[side*0.061,-0.368,0.025]),trim ?? accent));
   }
-  if (a.shoes === "Platform shoes") footwear.push(tint(oval(0,-0.41,-0.05,0.081,0.04,0.154,16),accent));
+  if (a.shoes === "Platform shoes") footwear.push(tint(oval(0,-0.41,-0.05,0.081,0.04,0.154,16),trim ?? accent));
   if (a.shoes === "Flats") {
     footwear[1] = tint(loft([[-0.424,0.077,0.146,-0.05],[-0.395,0.074,0.142,-0.05],
       [-0.378,0.069,0.133,-0.047],[-0.373,0.056,0.09,-0.014]],28),shoe);
@@ -691,9 +692,9 @@ function outfit(base: Appearance, weather: string) {
     footwear.push(tint(oval(0,-0.401,-0.132,0.074,0.041,0.022,12),shoe));
   }
   if (a.shoes === "Running shoes" || a.shoes === "Canvas shoes" || a.shoes === "Loafers")
-    footwear.push(tint(oval(0,-0.374,a.shoes==="Running shoes"?-0.05:-0.111,0.078,0.014,a.shoes==="Canvas shoes"?0.061:0.021),accent));
-  if (a.shoes === "Brogues") for(let i=-3;i<=3;i++) footwear.push(tint(oval(i*0.014,-0.375,-0.155+Math.abs(i)*0.01,0.005,0.005,0.005),accent));
-  if (casual || high || a.shoes === "Dress shoes") for (let i=0;i<4;i++) footwear.push(tint(box(0,-0.37+i*0.008,-0.12+i*0.014,0.073,0.006,0.007),casual?0xdedbd4:0x42352c));
+    footwear.push(tint(oval(0,-0.374,a.shoes==="Running shoes"?-0.05:-0.111,0.078,0.014,a.shoes==="Canvas shoes"?0.061:0.021),trim ?? accent));
+  if (a.shoes === "Brogues") for(let i=-3;i<=3;i++) footwear.push(tint(oval(i*0.014,-0.375,-0.155+Math.abs(i)*0.01,0.005,0.005,0.005),trim ?? accent));
+  if (casual || high || a.shoes === "Dress shoes") for (let i=0;i<4;i++) footwear.push(tint(box(0,-0.37+i*0.008,-0.12+i*0.014,0.073,0.006,0.007),trim ?? (casual?0xdedbd4:0x42352c)));
   const map: Record<string,G> = {torso:mergeGeometries(torso)};
   for (const side of [-1,1]) {
     const k = side<0?"left":"right";
@@ -803,7 +804,7 @@ export function dressFigures(a: Appearance, ...groups: T.Group[]) {
 export function dressForWeather(a: Appearance, weather: string, ...groups: T.Group[]) {
   // Keep the existing body and its GPU buffers when editing only the portrait.
   const bodyKey = [a.sex,a.build,a.skin,a.top,a.topColour,a.legs,a.legColour,a.hosiery,
-    a.shoes,a.shoeColour,a.accessory,a.accent,weatherLayer(a,weather)].join("/");
+    a.shoes,a.shoeColour,a.shoeTrim,a.accessory,a.accent,weatherLayer(a,weather)].join("/");
   const keepBody = groups.every(group => group.getObjectByName("torso")?.userData.bodyKey === bodyKey);
   const parts: Record<string,G> = keepBody ? {} : outfit(a,weather);
   const headKey = [a.sex,a.skin,a.face,a.eyes,a.hair,a.dye,a.hat,a.beard,a.glasses,a.accent].join("/");
