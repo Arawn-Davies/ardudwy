@@ -19,6 +19,7 @@ export const leicestershire: Region = {
   ],
   railCuttings: [{x:-760,z:9722,halfWidth:46,halfLength:21,height:73.92}],
   id: "leicestershire",
+  teleportNames: ["Leicestershire", "Leics"],
   names: { en: "Leicestershire" },
   languages: ["en"],
   worldPath: "regions/leicestershire/",

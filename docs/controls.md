@@ -99,6 +99,7 @@ back through what you've typed, Tab finishes a command's name, and Esc or `` ` `
 | Command | What it does |
 |---|---|
 | `help` | the list of commands |
+| `tp harlech` or `tp leics` | travel on foot to Harlech or Leicester, switching regions if needed |
 | `tp <place>` or `tp <x> <z>` | go to a town, village or station by name, or to world x, z |
 | `spawn car\|plane\|jet\|widebody\|bike` | a vehicle beside you (plane: light aircraft; jet: twin-jet; widebody: tri-jet) |
 | `give <weapon>\|all\|ammo` | a weapon, every weapon, or full ammunition |

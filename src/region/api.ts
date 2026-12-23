@@ -98,6 +98,8 @@ export type Region = {
   landmarks?: { model: "clockTower" | "maidOfHarlech"; x: number; z: number; heading?: number; replaces?: number[] }[];
   /** The regions reached from this one, by air (src/region/travel.ts): past an edge, arriving on approach to theirs. */
   neighbours?: Neighbour[];
+  /** Console destination names for the on-foot spawn, primary name first. */
+  teleportNames?: string[];
   /** Where the native ports put you down in a new game (a street, not the camera's view): the view's, if not given. */
   walkStart?: { x: number; z: number };
   /** What it says that names its places: the loading screen's lines by language, Welsh (or another language)

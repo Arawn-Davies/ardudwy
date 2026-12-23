@@ -30,3 +30,8 @@ export function regionFrom(search: string, warn: (message: string) => void = con
 const active: Region = regionFrom((globalThis as { location?: { search?: string } }).location?.search ?? "");
 
 export const region = (): Region => active;
+
+export const walkingStart = () => active.walkStart ?? active.start;
+export const destinations = Object.values(PACKS).flatMap(({id,teleportNames}) =>
+  teleportNames?.length ? [{id, names:teleportNames, label:teleportNames[0], shortcut:teleportNames[teleportNames.length-1].toLowerCase()}] : []
+);

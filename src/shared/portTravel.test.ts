@@ -4,9 +4,9 @@ test("tp leics transfers once and lands at the Clock Tower on foot", async () =>
   const places = {places:[],areas:[]};
   const still = {moveX:0,moveY:0,lookX:0,lookY:0,run:false,jump:false};
   const source = await import("./port");
-  source.createPlayer(0,0,()=>10,places);
+  const homePlayer = source.createPlayer(0,0,()=>10,places);
   source.createTown([],()=>10);
-  expect(source.command("/tp leics")).toContain("Leicestershire");
+  expect(source.command("tp leics")).toContain("Leicestershire");
   const transfer = source.travelPending();
   expect(JSON.parse(transfer)).toMatchObject({to:"leicestershire",kind:"walk"});
   expect(source.travelPending()).toBe("");
@@ -23,6 +23,14 @@ test("tp leics transfers once and lands at the Clock Tower on foot", async () =>
     destination.command("tp leics");
     expect(destination.travelPending()).toBe("");
     expect(player.step(still,1/60)).toMatchObject({x:start.x,z:start.z});
+    expect(destination.command("tp harlech")).toContain("Harlech");
+    const back = destination.travelPending();
+    expect(JSON.parse(back)).toMatchObject({to:"gogledd-cymru",kind:"walk"});
+    expect(source.arrive(back)).toBe(true);
+    const home = (await import("../../regions/gogledd-cymru")).gogleddCymru.walkStart!;
+    expect(source.command("tp HARLECH")).toContain("Harlech");
+    expect(source.travelPending()).toBe("");
+    expect(homePlayer.step(still,1/60)).toMatchObject(home);
   } finally {
     vi.unstubAllGlobals();
     vi.resetModules();

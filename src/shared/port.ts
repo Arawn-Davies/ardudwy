@@ -120,7 +120,7 @@ import { buildCarMesh, driverPlace, turnCarWheels, setCarPaint, setCarShape } fr
 import { nitroFov, showNitro } from "../player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor } from "../player/carKinds";
 import { type RoadIndex, buildRoadIndex, onRoad } from "../world/roadIndex";
-import { region } from "../region/active";
+import { region, walkingStart } from "../region/active";
 
 export { look };
 /** The fog's GLSL (world/fog.ts): the native shader uses the very same function. */
@@ -286,7 +286,7 @@ export function arrive(text: string): boolean {
   if (!c) return false;
   if (c.kind === "walk") {
     if (!you) return false;
-    you.controls.respawn(region().start.x,region().start.z);
+    you.controls.respawn(walkingStart().x,walkingStart().z);
     parkAtStart();
   } else if (!arriveFlying(c)) return false;
   if (c.appearance) dressPlayer(c.appearance);
@@ -1579,7 +1579,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     say(`${region().names.en}: ${t("on approach.")}`);
     return true;
   };
-  parkAtStart = () => { parkNear(region().start.x, region().start.z, false); };
+  parkAtStart = () => { parkNear(walkingStart().x, walkingStart().z, false); };
   const carStart = { x: car.x, z: car.z };
   settleCar = () => {
     if (mode !== "drive" && car.x === carStart.x && car.z === carStart.z) parkNear(walker.pos.x, walker.pos.z, true);
@@ -2730,10 +2730,9 @@ export function command(line: string): string {
   const me = you;
   const fight = combat;
   return runCommand(line, {
-    leics: () => {
-      const to = "leicestershire";
+    travelTo: (to,label) => {
       if (region().id === to) {
-        me.controls.respawn(region().start.x,region().start.z);
+        me.controls.respawn(walkingStart().x,walkingStart().z);
         parkAtStart();
         return true;
       }
@@ -2741,8 +2740,8 @@ export function command(line: string): string {
       travelOut = carry({appearance,from:region().id,to,cash:wallet.cash,wanted:fight.view().wanted,
         minutes:skyClock?.minutes ?? 600,day:skyClock?.day ?? 0,weather:skyWeather?.kind ?? "clear",
         kind:"walk",out:0,height:0},Date.now());
-      travelDir = 1;
-      travelText = "Leicestershire";
+      travelDir = region().neighbours?.find(n => n.region === to)?.leave.edge === "west" ? -1 : 1;
+      travelText = label;
       return true;
     },
     teleport: (x, z) => me.controls.respawn(x, z),

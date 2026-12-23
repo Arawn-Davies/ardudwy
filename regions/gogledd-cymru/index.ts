@@ -11,6 +11,7 @@ import { loadingCy, loadingEn, placesCy } from "./content/text";
 export const gogleddCymru: Region = {
   api: REGION_API,
   id: "gogledd-cymru",
+  teleportNames: ["Harlech"],
   names: { en: "North Wales", cy: "Gogledd Cymru" },
   languages: ["cy", "en"],
   worldPath: "regions/gogledd-cymru/",

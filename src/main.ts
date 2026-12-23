@@ -145,7 +145,7 @@ import { buildGodMode as buildGodModePage } from "./game/godMenu";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "./game/talk";
 import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf } from "./game/wakeUp";
 import { loadWorld } from "./world/world";
-import { region } from "./region/active";
+import { region, walkingStart } from "./region/active";
 import { type Neighbour, TRAVEL_KEY, approach, carried as carriedHere, carry, leaving } from "./region/travel";
 
 const WORLD_URL = region().worldPath; // (the region's world, under public/regions/)
@@ -2051,11 +2051,10 @@ async function start(): Promise<void> {
   // The command console: ` or / opens it
   const consoleUi = createConsole((line) =>
     runCommand(line, {
-      leics: () => {
-        const to = "leicestershire";
+      travelTo: (to) => {
         if (region().id === to) {
           leaveEverything();
-          controls.respawn(region().start.x,region().start.z);
+          controls.respawn(walkingStart().x,walkingStart().z);
           controls.bringCar();
           return true;
         }
@@ -3908,7 +3907,8 @@ async function start(): Promise<void> {
       controls.setPiloting();
       overlay.say(`${region().names.en}: on approach. W/S throttle · ↑/↓ pitch · A/D roll and steer`);
     } else {
-      controls.respawn(region().start.x, region().start.z);
+      const at = arriving.kind === "walk" ? walkingStart() : region().start;
+      controls.respawn(at.x,at.z);
       if (arriving.kind === "walk") controls.bringCar();
     }
     } catch (e) {
