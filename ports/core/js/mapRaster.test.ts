@@ -34,8 +34,15 @@ test("a clear line along the coast, between the sea and the land", () => {
 test("where no ground is known, sea only if it joins the sea: none round a county with no coast", () => {
   const known = (x: number, z: number) => x > 300 && x < 700 && z > 300 && z < 700;
   const inland = rasterMap({ extent: { x0: 0, z0: 0, x1: 1000, z1: 1000 }, roads: [], buildings: [], water: [], ground: (x, z) => (known(x, z) ? 120 : undefined), seaLevel: 0 });
-  const water = rgb(MAP_STYLE.water).join(",");
-  for (let i = 0; i < inland.width * inland.height; i++) expect(inland.image.slice(i * 3, i * 3 + 3).join(",")).not.toBe(water);
+  const sea = rgb(MAP_STYLE.water);
+  const water = sea.join(",");
+  // Scan every pixel without allocating a slice, string and matcher for each one.
+  const pixels = inland.image;
+  expect(pixels.length).toBe(inland.width * inland.height * 3);
+  for (let i = 0; i < pixels.length; i += 3) {
+    if (pixels[i] === sea[0] && pixels[i + 1] === sea[1] && pixels[i + 2] === sea[2])
+      throw new Error(`Unexpected inland sea at pixel ${i / 3}`);
+  }
   const bay = rasterMap({ extent: { x0: 0, z0: 0, x1: 1000, z1: 1000 }, roads: [], buildings: [], water: [], ground: (x) => (x > 600 ? 10 : x > 400 ? -2 : undefined), seaLevel: 0 });
   const mid = Math.floor(bay.height / 2) * bay.width;
   expect(bay.image.slice(mid * 3, mid * 3 + 3).join(",")).toBe(water); // (past the last tiles: the open sea)

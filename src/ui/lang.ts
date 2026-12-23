@@ -111,6 +111,8 @@ const ENGINE_CY: Record<string, string> = {
   "God mode": "Modd Duw",
   "Nothing below applies until God mode is on. Kept between visits.":
     "Does dim byd isod yn gweithio nes bod Modd Duw ymlaen. Caiff ei gadw rhwng ymweliadau.",
+  "Adaptive resolution (30 or 60 fps)": "Cydraniad addasol (30 neu 60 ffrâm yr eiliad)",
+  "Infinite money": "Arian diddiwedd",
   "Infinite health": "Iechyd diddiwedd",
   "Infinite sanity": "Callineb diddiwedd",
   "Infinite ammo": "Bwledi diddiwedd",
