@@ -2,10 +2,10 @@ import * as T from "three";
 import { buildPostAndRail } from "./barriers";
 import { lineSolids } from "./solids";
 
-export type GardenRow = { x:number; z:number; slope:number; divisions:number[]; depth:number; rear:number; houseDepth:number };
+export type GardenRow = { northFacing?:boolean; x:number; z:number; slope:number; divisions:number[]; depth:number; rear:number; houseDepth:number };
 export function gardenPlots(row:GardenRow) {
   const {x,z,slope,divisions,depth,rear} = row;
-  const at = (d:number,u:number) => [x+slope*d+u,z+d];
+  const at = (d:number,u:number) => row.northFacing ? [x+d,z-slope*d-u] : [x+slope*d+u,z+d];
   const fences:number[][] = [], lawns:number[][] = [];
   for (const [start,end] of [[0,depth],[-row.houseDepth-rear,-row.houseDepth]]) {
     for (const d of divisions) fences.push([...at(d,start),...at(d,end)]);

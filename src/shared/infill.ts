@@ -26,7 +26,7 @@ export function infillBlocks(parent:T.Group, buildings:Building[]) {
     const ground = () => -Infinity; // floorLevel starts at each measured base.
     const {walls,roofs,stacks} = buildBuildingGeometries(list,2.5,b=>facadeLayout(b,()=>b.base).windows);
     const facade = buildFacadeGeometries(list,ground);
-    for (const g of [walls,roofs,stacks,facade.glass,facade.frames]) {
+    for (const g of [walls,roofs,stacks,facade.glass,facade.frames,facade.doors]) {
       if (!g.attributes.position.count) continue;
       group.add(new T.Mesh(g.translate(-cx,0,-cz),g===facade.glass?glass:g===facade.frames?trim:surface));
     }

@@ -11,7 +11,8 @@ Heights use the Environment Agency 1 m LiDAR Composite DSM and DTM
 identified in the region's sources.toml, under the same licence.
 
 The extract includes single-ring polygons inside BNG E459000–460200,
-N300000–301050, area 36–350 m², with measured heights of 4–12 m.
-Existing footprints and buffered roads were excluded. Coordinates are
+N300000–301050, area 30–1200 m², with measured heights of 4–12 m.
+Existing footprints and buffered roads were excluded or clipped out.
+Terrace divisions, entrances and garden boundaries are inferred. Coordinates are
 in the game's local metres. Negative identifiers derive from shape record
 numbers and are specific to this edition.
