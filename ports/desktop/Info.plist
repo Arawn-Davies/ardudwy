@@ -6,6 +6,8 @@
   <string>Annwn</string>
   <key>CFBundleDisplayName</key>
   <string>Annwn</string>
+  <key>CFBundleIconFile</key>
+  <string>Annwn.icns</string>
   <key>CFBundleIdentifier</key>
   <string>uk.co.ardudwy.game</string>
   <key>CFBundleExecutable</key>

@@ -91,6 +91,14 @@ else()
   target_link_libraries(ardudwy PRIVATE ${SDL2_LIBRARIES})
 endif()
 if(APPLE)
+  set(app_icon "${CMAKE_CURRENT_BINARY_DIR}/Annwn.icns")
+  set(icon_script "${CMAKE_CURRENT_SOURCE_DIR}/desktop/icon.sh")
+  set(icon_source "${CMAKE_CURRENT_SOURCE_DIR}/../public/logo.png")
+  add_custom_command(OUTPUT "${app_icon}"
+    COMMAND /bin/sh "${icon_script}" "${icon_source}" "${app_icon}"
+    DEPENDS "${icon_script}" "${icon_source}" VERBATIM)
+  set_source_files_properties("${app_icon}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  target_sources(ardudwy PRIVATE "${app_icon}")
   # (and libraries inside the app, ANGLE's, found in its Frameworks)
   set_target_properties(ardudwy PROPERTIES OUTPUT_NAME Annwn MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/desktop/Info.plist
     BUILD_RPATH "@executable_path/../Frameworks" INSTALL_RPATH "@executable_path/../Frameworks")
