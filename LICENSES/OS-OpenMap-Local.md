@@ -16,3 +16,10 @@ Existing footprints and buffered roads were excluded or clipped out.
 Terrace divisions, entrances and garden boundaries are inferred. Coordinates are
 in the game's local metres. Negative identifiers derive from shape record
 numbers and are specific to this edition.
+
+The estimated plots in `regions/leicestershire/gardens.json` use these
+outlines and the region's OpenStreetMap buildings, roads, barriers and rail
+alignments (© OpenStreetMap contributors, ODbL 1.0). They extend from
+house walls up to 45 metres subject to local clearance. They are not
+surveyed property boundaries. The derived plot database is available
+under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).

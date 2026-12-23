@@ -3,25 +3,25 @@ import * as T from "three";
 import { gardens, gardenPlots, gardenSolids } from "./gardens";
 import { leicestershire } from "../../regions/leicestershire";
 
-test("garden gates stay clear and fences follow the same boundaries as their collision", () => {
-  const row = leicestershire.gardens!.find(r=>!r.northFacing)!;
-  const {fences,lawns} = gardenPlots(row);
-  expect(lawns.length).toBe(10);
-  expect(gardenSolids([row])).toHaveLength(fences.length);
-  const scene = new T.Scene();
-  const update = gardens(scene,[row],()=>76);
-  update(row.x,row.z);
-  expect(scene.children[0].children).toHaveLength(2);
-  update(0,0);
-  expect(scene.children).toHaveLength(0);
+const rows=leicestershire.gardens!;
+test("garden boundaries leave a central gate and follow the wall normal",()=>{
+  expect(rows.filter(r=>r.depth>21).length).toBeGreaterThan(100);
+  for(const row of rows) {
+    const {at,gate}=gardenPlots(row);
+    const [x,z]=at(0,row.depth);
+    expect(Math.hypot(x-row.x,z-row.z)).toBeCloseTo(row.depth,3);
+    expect(row.width-2*gate).toBeGreaterThan(1);
+  }
+  expect(gardenSolids(rows.slice(0,2))).toHaveLength(8);
 });
 
-test("terrace gardens extend towards the street with clear gates", () => {
-  const rows = leicestershire.gardens!.filter(r=>r.northFacing);
-  expect(rows.flatMap(r=>gardenPlots(r).lawns)).toHaveLength(12);
-  for (const row of rows) {
-    const {at,fences} = gardenPlots(row);
-    expect(at(0,row.depth)[1]).toBeLessThan(row.z);
-    expect(gardenSolids([row])).toHaveLength(fences.length);
-  }
+test("nearby gardens stream one mesh per block and unload together",()=>{
+  const scene=new T.Scene();
+  const update=gardens(scene,rows,()=>76);
+  update(-666,9574);
+  expect(scene.children).toHaveLength(1);
+  const mesh=scene.children[0] as T.Mesh;
+  expect(mesh.geometry.attributes.position.array.every(Number.isFinite)).toBe(true);
+  update(0,0);
+  expect(scene.children).toHaveLength(0);
 });

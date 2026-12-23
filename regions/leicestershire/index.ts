@@ -1,3 +1,4 @@
+import gardens from "./gardens.json";
 import infill from "./west-knighton.json";
 import { REGION_API, type Region } from "../../src/region/api";
 
@@ -11,10 +12,7 @@ export const leicestershire: Region = {
     return {id:-910000001-i,kind:"house",base:76.45+i*0.08,top:84.2+i*0.08,
       points:[...corner(a,0),...corner(b,0),...corner(b,-11),...corner(a,-11)]};
   })],
-  gardens: [
-    {northFacing:true,x:-702.15,z:9630.55,slope:-1.2/11.4,divisions:[0,5.7,11.4],depth:6,rear:5,houseDepth:7.6},
-    {northFacing:true,x:-690.75,z:9631.75,slope:7.63/33.84,divisions:[0,6.768,13.536,20.304,27.072],depth:6,rear:5,houseDepth:9},
-    {x:-723.4,z:9538,slope:-0.044,divisions:[0,6.6,13.2,19.8,26.4,33],depth:5,rear:7,houseDepth:11}],
+  gardens,
   railCuttings: [{x:-760,z:9722,halfWidth:46,halfLength:21,height:73.92}],
   id: "leicestershire",
   names: { en: "Leicestershire" },
