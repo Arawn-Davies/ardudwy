@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the native desktop game on the machine it runs on (macOS, Windows under Git Bash, Linux), with the
 # platform's own compiler and CMake: nothing installed (SDL2 is built from source and linked in).
-#   ports/desktop/native.sh           ports/desktop/out/package/      (Ardudwy.app, or Ardudwy/ elsewhere)
+#   ports/desktop/native.sh           ports/desktop/out/package/      (Annwn.app, or Annwn/ elsewhere)
 #   ports/desktop/native.sh --gles    ports/desktop/out/package-gles/ (OpenGL ES 3.0, for ANGLE)
 # The world isn't included: ports/desktop/package.sh adds it (or copy ports/build/world/ in by hand).
 set -e
@@ -29,16 +29,16 @@ cmake --build "$build" --config Release
 # (installed over what's there: the game's files are replaced in place)
 cmake --install "$build" --config Release --component game --prefix "$out" > /dev/null
 # (built without ANGLE: none left in the app from an earlier build)
-if [ -z "$angle" ] && [ -d "$out/Ardudwy.app/Contents/Frameworks" ]; then
-  rm -f "$out/Ardudwy.app/Contents/Frameworks/"*.dylib
+if [ -z "$angle" ] && [ -d "$out/Annwn.app/Contents/Frameworks" ]; then
+  rm -f "$out/Annwn.app/Contents/Frameworks/"*.dylib
 fi
-if [ -n "$angle" ] && [ -d "$out/Ardudwy.app" ]; then
-  mkdir -p "$out/Ardudwy.app/Contents/Frameworks"
-  cp ports/build/angle/libEGL.dylib ports/build/angle/libGLESv2.dylib ports/build/angle/libmozglue.dylib "$out/Ardudwy.app/Contents/Frameworks/"
-  mkdir -p "$out/Ardudwy.app/Contents/Resources/licences"
-  cp ports/desktop/licences/*.txt "$out/Ardudwy.app/Contents/Resources/licences/"
+if [ -n "$angle" ] && [ -d "$out/Annwn.app" ]; then
+  mkdir -p "$out/Annwn.app/Contents/Frameworks"
+  cp ports/build/angle/libEGL.dylib ports/build/angle/libGLESv2.dylib ports/build/angle/libmozglue.dylib "$out/Annwn.app/Contents/Frameworks/"
+  mkdir -p "$out/Annwn.app/Contents/Resources/licences"
+  cp ports/desktop/licences/*.txt "$out/Annwn.app/Contents/Resources/licences/"
   echo "with ANGLE ($(cat ports/build/angle/version.txt 2>/dev/null))"
 fi
 # macOS: sign it ad hoc (Apple Silicon won't run an unsigned program at all)
-if [ -d "$out/Ardudwy.app" ]; then codesign --force --deep -s - "$out/Ardudwy.app"; fi
+if [ -d "$out/Annwn.app" ]; then codesign --force --deep -s - "$out/Annwn.app"; fi
 echo "built: $out"

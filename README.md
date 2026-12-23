@@ -1,6 +1,6 @@
-<p align="center"><img src="docs/brand/logo-512.png" alt="Ardudwy" width="200"></p>
+<p align="center"><img src="docs/brand/logo-512.png" alt="Annwn" width="200"></p>
 
-# Ardudwy
+# Annwn
 
 **An open-world sandbox game set on the real coast of north-west Wales, playable in your browser.**
 

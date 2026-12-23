@@ -14,8 +14,8 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd -P)"
 cd "$(dirname "$0")/../.."
 CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
-APP="${APP:-ports/desktop/out/package/Ardudwy.app/Contents/MacOS/Ardudwy}"
-[ -x "$APP" ] || APP=ports/desktop/out/package/Ardudwy/ardudwy
+APP="${APP:-ports/desktop/out/package/Annwn.app/Contents/MacOS/Annwn}"
+[ -x "$APP" ] || APP=ports/desktop/out/package/Annwn/Annwn
 PORT=5198
 # (a fresh profile each run: a game saved by an earlier one, its date, weather and where it was, never carried in)
 PROFILE="$PWD/ports/build/chrome-profile-contact-$(date +%Y%m%d-%H%M%S)"
@@ -63,9 +63,9 @@ node -e '
 <div class="row"><figure><img src="${v.name}-web.jpg"><figcaption>web</figcaption></figure>
 <figure><img src="${v.name}-native.png"><figcaption>native</figcaption></figure>
 <figure><canvas data-a="${v.name}-web.jpg" data-b="${v.name}-native.png"></canvas><figcaption>difference</figcaption></figure></div>`).join("\n");
-  require("fs").writeFileSync(process.argv[1] + "/index.html", `<!doctype html><meta charset="utf-8"><title>Ardudwy: web and native</title>
+  require("fs").writeFileSync(process.argv[1] + "/index.html", `<!doctype html><meta charset="utf-8"><title>Annwn: web and native</title>
 <style>body{font:14px system-ui;background:#111;color:#ddd;margin:16px}.row{display:flex;gap:8px}figure{margin:0;flex:1}img,canvas{width:100%;display:block}h2{font-size:15px;margin:18px 0 6px}small{color:#888;font-weight:normal}</style>
-<h1>Ardudwy: the web game and the native game, at the reference views</h1>
+<h1>Annwn: the web game and the native game, at the reference views</h1>
 ${rows}
 <script>
 for (const c of document.querySelectorAll("canvas")) {

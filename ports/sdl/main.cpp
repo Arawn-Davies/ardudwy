@@ -284,7 +284,7 @@ int main(int argc, char** argv) {
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
     if (a == "--version") {  // (before any window: a check a build machine without a GPU can run)
-      std::printf("Ardudwy 0.1.0\n");
+      std::printf("Annwn 0.1.0\n");
       return 0;
     }
     if (a == "--world" && k + 1 < argc) cfg.worldDir = argv[++k];
@@ -325,7 +325,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "can't read %s\n", logic.c_str());
 #ifndef __SWITCH__
     if (shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr)
-      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", ("Ardudwy can't read its rules (" + logic + "): the download is incomplete.").c_str(), nullptr);
+      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", ("Annwn can't read its rules (" + logic + "): the download is incomplete.").c_str(), nullptr);
 #endif
     return 1;
   }
@@ -350,9 +350,9 @@ int main(int argc, char** argv) {
     std::string looked;
     for (const auto& p : dataPlaces("world/", "ports/build/world/")) looked += "\n  " + p;
     if (cfg.worldDir != WORLD_DIR) looked += "\n  " + cfg.worldDir;
-    const std::string said = "Ardudwy can't find its world (looked in:" + looked + "\n). Download the full zip from the share.";
+    const std::string said = "Annwn can't find its world (looked in:" + looked + "\n). Download the full zip from the share.";
     std::fprintf(stderr, "%s\n", said.c_str());
-    if (dialogs) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", said.c_str(), nullptr);
+    if (dialogs) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", said.c_str(), nullptr);
     return 1;
   }
 #endif
@@ -416,7 +416,7 @@ int main(int argc, char** argv) {
   // doesn't either with ARDUDWY_HIDDEN: check runs that don't take over the desktop or the keyboard's focus
   if (!shot.empty() || (!bench.empty() && std::getenv("ARDUDWY_HIDDEN") != nullptr)) windowFlags |= SDL_WINDOW_HIDDEN;
 #endif
-  SDL_Window* win = SDL_CreateWindow("Ardudwy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
+  SDL_Window* win = SDL_CreateWindow("Annwn", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
   if (!win) {
     std::fprintf(stderr, "window: %s\n", SDL_GetError());
     return 1;
@@ -424,17 +424,17 @@ int main(int argc, char** argv) {
   SDL_GLContext gl = SDL_GL_CreateContext(win);
 #ifdef ARDUDWY_DESKTOP_GL
   const bool loaded = gl && gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress));
-  const char* needs = "Ardudwy needs OpenGL 3.3 or later";
+  const char* needs = "Annwn needs OpenGL 3.3 or later";
 #else
   const bool loaded = gl && gladLoadGLES2(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress));
-  const char* needs = "Ardudwy needs OpenGL ES 3.0";
+  const char* needs = "Annwn needs OpenGL ES 3.0";
 #endif
   if (!loaded) {
     // said plainly, and in a box where there's a desktop to show one (an old graphics driver, a VM)
     const char* offered = gl ? reinterpret_cast<const char*>(glGetString ? glGetString(GL_VERSION) : nullptr) : nullptr;
     const std::string said = std::string(needs) + " (this computer offers: " + (offered ? offered : "none") + "). " + SDL_GetError();
     std::fprintf(stderr, "%s\n", said.c_str());
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", said.c_str(), win);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", said.c_str(), win);
     return 1;
   }
   SDL_GL_SetSwapInterval(1);
@@ -822,7 +822,7 @@ int main(int argc, char** argv) {
 #ifndef __SWITCH__
     // said in a box too, unless it's a check run (a shot or the bench): a desktop program started from Finder
     // or Explorer has nowhere else to say it
-    if (shot.empty() && bench.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ardudwy", (std::string("Ardudwy stopped: ") + ex.what()).c_str(), win);
+    if (shot.empty() && bench.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", (std::string("Annwn stopped: ") + ex.what()).c_str(), win);
 #endif
     SDL_Quit();
     return 1;

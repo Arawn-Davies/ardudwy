@@ -14,8 +14,8 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd -P)"
 cd "$(dirname "$0")/../.."
 CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
-APP="${APP:-$PWD/ports/desktop/out/package/Ardudwy.app/Contents/MacOS/Ardudwy}"
-[ -x "$APP" ] || APP=$PWD/ports/desktop/out/package/Ardudwy/ardudwy
+APP="${APP:-$PWD/ports/desktop/out/package/Annwn.app/Contents/MacOS/Annwn}"
+[ -x "$APP" ] || APP=$PWD/ports/desktop/out/package/Annwn/Annwn
 PORT=5195
 PROFILE="$PWD/ports/build/chrome-profile-doors"
 mkdir -p "$PROFILE"
@@ -77,9 +77,9 @@ node -e '
   const rows = doors.map((d, k) => `<h2>${k}: ${d.what} ${d.name ? "(" + d.name + ")" : ""} <small>building ${d.building}, door ${d.door.join(", ")}</small></h2>
 <div class="row">${views.map((v) => `<figure><img src="w${k}-${v}.jpg"><figcaption>web: ${v}</figcaption></figure>`).join("")}</div>
 <div class="row">${views.map((v) => `<figure><img src="n${k}-${v}.png"><figcaption>native: ${v}</figcaption></figure>`).join("")}</div>`).join("\n");
-  require("fs").writeFileSync(process.argv[1] + "/index.html", `<!doctype html><meta charset="utf-8"><title>Ardudwy: the door sheet</title>
+  require("fs").writeFileSync(process.argv[1] + "/index.html", `<!doctype html><meta charset="utf-8"><title>Annwn: the door sheet</title>
 <style>body{font:14px system-ui;background:#111;color:#ddd;margin:16px}.row{display:flex;gap:8px;margin-bottom:6px}figure{margin:0;flex:1}img{width:100%;display:block}h2{font-size:15px;margin:18px 0 6px}small{color:#888;font-weight:normal}</style>
-<h1>Ardudwy: the doors, outside and in, web and native</h1>
+<h1>Annwn: the doors, outside and in, web and native</h1>
 ${rows}`);
 ' "$out"
 echo "door sheet: $out/index.html"

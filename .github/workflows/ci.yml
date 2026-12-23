@@ -52,7 +52,7 @@ jobs:
       - run: ports/switch/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: ardudwy-nro
+          name: annwn-nro
           path: ports/switch/out/ardudwy.nro
           if-no-files-found: error
 
@@ -67,8 +67,8 @@ jobs:
         include:
           - name: macOS
             os: macos-latest  # (Apple Silicon; a pinned image is retired from under it)
-            artifact: ardudwy-macos
-            program: ports/desktop/out/package/Ardudwy.app/Contents/MacOS/Ardudwy
+            artifact: annwn-macos
+            program: ports/desktop/out/package/Annwn.app/Contents/MacOS/Annwn
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

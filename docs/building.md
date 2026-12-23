@@ -1,6 +1,6 @@
-# Building Ardudwy on Windows, macOS and Linux
+# Building Annwn on Windows, macOS and Linux
 
-Ardudwy has two halves:
+Annwn has two halves:
 
 - **The data pipeline** (Python and GDAL) turns public map data into the
   world the game loads: terrain tiles, roads, buildings, water, trees, place
@@ -80,7 +80,7 @@ address (replace the IP with yours) and serve the build with it:
 
 ```sh
 mkdir -p .superpowers/certs && chmod 700 .superpowers/certs
-openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj "/CN=Ardudwy (local)" \
+openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj "/CN=Annwn (local)" \
   -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:192.168.1.20" \
   -keyout .superpowers/certs/key.pem -out .superpowers/certs/cert.pem
 chmod 600 .superpowers/certs/key.pem
@@ -207,7 +207,7 @@ Node LTS, then follow the steps above in Terminal.
 - The first `docker compose build` downloads the GDAL image (several hundred
   MB); later builds reuse it.
 - Safari 17 and newer run the game; Chrome gives the best frame rate.
-- **Or play it as a Mac app**, faster than any browser: `ports/desktop/native.sh` builds `Ardudwy.app`.
+- **Or play it as a Mac app**, faster than any browser: `ports/desktop/native.sh` builds `Annwn.app`.
   It needs Xcode (or its Command Line Tools), CMake and Node, the same Node the web game uses; SDL2 is
   built from source into the app, so playing it needs nothing at all. `ports/desktop/package.sh SHARE_DIR`
   zips it with the world. See `ports/README.md`, "The desktops".
