@@ -2,7 +2,7 @@ import { gardens, gardenSolids } from "../world/gardens";
 import { infillBlocks } from "./infill";
 import { contactShade } from "../render/contactShade";
 import { branchTracks } from "../world/branchTracks";
-import { SHOULDER_REST, createDriveView, createWalkView, driveTrail, walkTrail } from "../camera/followView";
+import { SHOULDER_REST, createDriveView, createFlightView, driveTilt, createWalkView, driveTrail, walkTrail } from "../camera/followView";
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
 import { createLocomotion } from "../npc/locomotion";
 import { garageMenu, readGarage } from "../player/garage";
@@ -34,7 +34,7 @@ import { wastedWord } from "../ui/wasted";
 import * as look from "./look";
 import { clockText, holdWeather, lightingAt, newWeather, stepClock, stepWeather, sunAt, type Clock } from "../world/sky";
 import { dateText, moonPhase, today } from "../world/calendar";
-import { DEFAULT_SETTINGS, KEY_TILT, KEY_TURN, MOUSE_LOOK, SETTINGS_KEY, padX, parseSettings, type Settings } from "../input/gamepad";
+import { DEFAULT_SETTINGS, KEY_ORBIT, KEY_ORBIT_TILT, KEY_TILT, KEY_TURN, MOUSE_LOOK, SETTINGS_KEY, padX, parseSettings, type Settings } from "../input/gamepad";
 import { addOptions, createMenuModel } from "../ui/menuModel";
 import { adaptiveScale } from "../ui/adaptiveScale";
 import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeVideo, nativeVideoFailed, parseNativeVideo } from "../ui/nativeVideo";
@@ -1221,7 +1221,6 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const walker: Walker = { pos: { x, y: floorAt(x, z), z } as Walker["pos"], vy: 0, grounded: true };
   let yaw = 0;
   let pitch = -0.15;
-  let keyOrbit = 0;
   let mode: "walk" | "drive" | "pilot" | "fly" = "walk";
   const flyAt = new THREE.Vector3(); // the free camera, flying
   const flyVelocity = new THREE.Vector3(); // it eases up to speed and drifts to a stop
@@ -1253,7 +1252,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let timetable: string | undefined; // the timetable, while it's up
   let rbChoseAt = -Infinity; // when RB last chose something to take
   let lastMode = "";
-  const walkView = createWalkView(), driveView = createDriveView(); // how the camera follows you (followView.ts)
+  const walkView = createWalkView(), driveView = createDriveView(), flightView = createFlightView(); // how the camera follows you (followView.ts)
   const walkBehind = walkTrail(), driveBehind = driveTrail();
   let driveWide = 1; // the view's widening with a car's speed
   const walkZoom = createWalkZoom();
@@ -2313,18 +2312,18 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const lx = deadzone(pad.lookX), ly = deadzone(pad.lookY) * (settings.invertY ? -1 : 1);
       // the arrow keys, as the web game's: at their own rates, not the stick's (and not by the sensitivity)
       const orbiting = (pad.brake ?? 0) < 0.5 && mode === "walk" && !riding && !boatSeat && onBus === undefined && ads < 0.01;
-      if (mode !== "drive") keyOrbit = 0;
       if (orbiting && (lx || ly || pad.mouseX || pad.mouseY)) walkView.look();
       if (mode !== "pilot" && (pad.keyLookX || pad.keyLookY)) { // (in an aircraft they fly it)
         walkView.look();
-        if (mode === "drive") keyOrbit -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
+        if (mode === "drive") driveView.look(-(pad.keyLookX ?? 0) * KEY_ORBIT * dt);
         else yaw -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
-        pitch = Math.max(-1.5, Math.min(1.5, pitch - (pad.keyLookY ?? 0) * KEY_TILT * dt));
+        pitch = Math.max(-1.5, Math.min(1.5, pitch - (pad.keyLookY ?? 0) * (mode === "drive" ? KEY_ORBIT_TILT : KEY_TILT) * dt));
       }
       // the mouse, as the web game's: so far for each pixel, whatever the frame time
       if (pad.mouseX || pad.mouseY) {
         const k = MOUSE_LOOK * settings.sensitivity * aimZoom;
         if (mode === "drive") driveView.look(-(pad.mouseX ?? 0) * k);
+        else if (mode === "pilot") flightView.look(-(pad.mouseX ?? 0) * k, -(pad.mouseY ?? 0) * k * (settings.invertY ? -1 : 1));
         else yaw -= (pad.mouseX ?? 0) * k;
         pitch = Math.max(-1.5, Math.min(1.5, pitch - (pad.mouseY ?? 0) * k * (settings.invertY ? -1 : 1)));
       }
@@ -2416,15 +2415,18 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const h = plane.heading, pt = plane.pitch;
         const fx = -Math.sin(h) * Math.cos(pt), fy = Math.sin(pt), fz = -Math.cos(h) * Math.cos(pt);
         const back = Math.max(16, AIRCRAFT[plane.kind].length * 1.4) * zoom.flight.step(dt), up = Math.max(4.5, AIRCRAFT[plane.kind].length * 0.25);
-        cam = { x: plane.x - fx * back, y: plane.y + up - fy * back, z: plane.z - fz * back };
+        // (round it as you look about, with the mouse or the right stick: over it, under it, back past its tail)
+        planeUp = chaseUp(plane);
+        if (lx || ly) flightView.look(-lx * speed * dt, -ly * speed * dt);
+        const d = flightView.step(new THREE.Vector3(fx, fy, fz), planeUp as THREE.Vector3, dt, plane.grounded && Math.abs(plane.speed) < 1.5);
+        cam = { x: plane.x - d.x * back, y: plane.y + up - d.y * back, z: plane.z - d.z * back };
         cam.y = Math.max(cam.y, floorAt(cam.x, cam.z) + 1.5);
         // (not through a hangar or a hill behind it, as the web game's)
         const over = { x: plane.x, y: plane.y + 2, z: plane.z };
         planeReach = easeReach(planeReach, clearView(over, cam, cameraProbe(false)), dt);
         cam = clearOut(over, cam, planeReach);
-        target = { x: plane.x + fx * 30, y: plane.y + fy * 30 + 1, z: plane.z + fz * 30 };
+        target = { x: plane.x + d.x * 30, y: plane.y + d.y * 30 + 1, z: plane.z + d.z * 30 };
         planeRoll = 0; // (the bank is in planeUp: a quarter as far, the roof near the vertical, as the web game's)
-        planeUp = chaseUp(plane);
         me.x = plane.x;
         me.z = plane.z;
         me.y = plane.y;
@@ -2444,9 +2446,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // look about with the right stick or the mouse; left alone, the camera comes round behind the car again, and
         // swings after it as it turns (followView.ts)
         if (lx || ly) driveView.look(-lx * speed * dt);
-        const view = driveView.step({ heading: car.heading, speed: car.speed, slope: car.pitch }, Math.min(0.2, Math.max(-0.7, pitch - ly * speed * dt)), dt, inside);
+        const view = driveView.step({ heading: car.heading, speed: car.speed, slope: car.pitch }, driveTilt(pitch - ly * speed * dt), dt, inside);
         pitch = view.pitch;
-        yaw = view.yaw + keyOrbit;
+        yaw = view.yaw;
         tilt = view.tilt;
         driveWide = view.wide;
         const distance = CHASE_DISTANCE * zoom.car.step(dt) * view.back;

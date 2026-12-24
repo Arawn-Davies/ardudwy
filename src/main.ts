@@ -3762,14 +3762,16 @@ async function start(): Promise<void> {
           const h = ownPlane.heading, pt = ownPlane.pitch;
           const fx = -Math.sin(h) * Math.cos(pt), fy = Math.sin(pt), fz = -Math.cos(h) * Math.cos(pt);
           const back = Math.max(16, AIRCRAFT[ownPlane.kind].length * 1.4) * flightZoom.step(dt), up = Math.max(4.5, AIRCRAFT[ownPlane.kind].length * 0.25);
-          camera.position.set(ownPlane.x - fx * back, ownPlane.y + up - fy * back, ownPlane.z - fz * back);
+          const roof = chaseUp(ownPlane); // (banked a quarter as far; its own roof near the vertical, in a loop)
+          const d = controls.flightLook(new THREE.Vector3(fx, fy, fz), roof, dt, ownPlane.grounded && Math.abs(ownPlane.speed) < 1.5);
+          camera.position.set(ownPlane.x - d.x * back, ownPlane.y + up - d.y * back, ownPlane.z - d.z * back);
           camera.position.y = Math.max(camera.position.y, airGround(camera.position.x, camera.position.z) + 1.5);
           // (not through a hangar or a hill behind it: in from over the plane as far as the first, eased back out)
           const over = { x: ownPlane.x, y: ownPlane.y + 2, z: ownPlane.z };
           planeReach = easeReach(planeReach, clearView(over, camera.position, { solids: obstacles ? { index: obstacles, spans } : undefined, ground: airGround }), dt);
           camera.position.set(over.x + (camera.position.x - over.x) * planeReach, over.y + (camera.position.y - over.y) * planeReach, over.z + (camera.position.z - over.z) * planeReach);
-          camera.up.copy(chaseUp(ownPlane)); // (banked a quarter as far; its own roof near the vertical, in a loop)
-          camera.lookAt(ownPlane.x + fx * 30, ownPlane.y + fy * 30 + 1, ownPlane.z + fz * 30);
+          camera.up.copy(roof);
+          camera.lookAt(ownPlane.x + d.x * 30, ownPlane.y + d.y * 30 + 1, ownPlane.z + d.z * 30);
           camera.up.set(0, 1, 0);
         }
       }

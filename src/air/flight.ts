@@ -122,7 +122,10 @@ export type FlightInput = { throttle: number; pitch: number; roll: number; yaw: 
 const G = 9.8;
 const LAND_SINK = 4; // m/s down at most for a landing
 const LAND_ROLL = 0.35;
-const THROTTLE_RATE = 0.6; // per second
+const THROTTLE_RATE = 1.2; // per second
+const HOVER_THROTTLE = 0.6; // and hovering on it, finer
+const BANKED = 2; // a banked turn, times as tight as its wings alone would pull it round
+const TAXI = 0.9; // rad/s: steering on the ground with the rudder and the roll keys (half of it), rolling along
 const TRIM = 0.04; // radians: hands off, it settles into this gentle climb
 const REVERSE = 3; // m/s at most backing up on the ground (stopped, throttle closed, S held)
 const REVERSE_ACCEL = 1; // m/s²
@@ -163,7 +166,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
     AIRCRAFT[a.kind ?? "light"];
   const right = input.turn ?? 0, tilt = input.pitch * PITCH_RATE + (input.tilt ?? 0) * ARROW_TILT;
   const HOVER = (AIRCRAFT[a.kind ?? "light"].hover ?? 0) * (a.power ?? 1);
-  a.throttle = clamp(a.throttle + input.throttle * THROTTLE_RATE * dt, 0, 1);
+  a.throttle = clamp(a.throttle + input.throttle * (!a.grounded && nozzlesDown(a) > 0 ? HOVER_THROTTLE : THROTTLE_RATE) * dt, 0, 1);
   // (on the ground the arrow keys point it where you want: from a standstill too, and gently at speed)
   if (a.grounded) a.heading -= right * ARROW_STEER * clamp(Math.abs(a.speed) / 4, 0.35, 1) * Math.min(1, 15 / Math.max(1, Math.abs(a.speed))) * dt;
   // on the ground, stopped with the throttle closed, holding it back backs you up (out of a stand, or
@@ -199,7 +202,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   if (a.grounded) {
     // steering on the ground with the rudder (and the roll keys), nose held level until flying speed
     // D (roll right) steers right on the ground, as it banks right in the air (heading: positive is left)
-    a.heading += (input.yaw - (Math.abs(input.roll) > HANDS_OFF ? input.roll : 0) * 0.5) * 0.5 * dt * Math.min(1, a.speed / 10);
+    a.heading += (input.yaw - (Math.abs(input.roll) > HANDS_OFF ? input.roll : 0) * 0.5) * TAXI * dt * Math.min(1, a.speed / 5);
     a.roll = 0;
     a.q = undefined;
     const canFly = a.speed >= LIFT_OFF;
@@ -258,7 +261,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   // (on the arrow keys at their own rate: half of it at once, the rest as it leans)
   const turn = right
     ? right * ARROW_TURN * bite * (a.leaning && lean ? 0.5 + 0.5 * clamp(a.roll / lean, 0, 1) : 1)
-    : (G * Math.sin(a.roll) * Math.cos(a.pitch)) / Math.max(a.speed, 10);
+    : (BANKED * G * Math.sin(a.roll) * Math.cos(a.pitch)) / Math.max(a.speed, 10);
   q.premultiply(R.setFromAxisAngle(Y_AXIS, -turn * dt));
   if (down > 0) {
     // the hover: tipped no further than HOVER_TILT either way, so it never flips

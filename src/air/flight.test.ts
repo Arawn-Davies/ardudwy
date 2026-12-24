@@ -36,7 +36,7 @@ test("full throttle rolls it down the runway, and pulling back past flying speed
 test("banking turns it", () => {
   const a = newAircraft(0, 200, 0, flat);
   Object.assign(a, { grounded: false, speed: 45, throttle: 0.7 });
-  run(a, { ...idle, roll: 1 }, 1.5);
+  run(a, { ...idle, roll: 1 }, 0.5);
   const before = a.heading;
   run(a, idle, 3);
   expect(Math.abs(a.heading - before)).toBeGreaterThan(0.2);
@@ -256,13 +256,14 @@ test("held over on the stick it rolls right round, through upside down, and back
     inverted = Math.min(inverted, attitude(a).up.y);
   }
   expect(inverted).toBeLessThan(-0.9);
-  for (let i = 0; i < 60 * 1.5; i++) stepAircraft(a, { throttle: 1, pitch: 0, roll: 1, yaw: 0 }, 1 / 60, flat);
+  // (on round to a full turn: 2 rad/s)
+  for (let i = 0; i < 60 * (Math.PI - 3); i++) stepAircraft(a, { throttle: 1, pitch: 0, roll: 1, yaw: 0 }, 1 / 60, flat);
   expect(attitude(a).up.y).toBeGreaterThan(0.5);
 });
 
 test("upside down, hands off, it stays upside down (only a plane about level rights itself)", () => {
   const a = aloft();
-  for (let i = 0; i < 60 * 2.25; i++) stepAircraft(a, { throttle: 1, pitch: 0, roll: 1, yaw: 0 }, 1 / 60, flat); // (half a roll at 1.4 rad/s)
+  for (let i = 0; i < (60 * Math.PI) / AIRCRAFT.light.rollRate; i++) stepAircraft(a, { throttle: 1, pitch: 0, roll: 1, yaw: 0 }, 1 / 60, flat); // (half a roll)
   expect(attitude(a).up.y).toBeLessThan(-0.5);
   for (let i = 0; i < 60; i++) stepAircraft(a, { throttle: 1, pitch: 0, roll: 0, yaw: 0 }, 1 / 60, flat);
   expect(attitude(a).up.y).toBeLessThan(-0.5);
@@ -581,4 +582,27 @@ test("a touch under its stalling speed it only sinks a little: you can still fla
     run(a, { ...idle, pitch: 0.3 }, 0.7);
     expect(a.climb, kind).toBeGreaterThan(-4);
   }
+});
+
+test("the keys answer quickly: the throttle opens in under a second, A and D bank it over and round", () => {
+  const a = newAircraft(0, 0, 0, flat);
+  run(a, { ...idle, throttle: 1 }, 0.9);
+  expect(a.throttle).toBe(1);
+  for (const [kind, bank] of [["light", 0.8], ["twinjet", 0.45], ["trijet", 0.38], ["fighter", 2], ["jumpjet", 1.5]] as const) {
+    const b = Object.assign(airborne(kind, AIRCRAFT[kind].liftOff * 1.6), { vtol: "jet" as const });
+    run(b, { ...idle, roll: 1 }, 0.5);
+    expect(b.roll, kind).toBeGreaterThan(bank);
+  }
+  const c = Object.assign(airborne(), { roll: 0.8 });
+  run(c, idle, 1);
+  expect(c.heading, "a banked turn").toBeLessThan(-0.2);
+  const d = airborne();
+  run(d, { ...idle, yaw: 1 }, 1);
+  expect(d.heading, "the rudder").toBeGreaterThan(0.4);
+});
+
+test("taxiing, A and D bring it round smartly", () => {
+  const a = Object.assign(newAircraft(0, 0, 0, flat), { speed: 6, throttle: 0.2 });
+  run(a, { ...idle, roll: 1 }, 1);
+  expect(a.heading).toBeLessThan(-0.35);
 });

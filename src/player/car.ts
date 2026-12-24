@@ -119,15 +119,16 @@ const HANDBRAKE = 12.0;
 const DRAG = 0.00086; // air drag per (m/s) squared: with POWER, top speed is about 40 m/s (90 mph)
 const GRAVITY = 9.81;
 const MAX_STEER = 0.6; // radians at a standstill
-const STEER_FADE = 12; // metres per second at which the lock has halved
-const STEER_RATE = 2.5; // radians per second the wheels can turn
+const STEER_FADE = 14; // metres per second at which the lock has halved
+const STEER_RATE = 5; // radians per second the wheels can turn
+const TYRES = 1.35; // the tyres hold this much better sideways than the ground alone would: it turns in when asked
 const STILL = 1e-3;
 const CLIFF = 0.87; // radians (50 degrees): a face this steep stops the car like a wall
 const LIFT_TIME = 0.1; // seconds the ground's curve is smoothed over (the springs: a kink between two of its triangles doesn't throw the car)
 const LAND_LOSS = 0.04; // share of speed lost per m/s of landing impact, up to half
 const LOOSE = 0.6; // grip below this is loose ground: grass, mud, gravel
-const REAR_HANDBRAKE = 0.3; // share of the rear tyres' sideways grip left with the handbrake on
-const SCRUB = 0.6; // per second: speed a sliding car loses to its tyres scrubbing sideways
+const REAR_HANDBRAKE = 0.28; // share of the rear tyres' sideways grip left with the handbrake on
+const SCRUB = 0.35; // per second: speed a sliding car loses to its tyres scrubbing sideways
 const LEAN_PER_G = 0.05; // radians the body leans per g of cornering
 const DIVE_PER_G = 0.035; // radians the nose dips per g of braking
 const SPRING = 8; // per second: how quickly the body settles to its lean
@@ -236,10 +237,10 @@ export function stepCar(
   // allows (understeer past it); with the handbrake on the rear lets go and
   // the car rotates more freely (oversteer).
   const u = car.speed;
-  const lateralGrip = surface.grip * GRAVITY;
+  const lateralGrip = surface.grip * GRAVITY * TYRES;
   let yawRate = (u / WHEELBASE) * Math.tan(car.steerAngle);
   const frontLimit = lateralGrip / Math.max(Math.abs(u), 1);
-  const limit = input.handbrake ? frontLimit * 1.8 : frontLimit;
+  const limit = input.handbrake ? frontLimit * 2.6 : frontLimit;
   yawRate = Math.max(-limit, Math.min(limit, yawRate));
   // the velocity stays where it was while the body turns; seen from the car
   // it now has a sideways part, which the rear tyres then work to cancel

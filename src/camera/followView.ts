@@ -3,19 +3,25 @@
  * alike. The view is yours while you're turning it; left alone, it comes round behind you, never all at once.
  */
 
+import * as THREE from "three";
+
 /** Driving: seconds a look round holds before it settles back behind the car. */
 export const HOLD = 1.6;
 /** Driving: the furthest the camera falls behind the car's turning, radians. */
-export const LAG_MOST = 0.55;
+export const LAG_MOST = 0.4;
 /** Driving: how the camera looks down when left alone. */
 export const DRIVE_PITCH = -0.15;
 
-const SWING = 4.2; // a second: how fast the camera comes round after the car
+const SWING = 6; // a second: how fast the camera comes round after the car
 const SETTLE = 2.2; // a second: a look round going back
 const MOVING = 1.5; // m/s: slower than this, a look round stays
 const FAST = 32; // m/s: as far back and as wide as it goes
 const BACK = 0.14, WIDE = 0.09; // that much further, and wider
 const TILT = 0.55; // of the car's own pitch, on a hill
+
+/** Driving: how far down on the car you can look (nearly overhead) and how far up (from low behind it), radians. */
+const LOOK_DOWN = -1.35, LOOK_UP = 0.55;
+export const driveTilt = (pitch: number) => Math.min(LOOK_UP, Math.max(LOOK_DOWN, pitch));
 
 const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 const ease = (rate: number, dt: number) => -Math.expm1(-rate * dt);
@@ -57,6 +63,41 @@ export function createDriveView() {
       tilt += ((rigid ? 0 : car.slope * TILT) - tilt) * ease(3, dt);
       fast += (Math.min(1, speed / FAST) - fast) * ease(1.8, dt);
       return { yaw: heading - lag + round, pitch, tilt, back: 1 + BACK * fast, wide: 1 + WIDE * fast };
+    },
+  };
+}
+
+const ROUND = 1.45; // radians: flying, as far over or under the aircraft as the camera goes
+
+/** Flying: the camera behind the aircraft, turned right round it, over it and under it as you look about. */
+export function createFlightView() {
+  let round = 0, tip = 0, idle = HOLD;
+  const up = new THREE.Vector3(), across = new THREE.Vector3();
+  return {
+    /** In another aircraft: straight behind it. */
+    reset() {
+      round = tip = 0;
+      idle = HOLD;
+    },
+    /** You turn the view, by this much (left positive) and this much up. */
+    look(by: number, lift: number) {
+      round = turnTo(0, round + by);
+      tip = Math.min(ROUND, Math.max(-ROUND, tip + lift));
+      idle = 0;
+    },
+    /** Which way to look, given the way its `nose` points and the camera's `roof` (flight.ts chaseUp); `still`: a look round stays. */
+    step(nose: THREE.Vector3, roof: THREE.Vector3, dt: number, still = false): THREE.Vector3 {
+      if (idle >= HOLD && !still) {
+        const s = ease(SETTLE, dt);
+        round -= round * s;
+        tip -= tip * s;
+      }
+      idle += dt;
+      const out = nose.clone().normalize();
+      if (Math.abs(round) + Math.abs(tip) < 1e-4) return out;
+      up.copy(roof).addScaledVector(out, -roof.dot(out)).normalize();
+      out.applyAxisAngle(up, round);
+      return out.applyAxisAngle(across.crossVectors(out, up).normalize(), tip);
     },
   };
 }

@@ -54,8 +54,9 @@ offers the garage's terms for a wrecked one.
 | | Keyboard | Controller |
 |---|---|---|
 | Throttle up / down | W / S | RT / LT |
-| Pitch (down lifts the nose) | ↓ / ↑ | left stick |
-| Roll, and steer on the ground | A / D | left stick |
+| Turn, and lift or drop the nose (down lifts it) | ← / → and ↓ / ↑ | left stick (pitch and roll) |
+| Roll right over, and steer on the ground | A / D | left stick |
+| Look round the aircraft: behind, over, under | mouse | right stick |
 | Rudder | Z / X | |
 | Brakes, then back up slowly once stopped (on the ground, throttle closed) | hold S | hold LT |
 | Climb out (stopped on the ground) / bail out under a parachute (in the air) | E | Y |

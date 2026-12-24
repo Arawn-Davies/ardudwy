@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { DRIVE_PITCH, HOLD, LAG_MOST, createDriveView, createTrail, createWalkView } from "./followView";
+import * as THREE from "three";
+import { DRIVE_PITCH, HOLD, LAG_MOST, createDriveView, createFlightView, createTrail, createWalkView, driveTilt } from "./followView";
 
 const run = (n: number, f: () => void) => { for (let i = 0; i < n; i++) f(); };
 const at = (heading: number, speed = 15, slope = 0) => ({ heading, speed, slope });
@@ -103,4 +104,39 @@ test("put somewhere else, the trail's there at once", () => {
   const t = createTrail(14, 10, 0.4, 0.5);
   t.step({ x: 0, y: 0, z: 0 }, 1 / 60);
   expect(t.step({ x: 50, y: 9, z: 0 }, 1 / 60)).toEqual({ x: 50, y: 9, z: 0 });
+});
+
+test("driving, you can look from nearly overhead down to low behind, up at the sky", () => {
+  expect(driveTilt(-3)).toBeLessThan(-1.2);
+  expect(driveTilt(3)).toBeGreaterThan(0.45);
+  expect(driveTilt(-0.4)).toBe(-0.4);
+});
+
+const F = () => new THREE.Vector3(0, 0, -1), U = () => new THREE.Vector3(0, 1, 0);
+
+test("flying, the view's straight along the nose until you turn it; then right round, over the top and underneath", () => {
+  const v = createFlightView();
+  expect(v.step(F(), U(), 1 / 60).distanceTo(F())).toBeLessThan(1e-9);
+  v.look(Math.PI / 2, 0); // (a quarter turn to the left)
+  expect(v.step(F(), U(), 1 / 60).distanceTo(new THREE.Vector3(-1, 0, 0))).toBeLessThan(1e-6);
+  v.look(Math.PI / 2, 0);
+  expect(v.step(F(), U(), 1 / 60).z, "looking back past its tail").toBeCloseTo(1, 5);
+  v.look(Math.PI, -9);
+  expect(v.step(F(), U(), 1 / 60).y, "from overhead").toBeLessThan(-0.95);
+  v.look(0, 9);
+  expect(v.step(F(), U(), 1 / 60).y, "from underneath").toBeGreaterThan(0.95);
+});
+
+test("flying, the view turns with the aircraft whatever way up it is, and settles back behind it when left alone", () => {
+  const v = createFlightView();
+  const nose = new THREE.Vector3(0, 1, 0), roof = new THREE.Vector3(0, 0, 1); // (straight up, in a loop)
+  v.look(0.5, 0);
+  const d = v.step(nose.clone(), roof.clone(), 1 / 60);
+  expect(d.length()).toBeCloseTo(1, 6);
+  expect(d.dot(nose)).toBeCloseTo(Math.cos(0.5), 5);
+  let out = d;
+  run(Math.floor(HOLD * 60) - 3, () => (out = v.step(F(), U(), 1 / 60)));
+  expect(out.dot(F())).toBeCloseTo(Math.cos(0.5), 4);
+  run(240, () => (out = v.step(F(), U(), 1 / 60)));
+  expect(out.dot(F())).toBeGreaterThan(0.999);
 });

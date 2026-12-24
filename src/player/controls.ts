@@ -1,4 +1,4 @@
-import { KEY_TILT, KEY_TURN, MOUSE_LOOK } from "../input/gamepad";
+import { KEY_ORBIT, KEY_ORBIT_TILT, KEY_TILT, KEY_TURN, MOUSE_LOOK } from "../input/gamepad";
 import * as THREE from "three";
 import type { FlightInput } from "../air/flight";
 import { EYE_CLEARANCE, flyInput, keepAboveGround, stepFly } from "../camera/flyCamera";
@@ -7,7 +7,7 @@ import { type Wall, clearToWalls } from "../world/fitout";
 import { keepInRoom } from "../world/interiors";
 import { type Probe, clearView, easeReach } from "../camera/clearView";
 import { coast, driveStep } from "./drive";
-import { SHOULDER_REST, createDriveView, createWalkView, driveTrail, walkTrail } from "../camera/followView";
+import { SHOULDER_REST, createDriveView, createFlightView, createWalkView, driveTilt, driveTrail, walkTrail } from "../camera/followView";
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
 import { CHASE_LIFT, CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, stepWalker, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
 
@@ -139,6 +139,8 @@ export function attachControls(
   /** The flight controls from the keys and the controller: throttle change, pitch, roll and rudder, each -1 to 1. */
   /** What you've taken does to your hands and feet (items/impairment.ts): walking and steering pass through it. */
   setImpairment(imp: { move(x: number, y: number, dt: number): [number, number]; steer(v: number, dt: number): number; reset(): void }): void;
+  /** Flying, which way the camera looks: along its nose, or wherever you've turned the view (followView.ts). */
+  flightLook(nose: THREE.Vector3, roof: THREE.Vector3, dt: number, still: boolean): THREE.Vector3;
   flightInput(dt?: number): FlightInput & { nitro: boolean };
   /** Get behind the wheel of your car, if it's within reach (as E does). */
   enterCar(): void;
@@ -148,7 +150,7 @@ export function attachControls(
   parkCarAt(x: number, z: number, heading: number): void;
 } {
   let yaw = start.yaw;
-  const walkView = createWalkView(), driveView = createDriveView(); // how the camera follows you (followView.ts)
+  const walkView = createWalkView(), driveView = createDriveView(), flightView = createFlightView(); // how the camera follows you (followView.ts)
   const walkBehind = walkTrail(), driveBehind = driveTrail();
   let driveWide = 1, tilt = 0; // driving: the view's widening with speed, and a hill's tilt
   let aiming = false, shoulderBlend = 0;
@@ -181,7 +183,6 @@ export function attachControls(
   let sensitivity = 1;
   let invert = 1;
   let car: Car | undefined;
-  let look = 0; // how far the arrow keys have swung the chase camera round from the car's heading (it's held)
   // the mouse wheel's zoom: driving, on the chase camera's distance (and into your seat); flying, on the view's width
   const walkZoom = createWalkZoom();
   const {car:driveZoom,free:flyZoom,bus:busZoom} = vehicleZoom();
@@ -366,6 +367,7 @@ export function attachControls(
     const k = LOOK_SENSITIVITY * sensitivity;
     walkView.look();
     if (mode === "drive") driveView.look(-dx * k);
+    else if (mode === "pilot") flightView.look(-dx * k, -dy * k * flip);
     else yaw -= dx * k;
     pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch - dy * k * flip));
   };
@@ -398,7 +400,6 @@ export function attachControls(
     } else if (e.code === "KeyE" && !e.repeat) {
       if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= REACH) {
         mode = "drive";
-        look = 0;
         driveView.reset();
         pitch = -0.15;
       } else if (mode === "drive" && car) {
@@ -555,7 +556,6 @@ export function attachControls(
     enterCar: () => {
       if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= REACH + 2) {
         mode = "drive";
-        look = 0;
         driveView.reset();
         pitch = -0.15;
         figure.visible = false;
@@ -589,6 +589,7 @@ export function attachControls(
         figure.visible = false;
       }
     },
+    flightLook: (nose, roof, dt, still) => flightView.step(nose, roof, dt, still),
     flightInput: (dt = 1 / 60) => ({
       throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake),
       pitch: clamp1(-pad.y), // back on the stick lifts the nose
@@ -635,13 +636,13 @@ export function attachControls(
         // the arrow keys swing the camera round the car and tilt it (as the mouse does; they don't steer)
         const turnX = axis("ArrowRight", "ArrowLeft"), tiltY = axis("ArrowUp", "ArrowDown");
         if (turnX || tiltY) {
-          look -= turnX * KEY_TURN * dt;
-          pitch += tiltY * KEY_TILT * dt;
+          driveView.look(-turnX * KEY_ORBIT * dt);
+          pitch += tiltY * KEY_ORBIT_TILT * dt;
         }
         // the camera swings after the car as it turns, and settles behind it when you leave it alone (followView.ts)
-        const view = driveView.step({ heading: car.heading, speed: car.speed, slope: car.pitch }, inside ? pitch : Math.min(0.2, Math.max(-0.7, pitch)), dt, inside);
+        const view = driveView.step({ heading: car.heading, speed: car.speed, slope: car.pitch }, inside ? pitch : driveTilt(pitch), dt, inside);
         pitch = view.pitch;
-        yaw = view.yaw + look;
+        yaw = view.yaw;
         tilt = view.tilt;
         driveWide = view.wide;
         const behind = driveBehind.step(car, dt); // (over the bumps)
