@@ -1,6 +1,7 @@
 """Height encoding, raster sampling, void filling and terrain tile building."""
 
 import hashlib
+import math
 from functools import lru_cache
 from pathlib import Path
 
@@ -41,12 +42,14 @@ def sample_grid(
     cols: int,
     rows: int,
     resample: str = "bilinear",
+    held=None,
 ) -> np.ndarray:
     """Samples of `raster`; (j, i) is at E = e0 + i*spacing, N = n0 - j*spacing.
 
     Bilinear by default; `resample="min"` gives the lowest value in the
     spacing-sized cell centred on each sample. NaN where the raster has no
     data or does not reach. A region's mosaics come with its ease added (ease.py).
+    `held`: the raster's own cells round here, already read (held_cells), to sample in its place.
     """
     half = spacing / 2.0
     bounds = (
@@ -57,7 +60,7 @@ def sample_grid(
     )
     ds = gdal.Warp(
         "",
-        str(raster),
+        held or str(raster),
         format="MEM",
         outputBounds=bounds,
         width=cols,
@@ -75,6 +78,16 @@ def sample_grid(
             lift = gdal.Warp("", path, format="MEM", outputBounds=bounds, width=cols, height=rows, resampleAlg="bilinear", dstNodata=float("nan"))
             out += np.nan_to_num(lift.GetRasterBand(1).ReadAsArray().astype(np.float32), nan=0.0)
     return out
+
+
+def held_cells(raster: Path, box: tuple[float, float, float, float]):
+    """A raster's own cells over a box (e, n lowest, then highest) and three either side, in memory, for sample_grid to
+    sample in its place; None where it has none there."""
+    ds = gdal.Open(str(raster))
+    e, de, _, n, _, dn = ds.GetGeoTransform()
+    i0, i1 = max(0, math.floor((box[0] - e) / de) - 3), min(ds.RasterXSize, math.ceil((box[2] - e) / de) + 3)
+    j0, j1 = max(0, math.floor((box[3] - n) / dn) - 3), min(ds.RasterYSize, math.ceil((box[1] - n) / dn) + 3)
+    return gdal.Translate("", ds, format="MEM", srcWin=[i0, j0, i1 - i0, j1 - j0]) if i1 > i0 and j1 > j0 else None
 
 
 def ease_path(raster: Path) -> Path:

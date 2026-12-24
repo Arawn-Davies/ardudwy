@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import numpy as np
 import pytest
 
@@ -104,10 +105,14 @@ def test_buildings_are_sorted_by_id(cfg, rasters):
     assert [b["id"] for b in out] == [4, 30]
 
 
+# the fixture's block as found: numbered by its middle, 5 m east and south of the origin (E 258100, N 331250)
+FOUND = -(258105 * 2_000_000 + 331245)
+
+
 def test_roofs_the_map_lacks_are_recovered_from_the_lidar(cfg, rasters):
     # the fixture's 8 m block on X 0..10, Z 0..10 is not in this snapshot
     out = build_buildings(snap(way(8, square(40, 40), building="yes")), cfg, *rasters, recover=True)
-    assert [b["id"] for b in out] == [8, -1]
+    assert [b["id"] for b in out] == [8, FOUND]
     found = out[1]
     assert found["origin"] == "lidar" and "origin" not in out[0]
     xs, zs = found["points"][0::2], found["points"][1::2]
@@ -189,7 +194,8 @@ def test_recovery_searches_each_detailed_area_not_the_box_round_them_all(cfg, ra
     split = replace(cfg, areas=((e0 - 300, n0 - 300, e0 + 8, n0 + 300), (e0 - 2, n0 - 300, e0 + 300, n0 + 300)))
     out = build_buildings(snap(way(8, square(40, 40), building="yes")), split, *rasters, recover=True)
     assert len(windows) == 2 and all(w[2] - w[0] < 400 for w in windows)
-    assert [b["id"] for b in out] == [8, -1]  # the fixture's block, across both areas' overlap: once
+    # the fixture's block, across both areas' overlap: once (as the first area has it, cut at its edge)
+    assert [b["id"] for b in out][0] == 8 and [b.get("origin") for b in out] == [None, "lidar"]
 
 
 def test_a_roof_the_lidar_shows_standing_on_a_road_is_not_a_building(cfg, rasters):
@@ -198,9 +204,9 @@ def test_a_roof_the_lidar_shows_standing_on_a_road_is_not_a_building(cfg, raster
     through = way(20, [(-30, 5), (40, 5)], highway="primary")
     assert [b["id"] for b in build_buildings(snap(through), cfg, *rasters, recover=True)] == []
     beside = way(20, [(-30, 16), (40, 16)], highway="primary")  # (6.5 m wide: its edge at Z 12.75)
-    assert [b["id"] for b in build_buildings(snap(beside), cfg, *rasters, recover=True)] == [-1]
+    assert [b["id"] for b in build_buildings(snap(beside), cfg, *rasters, recover=True)] == [FOUND]
     path = way(20, [(-30, 5), (40, 5)], highway="footway")  # (a path through a building is mapped under it)
-    assert [b["id"] for b in build_buildings(snap(path), cfg, *rasters, recover=True)] == [-1]
+    assert [b["id"] for b in build_buildings(snap(path), cfg, *rasters, recover=True)] == [FOUND]
 
 
 def test_a_roof_the_lidar_shows_across_the_middle_of_a_road_is_not_a_building_however_little_of_it_is_on_it(cfg, rasters):
@@ -283,30 +289,60 @@ def test_the_buildings_made_on_several_cores_are_the_ones_made_on_one(cfg, raste
     assert len(out[1]) >= 2 and out[3] == out[1]
 
 
-def test_resume_after_measurement_interruption(cfg, rasters, tmp_path, monkeypatch):
+def test_only_the_squares_a_change_reaches_are_measured_again(cfg, rasters, tmp_path, monkeypatch):
     from ardudwy_pipeline import buildings
     monkeypatch.setenv("ARDUDWY_WORKERS", "1")
     calls = []
-    def measure(w):
+    stop = []
+    def measure(w, c):
         calls.append(w["id"])
-        if len(calls) == 1025:
+        if w["id"] in stop:
             raise RuntimeError("interrupted")
         return {"id": w["id"]}
     monkeypatch.setattr(buildings, "_one_building", measure)
     monkeypatch.setattr(buildings, "find_unmapped_buildings_in_areas", lambda *a, **kw: [])
-    snapshot = snap(*(way(i, square(0, 0), building="house") for i in range(1025)))
-    def run(version):
-        return build_buildings(snapshot, cfg, *rasters, recover=True, cache_root=tmp_path, inputs=["osm", ["dtm"], version])
+    monkeypatch.setattr(buildings, "by_square", lambda ways: [[k for k, w in enumerate(ways) if w["id"] % 3 == r] for r in range(3)])
+    house = lambda i: way(i, square(i * 2, 0), building="house")
+    snapshot = snap(*(house(i) for i in range(6)))
+    source = lambda sha, window: SimpleNamespace(kind="dtm", sha256=sha, window=window)
+    def run(*sources):
+        calls.clear()
+        return [b["id"] for b in build_buildings(snapshot, cfg, *rasters, recover=True, cache_root=tmp_path, sources=sources)]
+    stop.append(5)
     with pytest.raises(RuntimeError):
-        run(1)
-    monkeypatch.setattr(buildings, "find_unmapped_buildings_in_areas", lambda *a, **kw: pytest.fail("repeated roof search"))
-    assert [b["id"] for b in run(1)] == list(range(1025))
-    assert len(calls) == 1026
-    run(2)
-    assert len(calls) == 2051
-    snapshot["ways"][-1]["tags"]["name"] = "Local edit"
-    run(2)
-    assert len(calls) == 2052
+        run()
+    stop.clear()
+    assert run() == list(range(6))
+    assert sorted(calls) == [2, 5]  # (the squares done before it stopped are kept)
+    assert run() == list(range(6))
+    assert calls == []
+    snapshot["ways"][4]["tags"]["name"] = "Local edit"
+    run()
+    assert sorted(calls) == [1, 4]
+    snapshot["ways"].append(way(99, [(1e6, 1e6), (1e6 + 50, 1e6)], highway="residential"))  # (a road nowhere near)
+    run(source("far", (10**6, 10**6, 10**6 + 10, 10**6 + 10)))
+    assert calls == []
+    run(source("here", None))
+    assert sorted(calls) == list(range(6))
+
+
+def test_a_house_the_map_lacks_is_numbered_by_where_it_is():
+    from ardudwy_pipeline.buildings import found_id
+    a, b = [(258100.2, 331250.1), (258110.2, 331250.1), (258110.2, 331258.1), (258100.2, 331258.1), (258100.2, 331250.1)], None
+    b = [(e + 40, n) for e, n in a]
+    assert found_id(a) < 0 and found_id(a) != found_id(b) and found_id(a) == found_id(list(a))
+    assert abs(found_id([(e + 400_000, n + 900_000) for e, n in a])) < 2**53  # (whole in JavaScript)
+
+
+def test_measured_through_the_square_or_by_itself_the_same(cfg, rasters, tmp_path):
+    from ardudwy_pipeline.buildings import _measure
+    from ardudwy_pipeline.squares import Held
+    dsm, dtm = rasters
+    ring = [(x + 0.3, n - 0.4) for x, n in square(3, 5)]
+    box = (min(p[0] for p in ring) - 20, min(p[1] for p in ring) - 20, max(p[0] for p in ring) + 20, max(p[1] for p in ring) + 20)
+    alone = _measure(ring, dsm, dtm)
+    assert _measure(ring, Held(dsm, box), Held(dtm, box)) == alone
+    assert _measure(ring, Held(dsm, (box[0], box[1], ring[0][0] + 1, box[3])), Held(dtm, box)) == alone  # (reaching out of what's held)
 
 
 def test_negative_building_tag_is_not_a_second_building(cfg, rasters):
