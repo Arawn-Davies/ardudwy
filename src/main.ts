@@ -73,7 +73,7 @@ import {
   avoidInGrid,
   poseGrid,
 } from "./npc/pedestrians";
-import { CAR_RADIUS, GROUND_SURFACE, ROAD_SURFACE, nitrousText } from "./player/car";
+import { CAR_RADIUS, GROUND_SURFACE, ROAD_SURFACE, crashDamage, nitrousText } from "./player/car";
 import { ramTraffic } from "./npc/traffic";
 import { buildCarMesh, driverPlace, turnCarWheels, setCarPaint, setCarShape } from "./player/carMesh";
 import { nitroFov, showNitro } from "./player/nitroFx";
@@ -3067,15 +3067,20 @@ async function start(): Promise<void> {
           const p = trafficPoses[i] ?? { x: car.x, z: car.z };
           explode(p.x, world.groundHeight(p.x, p.z) + 1, p.z, now / 1000);
           trafficSystem.remove(i);
+          combat.smash(crashDamage(Math.abs(car.speed)), p.x, p.z, true);
         }
         trafficPoses = trafficSystem.poses();
       }
       // hitting things: hurts in a big crash, and a car you hit in traffic stops
       if (car && car.crash > 0) {
         if (controls.mode() === "drive" && car.crash > 14) combat.hurt((car.crash - 14) * 5, combatClock, "A car crash");
+        let driven = false;
         for (let i = 0; i < trafficPoses.length; i++) {
-          if (Math.hypot(trafficPoses[i].x - car.x, trafficPoses[i].z - car.z) < 4.5) traffic[i].parked = Math.max(traffic[i].parked, 8);
+          if (Math.hypot(trafficPoses[i].x - car.x, trafficPoses[i].z - car.z) >= 4.5) continue;
+          traffic[i].parked = Math.max(traffic[i].parked, 8);
+          driven = true;
         }
+        combat.smash(crashDamage(car.crash), car.x, car.z, driven);
         car.crash = 0;
       }
       // smoke when it's badly knocked about; on fire when wrecked, then it goes up

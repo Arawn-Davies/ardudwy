@@ -240,6 +240,10 @@ Witnessed crimes raise your wanted level, up to five stars (Police, on the HUD).
 proportion: at one star they come to grab you, from two they shoot. Stay out of sight for 20
 seconds to drop a level. One shotgun blast is one crime, however many pellets hit.
 
+Smashing into other people's cars, walls and buildings counts too. A knock or two is let go; about half a car's
+worth of damage in a minute or so (one crash at 35 mph, three at 22) and someone calls them. A driver you've hit
+always does. A wall's only reported if somebody's near enough to hear it.
+
 ### People in a fight
 
 People who see trouble run, and about one in four comes at you. Knocked down, they go as ragdolls,

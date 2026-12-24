@@ -4,7 +4,7 @@ import { type WalkGraph, knockDown, pedestrianPose } from "../npc/pedestrians";
 import type { Car } from "../player/car";
 import { type ObstacleIndex, resolve } from "../world/obstacles";
 import { firstHit, lineOfSight } from "./rays";
-import { CRIME, crime, newWanted, stepWanted } from "./wanted";
+import { CRIME, crime, newHavoc, newWanted, stepHavoc, stepWanted, wreak } from "./wanted";
 import { type Arsenal, type Slot, type Weapon, WEAPONS, canFire, cycle, equip, fireRound, give, newArsenal, pull, reload, select, slotsOf, stepReload } from "./weapons";
 
 const WEAPON_NUMBER = (id: string) => WEAPONS.findIndex((w) => w.id === id) + 1;
@@ -18,6 +18,7 @@ const WITNESS = 30; // metres within which a pedestrian sees a quiet crime
 const HEARD = 60; // metres within which a gunshot is heard
 const FIST_ALARM = 12;
 const GUN_ALARM = 45;
+const BESIDE = 2; // metres from the middle of a car to what it has just hit
 const REGEN = 2; // health per second once you have been left alone
 const REGEN_AFTER = 6; // seconds
 const TRACER_TIME = 0.08;
@@ -64,6 +65,7 @@ export function createCombat(opts: {
   const { scene, camera, actors, graph, crowd, groundHeight, controls } = opts;
   const arsenal: Arsenal = newArsenal();
   const wanted = newWanted();
+  const havoc = newHavoc();
   const start = controls.player();
   const player = newPlayer(start.x, start.z);
   let infiniteAmmo = false; // God mode
@@ -182,6 +184,18 @@ export function createCombat(opts: {
     /** A crime of `seriousness` at (x, z): it counts towards the wanted level if anyone sees (or hears) it. */
     report(seriousness: number, x: number, z: number, loud = false) {
       crime(wanted, seriousness, witnessed(x, z, loud));
+    },
+    /** `cost` of damage (car.ts crashDamage) done with your car at (x, z), to someone's car (`driven`: they saw it
+     * all) or else to whatever solid's there. A lot of it, and the police are called. */
+    smash(cost: number, x: number, z: number, driven: boolean) {
+      if (!driven) {
+        const o = opts.obstacles();
+        const at = o && resolve(x, z, BESIDE, o);
+        if (!at || (at.x === x && at.z === z)) return; // (nothing of anyone's: the water's edge)
+      }
+      if (!wreak(havoc, cost, driven || witnessed(x, z, true))) return;
+      if (wanted.level === 0) opts.message("Someone's called the police about the damage.");
+      crime(wanted, CRIME.damage, true);
     },
     /** God mode: set the wanted level outright. */
     setWanted(level: number) {
@@ -424,6 +438,7 @@ export function createCombat(opts: {
         return Math.hypot(at.x - player.x, at.z - player.z) <= POLICE_SIGHT && canSee(at.x, at.z, player.x, player.z);
       });
       stepWanted(wanted, dt, seen);
+      stepHavoc(havoc, dt);
 
       if (now - lastHurt > REGEN_AFTER) player.health = Math.min(100, player.health + REGEN * mods.regen * dt);
 
@@ -434,6 +449,7 @@ export function createCombat(opts: {
           dying = false;
           player.health = 100;
           wanted.level = 0;
+          havoc.done = 0;
           wanted.unseen = 0;
           for (let i = actors.length - 1; i >= 0; i--) if (actors[i].police) actors.splice(i, 1);
           const wake = opts.respawnAt();

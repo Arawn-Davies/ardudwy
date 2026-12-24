@@ -2,12 +2,13 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import type { Actor } from "../npc/behaviour";
 import { buildWalkGraph } from "../npc/pedestrians";
+import { type ObstacleIndex, buildObstacleIndex } from "../world/obstacles";
 import { createCombat } from "./session";
 
 const graph = buildWalkGraph([{ id: "1:0", kind: "footway", width: 1, points: [0, 0, 0, -100] }]);
 
 /** A session with you at the origin, looking straight up, and one bystander 10 m off. */
-const setup = (mode: "walk" | "drive" = "walk") => {
+const setup = (mode: "walk" | "drive" = "walk", solids?: ObstacleIndex) => {
   const camera = new THREE.PerspectiveCamera();
   camera.position.set(0, 1.6, 0);
   camera.lookAt(0, 100, -0.001);
@@ -22,7 +23,7 @@ const setup = (mode: "walk" | "drive" = "walk") => {
     graph,
     crowd: { capacity: 20, dress() {} },
     groundHeight: () => 0,
-    obstacles: () => undefined,
+    obstacles: () => solids,
     controls: { mode: () => mode, player: () => ({ x: 0, y: 0, z: 0 }), heading: () => 0, car: () => undefined, respawn() {} },
     respawnAt: () => ({ x: 0, z: 0, name: "Harlech" }),
     message: (t) => messages.push(t),
@@ -84,4 +85,37 @@ test("down on the Wasted screen, the session says so (a save then comes back at 
   combat.hurt(1000, 1, "Shot");
   combat.update(0.1, 1.1);
   expect(combat.isDown()).toBe(true);
+});
+
+test("smashing into other people's cars brings the police, their drivers ringing them wherever it is", () => {
+  const { combat, messages } = setup("drive");
+  combat.smash(30, 5000, 5000, true);
+  expect(combat.view().wanted).toBe(0);
+  combat.smash(30, 5000, 5000, true);
+  expect(combat.view().wanted).toBe(1);
+  expect(messages).toContain("Someone's called the police about the damage.");
+});
+
+test("smashing up property is a crime where it's heard, and hitting nothing of anyone's isn't", () => {
+  const wall = (x: number) => [x - 5, 2, x + 5, 2, x + 5, 3, x - 5, 3];
+  const { combat } = setup("drive", buildObstacleIndex([wall(0), wall(5000)], 32));
+  combat.smash(200, 0, 40, false); // (no wall there: the water's edge, say)
+  expect(combat.view().wanted).toBe(0);
+  combat.smash(200, 5000, 0.5, false); // (nobody for miles)
+  expect(combat.view().wanted).toBe(0);
+  combat.smash(200, 0, 0.5, false); // (the bystander hears it)
+  expect(combat.view().wanted).toBe(1);
+});
+
+test("the damage is forgotten once you've been down, and with time", () => {
+  const { combat, comeRound } = setup("drive");
+  combat.smash(45, 0, 0, true);
+  combat.update(60, 60);
+  combat.smash(30, 0, 0, true);
+  expect(combat.view().wanted).toBe(0);
+  combat.hurt(1000, 61, "A car crash");
+  combat.update(0.1, 61.1);
+  comeRound();
+  combat.smash(30, 0, 0, true);
+  expect(combat.view().wanted).toBe(0);
 });

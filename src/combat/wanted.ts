@@ -1,5 +1,5 @@
 /** How serious each crime is: a witnessed crime raises the wanted level to at least this. */
-export const CRIME = { possession: 1, assault: 1, carTheft: 1, shooting: 2, killing: 3, policeAssault: 4 } as const;
+export const CRIME = { possession: 1, damage: 1, assault: 1, carTheft: 1, shooting: 2, killing: 3, policeAssault: 4 } as const;
 
 export const MAX_LEVEL = 5;
 const COOL_OFF = 20; // seconds out of sight of the police to drop one level
@@ -41,4 +41,30 @@ export function stepWanted(w: Wanted, dt: number, seen: boolean): void {
     w.level -= 1;
     w.unseen = 0;
   }
+}
+
+const LOTS = 50; // half a car's worth (car.ts crashDamage): one crash at 35 mph, three at 22; your own car's still going
+const FORGOTTEN = 0.5; // of it a second
+
+/** The damage you've lately done to what isn't yours: other people's cars, walls, buildings. */
+export type Havoc = { done: number };
+
+export function newHavoc(): Havoc {
+  return { done: 0 };
+}
+
+/**
+ * Add `cost` of damage. True once it comes to a lot and someone knows of it (they ring the police), and the count
+ * starts again; a lot that nobody knows of waits for somebody to see the next of it.
+ */
+export function wreak(h: Havoc, cost: number, known: boolean): boolean {
+  if (cost <= 0) return false;
+  h.done = Math.min(LOTS, h.done + cost);
+  if (h.done < LOTS || !known) return false;
+  h.done = 0;
+  return true;
+}
+
+export function stepHavoc(h: Havoc, dt: number): void {
+  h.done = Math.max(0, h.done - FORGOTTEN * dt);
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { CRIME, crime, newWanted, stepWanted } from "./wanted";
+import { CRIME, crime, newHavoc, newWanted, stepHavoc, stepWanted, wreak } from "./wanted";
 
 test("you start with no one looking for you", () => expect(newWanted().level).toBe(0));
 
@@ -66,4 +66,28 @@ test("stealing a car in front of someone earns a wanted level; unseen, it doesn'
   const unseen = newWanted();
   crime(unseen, CRIME.carTheft, false);
   expect(unseen.level).toBe(0);
+});
+
+test("a knock or two is let go; a lot of damage in a short while has the police called, once", () => {
+  const h = newHavoc();
+  expect(wreak(h, 20, true)).toBe(false); // (into something at about 22 mph)
+  expect(wreak(h, 20, true)).toBe(false);
+  expect(wreak(h, 20, true)).toBe(true);
+  expect(wreak(h, 20, true)).toBe(false); // (it starts again from nothing)
+});
+
+test("damage is forgotten with time", () => {
+  const h = newHavoc();
+  wreak(h, 45, true);
+  stepHavoc(h, 60);
+  expect(wreak(h, 30, true)).toBe(false);
+  stepHavoc(h, 1000);
+  expect(h.done).toBe(0);
+});
+
+test("damage nobody knows of isn't reported, until someone sees you at it", () => {
+  const h = newHavoc();
+  for (let i = 0; i < 10; i++) expect(wreak(h, 50, false)).toBe(false);
+  expect(wreak(h, 0, true)).toBe(false); // (no more than a bump)
+  expect(wreak(h, 10, true)).toBe(true);
 });

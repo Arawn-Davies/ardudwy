@@ -281,6 +281,7 @@ const ENGINE_CY: Record<string, string> = {
   "Beaten up": "Wedi cael cweir",
   Hurt: "Wedi brifo",
   "A car crash": "Damwain car",
+  "Someone's called the police about the damage.": "Mae rhywun wedi galw'r heddlu am y difrod.",
   "A hard landing": "Glanio'n galed",
   "A plane came down on you": "Daeth awyren i lawr arnoch",
   "Burned in a wrecked car": "Wedi llosgi mewn car racs",

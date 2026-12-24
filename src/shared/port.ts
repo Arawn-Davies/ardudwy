@@ -117,7 +117,7 @@ import { BIKE_COLOURS, BIKES_PER_KM, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColou
 import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_POWER, MOTORBIKE_SEED, MOTORBIKE_TOP, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "../items/motorbikes";
 import { buildMotorbikeMesh, turnMotorbike } from "../items/motorbikeMesh";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "../items/bikeMesh";
-import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, newCar, nitrousText, stepCar } from "../player/car";
+import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, crashDamage, newCar, nitrousText, stepCar } from "../player/car";
 import { coast, driveStep } from "../player/drive";
 import { buildCarMesh, driverPlace, turnCarWheels, setCarPaint, setCarShape } from "../player/carMesh";
 import { nitroFov, showNitro } from "../player/nitroFx";
@@ -1681,6 +1681,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const p = town.traffic.poses()[i] ?? { x: car.x, z: car.z };
         explosions.explode(p.x, floorAt(p.x, p.z) + 1, p.z, clockNow);
         town.traffic.remove(i);
+        combat?.smash(crashDamage(Math.abs(car.speed)), p.x, p.z, true);
       }
     }
     if (car.impact > 0) {
@@ -1693,10 +1694,14 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     if (car.crash > 0) {
       if (driving && car.crash > 14) combat?.hurt((car.crash - 14) * 5, clockNow, "A car crash");
       const poses = town?.traffic.poses() ?? [];
+      let driven = false;
       for (let i = 0; i < poses.length; i++) {
         const v = town!.traffic.vehicles[i];
-        if (v && Math.hypot(poses[i].x - car.x, poses[i].z - car.z) < 4.5) v.parked = Math.max(v.parked ?? 0, 8);
+        if (!v || Math.hypot(poses[i].x - car.x, poses[i].z - car.z) >= 4.5) continue;
+        v.parked = Math.max(v.parked ?? 0, 8);
+        driven = true;
       }
+      combat?.smash(crashDamage(car.crash), car.x, car.z, driven);
       car.crash = 0;
     }
   };
