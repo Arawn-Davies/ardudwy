@@ -194,6 +194,11 @@ App::App(const AppConfig& cfg) {
     }
   }
   if (sectored_) holdSectors(startX, startZ, true);  // (where the game carries on: its sectors before the first frame)
+#ifndef __SWITCH__
+  // (left to itself, the script's heap was gone through whole each time it grew by half, as squares of the map came in:
+  // 180 ms, and nothing found to clear. What's let go of is freed as it goes; this is only for what goes round in circles)
+  script_->cleanUpAt(size_t(2) << 30);
+#endif
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
   renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL") + "\n" + script_->text("GRASS_LIGHT_GLSL") + "\n" + script_->text("SURFACE_GLSL"));
@@ -519,6 +524,7 @@ void App::upload(LoadedUnit& l) {
 }
 
 void App::stream(float x, float z) {
+  const auto tSectors = std::chrono::steady_clock::now();
   // a world in sectors: those round you held, looked at twice a second
   if (sectored_ && (sinceSectors_ += 1.0f / 60) >= 0.5f) {
     sinceSectors_ = 0;
@@ -529,6 +535,7 @@ void App::stream(float x, float z) {
 #endif
   // a few milliseconds a frame indexing the sectors read
   if (sectored_) relayerIfReady(view_.flying || detailPressure_ > 0.25f ? 2.0 : SECTOR_WORK_MS);
+  sectorMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tSectors).count();
   // what the loader has read since
   pack_->around(x, z);
   LoadedUnit l;
@@ -1063,9 +1070,14 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   if (menu_.open) drawMenu(width, height);
   const auto f6 = Clock::now();
   // a frame that took long enough to be seen: logged with where the time went (ARDUDWY_HITCHES)
-  if (static const bool hitches = std::getenv("ARDUDWY_HITCHES") != nullptr; hitches && ms(f0, f6) > 10)
-    std::printf("hitch: %.1f ms  script %.1f other %.1f town %.1f world %.1f (uploads %d, %.1f ms) movers %.1f (script %.1f, %d new) hud %.1f\n", ms(f0, f6), ms(f0, f1),
-                ms(f1, f2), ms(f2, f3), ms(f3, f4), uploads_, uploadMs_, ms(f4, f5), moversScriptMs_, moversAdded_, ms(f5, f6));
+  if (static const bool hitches = std::getenv("ARDUDWY_HITCHES") != nullptr; hitches) {
+    const size_t due = script_->cleanUpDueAt();
+    if (ms(f0, f6) > 10 || due != cleanUpDueAt_)
+      std::printf("hitch: %.1f ms  script %.1f other %.1f town %.1f world %.1f (sectors %.1f, uploads %d, %.1f ms) movers %.1f (script %.1f, %d new) hud %.1f%s\n", ms(f0, f6),
+                  ms(f0, f1), ms(f1, f2), ms(f2, f3), ms(f3, f4), sectorMs_, uploads_, uploadMs_, ms(f4, f5), moversScriptMs_, moversAdded_, ms(f5, f6),
+                  due != cleanUpDueAt_ ? (" CLEAN-UP, next at " + std::to_string(due >> 20) + " MB").c_str() : "");
+    cleanUpDueAt_ = due;
+  }
   uploads_ = 0;
   uploadMs_ = 0;
   perf_.step += ms(f0, f1);

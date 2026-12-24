@@ -1,11 +1,15 @@
 /** Finding a way by road: for the rail replacement coach, from station to station. */
 
+import { type Job, finish } from "../shared/slices";
 import type { DriveGraph } from "./traffic";
 
-export function nearestNode(g: DriveGraph, x: number, z: number): number | undefined {
+export const nearestNode = (g: DriveGraph, x: number, z: number): number | undefined => finish(nearestJob(g, x, z));
+/** The road point nearest (x, z), if there's one within `within` metres. */
+function* nearestJob(g: DriveGraph, x: number, z: number, within = Infinity): Job<number | undefined> {
   let best: number | undefined;
-  let bestD = Infinity;
+  let bestD = within ** 2;
   for (let n = 0; n < g.count; n++) {
+    if (n && n % 1500 === 0) yield;
     if (g.neighbours(n).length === 0) continue;
     const d = (g.x(n) - x) ** 2 + (g.z(n) - z) ** 2;
     if (d < bestD) {
@@ -17,15 +21,21 @@ export function nearestNode(g: DriveGraph, x: number, z: number): number | undef
 }
 
 /** The shortest way by road between the road points nearest `from` and `to`, as points; undefined if none. */
-export function routeBetween(g: DriveGraph, from: { x: number; z: number }, to: { x: number; z: number }): { x: number; z: number }[] | undefined {
-  const a = nearestNode(g, from.x, from.z);
-  const b = nearestNode(g, to.x, to.z);
+export const routeBetween = (g: DriveGraph, from: { x: number; z: number }, to: { x: number; z: number }) => finish(routeJob(g, from, to));
+/**
+ * routeBetween a little at a time (slices.ts); no way at all if no road comes within `within` metres of either end.
+ * Searched towards `to` first (a point's distance so far and what's left as the crow flies), not evenly all round.
+ */
+export function* routeJob(g: DriveGraph, from: { x: number; z: number }, to: { x: number; z: number }, within = Infinity): Job<{ x: number; z: number }[] | undefined> {
+  const a = yield* nearestJob(g, from.x, from.z, within);
+  const b = a === undefined ? undefined : yield* nearestJob(g, to.x, to.z, within);
   if (a === undefined || b === undefined) return undefined;
+  const left = (n: number) => Math.hypot(g.x(n) - g.x(b), g.z(n) - g.z(b));
   const dist = new Map<number, number>([[a, 0]]);
   const prev = new Map<number, number>();
-  // a binary heap of [distance, node]
-  const heap: [number, number][] = [[0, a]];
-  const push = (item: [number, number]) => {
+  // a binary heap of [distance by way of it, node, distance to it]
+  const heap: [number, number, number][] = [[left(a), a, 0]];
+  const push = (item: [number, number, number]) => {
     heap.push(item);
     let i = heap.length - 1;
     while (i > 0) {
@@ -53,8 +63,9 @@ export function routeBetween(g: DriveGraph, from: { x: number; z: number }, to: 
     }
     return top;
   };
-  while (heap.length) {
-    const [d, n] = pop();
+  for (let seen = 1; heap.length; seen++) {
+    if (seen % 60 === 0) yield;
+    const [, n, d] = pop();
     if (n === b) break;
     if (d > (dist.get(n) ?? Infinity)) continue;
     for (const m of g.neighbours(n)) {
@@ -62,7 +73,7 @@ export function routeBetween(g: DriveGraph, from: { x: number; z: number }, to: 
       if (nd < (dist.get(m) ?? Infinity)) {
         dist.set(m, nd);
         prev.set(m, n);
-        push([nd, m]);
+        push([nd + left(m), m, nd]);
       }
     }
   }

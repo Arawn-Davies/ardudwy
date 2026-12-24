@@ -1,3 +1,4 @@
+import { batches, finish, type Job } from "../shared/slices";
 import type { Road } from "../world/roads";
 
 /**
@@ -33,7 +34,9 @@ export type DriveGraph = {
   edge(a: number, b: number): { kind: string; width: number };
 };
 
-export function buildDriveGraph(roads: Road[]): DriveGraph {
+export const buildDriveGraph = (roads: Road[]): DriveGraph => finish(driveGraphJob(roads));
+/** buildDriveGraph a few roads at a time (slices.ts). */
+export function* driveGraphJob(roads: Road[]): Job<DriveGraph> {
   const xs: number[] = [];
   const zs: number[] = [];
   const ids = new Map<string, number>();
@@ -52,8 +55,8 @@ export function buildDriveGraph(roads: Road[]): DriveGraph {
     return id;
   };
   const key = (a: number, b: number) => `${Math.min(a, b)}_${Math.max(a, b)}`;
-  for (const road of roads) {
-    if (!DRIVABLE.has(road.kind)) continue;
+  const add = (road: Road) => {
+    if (!DRIVABLE.has(road.kind)) return;
     let prev: number | undefined;
     for (let i = 0; i < road.points.length; i += 2) {
       const here = node(road.points[i], road.points[i + 1]);
@@ -64,7 +67,8 @@ export function buildDriveGraph(roads: Road[]): DriveGraph {
       }
       prev = here;
     }
-  }
+  };
+  yield* batches(roads, 6, (some) => some.forEach(add));
   return {
     count: xs.length,
     find: (x, z) => ids.get(`${x},${z}`),

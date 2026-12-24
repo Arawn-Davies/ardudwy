@@ -1,10 +1,10 @@
-import { nearestNodeFinder } from "./pedestrians";
+import { finish, type Job } from "../shared/slices";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CAR_KINDS, carKindFor } from "../player/carKinds";
 import { SEA_LEVEL } from "../shared/look";
 import type { Road } from "../world/roads";
-import { type Vehicle, buildDriveGraph, densityAt, spawnVehicle, stepTraffic, vehiclePose } from "./traffic";
+import { type DriveGraph, type Vehicle, buildDriveGraph, densityAt, spawnVehicle, driveGraphJob, stepTraffic, vehiclePose } from "./traffic";
 import { carBodyGeometry, carGlassGeometry } from "../player/carMesh";
 
 /** Cars about at once, at the busiest. */
@@ -74,19 +74,32 @@ export function trafficShapes(): { body: THREE.BufferGeometry; glass: THREE.Buff
 
 export function createTraffic(roads: Road[], groundHeight: (x: number, z: number, y?: number) => number) {
   let driveGraph = buildDriveGraph(roads);
-  let driveNodes: number[] = [];
-  const driveNodesByTile = new Map<string, number[]>(); // the road points, by 256 m tile, for spawning near you
-  const index = () => {
-    driveNodes = Array.from({ length: driveGraph.count }, (_, n) => n).filter((n) => driveGraph.neighbours(n).length > 0);
-    driveNodesByTile.clear();
-    for (const n of driveNodes) {
-      const key = `${Math.floor(driveGraph.x(n) / 256)}_${Math.floor(driveGraph.z(n) / 256)}`;
-      const list = driveNodesByTile.get(key);
+  /** The road points with a way on, by 256 m tile, for spawning near you and finding the nearest. */
+  function* tilesOf(graph: DriveGraph): Job<Map<string, number[]>> {
+    const tiles = new Map<string, number[]>();
+    for (let n = 0; n < graph.count; n++) {
+      if (n && n % 1000 === 0) yield;
+      if (!graph.neighbours(n).length) continue;
+      const key = `${Math.floor(graph.x(n) / 256)}_${Math.floor(graph.z(n) / 256)}`;
+      const list = tiles.get(key);
       if (list) list.push(n);
-      else driveNodesByTile.set(key, [n]);
+      else tiles.set(key, [n]);
     }
+    return tiles;
+  }
+  let driveNodesByTile = finish(tilesOf(driveGraph));
+  /** The road point nearest (x, z) in its tile or those round it, if there's one. */
+  const nearest = (x: number, z: number): number | undefined => {
+    const tx = Math.floor(x / 256), tz = Math.floor(z / 256);
+    let best: number | undefined, bestD = Infinity;
+    for (let i = tx - 1; i <= tx + 1; i++)
+      for (let j = tz - 1; j <= tz + 1; j++)
+        for (const n of driveNodesByTile.get(`${i}_${j}`) ?? []) {
+          const d = (driveGraph.x(n) - x) ** 2 + (driveGraph.z(n) - z) ** 2;
+          if (d < bestD || (d === bestD && n < best!)) (bestD = d), (best = n);
+        }
+    return best;
   };
-  index();
   const vehicles: Vehicle[] = [];
   let poses: TrafficPose[] = [];
   const shapes = trafficShapes();
@@ -115,10 +128,15 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
      * roads' nearest point to where it was, heading on along them (it moves no more than a road point's spacing).
      */
     setRoads(next: Road[]) {
+      finish(this.setRoadsJob(next));
+    },
+    /** setRoads a few roads at a time (slices.ts): the cars keep to the old ones until the new are ready. */
+    *setRoadsJob(next: Road[]): Job {
+      const graph = yield* driveGraphJob(next);
+      const tiles = yield* tilesOf(graph);
       const was = driveGraph;
-      driveGraph = buildDriveGraph(next);
-      index();
-      const nearest = nearestNodeFinder(driveGraph);
+      driveGraph = graph;
+      driveNodesByTile = tiles;
       for (let i = vehicles.length - 1; i >= 0; i--) {
         const v = vehicles[i];
         const at = vehiclePose(v, was);
@@ -178,7 +196,7 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
         const seen = Math.hypot(o.camera.x - p.x, o.camera.z - p.z) < 200;
         if (d > TRAFFIC_NEAR || (vehicles.length > want + 2 && d > 250 && !seen)) vehicles.splice(i, 1);
       }
-      if (o.now > spawnAt && vehicles.length < want && driveNodes.length) {
+      if (o.now > spawnAt && vehicles.length < want && driveNodesByTile.size) {
         spawnAt = o.now + 0.4;
         // a road point 180-550 m off: drawn from the tiles round about (the whole map is far too big to
         // pick from at random), a few tries

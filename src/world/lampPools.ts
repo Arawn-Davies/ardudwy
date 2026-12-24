@@ -4,9 +4,10 @@
  * faintest outermost, under the lamps within reach of you (re-picked as you go: every lamp in a county, each
  * frame, would cost the script more than they're worth).
  */
+import { finish, type Job } from "../shared/slices";
 import * as THREE from "three";
 import type { Road } from "./roads";
-import { placeStreetLights } from "./sky";
+import { streetLightsJob } from "./sky";
 
 /** Lamps further than this (metres) have no pool drawn. */
 export const POOL_REACH = 450;
@@ -60,7 +61,11 @@ export function createLampPools(add: (o: THREE.Object3D) => void, ground: (x: nu
   return {
     /** The roads held (a sector come or gone): the lamps along them. */
     setRoads(roads: Road[]) {
-      lamps = placeStreetLights(roads);
+      finish(this.setRoadsJob(roads));
+    },
+    /** setRoads a few roads at a time (slices.ts): the old lamps stand until the new are all placed. */
+    *setRoadsJob(roads: Road[]): Job {
+      lamps = yield* streetLightsJob(roads);
       at = { x: Infinity, z: Infinity };
     },
     /** Each frame: shown after dark (`on`), round (x, z). */

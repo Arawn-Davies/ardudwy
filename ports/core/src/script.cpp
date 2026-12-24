@@ -609,6 +609,10 @@ size_t Script::heapBytes() const {
   return size_t(u.malloc_size);
 }
 
+void Script::cleanUpAt(size_t bytes) { JS_SetGCThreshold(impl_->rt, bytes); }
+
+size_t Script::cleanUpDueAt() const { return JS_GetGCThreshold(impl_->rt); }
+
 std::string Script::heapReport() const {
   JSMemoryUsage u;
   JS_ComputeMemoryUsage(impl_->rt, &u);

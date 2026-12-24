@@ -1,3 +1,4 @@
+import { batches, finish, type Job } from "../shared/slices";
 import * as THREE from "three";
 import { type HouseStyle, styleOf } from "./houseStyle";
 import { type SkinName, skinIndex } from "./skins";
@@ -27,10 +28,12 @@ export type Building = {
 export const isShopName = (name: string | undefined): name is string =>
   !!name && /\b(siop|shop|stores?|garej|garage|caffi|caf[eé]|post office|swyddfa'?r post)\b/i.test(name);
 
-export function parseBuildings(json: unknown): Building[] {
+export const parseBuildings = (json: unknown): Building[] => finish(parseBuildingsJob(json));
+/** parseBuildings a few at a time (slices.ts). */
+export function* parseBuildingsJob(json: unknown): Job<Building[]> {
   const list = (json as { buildings?: unknown } | null)?.buildings;
   if (!Array.isArray(list)) throw new Error("buildings: expected an object with a buildings array");
-  return list.map((b, i) => {
+  const read = (b: unknown, i: number) => {
     const path = `buildings[${i}]`;
     if (typeof b !== "object" || b === null) throw new Error(`${path} must be an object`);
     const o = b as Record<string, unknown>;
@@ -62,7 +65,16 @@ export function parseBuildings(json: unknown): Building[] {
       building.top = Math.min(building.top, (building.floor ?? building.base) + SHELTER_TOP);
     }
     return building;
-  }).filter(b => b.kind !== "no");
+  };
+  const out: Building[] = [];
+  let i = 0;
+  yield* batches(list as unknown[], 100, (some) => {
+    for (const b of some) {
+      const building = read(b, i++);
+      if (building.kind !== "no") out.push(building);
+    }
+  });
+  return out;
 }
 
 type V = [number, number, number];

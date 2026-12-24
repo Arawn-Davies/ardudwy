@@ -242,6 +242,8 @@ class App {
   int missingNear_ = 0;    // units round you not read in yet
   bool nearIn_ = false;    // and whether what's nearest has come in since
   double uploadMs_ = 0;    // and what it cost
+  double sectorMs_ = 0;    // the squares of the map taken in and indexed this frame, for the hitch log
+  size_t cleanUpDueAt_ = 0;  // (the script's heap clean-up, seen to have happened when this moves)
   double moversScriptMs_ = 0;  // the game's movers this frame, read from the script
   int moversAdded_ = 0;        // and how many shapes were new
   float perfAge_ = 0;  // seconds of lightning's flash left

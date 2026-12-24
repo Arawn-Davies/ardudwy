@@ -1,3 +1,4 @@
+import { batches, finish, type Job } from "../shared/slices";
 import { type Ragdoll, newRagdoll, stepRagdoll } from "./ragdoll";
 import type { Road } from "../world/roads";
 
@@ -745,20 +746,34 @@ export function createWalkNetwork(inside?: (x: number, z: number) => boolean, ca
     nearest,
     /** Hold exactly these roads: those not held before added, those no longer given taken away. */
     setRoads(roads: Road[]) {
+      finish(this.setRoadsJob(roads));
+    },
+    /** setRoads a few roads at a time (slices.ts), the network whole at each pause: those come first, then those
+     * gone (whoever's on one turns back along it, till rehomeJob finds them another). */
+    *setRoadsJob(roads: Road[]): Job {
       const now = new Set(roads.map((r) => r.id));
-      for (const id of [...held.keys()]) if (!now.has(id)) remove(id);
-      for (const r of roads) if (!held.has(r.id)) add(r);
-      streets = undefined;
+      yield* batches(roads.filter((r) => !held.has(r.id)), 3, (some) => {
+        for (const r of some) if (!held.has(r.id)) add(r);
+        streets = undefined;
+      });
+      yield* batches([...held.keys()].filter((id) => !now.has(id)), 8, (some) => {
+        some.forEach(remove);
+        streets = undefined;
+      });
     },
   };
 }
 
 /** After the network's changed: anyone whose own stretch of path is gone put at the nearest point still held (the
  * rest left where they are). */
-export function rehomeStranded(people: Pedestrian[], graph: WalkGraph, find?: (x: number, z: number) => number | undefined): void {
+export const rehomeStranded = (people: Pedestrian[], graph: WalkGraph, find?: (x: number, z: number) => number | undefined): void => finish(rehomeJob(people, graph, find));
+/** rehomeStranded one of them at a time (slices.ts). */
+export function* rehomeJob(people: Pedestrian[], graph: WalkGraph, find?: (x: number, z: number) => number | undefined): Job {
   let nearest = find;
-  for (const p of people) {
+  for (const [k, p] of people.entries()) {
+    if (k % 100 === 99) yield;
     if (p.from < graph.count && graph.neighbours(p.from).includes(p.to)) continue;
+    yield;
     nearest ??= nearestNodeFinder(graph);
     const n = nearest(graph.x(Math.min(p.from, graph.count - 1)), graph.z(Math.min(p.from, graph.count - 1)));
     if (n === undefined) continue;

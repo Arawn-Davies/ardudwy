@@ -40,7 +40,10 @@ test("a sector indexed into the held indices a few footprints at a time, then le
   expect(norm(held.tops.cells)).toEqual(norm(buildTopIndex(f.slice(0, built), tops, 32).cells));
   expect(norm(held.grounded.chunks)).toEqual(norm(buildObstacleIndex(f.slice(0, built).filter((_, k) => bottoms[k] === -Infinity), 32).chunks));
   expect(held.spans.size).toBe(built);
-  job.undo();
+  // let go a few at a time too: a big square's took a tenth of a second at once
+  let back = 0;
+  while (!job.undoStep(4)) back++;
+  expect(back).toBeGreaterThan(3);
   for (const m of [held.all.chunks, held.all.fine, held.fences, held.tops.cells, held.grounded.chunks, held.spans]) expect(m.size).toBe(0);
 });
 

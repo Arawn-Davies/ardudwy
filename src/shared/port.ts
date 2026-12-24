@@ -19,14 +19,15 @@ import { CHASE_LIFT, CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, 
 import { cutBox } from "../world/groundCut";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, topNear, topUnder } from "../world/obstacles";
-import { type Decks, deckFloor, decksFromJson } from "../world/bridges";
+import { batches, finish, type Job } from "./slices";
+import { type Decks, deckFloor, decksFromJson, decksJob } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { labelRoads } from "../ui/roadLabels";
 import { CROSSING, cloudsAt, crossingAt } from "../region/crossing";
 import { createLampPools } from "../world/lampPools";
 import { arrived, distanceText, routePoints, strayed, toggleWaypoint, wayDue } from "../ui/waypoint";
-import { routeBetween } from "../npc/busroute";
+import { routeJob } from "../npc/busroute";
 import { BOATS, stepAshore } from "../boats/boat";
 import { createBoats, type Boats } from "../boats/boatSystem";
 import { wastedWord } from "../ui/wasted";
@@ -41,7 +42,7 @@ import { alignSpans } from "../world/spanGrade";
 import { suspensionBridge } from "../world/suspensionBridge";
 import * as THREE from "three";
 import type { Road } from "../world/roads";
-import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeStranded, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
+import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeJob, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
 import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { CHARACTERS, makeCharacter, steerCharacter } from "../region/characters";
@@ -91,7 +92,7 @@ import { usableAirfield } from "../world/usableAirfield";
 import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pubs";
 import { CRIME } from "../combat/wanted";
 import { type Mind, treeFor } from "../npc/dialogue";
-import { type Building, parseBuildings } from "../world/buildings";
+import { type Building, parseBuildings, parseBuildingsJob } from "../world/buildings";
 import { clearToWalls } from "../world/fitout";
 import { doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "../world/interiors";
 import { type Plan, floorUnder } from "../world/storeys";
@@ -122,7 +123,7 @@ import { coast, driveStep } from "../player/drive";
 import { buildCarMesh, driverPlace, turnCarWheels, setCarPaint, setCarShape } from "../player/carMesh";
 import { nitroFov, showNitro } from "../player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor } from "../player/carKinds";
-import { type RoadIndex, buildRoadIndex, onRoad } from "../world/roadIndex";
+import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "../world/roadIndex";
 import { PACKS, region, walkingStart } from "../region/active";
 
 export { look };
@@ -358,10 +359,12 @@ let you:
 let bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean; key?: string; home?: { x: number; z: number } }[] = [];
 /** The bicycles and motorbikes parked on the roads held (each road's own, by its id, as the web game's): those of
  * roads come added, those of roads gone taken away unless ridden or moved from where they were parked. */
-function placeBikesNow(roads: Road[], ground: (x: number, z: number) => number): void {
+function* placeBikes(roads: Road[], ground: (x: number, z: number) => number): Job {
   const want = new Map<string, { b: { x: number; z: number; heading: number }; motor: boolean }>();
-  for (const b of bikesByRoad(roads, BIKES_PER_KM, 11)) want.set(b.key, { b, motor: false });
-  for (const b of bikesByRoad(roads, MOTORBIKES / 525, MOTORBIKE_SEED)) want.set(`m:${b.key}`, { b, motor: true });
+  yield* batches(roads, 20, (some) => {
+    for (const b of bikesByRoad(some, BIKES_PER_KM, 11)) want.set(b.key, { b, motor: false });
+    for (const b of bikesByRoad(some, MOTORBIKES / 525, MOTORBIKE_SEED)) want.set(`m:${b.key}`, { b, motor: true });
+  });
   for (let i = bikes.length - 1; i >= 0; i--) {
     const k = bikes[i];
     const parked = k.key && k.home && k.mesh.visible && k.x === k.home.x && k.z === k.home.z;
@@ -376,6 +379,7 @@ function placeBikesNow(roads: Road[], ground: (x: number, z: number) => number):
     mesh.rotation.set(0, b.heading, motor ? STAND_LEAN : 0.25); // leaning on its stand
     movers.add(mesh);
     bikes.push({ x: b.x, z: b.z, heading: b.heading, mesh, ...(motor ? { motor: true } : {}), key, home: { x: b.x, z: b.z } });
+    yield;
   }
 }
 
@@ -661,6 +665,7 @@ export function mapRoadLabels(cx: number, cz: number, range: number, size: numbe
 
 /** Each frame: cleared when you're there; the way there worked out again when it wants it. */
 let wayFlown = false; // the way drawn is the straight one, flying
+let waySearch: { to: { x: number; z: number }; job: ReturnType<typeof routeJob> } | undefined;
 function followWaypoint(you: { x: number; z: number }, dt: number, say: (text: string) => void, flying = false) {
   wayYou = { x: you.x, z: you.z };
   wayClock += dt;
@@ -678,16 +683,29 @@ function followWaypoint(you: { x: number; z: number }, dt: number, say: (text: s
   else if (due === "road") {
     wayAt = wayClock;
     wayGraph = graph;
-    wayRoute = routePoints(graph ? routeBetween(graph, you, waypoint) : undefined, you, waypoint);
+    if (!graph) wayRoute = routePoints(undefined, you, waypoint);
+    else if (waySearch?.to !== waypoint) waySearch = { to: waypoint, job: routeJob(graph, wayYou, waypoint) };
   }
   wayFlown = due === "straight";
+  // (the way worked out a millisecond or two a frame, the last one drawn meanwhile: all at once, across a county's
+  // roads, it held the game up every time you strayed from it)
+  const until = Date.now() + 2;
+  while (waySearch && Date.now() < until) {
+    const step = waySearch.job.next();
+    if (!step.done) continue;
+    if (waySearch.to === waypoint && !wayFlown) wayRoute = routePoints(step.value, you, waypoint);
+    waySearch = undefined;
+  }
 }
 
 /** The traffic and the roads, once the town's made (for taking cars, and the car's grip on the road). */
 let town: { traffic: ReturnType<typeof createTraffic>; roadIndex: RoadIndex } | undefined;
 /** The town's roads given again (a sector come or gone): set once the town's made. */
-let townSetRoads: (roads: Road[]) => Generator<void> = function* () {};
-let townRefresh: Generator<void> | undefined;
+let townSetRoads: (roads: Road[]) => Job = function* () {};
+/** The squares held having changed: everything that uses them brought up to date, a little a frame (sectorWork). */
+let refresh: Job | undefined;
+/** The buses and coaches due out, their ways still being worked out. */
+const outings: Job[] = [];
 let ramming = false; // driving an indestructible car (God Mode): it rams the traffic (ramTraffic), the traffic isn't solid to it
 
 /** Things that move, drawn by the port: built from the web game's own models (your figure, your car). */
@@ -959,7 +977,8 @@ export function setSectors(json: string, radius: number): number {
   const j = JSON.parse(json) as { size: number; list: Sector[] };
   sectorCentre = undefined;
   stagedSectors.clear();
-  townRefresh = undefined;
+  refresh = undefined;
+  letGo.length = 0;
   sectorSet = new SectorSet(j.size, j.list, radius);
   // the held sectors' indices, empty till the first comes
   obstacles = buildObstacleIndex([], SECTOR_BUCKET);
@@ -993,7 +1012,7 @@ export function sectorUpdate(x: number, z: number): string {
 }
 /**
  * A sector's footprints filed in the held indices a slice at a time (step: how many; true once all are): a big
- * sector's 160,000 footprints take a second, too long for one frame. undo takes out those filed so far.
+ * sector's 160,000 footprints take a second, too long for one frame. undoStep takes out those filed, as slowly.
  */
 export function sectorIndexer(h: HeldSector, held: HeldIndices) {
   const { footprints: f, built, fenced, tops = [], bottoms } = h;
@@ -1017,14 +1036,17 @@ export function sectorIndexer(h: HeldSector, held: HeldIndices) {
       k = b;
       return k >= f.length;
     },
-    undo(): void {
-      const p = parts(0, k);
+    /** The last `count` of those filed taken out again; true once none are left. */
+    undoStep(count: number): boolean {
+      const from = Math.max(0, k - count);
+      const p = parts(from, k);
       removeFromIndex(held.all, p.part);
       for (const fp of p.fences) held.fences.delete(fp);
       removeTops(held.tops, p.mine);
       removeFromIndex(held.grounded, p.grounded);
       for (const fp of p.mine) held.spans.delete(fp);
-      k = 0;
+      k = from;
+      return k === 0;
     },
   };
 }
@@ -1032,6 +1054,8 @@ export function sectorIndexer(h: HeldSector, held: HeldIndices) {
 /** Each sector read, and how far its footprints are filed (sectorWork files them, a slice at a time). */
 const sectorJobs = new Map<string, ReturnType<typeof sectorIndexer>>();
 const pendingSectors = new Map<string, HeldSector>();
+/** The sectors gone, their footprints still being taken out of the indices. */
+const letGo: ReturnType<typeof sectorIndexer>[] = [];
 const decoding = new Map<string, Generator<void, HeldSector>>();
 function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string, buildingsJson: string, at?: At): Generator<void, HeldSector> {
   const geometry = yield* solidSlices(solids);
@@ -1040,12 +1064,14 @@ function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string
   yield;
   const roads = JSON.parse(roadsJson || "[]");
   yield;
-  const buildings = (JSON.parse(buildingsJson || "{}") as { buildings?: unknown[] }).buildings ?? [];
+  let buildings = (JSON.parse(buildingsJson || "{}") as { buildings?: unknown[] }).buildings ?? [];
   if (at) {
     moveFootprints(geometry.footprints, at);
     yield;
     moveSector({ decks, roads, buildings }, at);
+    yield;
   }
+  buildings = yield* parseBuildingsJob({ buildings });
   return { ...geometry, decks, roads, buildings };
 }
 let sectorsReady = false;
@@ -1066,8 +1092,12 @@ export function sectorWork(ms: number): boolean {
   const until = Date.now() + (ms > 0 ? ms : Infinity);
   // Finish one snapshot before publishing the next. Each subsystem swaps
   // its complete index, without rebuilding every system in the same frame.
-  while (townRefresh) {
-    if (townRefresh.next().done) townRefresh = undefined;
+  while (refresh) {
+    if (refresh.next().done) refresh = undefined;
+    if (ms > 0 && Date.now() >= until) return false;
+  }
+  while (letGo.length) {
+    if (letGo[0].undoStep(ms > 0 ? 64 : 2048)) letGo.shift();
     if (ms > 0 && Date.now() >= until) return false;
   }
   for (const [key, decoder] of decoding) {
@@ -1084,7 +1114,7 @@ export function sectorWork(ms: number): boolean {
   for (const [key, h] of pendingSectors) {
     const job = sectorJobs.get(key)!;
     let done = false;
-    while (!done && Date.now() < until) done = job.step(ms > 0 ? 512 : 2048);
+    while (!done && Date.now() < until) done = job.step(ms > 0 ? 64 : 2048);
     if (!done) return false;
     pendingSectors.delete(key);
     heldSectors.set(key, h);
@@ -1097,7 +1127,8 @@ export function sectorWork(ms: number): boolean {
 export function dropSector(key: string): void {
   stagedSectors.delete(key);
   decoding.delete(key);
-  sectorJobs.get(key)?.undo();
+  const filed = sectorJobs.get(key);
+  if (filed) letGo.push(filed);
   sectorJobs.delete(key);
   pendingSectors.delete(key);
   if (heldSectors.delete(key)) sectorsReady = true;
@@ -1108,22 +1139,27 @@ export function mergeSectors(held: HeldSector[]): { solids: Solids; decks: Recor
   const rest = held.flatMap((h) => h.footprints.slice(h.built + h.fenced));
   return {
     solids: { footprints: [...built, ...fences, ...rest], built: built.length, fenced: fences.length, tops: held.flatMap((h) => (h.tops ?? []).slice(0, h.built)), bottoms: held.flatMap((h) => h.bottoms.slice(0, h.built)) },
-    ...mergeScenery(held),
+    ...finish(mergeScenery(held)),
   };
 }
 
 // The running game already maintains spatial indices incrementally. Avoid
 // copying every footprint and roof height on each sector boundary.
-function mergeScenery(held: HeldSector[]) {
+function* mergeScenery(held: HeldSector[]): Job<{ decks: Record<string, number[]>; buildings: unknown[]; roads: Road[] }> {
   const decks: Record<string, number[]> = {};
   // (a loop, not push(...v): QuickJS takes at most 65,535 arguments in a call)
   for (const h of held)
     for (const [k, v] of Object.entries(h.decks)) {
       const into = (decks[k] ??= []);
-      for (const x of v) into.push(x);
+      yield* batches(v, 4000, (some) => {
+        for (const x of some) into.push(x);
+      });
     }
   const roads = new Map<string, Road>();
-  for (const h of held) for (const r of h.roads) if (!roads.has(r.id)) roads.set(r.id, r);
+  for (const h of held)
+    yield* batches(h.roads, 1000, (some) => {
+      for (const r of some) if (!roads.has(r.id)) roads.set(r.id, r);
+    });
   return {
     decks,
     buildings: held.flatMap((h) => h.buildings),
@@ -1134,10 +1170,22 @@ function mergeScenery(held: HeldSector[]) {
 /** The held sectors, merged and handed to everything that uses them (after any added or dropped). */
 export function relayerSectors(tileSize: number): void {
   void tileSize; // (the solids' indices are merged a sector at a time, as they come and go: sectorWork, dropSector)
-  const m = mergeScenery([...heldSectors.values()]);
-  setDecks(m.decks);
-  setBuildings({ buildings: m.buildings });
-  if (townPeople) townRefresh = townSetRoads(m.roads);
+  refresh = bringUpToDate([...heldSectors.values()]);
+  if (townPeople) return; // (a little a frame, by sectorWork)
+  finish(refresh); // (before the first frame: there's nothing to hold up yet)
+  refresh = undefined;
+}
+/** Each part swapped for its new whole once that's made: at no pause is one half old and half new. */
+function* bringUpToDate(held: HeldSector[]): Job {
+  const m = yield* mergeScenery(held);
+  const next = yield* decksJob(m.decks);
+  alignSpans(next.road, region().suspensionSpans);
+  decks = next;
+  yield;
+  buildings = m.buildings as Building[]; // (read as each sector came: sectorSlices)
+  pubNames = pubNamesOf(buildings);
+  yield;
+  if (townPeople) yield* townSetRoads(m.roads);
   else townRoads = m.roads;
 }
 
@@ -3073,7 +3121,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
     placedWhereItStands(bridge);
     movers.add(bridge);
   }
-  placeBikesNow(roads, ground);
+  finish(placeBikes(roads, ground));
   // the lamps' pools of light after dark (the web game's textured ones, as rings: lampPools.ts)
   const pools = createLampPools((o) => movers.add(o), ground);
   pools.setRoads(roads);
@@ -3134,18 +3182,14 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
     townRoads = next;
     buildReservoirZone();
     yield;
-    people.setRoads(next);
+    yield* people.setRoadsJob(next);
     resetHospitals(); // (the sectors held changed: their hospitals with them)
     yield;
-    traffic.setRoads(next);
-    yield;
-    placeBikesNow(next, ground);
-    yield;
-    pools.setRoads(next);
-    yield;
-    loot?.hold(next, buildings, (b) => floorLevel(b as Building, floorAt)); // (and what lies on them, and in their houses)
-    yield;
-    town = { traffic, roadIndex: buildRoadIndex(next, 256) };
+    yield* traffic.setRoadsJob(next);
+    yield* placeBikes(next, ground);
+    yield* pools.setRoadsJob(next);
+    if (loot) yield* loot.holdJob(next, buildings, (b) => floorLevel(b as Building, floorAt)); // (and what lies on them, and in their houses)
+    town = { traffic, roadIndex: yield* roadIndexJob(next, 256) };
   };
 
   let clockSeconds = 0;
@@ -3237,13 +3281,15 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
         // what's due goes out; a coach by road for each one cancelled
         // (the signals work from where you are: the train you're riding, else you; signalling.ts, as the web game's)
         const viewer = riding ? trainService.pose(riding.train, 0) : you?.controls.player();
-        for (const { svc, minutesIn } of trainService.dispatch(skyClock.day ?? 0, skyClock.minutes, viewer)) if (minutesIn < 30 && railway) coaches?.send(railway.stations, svc.dir, svc.id);
+        for (const { svc, minutesIn } of trainService.dispatch(skyClock.day ?? 0, skyClock.minutes, viewer)) if (minutesIn < 30 && railway) if (coaches) outings.push(coaches.sendViaJob(svc.dir === 1 ? railway.stations : [...railway.stations].reverse(), svc.id, false));
         // the regular bus, both ways every hour (only what's just due, as the web game's)
         if (coaches && busRoute.length > 1) {
           if (busesSentTo < 0 || skyClock.minutes < busesSentTo || skyClock.minutes - busesSentTo > 30) busesSentTo = skyClock.minutes;
-          for (const b of busesDue(skyClock.day ?? 0, busesSentTo, skyClock.minutes)) coaches.sendVia(b.dir === 1 ? busRoute : [...busRoute].reverse(), b.id, true);
+          for (const b of busesDue(skyClock.day ?? 0, busesSentTo, skyClock.minutes)) outings.push(coaches.sendViaJob(b.dir === 1 ? busRoute : [...busRoute].reverse(), b.id, true));
           busesSentTo = skyClock.minutes;
         }
+        // (their ways worked out a millisecond or two a frame, one after another)
+        for (const until = Date.now() + 2; outings.length && Date.now() < until; ) if (outings[0].next().done) outings.shift();
         const arrivedAt = coaches?.step(dt);
         // on the bus: off by the kerb at the next stop
         if (onBus !== undefined && coaches && you) {
@@ -3435,9 +3481,9 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
     graph,
     /** The roads given again (a sector come or gone): the walk network changed by them, everyone left where they
      * are (anyone whose own path is gone put on the nearest still there). */
-    setRoads(next: Road[]) {
-      network.setRoads(next);
-      rehomeStranded(peds, graph, network.nearest);
+    *setRoadsJob(next: Road[]): Job {
+      yield* network.setRoadsJob(next);
+      yield* rehomeJob(peds, graph, network.nearest);
     },
     dealers,
     corners,
