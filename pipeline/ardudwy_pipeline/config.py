@@ -16,6 +16,8 @@ class WorldConfig:
     backdrop_samples: int
     # Rectangles (e_min, n_min, e_max, n_max) the detailed tiles cover; empty means the bounds
     areas: tuple[tuple[int, int, int, int], ...] = ()
+    # The worlds this one is joined to (their region ids, beside it in regions/): tiles they have are left to them
+    beside: tuple["WorldConfig", ...] = ()
 
 
 def load_config(path: Path) -> WorldConfig:
@@ -30,4 +32,5 @@ def load_config(path: Path) -> WorldConfig:
         backdrop_spacing=raw["backdrop_spacing"],
         backdrop_samples=raw["backdrop_samples"],
         areas=tuple(tuple(a) for a in raw.get("areas", [])),
+        beside=tuple(load_config(path.parent.parent / other / path.name) for other in raw.get("beside", [])),
     )

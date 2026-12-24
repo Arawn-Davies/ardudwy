@@ -34,17 +34,23 @@ def slice_tiles(cfg: WorldConfig) -> list[tuple[int, int]]:
         tx0, tz0 = math.floor(x_min / s), math.floor(z_min / s)
         tx1, tz1 = math.ceil(x_max / s) - 1, math.ceil(z_max / s) - 1
         tiles.update((tx, tz) for tz in range(tz0, tz1 + 1) for tx in range(tx0, tx1 + 1))
+    for other in cfg.beside:
+        if (other.origin_e, other.origin_n, other.tile_size) != (cfg.origin_e, cfg.origin_n, s):
+            raise ValueError("a world beside another must have the same origin and tiles as it")
+        tiles.difference_update(slice_tiles(other))
     return sorted(tiles, key=lambda t: (t[1], t[0]))
 
 
-_tile_sets: dict[int, frozenset] = {}
+# (by the config's id, the config kept with it: a freed one's id is given to the next)
+_tile_sets: dict[int, tuple[WorldConfig, frozenset]] = {}
 
 
 def on_tiles(x: float, z: float, cfg: WorldConfig, margin: float = 4.0) -> bool:
     """Whether (x, z) lies on the detailed tiles, at least `margin` metres from their outer edge."""
-    tiles = _tile_sets.get(id(cfg))
-    if tiles is None:
-        tiles = _tile_sets[id(cfg)] = frozenset(slice_tiles(cfg))
+    held = _tile_sets.get(id(cfg))
+    if held is None:
+        held = _tile_sets[id(cfg)] = (cfg, frozenset(slice_tiles(cfg)))
+    tiles = held[1]
     s = cfg.tile_size
     m = max(0.0, margin - 1e-6)  # exactly `margin` from the edge still counts
     return all(

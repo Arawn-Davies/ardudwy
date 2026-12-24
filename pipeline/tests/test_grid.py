@@ -84,3 +84,27 @@ def test_a_line_running_off_the_tiles_and_back_is_split_into_the_parts_on_them()
     assert 240 < runs[0][-1][0] <= 252
     assert 1028 <= runs[1][0][0] < 1040
     assert runs[1][-1] == (1270.0, 128.0)
+
+
+def test_a_world_beside_another_leaves_out_the_tiles_it_already_has(tmp_path):
+    from ardudwy_pipeline.config import load_config
+
+    def pack(name, bounds_e, origin_e, beside=""):
+        (tmp_path / name).mkdir()
+        path = tmp_path / name / "region.toml"
+        path.write_text(
+            f"origin_e = {origin_e}\norigin_n = 331250\ntile_size = 256\nbounds_e = {bounds_e}\nbounds_n = [331000, 331250]\n"
+            f"backdrop_spacing = 100\nbackdrop_samples = 801\n{beside}"
+        )
+        return load_config(path)
+
+    first = pack("first", [258100, 259000], 258100)
+    alone = pack("alone", [258800, 259600], 258100)
+    beside = pack("beside", [258800, 259600], 258100, 'beside = ["first"]\n')
+    assert (3, 0) in slice_tiles(first) and (3, 0) in slice_tiles(alone)
+    assert slice_tiles(beside) == [t for t in slice_tiles(alone) if t not in slice_tiles(first)] == [(4, 0), (5, 0)]
+    # (their tiles must be the same squares)
+    import pytest
+
+    with pytest.raises(ValueError, match="same origin"):
+        slice_tiles(pack("askew", [258800, 259600], 258200, 'beside = ["first"]\n'))
