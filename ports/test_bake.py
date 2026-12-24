@@ -31,6 +31,7 @@ class IncrementalBake(unittest.TestCase):
         """The bundle's sources by hash, as the vite build leaves them."""
         at = dict(map=str(self.vector), world="src/world/world.ts", picture="ports/core/js/mapRaster.ts", other="regions/other/index.ts")
         bake.DEPS.write_text(json.dumps({at[k]: v for k, v in hashes.items()}))
+        bake.JOINED.write_text(json.dumps([at["picture"]]))
 
     def keys(self):
         return bake.inputs(self.world, "test", self.extras, "desktop")
@@ -75,6 +76,9 @@ class IncrementalBake(unittest.TestCase):
         self.assertEqual(now["blocks"], was["blocks"])
         self.assertNotEqual(now["code"], was["code"])  # (the whole map's picture is made again)
         self.code(world="2", picture="1", map="1", other="1")
+        self.assertNotEqual(self.keys()["geometry"]["blocks"], was["blocks"])
+        self.code(world="1", picture="2", map="1", other="1")
+        bake.JOINED.unlink()  # (not known: taken to reach every block)
         self.assertNotEqual(self.keys()["geometry"]["blocks"], was["blocks"])
 
     def test_only_whole_matching_blocks_survive_a_retry(self):

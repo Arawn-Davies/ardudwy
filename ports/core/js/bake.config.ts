@@ -4,6 +4,10 @@ import { createHash } from "node:crypto";
 import { defineConfig, minifySync } from "vite";
 import { relative, resolve } from "node:path";
 
+// the bake's own code for the whole map once its blocks are done (bake.ts, JOIN): no block is made of it, nor of what
+// only it uses
+const JOIN = ["mapPng.ts", "mapRaster.ts", "solidsFile.ts", "bakeShards.ts", "joinSectors.ts"].map((f) => resolve(import.meta.dirname, f));
+
 export default defineConfig({
   plugins: [{
     name: "bake-dependencies",
@@ -23,6 +27,16 @@ export default defineConfig({
       }
       mine["node_modules"] = hash(packages);
       this.emitFile({ type: "asset", fileName: "bake-inputs.json", source: JSON.stringify(mine) });
+      // (what's reached without going through those, a block may be made of)
+      const blocks = new Set<string>(), todo = [resolve(import.meta.dirname, "bake.ts")];
+      for (let id = todo.pop(); id; id = todo.pop()) {
+        if (blocks.has(id) || JOIN.includes(id)) continue;
+        blocks.add(id);
+        const m = this.getModuleInfo(id);
+        todo.push(...(m?.importedIds ?? []), ...(m?.dynamicallyImportedIds ?? []));
+      }
+      const reached = new Set([...blocks].map((id) => relative(process.cwd(), id.split("?")[0])));
+      this.emitFile({ type: "asset", fileName: "bake-join.json", source: JSON.stringify(Object.keys(mine).filter((f) => f !== "node_modules" && !reached.has(f))) });
     },
   }],
   publicDir: false,

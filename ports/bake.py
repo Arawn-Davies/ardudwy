@@ -21,8 +21,8 @@ BUNDLE = BUILD / "bake.mjs"
 DEPS = BUILD / "bake-inputs.json"
 STATE = ".bake.json"
 MAP_CODE = {"ports/core/js/mapShapes.ts", "ports/core/js/mapVector.ts"}
-# what only the join uses (the whole map's picture and solids): a change there bakes no block again
-JOIN_CODE = {"ports/core/js/mapPng.ts", "ports/core/js/mapRaster.ts", "ports/core/js/solidsFile.ts", "ports/core/js/bakeShards.ts"}
+# what only the join uses (bake.config.ts lists it: the whole map's picture, its sectors): a change there bakes no block again
+JOINED = BUILD / "bake-join.json"
 TARGETS = ("geometry", "map", "textures", "places")
 
 
@@ -52,6 +52,7 @@ def stamp(path):
 def inputs(world, region, extras, target):
     # Vite supplies each source's hash, of its code as the bundle has it (bake.config.ts). Stat the large data files.
     code = {name: h for name, h in read(DEPS).items() if not name.startswith("regions/") or name.startswith(f"regions/{region}/")}
+    joined = set(read(JOINED))
     places = world / "places.json"
     ignore = {world / "map.png", world / ".map.png.tmp"}
     if target == "desktop":
@@ -59,7 +60,7 @@ def inputs(world, region, extras, target):
     data = digest(sorted((str(p), stamp(p)) for p in files(world) if p not in ignore))
     common = dict(region=region, target=target, world=data,
                   code=digest({k: v for k, v in code.items() if k not in MAP_CODE}))
-    geometry = dict(common, blocks=digest({k: v for k, v in code.items() if k not in MAP_CODE | JOIN_CODE}), scenery=stamp(extras) if extras.exists() else None, part=os.getenv("ARDUDWY_PACK_PART"))
+    geometry = dict(common, blocks=digest({k: v for k, v in code.items() if k not in MAP_CODE and k not in joined}), scenery=stamp(extras) if extras.exists() else None, part=os.getenv("ARDUDWY_PACK_PART"))
     textures = digest(sorted((str(p), stamp(p)) for p in files(Path("public/textures"))))
     return dict(geometry=geometry, map=dict(common, shapes=digest([code.get(k) for k in sorted(MAP_CODE)])),
                 places=dict(names=stamp(places) if places.is_file() else None),

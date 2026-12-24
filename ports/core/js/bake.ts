@@ -18,8 +18,6 @@ import { createInterface } from "node:readline";
 import { deflate, deflateSync } from "node:zlib";
 import * as THREE from "three";
 import { polyfill } from "../../../src/shared/portWorld";
-import { SOLID_CHUNK, buildObstacleIndex, insideAny } from "../../../src/world/obstacles";
-import { walkWalls } from "../../../src/npc/pedestrians";
 import { inTowns, terrainLevels } from "./switchTerrain";
 import { parseManifest } from "../../../src/world/manifest";
 import { tileOrigin } from "../../../src/world/tileGrid";
@@ -27,13 +25,12 @@ import { tileExtent } from "../../../src/world/tileExtent";
 import { SEA_LEVEL } from "../../../src/shared/look";
 import { TRIM_RANGE, loadWorld } from "../../../src/world/world";
 import { publicLand } from "../../../src/world/publicLand";
-import { worldSolidParts, worldSolids } from "../../../src/world/worldSolids";
 import { decksToJson } from "../../../src/world/bridges";
 import { hasRailway, parseRailway, trackAt, trimRailway } from "../../../src/world/railway";
 import { encodePng } from "./mapPng";
 import { rasterMap } from "./mapRaster";
 import { writeMapShapes } from "./mapShapes";
-import { encodeSolids } from "./solidsFile";
+import { plainBuilding, writeSectors, writeSolids } from "./joinSectors";
 import type { Chunk } from "../../../src/world/chunks";
 import { ChunkList, free } from "../../../src/world/chunks";
 import { LOOKS, type Look, lookOf } from "../../../src/world/materials";
@@ -712,22 +709,10 @@ for (const [k, t] of manifest.tiles.entries()) {
 }
 console.log(`floor: ${manifest.tiles.length - late} tiles from the walks, ${late} after`);
 
-// everything solid (buildings, walls, fences, hedges, trunks, lampposts): a u32 count, then each
-// footprint as a u32 number of values and that many f32 x, z pairs
-{
-  const solids = worldSolids(world, manifest.tileSize);
-  // (and at the end, how many of them come first as the buildings and the castle: world.solid, for the walk
-  // network to keep its paths out of; a reader that doesn't know it stops before it)
-  // (then the tops of those buildings and the castle's cells, f32 each: what an aircraft flies into)
-  // (then where those blocks' masonry starts, for the few that don't start at the ground: a u32 count, then a
-  // u32 index and an f32 bottom each: the castle's passages, walked under their lintels)
-  const fenced = worldSolidParts(world, manifest.tileSize).fences.length;
-  const buf = encodeSolids(solids, world.solid.length, fenced, world.solidTops, world.solidBottoms);
-  writeFileSync(out + "solids.bin", new Uint8Array(buf));
-  // the decks, exactly (the bridges, the platforms): the floor grid's 2 m can't hold a footbridge 1.5 m wide
-  writeFileSync(out + "decks.json", JSON.stringify(decksToJson(world.decks())));
-  console.log(`solids: ${solids.length} footprints, ${(buf.byteLength / 1048576).toFixed(1)} MB`);
-}
+// everything solid, for a world without sectors (joinSectors.ts), and the decks, exactly (the bridges, the platforms):
+// the floor grid's 2 m can't hold a footbridge 1.5 m wide
+if (!manifest.sectors) writeSolids(out, world, manifest.tileSize);
+writeFileSync(out + "decks.json", JSON.stringify(decksToJson(world.decks())));
 
 // the map, as the web game's corner map draws it (land, water, roads, buildings, the railway): RGB,
 // deflated, with where it lies in map.json
@@ -767,71 +752,9 @@ writeFileSync(out + "roads-public.json", JSON.stringify(publicRoads));
 
 // the buildings as the world has them (each measured up from its floor, storeys.ts buildingOnFloor): the ports'
 // rooms and doors from the same heights as the walls they're drawn inside
-writeFileSync(out + "buildings.json", JSON.stringify({ buildings: world.buildings.map((b) => ({ id: b.id, kind: b.kind, name: b.name, base: b.base, top: b.top, floor: b.floor, ridge: b.ridge, points: b.points, door: b.door })) }));
+writeFileSync(out + "buildings.json", JSON.stringify({ buildings: world.buildings.map(plainBuilding) }));
 
-// The same, by sector of the map (the world's sectors: pipeline sectors.py), for the ports to hold only the sectors
-// near you: sectors/<sx>_<sz>/ the solids (by each one's middle, in the same order: the buildings and the castle,
-// the fences, the rest), the decks (by each segment's middle), the public roads (each whole in every sector it
-// touches), the buildings (by their middle), and the 2 m floor of the sector's tiles; sectors.json lists them.
-if (manifest.sectors) {
-  const S = manifest.sectors.size;
-  const keyOf = (x: number, z: number) => `${Math.floor(x / S)}_${Math.floor(z / S)}`;
-  const middle = (f: number[]) => {
-    let x = 0, z = 0;
-    const n = f.length / 2;
-    for (let i = 0; i < n; i++) (x += f[i * 2]), (z += f[i * 2 + 1]);
-    return keyOf(x / n, z / n);
-  };
-  // (a bin's solids as indices into solids, pushed in order: the buildings and the castle, the fences and the rest
-  // come in that order already. A county has tens of millions: an object each ran the heap out.)
-  type Bin = { solids: number[]; decks: Record<string, number[]>; roads: unknown[]; buildings: unknown[]; tiles: number[] };
-  const bins = new Map<string, Bin>();
-  const bin = (k: string) => {
-    let b = bins.get(k);
-    if (!b) bins.set(k, (b = { solids: [], decks: {}, roads: [], buildings: [], tiles: [] }));
-    return b;
-  };
-  for (const [sx, sz] of manifest.sectors.list) bin(`${sx}_${sz}`);
-  const solidParts = worldSolidParts(world, manifest.tileSize);
-  const solids = [...solidParts.buildings, ...solidParts.fences, ...solidParts.rest];
-  const built = world.solid.length, fenced = solidParts.fences.length;
-  solids.forEach((f, k) => bin(middle(f)).solids.push(k));
-  for (const [kind, v] of Object.entries(decksToJson(world.decks())))
-    for (let i = 0; i + 6 < v.length; i += 7) {
-      const b = bin(keyOf((v[i] + v[i + 2]) / 2, (v[i + 1] + v[i + 3]) / 2));
-      (b.decks[kind] ??= []).push(...v.slice(i, i + 7));
-    }
-  // (each road's walls worked out now, against the buildings and the castle down to the ground, as the game's walk
-  // network has them: the ports' network then asks nothing as sectors come)
-  const grounded = buildObstacleIndex(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity), SOLID_CHUNK);
-  for (const road of publicRoads) {
-    const r = { ...road, walls: walkWalls(road, (x, z) => insideAny(x, z, grounded)) };
-    const keys = new Set<string>();
-    const p = r.points;
-    for (let i = 0; i + 3 < p.length; i += 2) {
-      const n = Math.max(1, Math.ceil(Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) / 16));
-      for (let k = 0; k <= n; k++) keys.add(keyOf(p[i] + ((p[i + 2] - p[i]) * k) / n, p[i + 1] + ((p[i + 3] - p[i + 1]) * k) / n));
-    }
-    for (const k of keys) bin(k).roads.push(r);
-  }
-  for (const b of world.buildings) bin(middle(b.points)).buildings.push({ id: b.id, kind: b.kind, name: b.name, base: b.base, top: b.top, floor: b.floor, ridge: b.ridge, points: b.points, door: b.door });
-  manifest.tiles.forEach((t, k) => bin(keyOf((t.tx + 0.5) * manifest.tileSize, (t.tz + 0.5) * manifest.tileSize)).tiles.push(k));
-  for (const [key, b] of bins) {
-    const dir = `${out}sectors/${key}/`;
-    mkdirSync(dir, { recursive: true });
-    const nBuilt = b.solids.filter((k) => k < built).length, nFenced = b.solids.filter((k) => k >= built && k < built + fenced).length;
-    writeFileSync(dir + "solids.bin", new Uint8Array(encodeSolids(b.solids.map((k) => solids[k]), nBuilt, nFenced, b.solids.map((k) => world.solidTops[k] ?? 0), b.solids.map((k) => world.solidBottoms[k] ?? -Infinity))));
-    writeFileSync(dir + "decks.json", JSON.stringify(b.decks));
-    writeFileSync(dir + "roads-public.json", JSON.stringify(b.roads));
-    writeFileSync(dir + "buildings.json", JSON.stringify({ buildings: b.buildings }));
-    const own = new Uint16Array(b.tiles.length * per * per);
-    b.tiles.forEach((k, i) => own.set(floor.subarray(k * per * per, (k + 1) * per * per), i * per * per));
-    writeFileSync(dir + "floor.bin", new Uint8Array(own.buffer));
-    writeFileSync(dir + "sector.json", JSON.stringify({ tiles: b.tiles.map((k) => [manifest.tiles[k].tx, manifest.tiles[k].tz]) }));
-  }
-  writeFileSync(out + "sectors.json", JSON.stringify({ size: S, list: [...bins.keys()].map((k) => k.split("_").map(Number)) }));
-  console.log(`sectors: ${bins.size}`);
-}
+if (manifest.sectors) writeSectors({ out, ...manifest.sectors, tiles: manifest.tiles, tileSize: manifest.tileSize, world, publicRoads, floor, per });
 
 // the rest the game reads (place names, the railway, the airfield), as they are
 for (const f of ["places.json", "railway.json", "airfield.json", "water.json"]) {
