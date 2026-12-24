@@ -51,9 +51,9 @@ describe("the tug: towing a stopped aircraft out to the end of the runway (tug.t
 test("calling the tug says what it's doing, or why not", async () => {
   const { callTug } = await import("./tug");
   expect(callTug({ x: 300, z: 0, heading: 0, speed: 0, grounded: true }, runway).tow).toBeDefined();
-  expect(callTug({ x: 300, z: 0, heading: 0, speed: 0, grounded: true }, runway).say).toMatch(/tug/);
-  expect(callTug({ x: 300, z: 0, heading: 0, speed: 20, grounded: true }, runway)).toEqual({ say: "Stop on the ground first, then call the tug." });
-  expect(callTug({ x: 300, z: 0, heading: 0, speed: 0, grounded: false }, runway)).toEqual({ say: "Stop on the ground first, then call the tug." });
-  expect(callTug({ x: TOW_REACH * 2, z: 0, heading: 0, speed: 0, grounded: true }, runway)).toEqual({ say: "There's no tug out here: it's the airfield's." });
-  expect(callTug({ x: 1, z: 0, heading: 0, speed: 0, grounded: true }, runway)).toEqual({ say: "You're at the end of the runway already." });
+  expect(callTug({ x: 300, z: 0, heading: 0, speed: 0, grounded: true }, runway).say).toMatch(/tow/);
+  expect(callTug({ x: 300, z: 0, heading: 0, speed: 20, grounded: true }, runway)).toEqual({ say: "Stop on the ground first" });
+  expect(callTug({ x: 300, z: 0, heading: 0, speed: 0, grounded: false }, runway)).toEqual({ say: "Stop on the ground first" });
+  expect(callTug({ x: TOW_REACH * 2, z: 0, heading: 0, speed: 0, grounded: true }, runway)).toEqual({ say: "No tug here" });
+  expect(callTug({ x: 1, z: 0, heading: 0, speed: 0, grounded: true }, runway)).toEqual({ say: "Already on the runway" });
 });

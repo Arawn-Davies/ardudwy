@@ -44,7 +44,7 @@ import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfte
 import { alarm, damage } from "./npc/behaviour";
 import { vehiclePose } from "./npc/traffic";
 import { createDryKeeper } from "./world/keepDry";
-import { BOATS, stepAshore } from "./boats/boat";
+import { stepAshore } from "./boats/boat";
 import { createBoats } from "./boats/boatSystem";
 import { type GroundWindow, WATER, addWaterLook, groundWindow, setGroundWindow, windowStale } from "./world/waterLook";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
@@ -505,7 +505,7 @@ async function start(): Promise<void> {
     const why = takeFallbackNote(sessionStorage);
     if (why !== undefined) {
       console.warn("ERYRI fell back to Classic:", why);
-      overlay.say(t("ERYRI couldn't start on this device, so the game is back on the Classic renderer."));
+      overlay.say(t("ERYRI won't run here · using Classic"));
     }
   }
   // A newer build ready? Say so quietly; never reload the page from under you.
@@ -773,7 +773,7 @@ async function start(): Promise<void> {
     // under a parachute: cut it away, as in GTA (and fall)
     if (controls.parachuting()) {
       controls.ditchParachute();
-      overlay.say("You cut away the parachute.");
+      overlay.say("Parachute gone");
       return true;
     }
     if (boating >= 0) {
@@ -783,20 +783,20 @@ async function start(): Promise<void> {
       boating = -1;
       controls.seatAt(undefined);
       controls.respawn(out.x, out.z, true);
-      overlay.say(out.swimming ? "You go over the side." : "You step ashore.");
+      overlay.say(out.swimming ? "Overboard" : "Ashore");
       return true;
     }
     if (controls.mode() === "pilot") {
       // climbing out: once it's stopped on the ground; in the air, bailing out under a parachute
       if (ownPlane.grounded && ownPlane.speed < 3) {
         controls.setPiloting(besideOwnPlane());
-        overlay.say("You climb out.");
+        overlay.say("Out");
       } else if (!ownPlane.grounded) {
         const side = besideOwnPlane();
         unpiloted.add(ownPlane); // it flies on without you, for a while
         controls.bailOut(side.x + (side.x - ownPlane.x), ownPlane.y - 2, side.z + (side.z - ownPlane.z));
-        overlay.say("You bail out! The parachute opens. (WASD to steer.)");
-      } else overlay.say("Stop it first.");
+        overlay.say("Parachute open");
+      } else overlay.say("Stop first");
       return true;
     }
     if (cycling && controls.mode() === "drive") {
@@ -812,7 +812,7 @@ async function start(): Promise<void> {
         boating = i;
         boatReach = 1;
         const kind = boats.list[i].boat.kind;
-        overlay.say(`In the ${BOATS[kind].name}. W/S: ${kind === "rowing" ? "row" : kind === "yacht" ? "sail" : "throttle"}, A/D: steer, E: get out.`);
+        overlay.say(`W/S ${kind === "rowing" ? "row" : kind === "yacht" ? "sail" : "throttle"} · A/D steer · E out`);
         return true;
       }
     }
@@ -842,7 +842,7 @@ async function start(): Promise<void> {
         }
         controls.enterCar();
         showBikeBody(true);
-        overlay.say(b.motor ? "On the motorbike. E to get off." : "On your bike. E to get off.");
+        overlay.say(b.motor ? "E to get off" : "E to get off");
         return true;
       }
     }
@@ -872,14 +872,14 @@ async function start(): Promise<void> {
         controls.parkCarAt(pose.x, pose.z, pose.heading);
         controls.enterCar();
         combat.report(CRIME.carTheft, pose.x, pose.z);
-        overlay.say("You haul the driver out and take the car.");
+        overlay.say("Car stolen");
         return true;
       }
     }
     if (nearOwnPlane()) {
       ownPlane = planeInReach()!.craft;
       controls.setPiloting();
-      overlay.say(`W/S throttle · ↑/↓ pitch · A/D roll and steer · Z/X rudder · G gear${AIRCRAFT[ownPlane.kind].hover ? " · T hover/jet mode" : ""} · E climbs out (bails out in the air)`);
+      overlay.say(`W/S throttle · arrows steer · A/D roll · G gear${AIRCRAFT[ownPlane.kind].hover ? " · T hover/jet" : ""} · E out`);
       return true;
     }
     const me = controls.player();
@@ -891,8 +891,8 @@ async function start(): Promise<void> {
     if (k !== undefined && k >= 0) {
       const t = trains[k].t;
       const to = nextStation({ ...t, along: t.along + t.dir * 2 });
-      if (pay(wallet, TRAIN_FARE)) overlay.say(`You buy a ticket (£${TRAIN_FARE.toFixed(2)}) and get on. Next stop: ${to?.name ?? "the end of the line"}.`);
-      else overlay.say(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`);
+      if (pay(wallet, TRAIN_FARE)) overlay.say(`Ticket £${TRAIN_FARE.toFixed(2)} · next stop: ${to?.name ?? "the end of the line"}`);
+      else overlay.say(`No ticket · next stop: ${to?.name ?? "the end of the line"}`);
       // (sat in the car you were beside: placed in your seat each frame, below)
       const me = controls.player();
       riding = { train: k, from: t.at ?? "", car: Math.max(0, carBeside([0, 1].map((c) => trainPose(k, c)), me.x, me.z)) };
@@ -902,8 +902,8 @@ async function start(): Promise<void> {
     const kb = onBus === undefined && !riding ? coachService.standingNear(me.x, me.z, 7) : undefined;
     if (kb !== undefined) {
       const to = coachService.nextStop(kb) ?? "the end of the route";
-      if (pay(wallet, BUS_FARE)) overlay.say(`You pay the driver (£${BUS_FARE.toFixed(2)}) and sit down. Next stop: ${to}.`);
-      else overlay.say(`The driver waves you on. Next stop: ${to}.`);
+      if (pay(wallet, BUS_FARE)) overlay.say(`Fare £${BUS_FARE.toFixed(2)} · next stop: ${to}`);
+      else overlay.say(`Free ride · next stop: ${to}`);
       onBus = kb;
       figure.visible = false;
       return true;
@@ -1493,15 +1493,14 @@ async function start(): Promise<void> {
   const skipRide = () => {
     const next = nextRideStop();
     const at = riding ? rail?.stations.find((st) => st.name === next) : busStops.find((st) => st.name === next);
-    if (!next || !at) return overlay.say("There's no stop ahead to skip to.");
-    if (!pay(wallet, SKIP_FARE)) return overlay.say(`Skipping ahead costs £${SKIP_FARE}: you've £${wallet.cash.toFixed(2)}.`);
-    const vehicle = riding ? "train" : coachService.coaches[onBus!]?.bus ? "bus" : "coach";
+    if (!next || !at) return overlay.say("No stop ahead");
+    if (!pay(wallet, SKIP_FARE)) return overlay.say(`Skipping costs £${SKIP_FARE} · you have £${wallet.cash.toFixed(2)}`);
     riding = undefined;
     onBus = undefined;
     controls.seatAt(undefined);
     figure.visible = true;
     controls.respawn(at.x, at.z);
-    overlay.say(`You skip the ride (£${SKIP_FARE}): ${next}. You get off the ${vehicle}.`);
+    overlay.say(`${next} · £${SKIP_FARE}`);
   };
   const boardableTrain = () => {
     if (!rail || riding || controls.mode() !== "walk") return undefined;
@@ -1816,7 +1815,7 @@ async function start(): Promise<void> {
       if (have.length === 0) return;
       const s = have[chosen % have.length];
       if (take(habit, s.id)) {
-        overlay.say(`You take the ${s.name.toLowerCase()}.`);
+        overlay.say(`${s.name} taken`);
         if (habit.warning) {
           overlay.say(habit.warning); // (close to overdosing)
           habit.warning = undefined;
@@ -1897,7 +1896,7 @@ async function start(): Promise<void> {
         const wake = hospitalWake() ?? nearbyStreet();
         leaveEverything();
         controls.respawn(wake.x, wake.z);
-        overlay.say(`You come round at ${wake.name}.`);
+        overlay.say(`Woke up at ${wake.name}`);
       });
   }
   // you start on your feet, on the ground (a new game, or one saved in the free camera came up flying in mid-air),
@@ -2021,7 +2020,7 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (e.code !== "Space" || e.repeat || boating < 0 || menu.isOpen()) return;
     const up = boats.toggleSail(boating);
-    if (up !== undefined) overlay.say(up ? "You set the sail." : "You take the sail down: under motor.");
+    if (up !== undefined) overlay.say(up ? "Sail up" : "Sail down · on the motor");
   });
   window.addEventListener("keydown", (e) => {
     if (e.code !== "Escape" || e.repeat) return;
@@ -2082,7 +2081,7 @@ async function start(): Promise<void> {
     if (wet(tx, tz)) {
       // in the sea or a lake: the nearest road instead
       const spot = roadSpots(publicRoads, x, z, 5000)[0];
-      if (!spot) return overlay.say("You can't go there.");
+      if (!spot) return overlay.say("Can't go there");
       tx = spot.x;
       tz = spot.z;
     }
@@ -2095,7 +2094,7 @@ async function start(): Promise<void> {
       controls.enterCar();
     } else controls.respawn(tx, tz);
     if (minimap.bigOpen()) minimap.toggleBig();
-    overlay.say(`You arrive at ${districtAt(places, tx, tz, Math.max(world.groundHeight(tx, tz), SEA_LEVEL))}.`);
+    overlay.say(`Arrived at ${districtAt(places, tx, tz, Math.max(world.groundHeight(tx, tz), SEA_LEVEL))}`);
   });
   // The command console: ` or / opens it
   const consoleUi = createConsole((line) =>
@@ -2162,8 +2161,8 @@ async function start(): Promise<void> {
     if (pointerWasLocked && !locked && !menu.isOpen() && !talk && !ordering && !minimap.bigOpen() && !consoleUi.isOpen()) openMenu(); // the map lets the mouse go to drag it
     pointerWasLocked = locked;
   });
-  window.addEventListener("gamepadconnected", (e) => overlay.say(`Controller connected: ${(e as GamepadEvent).gamepad.id}`));
-  window.addEventListener("gamepaddisconnected", () => overlay.say("Controller disconnected."));
+  window.addEventListener("gamepadconnected", () => overlay.say("Controller connected"));
+  window.addEventListener("gamepaddisconnected", () => overlay.say("Controller disconnected"));
   let padHeld = new Set<number>();
   // (marked: the pad's, not the keyboard's)
   const key = (code: string, down: boolean) => window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code, key: PAD_KEY }));
@@ -2351,7 +2350,7 @@ async function start(): Promise<void> {
       if (v === gfx.engine) return;
       gfx = { ...gfx, engine: v };
       applyGraphics();
-      overlay.say(t("Switching the renderer: reloading…"));
+      overlay.say(t("Reloading…"));
       setTimeout(() => location.reload(), 600);
     });
     ui.note("Enhanced environmental detail, physically based materials, cinematic lighting and improved vegetation. Requires more powerful graphics hardware.");
@@ -2369,7 +2368,7 @@ async function start(): Promise<void> {
       if (cycling) getOffBike();
       const at = ahead(5);
       controls.parkCarAt(at.x, at.z, at.heading);
-      return "A car, as ordered. E to get in.";
+      return "Car ready";
     }
     const plane = spawnPlane(wheelOut, me.x, me.z, h, kind);
     if (plane) return plane;
@@ -2380,14 +2379,14 @@ async function start(): Promise<void> {
       mesh.rotation.set(0, at.heading, STAND_LEAN);
       scene.add(mesh);
       bikes.push({ x: at.x, z: at.z, heading: at.heading, mesh, motor: true });
-      return "A motorbike. E to ride it.";
+      return "Motorbike ready";
     }
     const mesh = buildBikeMesh(bikeColourFor(at)); // (the paint it'll be ridden in)
     mesh.position.set(at.x, airGround(at.x, at.z), at.z);
     mesh.rotation.set(0, at.heading, 0.25);
     scene.add(mesh);
     bikes.push({ x: at.x, z: at.z, heading: at.heading, mesh });
-    return "A bicycle. E to ride it.";
+    return "Bike ready";
   };
   const buildGodMode = () =>
     menu.addSection("God Mode", (ui) =>
@@ -2411,7 +2410,7 @@ async function start(): Promise<void> {
           if (car) {
             car.damage = 0;
             burningSince = undefined;
-            overlay.say("Good as new.");
+            overlay.say("Repaired");
           }
         },
         teleport: {
@@ -2419,7 +2418,7 @@ async function start(): Promise<void> {
           go: (t) => {
             leaveEverything();
             controls.respawn(t.x, t.z);
-            overlay.say(`You arrive at ${t.name}.`);
+            overlay.say(`Arrived at ${t.name}`);
           },
         },
       }),
@@ -2536,7 +2535,7 @@ async function start(): Promise<void> {
           near = o;
         }
       }
-      if (!near) return overlay.say("There's nobody close enough to talk to.");
+      if (!near) return overlay.say("Nobody to talk to");
       const mind = { drunk: drunkWobble(drunk), on: habit.active.filter((h) => !h.down).map((h) => h.id) };
       talk = { who: -1, indoor: near, node: "start", tree: treeFor(near.speaker, near.seed, { mind }) };
       near.figure.group.rotation.y = Math.atan2(-(me.x - near.figure.group.position.x), -(me.z - near.figure.group.position.z)); // they turn to you
@@ -2655,7 +2654,7 @@ async function start(): Promise<void> {
       return true;
     }
     if (cycling) {
-      overlay.say(cycling.motor ? "Get off the motorbike first (E)." : "Get off the bike first (E).");
+      overlay.say(cycling.motor ? "Get off first (E)" : "Get off first (E)");
       return true;
     }
     const car = controls.car();
@@ -2680,10 +2679,10 @@ async function start(): Promise<void> {
       controls.bringCar();
       const car = controls.car();
       if (car) car.damage = 0;
-      overlay.say(`Repaired and delivered: £${DELIVER_COST}.`);
+      overlay.say(`Car delivered · £${DELIVER_COST}`);
     } else {
       controls.parkCarAt(CAR_POUND.x, CAR_POUND.z, CAR_POUND.heading);
-      overlay.say(`Repaired: £${COLLECT_COST}. It's waiting at the beach car park (the red square on the map).`);
+      overlay.say(`Car repaired · £${COLLECT_COST} · at the beach car park`);
     }
   };
   window.addEventListener("keydown", (e) => {
@@ -3056,7 +3055,7 @@ async function start(): Promise<void> {
       if (car && car.impact > 0) {
         if (controls.mode() === "drive" && car.impact > 10) {
           combat.hurt((car.impact - 10) * 6, combatClock, "A hard landing"); // a 25 m drop lands at about 22 m/s: badly hurt, not dead
-          if (car.impact > 14) overlay.say(car.impact > 22 ? "That landing nearly killed you." : "Oof. That was a hard landing.");
+          if (car.impact > 14) overlay.say(car.impact > 22 ? "Crash landing" : "Hard landing");
         }
         car.impact = 0;
       }
@@ -3105,7 +3104,7 @@ async function start(): Promise<void> {
         if (car.damage < 100 && burningSince !== undefined && burningSince >= 0) burningSince = undefined;
         if (car.damage >= 100 && burningSince === undefined) {
           burningSince = combatClock; // (game time: no going up behind the pause menu)
-          if (controls.mode() === "drive") overlay.say("The engine's caught fire. Get out!");
+          if (controls.mode() === "drive") overlay.say("Engine fire! Get out!");
         }
         if (burningSince !== undefined && burningSince >= 0 && combatClock - burningSince > 6) {
           explode(car.x, car.y, car.z, now / 1000);
@@ -3190,7 +3189,7 @@ async function start(): Promise<void> {
       leaveEverything();
       const woke = nearbyStreet();
       controls.respawn(woke.x, woke.z);
-      overlay.say(`You lost your grip. You come round in ${woke.name}, shaking.`);
+      overlay.say(`Lost your grip · woke up at ${woke.name}`);
     }
     {
       const nod = impairment.filter(); // nodding off: the view dims
@@ -3222,7 +3221,7 @@ async function start(): Promise<void> {
         smash();
         cheer(Math.max(4, pub.crowd.length + 3));
         pub.crowd.forEach((f, i) => i > 0 && f.cheer(true));
-        overlay.say(`CRASH. The barman drops a glass, and the whole of ${pub.name} roars: "WAHEYYYY!"`);
+        overlay.say(`Glass smashed: "WAHEYYYY!"`);
       }
       if (pub.dropped && pub.dropAt !== undefined && inFor > pub.dropAt + 3) pub.crowd.forEach((f) => f.cheer(false));
     }
@@ -3320,7 +3319,7 @@ async function start(): Promise<void> {
       // second apart at most: the road graph's search is a whole-graph one), or when the roads held change
       if (waypoint && arrived(waypoint, me)) {
         setWaypoint(undefined);
-        overlay.say(t("You've reached your waypoint."));
+        overlay.say(t("Waypoint reached"));
       } else if (waypoint) {
         // flying: straight there, every frame (no roads in the air); on the ground by road, and at once on landing
         const due = wayDue({ flying: controls.mode() === "pilot", flown: wayFlown, since: (now - wayAt) / 1000, strayed: now - wayAt > 1000 && strayed(wayRoute, me), roadsChanged: trafficSystem.driveGraph !== wayGraph });
@@ -3344,23 +3343,23 @@ async function start(): Promise<void> {
     const dealerLine =
       nearDealer === undefined
         ? ""
-        : `E: buy ${substance(dealerOffer(nearDealer)).name} from the dealer, £${PRICES[dealerOffer(nearDealer)]}${wallet.cash === 0 ? " (or one free with no cash)" : ""}`;
+        : `E: buy ${substance(dealerOffer(nearDealer)).name} · ${wallet.cash === 0 ? "free" : `£${PRICES[dealerOffer(nearDealer)]}`}`;
     const on = habit.active.map((a) => `${substance(a.id).name}${a.down ? " (coming down)" : ""} ${Math.ceil(a.left)}s`);
     overlay.setItems(
-      [have.length ? `Holding: ${have[chosen % have.length].name} ×${habit.stash[have[chosen % have.length].id]} (T to change, G to take)` : "", on.join(" · ")]
+      [have.length ? `${have[chosen % have.length].name} ×${habit.stash[have[chosen % have.length].id]} · T change · G take` : "", on.join(" · ")]
         .concat(dealerLine)
         .concat(drunk.units >= 0.5 ? `Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}` : "")
-        .concat(atBar() && !ordering ? "C: order at the bar" : "")
-        .concat(nearOwnPlane() ? "E: fly your aircraft" : "")
-        .concat(nearestBike() ? "E: ride the bicycle" : "")
-        .concat(controls.mode() === "walk" && !indoors && trafficPoses.some((p) => Math.hypot(p.x - controls.player().x, p.z - controls.player().z) < STEAL_REACH) ? "E: take the car (a crime if seen)" : "")
+        .concat(atBar() && !ordering ? "C: order" : "")
+        .concat(nearOwnPlane() ? "E: fly" : "")
+        .concat(nearestBike() ? "E: ride" : "")
+        .concat(controls.mode() === "walk" && !indoors && trafficPoses.some((p) => Math.hypot(p.x - controls.player().x, p.z - controls.player().z) < STEAL_REACH) ? "E: steal car" : "")
         .concat(controls.mode() === "walk" && zone.nearGate(controls.player().x, controls.player().z) ? zone.hint() : "")
         .concat((() => {
           const k = boardableTrain();
           const next = nextRideStop();
           if (k === undefined || k < 0) return riding ? `On the train${next ? ` · G: skip to ${next} (£${SKIP_FARE})` : ""}` : "";
           const t = trains[k].t;
-          return `E: board the train to ${nextStation({ ...t, along: t.along + t.dir * 2 })?.name ?? "the end of the line"} (£${TRAIN_FARE.toFixed(2)})`;
+          return `E: train to ${nextStation({ ...t, along: t.along + t.dir * 2 })?.name ?? "the end of the line"} · £${TRAIN_FARE.toFixed(2)}`;
         })())
         .concat((() => {
           if (onBus !== undefined) {
@@ -3371,7 +3370,7 @@ async function start(): Promise<void> {
           const me = controls.player();
           const k = coachService.standingNear(me.x, me.z, 7);
           if (k === undefined) return "";
-          return `E: get on the ${coachService.coaches[k].bus ? "bus" : "coach"} to ${coachService.nextStop(k) ?? "the end of the route"} (£${BUS_FARE.toFixed(2)})`;
+          return `E: ${coachService.coaches[k].bus ? "bus" : "coach"} to ${coachService.nextStop(k) ?? "the end of the route"} · £${BUS_FARE.toFixed(2)}`;
         })())
         .filter(Boolean)
         .map(t)
@@ -3590,7 +3589,7 @@ async function start(): Promise<void> {
       const me = controls.player();
       const stop = nearestStop(busStops, me.x, me.z, 6);
       const said = stop && stopEncounter(stop, clock.day ?? 0, clock.minutes, wallet, habit);
-      if (said) overlay.say(`${said}  ·  J for the timetable`);
+      if (said) overlay.say(`${said} · J: timetable`);
     }
 
     // the timetable: send out what's due; coaches for the cancelled ones
@@ -3620,7 +3619,7 @@ async function start(): Promise<void> {
           onBus = undefined;
           figure.visible = true;
           controls.respawn(x, z);
-          overlay.say(`${stopName ?? "The end of the route"}. You get off the ${c?.bus ? "bus" : "coach"}.`);
+          overlay.say(stopName ?? "End of the route");
         } else controls.respawn(c.mesh.position.x, c.mesh.position.z, true); // carried along in your seat
       }
       controls.setRideView(onBus !== undefined); // (behind and over the bus or coach, to see the road ahead)
@@ -3703,7 +3702,7 @@ async function start(): Promise<void> {
             controls.seatAt(undefined);
             figure.visible = true;
             controls.respawn(p.x + rx * side * 3.2, p.z + rz * side * 3.2);
-            overlay.say(`${ev.arrived}. You get off the train.`);
+            overlay.say(ev.arrived);
           } else {
             // sat in your seat in the car you boarded, carried with it; the camera inside it
             const car = carPose(tr.cars[riding.car]);
@@ -3720,7 +3719,7 @@ async function start(): Promise<void> {
             const az = me.z - p.z;
             if (Math.abs(ax * fx + az * fz) < CAR_LENGTH / 2 && Math.abs(-ax * fz + az * fx) < 1.8) {
               combat.hurt(100, combatClock, "Hit by a train");
-              overlay.say("You were hit by a train.");
+              overlay.say("Hit by a train");
             }
           }
         }
@@ -3740,7 +3739,7 @@ async function start(): Promise<void> {
           Object.assign(ownPlane, { x: p.x, z: p.z, heading: p.heading, speed: 0, throttle: 0 });
           if (p.done) {
             tow = undefined;
-            overlay.say("Lined up on the runway. Throttle up to take off.");
+            overlay.say("Ready for take-off");
           }
         }
         let ev = stepAircraft(ownPlane, tow ? { throttle: 0, pitch: 0, roll: 0, yaw: 0 } : controls.flightInput(dt), dt, airGround);
@@ -3750,8 +3749,8 @@ async function start(): Promise<void> {
         const into = !ownPlane.wrecked && obstacles && airTops && ownPlane.y < topNear(ownPlane.x, ownPlane.z, 2, airTops) ? resolve(ownPlane.x, ownPlane.z, 2, obstacles) : undefined;
         // (the sea at its usual level: a storm surge over the runway doesn't ditch it, it rolls through the flood)
         ev = meetObstacles(ownPlane, ev, into, (ev === "landed" || ownPlane.grounded) && !onDeck(ownPlane.x, ownPlane.z) && !!groundAt && waterSurface(ownPlane.x, ownPlane.z, groundAt(ownPlane.x, ownPlane.z), SEA_LEVEL, waterIndex) !== undefined);
-        if (ev === "takeoff") overlay.say("Airborne.");
-        if (ev === "landed") overlay.say("Down safely.");
+        if (ev === "takeoff") overlay.say("Airborne");
+        if (ev === "landed") overlay.say("Landed");
         if (ev === "crash") {
           const e = entryOf(ownPlane);
           if (e) e.wreckedAt = secs;
@@ -3813,7 +3812,7 @@ async function start(): Promise<void> {
       explode(x, y, z, secs);
       if (Math.hypot(x - me3.x, z - me3.z) < 15) {
         combat.hurt(100, combatClock, "A plane came down on you");
-        overlay.say("A plane came down on top of you.");
+        overlay.say("Hit by a plane");
       }
       for (const a of pedestrians) {
         const at = pedestrianPose(a, walkGraph);
@@ -3895,7 +3894,7 @@ async function start(): Promise<void> {
         if (err !== 0) {
           gfx = { ...gfx, direct: true };
           applyGraphics();
-          overlay.say("This device can't run the effects pass; drawing the scene directly (Video Settings, Rendering).");
+          overlay.say("Effects off · not supported here");
         }
       }
     }
@@ -3946,7 +3945,7 @@ async function start(): Promise<void> {
       Object.assign(craft, { y: airGround(a.x, a.z) + a.height, grounded: false, speed: AIRCRAFT[kind].stall * 1.5, throttle: 0.7, pitch: 0, roll: 0, climb: 0 });
       ownPlane = craft;
       controls.setPiloting();
-      overlay.say(`${region().names.en}: on approach. W/S throttle · ↑/↓ pitch · A/D roll and steer`);
+      overlay.say(`${region().names.en}: on approach`);
     } else {
       const at = arriving.kind === "walk" ? walkingStart() : region().start;
       controls.respawn(at.x,at.z);
@@ -3968,7 +3967,7 @@ async function start(): Promise<void> {
     if (!setOff(n.region, { kind: ownPlane.kind, ...n.arrive })) {
       if (performance.now() - refusedAt > 10_000) {
         refusedAt = performance.now();
-        overlay.say(t("You can't fly on: the next region isn't here, or your game couldn't be saved."));
+        overlay.say(t("Can't fly on from here"));
       }
       return;
     }

@@ -1,5 +1,6 @@
 import { KEY_TILT, KEY_TURN, MOUSE_LOOK } from "../input/gamepad";
 import * as THREE from "three";
+import type { FlightInput } from "../air/flight";
 import { EYE_CLEARANCE, flyInput, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
 import { type Wall, clearToWalls } from "../world/fitout";
@@ -138,7 +139,7 @@ export function attachControls(
   /** The flight controls from the keys and the controller: throttle change, pitch, roll and rudder, each -1 to 1. */
   /** What you've taken does to your hands and feet (items/impairment.ts): walking and steering pass through it. */
   setImpairment(imp: { move(x: number, y: number, dt: number): [number, number]; steer(v: number, dt: number): number; reset(): void }): void;
-  flightInput(dt?: number): { throttle: number; pitch: number; roll: number; yaw: number; nitro: boolean };
+  flightInput(dt?: number): FlightInput & { nitro: boolean };
   /** Get behind the wheel of your car, if it's within reach (as E does). */
   enterCar(): void;
   /** Bring the car to you, as V does. */
@@ -236,7 +237,7 @@ export function attachControls(
     }
     const at = mode === "walk" ? walker.pos : camera.position;
     const where = summonCar(at.x, at.z, yaw);
-    tell(fresh ? "Out you get." : `Your car's ${where}.`);
+    tell(fresh ? "Out" : `Your car's ${where}.`);
   };
   let parking: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[] = () => [];
   let wet: (x: number, z: number) => boolean = () => false;
@@ -590,7 +591,9 @@ export function attachControls(
     },
     flightInput: (dt = 1 / 60) => ({
       throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake),
-      pitch: clamp1(keyAxis("ArrowDown", "ArrowUp") - pad.y), // back on the stick (down) lifts the nose
+      pitch: clamp1(-pad.y), // back on the stick lifts the nose
+      turn: keyAxis("ArrowRight", "ArrowLeft"), // the arrow keys: turning, as on foot, and the nose (down lifts it)
+      tilt: keyAxis("ArrowDown", "ArrowUp"),
       roll: impairment.steer(clamp1(keyAxis("KeyD", "KeyA") + pad.x), dt),
       yaw: keyAxis("KeyZ", "KeyX"),
       nitro: shift(), // (Shift held, or L3: nitrous)

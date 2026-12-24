@@ -74,7 +74,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
         spots.find((p) => p.name.toLowerCase().includes(want));
       if (!hit) return [`! Nowhere called "${c.args.join(" ")}".`];
       d.teleport(hit.x, hit.z);
-      return [`You arrive at ${hit.name}.`];
+      return [`Arrived at ${hit.name}`];
     }
     case "spawn":
       if (!d.spawn) return ["! Nothing to spawn here."];
@@ -84,7 +84,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       // substances: give drugs (five of each), or give <substance> [how many]
       if (a0 === "drugs") {
         for (const sub of SUBSTANCES) d.habit.stash[sub.id] += 5;
-        return ["Five of everything."];
+        return ["Five of everything"];
       }
       const sub = a0 ? findSubstance(a0) : undefined;
       if (sub) {
@@ -94,7 +94,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       }
       if (a0 === "all") {
         for (const w of WEAPONS) d.combat.give(w.id);
-        return ["Every weapon, and ammo for the guns."];
+        return ["All weapons"];
       }
       if (a0 === "ammo") {
         d.combat.give(d.combat.current().id);

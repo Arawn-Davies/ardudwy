@@ -563,7 +563,7 @@ export function loadGame(): [number, number] | null {
   if (saved.down && wakePoint) {
     const w = wakePoint();
     you.controls.respawn(w.x, w.z);
-    you.say(t(`You come round at ${w.name}.`));
+    you.say(t(`Woke up at ${w.name}`));
     return [w.x, w.z];
   }
   if (!here) return null;
@@ -673,7 +673,7 @@ function followWaypoint(you: { x: number; z: number }, dt: number, say: (text: s
   if (arrived(waypoint, you)) {
     waypoint = undefined;
     wayRoute = [];
-    say(t("You've reached your waypoint."));
+    say(t("Waypoint reached"));
     return;
   }
   const graph = town?.traffic.driveGraph;
@@ -1203,7 +1203,7 @@ export function nativeEryriFailed(reason: string): void {
   const back = nativeVideoFailed(video, reason);
   video = back.video;
   keep(NATIVE_VIDEO_KEY, JSON.stringify(video));
-  you?.say(t("ERYRI couldn't start on this device, so the game is back on the Classic renderer."));
+  you?.say(t("ERYRI won't run here · using Classic"));
 }
 const deadzone = (v: number) => (Math.abs(v) < settings.deadzone ? 0 : (v - Math.sign(v) * settings.deadzone) / (1 - settings.deadzone));
 
@@ -1359,7 +1359,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         mesh.rotation.set(0, yaw, STAND_LEAN);
         movers.add(mesh);
         bikes.push({ x: ax, z: az, heading: yaw, mesh, motor: true });
-        return `A motorbike. ${keyboardLast ? "E" : "Y"} to ride it.`;
+        return "Motorbike ready";
       }
       if (what === "bike") {
         const mesh = buildBikeMesh(bikeColourFor({ x: ax, z: az })); // (the paint it'll be ridden in)
@@ -1367,22 +1367,22 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         mesh.rotation.set(0, yaw, 0.25);
         movers.add(mesh);
         bikes.push({ x: ax, z: az, heading: yaw, mesh });
-        return `A bicycle. ${keyboardLast ? "E" : "Y"} to ride it.`;
+        return "Bike ready";
       }
       if (what === "car") {
         if (cycling) getOffBike();
         const at = carSpot(me.x + Math.cos(yaw) * 3, me.z - Math.sin(yaw) * 3, yaw);
         car = newCar(at.x, at.z, yaw);
         stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
-        return `Your car, beside you. ${keyboardLast ? "E" : "Y"} to get in.`;
+        return "Car ready";
       }
       // an aircraft wheeled out ahead of you, as the web game's (the airport's own fleet, so it flies the same)
-      if (airport) return spawnPlane(airport.wheelOut, me.x, me.z, yaw, what, !keyboardLast) ?? "";
-      return "There's no airfield in this world to send an aircraft from.";
+      if (airport) return spawnPlane(airport.wheelOut, me.x, me.z, yaw, what) ?? "";
+      return "No airfield here";
     },
     repairCar: () => {
       car.damage = 0;
-      say(t("Good as new."));
+      say(t("Repaired"));
     },
     snapshot: () => {
       // as the web game's: on a bike, the car where you left it; flying an aircraft or indoors, on foot
@@ -1609,7 +1609,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     }
     if (car.damage >= 100 && burningSince === undefined) {
       burningSince = clockNow;
-      if (mode === "drive") say(t("The engine's caught fire. Get out!"));
+      if (mode === "drive") say(t("Engine fire! Get out!"));
     }
     if (burningSince !== undefined && !burnt && clockNow - burningSince > 6) {
       explosions.explode(car.x, car.y, car.z, clockNow);
@@ -1682,7 +1682,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     Object.assign(entry.craft, { y: Math.max(floorAt(a.x, a.z), look.SEA_LEVEL) + a.height, grounded: false, speed: AIRCRAFT[kind].stall * 1.5, throttle: 0.7, pitch: 0, roll: 0, climb: 0 });
     ownPlane = entry.craft;
     mode = "pilot";
-    say(`${region().names.en}: ${t("on approach.")}`);
+    say(`${region().names.en}: ${t("on approach")}`);
     return true;
   };
   parkAtStart = () => { parkNear(walkingStart().x, walkingStart().z, false); };
@@ -1702,7 +1702,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     if (indoors || mode === "pilot" || mode === "fly" || riding || onBus !== undefined) return;
     // on a bike: off it first (as the web game's), or it's your parked car you'd be put beside
     if (cycling) {
-      say(t(cycling?.motor ? "Get off the motorbike first (E)." : "Get off the bike first (E).").replace(/\(E\)/, "(Y)"));
+      say(t(cycling?.motor ? "Get off first (E)" : "Get off first (E)").replace(/\(E\)/, "(Y)"));
       return;
     }
     // in the car (a wreck too): out you get first, then it's brought to you, or the garage takes it
@@ -1720,7 +1720,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       recovering = { pick: 0 };
       return;
     }
-    say(t(fresh ? "Out you get." : `Your car's ${parkNear(walker.pos.x, walker.pos.z, false)}.`));
+    say(t(fresh ? "Out" : `Car ${parkNear(walker.pos.x, walker.pos.z, false)}`));
   };
   const knocks = (driving: boolean) => {
     // indestructible (God Mode): the traffic shoved aside slowly, blown up fast, and you drive on (as the web game's)
@@ -1736,7 +1736,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     if (car.impact > 0) {
       if (driving && car.impact > 10) {
         combat?.hurt((car.impact - 10) * 6, clockNow, "A hard landing");
-        if (car.impact > 14) say(t(car.impact > 22 ? "That landing nearly killed you." : "Oof. That was a hard landing."));
+        if (car.impact > 14) say(t(car.impact > 22 ? "Crash landing" : "Hard landing"));
       }
       car.impact = 0;
     }
@@ -1782,19 +1782,18 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const skipRide = () => {
     const next = nextRideStop();
     const at = riding && trainService ? nextStation(riding.train) : next ? busStops.find((st) => st.name === next) : undefined;
-    if (!next || !at) return say(t("There's no stop ahead to skip to."));
-    if (!pay(wallet, SKIP_FARE)) return say(t(`Skipping ahead costs £${SKIP_FARE}: you've £${wallet.cash.toFixed(2)}.`));
-    const vehicle = riding ? "train" : coaches?.coaches[onBus!]?.bus ? "bus" : "coach";
+    if (!next || !at) return say(t("No stop ahead"));
+    if (!pay(wallet, SKIP_FARE)) return say(t(`Skipping costs £${SKIP_FARE} · you have £${wallet.cash.toFixed(2)}`));
     riding = undefined;
     onBus = undefined;
     you!.controls.respawn(at.x, at.z);
-    say(t(`You skip the ride (£${SKIP_FARE}): ${next}. You get off the ${vehicle}.`));
+    say(t(`${next} · £${SKIP_FARE}`));
   };
   const use = () => {
     // under a parachute: cut it away, as in GTA (and fall)
     if (parachute) {
       parachute = false;
-      say(t("You cut away the parachute."));
+      say(t("Parachute gone"));
       return;
     }
     // out of the boat: onto dry land beside it, or over the side into the water (as the web game's)
@@ -1806,7 +1805,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       walker.pos.z = out.z;
       walker.pos.y = swimHere(out.x, out.z).swimming ? (surfaceOver(floorAt, out.x, out.z) ?? floorAt(out.x, out.z)) : floorAt(out.x, out.z);
       walker.vy = 0;
-      say(t(out.swimming ? "You go over the side." : "You step ashore."));
+      say(t(out.swimming ? "Overboard" : "Ashore"));
       return;
     }
     // a boat within reach, from the bank or swimming: aboard
@@ -1815,7 +1814,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (i >= 0) {
         boating = i;
         boatReach = 1;
-        say(keyboardLast ? t("W/S: go and slow · A/D: steer · E: get out") : t("Left stick: go and steer · Y: get out"));
+        say(keyboardLast ? t("W/S throttle · A/D steer · E out") : t("Left stick steers · Y out"));
         return;
       }
     }
@@ -1828,7 +1827,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         walker.pos.z = out.z;
         walker.pos.y = floorAt(out.x, out.z);
         walker.vy = 0;
-        say(t("You climb out."));
+        say(t("Out"));
       } else if (!ownPlane.grounded) {
         const side = besidePlane(ownPlane);
         unpiloted.add(ownPlane); // it flies on without you, for a while
@@ -1839,8 +1838,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         walker.grounded = false;
         mode = "walk";
         parachute = true;
-        say(t("You bail out! The parachute opens. (WASD to steer.)").replace("WASD", "the left stick"));
-      } else say(t("Stop it first."));
+        say(t("Parachute open"));
+      } else say(t("Stop first"));
       return;
     }
     if (mode === "walk" && !indoors && airport) {
@@ -1850,7 +1849,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         mode = "pilot";
         // (the keys you're flying with: the keyboard's, as the web game's, or the controller's)
         const vt = ownPlane && AIRCRAFT[ownPlane.kind].hover;
-        say(keyboardLast ? t(`W/S throttle · up/down arrows pitch · A/D roll and steer · Z/X rudder · G gear${vt ? " · T hover/jet mode" : ""} · E climbs out (bails out in the air)`) : t(`ZR/ZL throttle · left stick pitch and roll · X gear${vt ? " · RB hover/jet mode" : ""} · Y climbs out (bails out in the air)`));
+        say(keyboardLast ? t(`W/S throttle · arrows steer · A/D roll · G gear${vt ? " · T hover/jet" : ""} · E out`) : t(`ZR/ZL throttle · left stick steers · X gear${vt ? " · RB hover/jet" : ""} · Y out`));
         return;
       }
     }
@@ -1908,8 +1907,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }));
       if (k >= 0) {
         const to = nextStation(k);
-        if (pay(wallet, TRAIN_FARE)) say(t(`You buy a ticket (£${TRAIN_FARE.toFixed(2)}) and get on. Next stop: ${to?.name ?? "the end of the line"}.`));
-        else say(t(`You get on without a ticket. Next stop: ${to?.name ?? "the end of the line"}.`));
+        if (pay(wallet, TRAIN_FARE)) say(t(`Ticket £${TRAIN_FARE.toFixed(2)} · next stop: ${to?.name ?? "the end of the line"}`));
+        else say(t(`No ticket · next stop: ${to?.name ?? "the end of the line"}`));
         riding = { train: k, car: Math.max(0, carBeside([0, 1].map((c) => trainService!.pose(k, c)), me.x, me.z)) }; // (in the car you were beside)
         return;
       }
@@ -1919,8 +1918,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const kb = coaches.standingNear(me.x, me.z, 7);
       if (kb !== undefined) {
         const to = coaches.nextStop(kb) ?? "the end of the route";
-        if (pay(wallet, BUS_FARE)) say(t(`You pay the driver (£${BUS_FARE.toFixed(2)}) and sit down. Next stop: ${to}.`));
-        else say(t(`The driver waves you on. Next stop: ${to}.`));
+        if (pay(wallet, BUS_FARE)) say(t(`Fare £${BUS_FARE.toFixed(2)} · next stop: ${to}`));
+        else say(t(`Free ride · next stop: ${to}`));
         onBus = kb;
         return;
       }
@@ -1956,7 +1955,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         showBikeBody(true);
         mode = "drive";
         driveView.reset();
-        const off = t(best.motor ? "On the motorbike. E to get off." : "On your bike. E to get off.");
+        const off = t(best.motor ? "E to get off" : "E to get off");
         say(keyboardLast ? off : off.replace(/\bE\b/, "Y"));
         return;
       }
@@ -1991,7 +1990,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
       mode = "drive";
       driveView.reset();
-      say(t("You haul the driver out and take the car."));
+      say(t("Car stolen"));
       return;
     }
     // a door: in (last, as the web game's: a train, a dealer, a bike or a car beside a door comes first)
@@ -2013,7 +2012,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         walker.pos.y = f.plan.floor0;
         walker.vy = 0;
         // (in the keys you're using: written for the keyboard, as the web game's; on a controller, its buttons)
-        say(keyboardLast ? t(f.arrival) : t(f.arrival).replace(/\bE\b/, "Y").replace(/press C/, "press B"));
+        say(keyboardLast ? t(f.arrival) : t(f.arrival).replace(/\bE\b/, "Y").replace(/\bC to/, "B to"));
         return;
       }
     }
@@ -2045,7 +2044,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       // (in the yacht, A, or Space, takes the sail down to motor, and sets it again: as the web game's)
       if (boating >= 0 && pad.jump && !jumpWas) {
         const up = theBoats().toggleSail(boating);
-        if (up !== undefined) say(t(up ? "You set the sail." : "You take the sail down: under motor."));
+        if (up !== undefined) say(t(up ? "Sail up" : "Sail down · on the motor"));
       }
       jumpWas = !!pad.jump;
       if (boating >= 0) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false };
@@ -2076,12 +2075,12 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           recovering = undefined;
           if (how) {
             const r = recover(how, wallet);
-            if (!r.ok) say(t(`You're £${r.short.toFixed(2)} short.`));
-            else if (r.where === "here") say(t(`Repaired and delivered: your car's ${parkNear(walker.pos.x, walker.pos.z, true)}.`));
+            if (!r.ok) say(t(`£${r.short.toFixed(2)} short`));
+            else if (r.where === "here") say(t(`Car ${parkNear(walker.pos.x, walker.pos.z, true)}`));
             else {
               car = newCar(CAR_POUND.x, CAR_POUND.z, CAR_POUND.heading);
               stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
-              say(t("Repaired: it's waiting for you at the beach car park."));
+              say(t("Car repaired · at the beach car park"));
             }
           }
         } else if (pad.b) recovering = undefined;
@@ -2150,7 +2149,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
               near = o;
             }
           }
-          if (!near) say(t("There's nobody close enough to talk to."));
+          if (!near) say(t("Nobody to talk to"));
           else {
             talking = { who: -1, indoor: near, node: "start", tree: treeFor(near.speaker, near.seed, { mind: mindNow() }), pick: 0 };
             near.figure.group.rotation.y = Math.atan2(-(me.x - near.figure.group.position.x), -(me.z - near.figure.group.position.z)); // they turn to you
@@ -2170,7 +2169,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (mode === "walk" && skyClock) {
         const stop = nearestStop(busStops, walker.pos.x, walker.pos.z, 6);
         const said = stop && stopEncounter(stop, skyClock.day ?? 0, skyClock.minutes, wallet, habit);
-        if (said) say(`${t(said)}  ·  ${keyboardLast ? t("J: the timetable") : t("D-pad down: the timetable")}`);
+        if (said) say(`${t(said)} · ${keyboardLast ? t("J: timetable") : t("D-pad down: timetable")}`);
       }
       // walked off, or they went down: the talk's over
       if (talking?.indoor) {
@@ -2284,7 +2283,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         chosenSubstance += 1;
         rbChoseAt = clockNow;
         const sub = carried[chosenSubstance % carried.length];
-        say(`${t(sub.name)} (${habit.stash[sub.id]}). ${keyboardLast ? "G" : "X"} to take it.`);
+        say(`${t(sub.name)} ×${habit.stash[sub.id]} · ${keyboardLast ? "G" : "X"} to take`);
       }
       if (pad.x && mode !== "fly" && mode !== "pilot") {
         // X: take what RB has just chosen; else reload a gun in hand (on foot); else take what you're holding.
@@ -2294,7 +2293,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         else if (does === "take") {
           const sub = carried[chosenSubstance % carried.length];
           if (take(habit, sub.id)) {
-            say(t(`You take the ${sub.name.toLowerCase()}.`));
+            say(t(`${sub.name} taken`));
             if (habit.warning) {
               say(t(habit.warning)); // (close to overdosing, as the web game's)
               habit.warning = undefined;
@@ -2316,7 +2315,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const orbiting = (pad.brake ?? 0) < 0.5 && mode === "walk" && !riding && !boatSeat && onBus === undefined && ads < 0.01;
       if (mode !== "drive") keyOrbit = 0;
       if (orbiting && (lx || ly || pad.mouseX || pad.mouseY)) walkView.look();
-      if (pad.keyLookX || pad.keyLookY) {
+      if (mode !== "pilot" && (pad.keyLookX || pad.keyLookY)) { // (in an aircraft they fly it)
         walkView.look();
         if (mode === "drive") keyOrbit -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
         else yaw -= (pad.keyLookX ?? 0) * KEY_TURN * dt;
@@ -2376,7 +2375,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           Object.assign(plane, { x: p.x, z: p.z, heading: p.heading, speed: 0, throttle: 0 });
           if (p.done) {
             tow = undefined;
-            say(t("Lined up on the runway. Throttle up to take off."));
+            say(t("Ready for take-off"));
           }
         }
         // past this region's edge towards a neighbour, in the air: going (the host takes what you carry, and goes)
@@ -2386,10 +2385,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           if (n && setOff(n.region, { kind: plane.kind, ...n.arrive }, text!)) say(text!);
           else if (n && clockNow - refusedAt > 10) {
             refusedAt = clockNow;
-            say(t("You can't fly on: the next region isn't here, or your game couldn't be saved."));
+            say(t("Can't fly on from here"));
           }
         }
-        let ev = stepAircraft(plane, tow ? { throttle: 0, pitch: 0, roll: 0, yaw: 0 } : { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: -(pad.rudder ?? 0), nitro: pad.run }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
+        let ev = stepAircraft(plane, tow ? { throttle: 0, pitch: 0, roll: 0, yaw: 0 } : { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: -(pad.rudder ?? 0), nitro: pad.run, turn: pad.keyLookX ?? 0, tilt: pad.keyLookY ?? 0 }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
         tug.visible = !!tow;
         if (tow) {
           const at = tugAt(plane, AIRCRAFT[plane.kind].length);
@@ -2402,8 +2401,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const into = !plane.wrecked && obstacles && flownInto(plane.x, plane.y, plane.z, floorAt(plane.x, plane.z)) ? resolve(plane.x, plane.z, 2, obstacles) : undefined;
         // (the sea at its usual level: a storm surge over the runway doesn't ditch it, it rolls through the flood)
         ev = meetObstacles(plane, ev, into, (ev === "landed" || plane.grounded) && waterSurface(plane.x, plane.z, floorAt(plane.x, plane.z), look.SEA_LEVEL, waterBoxes) !== undefined);
-        if (ev === "takeoff") say(t("Airborne."));
-        if (ev === "landed") say(t("Down safely."));
+        if (ev === "takeoff") say(t("Airborne"));
+        if (ev === "landed") say(t("Landed"));
         if (ev === "crash") {
           explosions.explode(plane.x, plane.y, plane.z, clockNow);
           const out = besidePlane(plane);
@@ -2550,7 +2549,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const near = Math.hypot(car.x - me.x, car.z - me.z) < REACH;
         const dealer = street ? nearestDealer(street, me.x, me.z) : undefined;
         const dealerLine =
-          dealer === undefined ? "" : t(`E: buy ${substance(dealerOffer(dealer)).name} from the dealer, £${PRICES[dealerOffer(dealer)]}${wallet.cash === 0 ? " (or one free with no cash)" : ""}`).replace(/^E:/, "Y:");
+          dealer === undefined ? "" : t(`E: buy ${substance(dealerOffer(dealer)).name} · ${wallet.cash === 0 ? "free" : `£${PRICES[dealerOffer(dealer)]}`}`).replace(/^E:/, "Y:");
         const steal = (town?.traffic.poses() ?? []).some((p) => Math.hypot(p.x - me.x, p.z - me.z) < STEAL_REACH);
         const bike = bikes.some((b) => b.mesh.visible && Math.hypot(b.x - me.x, b.z - me.z) < BIKE_REACH);
         const door = !indoors && !!doorNear(me.x, me.z, buildings);
@@ -2568,17 +2567,17 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           const tr = trainService!.trains[boardable].t;
           const ahead = trainService!.stations.filter((st) => (st.along - (tr.along + tr.dir * 2)) * tr.dir > 1);
           const to = tr.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
-          return t(`E: board the train to ${to?.name ?? "the end of the line"} (£${TRAIN_FARE.toFixed(2)})`).replace(/^E:/, "Y:");
+          return t(`E: train to ${to?.name ?? "the end of the line"} · £${TRAIN_FARE.toFixed(2)}`).replace(/^E:/, "Y:");
         })();
-        const barLine = indoors?.pub?.bar && !ordering && Math.hypot(me.x - indoors.pub.bar.x, me.z - indoors.pub.bar.z) < 2.6 ? t("C: order at the bar").replace(/^C:/, "B:") : "";
+        const barLine = indoors?.pub?.bar && !ordering && Math.hypot(me.x - indoors.pub.bar.x, me.z - indoors.pub.bar.z) < 2.6 ? t("C: order").replace(/^C:/, "B:") : "";
         const busLine = (() => {
           if (onBus !== undefined || riding || mode !== "walk" || !coaches) return "";
           const k = coaches.standingNear(me.x, me.z, 7);
           if (k === undefined) return "";
-          return t(`E: get on the ${coaches.coaches[k].bus ? "bus" : "coach"} to ${coaches.nextStop(k) ?? "the end of the route"} (£${BUS_FARE.toFixed(2)})`).replace(/^E:/, "Y:");
+          return t(`E: ${coaches.coaches[k].bus ? "bus" : "coach"} to ${coaches.nextStop(k) ?? "the end of the route"} · £${BUS_FARE.toFixed(2)}`).replace(/^E:/, "Y:");
         })();
         const boatNear = boating < 0 && mode === "walk" && !indoors && !riding && onBus === undefined ? theBoats().near(me.x, me.z) : -1;
-        if (hintFor <= 0) hint = downed ? "" : boating >= 0 ? t("Y: get out of the boat") : riding || onBus !== undefined ? rideHint() : boatNear >= 0 ? t(`Y: get in the ${BOATS[theBoats().list[boatNear].boat.kind].name}`) : busLine ? busLine : atGate ? t(zone.hint()).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly your aircraft").replace(/^E:/, "Y:") : bike ? t("Y: get on the bike") : steal ? t("Y: take the car (a crime if seen)") : door ? t("Y: go in") : near ? t("Y: get in") : "";
+        if (hintFor <= 0) hint = downed ? "" : boating >= 0 ? t("Y: get out") : riding || onBus !== undefined ? rideHint() : boatNear >= 0 ? t(`Y: get in the ${BOATS[theBoats().list[boatNear].boat.kind].name}`) : busLine ? busLine : atGate ? t(zone.hint()).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly").replace(/^E:/, "Y:") : bike ? t("Y: ride") : steal ? t("Y: steal car") : door ? t("Y: go in") : near ? t("Y: get in") : "";
       }
       hintFor -= dt;
       // the figure walks with you, and the car sits on its springs, as the web game draws them
@@ -2991,7 +2990,7 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
         ],
         go: (target) => {
           you?.controls.respawn(target.x, target.z);
-          you?.say(t(`You arrive at ${target.name}.`));
+          you?.say(t(`Arrived at ${target.name}`));
         },
       },
     }),
@@ -3300,7 +3299,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
             const me = you.controls.player();
             onBus = undefined;
             you.controls.respawn((c?.mesh.position.x ?? me.x) - Math.cos(h) * 2.6, (c?.mesh.position.z ?? me.z) + Math.sin(h) * 2.6);
-            you.say(t(`${stopName ?? "The end of the route"}. You get off the ${c?.bus ? "bus" : "coach"}.`));
+            you.say(t(stopName ?? "End of the route"));
           }
         }
         const events = trainService.step(dt, lampsOn, (k) => riding?.train === k, viewer);
@@ -3318,7 +3317,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
               const ax = me.x - p.x, az = me.z - p.z;
               if (Math.abs(ax * fx + az * fz) < CAR_LENGTH / 2 && Math.abs(-ax * fz + az * fx) < 1.8) {
                 combat?.hurt(100, clockSeconds, "Hit by a train");
-                you!.say(t("You were hit by a train."));
+                you!.say(t("Hit by a train"));
               }
             }
           });
@@ -3332,7 +3331,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
           const side = Math.sign((st.x - p.x) * rx + (st.z - p.z) * rz) || 1;
           riding = undefined;
           you.controls.respawn(p.x + rx * side * 3.2, p.z + rz * side * 3.2);
-          you.say(t(`${ev.arrived}. You get off the train.`));
+          you.say(t(ev.arrived));
         }
       }
       const tAir = Date.now();
@@ -3345,7 +3344,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
           explosions.explode(px, py, pz, clockSeconds);
           if (Math.hypot(px - me.x, pz - me.z) < 15) {
             combat?.hurt(100, clockSeconds, "A plane came down on you");
-            you!.say(t("A plane came down on top of you."));
+            you!.say(t("Hit by a plane"));
           }
           for (const a of people.peds) {
             const at = pedestrianPose(a, people.graph);
@@ -3387,7 +3386,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
           pub.dropped = true;
           sounds.push("smash", "cheer"); // as the web game's: the glass, and the roar
           pub.crowd.forEach((f, i) => i > 0 && f.cheer(true));
-          you?.say(t(`CRASH. The barman drops a glass, and the whole of ${pub.name} roars: "WAHEYYYY!"`));
+          you?.say(t(`Glass smashed: "WAHEYYYY!"`));
         }
         if (pub.dropped && pub.dropAt !== undefined && inFor > pub.dropAt + 3) pub.crowd.forEach((f) => f.cheer(false));
       }
@@ -3424,7 +3423,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
           habit.sanity = 40;
           const woke = nearbyStreet(people.graph, you.controls.player(), (px, pz) => t(districtAt(you!.places, px, pz, ground(px, pz))));
           you.controls.respawn(woke.x, woke.z);
-          you.say(t(`You lost your grip. You come round in ${woke.name}, shaking.`));
+          you.say(t(`Lost your grip · woke up at ${woke.name}`));
         }
       }
       const tOut = Date.now();

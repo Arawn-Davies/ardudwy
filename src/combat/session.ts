@@ -194,7 +194,7 @@ export function createCombat(opts: {
         if (!at || (at.x === x && at.z === z)) return; // (nothing of anyone's: the water's edge)
       }
       if (!wreak(havoc, cost, driven || witnessed(x, z, true))) return;
-      if (wanted.level === 0) opts.message("Someone's called the police about the damage.");
+      if (wanted.level === 0) opts.message("Police called");
       crime(wanted, CRIME.damage, true);
     },
     /** God mode: set the wanted level outright. */
@@ -214,7 +214,7 @@ export function createCombat(opts: {
     /** R: reload the gun in hand. */
     /** Reload now: `now` is the same clock as update's and attack's (game time, not the page's). */
     reload(now: number) {
-      if (reload(arsenal, now)) opts.message("Reloading...");
+      if (reload(arsenal, now)) opts.message("Reloading");
     },
     /** God mode: no wait between shots or swings. */
     setRapidFire(on: boolean) {
@@ -288,12 +288,12 @@ export function createCombat(opts: {
       const shot = fireRound(arsenal, now, infiniteAmmo);
       if (shot === "reloading") return;
       if (shot === "empty") {
-        opts.message("Reloading...");
+        opts.message("Reloading");
         return;
       }
       if (shot === "dry") {
         pull(arsenal, now);
-        opts.message(`Click. No ${arsenal.current.slot === "shotgun" ? "shells" : "rounds"} left for the ${arsenal.current.name.toLowerCase()}.`);
+        opts.message("Out of ammo");
         return;
       }
       pull(arsenal, now);
@@ -454,7 +454,7 @@ export function createCombat(opts: {
           for (let i = actors.length - 1; i >= 0; i--) if (actors[i].police) actors.splice(i, 1);
           const wake = opts.respawnAt();
           controls.respawn(wake.x, wake.z);
-          opts.message(opts.wasted ? `You come round at ${wake.name}.` : `WASTED: ${cause}. You come round in ${wake.name}.`);
+          opts.message(opts.wasted ? `Woke up at ${wake.name}` : `WASTED: ${cause} · woke up at ${wake.name}`);
           lastCause = "Hurt";
         };
         if (opts.wasted) {

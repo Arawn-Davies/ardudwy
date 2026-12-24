@@ -42,17 +42,17 @@ export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?
     // one at a time: another started (God Mode, the console) while one's on would cut it off (a surge's 3 m of
     // water gone in a frame)
     if (disaster) {
-      o.say("Hold on: one disaster at a time.");
+      o.say("One disaster at a time");
       return false;
     }
     disaster = { ...d, length: d.length || { surge: 90, earthquake: 3, gale: 120 }[d.kind] };
     if (d.kind === "earthquake") o.quakeStarts?.(); // everyone runs
     o.say(
       d.kind === "surge"
-        ? "STORM SURGE: the sea's coming in over the low ground. Get up high, and keep the car out of it."
+        ? "STORM SURGE: get to high ground"
         : d.kind === "earthquake"
-          ? "EARTHQUAKE! Everything's shaking."
-          : "GALE WARNING: a storm's blowing in off the bay. Mind the gusts on the road.",
+          ? "EARTHQUAKE!"
+          : "GALE WARNING",
     );
     return true;
   };
@@ -81,7 +81,7 @@ export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?
       const I = disaster ? intensityOf(disaster, nowMin) : 0;
       // over, or the clock turned back to before it began (God Mode, the console): ended either way
       if (disaster && (nowMin > disaster.start + disaster.length || nowMin < disaster.start)) {
-        o.say(disaster.kind === "surge" ? "The water's going down." : disaster.kind === "gale" ? "The wind's dropping." : "The ground's still at last.");
+        o.say(disaster.kind === "surge" ? "Water going down" : disaster.kind === "gale" ? "Wind dropping" : "Earthquake over");
         disaster = undefined;
       }
       const out: DisasterNow = { floodRise: disaster?.kind === "surge" ? 3 * I : 0, quake: 0, lightning: false };

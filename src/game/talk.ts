@@ -47,13 +47,13 @@ export function startStreetTalk(d: StreetTalk, x: number, z: number): { who: num
     }
   });
   if (who === undefined) {
-    d.say("There's nobody close enough to talk to.");
+    d.say("Nobody to talk to");
     return undefined;
   }
   const p = d.people[who];
   if (p.mood && !p.police) {
     const c = d.named?.get(who);
-    d.say(c ? `${c.name}'s in no mood to chat.` : "They're in no mood to chat.");
+    d.say(c ? `${c.name} won't talk` : "They won't talk");
     return undefined;
   }
   const at = pedestrianPose(p, d.graph);
@@ -101,7 +101,7 @@ export function streetAct(d: StreetTalk, who: number, action: string): void {
     const r = deal(d.wallet, d.habit, offer, d.now(), book);
     const name = substance(offer).name;
     d.say(
-      r.kind === "free" ? `"Have that one on me."` : r.kind === "bought" ? `You buy ${name.toLowerCase()} for £${r.price}.` : r.kind === "short" ? `"That's £${r.price}. Come back when you've got it."` : `"Come back when you've got some cash."`,
+      r.kind === "free" ? `"Have that one on me."` : r.kind === "bought" ? `Bought ${name.toLowerCase()} · £${r.price}` : r.kind === "short" ? `"That's £${r.price}. Come back when you've got it."` : `"Come back when you've got some cash."`,
     );
   } else if (action === "wanted") {
     d.say(d.combat.view().wanted === 0 ? `"Not that I know of. Mind how you go."` : `"You're in a lot of trouble, sunshine."`);
@@ -135,8 +135,8 @@ export function buyFromDealer(d: StreetTalk, who: number): void {
   d.books.set(who, book);
   const r = deal(d.wallet, d.habit, offer, d.now(), book);
   const name = substance(offer).name;
-  if (r.kind === "free") d.say(`The dealer slips you some ${name.toLowerCase()}. "First one's on me."`);
-  else if (r.kind === "bought") d.say(`You buy ${name.toLowerCase()} for £${r.price}.`);
-  else if (r.kind === "short") d.say(`${name} is £${r.price}. You have £${d.wallet.cash.toFixed(2)}.`);
+  if (r.kind === "free") d.say(`Free: ${name.toLowerCase()}`);
+  else if (r.kind === "bought") d.say(`Bought ${name.toLowerCase()} · £${r.price}`);
+  else if (r.kind === "short") d.say(`${name} £${r.price} · you have £${d.wallet.cash.toFixed(2)}`);
   else d.say(`"Come back when you've got some cash."`);
 }

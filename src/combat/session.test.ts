@@ -46,11 +46,11 @@ test("a reload runs on the clock it's given", () => {
   combat.equip("pistol");
   combat.attack(1); // one round gone: something to reload
   combat.reload(2);
-  expect(messages).toContain("Reloading...");
+  expect(messages).toContain("Reloading");
   combat.update(0.1, 2 + 1.5); // the pistol's 1.4 s, on that clock
   messages.length = 0;
   combat.attack(4);
-  expect(messages).not.toContain("Reloading...");
+  expect(messages).not.toContain("Reloading");
 });
 
 test("on the Wasted screen you can't fight on, and a save then restores you well and not wanted", () => {
@@ -93,7 +93,7 @@ test("smashing into other people's cars brings the police, their drivers ringing
   expect(combat.view().wanted).toBe(0);
   combat.smash(30, 5000, 5000, true);
   expect(combat.view().wanted).toBe(1);
-  expect(messages).toContain("Someone's called the police about the damage.");
+  expect(messages).toContain("Police called");
 });
 
 test("smashing up property is a crime where it's heard, and hitting nothing of anyone's isn't", () => {

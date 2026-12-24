@@ -67,7 +67,8 @@ export function applyKeys(pad: PadInput, held: Set<string>, pressed: Set<string>
     out.throttle = Math.max(pad.throttle ?? 0, on("forward"));
     out.brake = Math.max(pad.brake ?? 0, on("back"));
     out.moveX = clamp(pad.moveX + side); // roll, and steering on the ground
-    out.moveY = clamp(pad.moveY + lookY); // pitch: the down arrow lifts the nose (the stick pulled back)
+    out.keyLookX = lookX; // (the arrows turn it, and the down arrow lifts the nose, at their own rates: air/types.ts)
+    out.keyLookY = lookY;
     out.rudder = clamp((pad.rudder ?? 0) + on("rudderRight") - on("rudderLeft"));
   } else {
     out.moveX = clamp(pad.moveX + side);

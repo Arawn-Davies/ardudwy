@@ -164,12 +164,12 @@ export function createLoot(ground: (x: number, z: number) => number) {
         p.taken = true;
         if (p.key) takenKeys.add(p.key);
         const w = WEAPONS.find((k) => k.id === p.id)!;
-        say(give(p.id) ? `Picked up: ${w.name}. Hold Q for the weapon wheel.` : w.magazine ? `${w.name}: you take its ammo.` : `${w.name}: you've already got one.`);
+        say(give(p.id) ? `Picked up: ${w.name}` : w.magazine ? `Ammo: ${w.name}` : `Already have: ${w.name}`);
       }
       const cash = notesNear(x, z);
       const found = pickUpCash(cash, wallet, x, z, 1.0);
       for (const d of cash) if (d.taken && d.key) takenKeys.add(d.key);
-      if (found > 0) say(`Picked up £${found}.`);
+      if (found > 0) say(`Picked up £${found}`);
       const here = packetsNear(x, z).filter((p) => !!p.indoors === inside);
       const got = collect(here, x, z, 0.9);
       for (const p of here) if (p.taken && p.key) takenKeys.add(p.key);

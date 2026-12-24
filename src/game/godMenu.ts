@@ -46,24 +46,24 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
   }
   ui.action("Give every weapon (and its ammo)", () => {
     for (const w of WEAPONS) d.combat.give(w.id);
-    d.say("Every weapon, and ammo for the guns.");
+    d.say("All weapons");
   });
   ui.action("Five of every substance", () => {
     for (const sub of SUBSTANCES) d.habit.stash[sub.id] += 5;
-    d.say("Five of everything.");
+    d.say("Five of everything");
   });
   ui.action("Full health", () => {
     d.combat.setHealth(100);
-    d.say("Right as rain.");
+    d.say("Full health");
   });
   ui.action("£1,000", () => {
     d.wallet.cash += 1000;
-    d.say("£1,000 richer.");
+    d.say("+£1,000");
   });
   ui.action("Sober up", () => {
     d.habit.active = [];
     if (drunk) drunk.units = 0;
-    d.say("Clear-headed again.");
+    d.say("Sober");
   });
   if (repair) ui.action("Repair the car", repair);
   if (disaster) ui.action("Start a natural disaster", () => (disaster(), d.close()));
@@ -91,7 +91,7 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
   ui.cycle("Substance", SUBSTANCES.map((sub) => sub.id), (id) => substance(id).name, () => substancePick, (id) => (substancePick = id));
   ui.action("Give five of it", () => {
     d.habit.stash[substancePick] += 5;
-    d.say(`5 × ${substance(substancePick).name}. T to choose it, G to take it.`);
+    d.say(`5 × ${substance(substancePick).name}`);
   });
   const tp = d.teleport;
   if (tp) {

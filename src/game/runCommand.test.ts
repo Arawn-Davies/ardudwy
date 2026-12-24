@@ -29,7 +29,7 @@ const deps = () => {
 
 test("tp by name and by coordinates", () => {
   const { d, at } = deps();
-  expect(runCommand("tp barm", d)).toEqual(["You arrive at Barmouth."]);
+  expect(runCommand("tp barm", d)).toEqual(["Arrived at Barmouth"]);
   expect(at).toEqual({ x: 10, z: 20 });
   runCommand("tp 5 -7", d);
   expect(at).toEqual({ x: 5, z: -7 });

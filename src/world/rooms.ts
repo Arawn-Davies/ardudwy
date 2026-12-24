@@ -71,8 +71,8 @@ export function furnishRoom(b: Building, ground: (x: number, z: number) => numbe
   }
   /** What you're told as you go in. */
   const arrival = pubName
-    ? `${pubName}. Go to the bar and press C to order. E at the door to leave.`
-    : `Inside: ${calledOf(b)}${plan.storeys > 1 ? `, ${plan.storeys} floors; the stairs are along a side wall` : ""}. E at the door to leave.`;
+    ? `${pubName} · C to order · E to leave`
+    : `${calledOf(b)}${plan.storeys > 1 ? ` · ${plan.storeys} floors` : ""} · E to leave`;
   return { room, plan, people, pub, arrival };
 }
 
@@ -108,7 +108,7 @@ export function indoorAct(
       d.wallet.cash -= ROUND_COST;
       d.pub?.crowd.forEach((f) => f.cheer(true));
       d.later(() => d.pub?.crowd.forEach((f) => f.cheer(false)), 3000);
-      d.say(`You get a round in (£${ROUND_COST}). A great cheer goes up: "Iechyd da!"`);
+      d.say(`Round bought · £${ROUND_COST} · "Iechyd da!"`);
     } else d.say(`"That's £${ROUND_COST} for a round, butt. You're short."`);
   }
 }

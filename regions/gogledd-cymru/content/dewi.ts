@@ -25,8 +25,8 @@ export const dewi: Character = {
   talk(rand) {
     if (rand() < 0.5) {
       const id = SUBSTANCE_IDS[Math.floor(rand() * SUBSTANCE_IDS.length) % SUBSTANCE_IDS.length];
-      return { kind: "gift", id, count: GIFT, say: `Dewi grins through his beard and presses ${GIFT} bags of ${substance(id).name.toLowerCase()} into your hand.` };
+      return { kind: "gift", id, count: GIFT, say: `Dewi grins: ${GIFT} bags of ${substance(id).name.toLowerCase()}` };
     }
-    return { kind: "attack", say: "Dewi doesn't like the look of you. He's coming for you." };
+    return { kind: "attack", say: "Dewi's coming for you!" };
   },
 };

@@ -10,19 +10,19 @@ test("a private zone's gate unlocks only with the key, and warns once when left 
   zone.setInside(north);
   expect(zone.nearGate(101, 1)).toBe(true);
   expect(zone.nearGate(110, 1)).toBe(false);
-  expect(zone.hint()).toBe("E: unlock the gate (you have the key)");
+  expect(zone.hint()).toBe("E: unlock gate");
   // locked: no way through, even at the gate
   expect(zone.canCross({ x: 100, z: 1 }, { x: 100, z: -1 })).toBe(false);
-  expect(zone.operate()).toBe("You unlock the gate.");
+  expect(zone.operate()).toBe("Gate unlocked");
   expect(zone.canCross({ x: 100, z: 1 }, { x: 100, z: -1 })).toBe(false);
-  expect(zone.operate()).toBe("You open the gate.");
+  expect(zone.operate()).toBe("Gate open");
   expect(zone.canCross({ x: 100, z: 1 }, { x: 100, z: -1 })).toBe(true);
   expect(zone.canCross({ x: 0, z: 1 }, { x: 0, z: -1 })).toBe(false); // (over the wall, not through the gate)
   // walked off with it open: told once
-  expect(zone.leftBehind(160, 40)).toBe("You've left the reservoir gate open.");
+  expect(zone.leftBehind(160, 40)).toBe("Reservoir gate left open");
   expect(zone.leftBehind(160, 40)).toBeUndefined();
   zone.operate(); // shut
-  expect(zone.leftBehind(160, 40)).toBe("You've left the reservoir gate unlocked.");
+  expect(zone.leftBehind(160, 40)).toBe("Reservoir gate left unlocked");
   zone.operate(); // lock
   expect(zone.leftBehind(160, 40)).toBeUndefined();
 });
