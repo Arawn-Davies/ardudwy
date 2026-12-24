@@ -3875,6 +3875,7 @@ async function start(): Promise<void> {
     carShade(carMesh,world.floorHeight,!cycling,roadIndex,carBody.scale);
     footShade(figure,world.floorHeight,controls.mode()==="walk" && !controls.swimming(),roadIndex);
     const preview = portrait();
+    for (const g of [player.group, driver.group, mannequin]) (g.userData.drape as (() => boolean) | undefined)?.();
     if (preview) {
       mannequin.rotation.y = preview.angle;
       const aspect = canvas.width / canvas.height;

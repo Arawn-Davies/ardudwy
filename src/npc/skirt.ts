@@ -1,0 +1,146 @@
+import * as T from "three";
+
+/**
+ * A skirt, or the skirt of a dress: one piece of cloth round both legs, not half of one on each (which, walking,
+ * parted up the middle and looked like shorts). It's shaped afresh to each pose: at every level the cloth goes round
+ * the two thighs and straight across between them, front and back, as taut cloth does; above the hips it's the body's
+ * own shape. A loose one hangs clear of the legs.
+ */
+export type SkirtCut = {
+  /** From the hip joints down to the hem, metres. */
+  length: number;
+  /** From the hip joints up to its top edge, inside the cloth of the body above. */
+  top: number;
+  /** The body's half width and depth at `y` above the hip joints. */
+  body: (y: number) => [width: number, depth: number];
+  /** A thigh's half width and depth, cloth included, at `r` below its joint. */
+  thigh: (r: number) => [width: number, depth: number];
+  /** How far clear of the thighs it hangs at the hem (0: it's tight). */
+  loose?: number;
+  /** How far down a coat over it reaches (it hangs loose from there). */
+  covered?: number;
+  /** Pleats round it, and how deep they are at the hem. */
+  pleats?: number;
+  fold?: number;
+  /** One edge laid over the other down the front. */
+  wrapped?: boolean;
+};
+
+/** Where a leg, or the body, is: moved from where it stands, and turned about its joint. */
+export type Limb = { position: T.Vector3; rotation: T.Euler };
+
+const APART = 0.1; // metres: each hip joint from the middle
+const MOVED = 1e-4;
+
+export function buildSkirt(cut: SkirtCut) {
+  const { length, top, body, thigh, loose = 0, fold = 0, pleats = 0 } = cut;
+  // points round the outside of each thigh, and across between them (enough to fold sharply, pleated)
+  const ROUND = pleats > 12 ? 40 : 20, ACROSS = ROUND * 0.4, COLUMNS = 2 * (ROUND + ACROSS);
+  // The levels it's shaped at (metres below the hip joints), closer together over the hips; then the hem turned under.
+  const levels = [-top, -top + 0.008];
+  for (let r = -top + 0.02; r < Math.min(0.14, length - 0.03); r += 0.016) levels.push(r);
+  for (let n = Math.max(1, Math.ceil((length - 0.012 - levels[levels.length - 1]) / 0.045)), from = levels[levels.length - 1], k = 1; k <= n; k++)
+    levels.push(from + ((length - 0.012 - from) * k) / n);
+  levels.push(length);
+  const rows = levels.length + 1;
+  const position = new Float32Array(rows * COLUMNS * 3), normal = new Float32Array(rows * COLUMNS * 3);
+  const index: number[] = [];
+  for (let j = 1; j < rows; j++)
+    for (let i = 0; i < COLUMNS; i++) {
+      const b = j * COLUMNS + i, c = j * COLUMNS + ((i + 1) % COLUMNS);
+      index.push(b - COLUMNS, c - COLUMNS, b, c - COLUMNS, c, b);
+    }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.BufferAttribute(position, 3));
+  geometry.setAttribute("normal", new T.BufferAttribute(normal, 3));
+  geometry.setIndex(index);
+
+  const at = Array.from({ length: COLUMNS }, () => ({ x: 0, z: 0, u: 0, w: 0, s: 0 }));
+  const last: number[] = [];
+  const turned = new T.Matrix4(), p = new T.Vector3(), q = new T.Vector3();
+
+  /** Shape it to the pose; whether that changed anything. */
+  const drape = (left: Limb, right: Limb, torso: Limb): boolean => {
+    const pose = [left, right, torso].flatMap((l) => [l.position.x, l.position.y, l.position.z, l.rotation.x, l.rotation.y, l.rotation.z]);
+    if (last.length && pose.every((v, i) => Math.abs(v - last[i]) < MOVED)) return false;
+    last.splice(0, last.length, ...pose);
+    turned.makeRotationFromEuler(torso.rotation);
+    for (let j = 0; j < rows; j++) {
+      const hem = j === rows - 1; // (the cloth turned under: a little up, and inside)
+      const r = levels[Math.min(j, levels.length - 1)] - (hem ? 0.012 : 0);
+      const down = T.MathUtils.smoothstep(r, -0.06, 0.02); // how far it's the legs' shape here, not the body's
+      const deep = Math.max(0, r);
+      const [bw, bd] = body(Math.max(-r, 0));
+      const [tw, thick] = thigh(deep);
+      // (a leg turned away from the line between the two is cut across at a slant: deeper so)
+      const td = thick / Math.max(0.4, Math.cos(((left.rotation.x - right.rotation.x) / 2) * down));
+      const slack = loose * T.MathUtils.smoothstep(deep, (cut.covered ?? 0) - 0.03, Math.max((cut.covered ?? 0) + 0.1, length * 0.8)) - (hem ? 0.005 : 0) - (j === 0 ? 0.006 : 0);
+      // each thigh's middle at this level; both seen square on, down the middle of the two of them
+      const [a, b] = [left, right].map((leg, k) => {
+        const turn = leg.rotation.x * down, out = leg.rotation.z * down;
+        const drop = Math.cos(turn) * deep;
+        return {
+          x: (k ? APART : -APART) + leg.position.x + Math.sin(out) * drop,
+          y: leg.position.y - Math.cos(out) * drop,
+          z: leg.position.z - Math.sin(turn) * deep,
+        };
+      });
+      const lean = ((left.rotation.x + right.rotation.x) / 2) * down;
+      const cos = Math.cos(lean), sin = Math.sin(lean);
+      // (along the skirt's own back-to-front, and down it)
+      const za = (a.z * cos - a.y * sin) / td, zb = (b.z * cos - b.y * sin) / td;
+      const ya = a.z * sin + a.y * cos, yb = b.z * sin + b.y * cos;
+      const xa = a.x / tw, xb = b.x / tw;
+      // the cloth leaves one thigh for the other where it's square to the line between them
+      const between = Math.atan2(zb - za, xb - xa);
+      for (let i = 0; i < COLUMNS; i++) {
+        const v = at[i];
+        // front, across to the right thigh; round it; back, across to the left; round it
+        let k = i, angle: number, share: number;
+        if (k < ACROSS) { angle = between - Math.PI / 2; share = k / ACROSS; }
+        else if ((k -= ACROSS) < ROUND) { angle = between - Math.PI / 2 + (Math.PI * k) / ROUND; share = 1; }
+        else if ((k -= ROUND) < ACROSS) { angle = between + Math.PI / 2; share = 1 - k / ACROSS; }
+        else { angle = between + Math.PI / 2 + (Math.PI * (k - ACROSS)) / ROUND; share = 0; }
+        const u = Math.cos(angle), w = Math.sin(angle);
+        // (between the thighs, the body's roundness carries on a little way down)
+        const round = 4 * share * (1 - share) * 0.17 * (1 - T.MathUtils.smoothstep(deep, 0.02, 0.2));
+        const wide = Math.hypot(u / tw, w / td);
+        v.u = u / tw / wide;
+        v.w = w / td / wide;
+        let clear = slack;
+        if (pleats) clear += fold * (deep / length) * (0.5 + 0.5 * Math.cos((2 * Math.PI * pleats * i) / COLUMNS));
+        if (cut.wrapped && i >= ACROSS / 2 && i < ACROSS + ROUND / 2) clear += 0.005;
+        v.x = (xa + (xb - xa) * share + u) * tw + v.u * clear;
+        v.z = (za + (zb - za) * share + w * (1 + round)) * td + v.w * clear;
+        v.s = ya + (yb - ya) * share;
+      }
+      for (let i = 0; i < COLUMNS; i++) {
+        const v = at[i], n = 3 * (j * COLUMNS + i);
+        p.set(v.x, v.s * cos - v.z * sin, v.s * sin + v.z * cos);
+        q.set(v.u, -v.w * sin, v.w * cos);
+        if (pleats && deep) {
+          // (each fold's own slope)
+          const before = at[(i + COLUMNS - 1) % COLUMNS], after = at[(i + 1) % COLUMNS];
+          q.set(after.z - before.z, 0, -(after.x - before.x));
+          if (q.x * v.u + q.z * v.w < 0) q.negate();
+          q.set(q.x, -q.z * sin, q.z * cos).normalize();
+        }
+        if (down < 1) {
+          // the body's shape above the hips, turned with it, in the same direction from the middle
+          const angle = Math.atan2(v.w * bd, v.u * bw), inside = j === 0 ? 0.006 : 0;
+          const x = Math.cos(angle) * (bw - inside), z = Math.sin(angle) * (bd - inside);
+          const here = new T.Vector3(x, -r, z).applyMatrix4(turned).add(torso.position);
+          const out = new T.Vector3(Math.cos(angle) / bw, 0, Math.sin(angle) / bd).normalize().applyMatrix4(turned);
+          p.lerpVectors(here, p, down);
+          q.lerpVectors(out, q, down).normalize();
+        }
+        if (hem) q.negate();
+        position[n] = p.x; position[n + 1] = p.y; position[n + 2] = p.z;
+        normal[n] = q.x; normal[n + 1] = q.y; normal[n + 2] = q.z;
+      }
+    }
+    geometry.attributes.position.needsUpdate = geometry.attributes.normal.needsUpdate = true;
+    return true;
+  };
+  return { geometry, drape, columns: COLUMNS, rows };
+}

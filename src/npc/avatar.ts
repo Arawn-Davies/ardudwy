@@ -5,18 +5,19 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { weatherLayer, type Appearance, tones, fabric, hairDyes } from "./appearance";
 import { hair } from "./wardrobe";
+import { buildSkirt, type SkirtCut } from "./skirt";
 
 type G = T.BufferGeometry;
 type Ring = [y: number, width: number, depth: number, z?: number];
-const oval = (x: number, y: number, z: number, w: number, h: number, d: number, n = 8) =>
+const oval = (x: number, y: number, z: number, w: number, h: number, d: number, n = 14) =>
   new T.SphereGeometry(1, n, Math.max(4, n / 2)).scale(w, h, d).translate(x, y, z);
 const box = (x: number, y: number, z: number, w: number, h: number, d: number) =>
   new T.BoxGeometry(w, h, d).translate(x, y, z);
 const cord = (r: number, ...path: [number, number, number][]) =>
-  new T.TubeGeometry(new T.CatmullRomCurve3(path.map(v => new T.Vector3(...v))), path.length === 2 ? 1 : path.length * 2, r, 5);
+  new T.TubeGeometry(new T.CatmullRomCurve3(path.map(v => new T.Vector3(...v))), path.length === 2 ? 1 : path.length * 4, r, 8);
 
 // Horizontal sections, measured up from the animated joint. The front is -Z.
-function loft(rows: Ring[], n = 14, stripe = false): G {
+function loft(rows: Ring[], n = 28, stripe = false): G {
   if (stripe) n = 48;
   const xyz: number[] = [], indices: number[] = [];
   rows.forEach(([y, w, d, z = 0], j) => {
@@ -306,36 +307,40 @@ function acrossJoint(g: G, y: number, width: number, depth: number, full = 0.02,
   }
 }
 
-// Each overlapping panel follows its own thigh, including the seated pose.
-function skirtPanel(style: string, side: number, hips: number, depth: number) {
-  const tennis = style === "Tennis skirt", mini = style === "Mini skirt";
-  const pleats = tennis || style === "Pleated skirt", fitted = style === "Pencil skirt";
-  const length = mini ? 0.205 : tennis ? 0.23 : style === "Midi skirt" ? 0.56 : fitted ? 0.45 : 0.37;
-  const flare = fitted ? 1.03 : style === "Denim skirt" ? 1.1 : 1.32;
-  const n = pleats ? 48 : 42;
-  const xyz: number[] = [], index: number[] = [];
-  const rows = mini
-    ? [[-length,0.963,0.114],[-length+0.009,0.965,0.115],[-0.13,0.99,0.12],
-       [-0.065,1,0.124],[-0.015,0.994,0.123],[0.024,0.974,0.115]]
-    : [[-length,flare,0.162],[-length+0.014,flare,0.164],[-0.11,1.07,0.151],[0.04,1,0.135]];
-  rows.forEach(([y,w,d],j)=>{
-    for(let i=0;i<=n;i++){
-      const t = -0.21+(Math.PI+0.42)*i/n;
-      const drape = 0.023*Math.cos(t*14)+0.012*Math.cos(t*21+side);
-      const fold = mini ? 1 : pleats && i%2 ? 1+0.09*j/3-0.09 : 1+drape*(1-j/3);
-      const overlap = style === "Wrap skirt" && side>0 ? Math.max(0,1-i/6) : 0;
-      const curve = (v:number) => mini ? Math.sign(v)*Math.pow(Math.abs(v),0.72+0.28*T.MathUtils.smoothstep(y,-0.09,0.024)) : v;
-      xyz.push(side*(curve(Math.sin(t))*w*hips*fold-0.1)-overlap*0.08,y+overlap*0.05,
-        -curve(Math.cos(t))*d*depth*fold-overlap*0.012+side*0.001);
-      const b = xyz.length/3-1, l = b-n-1;
-      if(i && j) index.push(l-1,b-1,b,l-1,b,l);
-    }
-  });
-  const g = new T.BufferGeometry();
-  g.setAttribute("position",new T.Float32BufferAttribute(xyz,3));
-  g.setIndex(side>0?index:index.reverse());
-  g.computeVertexNormals();
-  return g;
+/** A loft's half width and depth at `y`, its rows from the lowest up. */
+function across(rows: Ring[], y: number): [number, number] {
+  const k = rows.findIndex(row => row[0] >= y);
+  if (k < 0) return [rows[rows.length-1][1],rows[rows.length-1][2]];
+  if (!k) return [rows[0][1],rows[0][2]];
+  const lo = rows[k-1], hi = rows[k], u = (y-lo[0])/(hi[0]-lo[0]);
+  return [T.MathUtils.lerp(lo[1],hi[1],u),T.MathUtils.lerp(lo[2],hi[2],u)];
+}
+
+// A bare thigh, up from the knee, and how much it's slimmed under a skirt.
+const THIGH: Ring[] = [[-0.45,0.059,0.068],[-0.418,0.062,0.071],[-0.38,0.069,0.079],[-0.26,0.085,0.096],
+  [-0.19,0.095,0.105],[-0.13,0.1,0.109],[-0.06,0.105,0.115]];
+const underSkirt = (y: number, mini: boolean) => mini ? 1-0.24*T.MathUtils.smoothstep(y,-0.36,-0.19) : 1-0.22*T.MathUtils.smoothstep(y,-0.19,0);
+
+/** How a skirt, or a dress below the waist, is cut (skirt.ts). `hips` are the body's own rows there. */
+function skirtCut(style: string, dress: boolean, hips: Ring[], limb: number, size: number, covered: number): SkirtCut {
+  const mini = style === "Mini skirt", tennis = style === "Tennis skirt", pleats = tennis || style === "Pleated skirt";
+  const fitted = mini || style === "Pencil skirt";
+  const clear = fitted ? 0.006 : 0.013;
+  return {
+    length: mini ? (dress ? 0.3 : 0.235) : tennis ? 0.25 : style === "Midi skirt" ? 0.56 : fitted ? 0.45 : 0.37,
+    top: dress ? 0.075 : 0.055,
+    body: y => { const [w,d] = across(hips,Math.max(y,0.012)); return [w*1.02+0.004,d*1.02+0.004]; },
+    thigh: r => {
+      const [w,d] = across(THIGH,-r), slim = underSkirt(-r,mini)*limb, deep = d*slim+clear;
+      // (as full as the hips are, front and back, easing into the thighs below them)
+      return [w*slim+clear,T.MathUtils.lerp(Math.max(deep,across(hips,0.012)[1]*1.02+0.004),deep,T.MathUtils.smoothstep(r,0.02,0.2))];
+    },
+    loose: fitted ? 0 : (style === "Denim skirt" ? 0.03 : 0.075)*size,
+    covered,
+    pleats: pleats ? 28 : style === "Denim skirt" || fitted ? 0 : 7,
+    fold: pleats ? 0.016 : 0.013,
+    wrapped: style === "Wrap skirt",
+  };
 }
 
 function outfit(base: Appearance, weather: string) {
@@ -361,6 +366,7 @@ function outfit(base: Appearance, weather: string) {
   const boxy = a.top === "Boxy tee";
   const padded = a.top === "Puffer", short = miniDress || crop || boxy || ["Polo","T-shirt","Vest","Sports jersey","Day dress","Evening dress","V-neck tee","Striped tee","Oversized tee","Short sleeve shirt"].includes(a.top);
   const hips = mini || (female && !skirt) ? 0.1 + 0.085*limb : (female?0.223:0.201)*limb;
+  const dress = a.top.endsWith("dress");
   const outer = layer !== "None" || a.top === "Field jacket" || a.top === "Raincoat" || a.top === "Blazer";
   const hem = linen ? -0.083 : wool ? -0.23 : a.top === "Raincoat" ? -0.139 : outer ? -0.045 : -0.018;
   const chest = 0.124 * depth + (female?0.012:0);
@@ -395,18 +401,23 @@ function outfit(base: Appearance, weather: string) {
     sections[1][2] *= 0.91;
     sections[2][2] *= 0.91;
   }
-  if (boxy) sections[0][0] -= 0.075;
+  // (a skirt goes on from here: the body above ends inside its top)
+  const hipRows = sections.slice(1).map(row => [...row] as Ring); // (the hips themselves, before a loose top hangs over them)
+  // a top's tucked in; a coat hangs over it, and clear of it
+  const over = skirt && !dress && (outer || linen);
+  if (skirt && !over) for (const row of sections) row[0] = Math.max(row[0],0.02+Math.min(0.02,Math.max(0,row[0]-hem)*0.2));
+  if (over) for (const row of sections) { const out = 1-T.MathUtils.smoothstep(row[0],0.08,0.2); row[1] *= 1+0.13*out; row[2] *= 1+(wool?0.13:0.24)*out; }
+  if (boxy && !skirt) sections[0][0] -= 0.075;
   if (boxy || varsity || moto || linen) {
     for (const row of sections.slice(1,12)) {
       row[1] *= boxy ? 1.12 : 1.08;
       row[2] *= 1.08;
-      if (boxy) row[0] -= 0.075*(1-T.MathUtils.smoothstep(row[0],0.02,0.42));
+      if (boxy && !skirt) row[0] -= 0.075*(1-T.MathUtils.smoothstep(row[0],0.02,0.42));
     }
   }
   if (wool) for (const row of sections.slice(0,12)) { row[1]*=1.12; row[2]*=1.15; }
   if (a.top === "Oversized tee") for (const row of sections) row[1] *= 1.12;
   // Extra rings in the bodice let the cloth turn gradually over the ribcage.
-  const dress = a.top.endsWith("dress");
   const fit = sections.flatMap((r,i): Ring[] => {
     const next = sections[i+1];
     if (!next || next[0]-r[0]<0.038) return [r];
@@ -554,7 +565,6 @@ function outfit(base: Appearance, weather: string) {
     add(loft([[0.171,0.169*w,0.119*depth],[0.178,0.17*w,0.119*depth],[0.193,0.167*w,0.118*depth],
       [0.197,0.167*w,0.119*depth]],44),trim);
   }
-  if (skirt && !mini && !dress) add(loft([[-0.014,Math.max(hips*1.013,0.1+0.11*limb),0.148*Math.max(depth,limb)],[0.049,Math.max(hips,0.1+0.108*limb),0.143*Math.max(depth,limb)]],20),a.top.endsWith("dress")?coat:trousers);
   if (striped) {
     if (a.top === "Flannel shirt") for (let i=0;i<16;i++) {
       const r=i*Math.PI/8;
@@ -668,7 +678,7 @@ function outfit(base: Appearance, weather: string) {
   const intoHips: Ring[] = [[-0.03,0.108,0.121],[0.006,0.1,0.111],[0.034,0.08,0.09],[0.052,0.05,0.056],[0.06,0,0]];
   const thighs = [tint(loft([[-0.489,0,0],[-0.477,0.045,0.048],[-0.45,0.059,0.068],[-0.418,0.062,0.071],[-0.38,0.069,0.079],[-0.26,0.085,0.096],
     [-0.19,0.095,0.105],[-0.13,0.1,0.109],[-0.06,0.105,0.115],
-    ...(hipped ? intoHips : [[0,0.108,0.12],[0.058,skirt?0.069:0.097,0.105],[0.064,0,0]] as Ring[])],hipped?28:14,track),exposed?stocking:trousers,0.04)];
+    ...(hipped ? intoHips : [[0,0.108,0.12],[0.058,skirt?0.069:0.097,0.105],[0.064,0,0]] as Ring[])],hipped?36:28,track),exposed?stocking:trousers,0.04)];
   const end = bikini ? -0.075 : beach ? -0.269 : cycle ? -0.255 : denim ? -0.202 : skirt ? -0.165 : a.legs === "Running shorts" ? -0.23 : -0.354;
   // Tuck the hidden part of the leg inside the shorts, including during a stride.
   if (exposed && !skirt) {
@@ -680,7 +690,7 @@ function outfit(base: Appearance, weather: string) {
     thighs[0].computeVertexNormals();
   }
   if (exposed && !skirt) thighs.push(tint(loft([[end,bikini?0.108:0.098,bikini?0.119:0.104],[end+0.014,bikini?0.109:0.099,bikini?0.12:0.105],
-    ...(hipped ? [...(bikini?[]:[[-0.088,0.109,0.124]] as Ring[]),...intoHips] : [[bikini?-0.04:-0.088,0.109,0.124],[0.064,0.102,0.108],[0.065,0,0]] as Ring[])],hipped?28:14),trousers));
+    ...(hipped ? [...(bikini?[]:[[-0.088,0.109,0.124]] as Ring[]),...intoHips] : [[bikini?-0.04:-0.088,0.109,0.124],[0.064,0.102,0.108],[0.065,0,0]] as Ring[])],hipped?36:28),trousers));
   if (beach) {
     for (const offset of [0.014,0.046])
       thighs.push(tint(loft([[end+offset,0.104,0.113],[end+offset+0.018,0.105,0.115]],32),accent));
@@ -691,7 +701,7 @@ function outfit(base: Appearance, weather: string) {
   }
   const highBootWidth = exposed ? 0.04 : 0.05;
   const shin = tint(loft([[-0.386,0,0],[-0.373,highBootWidth,0.052],[-0.343,highBootWidth,0.053],[-0.319,0.044,0.051],
-    [-0.19,0.064,0.074,0.012],[-0.128,0.071,0.079,0.013],[-0.053,0.061,0.066,0.004],[0,0.06,0.069],[0.024,0.058,0.065],[0.042,0,0]],14,track),
+    [-0.19,0.064,0.074,0.012],[-0.128,0.071,0.079,0.013],[-0.053,0.061,0.066,0.004],[0,0.06,0.069],[0.024,0.058,0.065],[0.042,0,0]],28,track),
     exposed?stocking:trousers,0.045);
   const lower = [shin];
   if (wide || a.legs === "Bootcut jeans" || a.legs === "Suit trousers" || a.legs === "Linen trousers")
@@ -805,8 +815,7 @@ function outfit(base: Appearance, weather: string) {
     if (skirt) {
       const p = thigh.attributes.position;
       for (let i=0;i<p.count;i++) {
-        const taper = mini ? 1-0.24*T.MathUtils.smoothstep(p.getY(i),-0.36,-0.19)
-          : 1-0.22*T.MathUtils.smoothstep(p.getY(i),-0.19,0);
+        const taper = underSkirt(p.getY(i),mini);
         p.setX(i,p.getX(i)*taper);
         p.setZ(i,p.getZ(i)*taper);
       }
@@ -841,7 +850,7 @@ function outfit(base: Appearance, weather: string) {
       thigh.computeVertexNormals();
     }
     acrossJoint(thigh,-0.45,0.06*limb,0.069*limb);
-    map[k+"Leg"] = skirt ? mergeGeometries([thigh,tint(skirtPanel(a.legs,side,mini?hips:Math.max(hips,0.21*limb),Math.max(depth,limb)),miniDress?coat:trousers,0.04)]) : thigh;
+    map[k+"Leg"] = thigh;
     map[k+"Shin"] = mergeGeometries(below).scale((exposed?1:width)*limb,1,limb);
     acrossJoint(map[k+"Shin"],0,0.06*limb,0.069*limb);
     map[k+"Shoe"] = mergeGeometries(footwear).scale(female?0.78:0.86,1,female?0.9:0.97);
@@ -852,12 +861,46 @@ function outfit(base: Appearance, weather: string) {
     runTogether(map.leftLeg,-0.1,seat,0.12*depth);
     runTogether(map.rightLeg,0.1,seat,0.12*depth);
   }
+  if (skirt) map.torso.userData.skirt = { cut: skirtCut(a.legs,dress,hipRows,limb,Math.max(depth,limb),over?-hem:0), colour: dress ? coat : trousers,
+    woven: a.legs === "Denim skirt" || (dress && !crop) };
   map.torso.userData.woven = !crop && !moto && a.top !== "Raincoat" && layer !== "Leather jacket";
   for (const side of ["left", "right"]) {
     map[side+"Arm"].userData.woven = !short && map.torso.userData.woven;
     map[side+"Leg"].userData.woven = map[side+"Shin"].userData.woven = !exposed;
   }
   return map;
+}
+
+/**
+ * Put a figure in its skirt (or out of the last one). It's on the figure, not on a leg: `userData.drape` shapes it to
+ * how the legs and body stand now, and says whether they'd moved. Call it before drawing.
+ */
+function hang(group: T.Group, made: { cut: SkirtCut; colour: number; woven: boolean } | undefined, cloth: T.Material, woven: T.Material,
+  oldGeometry: Set<G>, oldMaterials: Set<T.Material>) {
+  const old = group.getObjectByName("skirt") as T.Mesh | undefined;
+  if (old) { oldGeometry.add(old.geometry); oldMaterials.add(old.material as T.Material); old.removeFromParent(); }
+  delete group.userData.drape;
+  if (!made) return;
+  const skirt = buildSkirt(made.cut);
+  const joints = ["leftLeg","rightLeg","torso"].map(name => group.getObjectByName(name)!.parent!);
+  const from = [[-0.1,0.9,0],[0.1,0.9,0],[0,0.9,0]].map(v => new T.Vector3(...v));
+  const limbs = joints.map(joint => ({ position: new T.Vector3(), rotation: joint.rotation }));
+  const drape = () => {
+    joints.forEach((joint,i) => limbs[i].position.subVectors(joint.position,from[i]));
+    return skirt.drape(limbs[0],limbs[1],limbs[2]);
+  };
+  // (its weave coloured as it hangs standing, whatever it's doing when it's put on)
+  const still = { position: new T.Vector3(), rotation: new T.Euler() };
+  skirt.drape(still,still,still);
+  tint(skirt.geometry,made.colour,0.04);
+  skirt.geometry.boundingSphere = new T.Sphere(new T.Vector3(),1);
+  const mesh = new T.Mesh(skirt.geometry,made.woven ? woven : cloth);
+  mesh.name = "skirt";
+  mesh.position.y = 0.9;
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.userData.drape = group.userData.drape = drape;
+  drape();
+  group.add(mesh);
 }
 
 // Replace only renderable parts. The skeleton keeps its pose, attachments,
@@ -903,6 +946,7 @@ export function dressForWeather(a: Appearance, weather: string, ...groups: T.Gro
       old.parent!.add(mesh);
       old.removeFromParent();
     }
+    if (parts.torso) hang(group,parts.torso.userData.skirt,cloth,woven,oldGeometry,oldMaterials);
     delete group.userData.cullRadius;
   }
   oldGeometry.forEach(g => g.dispose());

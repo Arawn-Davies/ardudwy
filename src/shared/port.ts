@@ -743,6 +743,7 @@ export function moversFrame(camX = NaN, camZ = NaN) {
       if (!o.visible) continue;
       const m = o as THREE.Mesh;
       if (m.isMesh && m.geometry?.getAttribute("position")) {
+        const reshaped = (m.userData.drape as (() => boolean) | undefined)?.(); // (a skirt, shaped to how its wearer stands)
         let id = moverIds.get(m);
         if (id === undefined) {
           id = moverNext++;
@@ -750,7 +751,7 @@ export function moversFrame(camX = NaN, camZ = NaN) {
           added.push({ ...meshShape(m), id });
           const mat0 = m.material as THREE.MeshStandardMaterial;
           if (mat0?.color) moverBaked.set(id, mat0.color.clone());
-        }
+        } else if (reshaped) added.push({ ...meshShape(m), id }); // (the same shape's new form)
         // see-through (flames, smoke): its opacity, unlit, and its colour now against the one first sent
         const mat = m.material as THREE.MeshBasicMaterial;
         looks.set(id, { alpha: mat?.transparent ? mat.opacity : 1, unlit: !!(mat as { isMeshBasicMaterial?: boolean })?.isMeshBasicMaterial });

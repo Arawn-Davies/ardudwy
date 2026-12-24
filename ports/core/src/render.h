@@ -41,6 +41,8 @@ struct Mesh {
   int worldLook = -1;
   glm::vec3 surface{1, 0, 0};
   bool twoSided = false;  // drawn from either face (not culled)
+  /** The same shape in a new form (as many vertices, joined alike): into the buffers it has. False if it isn't. */
+  bool refill(const Geometry& g);
   void upload(const Geometry& g);
   void free();
   bool ready() const { return count > 0; }

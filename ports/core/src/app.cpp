@@ -1034,7 +1034,10 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       }
     }
     for (const auto& a : added) {
-      moverShapes_[a.id].upload(fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow));
+      const Geometry shape = fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow);
+      // (one that's changed its form, a skirt in a stride: into the buffers it has, which its copies draw from)
+      if (moverShapes_[a.id].refill(shape)) continue;
+      moverShapes_[a.id].upload(shape);
       moverShapes_[a.id].twoSided = a.shape.twoSided;
       moverShapes_[a.id].worldLook = looks_ && !a.look.empty() ? looks_->index(a.look) : -1;
       moverShapes_[a.id].surface = {a.shape.roughness, a.shape.metalness, a.shape.detailKind};

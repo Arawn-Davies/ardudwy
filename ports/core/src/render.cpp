@@ -24,6 +24,14 @@ void Geometry::add(const Geometry& o) {
 
 long long gpuBytes = 0;
 
+bool Mesh::refill(const Geometry& g) {
+  if (!ready() || g.v.size() * sizeof(Vertex) + g.i.size() * sizeof(uint32_t) != bytes) return false;
+  glBindBuffer(GL_ARRAY_BUFFER, vbo);
+  glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(g.v.size() * sizeof(Vertex)), g.v.data());
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  return true;
+}
+
 void Mesh::upload(const Geometry& g) {
   free();
   if (g.empty()) return;

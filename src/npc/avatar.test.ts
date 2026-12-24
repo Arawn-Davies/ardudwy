@@ -33,7 +33,7 @@ test("every wardrobe choice builds finite indexed geometry and keeps joints and 
       tris += g.index!.count / 3;
       meshes++;
     });
-    expect(meshes).toBe(12);
+    expect(meshes).toBe(look.legs.endsWith("skirt") ? 13 : 12);
     // The close player has a subdivided head and two detailed hand meshes.
     // Keep a separate ceiling for the cheaper driver portrait below.
     expect(tris).toBeGreaterThan(40000);
@@ -246,18 +246,17 @@ test("striped tee has continuous accent colour around each fabric row", () => {
 
 test("mini skirt and bodycon dress taper to a narrower hem", () => {
   const figure=buildHumanFigure(4242,true,true);
-  for (const top of ["Ribbed crop","Mini dress"] as const) {
+  for (const [top,hem] of [["Ribbed crop",-0.235],["Mini dress",-0.3]] as const) {
     dressFigures({...defaults,sex:"Female",top,legs:"Mini skirt"},figure.group);
-    const leg = figure.group.getObjectByName("rightLeg") as T.Mesh;
-    const p = leg.geometry.attributes.position;
+    const p = (figure.group.getObjectByName("skirt") as T.Mesh).geometry.attributes.position;
     const width = (y:number) => {
       let max=0;
-      for(let i=0;i<p.count;i++) if(Math.abs(p.getY(i)-y)<0.001) max=Math.max(max,p.getX(i)+0.1);
+      for(let i=0;i<p.count;i++) if(Math.abs(p.getY(i)-y)<0.014) max=Math.max(max,p.getX(i));
       return max;
     };
-    expect(width(-0.205)).toBeGreaterThan(0.17);
-    expect(width(-0.205)).toBeLessThan(width(-0.065));
-    expect(width(-0.065)).toBeLessThan(0.19);
+    expect(width(hem)).toBeGreaterThan(0.15);
+    expect(width(hem)).toBeLessThan(width(-0.04));
+    expect(width(-0.04)).toBeLessThan(0.2);
   }
 });
 
