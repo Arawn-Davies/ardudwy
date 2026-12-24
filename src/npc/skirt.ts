@@ -11,10 +11,10 @@ export type SkirtCut = {
   length: number;
   /** From the hip joints up to its top edge, inside the cloth of the body above. */
   top: number;
-  /** The body's half width and depth at `y` above the hip joints. */
-  body: (y: number) => [width: number, depth: number];
-  /** A thigh's half width and depth, cloth included, at `r` below its joint. */
-  thigh: (r: number) => [width: number, depth: number];
+  /** The body's half width at `y` above the hip joints, and its depth behind and in front. */
+  body: (y: number) => [width: number, back: number, front: number];
+  /** The same of a thigh, cloth included, at `r` below its joint. */
+  thigh: (r: number) => [width: number, back: number, front: number];
   /** How far clear of the thighs it hangs at the hem (0: it's tight). */
   loose?: number;
   /** How far down a coat over it reaches (it hangs loose from there). */
@@ -70,8 +70,8 @@ export function buildSkirt(cut: SkirtCut) {
       const r = levels[Math.min(j, levels.length - 1)] - (hem ? 0.012 : 0);
       const down = T.MathUtils.smoothstep(r, -0.06, 0.02); // how far it's the legs' shape here, not the body's
       const deep = Math.max(0, r);
-      const [bw, bd] = body(Math.max(-r, 0));
-      const [tw, thick] = thigh(deep);
+      const [bw, behind, before] = body(Math.max(-r, 0));
+      const [tw, thick, front] = thigh(deep);
       // (a leg turned away from the line between the two is cut across at a slant: deeper so)
       const td = thick / Math.max(0.4, Math.cos(((left.rotation.x - right.rotation.x) / 2) * down));
       const slack = loose * T.MathUtils.smoothstep(deep, (cut.covered ?? 0) - 0.03, Math.max((cut.covered ?? 0) + 0.1, length * 0.8)) - (hem ? 0.005 : 0) - (j === 0 ? 0.006 : 0);
@@ -111,7 +111,7 @@ export function buildSkirt(cut: SkirtCut) {
         if (pleats) clear += fold * (deep / length) * (0.5 + 0.5 * Math.cos((2 * Math.PI * pleats * i) / COLUMNS));
         if (cut.wrapped && i >= ACROSS / 2 && i < ACROSS + ROUND / 2) clear += 0.005;
         v.x = (xa + (xb - xa) * share + u) * tw + v.u * clear;
-        v.z = (za + (zb - za) * share + w * (1 + round)) * td + v.w * clear;
+        v.z = (za + (zb - za) * share + w * (1 + round) * (w < 0 ? front / thick : 1)) * td + v.w * clear;
         v.s = ya + (yb - ya) * share;
       }
       for (let i = 0; i < COLUMNS; i++) {
@@ -127,7 +127,8 @@ export function buildSkirt(cut: SkirtCut) {
         }
         if (down < 1) {
           // the body's shape above the hips, turned with it, in the same direction from the middle
-          const angle = Math.atan2(v.w * bd, v.u * bw), inside = j === 0 ? 0.006 : 0;
+          const bd = v.w < 0 ? before : behind;
+          const angle = Math.atan2(v.w * bd, v.u * bw), inside = j === 0 ? 0.016 : 0; // (its top edge well inside the folds of what goes on up)
           const x = Math.cos(angle) * (bw - inside), z = Math.sin(angle) * (bd - inside);
           const here = new T.Vector3(x, -r, z).applyMatrix4(turned).add(torso.position);
           const out = new T.Vector3(Math.cos(angle) / bw, 0, Math.sin(angle) / bd).normalize().applyMatrix4(turned);

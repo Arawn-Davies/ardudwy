@@ -307,33 +307,41 @@ function acrossJoint(g: G, y: number, width: number, depth: number, full = 0.02,
   }
 }
 
-/** A loft's half width and depth at `y`, its rows from the lowest up. */
-function across(rows: Ring[], y: number): [number, number] {
+/** A loft's half width and depth at `y`, and how far back its middle is, its rows from the lowest up. */
+function across(rows: Ring[], y: number): [number, number, number] {
   const k = rows.findIndex(row => row[0] >= y);
-  if (k < 0) return [rows[rows.length-1][1],rows[rows.length-1][2]];
-  if (!k) return [rows[0][1],rows[0][2]];
+  if (k < 0) return [rows[rows.length-1][1],rows[rows.length-1][2],rows[rows.length-1][3]??0];
+  if (!k) return [rows[0][1],rows[0][2],rows[0][3]??0];
   const lo = rows[k-1], hi = rows[k], u = (y-lo[0])/(hi[0]-lo[0]);
-  return [T.MathUtils.lerp(lo[1],hi[1],u),T.MathUtils.lerp(lo[2],hi[2],u)];
+  return [T.MathUtils.lerp(lo[1],hi[1],u),T.MathUtils.lerp(lo[2],hi[2],u),T.MathUtils.lerp(lo[3]??0,hi[3]??0,u)];
 }
 
 // A bare thigh, up from the knee, and how much it's slimmed under a skirt.
 const THIGH: Ring[] = [[-0.45,0.059,0.068],[-0.418,0.062,0.071],[-0.38,0.069,0.079],[-0.26,0.085,0.096],
   [-0.19,0.095,0.105],[-0.13,0.1,0.109],[-0.06,0.105,0.115]];
-const underSkirt = (y: number, mini: boolean) => mini ? 1-0.24*T.MathUtils.smoothstep(y,-0.36,-0.19) : 1-0.22*T.MathUtils.smoothstep(y,-0.19,0);
+const underSkirt = (y: number, mini: boolean) => mini ? 1-0.2*T.MathUtils.smoothstep(y,-0.36,-0.19) : 1-0.22*T.MathUtils.smoothstep(y,-0.19,0);
 
 /** How a skirt, or a dress below the waist, is cut (skirt.ts). `hips` are the body's own rows there. */
 function skirtCut(style: string, dress: boolean, hips: Ring[], limb: number, size: number, covered: number): SkirtCut {
   const mini = style === "Mini skirt", tennis = style === "Tennis skirt", pleats = tennis || style === "Pleated skirt";
   const fitted = mini || style === "Pencil skirt";
   const clear = fitted ? 0.006 : 0.013;
+  const top = dress ? 0.075 : 0.055;
+  // (over the body, closing on it at the top of a dress, where the one cloth goes on up)
+  const body = (y: number): [number, number, number] => {
+    const [w,d,o] = across(hips,Math.max(y,0.012)), out = dress ? 1-T.MathUtils.smoothstep(y,0,top) : 1;
+    const over = (r: number) => r*(1+0.02*out)+0.001+0.003*out;
+    return [over(w),over(d+o),over(d-o)];
+  };
   return {
-    length: mini ? (dress ? 0.3 : 0.235) : tennis ? 0.25 : style === "Midi skirt" ? 0.56 : fitted ? 0.45 : 0.37,
-    top: dress ? 0.075 : 0.055,
-    body: y => { const [w,d] = across(hips,Math.max(y,0.012)); return [w*1.02+0.004,d*1.02+0.004]; },
+    length: mini ? (dress ? 0.25 : 0.235) : tennis ? 0.25 : style === "Midi skirt" ? 0.56 : fitted ? 0.45 : 0.37,
+    top, body,
     thigh: r => {
       const [w,d] = across(THIGH,-r), slim = underSkirt(-r,mini)*limb, deep = d*slim+clear;
       // (as full as the hips are, front and back, easing into the thighs below them)
-      return [w*slim+clear,T.MathUtils.lerp(Math.max(deep,across(hips,0.012)[1]*1.02+0.004),deep,T.MathUtils.smoothstep(r,0.02,0.2))];
+      const [,back,front] = body(0);
+      return [w*slim+clear,T.MathUtils.lerp(Math.max(deep,back),deep,T.MathUtils.smoothstep(r,0.02,0.2)),
+        T.MathUtils.lerp(Math.max(deep,front),deep,T.MathUtils.smoothstep(r,0,0.13))];
     },
     loose: fitted ? 0 : (style === "Denim skirt" ? 0.03 : 0.075)*size,
     covered,
@@ -353,7 +361,7 @@ function outfit(base: Appearance, weather: string) {
     Regular:[1,1,1,1], Slim:[0.87,0.9,0.88,0.86], Athletic:[0.93,1.1,1.02,1.08],
     Broad:[1.14,1.12,1.13,1.11], Full:[1.31,1.08,1.26,1.14],
   }[a.build];
-  const w = waist*(female?0.91:1), shoulders = shoulder*(female?0.89:1);
+  const w = waist*(female?0.85:1), shoulders = shoulder*(female?0.89:1);
   const skirt = a.legs.endsWith("skirt"), mini = a.legs === "Mini skirt";
   const shirt = a.top.endsWith("shirt") || a.top === "Shirt";
   const sport = a.top === "Track jacket" || a.top === "Sports jersey";
@@ -365,7 +373,8 @@ function outfit(base: Appearance, weather: string) {
   const moto = a.top === "Moto jacket", varsity = a.top === "Varsity jacket";
   const boxy = a.top === "Boxy tee";
   const padded = a.top === "Puffer", short = miniDress || crop || boxy || ["Polo","T-shirt","Vest","Sports jersey","Day dress","Evening dress","V-neck tee","Striped tee","Oversized tee","Short sleeve shirt"].includes(a.top);
-  const hips = mini || (female && !skirt) ? 0.1 + 0.085*limb : (female?0.223:0.201)*limb;
+  const flank = female ? 0.095 : 0.085; // (how far past the hip joint the hips go)
+  const hips = mini || female ? 0.1 + flank*limb : 0.201*limb;
   const dress = a.top.endsWith("dress");
   const outer = layer !== "None" || a.top === "Field jacket" || a.top === "Raincoat" || a.top === "Blazer";
   const hem = linen ? -0.083 : wool ? -0.23 : a.top === "Raincoat" ? -0.139 : outer ? -0.045 : -0.018;
@@ -382,7 +391,7 @@ function outfit(base: Appearance, weather: string) {
   const hipped = crop && !skirt;
   if (crop) {
     // Match the outer thigh at the pivot, then taper into the natural waist.
-    const seat = 0.1 + (fittedShorts || mini ? 0.085 : 0.105)*limb;
+    const seat = 0.1 + (fittedShorts || mini || (female && skirt) ? flank : 0.105)*limb;
     const waistRadius = 0.172*w;
     sections.splice(0,4,
       ...(hipped ? [[-0.124,0.001,0.001],[-0.12,seat*0.3,0.082*depth],[-0.092,seat*0.5,0.096*depth],[-0.066,seat*0.7,0.106*depth],
@@ -394,19 +403,26 @@ function outfit(base: Appearance, weather: string) {
       [0.136,waistRadius+(seat-waistRadius)*0.19,0.117*depth],
       [0.139,waistRadius+(seat-waistRadius)*0.16,0.116*depth]);
   }
-  if ((mini || (female && !skirt)) && !crop) {
+  if ((mini || female) && !crop) {
     // The hem should follow the thigh instead of widening below the waist.
     sections[2][1] = hips;
     sections[3][1] = T.MathUtils.lerp(hips,0.172*w,0.48);
     sections[1][2] *= 0.91;
     sections[2][2] *= 0.91;
   }
+  // (a woman's hips are fuller behind than in front)
+  if (female && !hipped) for (const row of sections) row[3] = (row[3]??0)+0.01*(1-T.MathUtils.smoothstep(row[0],0.05,0.15));
   // (a skirt goes on from here: the body above ends inside its top)
   const hipRows = sections.slice(1).map(row => [...row] as Ring); // (the hips themselves, before a loose top hangs over them)
   // a top's tucked in; a coat hangs over it, and clear of it
   const over = skirt && !dress && (outer || linen);
-  if (skirt && !over) for (const row of sections) row[0] = Math.max(row[0],0.02+Math.min(0.02,Math.max(0,row[0]-hem)*0.2));
-  if (over) for (const row of sections) { const out = 1-T.MathUtils.smoothstep(row[0],0.08,0.2); row[1] *= 1+0.13*out; row[2] *= 1+(wool?0.13:0.24)*out; }
+  if (skirt && !over) {
+    // on the body's own curve to just under the skirt's top edge, then in
+    const y = dress ? 0.053 : 0.033, [x,z,o] = across(hipRows,y);
+    const above = sections.filter(row => row[0]>y+0.004), foot = across(hipRows,0.02);
+    sections.splice(0,sections.length,[0.02,0.001,0.001,foot[2]],[0.021,foot[0]*0.92,foot[1]*0.92,foot[2]],[y,x*0.985,z*0.985,o],...above);
+  }
+  if (over) for (const row of sections) { const out = 1-T.MathUtils.smoothstep(row[0],0.08,0.2); row[1] *= 1+0.32*out; row[2] *= 1+(wool?0.13:0.3)*out; }
   if (boxy && !skirt) sections[0][0] -= 0.075;
   if (boxy || varsity || moto || linen) {
     for (const row of sections.slice(1,12)) {
@@ -453,6 +469,8 @@ function outfit(base: Appearance, weather: string) {
   const profile = fit.slice();
   if (vneck) fit.splice(fit.findIndex(row=>row[0]>0.546),0,
     [0.549,0,0],[0.551,0,0],[0.559,0,0],[0.561,0,0]);
+  // a woman's bust: the cloth over it, and whatever's worn on that, out by as much
+  const bust = (x: number, y: number, z: number) => female && z<0 ? 0.012*Math.exp(-(((Math.abs(x)-0.078)/0.074)**2+((y-0.434)/0.077)**2)) : 0;
   const shell = loft(fit,52);
   const cloth = shell.attributes.position;
   for (let i=0;i<cloth.count;i++) {
@@ -483,7 +501,7 @@ function outfit(base: Appearance, weather: string) {
       cloth.setY(i,y-0.02*T.MathUtils.smoothstep(y,0.50,0.61)*Math.min(1,Math.abs(x)/0.2));
     }
     const chestShape = Math.exp(-(((Math.abs(x)-0.078)/0.074)**2+((y-0.434)/0.077)**2));
-    cloth.setZ(i,z+fold-(z<0 ? chestShape*(female?0.019:0.008) : 0));
+    cloth.setZ(i,z+fold-(z<0 ? chestShape*(female?0.019:0.008) : 0)-bust(x,y,z));
   }
   shell.computeVertexNormals();
   const torso = [tint(shell,coat,0.036)];
@@ -527,7 +545,11 @@ function outfit(base: Appearance, weather: string) {
     if (moto && z<0 && Math.abs(x) < 0.056*w + 0.06*T.MathUtils.smoothstep(y,0.36,0.59))
       panel.setXYZ(i,trimColour.r,trimColour.g,trimColour.b);
   }
-  const add = (g: G, colour: number) => torso.push(tint(g,colour));
+  const add = (g: G, colour: number) => {
+    const p = g.attributes.position;
+    for (let i=0;i<p.count;i++) p.setZ(i,p.getZ(i)-bust(p.getX(i),p.getY(i),p.getZ(i)));
+    torso.push(tint(g,colour));
+  };
   if (crop) {
     if (!swim) add(loft([[hemY-0.006,0.178*w,0.12*depth],[hemY+0.008,0.179*w,0.121*depth]],48),coat);
   }
@@ -827,7 +849,6 @@ function outfit(base: Appearance, weather: string) {
       const points = thigh.attributes.position;
       const seam = sections[1][0];
       const inset = crop ? 0.99 : female ? 0.97 : 0.90;
-      const halfWidth = sections[1][1]*inset, halfDepth = sections[1][2]*inset;
       for (let i=0;i<points.count;i++) {
         // Fit the fabric against the torso ellipse in body space. Shrinking
         // around each thigh separately leaves a gap along the inside seam.
@@ -836,16 +857,18 @@ function outfit(base: Appearance, weather: string) {
           // Preserve the inside seam and the leg rig’s pivot.
           const y = points.getY(i), x = points.getX(i);
           const fit = T.MathUtils.smoothstep(y,-0.44,-0.24);
-          if (side*x>0) points.setX(i,x*(1-0.2*fit));
+          if (side*x>0) points.setX(i,x*(1-(female?0.13:0.2)*fit));
           points.setZ(i,points.getZ(i)*(1-0.12*fit));
         }
         const tuck = hipped ? 0 : T.MathUtils.smoothstep(points.getY(i),seam-.085,seam);
         if (!tuck) continue;
-        const x=points.getX(i)+side*.1, z=points.getZ(i);
-        const radius=Math.hypot(x/halfWidth,z/halfDepth);
+        // (the body where this point is: it goes in above the hips)
+        const [halfWidth,halfDepth,back]=across(sections,Math.max(seam,points.getY(i)));
+        const x=points.getX(i)+side*.1, z=points.getZ(i)-back;
+        const radius=Math.hypot(x/halfWidth,z/halfDepth)/inset;
         const scale=1-tuck*(1-1/Math.max(1,radius));
         points.setX(i,x*scale-side*.1);
-        points.setZ(i,z*scale);
+        points.setZ(i,z*scale+back);
       }
       thigh.computeVertexNormals();
     }
@@ -856,7 +879,7 @@ function outfit(base: Appearance, weather: string) {
     map[k+"Shoe"] = mergeGeometries(footwear).scale(female?0.78:0.86,1,female?0.9:0.97);
   }
   if (hipped || (crop && mini)) {
-    const seat = 0.1+(fittedShorts || mini?0.085:0.105)*limb;
+    const seat = 0.1+(fittedShorts || mini?flank:0.105)*limb;
     runTogether(map.torso,0,seat,0.12*depth);
     runTogether(map.leftLeg,-0.1,seat,0.12*depth);
     runTogether(map.rightLeg,0.1,seat,0.12*depth);

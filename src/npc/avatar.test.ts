@@ -176,8 +176,8 @@ test("cropped outfits taper from the thigh into a fitted waistband", () => {
     }
     return r;
   };
-  expect(radius(0,0.05)).toBeCloseTo(0.185,2);
-  expect(radius(0.12,0.15)).toBeGreaterThan(0.155);
+  expect(radius(0,0.05)).toBeCloseTo(0.194,2);
+  expect(radius(0.12,0.15)).toBeGreaterThan(0.145);
   expect(radius(0.12,0.15)).toBeLessThan(0.18);
 });
 
@@ -211,7 +211,7 @@ test("regular fitted tops meet the thighs without a flared hem", () => {
     };
     const hem = radius("torso",-0.025,0.05,0);
     const thigh = radius("rightLeg",-0.15,-0.05,0.1);
-    expect(hem).toBeLessThan(0.19);
+    expect(hem).toBeLessThan(0.2);
     expect(Math.abs(hem-thigh)).toBeLessThan(0.012);
   }
 });
@@ -246,7 +246,7 @@ test("striped tee has continuous accent colour around each fabric row", () => {
 
 test("mini skirt and bodycon dress taper to a narrower hem", () => {
   const figure=buildHumanFigure(4242,true,true);
-  for (const [top,hem] of [["Ribbed crop",-0.235],["Mini dress",-0.3]] as const) {
+  for (const [top,hem] of [["Ribbed crop",-0.235],["Mini dress",-0.25]] as const) {
     dressFigures({...defaults,sex:"Female",top,legs:"Mini skirt"},figure.group);
     const p = (figure.group.getObjectByName("skirt") as T.Mesh).geometry.attributes.position;
     const width = (y:number) => {
@@ -254,9 +254,46 @@ test("mini skirt and bodycon dress taper to a narrower hem", () => {
       for(let i=0;i<p.count;i++) if(Math.abs(p.getY(i)-y)<0.014) max=Math.max(max,p.getX(i));
       return max;
     };
+    let lowest=0;
+    for(let i=0;i<p.count;i++) lowest=Math.min(lowest,p.getY(i));
+    expect(lowest).toBeCloseTo(hem,2);
     expect(width(hem)).toBeGreaterThan(0.15);
     expect(width(hem)).toBeLessThan(width(-0.04));
     expect(width(-0.04)).toBeLessThan(0.2);
+  }
+});
+
+test("a woman's figure goes in at the waist and out at the hips and bust, and what's worn on the chest goes with it", () => {
+  const figure = buildHumanFigure(4242,true,true);
+  const shape = (sex: "Male"|"Female", top: typeof defaults.top) => {
+    dressFigures({...defaults,sex,build:"Regular",top,legs:"Jeans",accessory:"None",outerwear:"None"},figure.group);
+    const p = (figure.group.getObjectByName("torso") as T.Mesh).geometry.attributes.position;
+    let waist=0, hips=0, bust=0, back=0, zip=0;
+    for (let i=0;i<p.count;i++) {
+      const x=p.getX(i), y=p.getY(i), z=p.getZ(i);
+      if (y>0.17 && y<0.225) waist=Math.max(waist,x);
+      if (y>-0.02 && y<0.04) hips=Math.max(hips,x);
+      if (y>0.4 && y<0.46 && Math.abs(x)>0.05) { bust=Math.max(bust,-z); back=Math.max(back,z); }
+      if (y>0.4 && y<0.46 && Math.abs(x)<0.006) zip=Math.max(zip,-z);
+    }
+    return {ratio:waist/hips,bust:bust-back,zip};
+  };
+  const woman = shape("Female","T-shirt"), man = shape("Male","T-shirt");
+  expect(woman.ratio).toBeLessThan(0.8);
+  expect(woman.ratio).toBeGreaterThan(0.7);
+  expect(woman.bust-man.bust).toBeGreaterThan(0.018);
+  expect(woman.bust-man.bust).toBeLessThan(0.035);
+  expect(shape("Female","Track jacket").zip).toBeGreaterThan(woman.zip+0.001); // (the zip lies on the cloth, not in it)
+});
+
+test("trousers stay inside the top worn over them, all the way up", () => {
+  const figure = buildHumanFigure(4242,true,true);
+  for (const top of ["T-shirt","Vest","Track jacket","Boxy tee"] as const) for (const build of choices.build) {
+    dressFigures({...defaults,sex:"Female",build,top,legs:"Jeans",accessory:"None",outerwear:"None"},figure.group);
+    const body = (figure.group.getObjectByName("torso") as T.Mesh).geometry.attributes.position;
+    const reach = (y:number) => { let x=0; for (let i=0;i<body.count;i++) if (Math.abs(body.getY(i)-y)<0.016) x=Math.max(x,body.getX(i)); return x; };
+    const leg = (figure.group.getObjectByName("rightLeg") as T.Mesh).geometry.attributes.position;
+    for (let i=0;i<leg.count;i++) if (leg.getY(i)>0.02) expect(leg.getX(i)+0.1,`${top}, ${build}, ${leg.getY(i).toFixed(3)} up`).toBeLessThanOrEqual(reach(leg.getY(i)));
   }
 });
 

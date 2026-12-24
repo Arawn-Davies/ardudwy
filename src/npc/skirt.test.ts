@@ -40,7 +40,7 @@ test("a dress goes round both legs in one piece, and neither leg carries a half 
   const g = skirtOf(figure).geometry, p = g.attributes.position;
   let low = 0;
   for (let i = 0; i < p.count; i++) low = Math.min(low, p.getY(i));
-  expect(low).toBeLessThan(-0.27);
+  expect(low).toBeLessThan(-0.23);
   const hem = Array.from({ length: p.count }, (_, i) => i).filter((i) => p.getY(i) < low + 0.001);
   expect(Math.min(...hem.map((i) => p.getX(i)))).toBeLessThan(-0.15);
   expect(Math.max(...hem.map((i) => p.getX(i)))).toBeGreaterThan(0.15);
@@ -54,7 +54,7 @@ test("a dress goes round both legs in one piece, and neither leg carries a half 
 });
 
 test("walking and running, the legs stay inside it", () => {
-  for (const [top, legs, hem] of [["Mini dress", "Mini skirt", 0.3], ["Ribbed crop", "Pleated skirt", 0.37]] as const) {
+  for (const [top, legs, hem] of [["Mini dress", "Mini skirt", 0.25], ["Ribbed crop", "Pleated skirt", 0.37]] as const) {
     const figure = outfit(top, legs);
     const step = createLocomotion(figure);
     for (const speed of [1.4, 5]) {
@@ -68,6 +68,50 @@ test("walking and running, the legs stay inside it", () => {
   }
 });
 
+test("it's fuller behind than in front, and flush with the bodice above it", () => {
+  const figure = outfit("Mini dress", "Mini skirt");
+  drape(figure);
+  const p = skirtOf(figure).geometry.attributes.position, body = (figure.group.getObjectByName("torso") as T.Mesh).geometry.attributes.position;
+  let front = 0, back = 0, top = 0, bodice = 0;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    if (Math.abs(y) < 0.03) { front = Math.max(front, -p.getZ(i)); back = Math.max(back, p.getZ(i)); }
+    if (y > 0.06) top = Math.max(top, p.getX(i));
+  }
+  for (let i = 0; i < body.count; i++) if (body.getY(i) > 0.06 && body.getY(i) < 0.09) bodice = Math.max(bodice, body.getX(i));
+  expect(back - front).toBeGreaterThan(0.012);
+  expect(back - front).toBeLessThan(0.035);
+  expect(Math.abs(top - bodice)).toBeLessThan(0.006);
+  // and the bodice's own lower edge stays in under it
+  let widest = 0, edge = 0;
+  for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - 0.03) < 0.012) widest = Math.max(widest, p.getX(i));
+  for (let i = 0; i < body.count; i++) if (body.getY(i) < 0.045) edge = Math.max(edge, body.getX(i));
+  expect(edge).toBeLessThan(widest - 0.008);
+});
+
+test("a coat hangs over it, and nothing of it comes through", () => {
+  const figure = buildHumanFigure(4242, true, true);
+  for (const legs of ["Tennis skirt", "Pleated skirt", "Midi skirt", "Mini skirt"] as const) for (const [outerwear, hem] of [["Raincoat", 0.139], ["Wool coat", 0.23]] as const) {
+    dressFigures({ ...defaults, sex: "Female", top: "T-shirt", legs, outerwear }, figure.group);
+    figure.group.updateMatrixWorld(true);
+    (skirtOf(figure).userData.drape as () => boolean)();
+    const skirt = skirtOf(figure), coat = figure.group.getObjectByName("torso") as T.Mesh, p = skirt.geometry.attributes.position;
+    (coat.material as T.Material).side = T.DoubleSide;
+    const ray = new T.Raycaster(), at = new T.Vector3(), axis = new T.Vector3();
+    let through = 0;
+    for (let i = 0; i < p.count; i++) {
+      if (p.getY(i) > 0 || p.getY(i) < -hem + 0.015) continue;
+      skirt.localToWorld(at.fromBufferAttribute(p, i));
+      skirt.localToWorld(axis.set(0, p.getY(i), 0));
+      const reach = axis.distanceTo(at);
+      ray.set(axis, at.clone().sub(axis).normalize());
+      const hits = ray.intersectObject(coat);
+      if (hits.length && hits[hits.length - 1].distance < reach) through++;
+    }
+    expect(through, `${legs} under ${outerwear}`).toBe(0);
+  }
+});
+
 test("sat down, it lies along the thighs", () => {
   const figure = outfit("Mini dress", "Mini skirt");
   figure.sit();
@@ -75,7 +119,7 @@ test("sat down, it lies along the thighs", () => {
   const p = skirtOf(figure).geometry.attributes.position;
   let front = 0, low = 0;
   for (let i = 0; i < p.count; i++) { front = Math.min(front, p.getZ(i)); low = Math.min(low, p.getY(i)); }
-  expect(front).toBeLessThan(-0.27);
+  expect(front).toBeLessThan(-0.23);
   expect(low).toBeGreaterThan(-0.17);
 });
 
