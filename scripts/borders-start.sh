@@ -22,4 +22,8 @@ square gb-350-283 350000 283000 359000 300000
 for n in 330 340 350; do square gb-350-$n 350000 ${n}000 359000 $((n + 10))000; done
 # Chester, and the strip beside it
 for n in 360 370 380; do square gb-340-$n 340000 ${n}000 350000 $((n + 10))000; done
+# what was left bare round them: Birkenhead and Liverpool, east of Chester, and between Machynlleth and Llanbrynmair
+square gb-330-380 330000 380000 340000 390000
+for n in 360 370 380; do square gb-350-$n 350000 ${n}000 359000 $((n + 10))000; done
+square gb-280-290 280000 290000 290000 300000
 echo "== $(date '+%Y-%m-%d %H:%M:%S') the squares are all defined" >> "$log"
