@@ -56,13 +56,22 @@ static const char* BENCH_VIEWS = "romfs:/views.json";
 #else
 #include <filesystem>
 // A desktop's data: beside the app (its folder; on macOS, the bundle's Resources), or,
-// run from the repo, where the build leaves it. The first that's there.
+// a build in the repo, where the build leaves it. The first that's there.
 static std::vector<std::string> dataPlaces(const std::string& name, const char* inRepo) {
   std::vector<std::string> out;
   if (char* base = SDL_GetBasePath()) {
     const std::string b = base;
     SDL_free(base);
     out.push_back(b + name);  // beside the program: SDL's base path is the bundle's Resources on macOS
+    out.push_back(inRepo);
+    // (a build still in the repo, opened from Finder or Explorer: from the root it's in)
+    std::error_code no;
+    for (auto at = std::filesystem::path(b); at.has_relative_path(); at = at.parent_path())
+      if (std::filesystem::exists(at / inRepo, no)) {
+        out.push_back((at / inRepo).generic_string());
+        break;
+      }
+    return out;
   }
   out.push_back(inRepo);
   return out;
