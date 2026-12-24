@@ -28,6 +28,7 @@ struct AppConfig {
   std::string worldDir;     // the baked world (pack.json, pack.bin, floor.bin) and places.json, ending in '/'
   std::string logicSource;  // the logic bundle's text
   std::string installedWorlds;
+  Script::Crossing flight;  // arriving out of the flight between regions, as the host last drew it (scene 0: not)
   std::string region;       // the region played (its pack's id: the logic's ?region=); empty: the default
   std::string fontFile;     // a TrueType font for the HUD
   std::string lang = "en";
@@ -73,6 +74,11 @@ class App {
    * save folder's travel.json); empty otherwise. */
   const std::string& restart() const { return menu_.restart; }
   const std::string& travelTo() const { return travelTo_; }
+  /** The flight between regions as it stands (none: scene 0), its clouds moved on `dt` seconds, and drawn: the host
+   * keeps it up while the other region loads, and that one's App comes down out of it (AppConfig's flight). */
+  const Script::Crossing& crossing() const { return crossing_; }
+  static void driftCrossing(Script::Crossing& c, float dt, float width);
+  static void drawCrossing(Text& text, const Script::Crossing& crossing, int width, int height);
 
  private:
   struct Drawn {
@@ -173,7 +179,6 @@ class App {
   float fade_ = 0;                // the screen faded to black (0 to 1): in from black as you arrive
   Script::Crossing crossing_;     // the flight between regions, as you leave (src/region/crossing.ts)
   int screenW_ = 1280;
-  void drawCrossing(int width, int height);
   bool sectored_ = false;
   std::unordered_map<std::string, std::vector<std::pair<int, int>>> sectorTiles_;
   float sinceSectors_ = 0;

@@ -73,9 +73,9 @@ test("its walls face into the room", () => {
 
 test.each([
   ["house", "table"],
-  ["retail", "counter"],
   ["pub", "bar"],
-  ["chapel", "pew"],
+  ["retail", "fitout"],
+  ["chapel", "fitout"],
 ])("a %s is furnished with a %s, all of it inside the walls", (kind, piece) => {
   const room = buildInterior({ ...house, kind, points: [0, 0, 16, 0, 16, 10, 0, 10], door: [8, 10] });
   room.updateMatrixWorld(true);
@@ -235,15 +235,15 @@ test("nothing inside a building rises above its eaves, however low the building"
   }
 });
 
-import { occupantKind } from "./interiors";
+import { speakerIn, useOf } from "./usage";
 
 test("homes have residents; shops, offices and the like have someone working; sheds have nobody", () => {
-  expect(occupantKind("house")).toBe("resident");
-  expect(occupantKind("terrace")).toBe("resident");
-  expect(occupantKind("retail")).toBe("worker");
-  expect(occupantKind("office")).toBe("worker");
-  expect(occupantKind("shed")).toBeUndefined();
-  expect(occupantKind("garage")).toBeUndefined();
+  expect(speakerIn(useOf({ kind: "house", points: RECT }))).toBe("resident");
+  expect(speakerIn(useOf({ kind: "terrace", points: RECT }))).toBe("resident");
+  expect(speakerIn(useOf({ kind: "retail", points: RECT }))).toBe("worker");
+  expect(speakerIn(useOf({ kind: "office", points: RECT }))).toBe("worker");
+  expect(speakerIn(useOf({ kind: "shed", points: RECT }))).toBeUndefined();
+  expect(speakerIn(useOf({ kind: "garage", points: RECT }))).toBeUndefined();
 });
 
 test("the front door is a solid panelled door, and each floor has a closed door on another wall", () => {

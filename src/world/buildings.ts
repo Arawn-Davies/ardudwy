@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { type HouseStyle, styleOf } from "./houseStyle";
 import { type SkinName, skinIndex } from "./skins";
+import { isWaitingShelter } from "./usage";
 
 export type Building = {
   id: number;
@@ -55,6 +56,11 @@ export function parseBuildings(json: unknown): Building[] {
     if (typeof o.name === "string" && o.name) building.name = o.name;
     const d = o.door;
     if (Array.isArray(d) && d.length === 2 && d.every((v) => Number.isFinite(v))) building.door = [d[0], d[1]];
+    if (isWaitingShelter(building.name)) {
+      building.kind = "roof";
+      delete building.door;
+      building.top = Math.min(building.top, (building.floor ?? building.base) + SHELTER_TOP);
+    }
     return building;
   }).filter(b => b.kind !== "no");
 }
@@ -95,7 +101,10 @@ export function buildingColours(b: Building, style: HouseStyle = styleOf(b)): { 
 
 /** A chimney stack: how far it stands above the ridge, and its size (along the ridge, across it). */
 const STACK = { above: 0.9, along: 0.55, across: 0.8 };
-const MIN_WALL = 2.4; // metres of wall a building keeps below its eaves
+// metres of wall a building keeps below its eaves: enough for a row of windows over its floor (facades.ts STOREY_FITS;
+// at 2.4 it was 3 cm short, and one building in five that you can go into had no windows at all)
+const MIN_WALL = 2.45;
+const MOST_ROOF = 0.45; // of its height over its floor: a wide building's roof is low, not all of it but the ground floor
 const RECTANGULAR = 0.85; // share of its bounding rectangle a footprint fills to get a gabled roof
 const OVERHANG = 0.25; // metres the roof reaches past the walls
 
@@ -146,6 +155,7 @@ const CANOPY_CLEAR = 2.6; // metres under a canopy above its floor, at least: a 
 const CANOPY_DEPTH = 0.6; // metres from a canopy's underside to its top
 const POST = 0.3; // a canopy's posts: this square, standing just inside each corner
 const POST_INSET = 0.1;
+const SHELTER_TOP = CANOPY_CLEAR + CANOPY_DEPTH; // a tram or bus shelter's top above its floor
 
 export const isCanopy = (b: { kind?: string }) => !!b.kind && CANOPIES.has(b.kind);
 
@@ -192,7 +202,8 @@ function measuredRoof(b: Building): Roof {
   if (b.ridge && Math.abs(rect.u[0] * b.ridge[0] + rect.u[2] * b.ridge[1]) < 0.5) rect = turned(rect);
   const depth = rect.b1 - rect.b0;
   // (a room's height of wall above its floor, at least: on a slope, its floor's above its base)
-  const room = b.top - (b.floor ?? b.base) - MIN_WALL;
+  const tall = b.top - (b.floor ?? b.base);
+  const room = Math.min(tall - MIN_WALL, tall * MOST_ROOF);
   const style = styleOf(b);
   const pitch = style.roof === "metal" ? SHEET_PITCH : PITCH;
   const flat = !!style.flat || room < 0.5;

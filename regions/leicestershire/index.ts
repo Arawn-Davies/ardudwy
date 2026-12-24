@@ -26,7 +26,7 @@ export const leicestershire: Region = {
   seaLevel: 0,
   bridgeDatum: 0,
   start: { x: -1226, z: 5384, y: 80, yaw: 0, pitch: -0.1 }, // (Leicester's Clock Tower, Haymarket)
-  // west past the map's edge (E 430000: x -30000), a kilometre on: Gogledd Cymru, on approach to Llanbedr
+  // west past the map's edge (E 430000: x -30000), a kilometre on: Gogledd Cymru, on approach to Llanbedr, beside Harlech
   look: {
     // the city's Victorian brick, terraces round it, then the thirties' and post-war estates; brick villages beyond
     building: {
@@ -49,5 +49,5 @@ export const leicestershire: Region = {
   },
   // the Clock Tower, where Haymarket and the Gates meet: drawn from the engine's model, not the map's block
   landmarks: [{ model: "clockTower", x: -1234, z: 5373, replaces: [233818601] }],
-  neighbours: [{ region: "gogledd-cymru", leave: { edge: "west", at: -31000 }, arrive: { out: 6000, height: 450 }, scene: { en: "Flying west, to Llanbedr" } }],
+  neighbours: [{ region: "gogledd-cymru", leave: { edge: "west", at: -31000 }, arrive: { out: 6000, height: 450 }, scene: { en: "Flying west, to Harlech", cy: "Hedfan i'r gorllewin, i Harlech" } }],
 };

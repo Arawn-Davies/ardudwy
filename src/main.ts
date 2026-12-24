@@ -25,7 +25,7 @@ import { savedIn, serialiseSave, type SaveState } from "./save";
 import { STARTING_CASH, dropCash } from "./items/cash";
 import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/dealers";
 import { ROUTE_COLOUR, createMinimap, type MapMarker } from "./ui/minimap";
-import { playCrossing } from "./ui/crossingScene";
+import { endCrossing, playCrossing } from "./ui/crossingScene";
 import { suspensionBridge } from "./world/suspensionBridge";
 import { LANDMARK_MODELS } from "./world/landmarks";
 import { arrived, distanceText, routePoints, strayed, toggleWaypoint, wayDue } from "./ui/waypoint";
@@ -88,7 +88,8 @@ import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "./world/obstacles";
-import { buildInterior, doorDistance, doorNear, keepInside, occupantKind, stepInside, stepOutside } from "./world/interiors";
+import { useOf } from "./world/usage";
+import { buildInterior, doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
 import { type Building, isShopName } from "./world/buildings";
 import { type Plan, floorLevel, floorUnder } from "./world/storeys";
@@ -147,7 +148,7 @@ import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStre
 import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf } from "./game/wakeUp";
 import { loadWorld } from "./world/world";
 import { PACKS, destinations, region, walkingStart } from "./region/active";
-import { type Neighbour, TRAVEL_KEY, approach, carried as carriedHere, carry, leaving } from "./region/travel";
+import { type Carried, type Neighbour, TRAVEL_KEY, approach, carried as carriedHere, carry, leaving } from "./region/travel";
 
 const WORLD_URL = region().worldPath; // (the region's world, under public/regions/)
 const MAX_RENDER_WIDTH = 1920;
@@ -449,7 +450,7 @@ async function start(): Promise<void> {
     (x, z, y) => floorAt(x, z, y),
     (x, z, radius, probe, feet) => {
       if (probe === "buildings") return buildingIndex ? resolve(x, z, radius, buildingIndex) : { x, z };
-      if (indoors && radius < ON_FOOT) return keepInside(x, z, radius, indoors.building.points);
+      if (indoors && radius < ON_FOOT) return keepInRoom(x, z, radius, indoors.building.points, indoors.plan.walls);
       // your body against the blocks, as drawn (obstacles.ts): over, under or stood on them, else in your way;
       // the move judged as one, from where you were (in a jump: over the fences, nothing else)
       const index = probe === "hop" && hopIndex ? hopIndex : obstacles;
@@ -944,7 +945,7 @@ async function start(): Promise<void> {
     }
     const plan = furnished.plan;
     indoors = { building: b, room, plan, people: furnished.people, pub: furnished.pub };
-    controls.setIndoors(b.points);
+    controls.setIndoors(b.points, plan.walls);
     // (the hill a house on a steep plot holds back: not drawn up through its rooms)
     world.setGroundCut({ points: b.points, floor: plan?.floor0 ?? (b as { floor?: number }).floor ?? b.base });
     const at = stepInside(b, me);
@@ -1947,7 +1948,7 @@ async function start(): Promise<void> {
   const openRegion = (id: string) => window.location.assign(`${window.location.pathname}?region=${encodeURIComponent(id)}`);
   /** Set off for region `to`: the game kept whole (it's read there), and how you arrive handed over. False, and you
    * stay, if that region's world isn't here or the game couldn't be kept. */
-  const setOff = (to: string, how: { kind: string; out: number; height: number }): boolean => {
+  const setOff = (to: string, how: Omit<Carried, "from" | "to">): boolean => {
     if (travelling || !canReach(to) || !save(true)) return false;
     try {
       sessionStorage.setItem(TRAVEL_KEY, carry({ from: region().id, to, ...how }, Date.now()));
@@ -2955,7 +2956,7 @@ async function start(): Promise<void> {
   });
   // compile an interior's shaders now, on a sample room, so the first door you go through doesn't stall
   {
-    const sample = world.buildings.find((b) => b.door && occupantKind(b.kind) === "resident");
+    const sample = world.buildings.find((b) => b.door && useOf(b) === "home");
     if (sample) {
       const room = buildInterior(sample, world.groundHeight, { lights: false });
       room.add(buildHumanFigure(1).group);
@@ -3929,7 +3930,8 @@ async function start(): Promise<void> {
   // runway, at its start)
   if (arriving)
     try {
-    const home = world.airfield && region().airfield ? homeField(world.airfield, region().airfield!.at) : world.airfield;
+    const by = arriving.by ?? region().airfield?.at;
+    const home = world.airfield && by ? homeField(world.airfield, by) : world.airfield;
     const a = arriving.kind === "walk" ? undefined : approach(home?.runways ?? [], arriving.out, arriving.height); // (the region's own airfield: Llanbedr, not RAF Valley)
     const kind = (arriving.kind in AIRCRAFT ? arriving.kind : "light") as Aircraft["kind"];
     if (a) {
@@ -3980,6 +3982,7 @@ async function start(): Promise<void> {
       requestAnimationFrame(() => {
         progress.set(1);
         progress.stop();
+        endCrossing(); // (arriving: down out of the clouds, where the splash never showed)
         splash.style.opacity = "0";
         setTimeout(() => splash.remove(), 900);
       });

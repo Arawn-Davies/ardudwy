@@ -90,7 +90,8 @@ import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pub
 import { CRIME } from "../combat/wanted";
 import { type Mind, treeFor } from "../npc/dialogue";
 import { type Building, parseBuildings } from "../world/buildings";
-import { doorDistance, doorNear, keepInside, stepInside, stepOutside } from "../world/interiors";
+import { clearToWalls } from "../world/fitout";
+import { doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "../world/interiors";
 import { type Plan, floorUnder } from "../world/storeys";
 import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "../world/rooms";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "../game/talk";
@@ -276,7 +277,7 @@ let travelDir = 1;
 let travelText = "";
 /** Set off for region `to`: the game kept whole (it's read there), then how you arrive left for the host. False, and
  * you stay, if that region's world isn't here or the game couldn't be kept. */
-function setOff(to: string, how: { kind: string; out: number; height: number }, text: string): boolean {
+function setOff(to: string, how: Omit<Carried, "from" | "to">, text: string): boolean {
   if (leftForAnother || (installedRegions && !installedRegions.has(to)) || !saveGame(true)) return false;
   leftForAnother = true; // (not saved again: you'd come back in the air past the edge)
   travelOut = carry({ from: region().id, to, ...how }, Date.now());
@@ -1602,7 +1603,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   };
   arriveFlying = (c: Carried) => {
     if (!airport || !airfieldData) return false;
-    const home = region().airfield ? homeField(airfieldData, region().airfield!.at) : airfieldData; // (Llanbedr, not RAF Valley)
+    const by = c.by ?? region().airfield?.at;
+    const home = by ? homeField(airfieldData, by) : airfieldData; // (Llanbedr, not RAF Valley)
     const a = approach(home.runways, c.out, c.height);
     if (!a) return false;
     const kind = (c.kind in AIRCRAFT ? c.kind : "light") as Aircraft["kind"];
@@ -1924,6 +1926,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (b) {
         const f = furnishRoom(b, (px, pz) => floorAt(px, pz), pubNames.get(b.id), clockNow);
         placedWhereItStands(f.room);
+        // (nothing lights a ceiling from below here, and it was near black: drawn in its own colour, a little down)
+        f.room.traverse((o) => {
+          if (/^ceiling/.test(o.name)) (o as THREE.Mesh).material = new THREE.MeshBasicMaterial({ color: 0xbdb9b0 });
+        });
         movers.add(f.room);
         indoors = { building: b, room: f.room, plan: f.plan, people: f.people, pub: f.pub };
         const at = stepInside(b, me0);
@@ -2421,7 +2427,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           }
           // (in the air from a jump, over a fence: fences aren't in your way)
           const hopping = !walker.grounded && walker.pos.y - floorHere(me.x, me.z) > HOP_CLEAR;
-          const clear = indoors ? keepInside(me.x, me.z, WALKER_RADIUS, indoors.building.points) : solidAt(me.x, me.z, WALKER_RADIUS, hopping ? "hop" : false);
+          const clear = indoors ? keepInRoom(me.x, me.z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls) : solidAt(me.x, me.z, WALKER_RADIUS, hopping ? "hop" : false);
           me.x = clear.x;
           me.z = clear.z;
         }
@@ -2436,7 +2442,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const shoulder = SHOULDER * (SHOULDER_REST + (1 - SHOULDER_REST) * ads);
         if (indoors) {
           c = followCamera(me, yaw, Math.max(pitch, -0.6), INDOOR_DISTANCE * walkScale, SHOULDER * 0.4 * ads);
-          const held = keepInside(c.x, c.z, 0.15, indoors.building.points);
+          c.lerp(new THREE.Vector3(me.x, c.y, me.z), 1 - clearToWalls(me, c, indoors.plan.walls)); // (never in the next room)
+          const held = keepInRoom(c.x, c.z, 0.15, indoors.building.points, indoors.plan.walls);
           c.x = held.x;
           c.z = held.z;
           c.y = Math.min(c.y, me.y + INDOOR_HEIGHT);

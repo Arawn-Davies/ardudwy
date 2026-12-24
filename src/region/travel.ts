@@ -6,14 +6,18 @@
  * is handed over, through the page's session (carry, carried).
  */
 
+/** A place, in world metres. */
+type Spot = { x: number; z: number };
+
 /** A region reached from this one: leaving past an edge, in the air; arriving on approach to its airfield. */
 export type Neighbour = {
   region: string;
   /** The edge you leave by, and where it is: world metres, x for east and west, z for north and south (z grows
    * southward). */
   leave: { edge: "east" | "west" | "north" | "south"; at: number };
-  /** How far out along its longest runway's line you arrive, and how high (metres above its ground). */
-  arrive: { out: number; height: number };
+  /** How far out along its longest runway's line you arrive, and how high (metres above its ground); `by`, where it
+   * has several airfields, is the one flown to (in that region's own metres; else its own airfield). */
+  arrive: { out: number; height: number; by?: Spot };
   /** What's said as you go ("Flying east"). */
   scene: { en: string; cy?: string };
 };
@@ -41,7 +45,7 @@ export function approach(runways: { points: number[] }[], out: number, height: n
 }
 
 /** How you arrive: from where, in what (an aircraft's kind, or "walk"), and for one in the air, how far out and high. */
-export type Carried = { from: string; to: string; kind: string; out: number; height: number };
+export type Carried = { from: string; to: string; kind: string; out: number; height: number; by?: Spot };
 
 /** Where it's kept between the two pages (sessionStorage). */
 export const TRAVEL_KEY = "ardudwy.travel";
@@ -61,7 +65,8 @@ export function carried(text: string | null | undefined, region: string, now: nu
     const str = (v: unknown) => typeof v === "string";
     if (j.to !== region || !num(j.at) || now - (j.at as number) > FRESH || now < (j.at as number)) return undefined;
     if (!str(j.from) || !str(j.kind) || !num(j.out) || !num(j.height)) return undefined;
-    return { from: j.from!, to: j.to, kind: j.kind!, out: j.out!, height: j.height! };
+    if (j.by !== undefined && (!j.by || !num(j.by.x) || !num(j.by.z))) return undefined;
+    return { from: j.from!, to: j.to, kind: j.kind!, out: j.out!, height: j.height!, ...(j.by ? { by: { x: j.by.x, z: j.by.z } } : {}) };
   } catch {
     return undefined;
   }

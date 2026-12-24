@@ -9,6 +9,25 @@ export const CROSSING = { fade: 1.5, scene: 3 };
 /** Seconds the scene takes to come up out of the black, and to go back down into it. */
 const EDGE = 0.6;
 
+/** The flight handed from the region you leave to the one that opens, so it goes on over its loading (web:
+ * sessionStorage; index.html hides the splash for it). */
+export const FLIGHT_KEY = "ardudwy.flight";
+export type Flight = { text: string; dir: number; since: number; at: number };
+/** How long it's good for, milliseconds (as travel.ts's: a page opened later isn't in the air). */
+const FRESH = 60_000;
+
+/** The flight handed over, its clouds moved on by the time between the two; none if it's old or not one. */
+export function flightOn(text: string | null, now: number): Flight | undefined {
+  try {
+    const f = JSON.parse(text ?? "") as Partial<Flight>;
+    if (typeof f.text !== "string" || (f.dir !== 1 && f.dir !== -1) || !Number.isFinite(f.since) || !Number.isFinite(f.at)) return undefined;
+    if (now < f.at! || now - f.at! > FRESH) return undefined;
+    return { text: f.text, dir: f.dir, since: f.since! + (now - f.at!) / 1000, at: now };
+  } catch {
+    return undefined;
+  }
+}
+
 /** How the crossing stands `t` seconds in: the black over the game (0 to 1), the scene over the black (0 to 1),
  * how far through the scene (0 to 1), and whether it's time to go. */
 export function crossingAt(t: number): { black: number; scene: number; progress: number; go: boolean } {

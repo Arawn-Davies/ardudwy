@@ -2,8 +2,9 @@ import type * as THREE from "three";
 import { PUBS, planVisit } from "../items/pubs";
 import { buildHumanFigure } from "../npc/human";
 import type { Building } from "./buildings";
-import { type Spots, buildInterior, occupantKind } from "./interiors";
+import { type Spots, buildInterior } from "./interiors";
 import type { Plan } from "./storeys";
+import { calledOf, speakerIn, useOf } from "./usage";
 
 /** Someone inside a building you can talk to. */
 export type Occupant = { figure: ReturnType<typeof buildHumanFigure>; speaker: "resident" | "worker" | "regular"; seed: number };
@@ -55,9 +56,9 @@ export function furnishRoom(b: Building, ground: (x: number, z: number) => numbe
     crowd.forEach((f, i) => people.push({ figure: f, speaker: i === 0 && spots.bar ? "worker" : "regular", seed: b.id + i * 13 }));
   } else {
     // at home, or at work: one or two people, facing the door as you come in
-    const speaker = occupantKind(b.kind);
+    const speaker = speakerIn(useOf(b));
     const places = (room.userData.people as { x: number; z: number }[] | undefined) ?? [];
-    const n = speaker === "resident" ? b.id % 3 : speaker ? 1 : 0; // some houses are empty
+    const n = speaker === "resident" ? b.id % 3 : speaker ? 3 : 0; // some houses are empty; at work, whoever there's a place for
     places.slice(0, n).forEach((pl, i) => {
       const f = buildHumanFigure(b.id * 7 + i);
       const door = b.door ?? [pl.x, pl.z];
@@ -71,7 +72,7 @@ export function furnishRoom(b: Building, ground: (x: number, z: number) => numbe
   /** What you're told as you go in. */
   const arrival = pubName
     ? `${pubName}. Go to the bar and press C to order. E at the door to leave.`
-    : `Inside: ${(b.kind ?? "building").replace(/_/g, " ")}${plan.storeys > 1 ? `, ${plan.storeys} floors; the stairs are along a side wall` : ""}. E at the door to leave.`;
+    : `Inside: ${calledOf(b)}${plan.storeys > 1 ? `, ${plan.storeys} floors; the stairs are along a side wall` : ""}. E at the door to leave.`;
   return { room, plan, people, pub, arrival };
 }
 

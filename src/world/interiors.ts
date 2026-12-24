@@ -1,3 +1,5 @@
+import { type Wall, fitOut, holdOffWalls } from "./fitout";
+import { useOf } from "./usage";
 import { WALKER_RADIUS } from "../player/walker";
 import { around, spatialCells } from "./spatialCells";
 import * as THREE from "three";
@@ -37,6 +39,27 @@ function inside(poly: Pt[], x: number, z: number): boolean {
 }
 
 /** The wall nearest (x, z): the closest point on it and the unit normal pointing into the building. */
+/** Whether (x, z) is inside the footprint and `off` metres clear of its walls (asked thousands of times a building). */
+function clearInside(p: number[], x: number, z: number, off: number): boolean {
+  let within = false;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    const ax = p[j], az = p[j + 1], ex = p[i] - ax, ez = p[i + 1] - az, qx = x - ax, qz = z - az;
+    if (az > z !== p[i + 1] > z && qx < (ex * qz) / ez) within = !within;
+    const t = Math.max(0, Math.min(1, (qx * ex + qz * ez) / (ex * ex + ez * ez || 1)));
+    const dx = qx - ex * t, dz = qz - ez * t;
+    if (dx * dx + dz * dz < off * off) return false;
+  }
+  return within;
+}
+
+/** `keepInside`, and off the walls between the rooms (\`plan.walls\`). */
+export function keepInRoom(x: number, z: number, radius: number, points: number[], walls: Wall[] | undefined): Pt {
+  const held = keepInside(x, z, radius, points);
+  if (!walls?.length) return held;
+  const off = holdOffWalls(held.x, held.z, radius, walls);
+  return off.x === held.x && off.z === held.z ? held : keepInside(off.x, off.z, radius, points);
+}
+
 function nearestWall(poly: Pt[], x: number, z: number) {
   let best = { qx: 0, qz: 0, d: Infinity, nx: 0, nz: 0 };
   for (let i = 0; i < poly.length; i++) {
@@ -161,17 +184,6 @@ export function stepOutside(b: Building, from?: Pt): Pt {
   return { x: n.dx - n.x * 1.2, z: n.dz - n.z * 1.2 };
 }
 
-const HOMES = new Set(["house", "detached", "semidetached_house", "terrace", "residential", "apartments", "yes", "bungalow", "farm", "cottage"]);
-const WORKPLACES = new Set(["retail", "commercial", "office", "shop", "supermarket", "kiosk", "church", "chapel", "hotel", "school", "public", "civic", "industrial", "train_station", "hospital"]);
-
-/** Who you'll find in a building of this kind: someone at home, someone at work, or nobody. */
-export function occupantKind(kind: string | undefined): "resident" | "worker" | undefined {
-  const k = kind ?? "yes";
-  if (HOMES.has(k)) return "resident";
-  if (WORKPLACES.has(k)) return "worker";
-  return undefined;
-}
-
 /** A panelled wooden door with a brass knob, drawn once (only where there's a page to draw on). */
 let doorTex: THREE.Texture | undefined;
 function doorTexture(): THREE.Texture | undefined {
@@ -205,9 +217,6 @@ function doorTexture(): THREE.Texture | undefined {
   return doorTex;
 }
 const doorMaterial = () => new THREE.MeshStandardMaterial({ color: doorTexture() ? 0xffffff : 0x7a4e2c, map: doorTexture() ?? null, roughness: 0.55 });
-const SHOPS = new Set(["retail", "commercial", "shop", "supermarket", "kiosk"]);
-const PUBS = new Set(["pub", "hotel", "hostel"]);
-const CHAPELS = new Set(["church", "chapel", "cathedral"]);
 
 /** Floor level inside: the highest ground under the building, so no slope shows through. */
 export const interiorFloor = floorLevel;
@@ -490,11 +499,36 @@ export function buildInterior(
     }
     room.userData.people = spots;
   }
-  room.userData.spots = furnish(room, b, poly, floorY, b.kind ?? "yes", clear);
+  const use = useOf(b);
+  const dwelt = use === "home" || use === "pub"; // (their own furniture; everything else is fitted out for its use)
+  room.userData.spots = dwelt ? furnish(room, b, poly, floorY, use, clear) : { tables: [] };
+  if (!dwelt) {
+    let area = 0;
+    for (let i = 0; i < poly.length; i++) area += poly[i].x * poly[(i + 1) % poly.length].z - poly[(i + 1) % poly.length].x * poly[i].z;
+    const r = rectangleOf((i) => poly[i % poly.length].x, (i) => poly[i % poly.length].z, poly.length, area / 2);
+    const floors = Array.from({ length: plan.storeys }, (_, k) => floorY + k * STOREY);
+    const rear = gardenEntrance(b)?.door;
+    const fitted = fitOut(use, {
+      a0: r.a0 + LINING, a1: r.a1 - LINING, b0: r.b0 + LINING, b1: r.b1 - LINING,
+      at: (a, bb) => { const [x, , z] = r.at(a, bb, 0); return { x, z }; },
+      inside: (x, z, off) => clearInside(b.points, x, z, off),
+      square: r.fill > 0.97,
+      clear,
+      doors: [b.door, rear].flatMap((d) => (d ? [{ x: d[0], z: d[1] }] : [])),
+      windows: layout.windows.map((w) => ({ x: w.x, z: w.z, w: w.w })),
+    }, floors, floors.map((y, k) => (k === plan.storeys - 1 ? ceilY : y + STOREY - 0.05)), b.id % 97);
+    plan.walls = fitted.walls;
+    if (fitted.mesh) {
+      const mesh = new THREE.Mesh(fitted.mesh, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }));
+      mesh.name = "fitout";
+      room.add(mesh);
+    }
+    room.userData.people = fitted.people.length ? fitted.people : (room.userData.people as Pt[]).filter((p) => { const q = holdOffWalls(p.x, p.z, 0.4, plan.walls); return q.x === p.x && q.z === p.z; });
+  }
   const lightSpots: THREE.Vector3[] = [];
   for (let k = 0; k < plan.storeys; k++) {
     const y = floorY + k * STOREY;
-    if (k > 0) furnish(room, b, poly, y, HOMES.has(b.kind ?? "yes") ? "bedroom" : "office", clear);
+    if (k > 0 && dwelt) furnish(room, b, poly, y, "bedroom", clear);
     if (k < 3) {
       const at = new THREE.Vector3(centre.x, (k === plan.storeys - 1 ? ceilY : y + STOREY - 0.05) - 0.3, centre.z);
       lightSpots.push(at);
@@ -555,7 +589,6 @@ function furnish(
   const yaw = Math.atan2(-r.u[2], r.u[0]);
   const wood = new THREE.MeshStandardMaterial({ color: 0x6e4a2c, roughness: 0.7 });
   const cloth = new THREE.MeshStandardMaterial({ color: 0x55606e, roughness: 1 });
-  const steel = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.5, metalness: 0.3 });
   const rear = gardenEntrance(b)?.door;
   const door = b.door ? { x: b.door[0], z: b.door[1] } : undefined;
 
@@ -586,13 +619,7 @@ function furnish(
   const len = a1 - a0;
   const dep = b1 - b0;
 
-  if (SHOPS.has(kind)) {
-    piece("counter", a0 + Math.min(1.5, len / 4), mb, 0.7, Math.min(2.6, dep * 0.6), 1.0, wood);
-    for (let a = a0 + 2.5; a < a1 - 0.5; a += 1.6) {
-      piece("shelf", a, b0 + 0.25, 1.2, 0.45, 1.8, steel);
-      piece("shelf", a, b1 - 0.25, 1.2, 0.45, 1.8, steel);
-    }
-  } else if (PUBS.has(kind)) {
+  if (kind === "pub") {
     const barLen = Math.min(4, len * 0.6);
     const bar = piece("bar", ma, b0 + 0.4, barLen, 0.7, 1.1, wood);
     if (bar) {
@@ -606,23 +633,13 @@ function furnish(
       const t = piece("table", a, b1 - 1, 0.8, 0.8, 0.75, wood);
       if (t) spots.tables.push(t);
     }
-  } else if (CHAPELS.has(kind)) {
-    for (let a = a0 + 1.5; a < a1 - 0.5; a += 1.1) {
-      piece("pew", a, b0 + dep * 0.27, 0.45, dep * 0.38, 0.9, wood);
-      piece("pew", a, b1 - dep * 0.27, 0.45, dep * 0.38, 0.9, wood);
-    }
-    piece("altar", a0 + 0.4, mb, 0.8, 1.6, 1.0, cloth);
   } else if (kind === "bedroom") {
     piece("bed", ma, b1 - 1.0, 2.0, 1.5, 0.55, cloth);
     piece("wardrobe", a0 + 0.3, b0 + 0.3, 1.0, 0.6, 1.9, wood);
-  } else if (HOMES.has(kind)) {
+  } else {
     piece("table", ma, mb, Math.min(1.6, len * 0.4), Math.min(0.9, dep * 0.4), 0.75, wood);
     piece("sofa", ma, b1 - 0.35, Math.min(2.0, len * 0.5), 0.8, 0.8, cloth);
     piece("dresser", a0 + 0.3, b0 + 0.3, 1.0, 0.45, 1.0, wood);
-  } else {
-    for (let a = a0 + 0.8; a < a1 - 0.5; a += 1.8) {
-      for (let bb = b0 + 0.6; bb < b1 - 0.3; bb += 1.6) piece("desk", a, bb, 1.2, 0.7, 0.75, wood);
-    }
   }
   return spots;
 }
