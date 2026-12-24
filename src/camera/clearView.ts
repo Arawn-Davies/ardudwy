@@ -179,3 +179,72 @@ export function clearView(pivot: V3, wanted: V3, probe: Probe): number {
 export function easeReach(now: number, target: number, dt: number): number {
   return target <= now ? target : Math.min(target, now + EASE_OUT * dt);
 }
+
+/** The camera's own size, metres: kept this far off any wall beside it, so the picture's edge never cuts into one. */
+export const CAMERA_BODY = 0.4;
+/** How near things are drawn from with something close to the camera, metres (its corners then well inside CAMERA_BODY). */
+export const CLOSE_NEAR = 0.15;
+const CLOSE = 1.3; // metres: something this near the camera is close
+
+/** The nearest point to (x, z) on a footprint's edge. */
+function nearestOn(x: number, z: number, f: number[]): { x: number; z: number; d: number } {
+  let best = { x, z, d: Infinity };
+  for (let i = 0, j = f.length - 2; i < f.length; j = i, i += 2) {
+    const ex = f[i] - f[j], ez = f[i + 1] - f[j + 1], l2 = ex * ex + ez * ez;
+    const t = l2 ? Math.max(0, Math.min(1, ((x - f[j]) * ex + (z - f[j + 1]) * ez) / l2)) : 0;
+    const px = f[j] + ex * t, pz = f[j + 1] + ez * t, d = Math.hypot(x - px, z - pz);
+    if (d < best.d) best = { x: px, z: pz, d };
+  }
+  return best;
+}
+
+/**
+ * Where the camera goes, wanting to be at `wanted` to look past `pivot` (your head, the vehicle): forward along that
+ * line as far as the first thing in the way (`reach`, last frame's, eased back out), then held off whatever it's
+ * beside, sliding along a wall as you walk by it. `close`: something's right by it (draw from CLOSE_NEAR).
+ */
+export function holdClear(pivot: V3, wanted: V3, reach: number, probe: Probe, dt: number): V3 & { reach: number; close: boolean } {
+  const out = easeReach(reach, clearView(pivot, wanted, probe), dt);
+  const p = { x: pivot.x + (wanted.x - pivot.x) * out, y: pivot.y + (wanted.y - pivot.y) * out, z: pivot.z + (wanted.z - pivot.z) * out };
+  let near = Infinity;
+  const shapes: number[][] = [];
+  if (probe.solids) {
+    const { index, spans } = probe.solids;
+    eachNear(index, p.x - CLOSE - 1, p.z - CLOSE - 1, p.x + CLOSE + 1, p.z + CLOSE + 1, new Set(), (f) => {
+      const s = spans.get(f);
+      const top = s ? s.top : probe.ground ? probe.ground(f[0], f[1]) + BARRIER_TOP : Infinity;
+      if (p.y - CAMERA_BODY < top && p.y + CAMERA_BODY > (s ? s.bottom : -Infinity)) shapes.push(f);
+    });
+  }
+  for (const b of probe.boxes ?? []) {
+    if (Math.hypot(b.x - p.x, b.z - p.z) > b.halfL + CLOSE + 1 || p.y - CAMERA_BODY > b.y + b.height || p.y + CAMERA_BODY < b.y) continue;
+    const c = Math.cos(b.heading), s = Math.sin(b.heading);
+    const f = [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([u, v]) => [b.x + u * b.halfW * c + v * b.halfL * s, b.z - u * b.halfW * s + v * b.halfL * c]);
+    if (!insidePoly(pivot.x, pivot.z, f)) shapes.push(f); // (not the one you're in)
+  }
+  // off one wall and perhaps against the next (a corner, an alley): a few goes, then as clear as it can be
+  const holdOff = () => {
+    for (let go = 0; go < 4; go++) {
+      let moved = false;
+      for (const f of shapes) {
+        const n = nearestOn(p.x, p.z, f), within = insidePoly(p.x, p.z, f);
+        near = Math.min(near, within ? 0 : n.d);
+        if (!within && n.d >= CAMERA_BODY) continue;
+        let ux = (p.x - n.x) * (within ? -1 : 1), uz = (p.z - n.z) * (within ? -1 : 1), l = Math.hypot(ux, uz);
+        if (l < 1e-6) (ux = pivot.x - n.x), (uz = pivot.z - n.z), (l = Math.hypot(ux, uz) || 1);
+        p.x = n.x + (ux / l) * CAMERA_BODY;
+        p.z = n.z + (uz / l) * CAMERA_BODY;
+        moved = true;
+      }
+      if (!moved) return;
+    }
+  };
+  holdOff();
+  // (held off one wall it mustn't have gone behind another: still in sight of you, or drawn in until it is)
+  const seen = clearView(pivot, p, probe);
+  if (seen < 1) {
+    for (const k of ["x", "y", "z"] as const) p[k] = pivot[k] + (p[k] - pivot[k]) * seen;
+    holdOff();
+  }
+  return { ...p, reach: out, close: near < CLOSE || out < 1 || seen < 1 };
+}

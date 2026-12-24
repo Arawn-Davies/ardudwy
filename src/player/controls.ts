@@ -5,7 +5,7 @@ import { EYE_CLEARANCE, flyInput, keepAboveGround, stepFly } from "../camera/fly
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
 import { type Wall, clearToWalls } from "../world/fitout";
 import { keepInRoom } from "../world/interiors";
-import { type Probe, clearView, easeReach } from "../camera/clearView";
+import { type Probe, holdClear } from "../camera/clearView";
 import { coast, driveStep } from "./drive";
 import { SHOULDER_REST, createDriveView, createFlightView, createWalkView, driveTilt, driveTrail, walkTrail } from "../camera/followView";
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
@@ -139,6 +139,8 @@ export function attachControls(
   /** The flight controls from the keys and the controller: throttle change, pitch, roll and rudder, each -1 to 1. */
   /** What you've taken does to your hands and feet (items/impairment.ts): walking and steering pass through it. */
   setImpairment(imp: { move(x: number, y: number, dt: number): [number, number]; steer(v: number, dt: number): number; reset(): void }): void;
+  /** Something right by the camera (a wall it's sliding along): draw from CLOSE_NEAR. */
+  tight(): boolean;
   /** Flying, which way the camera looks: along its nose, or wherever you've turned the view (followView.ts). */
   flightLook(nose: THREE.Vector3, roof: THREE.Vector3, dt: number, still: boolean): THREE.Vector3;
   flightInput(dt?: number): FlightInput & { nitro: boolean };
@@ -167,12 +169,12 @@ export function attachControls(
   let cameraProbe: () => Probe = () => ({});
   /** The camera out from `pivot` towards where it is (`p`), as far as the first thing in the way allows, eased. */
   const clearOut = (pivot: { x: number; y: number; z: number }, p: THREE.Vector3, dt: number) => {
-    const reach = clearView(pivot, p, { ...cameraProbe(), ground: floorAt });
-    camReach = easeReach(camReach, reach, dt);
-    p.x = pivot.x + (p.x - pivot.x) * camReach;
-    p.y = pivot.y + (p.y - pivot.y) * camReach;
-    p.z = pivot.z + (p.z - pivot.z) * camReach;
+    const held = holdClear(pivot, p, camReach, { ...cameraProbe(), ground: floorAt }, dt);
+    camReach = held.reach;
+    tight = held.close;
+    p.set(held.x, held.y, held.z);
   };
+  let tight = false; // something right by the camera (main.ts draws from closer to)
   let lookHeld = false;
   let tell: (text: string) => void = () => {};
   let summonGuard: () => boolean = () => false;
@@ -589,6 +591,7 @@ export function attachControls(
         figure.visible = false;
       }
     },
+    tight: () => tight,
     flightLook: (nose, roof, dt, still) => flightView.step(nose, roof, dt, still),
     flightInput: (dt = 1 / 60) => ({
       throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake),
@@ -627,6 +630,7 @@ export function attachControls(
         carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean)); // the body on its springs
       }
       tilt = 0;
+      tight = false;
       driveWide = 1;
       if (mode === "pilot") return; // the game flies the aircraft and its camera
       const inside = mode === "drive" && !!car && driveZoom.firstPerson() && !!seatEye; // (the near plane in: main.ts)
@@ -733,16 +737,6 @@ export function attachControls(
           keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE); // (where it wants to be: never under the ground)
           if (!parachute) clearOut(head, p, dt);
           else camReach = 1;
-          // and held off any wall it's come up against (right up to one, its near edge cut into the room)
-          if (!parachute && camReach < 1) {
-            const off = solidAt(p.x, p.z, 0.4, "buildings");
-            // (only if that's clear too: in a narrow gap between two houses it pushed into the next one)
-            const still = solidAt(off.x, off.z, 0.12, "buildings");
-            if (Math.hypot(still.x - off.x, still.z - off.z) <= 0.01) {
-              p.x = off.x;
-              p.z = off.z;
-            }
-          }
           keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
         }
       }

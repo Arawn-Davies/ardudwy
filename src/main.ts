@@ -120,7 +120,7 @@ import { regionZone } from "./region/zones";
 import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, hasRailway, parseRailway, platformEnds, stationSpot, trimRailway } from "./world/railway";
 import { trackGeometry } from "./world/trackMesh";
 import { CAR_LENGTH, type RunningTrain, besideCar, carBeside, createTrainService } from "./world/trainService";
-import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, clearView, easeReach } from "./camera/clearView";
+import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear } from "./camera/clearView";
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "./world/carriage";
 import { createPassengers } from "./world/passengers";
 import { signBoard } from "./world/signBoard";
@@ -402,6 +402,7 @@ async function start(): Promise<void> {
   let padBoat = { throttle: 0, steer: 0 }; // a controller's (or touch screen's) drive for it, this frame
   const {boat:boatZoom,flight:flightZoom} = vehicleZoom();
   let boatReach = 1; // how far out its camera is (drawn in by what's behind it)
+  let planeTight = false; // (something right by it)
   let planeReach = 1; // how far out the plane's chase camera is, of its full distance (drawn in by a hangar behind it)
   let airTops: TopIndex | undefined;
   let spans: Spans = new Map(); // the buildings' and the castle's blocks: each one's bottom and top
@@ -3009,7 +3010,7 @@ async function start(): Promise<void> {
     // A close front orbit can place the face inside the normal near plane.
     const closeWalk = controls.mode()==="walk" &&
       Math.hypot(camera.position.x-figure.position.x,camera.position.z-figure.position.z)<1.7;
-    const playNear = controls.firstPerson() ? SEAT_NEAR : closeWalk ? 0.12 : 1;
+    const playNear = controls.firstPerson() ? SEAT_NEAR : closeWalk ? 0.12 : (controls.mode() === "pilot" ? planeTight : controls.tight()) ? CLOSE_NEAR : 1;
     if (!rail) {
       const near = playNear; // (with a railway, set with the carriages' below)
       if (camera.near !== near) {
@@ -3668,8 +3669,9 @@ async function start(): Promise<void> {
           // behind and over it; not through a quay, a wall or a bank behind it (camera/clearView.ts)
           const c = boats.camera(i, yaw, pitch, boatZoom.now());
           const over = { x: b.x, y: b.y + 1.5, z: b.z };
-          boatReach = easeReach(boatReach, clearView(over, c, { solids: obstacles ? { index: obstacles, spans } : undefined, ground: (x, z) => world.groundHeight(x, z) }), dt);
-          return { x: over.x + (c.x - over.x) * boatReach, y: over.y + (c.y - over.y) * boatReach, z: over.z + (c.z - over.z) * boatReach };
+          const held = holdClear(over, c, boatReach, { solids: obstacles ? { index: obstacles, spans } : undefined, ground: (x, z) => world.groundHeight(x, z) }, dt);
+          boatReach = held.reach;
+          return held;
         });
       }
     }
@@ -3768,8 +3770,10 @@ async function start(): Promise<void> {
           camera.position.y = Math.max(camera.position.y, airGround(camera.position.x, camera.position.z) + 1.5);
           // (not through a hangar or a hill behind it: in from over the plane as far as the first, eased back out)
           const over = { x: ownPlane.x, y: ownPlane.y + 2, z: ownPlane.z };
-          planeReach = easeReach(planeReach, clearView(over, camera.position, { solids: obstacles ? { index: obstacles, spans } : undefined, ground: airGround }), dt);
-          camera.position.set(over.x + (camera.position.x - over.x) * planeReach, over.y + (camera.position.y - over.y) * planeReach, over.z + (camera.position.z - over.z) * planeReach);
+          const held = holdClear(over, camera.position, planeReach, { solids: obstacles ? { index: obstacles, spans } : undefined, ground: airGround }, dt);
+          planeReach = held.reach;
+          planeTight = held.close;
+          camera.position.set(held.x, held.y, held.z);
           camera.up.copy(roof);
           camera.lookAt(ownPlane.x + d.x * 30, ownPlane.y + d.y * 30 + 1, ownPlane.z + d.z * 30);
           camera.up.set(0, 1, 0);

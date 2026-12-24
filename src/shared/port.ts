@@ -54,7 +54,7 @@ import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem
 import { ramTraffic } from "../npc/traffic";
 import { CAR_LENGTH, besideCar, carBeside, createTrainService } from "../world/trainService";
 import { createDryKeeper } from "../world/keepDry";
-import { type Box, type Probe, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, clearView, easeReach } from "../camera/clearView";
+import { type Box, type Probe, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear } from "../camera/clearView";
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "../world/carriage";
 import { createPassengers } from "../world/passengers";
 import { avoidPedestrians } from "../npc/pedestrians";
@@ -2344,12 +2344,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         }
         return { solids: obstacles ? { index: obstacles, spans } : undefined, ground: floorAt, boxes };
       };
-      /** `c` drawn in towards `pivot` as far as the first thing in the way, eased (in at once, out over a while). */
-      const clearOut = (pivot: { x: number; y: number; z: number }, c: { x: number; y: number; z: number }, reach: number) => ({
-        x: pivot.x + (c.x - pivot.x) * reach,
-        y: pivot.y + (c.y - pivot.y) * reach,
-        z: pivot.z + (c.z - pivot.z) * reach,
-      });
+      let tight = false; // (something right by the camera: drawn from closer to)
       if (mode === "fly") {
         // the free camera, as the web game's: the left stick moves, A rises and B sinks, L3 is fast
         yaw -= lx * speed * dt;
@@ -2423,8 +2418,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         cam.y = Math.max(cam.y, floorAt(cam.x, cam.z) + 1.5);
         // (not through a hangar or a hill behind it, as the web game's)
         const over = { x: plane.x, y: plane.y + 2, z: plane.z };
-        planeReach = easeReach(planeReach, clearView(over, cam, cameraProbe(false)), dt);
-        cam = clearOut(over, cam, planeReach);
+        const held = holdClear(over, cam, planeReach, cameraProbe(false), dt);
+        planeReach = held.reach;
+        tight = held.close;
+        cam = held;
         target = { x: plane.x + d.x * 30, y: plane.y + d.y * 30 + 1, z: plane.z + d.z * 30 };
         planeRoll = 0; // (the bank is in planeUp: a quarter as far, the roof near the vertical, as the web game's)
         me.x = plane.x;
@@ -2462,8 +2459,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           const c0 = chaseCamera(behind, yaw, pitch + tilt, distance, CHASE_LIFT);
           c0.y = Math.max(c0.y, floorAt(c0.x, c0.z) + CAMERA_CLEARANCE);
           const pivot = { x: car.x, y: behind.y + 1.2, z: car.z };
-          camReach = easeReach(camReach, clearView(pivot, c0, cameraProbe(true)), dt);
-          cam = clearOut(pivot, c0, camReach);
+          const held = holdClear(pivot, c0, camReach, cameraProbe(true), dt);
+          camReach = held.reach;
+          tight = held.close;
+          cam = held;
         }
         const c = cam;
         const dir = lookDirection(yaw, pitch + tilt); // the camera looks where it's turned, as the web game's
@@ -2531,8 +2530,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           const b = theBoats().list[boating].boat;
           c = theBoats().camera(boating, yaw, pitch, zoom.boat.step(dt));
           const over = { x: b.x, y: b.y + 1.5, z: b.z };
-          boatReach = easeReach(boatReach, clearView(over, c, cameraProbe(true)), dt);
-          const held = clearOut(over, c, boatReach);
+          const held = holdClear(over, c, boatReach, cameraProbe(true), dt);
+          boatReach = held.reach;
+          tight = held.close;
           c.set(held.x, held.y, held.z);
         } else {
           // (riding a bus or coach: behind and over it, as the web game's; on foot over your shoulder)
@@ -2540,8 +2540,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE); // never under the ground
           // not through what's behind you, as the web game's (not under a parachute: what's far below isn't behind you)
           const head = { x: me.x, y: me.y + 1.6, z: me.z };
-          camReach = parachute ? 1 : easeReach(camReach, clearView(head, c, cameraProbe(true)), dt);
-          const held = clearOut(head, c, camReach);
+          const held = holdClear(head, c, parachute ? 1 : camReach, parachute ? {} : cameraProbe(true), dt);
+          camReach = held.reach;
+          tight = held.close;
           c.set(held.x, held.y, held.z);
         }
         cam = c;
@@ -2692,7 +2693,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         roll: planeRoll + Math.sin(clockNow * 1.1) * 0.035 * Math.min(1, high.wobble + drunkWobble(drunk)),
         sceneScale,
         fovScale: (mode==="fly" ? zoom.free.step(dt) : 1) * (aimZoom + (Math.sin(clockNow * 0.6) * 5 * Math.min(1, high.wobble + drunkWobble(drunk))) / 60) * nitroZoom * driveWide,
-        near: inside ? 0.05 : riding ? RIDING_NEAR : mode === "walk" && Math.hypot(cam.x-me.x,cam.z-me.z)<1.7 ? 0.12 : 0.5,
+        near: inside ? 0.05 : riding ? RIDING_NEAR : mode === "walk" && Math.hypot(cam.x-me.x,cam.z-me.z)<1.7 ? 0.12 : tight ? CLOSE_NEAR : 0.5,
         scope,
         wheel: wheelOpen && combat
           ? {

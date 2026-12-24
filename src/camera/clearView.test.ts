@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { type Spans, buildObstacleIndex } from "../world/obstacles";
-import { CLEAR_GAP, EASE_OUT, clearView, easeReach } from "./clearView";
+import { CAMERA_BODY, CLEAR_GAP, EASE_OUT, clearView, easeReach, holdClear } from "./clearView";
 
 const square = (x0: number, z0: number, x1: number, z1: number) => [x0, z0, x1, z0, x1, z1, x0, z1];
 const solids = (fs: number[][], spans: [number[], { bottom: number; top: number }][] = []) => ({
@@ -90,4 +90,57 @@ test("a wall, fence or hedge (no span) is as high as a hedge over its ground: se
   const ground = () => 10;
   expect(clearView({ x: 0, y: 11.6, z: 0 }, { x: 0, y: 13, z: 8 }, { solids: s, ground })).toBe(1); // (over it: 12.3 m > 11.6 m)
   expect(clearView({ x: 0, y: 11, z: 0 }, { x: 0, y: 11.2, z: 8 }, { solids: s, ground })).toBeLessThan(1);
+});
+
+/** How far (x, z) is from the nearest edge of a square wall; 0 inside it. */
+const off = (p: { x: number; z: number }, [x0, z0, x1, , , z1]: number[]) => Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1));
+
+test("walking along a wall the camera stays right back, held off it: the picture's edge never cuts in", () => {
+  const wall = square(0.4, -30, 8, 30); // (your right shoulder 0.4 m from it, the camera wanting to be 0.05 m from it)
+  const c = holdClear({ x: 0, y: 1.6, z: 0 }, { x: 0.35, y: 2.2, z: 4.5 }, 1, { solids: solids([wall]) }, 1 / 60);
+  expect(off(c, wall)).toBeGreaterThan(CAMERA_BODY - 0.01);
+  expect(c.z).toBeGreaterThan(4);
+  expect(c.close).toBe(true);
+});
+
+test("backed against a wall it comes forward, and slides along it as you turn", () => {
+  const wall = square(-30, 1.5, 30, 6);
+  let last: { x: number; z: number } | undefined;
+  for (let a = -1.2; a <= 1.2; a += 0.02) {
+    const c = holdClear(pivot, { x: Math.sin(a) * 4.5, y: 2.2, z: Math.cos(a) * 4.5 }, 1, { solids: solids([wall]) }, 1 / 60);
+    expect(off(c, wall), `turned ${a.toFixed(2)}`).toBeGreaterThan(0.25);
+    if (last) expect(Math.hypot(c.x - last.x, c.z - last.z), "no jumps").toBeLessThan(0.35);
+    last = c;
+  }
+});
+
+test("round a town's corners and alleys it's never in a building, or behind one", () => {
+  const town = [square(1, -20, 9, -1), square(1, 0.6, 9, 20), square(-9, -20, -1, 20), square(-1, 6, 1, 8)];
+  const s = solids(town);
+  let seed = 7;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let checked = 0;
+  for (let k = 0; k < 4000; k++) {
+    const you = { x: -0.6 + rand() * 9, y: 1.6, z: -20 + rand() * 38 }, a = rand() * 7;
+    if (town.some((w) => off(you, w) < 0.35)) continue;
+    const c = holdClear(you, { x: you.x + Math.sin(a) * 4.5, y: 1.6 + rand() * 2, z: you.z + Math.cos(a) * 4.5 }, 1, { solids: s }, 1 / 60);
+    checked++;
+    for (const w of town) expect(off(c, w), JSON.stringify({ you, c })).toBeGreaterThan(0.12);
+    expect(clearView(you, c, { solids: { ...s } }), "in sight of you").toBeGreaterThan(0.6);
+  }
+  expect(checked).toBeGreaterThan(300);
+});
+
+test("over a low wall, or nothing near: where it wants to be", () => {
+  const low = square(-5, 4, 5, 4.5);
+  const c = holdClear(pivot, { x: 0, y: 3, z: 8 }, 1, { solids: solids([low], [[low, { bottom: -Infinity, top: 1.2 }]]) }, 1 / 60);
+  expect(c).toMatchObject({ x: 0, y: 3, z: 8, reach: 1, close: false });
+});
+
+test("a bus drawn up beside you holds the camera off too; the car you're in doesn't", () => {
+  const bus = { x: 2, y: 0, z: 3, heading: 0, halfW: 1.25, halfL: 5.75, height: 3.2 };
+  const c = holdClear(pivot, { x: 0.6, y: 2.2, z: 4.5 }, 1, { boxes: [bus] }, 1 / 60);
+  expect(0.75 - c.x).toBeGreaterThan(CAMERA_BODY - 0.01);
+  const mine = { x: 0, y: 0, z: 0, heading: 0, halfW: 1, halfL: 2.4, height: 1.75 };
+  expect(holdClear({ x: 0, y: 1.2, z: 0 }, { x: 0, y: 2, z: 2.6 }, 1, { boxes: [mine] }, 1 / 60).z).toBeCloseTo(2.6);
 });
