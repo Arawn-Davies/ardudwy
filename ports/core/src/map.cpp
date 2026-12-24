@@ -1,6 +1,7 @@
 #include "map.h"
 #include "files.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -80,7 +81,8 @@ std::string readAll(const std::string& path) {
 
 }  // namespace
 
-MapView::MapView(const std::string& dir) {
+MapView::MapView(const std::vector<Pack::Place>& worlds) {
+  const std::string& dir = worlds[0].dir;
   const std::string text = readAll(dir + "map.json");
   if (text.empty()) return;
   const nlohmann::json j = nlohmann::json::parse(text);
@@ -96,6 +98,7 @@ MapView::MapView(const std::string& dir) {
     std::printf("map: can't read %s\n", (dir + "map.bin").c_str());
     return;
   }
+  for (size_t k = 1; k < worlds.size(); k++) join(img, worlds[k]);
   glGenTextures(1, &texture_);
   glBindTexture(GL_TEXTURE_2D, texture_);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -118,7 +121,42 @@ MapView::MapView(const std::string& dir) {
   glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
   glBindVertexArray(0);
   std::printf("map: %d x %d\n", w_, h_);
-  shapes_ = std::make_unique<MapShapes>(dir);
+  shapes_ = std::make_unique<MapShapes>(worlds);
+}
+
+void MapView::join(std::vector<unsigned char>& img, const Pack::Place& at) {
+  const nlohmann::json j = nlohmann::json::parse(readAll(at.dir + "map.json"), nullptr, false);
+  if (!j.is_object()) return;
+  const int w = j["width"].get<int>(), h = j["height"].get<int>();
+  const float scale = j["scale"].get<float>(), x0 = j["x0"].get<float>() + at.x, z0 = j["z0"].get<float>() + at.z;
+  const std::string z = readAll(at.dir + j["file"].get<std::string>());
+  std::vector<unsigned char> other(size_t(w) * h * 3);
+  uLongf len = uLongf(other.size());
+  if (uncompress(other.data(), &len, reinterpret_cast<const Bytef*>(z.data()), uLong(z.size())) != Z_OK || len != other.size()) return;
+  // the picture made big enough for both, this one's scale kept (plain land where neither is)
+  const int left = std::max(0, int(std::ceil((x0_ - x0) * scale_))), top = std::max(0, int(std::ceil((z0_ - z0) * scale_)));
+  const int nw = left + std::max(w_, int(std::ceil((x0 + w / scale - x0_) * scale_))), nh = top + std::max(h_, int(std::ceil((z0 + h / scale - z0_) * scale_)));
+  std::vector<unsigned char> both(size_t(nw) * nh * 3);
+  for (size_t k = 0; k < both.size(); k += 3) both[k] = 47, both[k + 1] = 74, both[k + 2] = 42;
+  for (int y = 0; y < h_; y++) std::copy_n(img.begin() + long(size_t(y) * w_ * 3), size_t(w_) * 3, both.begin() + long((size_t(y + top) * nw + left) * 3));
+  x0_ -= left / scale_;
+  z0_ -= top / scale_;
+  w_ = nw;
+  h_ = nh;
+  // each of its pixels the average of the other's under it
+  const float step = scale / scale_;
+  const int ax = std::max(0, int(std::ceil((x0 - x0_) * scale_))), az = std::max(0, int(std::ceil((z0 - z0_) * scale_)));
+  for (int y = az; y < nh; y++)
+    for (int x = ax; x < nw; x++) {
+      const float u = (x0_ + x / scale_ - x0) * scale, v = (z0_ + y / scale_ - z0) * scale;
+      int sum[3] = {0, 0, 0}, n = 0;
+      for (int b = int(v); b < std::min(h, int(v + step) + 1); b++)
+        for (int a = int(u); a < std::min(w, int(u + step) + 1); a++, n++)
+          for (int c = 0; c < 3; c++) sum[c] += other[(size_t(b) * w + a) * 3 + c];
+      if (n)
+        for (int c = 0; c < 3; c++) both[(size_t(y) * nw + x) * 3 + c] = static_cast<unsigned char>(sum[c] / n);
+    }
+  img = std::move(both);
 }
 
 MapView::~MapView() {

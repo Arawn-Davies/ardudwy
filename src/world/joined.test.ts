@@ -1,0 +1,38 @@
+import { expect, test } from "vitest";
+import { joinedWorld, moveFootprints, moveSector } from "./joined";
+
+const at = { x: 4096, z: 8192 };
+
+test("a world joined on: its places, water and runways moved to where it stands, after the first's", () => {
+  const j = joinedWorld("places", JSON.stringify({ places: [{ name: "A", x: 1, z: 2 }], streets: [], areas: [] }),
+    [{ ...at, text: JSON.stringify({ places: [{ name: "B", x: 10, z: 20 }], streets: [{ name: "S", x: 0, z: 0 }], areas: [{ name: "P", points: [1, 2, 3, 4] }] }) }]);
+  expect(JSON.parse(j)).toEqual({ places: [{ name: "A", x: 1, z: 2 }, { name: "B", x: 4106, z: 8212 }], streets: [{ name: "S", x: 4096, z: 8192 }], areas: [{ name: "P", points: [4097, 8194, 4099, 8196] }] });
+  const w = JSON.parse(joinedWorld("water", '{"water":[]}', [{ ...at, text: '{"water":[{"id":5,"level":80,"points":[1,2]}]}' }]));
+  expect(w.water).toEqual([{ id: 5, level: 80, points: [4097, 8194] }]);
+  const a = JSON.parse(joinedWorld("airfield", '{"runways":[],"taxiways":[],"aprons":[],"hangars":[]}', [{ ...at, text: '{"runways":[{"points":[0,0,9,9],"width":30}],"taxiways":[],"aprons":[[1,1]],"hangars":[]}' }]));
+  expect(a.runways).toEqual([{ points: [4096, 8192, 4105, 8201], width: 30 }]);
+  expect(a.aprons).toEqual([[4097, 8193]]);
+});
+
+test("its sectors keep their squares, renumbered; a world with none there is as it was", () => {
+  const base = '{"size":4096,"list":[[0,0]]}';
+  expect(JSON.parse(joinedWorld("sectors", base, [{ ...at, text: '{"size":4096,"list":[[-1,3]]}' }])).list).toEqual([[0, 0], [0, 5]]);
+  expect(joinedWorld("sectors", base, [])).toBe(base);
+  expect(JSON.parse(joinedWorld("sectors", base, [{ ...at, text: "" }]))).toEqual(JSON.parse(base));
+  expect(() => joinedWorld("sectors", base, [{ x: 100, z: 0, text: '{"size":4096,"list":[]}' }])).toThrow(/whole sectors/);
+});
+
+test("a sector's own things are moved with it: footprints, decks, roads, buildings and their doors", () => {
+  const f = [new Float32Array([1, 2, 3, 4]) as unknown as number[]];
+  moveFootprints(f, at);
+  expect(Array.from(f[0])).toEqual([4097, 8194, 4099, 8196]);
+  const s = {
+    decks: { road: [0, 1, 2, 3, 50, 51, 3.25, 4, 5, 6, 7, 52, 53, 3] },
+    roads: [{ id: "1:0", points: [1, 2, 3, 4], walls: [[5, 6]] }],
+    buildings: [{ id: 7, base: 40, points: [1, 2], door: [3, 4] }],
+  };
+  moveSector(s, at);
+  expect(s.decks.road).toEqual([4096, 8193, 4098, 8195, 50, 51, 3.25, 4100, 8197, 4102, 8199, 52, 53, 3]);
+  expect(s.roads[0]).toEqual({ id: "1:0", points: [4097, 8194, 4099, 8196], walls: [[5, 6]] });
+  expect(s.buildings[0]).toEqual({ id: 7, base: 40, points: [4097, 8194], door: [4099, 8196] });
+});

@@ -152,7 +152,14 @@ class Script {
   // The world held by sector (port.ts): which to hold round (x, z), a sector read, one let go, and all merged again
   int setSectors(const std::string& json, float radius);
   std::string sectorUpdate(float x, float z);  // JSON {fetch: [keys], drop: [keys]}
-  void addSector(const std::string& key, const std::vector<uint8_t>& solids, const std::string& decks, const std::string& roads, const std::string& buildings);
+  void addSector(const std::string& key, const std::vector<uint8_t>& solids, const std::string& decks, const std::string& roads, const std::string& buildings, float x = 0, float z = 0);
+  /** A whole-map file (`kind`: places, water, airfield, sectors) with the joined worlds' own added, moved to where
+   * they stand (src/world/joined.ts). */
+  struct Joined {
+    float x = 0, z = 0;
+    std::string text;
+  };
+  std::string joined(const std::string& kind, const std::string& text, const std::vector<Joined>& others);
   void dropSector(const std::string& key);
   void relayerSectors(float tileSize);
   /** The sectors read, indexed for up to `ms` (0: all now). True when it's time to relayerSectors. */

@@ -72,7 +72,18 @@ App::App(const AppConfig& cfg) {
   const std::string storedLang = script_->loadSettings();
   const std::string lang = cfg.langGiven ? cfg.lang : storedLang;
   stage(0.02f);
-  pack_ = std::make_unique<Pack>(cfg.worldDir, [&](float part) { stage(0.02f + part * 0.20f); });
+  worlds_ = {{cfg.worldDir}};
+  // (joined.json: the worlds beside this one, each its folder from here and how far it's moved)
+  if (const auto joins = nlohmann::json::parse(readText(cfg.worldDir + "joined.json"), nullptr, false); joins.is_array())
+    for (const auto& j : joins) {
+      const std::string dir = cfg.worldDir + j.at("dir").get<std::string>();
+      if (std::FILE* there = openFile(dir + "pack.json", "rb")) {
+        std::fclose(there);
+        worlds_.push_back({dir, j.at("x").get<float>(), j.at("z").get<float>()});
+      } else
+        std::printf("joined: %s isn't here\n", dir.c_str());
+    }
+  pack_ = std::make_unique<Pack>(worlds_, [&](float part) { stage(0.02f + part * 0.20f); });
   stage(0.22f);
   // the look comes from the web game's own code, through the bundle
   paleWalls_ = cfg.region == "leicestershire";
@@ -91,7 +102,15 @@ App::App(const AppConfig& cfg) {
     railProfile_.emplace_back(p.at(0).get<float>(),p.at(2).get<float>(),p.at(1).get<float>());
   sectored_ = pack_->sectored();
   if (sectored_) {
-    std::printf("sectors: %d in the world\n", script_->setSectors(readText(cfg.worldDir + "sectors.json"), SECTOR_RADIUS));
+    for (size_t k = 1; k < worlds_.size(); k++) {
+      const auto own = nlohmann::json::parse(readText(worlds_[k].dir + "sectors.json"));
+      const float size = own.at("size").get<float>();
+      for (const auto& c : own.at("list")) {
+        const int a = c[0].get<int>(), b = c[1].get<int>();
+        sectorFrom_[std::to_string(a + int(std::lround(worlds_[k].x / size))) + "_" + std::to_string(b + int(std::lround(worlds_[k].z / size)))] = {int(k), std::to_string(a) + "_" + std::to_string(b)};
+      }
+    }
+    std::printf("sectors: %d in the world\n", script_->setSectors(joinedText("sectors"), SECTOR_RADIUS));
     holdSectors(regionX, regionZ, true);
     stage(0.48f);
   } else {
@@ -99,10 +118,11 @@ App::App(const AppConfig& cfg) {
     const std::string decks = readText(cfg.worldDir + "decks.json");
     if (!decks.empty()) script_->setDecks(decks);
   }
-  script_->createPlayer(regionX, regionZ, readText(cfg.worldDir + "places.json"), lang);
+  const std::string places = joinedText("places");
+  script_->createPlayer(regionX, regionZ, places, lang);
   // the places, for naming on the large map
   {
-    const nlohmann::json pj = nlohmann::json::parse(readText(cfg.worldDir + "places.json"), nullptr, false);
+    const nlohmann::json pj = nlohmann::json::parse(places, nullptr, false);
     if (pj.is_object() && pj.contains("streets") && pj["streets"].is_array())
       for (const auto& p : pj["streets"])
         if (p.is_object() && p.contains("name") && p.contains("x") && p.contains("z"))
@@ -130,9 +150,9 @@ App::App(const AppConfig& cfg) {
   }
   stage(0.7f);
   // Llanbedr airfield, for its aircraft (read before the town, which makes them)
-  if (const std::string af = readText(cfg.worldDir + "airfield.json"); !af.empty()) std::printf("airfield: %d runways\n", script_->setAirfield(af));
+  if (const std::string af = joinedText("airfield"); !af.empty()) std::printf("airfield: %d runways\n", script_->setAirfield(af));
   // the lakes and the reservoir (where cars stop; the reservoir's private land), read before the town
-  if (const std::string wj = readText(cfg.worldDir + "water.json"); !wj.empty()) std::printf("water: %d bodies\n", script_->setWater(wj));
+  if (const std::string wj = joinedText("water"); !wj.empty()) std::printf("water: %d bodies\n", script_->setWater(wj));
   // the people and the traffic: the web game's own, near you
   // the buildings first: the town puts packets inside them (and names the pubs)
   if (!sectored_)
@@ -182,7 +202,7 @@ App::App(const AppConfig& cfg) {
   stage(0.89f);
   sea_.upload(seaMesh(45000, seaLevel_));
   text_ = std::make_unique<Text>(cfg.fontFile);
-  map_ = std::make_unique<MapView>(cfg.worldDir);
+  map_ = std::make_unique<MapView>(worlds_);
 
   // what's always there (the coarse ground everywhere, the backdrop, water) and the chunks round the
   // start, read before play so you never stand in an empty world
@@ -290,8 +310,15 @@ void App::applyVideo() {
 #endif
 }
 
-App::SectorData App::readSector(std::string dir) {
+std::string App::joinedText(const std::string& kind) {
+  std::vector<Script::Joined> others;
+  for (size_t k = 1; k < worlds_.size(); k++) others.push_back({worlds_[k].x, worlds_[k].z, readText(worlds_[k].dir + kind + ".json")});
+  return script_->joined(kind, readText(worlds_[0].dir + kind + ".json"), others);
+}
+
+App::SectorData App::readSector(std::string dir, Pack::Place at) {
   SectorData data;
+  data.at = at;
   const auto sj = nlohmann::json::parse(readText(dir + "sector.json"));
   for (const auto& t : sj.at("tiles")) data.tiles.emplace_back(t.at(0).get<int>(), t.at(1).get<int>());
   auto binary = [&](const char* name, auto& dest) {
@@ -303,6 +330,7 @@ App::SectorData App::readSector(std::string dir) {
     if (bytes > 0 && !file.read(reinterpret_cast<char*>(dest.data()), bytes))
       throw std::runtime_error("Short sector read " + dir + name);
   };
+  for (auto& [tx, tz] : data.tiles) tx += int(std::lround(at.x / 256)), tz += int(std::lround(at.z / 256));
   binary("floor.bin", data.heights);
   binary("solids.bin", data.solids);
   data.decks = readText(dir + "decks.json");
@@ -314,7 +342,14 @@ App::SectorData App::readSector(std::string dir) {
 void App::adoptSector(const std::string& key, SectorData data) {
   pack_->addFloor(data.tiles, data.heights);
   sectorTiles_[key] = std::move(data.tiles);
-  script_->addSector(key, data.solids, data.decks, data.roads, data.buildings);
+  script_->addSector(key, data.solids, data.decks, data.roads, data.buildings, data.at.x, data.at.z);
+}
+
+App::SectorData App::sectorAt(const std::string& key) {
+  const auto from = sectorFrom_.find(key);
+  if (from == sectorFrom_.end()) return readSector(worldDir_ + "sectors/" + key + "/", worlds_[0]);
+  const Pack::Place& at = worlds_[size_t(from->second.first)];
+  return readSector(at.dir + "sectors/" + from->second.second + "/", at);
 }
 
 #ifndef __SWITCH__
@@ -330,7 +365,7 @@ void App::pumpSector() {
   if (!waitingSectors_.empty()) {
     readingKey_ = waitingSectors_.front();
     waitingSectors_.erase(waitingSectors_.begin());
-    sectorRead_ = std::async(std::launch::async, &App::readSector, worldDir_ + "sectors/" + readingKey_ + "/");
+    sectorRead_ = std::async(std::launch::async, [this, key = readingKey_] { return sectorAt(key); });
   }
 }
 #endif
@@ -360,7 +395,7 @@ void App::holdSectors(float x, float z, bool now) {
       continue;
     }
 #endif
-    adoptSector(key, readSector(worldDir_ + "sectors/" + key + "/"));
+    adoptSector(key, sectorAt(key));
     changed = true;
   }
   if (changed) std::printf("sectors: read in %.0f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tRead).count());
@@ -449,7 +484,7 @@ void App::upload(LoadedUnit& l) {
     }
     // Older packs baked red brick into vertex colours. Convert only
     // those wall vertices, retaining their shading and leaving roofs alone.
-    if (paleWalls_ && pu.meshes[k].look == "wall") {
+    if ((paleWalls_ || pu.source > 0) && pu.meshes[k].look == "wall") {
       for (auto& v : l.geometry[k].v) {
         if (v.r > 2.f * v.g && v.r > 3.f * v.b) {
           const float shade = std::min(1.f, v.r * 2.48f);

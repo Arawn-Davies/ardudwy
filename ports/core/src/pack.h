@@ -49,6 +49,7 @@ struct PackUnit {
   enum Kind { Always, Chunk, StandIn } kind = Always;
   float x = 0, z = 0, range = 0;
   int standIn = -1;  // the coarse ground this chunk replaces
+  int source = 0;    // which of the joined worlds it's from (Pack::Source)
   std::vector<PackMesh> meshes;  // (a newer pack's: only while the unit's loaded, from pack-meta.bin)
   bool lazy = false;              // its meshes in pack-meta.bin, read when it's loaded
   uint64_t metaAt = 0;
@@ -66,8 +67,13 @@ struct LoadedUnit {
 
 class Pack {
  public:
-  /** `dir` holds pack.json, pack.bin and floor.bin. Throws if they can't be read. */
-  explicit Pack(const std::string& dir, std::function<void(float)> progress = {});
+  /** One of the worlds the map is made of: its folder, and how far its own metres are moved (whole sectors). */
+  struct Place {
+    std::string dir;
+    float x = 0, z = 0;
+  };
+  /** Each world's `dir` holds pack.json, pack.bin and floor.bin. Throws if they can't be read. */
+  explicit Pack(const std::vector<Place>& worlds, std::function<void(float)> progress = {});
   ~Pack();
   const std::vector<PackUnit>& units() const { return units_; }
   /** Where you are: what's asked for is read, and handed back, nearest first. */
@@ -96,10 +102,16 @@ class Pack {
   LoadedUnit load(int unit);
   /** A unit's meshes: those kept, or (a newer pack's) read from pack-meta.bin. */
   std::vector<PackMesh> meshesOf(int unit);
-  std::vector<uint8_t> inflate(const PackBlock& b);
   void run();
+  struct Source {
+    Place at;
+    std::vector<std::FILE*> parts;
+    std::vector<uint64_t> partAt;
+    std::FILE* meta = nullptr;  // pack-meta.bin (a newer pack's)
+  };
+  void open(const Place& at, std::vector<std::pair<int, int>>& tiles, const std::function<void(float)>& progress);
+  std::vector<uint8_t> inflate(const PackBlock& b, int source);
 
-  std::string dir_;
   std::vector<PackUnit> units_;
   // the floor
   float floorStep_ = 2, tileSize_ = 256, hScale_ = 1, hOffset_ = 0;
@@ -116,9 +128,7 @@ class Pack {
   std::mutex fileLock_;
   // pack.bin, in parts (pack.bin, pack.1.bin, ...) each under 4 GB: an SD card's FAT32 holds no bigger file.
   // Each part's first byte's place in the whole; a block never spans two.
-  std::vector<std::FILE*> parts_;
-  std::vector<uint64_t> partAt_;
-  std::FILE* meta_ = nullptr;  // pack-meta.bin (a newer pack's)
+  std::vector<Source> sources_;
   mutable std::mutex lock_;
   std::condition_variable wake_;
   std::unordered_set<int> todo_;

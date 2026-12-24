@@ -46,6 +46,7 @@ import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { CHARACTERS, makeCharacter, steerCharacter } from "../region/characters";
 import { SectorSet } from "../world/sectors";
+import { type At, joinedWorld, moveFootprints, moveSector } from "../world/joined";
 import type { Character } from "../region/api";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
 import { ramTraffic } from "../npc/traffic";
@@ -937,6 +938,10 @@ function groundIn(x: number, z: number): boolean {
   const i = Math.floor(x / sectorSet.size), j = Math.floor(z / sectorSet.size), key = `${i}_${j}`;
   return heldSectors.has(key) || pendingSectors.has(key) || decoding.has(key) || stagedSectors.has(key) || !sectorSet.exists(i, j);
 }
+/** A whole-map file with the joined worlds' own added (src/world/joined.ts): `others` is JSON [{x, z, text}]. */
+export function joined(kind: string, text: string, others: string): string {
+  return joinedWorld(kind as Parameters<typeof joinedWorld>[0], text, JSON.parse(others));
+}
 /** The bake's sectors.json, and how far round you to hold them (metres). */
 export function setSectors(json: string, radius: number): number {
   const j = JSON.parse(json) as { size: number; list: [number, number][] };
@@ -1016,7 +1021,7 @@ export function sectorIndexer(h: HeldSector, held: HeldIndices) {
 const sectorJobs = new Map<string, ReturnType<typeof sectorIndexer>>();
 const pendingSectors = new Map<string, HeldSector>();
 const decoding = new Map<string, Generator<void, HeldSector>>();
-function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string, buildingsJson: string): Generator<void, HeldSector> {
+function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string, buildingsJson: string, at?: At): Generator<void, HeldSector> {
   const geometry = yield* solidSlices(solids);
   yield;
   const decks = JSON.parse(decksJson || "{}");
@@ -1024,16 +1029,21 @@ function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string
   const roads = JSON.parse(roadsJson || "[]");
   yield;
   const buildings = (JSON.parse(buildingsJson || "{}") as { buildings?: unknown[] }).buildings ?? [];
+  if (at) {
+    moveFootprints(geometry.footprints, at);
+    yield;
+    moveSector({ decks, roads, buildings }, at);
+  }
   return { ...geometry, decks, roads, buildings };
 }
 let sectorsReady = false;
 const heldIndices = (): HeldIndices => ({ all: obstacles!, fences: hopObstacles!.except!, tops: airTops!, grounded: buildingObstacles!, spans });
 
 /** A sector the host has read: its solids, decks, public roads and buildings (filed by sectorWork, then held). */
-export function addSector(key: string, solids: ArrayBuffer, decksJson: string, roadsJson: string, buildingsJson: string): void {
+export function addSector(key: string, solids: ArrayBuffer, decksJson: string, roadsJson: string, buildingsJson: string, x = 0, z = 0): void {
   if (heldSectors.has(key) || pendingSectors.has(key)) dropSector(key);
   const queue = nearSector(key) ? decoding : stagedSectors;
-  queue.set(key, sectorSlices(solids, decksJson, roadsJson, buildingsJson));
+  queue.set(key, sectorSlices(solids, decksJson, roadsJson, buildingsJson, x || z ? { x, z } : undefined));
 }
 
 /**

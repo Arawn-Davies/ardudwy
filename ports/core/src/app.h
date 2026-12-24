@@ -104,8 +104,15 @@ class App {
     std::vector<uint16_t> heights;
     std::vector<uint8_t> solids;
     std::string decks, roads, buildings;
+    Pack::Place at;
   };
-  static SectorData readSector(std::string dir);
+  static SectorData readSector(std::string dir, Pack::Place at);
+  /** The worlds the map's made of (the folder's own, then joined.json's), and which each sector is from. */
+  std::vector<Pack::Place> worlds_;
+  std::unordered_map<std::string, std::pair<int, std::string>> sectorFrom_;  // (its world, and its key there)
+  SectorData sectorAt(const std::string& key);
+  /** A whole-map file of the map's worlds, as one. */
+  std::string joinedText(const std::string& kind);
   void adoptSector(const std::string& key, SectorData data);
 #ifndef __SWITCH__
   std::future<SectorData> sectorRead_;

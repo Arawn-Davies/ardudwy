@@ -566,10 +566,24 @@ std::string Script::sectorUpdate(float x, float z) {
   return out;
 }
 
-void Script::addSector(const std::string& key, const std::vector<uint8_t>& solids, const std::string& decks, const std::string& roads, const std::string& buildings) {
+void Script::addSector(const std::string& key, const std::vector<uint8_t>& solids, const std::string& decks, const std::string& roads, const std::string& buildings, float x, float z) {
   JSContext* ctx = impl_->ctx;
-  JSValue args[5] = {JS_NewString(ctx, key.c_str()), JS_NewArrayBufferCopy(ctx, solids.data(), solids.size()), JS_NewString(ctx, decks.c_str()), JS_NewString(ctx, roads.c_str()), JS_NewString(ctx, buildings.c_str())};
-  JS_FreeValue(ctx, callMethod(ctx, impl_->game, "addSector", 5, args));
+  JSValue args[7] = {JS_NewString(ctx, key.c_str()), JS_NewArrayBufferCopy(ctx, solids.data(), solids.size()), JS_NewString(ctx, decks.c_str()), JS_NewString(ctx, roads.c_str()), JS_NewString(ctx, buildings.c_str()), JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z)};
+  JS_FreeValue(ctx, callMethod(ctx, impl_->game, "addSector", 7, args));
+}
+
+std::string Script::joined(const std::string& kind, const std::string& text, const std::vector<Joined>& others) {
+  if (others.empty()) return text;
+  nlohmann::json list = nlohmann::json::array();
+  for (const Joined& o : others) list.push_back({{"x", o.x}, {"z", o.z}, {"text", o.text}});
+  JSContext* ctx = impl_->ctx;
+  JSValue args[3] = {JS_NewString(ctx, kind.c_str()), JS_NewString(ctx, text.c_str()), JS_NewString(ctx, list.dump().c_str())};
+  JSValue r = callMethod(ctx, impl_->game, "joined", 3, args);
+  const char* s = JS_ToCString(ctx, r);
+  std::string out = s ? s : "";
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, r);
+  return out;
 }
 
 void Script::dropSector(const std::string& key) {

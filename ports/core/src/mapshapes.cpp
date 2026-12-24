@@ -107,32 +107,38 @@ unsigned program(const char* vs, const char* fs) {
 
 }  // namespace
 
-MapShapes::MapShapes(const std::string& dir) {
-  std::ifstream f(filePath(dir + "map-shapes.json"), std::ios::binary);
-  if (!f) return;
-  std::stringstream text;
-  text << f.rdbuf();
-  const nlohmann::json j = nlohmann::json::parse(text.str(), nullptr, false);
-  if (j.is_discarded()) return;
-  file_ = openFile(dir + j.value("file", "map-shapes.bin"), "rb");
-  if (!file_) return;
+MapShapes::MapShapes(const std::vector<Pack::Place>& worlds) {
   size_t cells = 0;
-  for (const auto& l : j["levels"]) {
-    Level level;
-    level.cell = l["cell"].get<float>();
-    level.to = l["to"].get<float>();
-    for (const auto& c : l["cells"]) {
-      Entry e;
-      e.cx = c[0].get<int>();
-      e.cz = c[1].get<int>();
-      e.at = c[2].get<uint64_t>();
-      e.size = c[3].get<uint32_t>();
-      e.raw = c[4].get<uint32_t>();
-      level.cells.emplace(key(e.cx, e.cz), e);
+  for (const Pack::Place& world : worlds) {
+    std::ifstream f(filePath(world.dir + "map-shapes.json"), std::ios::binary);
+    if (!f) continue;
+    std::stringstream text;
+    text << f.rdbuf();
+    const nlohmann::json j = nlohmann::json::parse(text.str(), nullptr, false);
+    if (j.is_discarded()) continue;
+    std::FILE* file = openFile(world.dir + j.value("file", "map-shapes.bin"), "rb");
+    if (!file) continue;
+    files_.push_back(file);
+    size_t at = 0;
+    for (const auto& l : j["levels"]) {
+      if (at == levels_.size()) levels_.push_back({l["cell"].get<float>(), l["to"].get<float>(), {}});
+      Level& level = levels_[at++];
+      const int ox = int(std::lround(world.x / level.cell)), oz = int(std::lround(world.z / level.cell));
+      // (its cells must be this one's, moved whole)
+      if (l["cell"].get<float>() != level.cell || float(ox) * level.cell != world.x || float(oz) * level.cell != world.z) continue;
+      for (const auto& c : l["cells"]) {
+        Entry e;
+        e.file = file;
+        e.cx = c[0].get<int>() + ox;
+        e.cz = c[1].get<int>() + oz;
+        e.at = c[2].get<uint64_t>();
+        e.size = c[3].get<uint32_t>();
+        e.raw = c[4].get<uint32_t>();
+        cells += level.cells.emplace(key(e.cx, e.cz), e).second;
+      }
     }
-    cells += level.cells.size();
-    levels_.push_back(std::move(level));
   }
+  if (files_.empty()) return;
   fill_ = program(FILL_VS, FILL_FS);
   line_ = program(LINE_VS, LINE_FS);
   picture_ = program(PICTURE_VS, PICTURE_FS);
@@ -148,7 +154,7 @@ MapShapes::~MapShapes() {
   for (unsigned p : {fill_, line_, picture_})
     if (p) glDeleteProgram(p);
   if (empty_) glDeleteVertexArrays(1, &empty_);
-  if (file_) std::fclose(file_);
+  for (std::FILE* f : files_) std::fclose(f);
 }
 
 void MapShapes::letGo(Entry& e) {
@@ -163,13 +169,13 @@ void MapShapes::letGo(Entry& e) {
 void MapShapes::read(Entry& e) {
   std::vector<uint8_t> z(e.size), b(e.raw);
 #ifdef _WIN32
-  _fseeki64(file_, int64_t(e.at), SEEK_SET);
+  _fseeki64(e.file, int64_t(e.at), SEEK_SET);
 #else
-  fseeko(file_, off_t(e.at), SEEK_SET);
+  fseeko(e.file, off_t(e.at), SEEK_SET);
 #endif
   uLongf len = e.raw;
   const uint32_t head = (FILLS + LINES) * 4;
-  bool good = std::fread(z.data(), 1, z.size(), file_) == z.size() && uncompress(b.data(), &len, z.data(), uLong(z.size())) == Z_OK && len == e.raw && e.raw >= head;
+  bool good = std::fread(z.data(), 1, z.size(), e.file) == z.size() && uncompress(b.data(), &len, z.data(), uLong(z.size())) == Z_OK && len == e.raw && e.raw >= head;
   // (its counts come to its size, or it's damaged: nothing of it is drawn)
   if (good) {
     const uint32_t* n = reinterpret_cast<const uint32_t*>(b.data());
@@ -231,7 +237,7 @@ void MapShapes::size(Target& t, int w, int h) {
 }
 
 unsigned MapShapes::draw(int target, float cx, float cz, float range, int w, int h, float s, const MapPicture& under) {
-  if (!file_ || w < 1 || h < 1) return 0;
+  if (files_.empty() || w < 1 || h < 1) return 0;
   Level* level = nullptr;
   for (Level& l : levels_)
     if (!level && range <= l.to) level = &l;

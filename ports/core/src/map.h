@@ -7,11 +7,12 @@
 #include <string>
 
 #include "mapshapes.h"
+#include "pack.h"
 
 class MapView {
  public:
-  /** `dir` holds map.json and map.bin. If they can't be read, nothing is drawn. */
-  explicit MapView(const std::string& dir);
+  /** Each world's `dir` holds map.json and map.bin. If the first's can't be read, nothing is drawn. */
+  explicit MapView(const std::vector<Pack::Place>& worlds);
   ~MapView();
   /** Draw it `size` px across with its top right at (right, top), round (x, z), you facing `heading`. */
   void draw(int width, int height, float right, float top, float size, float x, float z, float heading);
@@ -25,6 +26,8 @@ class MapView {
   float extent() const { return scale_ > 0 ? float(std::max(w_, h_)) / scale_ : 0; }
 
  private:
+  /** Another world's picture added to this one's, where it stands. */
+  void join(std::vector<unsigned char>& img, const Pack::Place& at);
   unsigned texture_ = 0, program_ = 0, vao_ = 0, vbo_ = 0;
   int w_ = 0, h_ = 0;
   float scale_ = 1, x0_ = 0, z0_ = 0;
