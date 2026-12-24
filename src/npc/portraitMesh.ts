@@ -50,12 +50,14 @@ export function portraitMesh(female: boolean, part: "head" | "hand", skin: numbe
   const rgb = mesh.attributes.color;
   for (let i=0; i<rgb.count; i++)
     rgb.setXYZ(i, rgb.getX(i)*c.r, rgb.getY(i)*c.g, rgb.getZ(i)*c.b);
-  if (side < 0) {
-    mesh.scale(-1, 1, 1);
+  if (side < 0) mesh.scale(-1, 1, 1);
+  // The hand's stored inside out, so it's the unmirrored one that's turned round.
+  if ((side < 0) !== (part === "hand")) {
     const idx = mesh.index!.array;
     for (let i=0; i<idx.length; i+=3) {
       const v = idx[i]; idx[i] = idx[i+1]; idx[i+1] = v;
     }
+    mesh.computeVertexNormals();
   }
   return mesh;
 }

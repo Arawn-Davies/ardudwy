@@ -3,6 +3,7 @@ import * as T from "three";
 import { appearanceFrom, characterMenu, choices, defaults } from "./appearance";
 import { dressFigures, driverDetail } from "./avatar";
 import { buildHumanFigure } from "./human";
+import { portraitMesh } from "./portraitMesh";
 import { createMenuModel } from "../ui/menuModel";
 import { parseSave, serialiseSave } from "../save";
 
@@ -288,4 +289,79 @@ test("changing shoe trim recolours the sole independently of the upper and cloth
   expect(colours("torso")).toEqual(shirt);
   expect(appearanceFrom({shoeTrim:"Cobalt"}).shoeTrim).toBe("Cobalt");
   expect(appearanceFrom({}).shoeTrim).toBe("Original");
+});
+
+/** The figure's outermost point along +x in a slice of height, in the figure's own space, of the named part. */
+const reach = (group: T.Object3D, name: string, low: number, high: number) => {
+  group.updateMatrixWorld(true);
+  const m = group.getObjectByName(name) as T.Mesh, p = m.geometry.attributes.position, v = new T.Vector3();
+  let out = -1;
+  for (let i=0;i<p.count;i++) {
+    v.fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld);
+    if (v.y>=low && v.y<high) out = Math.max(out,v.x);
+  }
+  return out;
+};
+/** The normals (figure space) of the points of a part in a slice of height, by the way round they face. */
+const facing = (group: T.Object3D, name: string, low: number, high: number) => {
+  group.updateMatrixWorld(true);
+  const m = group.getObjectByName(name) as T.Mesh, { position, normal } = m.geometry.attributes, v = new T.Vector3();
+  const out: T.Vector3[] = [];
+  for (let i=0;i<position.count;i++) {
+    v.fromBufferAttribute(position,i).applyMatrix4(m.matrixWorld);
+    if (v.y>=low && v.y<high) out.push(new T.Vector3().fromBufferAttribute(normal,i).transformDirection(m.matrixWorld));
+  }
+  return out;
+};
+
+test("below a short top the hips run into the thighs, with no band hanging over them", () => {
+  for (const legs of ["Bike shorts","Denim shorts","Leggings"] as const) {
+    const {group} = buildHumanFigure(4242,true,true);
+    dressFigures({...defaults,sex:"Female",top:"Ribbed crop",legs,accessory:"None"},group);
+    // (the hips' joint is at 0.9: from just under it the thigh's the outside, the hips tucked away inside it)
+    expect(reach(group,"torso",0.83,0.862),legs).toBeLessThan(reach(group,"rightLeg",0.80,0.862)-0.008);
+    // and they close well below the joint, not in a flat hem across it
+    expect(reach(group,"torso",0.78,0.84),legs).toBeGreaterThan(0);
+  }
+});
+
+test("elbows and knees are shaded across the joint, neither side turned in at its end", () => {
+  const {group} = buildHumanFigure(4242,true,true);
+  dressFigures({...defaults,sex:"Female",top:"Ribbed crop",legs:"Bike shorts",accessory:"None"},group);
+  for (const [name,joint] of [["rightArm",1.143],["rightHand",1.143],["rightLeg",0.45],["rightShin",0.45]] as const) {
+    const n = facing(group,name,joint-0.012,joint+0.012);
+    expect(n.length,name).toBeGreaterThan(8);
+    for (const v of n) expect(Math.abs(v.y),name).toBeLessThan(0.12);
+  }
+});
+
+test("a bare forearm narrows to the hand's own wrist", () => {
+  for (const sex of ["Female","Male"] as const) {
+    const {group} = buildHumanFigure(4242,true,true);
+    dressFigures({...defaults,sex,top:"T-shirt",accessory:"None"},group);
+    const m = group.getObjectByName("rightHand") as T.Mesh, p = m.geometry.attributes.position;
+    const across = (low: number, high: number) => {
+      let a = 1, b = -1;
+      for (let i=0;i<p.count;i++) if (p.getY(i)>=low && p.getY(i)<high) { a = Math.min(a,p.getZ(i)); b = Math.max(b,p.getZ(i)); }
+      return b-a;
+    };
+    // (the elbow's at 0; the wrist about 0.25 below it)
+    expect(across(-0.27,-0.235)).toBeLessThan(0.058);
+    expect(across(-0.27,-0.235)).toBeGreaterThan(0.036);
+  }
+});
+
+test("heads and both hands are right side out", () => {
+  const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3();
+  for (const female of [true,false]) for (const [part,side] of [["head",1],["hand",1],["hand",-1]] as const) {
+    const g = portraitMesh(female,part,0xffffff,side), p = g.attributes.position, idx = g.index!;
+    g.computeBoundingBox();
+    const middle = g.boundingBox!.getCenter(new T.Vector3());
+    let volume = 0; // (inside out, it comes to less than nothing)
+    for (let i=0;i<idx.count;i+=3) {
+      a.fromBufferAttribute(p,idx.getX(i)).sub(middle); b.fromBufferAttribute(p,idx.getX(i+1)).sub(middle); c.fromBufferAttribute(p,idx.getX(i+2)).sub(middle);
+      volume += a.dot(b.cross(c))/6;
+    }
+    expect(volume,part+side).toBeGreaterThan(1e-5);
+  }
 });
