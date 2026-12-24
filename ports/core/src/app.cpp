@@ -105,12 +105,15 @@ App::App(const AppConfig& cfg) {
     railProfile_.emplace_back(p.at(0).get<float>(),p.at(2).get<float>(),p.at(1).get<float>());
   sectored_ = pack_->sectored();
   if (sectored_) {
-    for (size_t k = 1; k < worlds_.size(); k++) {
+    // (named as src/world/joined.ts names them: a square an earlier world has too, with this world's number after)
+    for (size_t k = 0; k < worlds_.size(); k++) {
       const auto own = nlohmann::json::parse(readText(worlds_[k].dir + "sectors.json"));
       const float size = own.at("size").get<float>();
       for (const auto& c : own.at("list")) {
         const int a = c[0].get<int>(), b = c[1].get<int>();
-        sectorFrom_[std::to_string(a + int(std::lround(worlds_[k].x / size))) + "_" + std::to_string(b + int(std::lround(worlds_[k].z / size)))] = {int(k), std::to_string(a) + "_" + std::to_string(b)};
+        std::string key = std::to_string(a + int(std::lround(worlds_[k].x / size))) + "_" + std::to_string(b + int(std::lround(worlds_[k].z / size)));
+        if (sectorFrom_.count(key)) key += "_" + std::to_string(k);
+        sectorFrom_[key] = {int(k), std::to_string(a) + "_" + std::to_string(b)};
       }
     }
     std::printf("sectors: %d in the world\n", script_->setSectors(joinedText("sectors"), SECTOR_RADIUS));

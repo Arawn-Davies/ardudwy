@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { joinedWorld, moveFootprints, moveSector } from "./joined";
+import { SectorSet, sectorKey } from "./sectors";
 
 const at = { x: 4096, z: 8192 };
 
@@ -35,4 +36,17 @@ test("a sector's own things are moved with it: footprints, decks, roads, buildin
   expect(s.decks.road).toEqual([4096, 8193, 4098, 8195, 50, 51, 3.25, 4100, 8197, 4102, 8199, 52, 53, 3]);
   expect(s.roads[0]).toEqual({ id: "1:0", points: [4097, 8194, 4099, 8196], walls: [[5, 6]] });
   expect(s.buildings[0]).toEqual({ id: 7, base: 40, points: [4097, 8194], door: [4099, 8196] });
+});
+
+test("a square two worlds both have ground in is held once for each, under its own name", () => {
+  const list = JSON.parse(joinedWorld("sectors", '{"size":4096,"list":[[0,0],[1,0]]}', [
+    { x: 0, z: 0, text: "" },
+    { x: 0, z: 0, text: '{"size":4096,"list":[[1,0],[2,0]]}' },
+    { x: 4096, z: 0, text: '{"size":4096,"list":[[0,0]]}' },
+  ])).list;
+  expect(list).toEqual([[0, 0], [1, 0], [1, 0, 2], [2, 0], [1, 0, 3]]);
+  expect(list.map(sectorKey)).toEqual(["0_0", "1_0", "1_0_2", "2_0", "1_0_3"]);
+  const set = new SectorSet(4096, list, 100);
+  expect(set.update(6000, 2000).fetch.map(sectorKey)).toEqual(["1_0", "1_0_2", "1_0_3"]);
+  expect(set.update(6000, 90000).drop.map(sectorKey)).toEqual(["1_0", "1_0_2", "1_0_3"]);
 });

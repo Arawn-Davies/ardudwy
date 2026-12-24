@@ -4,6 +4,8 @@
  * their files, for the web game and the native ports (through port.ts) alike; the meshes are moved as they're drawn.
  */
 
+import { type Sector, sectorKey } from "./sectors";
+
 /** Where a joined world stands: how far its own metres are moved. */
 export type At = { x: number; z: number };
 type Json = Record<string, unknown>;
@@ -42,16 +44,22 @@ const LISTS = {
 
 /** A whole-map file (its text) with the joined worlds' own added after it, moved. A world without one adds nothing. */
 export function joinedWorld(kind: keyof typeof LISTS | "sectors", text: string, others: (At & { text: string })[]): string {
-  const more = others.filter((o) => o.text);
+  const more = others.map((o, i) => ({ ...o, world: i + 1 })).filter((o) => o.text);
   if (!more.length) return text;
   const j = JSON.parse(text || "{}") as Record<string, unknown[]>;
   if (kind === "sectors") {
+    // (a square an earlier world has ground in too is listed again with this world's number: each part held by itself)
     const size = (j as unknown as { size: number }).size;
+    const taken = new Set((j.list as [number, number][]).map(sectorKey));
     for (const o of more) {
       const s = JSON.parse(o.text) as { size: number; list: [number, number][] };
       const dx = o.x / size, dz = o.z / size;
       if (s.size !== size || !Number.isInteger(dx) || !Number.isInteger(dz)) throw new Error("a joined world must be moved by whole sectors of the same size");
-      for (const [a, b] of s.list) j.list.push([a + dx, b + dz]);
+      for (const [a, b] of s.list) {
+        const at: Sector = [a + dx, b + dz];
+        j.list.push(taken.has(sectorKey(at)) ? [...at, o.world] : at);
+        taken.add(sectorKey(at));
+      }
     }
     return JSON.stringify(j);
   }

@@ -28,6 +28,7 @@ import { roadRoom } from "./roadRoom";
 import { recentred } from "./recentre";
 import { cutBox, cutPlanes } from "./groundCut";
 import { mergePlants } from "./mergePlants";
+import { CellMarks } from "./cellMarks";
 import { SectorSet, farStride, groundStride } from "./sectors";
 import { splitTerraces } from "./terraces";
 import { coverColourer, decodeCover } from "./landcover";
@@ -1135,8 +1136,7 @@ export async function loadWorld(
     airfield = undefined;
   }
   // the pavements laid so far, by half-metre square (no grass grows on them)
-  const pavements = new Set<number>();
-  const pavementCell = (x: number, z: number) => Math.round(x * 2) * 1048576 + Math.round(z * 2);
+  const pavements = new CellMarks();
   // whether a point's on a mapped way (set with the buildings: their flights of steps stop at the kerb)
   let onRoad: ((x: number, z: number) => boolean) | undefined;
   let waterList: Water[] = [];
@@ -1488,7 +1488,7 @@ export async function loadWorld(
           pavements.clear();
           for (const [key, list] of byTile(roadList.map((road, n) => ({ id: road.id, road, n, points: road.points })))) {
             const build = () => {
-              const mesh = new THREE.Mesh(buildStreets(list, ground, groundHeight, (x, z) => pavements.add(pavementCell(x, z))), roadMaterials.paved);
+              const mesh = new THREE.Mesh(buildStreets(list, ground, groundHeight, (x, z) => pavements.add(x, z)), roadMaterials.paved);
               mesh.name = `roads:street:${key}`;
               return shade(mesh);
             };
@@ -1694,7 +1694,7 @@ export async function loadWorld(
     const wet = wetRoad(rain);
     roadMaterials.paved.roughness = wet.roughness;
     roadMaterials.paved.color.setHex(ROAD_COLOURS.paved).multiplyScalar(wet.shade);
-  }, groundHeight, floorHeight, detailed, chunks, solid, solidTops, solidBottoms, coverAt, pavedAt: (x, z) => pavements.has(pavementCell(x, z)), get roads() {
+  }, groundHeight, floorHeight, detailed, chunks, solid, solidTops, solidBottoms, coverAt, pavedAt: (x, z) => pavements.has(x, z), get roads() {
       return roadList;
     },
     get buildings() {

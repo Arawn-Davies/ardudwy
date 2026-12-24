@@ -46,7 +46,7 @@ import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { CHARACTERS, makeCharacter, steerCharacter } from "../region/characters";
 import { type Join, joinedSave } from "../region/joins";
-import { SectorSet } from "../world/sectors";
+import { type Sector, SectorSet, sectorKey } from "../world/sectors";
 import { type At, joinedWorld, moveFootprints, moveSector } from "../world/joined";
 import type { Character } from "../region/api";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
@@ -940,10 +940,11 @@ function nearSector(key: string): boolean {
   return dx * dx + dz * dz <= 1400 ** 2;
 }
 /** Whether the ground at (x, z) is in: its sector's been read (or the world has none there). */
-function groundIn(x: number, z: number): boolean {
+export function groundIn(x: number, z: number): boolean {
   if (!sectorSet) return true;
-  const i = Math.floor(x / sectorSet.size), j = Math.floor(z / sectorSet.size), key = `${i}_${j}`;
-  return heldSectors.has(key) || pendingSectors.has(key) || decoding.has(key) || stagedSectors.has(key) || !sectorSet.exists(i, j);
+  return sectorSet
+    .keysAt(Math.floor(x / sectorSet.size), Math.floor(z / sectorSet.size))
+    .every((key) => heldSectors.has(key) || pendingSectors.has(key) || decoding.has(key) || stagedSectors.has(key));
 }
 /** A whole-map file with the joined worlds' own added (src/world/joined.ts): `others` is JSON [{x, z, text}]. */
 export function joined(kind: string, text: string, others: string): string {
@@ -951,7 +952,7 @@ export function joined(kind: string, text: string, others: string): string {
 }
 /** The bake's sectors.json, and how far round you to hold them (metres). */
 export function setSectors(json: string, radius: number): number {
-  const j = JSON.parse(json) as { size: number; list: [number, number][] };
+  const j = JSON.parse(json) as { size: number; list: Sector[] };
   sectorCentre = undefined;
   stagedSectors.clear();
   townRefresh = undefined;
@@ -984,7 +985,7 @@ export function sectorUpdate(x: number, z: number): string {
     stagedSectors.delete(key);
     decoding.set(key, decoder);
   }
-  return JSON.stringify({ fetch: fetch.map(([a, b]) => `${a}_${b}`), drop: drop.map(([a, b]) => `${a}_${b}`) });
+  return JSON.stringify({ fetch: fetch.map(sectorKey), drop: drop.map(sectorKey) });
 }
 /**
  * A sector's footprints filed in the held indices a slice at a time (step: how many; true once all are): a big

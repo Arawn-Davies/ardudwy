@@ -69,3 +69,15 @@ test("distant flight terrain does not rebuild traffic until streets come within 
   dropSector("1_0");
   expect(sectorWork(0)).toBe(true);
 });
+
+test("a square shared by two joined worlds waits for both parts, and lets both go", async () => {
+  const { setSectors, sectorUpdate, addSector, sectorWork, groundIn } = await import("./port");
+  setSectors(JSON.stringify({ size: 4096, list: [[0, 0], [0, 0, 1]] }), 1000);
+  expect(JSON.parse(sectorUpdate(100, 100)).fetch).toEqual(["0_0", "0_0_1"]);
+  addSector("0_0", new ArrayBuffer(4), "{}", "[]", "{}");
+  expect(groundIn(100, 100)).toBe(false);
+  addSector("0_0_1", new ArrayBuffer(4), "{}", "[]", "{}");
+  expect(groundIn(100, 100)).toBe(true);
+  expect(sectorWork(0)).toBe(true);
+  expect(JSON.parse(sectorUpdate(90000, 100)).drop).toEqual(["0_0", "0_0_1"]);
+});

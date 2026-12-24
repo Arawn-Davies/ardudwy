@@ -1,5 +1,9 @@
 /** A sector: [sx, sz], `size` metres square from (sx·size, sz·size). */
-export type Sector = [number, number];
+export type Sector = [number, number] | [number, number, number];
+
+/** A sector's name: its square's, and for a square more than one joined world has ground in, whose part it is after
+ * the first's (joined.ts). */
+export const sectorKey = (s: Sector): string => s.join("_");
 
 /** How far from a point to the nearest part of a sector's square, metres (0 inside it). */
 function distanceTo(x: number, z: number, [sx, sz]: Sector, size: number): number {
@@ -30,7 +34,7 @@ export class SectorSet {
   update(x: number, z: number): { fetch: Sector[]; drop: Sector[] } {
     const fetch: Sector[] = []; // (the one you're in first, then the nearest)
     for (const s of sectorsWanted(x, z, this.radius, this.size, this.list)) {
-      const k = `${s[0]}_${s[1]}`;
+      const k = sectorKey(s);
       if (this.held.has(k)) continue;
       this.held.set(k, s);
       fetch.push(s);
@@ -50,9 +54,14 @@ export class SectorSet {
     return this.list.some((s) => s[0] === sx && s[1] === sz);
   }
 
+  /** The names of the sectors the world has there (one for each world with ground in the square). */
+  keysAt(sx: number, sz: number): string[] {
+    return this.list.filter((s) => s[0] === sx && s[1] === sz).map(sectorKey);
+  }
+
   /** The sectors held now, in the world's order. */
   loaded(): Sector[] {
-    return this.list.filter((s) => this.held.has(`${s[0]}_${s[1]}`));
+    return this.list.filter((s) => this.held.has(sectorKey(s)));
   }
 }
 
