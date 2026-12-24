@@ -13,7 +13,7 @@ from .barriers import build_barriers
 from .buildings import build_buildings
 from .config import WorldConfig
 from .fetch import Source
-from .grid import slice_tiles, tile_index, tile_origin_bng, world_to_bng
+from .grid import slice_tiles, tile_index, tile_near, tile_origin_bng, world_to_bng
 from .landcover import CLASSES, STEP, area_index, areas_on_tile, build_landcover, prepare_areas
 from .parallel import parallel_map
 from .osm import ADDITIONS, load_snapshot
@@ -24,7 +24,7 @@ from .stagecache import code_of, kept
 from .vegetation import PLANT_BYTES, packed_vegetation
 from .water import build_water
 from .tilecache import TileCache, key as cache_key
-from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, SEA_BED, build_tile, decode_heights, encode_heights
+from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, SEA_BED, build_tile, decode_heights, ease_under, encode_heights
 
 MANIFEST_VERSION = 1
 BACKDROP_FILE = "backdrop/height.bin"
@@ -54,6 +54,10 @@ def _bilinear(metres, x: float, z: float) -> float:
     top = metres[j, i] * (1 - fx) + metres[j, i + 1] * fx
     bottom = metres[j + 1, i] * (1 - fx) + metres[j + 1, i + 1] * fx
     return float(top * (1 - fz) + bottom * fz)
+
+
+def _read_heights(path: Path, samples: int) -> np.ndarray:
+    return decode_heights(np.fromfile(path, dtype="<u2").reshape(samples, samples))
 
 
 def _write_heights(path: Path, values) -> None:
@@ -105,7 +109,7 @@ RASTER_KINDS = ("dtm", "terrain50")
 WINDOW_MARGIN = 16  # metres round a tile whose rasters it depends on (sampling reaches a little past its edge)
 
 
-def _rasters_under(tx: int, tz: int, cfg: WorldConfig, sources: list[Source]) -> list[str]:
+def _rasters_under(tx: int, tz: int, cfg: WorldConfig, sources: list[Source], dtm: Path | None = None) -> list[str]:
     """The checksums of the height rasters a tile is made from: each LiDAR window over it, and
     every raster without a window (OS Terrain 50, which fills voids anywhere)."""
     e0, n0 = tile_origin_bng(tx, tz, cfg)
@@ -119,7 +123,8 @@ def _rasters_under(tx: int, tz: int, cfg: WorldConfig, sources: list[Source]) ->
             if we1 < e0 - WINDOW_MARGIN or we0 > e1 + WINDOW_MARGIN or wn1 < n1 - WINDOW_MARGIN or wn0 > n0 + WINDOW_MARGIN:
                 continue
         out.append(f"{s.kind}:{s.sha256}")
-    return out
+    eased = ease_under(dtm, e0 - WINDOW_MARGIN, n1 - WINDOW_MARGIN, e1 + WINDOW_MARGIN, n0 + WINDOW_MARGIN) if dtm is not None else None
+    return out + ([f"ease:{eased}"] if eased else [])
 
 
 def _carve_on_tile(tx: int, tz: int, cfg: WorldConfig, carve: list, index: dict | None = None) -> list:
@@ -157,7 +162,7 @@ def _measure_tile(job):
     cache = TileCache(c["cache_root"])
     rel = f"tiles/{tx}_{tz}/height.bin"
     carved = _carve_on_tile(tx, tz, cfg, c["carve"], c["carve_index"])
-    height_key = cache_key("height", tx, tz, cfg.tile_size, cfg.origin_e, cfg.origin_n, _rasters_under(tx, tz, cfg, c["sources"]), carved)
+    height_key = cache_key("height", tx, tz, cfg.tile_size, cfg.origin_e, cfg.origin_n, _rasters_under(tx, tz, cfg, c["sources"], c["dtm"]), carved)
     hit = cache.get(height_key)
     if hit is not None:
         encoded = np.frombuffer(hit, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
@@ -267,6 +272,9 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     built = None
     if snapshot is not None and dsm is not None:
         made_from = [_map_key(osm), [[s.kind, s.window, s.sha256] for s in sources if s.kind in ("dtm", "dsm", "terrain50")], asdict(cfg), code_of("buildings", "osm")]
+        eased = ease_under(dtm)
+        if eased:
+            made_from.append(eased)
         built = kept(cache.root, "buildings", made_from, lambda: build_buildings(
             snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50, cache_root=cache.root, inputs=made_from,
         ))
@@ -277,7 +285,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     on_tile: dict[tuple[int, int], list[tuple[dict, int]]] = {}
     for c in corridors:
         for k, (x, z) in enumerate(c["points"]):
-            on_tile.setdefault((int(x // cfg.tile_size), int(z // cfg.tile_size)), []).append((c, k))
+            on_tile.setdefault(tile_near(x, z, cfg), []).append((c, k))
     height_keys = {}
     tiles = []
     coarse = []  # every tile on a 4 m grid, in one file: the game's heights everywhere from the start

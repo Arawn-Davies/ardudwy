@@ -999,6 +999,18 @@ export async function loadWorld(
     const pl = platforms ? deckAt(platforms, x, z) : undefined;
     return pl !== undefined && pl > top ? pl : top;
   };
+  /** The ground a road's laid on: past the last tiles, their edge's for a few metres, where it runs on to meet a
+   * neighbouring world's (the pipeline's grid.py OVER); on the backdrop there it dropped away at its end. */
+  const PAST_EDGE = 9;
+  const roadGround = (x: number, z: number) => {
+    if (tileSurface(x, z) !== undefined) return groundHeight(x, z);
+    const { tx, tz } = tileOf(x, z, tileSize);
+    const o = tileOrigin(tx, tz, tileSize);
+    // the nearest point of each side of the square it's in, just across it
+    const across: [number, number][] = [[o.x - 1e-3, z], [o.x + tileSize + 1e-3, z], [x, o.z - 1e-3], [x, o.z + tileSize + 1e-3]];
+    for (const [ex, ez] of across) if (Math.hypot(ex - x, ez - z) < PAST_EDGE && tileSurface(ex, ez) !== undefined) return groundHeight(ex, ez);
+    return groundHeight(x, z);
+  };
   /** The height a road's bridge carries it at: its deck, whatever passes under it (groundHeight there is the way's). */
   const bridgeHeight = (x: number, z: number) => {
     const g = terrainHeight(x, z);
@@ -1242,7 +1254,7 @@ export async function loadWorld(
             const material = roadMaterials[surface];
             for (const [key, list] of byTile(some)) {
               const build = () => {
-                const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT, bridgeHeight), material);
+                const mesh = new THREE.Mesh(buildRoadGeometry(list, roadGround, ROAD_LIFT, bridgeHeight), material);
                 mesh.name = `roads:${surface}:${key}`;
                 return shade(mesh);
               };

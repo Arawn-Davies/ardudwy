@@ -120,6 +120,21 @@ test("loadWorld adds roads draped on the terrain", async () => {
   expect(roads.children.map((c) => c.name)).toEqual(["roads:paved:0_0", "roads:street:0_0"]);
 });
 
+test("a road running just over the last tile's edge stays at the edge's height", async () => {
+  // (the last tile ends at x 8, 20 m up; the backdrop beyond is at 0)
+  const over = JSON.stringify({ roads: [{ id: "1:0", kind: "residential", width: 2, points: [5, 2, 11, 2] }] });
+  const { group } = await loadNear(withExtras, "world/", async (url) =>
+    url.endsWith("roads.json") ? text(over) : url.includes("backdrop") ? grid(5) : url.includes("tiles/") ? new Uint16Array(25).fill(6000).buffer : extrasFetch(url),
+  );
+  const heights: number[] = [];
+  group.getObjectByName("roads")!.traverse((o) => {
+    const p = (o as THREE.Mesh).geometry?.attributes.position;
+    for (let k = 0; p && k < p.count; k++) heights.push(p.getY(k));
+  });
+  expect(heights.length).toBeGreaterThan(8);
+  expect(Math.min(...heights)).toBeGreaterThan(19.9);
+});
+
 test("loadWorld places a structure at its world position", async () => {
   const { group } = await loadNear(withExtras, "world/", extrasFetch);
   const castle = group.getObjectByName("structure:Castell")!;

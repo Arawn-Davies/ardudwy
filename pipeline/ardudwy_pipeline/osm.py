@@ -188,7 +188,9 @@ def load_snapshot(path: Path) -> dict:
         more = json.loads(extra.read_text(encoding="utf-8"))
         if more.get("crs") != "EPSG:27700":
             raise ValueError(f"{extra}: additions must be in EPSG:27700, got {more.get('crs')}")
-        snap["ways"] = list(snap.get("ways", [])) + list(more.get("ways", []))
+        # (`without`: the snapshot's ways that aren't wanted, by id: a road cut short at a join and another laid on)
+        without = set(more.get("without", []))
+        snap["ways"] = [w for w in snap.get("ways", []) if w["id"] not in without] + list(more.get("ways", []))
         # (and place names OSM hasn't got as place nodes: Glan-y-Wern, Tygwyn)
         snap["places"] = list(snap.get("places", [])) + list(more.get("places", []))
     return snap

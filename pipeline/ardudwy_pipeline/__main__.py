@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .build import build_world
 from .config import WorldConfig, load_config
+from .ease import write_ease
 from .fetch import build_vrt, fetch, load_sources, terrain50_members
 from .grid import slice_tiles
 from .terrain import tile_void_percent
@@ -98,6 +99,7 @@ def cmd_build() -> None:
     sources = load_sources(_sources())
     osm = next((Path(s.url) for s in sources if s.kind == "osm"), None)
     dsm = _vrt("dsm") if any(s.kind == "dsm" for s in sources) else None
+    write_ease(cfg, _vrt("dtm"), _vrt("terrain50"), world_out)
     build_world(cfg, _vrt("dtm"), _vrt("terrain50"), sources, _out(), osm=osm, dsm=dsm, cache=CACHE / "tiles")
     print(f"built {len(slice_tiles(cfg))} tiles into {_out()}")
     # and what's made from the same snapshot and origin, made again with them (carried over, they could be a
