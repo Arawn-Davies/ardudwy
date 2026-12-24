@@ -81,7 +81,7 @@ std::string readAll(const std::string& path) {
 
 }  // namespace
 
-MapView::MapView(const std::vector<Pack::Place>& worlds) {
+MapView::MapView(const std::vector<Pack::Place>& worlds, const std::function<int(float, float)>& worldAt) {
   const std::string& dir = worlds[0].dir;
   const std::string text = readAll(dir + "map.json");
   if (text.empty()) return;
@@ -98,7 +98,7 @@ MapView::MapView(const std::vector<Pack::Place>& worlds) {
     std::printf("map: can't read %s\n", (dir + "map.bin").c_str());
     return;
   }
-  for (size_t k = 1; k < worlds.size(); k++) join(img, worlds[k]);
+  for (size_t k = 1; k < worlds.size(); k++) join(img, worlds[k], int(k), worldAt);
   glGenTextures(1, &texture_);
   glBindTexture(GL_TEXTURE_2D, texture_);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -124,7 +124,7 @@ MapView::MapView(const std::vector<Pack::Place>& worlds) {
   shapes_ = std::make_unique<MapShapes>(worlds);
 }
 
-void MapView::join(std::vector<unsigned char>& img, const Pack::Place& at) {
+void MapView::join(std::vector<unsigned char>& img, const Pack::Place& at, int world, const std::function<int(float, float)>& worldAt) {
   const nlohmann::json j = nlohmann::json::parse(readAll(at.dir + "map.json"), nullptr, false);
   if (!j.is_object()) return;
   const int w = j["width"].get<int>(), h = j["height"].get<int>();
@@ -148,6 +148,8 @@ void MapView::join(std::vector<unsigned char>& img, const Pack::Place& at) {
   const int ax = std::max(0, int(std::ceil((x0 - x0_) * scale_))), az = std::max(0, int(std::ceil((z0 - z0_) * scale_)));
   for (int y = az; y < nh; y++)
     for (int x = ax; x < nw; x++) {
+      // (only its own ground: round it, its picture has sea or bare land where another's ground is)
+      if (worldAt(x0_ + (float(x) + 0.5f) / scale_, z0_ + (float(y) + 0.5f) / scale_) != world) continue;
       const float u = (x0_ + x / scale_ - x0) * scale, v = (z0_ + y / scale_ - z0) * scale;
       int sum[3] = {0, 0, 0}, n = 0;
       for (int b = int(v); b < std::min(h, int(v + step) + 1); b++)

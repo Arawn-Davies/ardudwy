@@ -42,8 +42,64 @@ const LISTS = {
   airfield: ["runways", "taxiways", "aprons", "hangars"],
 } as const;
 
-/** A whole-map file (its text) with the joined worlds' own added after it, moved. A world without one adds nothing. */
-export function joinedWorld(kind: keyof typeof LISTS | "sectors", text: string, others: (At & { text: string })[]): string {
+/** The squares (sectors) each world has ground in: the first's, then each of the others', where they stand. */
+export type Squares = { size: number; worlds: Set<string>[] };
+
+/** The worlds' squares, from their sectors.json; undefined if the first has none. */
+export function squaresOf(text: string, others: (At & { text: string })[]): Squares | undefined {
+  if (!text) return undefined;
+  const { size } = JSON.parse(text) as { size: number };
+  const worlds = [{ x: 0, z: 0, text }, ...others].map((o) => {
+    const list = o.text ? (JSON.parse(o.text) as { list: Sector[] }).list : [];
+    return new Set(list.map(([a, b]) => `${a + o.x / size}_${b + o.z / size}`));
+  });
+  return { size, worlds };
+}
+
+/** Squares looked round a place with no ground of its own for whose it's nearest. */
+const LOOK = 12;
+
+/** Whether a world is the one to name a place at (x, z): it has ground there, or none has any nearer. */
+function namer({ size, worlds }: Squares): (world: number, x: number, z: number) => boolean {
+  const known = new Map<string, boolean[]>();
+  return (world, x, z) => {
+    const a = Math.floor(x / size), b = Math.floor(z / size), key = `${a}_${b}`;
+    let names = known.get(key);
+    for (let d = 0; !names && d <= LOOK; d++) {
+      const near = worlds.map((w) => {
+        for (let i = -d; i <= d; i++) for (let j = -d; j <= d; j += Math.abs(i) === d ? 1 : Math.max(1, 2 * d)) if (w.has(`${a + i}_${b + j}`)) return true;
+        return false;
+      });
+      if (near.includes(true)) names = near;
+    }
+    known.set(key, (names ??= worlds.map((_, k) => k === 0)));
+    return names[world];
+  };
+}
+
+type Named = { name?: string; x?: number; z?: number; points?: number[] };
+/** Metres within which two worlds' things of one name are the same thing. */
+const SAME = { places: 600, streets: 150, areas: 600 };
+
+/** Each world's named things (moved already) as one list: each from the world it belongs to, one both have once. */
+function namedOnce(lists: Named[][], squares: Squares, same: number): Named[] {
+  const mine = namer(squares), seen = new Map<string, { x: number; z: number; world: number }[]>(), out: Named[] = [];
+  lists.forEach((list, world) => {
+    for (const v of list) {
+      const x = v.x ?? v.points?.[0] ?? 0, z = v.z ?? v.points?.[1] ?? 0;
+      if (!mine(world, x, z)) continue;
+      const others = seen.get(v.name ?? "") ?? [];
+      if (v.name && others.some((o) => o.world !== world && Math.hypot(o.x - x, o.z - z) < same)) continue;
+      seen.set(v.name ?? "", [...others, { x, z, world }]);
+      out.push(v);
+    }
+  });
+  return out;
+}
+
+/** A whole-map file (its text) with the joined worlds' own added after it, moved. A world without one adds nothing. With
+ * the worlds' `squares`, places are named each by the world whose ground they stand on. */
+export function joinedWorld(kind: keyof typeof LISTS | "sectors", text: string, others: (At & { text: string })[], squares?: Squares): string {
   const more = others.map((o, i) => ({ ...o, world: i + 1 })).filter((o) => o.text);
   if (!more.length) return text;
   const j = JSON.parse(text || "{}") as Record<string, unknown[]>;
@@ -61,6 +117,12 @@ export function joinedWorld(kind: keyof typeof LISTS | "sectors", text: string, 
         taken.add(sectorKey(at));
       }
     }
+    return JSON.stringify(j);
+  }
+  if (kind === "places" && squares) {
+    const worlds: Record<string, unknown[]>[] = [j, ...others.map((o) => (o.text ? JSON.parse(o.text) : {}))];
+    others.forEach((o, k) => LISTS.places.forEach((l) => moveAll(worlds[k + 1][l] ?? [], o)));
+    for (const k of LISTS.places) j[k] = namedOnce(worlds.map((w) => (w[k] ?? []) as Named[]), squares, SAME[k]);
     return JSON.stringify(j);
   }
   for (const o of more) {

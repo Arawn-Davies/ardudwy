@@ -71,6 +71,7 @@ class Pack {
   struct Place {
     std::string dir;
     float x = 0, z = 0;
+    bool backdrop = true;  // whether its distant land is drawn (not one whose square lies in an earlier world's)
   };
   /** Each world's `dir` holds pack.json, pack.bin and floor.bin. Throws if they can't be read. */
   explicit Pack(const std::vector<Place>& worlds, std::function<void(float)> progress = {});
@@ -93,6 +94,12 @@ class Pack {
   float floorAt(float x, float z) const;
   /** Whether the world is in sectors (sectors.json): its floor then comes and goes with them (addFloor, dropFloor). */
   bool sectored() const { return sectored_; }
+  /** Which of the joined worlds has the tile at (x, z), or -1. */
+  int worldAt(float x, float z) const {
+    const int tx = int(std::floor(x / tileSize_)), tz = int(std::floor(z / tileSize_));
+    if (lowOf_.empty() || tx < tx0_ || tz < tz0_ || tx >= tx0_ + tw_ || tz >= tz0_ + th_) return -1;
+    return lowOf_[size_t(tz - tz0_) * tw_ + (tx - tx0_)];
+  }
   /** A sector's tiles' floor (each floorSamples² u16, in the order given), held; or let go. */
   void addFloor(const std::vector<std::pair<int, int>>& tiles, const std::vector<uint16_t>& heights);
   void dropFloor(const std::vector<std::pair<int, int>>& tiles);
@@ -108,7 +115,10 @@ class Pack {
     std::vector<std::FILE*> parts;
     std::vector<uint64_t> partAt;
     std::FILE* meta = nullptr;  // pack-meta.bin (a newer pack's)
+    size_t firstTile = 0;       // where its tiles start in the map's list of them
   };
+  /** Distant land (mesh `m` of the world `source`, `position` its points) kept below the other worlds' ground. */
+  void sinkBackdrop(const PackMesh& m, int source, std::vector<float>& position) const;
   void open(const Place& at, std::vector<std::pair<int, int>>& tiles, const std::function<void(float)>& progress);
   std::vector<uint8_t> inflate(const PackBlock& b, int source);
 
@@ -118,6 +128,11 @@ class Pack {
   int floorSamples_ = 0, tx0_ = 0, tz0_ = 0, tw_ = 0, th_ = 0;
   std::vector<int> tileIndex_;  // (tz - tz0) * tw + (tx - tx0) -> tile, or -1
   std::vector<uint16_t> floor_;
+  // joined worlds: which is each tile's (by the grid above, or -1), its place in lows_, and the lowest ground of its
+  // 64 m squares, 4 by 4 (floor-low.bin: ports/floorlow.mjs)
+  std::vector<int> lowAt_;
+  std::vector<int8_t> lowOf_;
+  std::vector<uint16_t> lows_;
  public:
   /** Bytes of the 2 m floor held. */
   size_t floorBytes() const { return floor_.capacity() * 2; }

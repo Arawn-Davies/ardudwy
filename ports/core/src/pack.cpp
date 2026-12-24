@@ -116,6 +116,28 @@ Pack::Pack(const std::vector<Place>& worlds, std::function<void(float)> progress
   // a world in sectors: each sector's floor added as it's held (addFloor), not the whole map's read now
   if (!sectored_)
     for (size_t k = 0; k < tiles.size(); k++) tileIndex_[size_t(tiles[k].second - tz0_) * tw_ + (tiles[k].first - tx0_)] = int(k);
+  if (sources_.size() > 1) {
+    lowAt_.assign(tileIndex_.size(), -1);
+    lowOf_.assign(tileIndex_.size(), -1);
+    size_t first = 0;
+    for (size_t k = 0; k < sources_.size(); k++) {
+      const size_t end = k + 1 < sources_.size() ? sources_[k + 1].firstTile : tiles.size();
+      std::vector<uint16_t> low((end - first) * 16);
+      std::ifstream f(filePath(worlds[k].dir + "floor-low.bin"), std::ios::binary);
+      const bool known = bool(f.read(reinterpret_cast<char*>(low.data()), std::streamsize(low.size() * 2)));
+      for (size_t t = first; t < end; t++) {
+        const size_t c = size_t(tiles[t].second - tz0_) * tw_ + (tiles[t].first - tx0_);
+        if (known) lowAt_[c] = int(lows_.size() / 16 + (t - first));
+        lowOf_[c] = int8_t(k);
+      }
+      if (!known) {
+        std::printf("joined: no floor-low.bin in %s (the other worlds' distant land may cover its ground)\n", worlds[k].dir.c_str());
+        low.clear();
+      }
+      lows_.insert(lows_.end(), low.begin(), low.end());
+      first = end;
+    }
+  }
   size_t meshes = 0;
   for (const auto& u : units_) meshes += u.meshes.size();
   std::printf("pack: %zu units, %zu meshes, %zu worlds\n", units_.size(), meshes, sources_.size());
@@ -125,7 +147,7 @@ Pack::Pack(const std::vector<Place>& worlds, std::function<void(float)> progress
 void Pack::open(const Place& at, std::vector<std::pair<int, int>>& tiles, const std::function<void(float)>& progress) {
   const std::string& dir = at.dir;
   const int source = int(sources_.size()), first = int(units_.size());
-  sources_.push_back({at, {}, {}, nullptr});
+  sources_.push_back({at, {}, {}, nullptr, tiles.size()});
   Source& src = sources_.back();
   std::ifstream f(filePath(dir + "pack.json"), std::ios::binary);
   if (!f) throw std::runtime_error("can't read " + dir + "pack.json");
@@ -304,7 +326,10 @@ std::vector<PackMesh> Pack::meshesOf(int unit) {
     if (std::fread(text.data(), 1, text.size(), from.meta) != text.size()) throw std::runtime_error("pack-meta.bin: short read");
   }
   std::vector<PackMesh> out;
-  for (const auto& m : json::parse(text)) out.push_back(moved(meshOf(m), from.at));
+  for (const auto& m : json::parse(text)) {
+    out.push_back(moved(meshOf(m), from.at));
+    if (!from.at.backdrop && out.back().name.rfind("backdrop", 0) == 0) out.pop_back();
+  }
   return out;
 }
 
@@ -356,6 +381,26 @@ static void addFenceWire(Geometry& g) {
   }
 }
 
+void Pack::sinkBackdrop(const PackMesh& m, int source, std::vector<float>& position) const {
+  constexpr float SQUARE = 64, CLEARANCE = 5;  // (the pipeline's own, backdrop.py)
+  if (lows_.empty() || position.size() < 6) return;
+  const float reach = std::max(std::fabs(position[3] - position[0]), std::fabs(position[5] - position[2]));  // a cell of the grid
+  for (size_t i = 0; i + 2 < position.size(); i += 3) {
+    const glm::vec4 p = m.matrix * glm::vec4(position[i], position[i + 1], position[i + 2], 1);
+    float low = std::numeric_limits<float>::infinity();
+    const int x1 = int(std::floor((p.x + reach) / SQUARE)), z1 = int(std::floor((p.z + reach) / SQUARE));
+    for (int z = int(std::floor((p.z - reach) / SQUARE)); z <= z1; z++)
+      for (int x = int(std::floor((p.x - reach) / SQUARE)); x <= x1; x++) {
+        const int tx = int(std::floor(float(x) / 4)), tz = int(std::floor(float(z) / 4));
+        if (tx < tx0_ || tz < tz0_ || tx >= tx0_ + tw_ || tz >= tz0_ + th_) continue;
+        const size_t c = size_t(tz - tz0_) * tw_ + (tx - tx0_);
+        if (lowAt_[c] < 0 || lowOf_[c] == source) continue;
+        low = std::min(low, lows_[size_t(lowAt_[c]) * 16 + size_t(z - tz * 4) * 4 + size_t(x - tx * 4)] * hScale_ + hOffset_);
+      }
+    if (p.y > low - CLEARANCE) position[i + 1] -= p.y - (low - CLEARANCE);
+  }
+}
+
 LoadedUnit Pack::load(int unit) {
   LoadedUnit out;
   out.unit = unit;
@@ -373,6 +418,7 @@ LoadedUnit Pack::load(int unit) {
     const uint16_t* pq = reinterpret_cast<const uint16_t*>(p.data());
     a.position.resize(n * 3);
     for (size_t i = 0; i < n * 3; i++) a.position[i] = m.origin[int(i % 3)] + pq[i] / 65535.0f * m.extent[int(i % 3)];
+    if (m.name.rfind("backdrop", 0) == 0) sinkBackdrop(m, units_[size_t(unit)].source, a.position);
     const std::vector<uint8_t> q = inflate(m.normal, units_[size_t(unit)].source);
     need(q, n * 4, "normals");
     a.normal.resize(n * 3);

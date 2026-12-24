@@ -1,0 +1,611 @@
+# Every dataset this region's pipeline reads (see docs/data-sources.md).
+
+[[source]]
+name = "wales-dtm-1m-y-gororau"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [320000, 300000, 330000, 310000]
+sha256 = "8fcb741cdec2c999a4c919ace5b54a8eef91d66e0edc0daca2aa9eab52b8912f"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "terrain50"
+kind = "terrain50"
+url = "https://api.os.uk/downloads/v1/products/Terrain50/downloads?area=GB&format=ASCII+Grid+and+GML+%28Grid%29&redirect"
+sha256 = "d03e91d3adcf5927b2f2e2ef0d7b6ccf18a2e63728d6ebef83c6c9aa2a3c64a7"
+licence = "OGL-UK-3.0"
+attribution = "Contains OS data © Crown copyright and database right 2026."
+
+[[source]]
+name = "wales-dsm-1m-y-gororau"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [320000, 300000, 330000, 310000]
+sha256 = "c4bb12fe8cbeba4736fba4775cd877754c240e24727625a31100c4070257c067"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "osm-y-gororau"
+kind = "osm"
+url = "regions/y-gororau/osm/osm.json.gz"
+sha256 = "e522960719538fa6614e820bf6f0363f188aa6ff1d0e8ed5458a492b5353b21f"
+licence = "ODbL-1.0"
+attribution = "Map data © OpenStreetMap contributors (openstreetmap.org/copyright), under the Open Database Licence (opendatacommons.org/licenses/odbl/1-0)."
+
+[[source]]
+name = "england-dtm-1m-gb-340-300"
+kind = "dtm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+window = [340000, 300000, 350000, 310000]
+sha256 = "aec9ef404c8d143aa199fc84bf49c6cd8c1d6530a23916f0dcde67d9deaaa607"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dsm-1m-gb-340-300"
+kind = "dsm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+window = [340000, 300000, 350000, 310000]
+sha256 = "94e757027900828d1743d2123a088c5461f7279d2b9a1c9b342be4b5d4562060"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dtm-1m-gb-350-300"
+kind = "dtm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+window = [350000, 300000, 359000, 310000]
+sha256 = "01a1ef3b60ca4a54e26da9c7fa6c60dd71742337f8187341e319e636dfee284d"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dsm-1m-gb-350-300"
+kind = "dsm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+window = [350000, 300000, 359000, 310000]
+sha256 = "488689c7e47cc12d2b4bfd92b266f91b7cfab4e16ddeb05881aa6b48a6dd5b8d"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dtm-1m-gb-340-310"
+kind = "dtm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+window = [340000, 310000, 350000, 320000]
+sha256 = "68221822d3479247c7ac004b211a5cc01367c0ec83b2e00bd63a071b291f2314"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dsm-1m-gb-340-310"
+kind = "dsm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+window = [340000, 310000, 350000, 320000]
+sha256 = "dc571654e19116fbc5bf44287414931f6110bf29696c9e93ad8126be124098ce"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dtm-1m-gb-350-310"
+kind = "dtm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+window = [350000, 310000, 359000, 320000]
+sha256 = "98feaacd4fdf968058f7eaa0c5a12f65d2e6f222adafa4b5ff59730e93557bba"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dsm-1m-gb-350-310"
+kind = "dsm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+window = [350000, 310000, 359000, 320000]
+sha256 = "46eaa9d6055b04a63914353beb0b759b0be4c3ec810bfa875958742cd5decab5"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dtm-1m-gb-340-320"
+kind = "dtm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+window = [340000, 320000, 350000, 330000]
+sha256 = "5adcedc4ea7492f0f906c693d6337b6568e6425b176e93fc9019daa40cc2cca0"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dsm-1m-gb-340-320"
+kind = "dsm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+window = [340000, 320000, 350000, 330000]
+sha256 = "92f60ba33978001141959020c150d928e42359d1dc3a1c79b85971147387189c"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dtm-1m-gb-350-320"
+kind = "dtm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+window = [350000, 320000, 359000, 330000]
+sha256 = "dd9bfa7c6b7c10a4a9f95dd7b248cd58f37f60092032ea2c8e3cc83ecb8fc92a"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dsm-1m-gb-350-320"
+kind = "dsm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+window = [350000, 320000, 359000, 330000]
+sha256 = "b0898a860d860b30ce49bd734b5916787023bbd217bf038d48c34f2ba00e2e96"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "wales-dtm-1m-gb-330-300"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [330000, 300000, 340000, 310000]
+sha256 = "23dc2375f59d70406e6bd44dca9e42b22d675be8c9c88b67358ece4e1e6c42fd"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-330-300"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [330000, 300000, 340000, 310000]
+sha256 = "db85cf9d33e2f09192b39df9872286045990ef79af23b611464a94007789ce53"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-310-300"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [310000, 300000, 320000, 310000]
+sha256 = "bf354cb2f701d2d8b55e8463dd419a223db3c3da48ca55d432548ede98d47d69"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-310-300"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [310000, 300000, 320000, 310000]
+sha256 = "1f936d36d784f391f2843a5b4806a66ae403fb737200ee417e20008ce81302c5"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-300-300"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [300000, 300000, 310000, 310000]
+sha256 = "1996c5db36fd11c9d76814b95c7b8cb538db72c874c8d85a602c32d4c7ef066d"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-300-300"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [300000, 300000, 310000, 310000]
+sha256 = "8a44ee64e7135e61e68511cc0387190a31f8050ceeb27c73f8576ddd5231091d"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-330-310"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [330000, 310000, 340000, 320000]
+sha256 = "459ab399cfced3a4e171965066de4e2fd6125737bbca0329f9ec41cb1b049576"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-330-310"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [330000, 310000, 340000, 320000]
+sha256 = "4c7e32a5ff9d00204c489d16373e2e268bbbb56d74694c185da08d86f2d9d2e9"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-330-320"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [330000, 320000, 340000, 330000]
+sha256 = "12323b8909d16173a82adbf03bdde4237edd3bc4f50d29acacb3d0180e2a56e5"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-330-320"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [330000, 320000, 340000, 330000]
+sha256 = "a219012e51a0c16e9d6f5e33c2bb7077b38c56a0487548a8db595be7564bade6"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-320-310"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [320000, 310000, 330000, 320000]
+sha256 = "8946f88d97ff1159c1f031ddf83e6e410924f682e7c1767c40d4063dfa31fc19"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-320-310"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [320000, 310000, 330000, 320000]
+sha256 = "ccf04f17ed626b788215bd056087d3b53cac53560e43352fdf266e4c8e40b0c1"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-320-320"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [320000, 320000, 330000, 330000]
+sha256 = "cc9a6ce187ab2e025b360735d316037e1ebfd13355811eb4cec4ec1ab249fbab"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-320-320"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [320000, 320000, 330000, 330000]
+sha256 = "7832f6371407abf7d1df86a9e89ae8265db6051a2fa9440ac9b8aee2b25aaf40"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-310-310"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [310000, 310000, 320000, 320000]
+sha256 = "6ec622646b59c73601528b161d71e1c5be622a7fad5b7f5ef4b57b2862c32968"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-310-310"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [310000, 310000, 320000, 320000]
+sha256 = "ba9cad455b6fee94800ba183a14a87b6f71f5192f2ecc66c06a962ddbb047a2f"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-310-320"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [310000, 320000, 320000, 330000]
+sha256 = "9838d43958b726c60f42aa42129d8c9cd7f113dad50584bfe4cfd9314ec43642"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-310-320"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [310000, 320000, 320000, 330000]
+sha256 = "9c249ac90d4bafcd89e6fafdb0210138c54b8a20012bbe27f8ab5de86199e42f"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-300-310"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [300000, 310000, 310000, 320000]
+sha256 = "9b3bd5a6ac3ed62727c16eb4e7bc5f6868698b7d931cdbcbe54138b0c57defea"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-300-310"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [300000, 310000, 310000, 320000]
+sha256 = "af9e3fa8ae885b875a5ba936d0891e24b195b0b3cae21ea6ea733a194ca3feb0"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-300-320"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [300000, 320000, 310000, 330000]
+sha256 = "f11475b644c49a72ef9f237701b48ae350d22521c3b2d8da46920373e7cd33b4"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-300-320"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [300000, 320000, 310000, 330000]
+sha256 = "9d5cb834a5871b7c6f6701d2d75b82cfa1755a812034a909264b0e0a7640c89b"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-290-310"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [290000, 310000, 300000, 320000]
+sha256 = "ea1dda3be542d42626913ab2ef606283debe7ccc4671447736ca634a3f380847"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-290-310"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [290000, 310000, 300000, 320000]
+sha256 = "80bb8827767cbf49e8ac812110b9eac4422e4a9114a1f1357838a082c399cbdb"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-290-300"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [290000, 300000, 300000, 310000]
+sha256 = "363e07f745eca090d514431e40c78960ba313260ea82db56c6a5b5fd122e058e"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-290-300"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [290000, 300000, 300000, 310000]
+sha256 = "d4ef4523c27056554116e5d794b52517c54824fcd4351160f0ed057c9c5034ea"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-290-283"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [290000, 283000, 300000, 300000]
+sha256 = "68de3aa61896d332c529890609b99597860ae4a4a9bf05d939a148861c03a32b"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-290-283"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [290000, 283000, 300000, 300000]
+sha256 = "3ad0c606f620a23d26ad377b8eacc10399807d6bf3078f2a07cdcde41f9b70e0"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-300-283"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [300000, 283000, 310000, 300000]
+sha256 = "add7cc39d30b9f1fb4961b142571cc561f94b9857f1fa74d17fba4f7b313ee6c"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-300-283"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [300000, 283000, 310000, 300000]
+sha256 = "3fe60ff6bd3a8d7a3d0424dea419fb3d7b4bb37d9043c1095a41059a36d3adc4"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-310-283"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [310000, 283000, 320000, 300000]
+sha256 = "e695f7c76d2d18e41320f333c6f4a9f6ef520fd169bd56b98c2cd8a5d40784bd"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-310-283"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [310000, 283000, 320000, 300000]
+sha256 = "864ac459d3e1e5bf047ba65f9fad36c0dbdca02bdb736a643417b57156ae7c33"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-320-283"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [320000, 283000, 330000, 300000]
+sha256 = "06e6e192a764cad414e9b908b01c1bb41c2ec3d58fb966c1157064e4e51ad8f2"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-320-283"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [320000, 283000, 330000, 300000]
+sha256 = "19f6322376651f6319be11533025c7e4f0af30b4558a6c3171fa76866544b0bc"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dtm-1m-gb-330-283"
+kind = "dtm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
+window = [330000, 283000, 340000, 300000]
+sha256 = "915436524c501271bf2644dc4fd9cb68e2da95f4c8994c073c2c9e44b47e5a5d"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "wales-dsm-1m-gb-330-283"
+kind = "dsm"
+url = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
+window = [330000, 283000, 340000, 300000]
+sha256 = "909c50f298128d4a3e17372049b09c1200e8d7d639e921329a17c3736ed4dad0"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Welsh Government 1 m LiDAR, DataMapWales)."
+
+[[source]]
+name = "england-dtm-1m-gb-340-283"
+kind = "dtm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+window = [340000, 283000, 350000, 300000]
+sha256 = "2f61bd5135fe688e37d123a135f53bdf6655cf314ecd80a267ebe9d47fe741c2"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dsm-1m-gb-340-283"
+kind = "dsm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+window = [340000, 283000, 350000, 300000]
+sha256 = "bf2bd9ea431bf65019bbd62dd215ae7f01833b14e4d0c8491cbcd866ad32b4a4"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dtm-1m-gb-350-283"
+kind = "dtm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+window = [350000, 283000, 359000, 300000]
+sha256 = "0b0d056f3807a2be8f7304a41863370c05875c5525a26ebef6c310a5cefe664d"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dsm-1m-gb-350-283"
+kind = "dsm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+window = [350000, 283000, 359000, 300000]
+sha256 = "bd258e30994196c406f897f531f3625c63b30834858eac767a86827a55d39784"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dtm-1m-gb-350-330"
+kind = "dtm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+window = [350000, 330000, 359000, 340000]
+sha256 = "1c1ca6aa3790a5386454c4e9d06bc5155949b809f303bcfb97cb11697b122504"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dsm-1m-gb-350-330"
+kind = "dsm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+window = [350000, 330000, 359000, 340000]
+sha256 = "331c30b748ea7cc4dcfb93df69b132aa63fcfecec30476ea60cf112631a5012f"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dtm-1m-gb-350-340"
+kind = "dtm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+window = [350000, 340000, 359000, 350000]
+sha256 = "c3dc84de15cacd3a792ad771b2c91c6e7acf8cbe741298af64fcc2d32e9fa1e6"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dsm-1m-gb-350-340"
+kind = "dsm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+window = [350000, 340000, 359000, 350000]
+sha256 = "8958f9f07ab5e7d2de0755e94a541397ba734a7db323e67918fd1f2889718bdb"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dtm-1m-gb-350-350"
+kind = "dtm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+window = [350000, 350000, 359000, 360000]
+sha256 = "c62351a231310f7d7a6d37e35fed220de1eae4ed17a274a3f7a1e1c0194b726c"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dsm-1m-gb-350-350"
+kind = "dsm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+window = [350000, 350000, 359000, 360000]
+sha256 = "ba651dd2bbd2d1b3657d9522a6f769206deafb5d936a2abee03e9af555532633"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dtm-1m-gb-340-360"
+kind = "dtm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+window = [340000, 360000, 350000, 370000]
+sha256 = "b3f29335c3e353c950bd444b9f2d9f9c6e0ba78a914edc4b6227b6c2b1e2195b"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dsm-1m-gb-340-360"
+kind = "dsm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+window = [340000, 360000, 350000, 370000]
+sha256 = "60e8026bcf14a6a4d72eeb5d24d8fef565f38747dd50d5d1a26ad629d25544dd"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dtm-1m-gb-340-370"
+kind = "dtm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+window = [340000, 370000, 350000, 380000]
+sha256 = "738839fac84da022e103a892c2bf6743766a8d13c6c3a1d52fbe8c9d61e8a01f"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dsm-1m-gb-340-370"
+kind = "dsm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+window = [340000, 370000, 350000, 380000]
+sha256 = "0c6f9983cbb17497c37ae2cde2a17127bc3df2a6f8e8735fbeeeeadd534c6e61"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dtm-1m-gb-340-380"
+kind = "dtm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs#13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m"
+window = [340000, 380000, 350000, 390000]
+sha256 = "baa24819b33108da6f7869a334434a8ac9c8423121f11d93c97057bdd01b60d1"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."
+
+[[source]]
+name = "england-dsm-1m-gb-340-380"
+kind = "dsm"
+url = "wcs:https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs#df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
+window = [340000, 380000, 350000, 390000]
+sha256 = "95ad0e4304549a3c32c5ee97606f64c4793c0a59b5c5156721ec1e70c1b0a1bf"
+licence = "OGL-UK-3.0"
+attribution = "Contains public sector information licensed under the Open Government Licence v3.0 (Environment Agency 1 m LiDAR Composite)."

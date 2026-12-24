@@ -250,6 +250,8 @@ def main():
                 checkpoint(folder, shard_key, run, k, args.force)
                 link_tree(folder, stage)
             run(stage, 0)
+            if not args.switch:
+                subprocess.run(["node", "ports/floorlow.mjs", str(stage)], check=True)  # (for a world joined to others)
             todo = targets
         else:
             link_tree(out, stage, todo)

@@ -80,7 +80,7 @@ App::App(const AppConfig& cfg) {
       const std::string dir = cfg.worldDir + j.at("dir").get<std::string>();
       if (std::FILE* there = openFile(dir + "pack.json", "rb")) {
         std::fclose(there);
-        worlds_.push_back({dir, j.at("x").get<float>(), j.at("z").get<float>()});
+        worlds_.push_back({dir, j.at("x").get<float>(), j.at("z").get<float>(), j.value("backdrop", true)});
         if (j.contains("region")) counties.push_back({{"region", j["region"]}, {"x", j["x"]}, {"z", j["z"]}});
       } else
         std::printf("joined: %s isn't here\n", dir.c_str());
@@ -200,7 +200,14 @@ App::App(const AppConfig& cfg) {
 #ifdef ARDUDWY_LOOKS
   // what the surfaces are made of (the web game's photos and details), where this build draws them
   looks_ = std::make_unique<Looks>(cfg.worldDir);
-  skins_ = std::make_unique<Skins>(cfg.worldDir, script_->text("SKIN_TABLE"), 512);
+  skinsDir_ = worlds_[0].dir;  // (the first of the joined worlds baked with them: one from before draws plain)
+  for (const auto& w : worlds_)
+    if (std::FILE* there = openFile(w.dir + "textures/skins/plastered_wall/color.jpg", "rb")) {
+      std::fclose(there);
+      skinsDir_ = w.dir;
+      break;
+    }
+  skins_ = std::make_unique<Skins>(skinsDir_, script_->text("SKIN_TABLE"), 512);
   looks_->setSkins(skins_.get());
   renderer_->setLooks(looks_.get());
   applyVideo();  // (ERYRI, if that's what was chosen last time)
@@ -208,7 +215,7 @@ App::App(const AppConfig& cfg) {
   stage(0.89f);
   sea_.upload(seaMesh(45000, seaLevel_));
   text_ = std::make_unique<Text>(cfg.fontFile);
-  map_ = std::make_unique<MapView>(worlds_);
+  map_ = std::make_unique<MapView>(worlds_, [this](float x, float z) { return pack_->worldAt(x, z); });
 
   // what's always there (the coarse ground everywhere, the backdrop, water) and the chunks round the
   // start, read before play so you never stand in an empty world
@@ -304,7 +311,7 @@ void App::applyVideo() {
     eryriLooks_.reset();  // (the other size's freed before this one's read)
     auto scans = std::make_unique<Looks>(worldDir_, textures);
     if (!scans->failed().empty()) return classic(scans->failed());
-    eryriSkins_ = textures < 2 ? std::make_unique<Skins>(worldDir_, script_->text("SKIN_TABLE"), 1024) : nullptr;  // (else Classic's 512)
+    eryriSkins_ = textures < 2 ? std::make_unique<Skins>(skinsDir_, script_->text("SKIN_TABLE"), 1024) : nullptr;  // (else Classic's 512)
     scans->setSkins(eryriSkins_ && eryriSkins_->colour ? eryriSkins_.get() : skins_.get());
     eryriLooks_ = std::move(scans);
     eryriTextures_ = textures;

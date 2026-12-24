@@ -109,6 +109,7 @@ class App {
   static SectorData readSector(std::string dir, Pack::Place at);
   /** The worlds the map's made of (the folder's own, then joined.json's), and which each sector is from. */
   std::vector<Pack::Place> worlds_;
+  std::string skinsDir_;  // whose folder the building scans are read from
   std::unordered_map<std::string, std::pair<int, std::string>> sectorFrom_;  // (its world, and its key there)
   SectorData sectorAt(const std::string& key);
   /** A whole-map file of the map's worlds, as one. */

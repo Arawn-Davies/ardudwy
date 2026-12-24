@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { joinedWorld, moveFootprints, moveSector } from "./joined";
+import { joinedWorld, moveFootprints, moveSector, squaresOf } from "./joined";
 import { SectorSet, sectorKey } from "./sectors";
 
 const at = { x: 4096, z: 8192 };
@@ -49,4 +49,18 @@ test("a square two worlds both have ground in is held once for each, under its o
   const set = new SectorSet(4096, list, 100);
   expect(set.update(6000, 2000).fetch.map(sectorKey)).toEqual(["1_0", "1_0_2", "1_0_3"]);
   expect(set.update(6000, 90000).drop.map(sectorKey)).toEqual(["1_0", "1_0_2", "1_0_3"]);
+});
+
+test("each world names its own ground: a neighbour's names there left out, and one both have given once", () => {
+  const at0 = { x: 0, z: 0 };
+  // the first has squares 0 and 1, the second 1 (shared) and 2
+  const squares = squaresOf('{"size":100,"list":[[0,0],[1,0]]}', [{ ...at0, text: '{"size":100,"list":[[1,0],[2,0]]}' }])!;
+  const place = (name: string, x: number) => ({ name, x, z: 50 });
+  const j = JSON.parse(joinedWorld("places",
+    JSON.stringify({ places: [place("West", 50), place("Border", 150), place("Theirs", 250), place("Far west", -900)], streets: [place("High Street", 120)], areas: [{ name: "Park", points: [180, 0, 210, 9] }] }),
+    [{ ...at0, text: JSON.stringify({ places: [place("West", 51), place("Border", 152), place("Border", 1152), place("Theirs", 250), place("Far west", -900)], streets: [place("High Street", 121), place("High Street", 290)], areas: [{ name: "Park", points: [181, 0, 210, 9] }, { name: "Wood", points: [230, 0, 240, 9] }] }) }],
+    squares));
+  expect(j.places.map((p: { name: string; x: number }) => [p.name, p.x])).toEqual([["West", 50], ["Border", 150], ["Far west", -900], ["Border", 1152], ["Theirs", 250]]);
+  expect(j.streets.map((p: { x: number }) => p.x)).toEqual([120, 290]);
+  expect(j.areas.map((a: { name: string }) => a.name)).toEqual(["Park", "Wood"]);
 });

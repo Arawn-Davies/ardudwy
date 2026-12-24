@@ -39,7 +39,7 @@ class MapShapes {
   };
   struct Level {
     float cell = 0, to = 0;
-    std::unordered_map<int64_t, Entry> cells;
+    std::unordered_multimap<int64_t, Entry> cells;  // (a square two joined worlds have: both)
   };
   struct Target {
     unsigned drawn = 0, resolved = 0, colour = 0, texture = 0;

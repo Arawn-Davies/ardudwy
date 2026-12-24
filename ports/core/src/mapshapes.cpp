@@ -134,7 +134,8 @@ MapShapes::MapShapes(const std::vector<Pack::Place>& worlds) {
         e.at = c[2].get<uint64_t>();
         e.size = c[3].get<uint32_t>();
         e.raw = c[4].get<uint32_t>();
-        cells += level.cells.emplace(key(e.cx, e.cz), e).second;
+        level.cells.emplace(key(e.cx, e.cz), e);
+        cells++;
       }
     }
   }
@@ -261,10 +262,11 @@ unsigned MapShapes::draw(int target, float cx, float cz, float range, int w, int
   const float reach = 32;  // (a road's half width past its cell)
   for (int z = int(std::floor((cz - halfH - reach) / level->cell)); z <= int(std::floor((cz + halfH + reach) / level->cell)); z++)
     for (int x = int(std::floor((cx - halfW - reach) / level->cell)); x <= int(std::floor((cx + halfW + reach) / level->cell)); x++) {
-      const auto it = level->cells.find(key(x, z));
-      if (it == level->cells.end()) continue;
-      it->second.used = draws_;
-      (it->second.vbo ? cells : missing).push_back(&it->second);
+      const auto [from, to] = level->cells.equal_range(key(x, z));
+      for (auto it = from; it != to; ++it) {
+        it->second.used = draws_;
+        (it->second.vbo ? cells : missing).push_back(&it->second);
+      }
     }
   const auto away = [&](const Entry* e) { return std::hypot((float(e->cx) + 0.5f) * level->cell - cx, (float(e->cz) + 0.5f) * level->cell - cz); };
   std::sort(missing.begin(), missing.end(), [&](const Entry* a, const Entry* b) { return away(a) < away(b); });

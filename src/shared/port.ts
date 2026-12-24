@@ -47,7 +47,7 @@ import { chooseDealers, dealerCorners } from "../items/dealers";
 import { CHARACTERS, makeCharacter, steerCharacter } from "../region/characters";
 import { type Join, joinedSave } from "../region/joins";
 import { type Sector, SectorSet, sectorKey } from "../world/sectors";
-import { type At, joinedWorld, moveFootprints, moveSector } from "../world/joined";
+import { type Squares, squaresOf, type At, joinedWorld, moveFootprints, moveSector } from "../world/joined";
 import type { Character } from "../region/api";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
 import { ramTraffic } from "../npc/traffic";
@@ -946,9 +946,12 @@ export function groundIn(x: number, z: number): boolean {
     .keysAt(Math.floor(x / sectorSet.size), Math.floor(z / sectorSet.size))
     .every((key) => heldSectors.has(key) || pendingSectors.has(key) || decoding.has(key) || stagedSectors.has(key));
 }
+let joinedSquares: Squares | undefined;
 /** A whole-map file with the joined worlds' own added (src/world/joined.ts): `others` is JSON [{x, z, text}]. */
 export function joined(kind: string, text: string, others: string): string {
-  return joinedWorld(kind as Parameters<typeof joinedWorld>[0], text, JSON.parse(others));
+  const rest = JSON.parse(others) as Parameters<typeof squaresOf>[1];
+  if (kind === "sectors") joinedSquares = squaresOf(text, rest); // (read first: what's asked for after goes by them)
+  return joinedWorld(kind as Parameters<typeof joinedWorld>[0], text, rest, joinedSquares);
 }
 /** The bake's sectors.json, and how far round you to hold them (metres). */
 export function setSectors(json: string, radius: number): number {
