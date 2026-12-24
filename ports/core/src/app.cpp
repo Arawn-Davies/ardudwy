@@ -74,15 +74,18 @@ App::App(const AppConfig& cfg) {
   stage(0.02f);
   worlds_ = {{cfg.worldDir}};
   // (joined.json: the worlds beside this one, each its folder from here and how far it's moved)
+  nlohmann::json counties = nlohmann::json::array();
   if (const auto joins = nlohmann::json::parse(readText(cfg.worldDir + "joined.json"), nullptr, false); joins.is_array())
     for (const auto& j : joins) {
       const std::string dir = cfg.worldDir + j.at("dir").get<std::string>();
       if (std::FILE* there = openFile(dir + "pack.json", "rb")) {
         std::fclose(there);
         worlds_.push_back({dir, j.at("x").get<float>(), j.at("z").get<float>()});
+        if (j.contains("region")) counties.push_back({{"region", j["region"]}, {"x", j["x"]}, {"z", j["z"]}});
       } else
         std::printf("joined: %s isn't here\n", dir.c_str());
     }
+  script_->setJoins(counties.dump());
   pack_ = std::make_unique<Pack>(worlds_, [&](float part) { stage(0.02f + part * 0.20f); });
   stage(0.22f);
   // the look comes from the web game's own code, through the bundle

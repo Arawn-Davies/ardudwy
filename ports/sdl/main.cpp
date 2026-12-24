@@ -346,10 +346,16 @@ int main(int argc, char** argv) {
     base.resize(base.find_last_of("/\\") + 1);
     return base + (region == "gogledd-cymru" ? "world/" : "world-" + region + "/");
   };
+  // a county joined on to the default world (its joined.json): played there, not as a world of its own
+  auto joinedOn = [&](const std::string& region) {
+    const auto joins = nlohmann::json::parse(readText(worldFor("gogledd-cymru") + "joined.json"), nullptr, false);
+    if (!joins.is_array()) return false;
+    return std::any_of(joins.begin(), joins.end(), [&](const nlohmann::json& j) { return j.value("region", std::string()) == region; });
+  };
   // the region the game was left in (src/region/active.ts REGION_KEY, kept with the save), unless one's asked for
   if (cfg.region.empty() && cfg.worldDir == WORLD_DIR && std::isnan(cfg.startX) && !cfg.saveDir.empty()) {
     const std::string left = readText(cfg.saveDir + "ardudwy-region.json");
-    if (left == "leicestershire") {
+    if (left == "leicestershire" && !joinedOn(left)) {
       if (auto* index = openFile(worldFor(left) + "pack.json", "rb")) {
         std::fclose(index);
         cfg.worldDir = worldFor(left);
@@ -893,6 +899,7 @@ int main(int argc, char** argv) {
     return 1;
   }
     if (travelTo.empty()) break;
+    if (joinedOn(travelTo)) travelTo = "gogledd-cymru";
     {
       const std::string world = worldFor(travelTo);  // (before the region's changed: it's read there)
       cfg.worldDir = world;

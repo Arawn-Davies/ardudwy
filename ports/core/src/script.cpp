@@ -572,6 +572,11 @@ void Script::addSector(const std::string& key, const std::vector<uint8_t>& solid
   JS_FreeValue(ctx, callMethod(ctx, impl_->game, "addSector", 7, args));
 }
 
+void Script::setJoins(const std::string& json) {
+  JSValue args[1] = {JS_NewString(impl_->ctx, json.c_str())};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "setJoins", 1, args));
+}
+
 std::string Script::joined(const std::string& kind, const std::string& text, const std::vector<Joined>& others) {
   if (others.empty()) return text;
   nlohmann::json list = nlohmann::json::array();

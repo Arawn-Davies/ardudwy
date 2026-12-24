@@ -45,6 +45,7 @@ import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, cr
 import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { CHARACTERS, makeCharacter, steerCharacter } from "../region/characters";
+import { type Join, joinedSave } from "../region/joins";
 import { SectorSet } from "../world/sectors";
 import { type At, joinedWorld, moveFootprints, moveSector } from "../world/joined";
 import type { Character } from "../region/api";
@@ -122,7 +123,7 @@ import { buildCarMesh, driverPlace, turnCarWheels, setCarPaint, setCarShape } fr
 import { nitroFov, showNitro } from "../player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor } from "../player/carKinds";
 import { type RoadIndex, buildRoadIndex, onRoad } from "../world/roadIndex";
-import { region, walkingStart } from "../region/active";
+import { PACKS, region, walkingStart } from "../region/active";
 
 export { look };
 /** The fog's GLSL (world/fog.ts): the native shader uses the very same function. */
@@ -270,6 +271,12 @@ const MPH = 2.23694; // metres per second to miles per hour
 /** Past this region's edge towards a neighbour, in the air: what you carry, for the host to take (and go); "". */
 let travelOut = "";
 let installedRegions: Set<string> | undefined;
+/** The counties joined on to this map (the world's joined.json): flown and driven into, never crossed to. */
+let joins: Join[] = [];
+export function setJoins(json: string): number {
+  joins = JSON.parse(json) as Join[];
+  return joins.length;
+}
 /** Whether you've left already (the edge isn't crossed again while the host goes). */
 let leftForAnother = false;
 /** Which way you left (1 east, -1 west): the flight between's clouds pass the other way (crossingFrame). */
@@ -531,7 +538,7 @@ export function saveGame(verify = false) {
 export function loadGame(): [number, number] | null {
   const game = games.current();
   if (!game || !you) return null;
-  const { state: saved, here } = savedIn(game, region().id);
+  const { state: saved, here } = savedIn(joinedSave(game, region().id, joins), region().id);
   elsewhere = { ...saved.elsewhere };
   if (saved.garage) { Object.assign(garage,saved.garage); selectCar(garage.kind); }
   if (saved.appearance) dressPlayer(saved.appearance);
@@ -2316,7 +2323,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         }
         // past this region's edge towards a neighbour, in the air: going (the host takes what you carry, and goes)
         if (!leftForAnother && !plane.grounded && !plane.wrecked) {
-          const n = leaving(region().neighbours ?? [], plane.x, plane.z, true);
+          const n = leaving((region().neighbours ?? []).filter((o) => !joins.some((j) => j.region === o.region)), plane.x, plane.z, true);
           const text = n && ((language === "cy" && n.scene.cy) || n.scene.en);
           if (n && setOff(n.region, { kind: plane.kind, ...n.arrive }, text!)) say(text!);
           else if (n && clockNow - refusedAt > 10) {
@@ -2794,6 +2801,12 @@ export function command(line: string): string {
       if (region().id === to) {
         me.controls.respawn(walkingStart().x,walkingStart().z);
         parkAtStart();
+        return true;
+      }
+      const joined = joins.find((j) => j.region === to);
+      if (joined) {
+        const at = PACKS[to].walkStart ?? PACKS[to].start;
+        me.controls.respawn(at.x + joined.x, at.z + joined.z);
         return true;
       }
       return setOff(to, { kind: "walk", out: 0, height: 0 }, label);

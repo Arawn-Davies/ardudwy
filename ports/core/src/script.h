@@ -159,6 +159,8 @@ class Script {
     float x = 0, z = 0;
     std::string text;
   };
+  /** The counties joined on (JSON [{region, x, z}]), told before a game's loaded. */
+  void setJoins(const std::string& json);
   std::string joined(const std::string& kind, const std::string& text, const std::vector<Joined>& others);
   void dropSector(const std::string& key);
   void relayerSectors(float tileSize);
