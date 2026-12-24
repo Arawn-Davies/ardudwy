@@ -28,6 +28,7 @@ class MapView {
 
  private:
   /** Another world's picture added to this one's, where it stands. */
+  static void uncoast(std::vector<unsigned char>& img, int w, int h, float scale, float x0, float z0, int world, const std::function<int(float, float)>& worldAt);
   void join(std::vector<unsigned char>& img, const Pack::Place& at, int world, const std::function<int(float, float)>& worldAt);
   unsigned texture_ = 0, program_ = 0, vao_ = 0, vbo_ = 0;
   int w_ = 0, h_ = 0;

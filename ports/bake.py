@@ -190,7 +190,8 @@ def main():
         return
     suffix = "-" + args.region if args.region else ""
     target = "switch" if args.switch else "desktop"
-    out = (BUILD / ("world" + ("-switch" if args.switch else "") + suffix)).resolve()
+    # (ARDUDWY_BAKE_OUT: beside the world being played, to be put in its place once the game's closed)
+    out = Path(os.getenv("ARDUDWY_BAKE_OUT") or BUILD / ("world" + ("-switch" if args.switch else "") + suffix)).resolve()
     extras = BUILD / f"extras{suffix}.json"
     shards = int(os.getenv("ARDUDWY_BAKE_SHARDS", "1"))
     heap = int(os.getenv("ARDUDWY_BAKE_HEAP", "12288"))
@@ -252,6 +253,8 @@ def main():
             run(stage, 0)
             if not args.switch:
                 subprocess.run(["node", "ports/floorlow.mjs", str(stage)], check=True)  # (for a world joined to others)
+            if (out / "joined.json").exists():
+                shutil.copyfile(out / "joined.json", stage / "joined.json")  # (which worlds it's joined to: not the bake's own)
             todo = targets
         else:
             link_tree(out, stage, todo)
