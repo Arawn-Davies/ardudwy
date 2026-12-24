@@ -145,12 +145,15 @@ def cmd_refresh_osm() -> None:
     keep = CACHE / "osm-pieces" / REGION
     extract = os.environ.get("ARDUDWY_OSM_EXTRACT")
     if extract:
-        # read from a local extract (Geofabrik's): the same boxes, the same answer, in minutes not hours
-        from .osm_extract import extract_elements, extract_timestamp
+        # read from local extracts (Geofabrik's; several, for a map over a border, with ":" between): the same
+        # boxes, the same answer, in minutes not hours
+        from .osm_extract import extract_timestamp, extracts_elements
+
+        pbfs = [Path(p) for p in extract.split(":")]
 
         boxes = [(w, s, e, n) for s, w, n, e in (osm.bbox_lonlat(b) for b in osm.area_coverages(cfg))]
-        raw = extract_elements(Path(extract), boxes)
-        raw["osm3s"] = {"timestamp_osm_base": extract_timestamp(Path(extract))}
+        raw = extracts_elements(pbfs, boxes)
+        raw["osm3s"] = {"timestamp_osm_base": min(extract_timestamp(p) for p in pbfs)}
         keep.mkdir(parents=True, exist_ok=True)
     else:
         raw = osm.merge_responses(osm.fetch_areas(osm.area_coverages(cfg), keep))

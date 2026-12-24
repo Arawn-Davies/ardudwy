@@ -164,3 +164,22 @@ def test_disconnected_running_tracks_survive_without_duplicate_edges():
                 platforms=[], stations=[], crossings=[])
     result = build_railway(snap, CFG)
     assert result["branches"] == [[300, -100, 400, -100]]
+
+
+def test_the_line_is_one_that_calls_here_not_the_first_in_the_snapshot():
+    """Among many railways the snapshot's first piece can be one that never calls on the map (the Marches': a line at
+    Warrington, and no station at Welshpool or Shrewsbury): the line is the one through most of the map's stations."""
+    def line(i, lat, *lons):
+        return {"type": "way", "id": i, "tags": {"railway": "rail"}, "geometry": [{"lat": lat, "lon": x} for x in lons]}
+
+    def stop(i, lat, lon, name):
+        return {"type": "node", "id": i, "lat": lat, "lon": lon, "tags": {"railway": "station", "name": name}}
+
+    raw = {"elements": [
+        line(1, 3, 0, 1),
+        line(2, 2, 0, 4),
+        line(3, 1, 0, 2), line(4, 1, 2, 4),
+        stop(10, 2, 1, "One call"), stop(11, 1, 1, "Y Trallwng"), stop(12, 1, 3, "Amwythig"),
+    ]}  # fmt: skip
+    out = build_railway(normalise_railway(raw, to_bng, "x"), CFG)
+    assert [s["name"] for s in out["stations"]] == ["Y Trallwng", "Amwythig"]

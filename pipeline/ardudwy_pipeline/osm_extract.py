@@ -116,6 +116,20 @@ def extract_elements(pbf: Path, boxes: list[tuple[float, float, float, float]]) 
     return {"elements": out}
 
 
+def extracts_elements(pbfs: list[Path], boxes: list[tuple[float, float, float, float]]) -> dict:
+    """extract_elements over several extracts (a map over a border): each element once, a relation's ways that one
+    extract stops short of filled in from another."""
+    out: dict[tuple[str, int], dict] = {}
+    for pbf in pbfs:
+        for el in extract_elements(pbf, boxes)["elements"]:
+            had = out.setdefault((el["type"], el["id"]), el)
+            if had is not el and el["type"] == "relation":
+                shapes = {m["ref"]: m["geometry"] for m in el["members"]}
+                for m in had["members"]:
+                    m["geometry"] = m["geometry"] or shapes.get(m["ref"])
+    return {"elements": list(out.values())}
+
+
 def extract_timestamp(pbf: Path) -> str:
     """When the extract was made (its header's replication timestamp), as Overpass's timestamp_osm_base."""
     h = osmium.io.Reader(str(pbf), osmium.osm.osm_entity_bits.NOTHING).header()

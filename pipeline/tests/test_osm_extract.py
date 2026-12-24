@@ -1,6 +1,6 @@
 """The OpenStreetMap snapshot read from a local extract (Geofabrik's .osm.pbf), as Overpass would answer."""
 
-from ardudwy_pipeline.osm_extract import extract_elements
+from ardudwy_pipeline.osm_extract import extract_elements, extracts_elements
 
 OSM = """<?xml version='1.0' encoding='UTF-8'?>
 <osm version="0.6" generator="test">
@@ -35,3 +35,20 @@ def test_extract_keeps_what_overpass_would_answer_in_the_boxes(tmp_path):
     assert rels[20]["tags"] == {"type": "multipolygon", "natural": "wood"}
     assert rels[20]["members"] == [{"type": "way", "ref": 13, "role": "outer", "geometry": [
         {"lat": 52.0005, "lon": -4.001}, {"lat": 52.0005, "lon": -3.999}, {"lat": 52.001, "lon": -4.0}, {"lat": 52.0005, "lon": -4.001}]}]  # fmt: skip
+
+
+def test_several_extracts_answer_as_one_map(tmp_path):
+    """A map over a border is read from both sides' extracts: what's in both once, and a wood lying over the border
+    whole, each side having only some of its ways."""
+    whole = OSM.replace('<member type="way" ref="13" role="outer"/>',
+                        '<member type="way" ref="13" role="outer"/><member type="way" ref="14" role="outer"/>')  # fmt: skip
+    way13 = '<way id="13" version="1"><nd ref="6"/><nd ref="7"/><nd ref="2"/><nd ref="6"/></way>'
+    way14 = '<way id="14" version="1"><nd ref="6"/><nd ref="7"/></way>'
+    track = '<way id="15" version="1"><nd ref="2"/><nd ref="3"/><tag k="highway" v="track"/></way>'
+    a, b = tmp_path / "a.osm", tmp_path / "b.osm"
+    a.write_text(whole, encoding="utf-8")
+    b.write_text(whole.replace(way13, way14 + track), encoding="utf-8")
+    raw = extracts_elements([a, b], [(-4.01, 51.99, -3.99, 52.01)])
+    assert sorted((e["type"], e["id"]) for e in raw["elements"]) == [("relation", 20), ("way", 10), ("way", 15)]
+    wood = next(e for e in raw["elements"] if e["type"] == "relation")
+    assert [(m["ref"], bool(m["geometry"])) for m in wood["members"]] == [(13, True), (14, True)]
