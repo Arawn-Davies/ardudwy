@@ -37,7 +37,7 @@ test("every wardrobe choice builds finite indexed geometry and keeps joints and 
     // The close player has a subdivided head and two detailed hand meshes.
     // Keep a separate ceiling for the cheaper driver portrait below.
     expect(tris).toBeGreaterThan(40000);
-    expect(tris).toBeLessThan(80000);
+    expect(tris).toBeLessThan(120000);
   }
 });
 test("editor rotates, previews changes, supports undo, and saves a validated appearance", () => {

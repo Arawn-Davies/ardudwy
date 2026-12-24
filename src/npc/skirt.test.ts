@@ -66,7 +66,7 @@ test("walking and running, the legs stay inside it", () => {
       }
     }
   }
-});
+}, 30000);
 
 test("it's fuller behind than in front, and flush with the bodice above it", () => {
   const figure = outfit("Mini dress", "Mini skirt");
@@ -130,7 +130,7 @@ test("it faces outwards all round, and is only shaped again when the pose change
   let wrong = 0;
   for (let t = 0; t < index.count; t += 3) {
     const [i, j, k] = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
-    if (Math.max(i, j, k) >= p.count - 56) continue; // (the hem, turned under)
+    if (Math.max(i, j, k) >= p.count - 112) continue; // (the hem, turned under)
     a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, j); c.fromBufferAttribute(p, k);
     m.fromBufferAttribute(n, i);
     if (b.sub(a).cross(c.sub(a)).dot(m) < 0) wrong++;

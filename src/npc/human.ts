@@ -310,7 +310,7 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
           // out clear of the body)
           const turn = side * 2.3, inset = shoulderInset(joint);
           joint.rotation.z = turn;
-          joint.position.set(part.pivot[0] + inset * (1 - Math.cos(turn)), part.pivot[1] - inset * Math.sin(turn), part.pivot[2]);
+          joint.position.set(part.pivot[0] + inset * (1 - Math.cos(turn)) - side * 0.014, part.pivot[1] - inset * Math.sin(turn) + 0.006, part.pivot[2]); // (a raised arm takes its shoulder in and up)
           const elbow = elbows[side < 0 ? 0 : 1];
           if (elbow) elbow.rotation.z = side * 0.95;
         } else if (part.name.endsWith("Leg")) {

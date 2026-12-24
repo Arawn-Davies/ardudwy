@@ -79,13 +79,64 @@ export function bodice(shape: Shape, from: number, neckline: (round: number) => 
   return rows;
 }
 
+/** Where the shoulder is highest, `x` off the middle. */
+function ridgeAt(shape: Shape, x: number): number {
+  let y = TOP;
+  while (y > 0.4 && shape.width(y) < x) y -= 0.001;
+  return y;
+}
+
+/** From the front at height `front`, over the shoulder `x` off the middle, to the back at height `back`: a line of points `out` off the body. */
+export function overShoulder(shape: Shape, x: number, front: number, back: number, out: number): [number, number, number][] {
+  const ridge = ridgeAt(shape, Math.abs(x)), line: [number, number, number][] = [];
+  for (let k = 0; k <= 16; k++) {
+    const behind = k > 8, u = behind ? (16 - k) / 8 : k / 8, foot = behind ? back : front;
+    const y = foot + (ridge - foot) * (1 - (1 - u) ** 2), a = Math.asin(Math.min(1, Math.abs(x) / shape.width(y)));
+    const p = shape.point(behind ? Math.PI - a : a, y, out);
+    line.push([Math.sign(x) * p.x, p.y, p.z]);
+  }
+  return line;
+}
+
+/** A shirt's collar: it stands round the neck, folds over and lies on the shoulders, open in front with a point each side. */
+export function collar(shape: Shape): T.BufferGeometry {
+  const GAP = 0.17, N = 44, rows: T.Vector3[][] = Array.from({ length: 7 }, () => []);
+  for (let i = 0; i <= N; i++) {
+    const a = T.MathUtils.lerp(GAP, 2 * Math.PI - GAP, i / N), front = Math.exp(-(((Math.min(a, 2 * Math.PI - a) - GAP) / 0.42) ** 2));
+    const top = 0.647 - 0.02 * (0.5 + 0.5 * Math.cos(a)), edge = 0.6 - 0.034 * front;
+    const stand = (r: number, y: number) => new T.Vector3(Math.sin(a) * r, y, -0.003 - Math.cos(a) * r * 0.97);
+    const fold = stand(0.0755, top), leaf = shape.point(a, edge, 0.009);
+    rows[0].push(shape.point(a, edge, 0.002));
+    rows[1].push(leaf);
+    rows[2].push(leaf.clone().lerp(fold, 0.5).add(new T.Vector3(0, 0.004, 0)));
+    rows[3].push(fold);
+    rows[4].push(stand(0.0725, top + 0.003));
+    rows[5].push(stand(0.0695, top));
+    rows[6].push(stand(0.067, 0.612));
+  }
+  return sheet(rows, false);
+}
+
+/** A flat piece on the front, from `x0` to `x1` off the middle (each along its height) and `y0` up to `y1`, `out` off the body, its edges turned in. */
+export function panel(shape: Shape, x0: (y: number) => number, x1: (y: number) => number, y0: number, y1: number, out: number): T.BufferGeometry {
+  const UPS = Math.max(4, Math.ceil((y1 - y0) / 0.014)), ACROSS = 8, rows: T.Vector3[][] = [];
+  for (let j = -1; j <= UPS + 1; j++) {
+    const y = y0 + (y1 - y0) * T.MathUtils.clamp(j / UPS, 0, 1), row: T.Vector3[] = [];
+    for (let i = -1; i <= ACROSS + 1; i++) {
+      const x = T.MathUtils.lerp(x0(y), x1(y), T.MathUtils.clamp(i / ACROSS, 0, 1)), edge = i < 0 || i > ACROSS || j < 0 || j > UPS;
+      row.push(shape.point(Math.asin(T.MathUtils.clamp(x / shape.width(y), -1, 1)), y, edge ? 0 : out));
+    }
+    rows.push(row);
+  }
+  return sheet(rows, false);
+}
+
 /** A strap from the neckline in front, over the shoulder, to the one behind: from `inner` to `outer` metres off the middle. */
 export function strap(shape: Shape, side: number, inner: number, outer: number, neckline: (round: number) => number): T.BufferGeometry {
   const ACROSS = Math.max(2, Math.round((outer - inner) / 0.008)), ALONG = 18;
   /** From the front (0) over the top (1) to the back (2), `x` off the middle. */
   const path = (x: number, along: number, out: number) => {
-    let ridge = TOP;
-    while (ridge > 0.4 && shape.width(ridge) < x) ridge -= 0.001;
+    const ridge = ridgeAt(shape, x);
     const behind = along > 1, u = behind ? 2 - along : along;
     let from = 0.5;
     for (let k = 0; k < 3; k++) {
@@ -125,15 +176,23 @@ export function round(shape: Shape, low: number, over: (y: number) => number): [
  */
 export function soften(a: T.BufferGeometry, b: T.BufferGeometry, apart: T.Vector3, reach: number, count = a.attributes.position.count) {
   const pa = a.attributes.position, pb = b.attributes.position, na = a.attributes.normal, nb = b.attributes.normal;
+  // (each point's nearest among the other's, which are sorted into cells `reach` across: a few looked at, not all)
+  const cell = (x: number, y: number, z: number) => (Math.floor(x / reach) + 512) * 1048576 + (Math.floor(y / reach) + 512) * 1024 + Math.floor(z / reach) + 512;
   const near = (p: T.BufferAttribute | T.InterleavedBufferAttribute, n: number, q: T.BufferAttribute | T.InterleavedBufferAttribute, m: number, off: number) => {
-    const out: { i: number; k: number; d: number }[] = [];
+    const cells = new Map<number, number[]>(), out: { i: number; k: number; d: number }[] = [];
+    for (let k = 0; k < m; k++) {
+      const c = cell(q.getX(k), q.getY(k), q.getZ(k)), had = cells.get(c);
+      if (had) had.push(k);
+      else cells.set(c, [k]);
+    }
     for (let i = 0; i < n; i++) {
       let d = reach * reach, best = -1;
       const x = p.getX(i) - off * apart.x, y = p.getY(i) - off * apart.y, z = p.getZ(i) - off * apart.z;
-      for (let k = 0; k < m; k++) {
-        const e = (q.getX(k) - x) ** 2 + (q.getY(k) - y) ** 2 + (q.getZ(k) - z) ** 2;
-        if (e < d) { d = e; best = k; }
-      }
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++)
+        for (const k of cells.get(cell(x + dx * reach, y + dy * reach, z + dz * reach)) ?? []) {
+          const e = (q.getX(k) - x) ** 2 + (q.getY(k) - y) ** 2 + (q.getZ(k) - z) ** 2;
+          if (e < d) { d = e; best = k; }
+        }
       if (best >= 0) out.push({ i, k: best, d: Math.sqrt(d) });
     }
     return out;

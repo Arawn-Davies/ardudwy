@@ -35,11 +35,11 @@ const MOVED = 1e-4;
 export function buildSkirt(cut: SkirtCut) {
   const { length, top, body, thigh, loose = 0, fold = 0, pleats = 0 } = cut;
   // points round the outside of each thigh, and across between them (enough to fold sharply, pleated)
-  const ROUND = pleats > 12 ? 40 : 20, ACROSS = ROUND * 0.4, COLUMNS = 2 * (ROUND + ACROSS);
+  const ROUND = pleats > 12 ? 50 : 40, ACROSS = ROUND * 0.4, COLUMNS = 2 * (ROUND + ACROSS);
   // The levels it's shaped at (metres below the hip joints), closer together over the hips; then the hem turned under.
   const levels = [-top, -top + 0.008];
   for (let r = -top + 0.02; r < Math.min(0.14, length - 0.03); r += 0.016) levels.push(r);
-  for (let n = Math.max(1, Math.ceil((length - 0.012 - levels[levels.length - 1]) / 0.045)), from = levels[levels.length - 1], k = 1; k <= n; k++)
+  for (let n = Math.max(1, Math.ceil((length - 0.012 - levels[levels.length - 1]) / 0.024)), from = levels[levels.length - 1], k = 1; k <= n; k++)
     levels.push(from + ((length - 0.012 - from) * k) / n);
   levels.push(length);
   const rows = levels.length + 1;
@@ -57,6 +57,21 @@ export function buildSkirt(cut: SkirtCut) {
 
   const at = Array.from({ length: COLUMNS }, () => ({ x: 0, z: 0, u: 0, w: 0, s: 0 }));
   const last: number[] = [];
+  const inverse = new T.Matrix4(), forward = new T.Matrix4(), local = new T.Vector3();
+  /** A point of the cloth out of a thigh it's in (one swung up pushes the cloth over its hip out with it). */
+  const pushedBy = (leg: Limb, side: number, v: T.Vector3) => {
+    if (Math.abs(leg.rotation.x) < 0.05) return;
+    forward.makeRotationFromEuler(leg.rotation);
+    inverse.copy(forward).transpose();
+    local.set(v.x - side * APART - leg.position.x, v.y - leg.position.y, v.z - leg.position.z).applyMatrix4(inverse);
+    const [tw, thick, front] = thigh(Math.max(0, -local.y)), deep = local.z < 0 ? front : thick;
+    const inside = Math.hypot(local.x / tw, local.z / deep), least = 1 - T.MathUtils.smoothstep(local.y, -0.05, 0.03);
+    if (inside < 0.3 || inside >= least) return;
+    local.x *= least / inside;
+    local.z *= least / inside;
+    local.applyMatrix4(forward);
+    v.set(local.x + side * APART + leg.position.x, local.y + leg.position.y, local.z + leg.position.z);
+  };
   const turned = new T.Matrix4(), p = new T.Vector3(), q = new T.Vector3();
 
   /** Shape it to the pose; whether that changed anything. */
@@ -135,6 +150,7 @@ export function buildSkirt(cut: SkirtCut) {
           p.lerpVectors(here, p, down);
           q.lerpVectors(out, q, down).normalize();
         }
+        if (r > -0.05 && r < 0.16) { pushedBy(left, -1, p); pushedBy(right, 1, p); }
         if (hem) q.negate();
         position[n] = p.x; position[n + 1] = p.y; position[n + 2] = p.z;
         normal[n] = q.x; normal[n + 1] = q.y; normal[n + 2] = q.z;

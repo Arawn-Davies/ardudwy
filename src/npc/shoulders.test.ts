@@ -32,6 +32,28 @@ test("bare shoulders slope from the neck to the arm: no hump over them, no corne
   });
 });
 
+test("sleeves are set into the same slope: no puffs, boards or corners over a shoulder, whatever's worn", () => {
+  const sleeved = choices.top.filter((top) => !(TOPS as readonly string[]).includes(top));
+  for (const sex of choices.sex) for (const build of choices.build) for (const top of sleeved) {
+    dressFigures({ ...defaults, sex, build, top, legs: "Jeans", accessory: "None", outerwear: "None" }, figure.group);
+    const label = `${sex}, ${build}, ${top}`, body = points("torso"), arm = points("rightArm"), high = Math.max(...arm.map((v) => v.y));
+    expect(high, `${label}: the sleeve's top`).toBeGreaterThan(1.46);
+    expect(high, `${label}: the sleeve's top`).toBeLessThan(1.52);
+    const reach = (points: { x: number; y: number }[], y: number, within: number) => Math.max(0, ...points.filter((v) => Math.abs(v.y - y) < within).map((v) => v.x));
+    for (let y = 1.38; y < 1.47; y += 0.02) expect(reach(body, y, 0.012), `${label}: the body at ${y.toFixed(2)}`).toBeLessThan(reach(arm, Math.min(y, 1.44), 0.03) - 0.015);
+    expect(reach(body, 1.53, 0.012), `${label}: at the collar`).toBeLessThan(0.12);
+  }
+}, 30000);
+
+test("a T-shirt has no collar or buttons, and a shirt does", () => {
+  const size = (top: (typeof choices.top)[number]) => {
+    dressFigures({ ...defaults, top, legs: "Jeans", accessory: "None", outerwear: "None" }, figure.group);
+    return points("torso").length;
+  };
+  expect(size("T-shirt")).toBe(size("Long sleeve tee"));
+  expect(size("Shirt")).toBeGreaterThan(size("T-shirt"));
+});
+
 test("its cloth ends at a clean edge, not smeared into the skin", () => {
   every((label) => {
     const mesh = figure.group.getObjectByName("torso") as T.Mesh, index = mesh.geometry.index!, body = points("torso");

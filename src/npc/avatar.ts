@@ -1,6 +1,6 @@
 import { locks } from "./locks";
 import { portraitMesh } from "./portraitMesh";
-import { COLUMNS, bodice, round, shapeOf, skinOver, soften, strap, type Row } from "./shoulders";
+import { COLUMNS, bodice, collar, overShoulder, panel as piece, round, shapeOf, skinOver, soften, strap, type Row } from "./shoulders";
 import { closeDetail } from "../render/closeDetail";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -40,6 +40,32 @@ function loft(rows: Ring[], n = 28, stripe = false): G {
   g.setIndex(indices);
   g.computeVertexNormals();
   return g;
+}
+
+/** A limb's rows with more between them, on a curve through them: rounded along its length, not a run of cones. */
+function rounded(rows: Ring[], step = 0.018): Ring[] {
+  const out: Ring[] = [];
+  const slope = (k: number, i: 1|2|3) => {
+    const a = rows[k-1], b = rows[k], c = rows[k+1];
+    if (!a || !c || !a[1] || !c[1] || b[0]-a[0] < 1e-4 || c[0]-b[0] < 1e-4) return undefined;
+    const before = ((b[i]??0)-(a[i]??0))/(b[0]-a[0]), after = ((c[i]??0)-(b[i]??0))/(c[0]-b[0]);
+    // (level at a peak or a waist, so nothing goes past the rows given)
+    return before*after <= 0 ? 0 : 2*before*after/(before+after);
+  };
+  rows.forEach((b,k) => {
+    out.push(b);
+    const c = rows[k+1], span = c ? c[0]-b[0] : 0, n = Math.ceil(span/step);
+    if (n < 2 || !b[1] || !c[1]) return;
+    for (let j=1;j<n;j++) {
+      const u = j/n;
+      const at = (i: 1|2|3) => {
+        const p = b[i]??0, q = c[i]??0, line = (q-p)/span, from = (slope(k,i)??line)*span, to = (slope(k+1,i)??line)*span;
+        return p*(2*u**3-3*u*u+1)+from*(u**3-2*u*u+u)+q*(3*u*u-2*u**3)+to*(u**3-u*u);
+      };
+      out.push([b[0]+span*u,at(1),at(2),at(3)]);
+    }
+  });
+  return out;
 }
 
 function tint(g: G, hex: number, variation = 0) {
@@ -318,8 +344,8 @@ function across(rows: Ring[], y: number): [number, number, number] {
 }
 
 // A bare thigh, up from the knee, and how much it's slimmed under a skirt.
-const THIGH: Ring[] = [[-0.45,0.059,0.068],[-0.418,0.062,0.071],[-0.38,0.069,0.079],[-0.26,0.085,0.096],
-  [-0.19,0.095,0.105],[-0.13,0.1,0.109],[-0.06,0.105,0.115]];
+const THIGH: Ring[] = rounded([[-0.477,0.045,0.048],[-0.45,0.059,0.068],[-0.418,0.062,0.071],[-0.38,0.069,0.079],[-0.26,0.085,0.096],
+  [-0.19,0.095,0.105],[-0.13,0.1,0.109],[-0.06,0.105,0.115],[0,0.108,0.12],[0.058,0.069,0.105]]);
 const underSkirt = (y: number, mini: boolean) => mini ? 1-0.2*T.MathUtils.smoothstep(y,-0.36,-0.19) : 1-0.22*T.MathUtils.smoothstep(y,-0.19,0);
 
 /** How a skirt, or a dress below the waist, is cut (skirt.ts). `hips` are the body's own rows there. */
@@ -338,7 +364,7 @@ function skirtCut(style: string, dress: boolean, hips: Ring[], limb: number, siz
     length: mini ? (dress ? 0.25 : 0.235) : tennis ? 0.25 : style === "Midi skirt" ? 0.56 : fitted ? 0.45 : 0.37,
     top, body,
     thigh: r => {
-      const [w,d] = across(THIGH,-r), slim = underSkirt(-r,mini)*limb, deep = d*slim+clear;
+      const [w,d] = across(THIGH,Math.min(-r,-0.06)), slim = underSkirt(-r,mini)*limb, deep = d*slim+clear;
       // (as full as the hips are, front and back, easing into the thighs below them)
       const [,back,front] = body(0);
       return [w*slim+clear,T.MathUtils.lerp(Math.max(deep,back),deep,T.MathUtils.smoothstep(r,0.02,0.2)),
@@ -364,7 +390,7 @@ function outfit(base: Appearance, weather: string) {
   }[a.build];
   const w = waist*(female?0.85:1), shoulders = shoulder*(female?0.89:1);
   const skirt = a.legs.endsWith("skirt"), mini = a.legs === "Mini skirt";
-  const shirt = a.top.endsWith("shirt") || a.top === "Shirt";
+  const shirt = a.top !== "T-shirt" && a.top.endsWith("shirt") || a.top === "Shirt";
   const sport = a.top === "Track jacket" || a.top === "Sports jersey";
   const vneck = a.top === "V-neck tee";
   const linen = a.top === "Linen blazer", swim = a.top === "Bikini top", miniDress = a.top === "Mini dress";
@@ -373,7 +399,7 @@ function outfit(base: Appearance, weather: string) {
   const fittedShorts = crop && !skirt && (female || a.legs === "Bike shorts" || a.legs === "Denim shorts" || bikini);
   // (sleeveless: the shoulders and what's over them are shoulders.ts's)
   const bare = miniDress || swim || a.top === "Ribbed crop" || a.top === "Vest" || a.top === "Evening dress";
-  const shoulderX = bare ? 0.24*shoulders-0.055*limb : 0.179*waist*(female?0.91:1);
+  const shoulderX = 0.24*shoulders-0.055*limb;
   const moto = a.top === "Moto jacket", varsity = a.top === "Varsity jacket";
   const boxy = a.top === "Boxy tee";
   const padded = a.top === "Puffer", short = miniDress || crop || boxy || ["Polo","T-shirt","Vest","Sports jersey","Day dress","Evening dress","V-neck tee","Striped tee","Oversized tee","Short sleeve shirt"].includes(a.top);
@@ -387,18 +413,19 @@ function outfit(base: Appearance, weather: string) {
     [hem,0.001,0.001],[hem+0.004,hips,0.134*depth],[hem+0.026,hips*1.02,0.138*depth],
     [0.105,hips*0.94,0.129*depth],[0.176,0.172*w,0.115*depth],[0.21,0.17*w,0.114*depth],
     [0.222,0.168*w,0.112*depth],[0.33,0.177*w,0.115*depth,0.005],
-    [0.424,0.196*shoulders,chest,-0.003],[0.49,0.205*shoulders,chest*0.99,0.002],
-    [0.546,0.212*shoulders,0.115*depth,0.005],[0.586,0.205*shoulders,0.103*depth,0.006],
-    [0.607,0.16*shoulders,0.092*depth],[0.628,0.093,0.076],[0.632,0.065,0.058],[0.626,0,0],
   ];
-  const chestX = (female?0.178:0.192)*shoulders;
-  if (bare) {
-    const up = sections.findIndex(row => row[0]>0.34);
-    sections.splice(up,sections.length,
-      [0.395,chestX*0.985,0.119*depth,0.002],[0.43,chestX,0.121*depth,-0.001],[0.47,chestX*0.985,0.119*depth,0.002],
-      [0.505,chestX*0.945,0.112*depth,0.004],[0.535,chestX*0.94,0.102*depth,0.006],[0.556,shoulderX*0.97,0.09*depth,0.007],
-      [0.572,shoulderX*0.9,0.08*depth,0.008],[0.585,shoulderX*0.76,0.071,0.008],[0.597,shoulderX*0.6,0.066,0.007],
-      [0.61,shoulderX*0.47,0.066,0.005],[0.622,0.063,0.06,-0.001],[0.634,0.052,0.05,-0.009],[0.645,0.04,0.04,-0.01]); // (in under the head's own neck)
+  // The chest, and the shoulders sloping up from the arms to the neck, with whatever's worn lying `ease` off them.
+  const ease = bare ? 0 : padded ? 0.02 : wool ? 0.018 : outer || moto || varsity || linen ? 0.013 : boxy || a.top === "Oversized tee" ? 0.011 : 0.008;
+  const chestX = (female?0.178:0.192)*shoulders, deep = (chest-0.124*depth)*0.5;
+  const upperBody: Ring[] = [
+    [0.395,chestX*0.985,0.119*depth+(bare?0:deep),0.002],[0.43,chestX,0.121*depth+(bare?0:deep),-0.001],[0.47,chestX*0.985,0.119*depth+(bare?0:deep),0.002],
+    [0.505,chestX*0.945,0.112*depth,0.004],[0.535,chestX*0.94,0.102*depth,0.006],[0.556,shoulderX*0.97,0.09*depth,0.007],
+    [0.572,shoulderX*0.9,0.08*depth,0.008],[0.585,shoulderX*0.76,0.071,0.008],[0.597,shoulderX*0.6,0.066,0.007],
+    [0.61,shoulderX*0.47,0.066,0.005],[0.622,0.063,0.06,-0.001],[0.634,0.052,0.05,-0.009],[0.645,0.04,0.04,-0.01], // (in under the head's own neck)
+  ];
+  for (const [y,x,z,o] of upperBody) {
+    const off = ease*(1-T.MathUtils.smoothstep(y,0.605,0.63));
+    sections.push([y+0.6*off*T.MathUtils.smoothstep(y,0.5,0.56),x+off,z+off,o]);
   }
   // Under a short top the hips show: they close between the thighs, which come out of them (runTogether).
   const hipped = crop && !skirt;
@@ -436,16 +463,17 @@ function outfit(base: Appearance, weather: string) {
     sections.splice(0,sections.length,[0.02,0.001,0.001,foot[2]],[0.021,foot[0]*0.92,foot[1]*0.92,foot[2]],[y,x*0.985,z*0.985,o],...above);
   }
   if (over) for (const row of sections) { const out = 1-T.MathUtils.smoothstep(row[0],0.08,0.2); row[1] *= 1+0.32*out; row[2] *= 1+(wool?0.13:0.3)*out; }
+  const loose = (y: number) => 1-T.MathUtils.smoothstep(y,0.34,0.47); // (a loose top hangs from the shoulders, which it fits)
   if (boxy && !skirt) sections[0][0] -= 0.075;
   if (boxy || varsity || moto || linen) {
-    for (const row of sections.slice(1,12)) {
-      row[1] *= boxy ? 1.12 : 1.08;
-      row[2] *= 1.08;
+    for (const row of sections.slice(1)) {
+      row[1] *= 1+(boxy?0.12:0.08)*loose(row[0]);
+      row[2] *= 1+0.08*loose(row[0]);
       if (boxy && !skirt) row[0] -= 0.075*(1-T.MathUtils.smoothstep(row[0],0.02,0.42));
     }
   }
-  if (wool) for (const row of sections.slice(0,12)) { row[1]*=1.12; row[2]*=1.15; }
-  if (a.top === "Oversized tee") for (const row of sections) row[1] *= 1.12;
+  if (wool) for (const row of sections) { row[1]*=1+0.12*loose(row[0]); row[2]*=1+0.15*loose(row[0]); }
+  if (a.top === "Oversized tee") for (const row of sections) row[1] *= 1+0.12*loose(row[0]);
   // Extra rings in the bodice let the cloth turn gradually over the ribcage.
   const fit = sections.flatMap((r,i): Ring[] => {
     const next = sections[i+1];
@@ -480,8 +508,10 @@ function outfit(base: Appearance, weather: string) {
     }
   }
   const profile = fit.slice();
-  if (vneck) fit.splice(fit.findIndex(row=>row[0]>0.546),0,
-    [0.549,0,0],[0.551,0,0],[0.559,0,0],[0.561,0,0]);
+  if (vneck) {
+    const at = fit.findIndex(row=>row[0]>0.546);
+    fit.splice(at,fit.findIndex(row=>row[0]>0.562)-at,[0.549,0,0],[0.551,0,0],[0.559,0,0],[0.561,0,0]);
+  }
   // a woman's bust: the cloth over it, and whatever's worn on that, out by as much
   const bust = (x: number, y: number, z: number) => female && z<0 ? 0.012*Math.exp(-(((Math.abs(x)-0.078)/0.074)**2+((y-0.434)/0.077)**2)) : 0;
   const chestShape = (x: number, y: number) => Math.exp(-(((Math.abs(x)-0.078)/0.074)**2+((y-0.434)/0.077)**2));
@@ -590,16 +620,17 @@ function outfit(base: Appearance, weather: string) {
     const rib = new T.Color(coat).multiplyScalar(0.57).getHex();
     add(loft([[-0.02,hips*1.08,0.15*depth],[0.018,hips*1.113,0.154*depth]],36),rib);
     for (const side of [-1,1]) {
-      const path = sections.slice(1,13).map(([y,r,d,o]) => {
+      const path = sections.filter((row,i) => i>0 && row[0]<0.605).map(([y,r,d,o]) => {
         const x = moto ? 0.056*w+0.06*T.MathUtils.smoothstep(y,0.36,0.59) : 0.006;
         const z = (o??0)-d*Math.sqrt(Math.max(0,1-(x/r)**2))-0.006;
         return [side*x,y,z-(female && moto ? 0.019*Math.exp(-(((y-0.43)/0.09)**2)) : 0)] as [number,number,number];
       });
       add(cord(moto?0.003:0.005,...path),moto?metal:rib);
       if (moto) {
-        add(box(0,0,0,0.065,0.19,0.016).rotateZ(-side*0.39).rotateY(-side*0.33)
-          .translate(side*0.115*w,0.50,-0.122*depth),rib);
-        add(oval(side*0.126*w,0.53,-0.138*depth,0.008,0.008,0.005),metal);
+        const edge = (y: number) => 0.056*w+0.06*T.MathUtils.smoothstep(y,0.36,0.59)-0.004, wide = (y: number) => edge(y)+0.012+0.04*T.MathUtils.smoothstep(y,0.4,0.5);
+        torso.push(tint(piece(shape,y => side<0 ? -wide(y) : edge(y),y => side<0 ? -edge(y) : wide(y),0.4,0.565,0.009),rib));
+        const stud = shape.point(Math.asin((wide(0.54)-0.014)/shape.width(0.54)),0.54,0.01);
+        torso.push(tint(oval(side*stud.x,stud.y,stud.z,0.006,0.006,0.004),metal));
         add(cord(0.004,[side*0.097*w,0.12,-0.137*depth],[side*0.155*w,0.216,-0.082*depth]),metal);
       } else {
         for (const [x,y,z] of path.filter((_,i)=>i%2===0)) if (side===1) add(oval(x,y,z-0.004,0.007,0.007,0.004),metal);
@@ -607,48 +638,61 @@ function outfit(base: Appearance, weather: string) {
     }
   }
   if (wool) {
-    add(loft([[0.535,0.17,0.156],[0.621,0.18,0.153],[0.694,0.127,0.112],[0.693,0.068,0.069]],20),0xc7b69a);
-    for (const side of [-1,1]) for (const [y,,z,offset] of sections.slice(3,10).filter((_,i)=>i%2===0))
-      add(oval(side*0.053,y,-z+(offset??0),0.013,0.013,0.011),0x38291c);
+    add(loft([[0.566,0.146,0.122],[0.6,0.146,0.126],[0.64,0.122,0.11],[0.672,0.094,0.092],[0.67,0.066,0.066]],32),0xc7b69a);
+    for (const side of [-1,1]) for (const y of [0.09,0.2,0.31,0.42]) {
+      const at = shape.point(Math.asin(0.053/shape.width(y)),y,0.004);
+      torso.push(tint(oval(side*at.x,at.y,at.z,0.013,0.013,0.009),0x38291c));
+    }
   }
   if (layer === "Denim jacket" || layer === "Leather jacket") for (const side of [-1,1])
     add(box(side*0.101,0.438,-chest*0.91,0.097,layer==="Denim jacket"?0.103:0.014,0.027),layer==="Denim jacket"?coat:0xaba69b);
   if (dress && !miniDress) {
     const trim = new T.Color(coat).multiplyScalar(0.67).getHex();
-    if (!bare) add(loft([[0.602,0.145*shoulders,0.089],[0.613,0.125*shoulders,0.084],[0.627,0.094,0.077]],40),trim);
+    if (!bare) add(loft([[0.62,0.088,0.082],[0.627,0.087,0.081],[0.637,0.082,0.076],[0.636,0.062,0.058]],40),trim);
     add(loft([[0.171,0.169*w,0.119*depth],[0.178,0.17*w,0.119*depth],[0.193,0.167*w,0.118*depth],
       [0.197,0.167*w,0.119*depth]],44),trim);
   }
   if (striped) {
     if (a.top === "Flannel shirt") for (let i=0;i<16;i++) {
       const r=i*Math.PI/8;
-      add(cord(0.004,...sections.slice(2,13).map(([y,x,z,o])=>[x*Math.sin(r),y,(o??0)-z*Math.cos(r)] as [number,number,number])),accent);
+      add(cord(0.004,...sections.filter((row,i) => i>1 && row[0]<0.6).map(([y,x,z,o])=>[x*Math.sin(r),y,(o??0)-z*Math.cos(r)] as [number,number,number])),accent);
     }
   }
-  if (a.top === "Blazer") for(const side of [-1,1]){
-    add(box(0,0,0,0.052,0.218,0.014).rotateZ(-side*0.46)
-      .translate(side*0.049,0.507,-chest-0.012),new T.Color(coat).multiplyScalar(1.45).getHex());
-  }
-  if (a.top === "Henley" || a.top === "Oxford shirt") for(let i=0;i<3;i++)
-    add(oval(0,0.48+i*0.035,-chest-0.012,0.009,0.009,0.007),0xe5ded0);
-  if (padded) for (const [y,x,z] of sections.slice(3,11)) {
-    add(loft([[y-0.04,x,z],[y,x+0.016,z+0.024],[y+0.038,x,z]],18),coat);
+  /** Something sewn on down the front, its middle on the cloth at a height. */
+  const button = (y: number, r: number, colour: number) => { const at = shape.point(0,y,0.004); torso.push(tint(oval(at.x,at.y,at.z,r,r,0.004),colour)); };
+  if (a.top === "Henley" || a.top === "Polo") for (const y of [0.5,0.535,0.57]) button(y,0.007,0xe5ded0);
+  if (padded) for (let y=0.065;y<0.5;y+=0.078) { // (quilted in even rolls)
+    const [x,z,o] = across(profile,y), [x0,z0,o0] = across(profile,y-0.039), [x1,z1,o1] = across(profile,y+0.039);
+    add(loft([[y-0.039,x0-0.002,z0-0.002,o0],[y-0.024,(x+x0)/2+0.013,(z+z0)/2+0.017,(o+o0)/2],[y,x+0.018,z+0.024,o],[y+0.024,(x+x1)/2+0.013,(z+z1)/2+0.017,(o+o1)/2],[y+0.039,x1-0.002,z1-0.002,o1]],40),coat);
   }
   if (a.top === "Hoodie" || a.top === "Raincoat") {
-    add(oval(0,0.548,0.121,0.19,0.14,0.092,14),coat);
-    for (const side of [-1,1]) add(cord(0.004,[side*0.067,0.63,-0.095],[side*0.062,0.56,-0.136*depth],[side*0.048,0.46,-chest-0.022]),0xccc3ac);
+    add(oval(0,0.56,0.1*depth,0.128,0.105,0.07,24),coat);
+    for (const side of [-1,1]) torso.push(tint(cord(0.0035,...[0.6,0.57,0.53,0.49,0.455].map((y,i) => {
+      const at = shape.point(Math.asin((0.05-0.002*i)/shape.width(y)),y,0.006);
+      return [side*at.x,at.y,at.z] as [number,number,number];
+    })),0xccc3ac));
   }
   if (a.top === "Hoodie") add(oval(0,0.145,-0.1*depth,0.142,0.083,0.043*depth),coat);
   if (a.top === "Blazer" || shirt || a.top === "Polo") {
-    if (a.top === "Blazer") add(oval(0,0.529,-0.122*depth,0.077,0.102,0.057*depth),0xeae3cf);
-    for (const side of [-1,1]) add(box(0,0,0,0.05,0.11,0.013).rotateX(0.46).rotateZ(-side*0.37)
-      .translate(side*0.067,0.592,-0.124*depth),a.top === "Blazer" ? 0xeae3cf : coat);
+    if (a.top === "Blazer") {
+      // the shirt in the opening, and a lapel each side of it, rolled back to a notch
+      const open = (y: number) => 0.004+0.062*T.MathUtils.smoothstep(y,0.27,0.575);
+      torso.push(tint(piece(shape,y => -open(y),open,0.27,0.585,0.003),0xeae3cf));
+      const lapel = new T.Color(coat).multiplyScalar(1.3).getHex();
+      for (const side of [-1,1]) {
+        const wide = (y: number) => open(y)+0.004+(y<0.5 ? 0.05*T.MathUtils.smoothstep(y,0.27,0.5) : y<0.512 ? 0.024 : 0.034);
+        torso.push(tint(piece(shape,y => side<0 ? -wide(y) : open(y)-0.003,y => side<0 ? 0.003-open(y) : wide(y),0.272,0.58,0.008),lapel));
+      }
+    }
+    torso.push(tint(collar(shape),a.top === "Blazer" ? 0xeae3cf : coat));
   }
   if (outer || padded || shirt || a.top === "Track jacket") {
-    const zip = sections.slice(1,13).map(([y,,z,offset]) => [0,y,(offset??0)-z-(padded?0.027:0.004)] as [number,number,number]);
     if (shirt || a.top === "Blazer") {
-      for (const [x,y,z] of zip.filter((_,i)=>[1,3,6,7,9].includes(i))) add(oval(x,y,z,0.008,0.008,0.004),0xc6b9a6);
-    } else add(cord(0.005,...zip),0x292925);
+      for (const y of a.top === "Blazer" ? [0.13,0.24] : [0.02,0.12,0.22,0.32,0.42,0.51,0.58]) button(y,0.007,0xc6b9a6);
+    } else torso.push(tint(cord(0.005,...sections.filter((row,i) => i>0 && row[0]<0.605).map(([y]): [number,number,number] => {
+      const at = shape.point(0,y,padded?0.024*(1-T.MathUtils.smoothstep(y,0.45,0.52)):0.003);
+      return [0,at.y,at.z];
+    })),0x292925));
     if (outer) for (const side of [-1,1]) {
       add(box(0,0,0,0.103*w,0.111,0.015).rotateY(-side*0.37).translate(side*0.112*w,0.115,-0.109*depth),coat);
       add(box(side*0.112*w,0.172,-0.113*depth,0.109*w,0.03,0.012),coat);
@@ -656,41 +700,41 @@ function outfit(base: Appearance, weather: string) {
     }
   }
   const neck = a.top === "Jumper" || outer ? 0.646 : 0.633;
-  if (!vneck && !bare && !linen) add(loft([[0.598,0.114,0.095],[neck,0.083,0.076],[neck,0.061,0.055]],18),coat);
+  if (!vneck && !bare && !linen) {
+    // (the neckband, up out of the shoulders)
+    const [x,z,o] = across(profile,0.6);
+    add(loft([[0.6,x+0.001,z+0.001,o],[0.613,x*0.84+0.004,z*0.95+0.005,o*0.7],[(0.615+neck)/2,0.087,0.082,0.001],[neck-0.003,0.083,0.079,-0.002],[neck,0.08,0.076,-0.002],[neck-0.004,0.061,0.055]],40),coat);
+  }
   if (a.top === "Field jacket") {
     const seam = new T.Color(coat).multiplyScalar(0.67).getHex();
     for (const side of [-1,1]) {
       const x=side*0.118*shoulders;
-      add(cord(0.0025,[x,0.375,-0.094*depth],[x,0.44,-0.11*depth],
-        [x,0.51,-0.095*depth],[x,0.578,-0.081*depth],[x,0.61,0],[x,0.57,0.093*depth]),seam);
+      torso.push(tint(cord(0.0025,...overShoulder(shape,x,0.4,0.5,0.004)),seam));
       add(cord(0.004,[side*0.045,0.463,-chest-0.005],[x,0.462,-0.11*depth],
         [side*0.153*shoulders,0.46,-0.086*depth]),seam);
     }
   }
   if (a.accessory === "Chain" && !outer) {
     const gold = 0xe0b264;
-    if (bare) {
-      const top = neckline(0), low = Math.min(0.545,top+0.03), at = shape.point(0,low-0.012,halter ? 0.011 : 0.006);
-      torso.push(tint(cord(0.0022,...round(shape,low,() => halter ? 0.0095 : 0.0025)),gold),tint(oval(at.x,at.y,at.z,0.011,0.015,0.003,12),gold));
-    } else for (const side of [-1,1]) add(cord(0.0022,[side*0.069,0.636,-0.065],
-      [side*0.054,0.594,-0.114*depth],[side*0.038,0.554,-0.134*depth],
-      [0,0.498,-chest*1.14-0.015]),gold);
-    if (!bare) add(oval(0,0.487,-chest*1.14-0.016,0.011,0.015,0.003,12),gold);
+    // (on the skin, or over the cloth, clear of its folds)
+    const off = halter ? 0.0095 : bare ? 0.0025 : 0.0065;
+    const low = bare ? Math.min(0.545,neckline(0)+0.03) : vneck ? 0.535 : 0.5, at = shape.point(0,low-0.012,off+0.003);
+    torso.push(tint(cord(0.0022,...round(shape,low,() => off)),gold),tint(oval(at.x,at.y,at.z,0.011,0.015,0.003,12),gold));
   } else if (a.accessory === "Scarf") {
-    add(loft([[0.56,0.135,0.128],[0.597,0.158,0.134],[0.67,0.112,0.108],[0.68,0.065,0.06]],16),accent);
-    add(box(0.074,0.46,-chest-0.017,0.078,0.31,0.018),accent);
+    add(loft([[0.572,0.135,0.112],[0.6,0.137,0.12],[0.64,0.112,0.108],[0.672,0.092,0.092],[0.676,0.065,0.06]],32),accent);
+    torso.push(tint(piece(shape,() => 0.02,() => 0.092,0.28,0.585,0.016),accent),tint(piece(shape,() => -0.03,() => 0.04,0.36,0.585,0.012),accent));
   } else if (a.accessory === "Backpack") {
     add(oval(0,0.36,0.174*depth,0.192,0.27,0.116,14),accent);
     add(oval(0,0.295,0.258*depth,0.144,0.143,0.054),accent);
     for (const side of [-1,1]) {
       const x = side*0.157*shoulders;
-      add(cord(0.022,[x,0.46,0.19],[x,0.635,0.02],[x,0.55,-0.108*depth],
-        [x,0.4,-0.125*depth],[x,0.22,0.099*depth]),0x25272a);
+      const strapped = overShoulder(shape,side*0.112*shoulders,0.4,0.47,0.012);
+      torso.push(tint(cord(0.016,[x*1.12,0.24,0.06*depth],[x*1.12,0.3,-0.05*depth],...strapped),0x25272a));
     }
   } else if (a.accessory === "Tie") {
-    add(loft([[0.26,0.002,0.002,-0.16*depth],[0.29,0.031,0.006,-0.16*depth],
-      [0.46,0.023,0.005,-chest-0.032],[0.595,0.016,0.005,-0.152*depth]]),accent);
-    add(oval(0,0.593,-0.157*depth,0.025,0.028,0.02),accent);
+    const down = (y: number, x: number, d: number): Ring => [y,x,d,shape.point(0,y,0.012).z];
+    torso.push(tint(loft([down(0.22,0.002,0.002),down(0.25,0.031,0.006),down(0.34,0.028,0.006),down(0.44,0.024,0.005),down(0.52,0.019,0.005),down(0.585,0.014,0.005)]),accent));
+    torso.push(tint(oval(0,0.594,shape.point(0,0.594,0.014).z,0.02,0.02,0.012),accent));
   }
   const cuff = bare ? -0.044 : boxy ? -0.316 : a.top === "Baby tee" ? -0.135 : short ? -0.266 : -0.593;
   // Overlap the two sleeve sections at a rounded elbow. The forearm
@@ -711,18 +755,23 @@ function outfit(base: Appearance, weather: string) {
     if (bare) skinRows.push([-0.25,0.053,0.057],[-0.2,0.054,0.06],[-0.15,0.057,0.064],[-0.11,0.061,0.069],[-0.075,0.064,0.072],[-0.045,0.0635,0.072],
       [-0.02,0.059,0.067],[0,0.05,0.057],[0.014,0.037,0.043],[0.024,0.021,0.025],[0.028,0.009,0.011],[0.029,0,0]);
     else skinRows.push([cuff+0.012,0.056,0.059],[cuff+0.035,0,0]);
-    arm.push(tint(loft(skinRows,24),skin));
+    arm.push(tint(loft(rounded(skinRows),40),skin));
   }
-  if (!bare) arm.push(tint(loft([[short?cuff:-0.384,0,0],[short?cuff:-0.368,short?0.059:0.047,short?0.066:0.05],
-    [short?cuff+0.027:-0.327,short?0.062:0.064,short?0.069:0.066],[-0.167,0.071,0.078],
-    [-0.09,0.075,0.081],[-0.055,0.078,0.083],[-0.025,0.078,0.083],[0,0.074,0.081],[0.024,0.065,0.076],[0.038,0.057,0.066],[0.051,0.043,0.052],[0.062,0.026,0.034],[0.065,0,0]],26,sport),coat,0.045));
-  const forearm = tint(loft(short ? [
+  if (!bare) {
+    // set into the shoulder: the arm's own shape, `off` it all the way up (a wool coat's are widened below)
+    const off = wool ? 0.01 : ease, high = cuff > -0.2 ? 0.006 : 0;
+    const cap = ([[-0.167,0.061,0.069],[-0.11,0.062,0.07],[-0.075,0.0645,0.0725],[-0.045,0.0635,0.072],[-0.02,0.059,0.067],[0,0.05,0.057],
+      [0.014,0.037,0.043],[0.024,0.021,0.025],[0.028,0.009,0.011]] as Ring[]).map(([y,x,z]): Ring => [y+0.6*off*T.MathUtils.smoothstep(y,-0.045,0.02),x+off,z+off]);
+    arm.push(tint(loft(rounded([[short?cuff:-0.384,0,0],[short?cuff:-0.368,short?0.059+high:0.047,short?0.066+high:0.05],
+      [short?cuff+0.027:-0.327,short?0.062+high:0.064,short?0.069+high:0.066],...cap.filter(row => !short || row[0]>cuff+0.04),[0.029+0.6*off,0.006,0.008],[0.03+0.6*off,0,0]]),40,sport),coat,0.045));
+  }
+  const forearm = tint(loft(rounded(short ? [
     [-0.592,0,0],[-0.588,0.017,0.018],[-0.574,0.0235,0.0245],[-0.55,0.0275,0.029],[-0.5,0.037,0.039],[-0.45,0.047,0.049],
     [-0.408,0.053,0.055],[-0.365,0.053,0.055],[-0.327,0.0505,0.0515],[-0.299,0.049,0.05],[-0.281,0.044,0.045],[-0.27,0,0],
   ] : [
     [cuff,0,0],[cuff,0.047,0.05],[cuff+0.027,0.048,0.05],[-0.554,0.056,0.061],
     [-0.39,0.067,0.069],[-0.327,0.063,0.065],[-0.294,0.054,0.055],[-0.268,0,0],
-  ],24,sport && !short),short?skin:coat,short?0:0.045);
+  ]),40,sport && !short),short?skin:coat,short?0:0.045);
   const cycle = a.legs === "Bike shorts", denim = a.legs === "Denim shorts";
   const exposed = bikini || beach || cycle || denim || a.legs === "Shorts" || a.legs === "Running shorts" || skirt;
   const dark = 0x191820;
@@ -733,9 +782,9 @@ function outfit(base: Appearance, weather: string) {
   const width = beach ? 1.065 : narrow?0.9:wide?1.13:cargo?1.05:1;
   // (into the hips, a rounded top that stays in them through a stride)
   const intoHips: Ring[] = [[-0.03,0.108,0.121],[0.006,0.1,0.111],[0.034,0.08,0.09],[0.052,0.05,0.056],[0.06,0,0]];
-  const thighs = [tint(loft([[-0.489,0,0],[-0.477,0.045,0.048],[-0.45,0.059,0.068],[-0.418,0.062,0.071],[-0.38,0.069,0.079],[-0.26,0.085,0.096],
+  const thighs = [tint(loft(rounded([[-0.489,0,0],[-0.477,0.045,0.048],[-0.45,0.059,0.068],[-0.418,0.062,0.071],[-0.38,0.069,0.079],[-0.26,0.085,0.096],
     [-0.19,0.095,0.105],[-0.13,0.1,0.109],[-0.06,0.105,0.115],
-    ...(hipped ? intoHips : [[0,0.108,0.12],[0.058,skirt?0.069:0.097,0.105],[0.064,0,0]] as Ring[])],hipped?36:28,track),exposed?stocking:trousers,0.04)];
+    ...(hipped ? intoHips : [[0,0.108,0.12],[0.058,skirt?0.069:0.097,0.105],[0.064,0,0]] as Ring[])]),48,track),exposed?stocking:trousers,0.04)];
   const end = bikini ? -0.075 : beach ? -0.269 : cycle ? -0.255 : denim ? -0.202 : skirt ? -0.165 : a.legs === "Running shorts" ? -0.23 : -0.354;
   // Tuck the hidden part of the leg inside the shorts, including during a stride.
   if (exposed && !skirt) {
@@ -757,8 +806,8 @@ function outfit(base: Appearance, weather: string) {
     thighs.push(tint(loft([[end-0.004,0.1,0.108],[end+(denim?0.031:0.012),0.101,0.109]],24),seam));
   }
   const highBootWidth = exposed ? 0.04 : 0.05;
-  const shin = tint(loft([[-0.386,0,0],[-0.373,highBootWidth,0.052],[-0.343,highBootWidth,0.053],[-0.319,0.044,0.051],
-    [-0.19,0.064,0.074,0.012],[-0.128,0.071,0.079,0.013],[-0.053,0.061,0.066,0.004],[0,0.06,0.069],[0.024,0.058,0.065],[0.042,0,0]],28,track),
+  const shin = tint(loft(rounded([[-0.386,0,0],[-0.373,highBootWidth,0.052],[-0.343,highBootWidth,0.053],[-0.319,0.044,0.051],
+    [-0.19,0.064,0.074,0.012],[-0.128,0.071,0.079,0.013],[-0.053,0.061,0.066,0.004],[0,0.06,0.069],[0.024,0.058,0.065],[0.042,0,0]]),44,track),
     exposed?stocking:trousers,0.045);
   const lower = [shin];
   if (wide || a.legs === "Bootcut jeans" || a.legs === "Suit trousers" || a.legs === "Linen trousers")
@@ -913,7 +962,7 @@ function outfit(base: Appearance, weather: string) {
     map[k+"Shoe"] = mergeGeometries(footwear).scale(female?0.78:0.86,1,female?0.9:0.97);
   }
   // (the arm and the shoulder it's in, shaded as one)
-  if (bare) for (const side of [-1,1]) soften(map.torso,map[(side<0?"left":"right")+"Arm"],new T.Vector3(side*0.27,0.57,0),0.045,skinned);
+  for (const side of [-1,1]) soften(map.torso,map[(side<0?"left":"right")+"Arm"],new T.Vector3(side*0.27,0.57,0),0.045,bare?skinned:cloth.count);
   if (hipped || (crop && mini)) {
     const seat = 0.1+(fittedShorts || mini?flank:0.105)*limb;
     runTogether(map.torso,0,seat,0.12*depth);
