@@ -698,6 +698,12 @@ let boatSeat: { x: number; y: number; z: number; heading: number } | undefined;
 const moverIds = new Map<THREE.Mesh, number>();
 let moverNext = 0;
 let moverPrune = 0; // frames since the forgotten meshes were last cleared out
+/** For something still, built where it stands on the map with its own place left at the map's middle: how far off it
+ * is, is from its shape's middle (measured from its place, it was left out anywhere but near the map's middle). */
+function placedWhereItStands(o: THREE.Object3D) {
+  const at = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+  o.userData.cullAt = { x: at.x, z: at.z };
+}
 let cullX = NaN, cullZ = NaN; // the camera, this frame (for leaving out what's too far off)
 const moverBaked = new Map<number, THREE.Color>(); // each mover's colour when it was first sent
 /**
@@ -795,7 +801,8 @@ export function moversFrame(camX = NaN, camZ = NaN) {
         r = box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length() / 2;
         c.userData.cullRadius = r;
       }
-      if (Math.hypot(c.position.x - camX, c.position.z - camZ) > 600 + r * 60) continue;
+      const at = (c.userData.cullAt as { x: number; z: number } | undefined) ?? c.position; // (where it is, if not at its own place)
+      if (Math.hypot(at.x - camX, at.z - camZ) > 600 + r * 60) continue;
     }
     c.updateMatrixWorld(true);
     walk(c);
@@ -1916,6 +1923,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const b = doorNear(me0.x, me0.z, buildings);
       if (b) {
         const f = furnishRoom(b, (px, pz) => floorAt(px, pz), pubNames.get(b.id), clockNow);
+        placedWhereItStands(f.room);
         movers.add(f.room);
         indoors = { building: b, room: f.room, plan: f.plan, people: f.people, pub: f.pub };
         const at = stepInside(b, me0);
@@ -3020,7 +3028,11 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
   const traffic = createTraffic(roads, (x, z, y) => floorAt(x, z, y));
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
   // Runtime scenery also works with existing packs. Share the mover distance cull.
-  for (const span of region().suspensionSpans ?? []) movers.add(suspensionBridge(span, ground));
+  for (const span of region().suspensionSpans ?? []) {
+    const bridge = suspensionBridge(span, ground);
+    placedWhereItStands(bridge);
+    movers.add(bridge);
+  }
   placeBikesNow(roads, ground);
   // the lamps' pools of light after dark (the web game's textured ones, as rings: lampPools.ts)
   const pools = createLampPools((o) => movers.add(o), ground);
