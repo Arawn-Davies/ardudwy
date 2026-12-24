@@ -149,9 +149,17 @@ function indexed(segments: Segment[]): Bridges {
   return { segments, cells, cell: CELL };
 }
 
+const lastCell = new WeakMap<Bridges, { i: number; j: number; list: Bridges["cells"] extends Map<string, infer L> ? L | undefined : never }>();
+
 /** The deck's height at (x, z), or undefined off every bridge. */
 export function deckAt(b: Bridges, x: number, z: number): number | undefined {
-  const list = b.cells.get(`${Math.floor(x / b.cell)}_${Math.floor(z / b.cell)}`);
+  // (the cell asked for last, kept with the bridges: asked along a line or over a grid it's nearly always the same one,
+  // and its key made of text each time was a sixth of the whole native bake)
+  const i = Math.floor(x / b.cell), j = Math.floor(z / b.cell);
+  let at = lastCell.get(b);
+  if (!at) lastCell.set(b, (at = { i: NaN, j: NaN, list: undefined }));
+  if (at.i !== i || at.j !== j) (at.i = i), (at.j = j), (at.list = b.cells.get(`${i}_${j}`));
+  const list = at.list;
   if (!list) return undefined;
   let best: number | undefined;
   let bestD = Infinity;

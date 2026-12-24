@@ -11,13 +11,18 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+
+from bakeblocks import block_keys
 
 BUILD = Path("ports/build")
 BUNDLE = BUILD / "bake.mjs"
 DEPS = BUILD / "bake-inputs.json"
 STATE = ".bake.json"
 MAP_CODE = {"ports/core/js/mapShapes.ts", "ports/core/js/mapVector.ts"}
+# what only the join uses (the whole map's picture and solids): a change there bakes no block again
+JOIN_CODE = {"ports/core/js/mapPng.ts", "ports/core/js/mapRaster.ts", "ports/core/js/solidsFile.ts", "ports/core/js/bakeShards.ts"}
 TARGETS = ("geometry", "map", "textures", "places")
 
 
@@ -44,16 +49,9 @@ def stamp(path):
     return [s.st_size, s.st_mtime_ns]
 
 
-def inputs(world, region, extras, target, shards):
-    # Vite supplies the transitive input list. Hash the small sources, stat the large data files.
-    paths = set(read(DEPS)) | {"package-lock.json", "ports/core/js/bake.config.ts"}
-    paths.add(f"regions/{region}/index.ts")
-    code = {}
-    for name in sorted(paths):
-        if name.startswith("regions/") and not name.startswith(f"regions/{region}/"):
-            continue
-        p = Path(name)
-        code[name] = hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
+def inputs(world, region, extras, target):
+    # Vite supplies each source's hash, of its code as the bundle has it (bake.config.ts). Stat the large data files.
+    code = {name: h for name, h in read(DEPS).items() if not name.startswith("regions/") or name.startswith(f"regions/{region}/")}
     places = world / "places.json"
     ignore = {world / "map.png", world / ".map.png.tmp"}
     if target == "desktop":
@@ -61,8 +59,7 @@ def inputs(world, region, extras, target, shards):
     data = digest(sorted((str(p), stamp(p)) for p in files(world) if p not in ignore))
     common = dict(region=region, target=target, world=data,
                   code=digest({k: v for k, v in code.items() if k not in MAP_CODE}))
-    geometry = dict(common, scenery=stamp(extras) if extras.exists() else None, shards=shards,
-                    margin=os.getenv("ARDUDWY_BAKE_MARGIN"), part=os.getenv("ARDUDWY_PACK_PART"))
+    geometry = dict(common, blocks=digest({k: v for k, v in code.items() if k not in MAP_CODE | JOIN_CODE}), scenery=stamp(extras) if extras.exists() else None, part=os.getenv("ARDUDWY_PACK_PART"))
     textures = digest(sorted((str(p), stamp(p)) for p in files(Path("public/textures"))))
     return dict(geometry=geometry, map=dict(common, shapes=digest([code.get(k) for k in sorted(MAP_CODE)])),
                 places=dict(names=stamp(places) if places.is_file() else None),
@@ -156,21 +153,80 @@ def link_tree(src, dest, skip=()):
         os.link(p, dest / name)
 
 
-def checkpoint(folder, key, run, k, force):
-    # The join removes its own links to intermediate files. A failed join can reuse the originals.
+def checkpoint(folder, key, run, block, force):
+    """A block's files in `folder`, baked if they aren't there whole from the same `key`. Whether they had to be."""
     marker = folder / STATE
     record = read(marker)
     if not force and record.get("key") == key and record.get("outputs") == inventory(folder):
-        print(f"shard {k}: reusing completed work", flush=True)
-        return
+        return False
     if folder.exists():
         shutil.rmtree(folder)
-    folder.mkdir()
-    run(folder, k)
-    header = read(folder / f"shard-{k}.json")
-    for f in [f"floor-s{k}.bin", f"shard-{k}.units", *(p["file"] for p in header["parts"])]:
+    folder.mkdir(parents=True)
+    run(folder, block)
+    header = read(folder / f"block-{block}.json")
+    for f in [f"floor-b{block}.bin", f"block-{block}.units", *(p["file"] for p in header["parts"])]:
         (folder / f).stat()
     marker.write_text(json.dumps(dict(key=key, outputs=inventory(folder))))
+    return True
+
+
+def spare_memory():
+    """Bytes that could be had without swapping, or None where it can't be told."""
+    try:
+        if sys.platform == "darwin":
+            lines = subprocess.run(["vm_stat"], capture_output=True, text=True, check=True).stdout.splitlines()
+            page = int(re.search(r"page size of (\d+)", lines[0]).group(1))
+            pages = {k: int(v.strip(" .")) for k, _, v in (line.partition(":") for line in lines[1:]) if v.strip(" .").isdigit()}
+            return page * sum(pages.get(k, 0) for k in ("Pages free", "Pages inactive", "Pages speculative", "Pages purgeable"))
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) * 1024
+    except (OSError, subprocess.SubprocessError, AttributeError, ValueError):
+        pass
+    return None
+
+
+BLOCK_MEMORY = 3 * 2**30  # what one block's process may reach
+
+
+def side_by_side():
+    """How many blocks to bake at once: ARDUDWY_BAKE_JOBS, or what the cores and the memory to spare allow."""
+    if given := os.getenv("ARDUDWY_BAKE_JOBS"):
+        return max(1, int(given))
+    spare = spare_memory()
+    return max(1, min((os.cpu_count() or 2) - 2, 8, int((spare if spare is not None else BLOCK_MEMORY) / BLOCK_MEMORY)))
+
+
+def bake_blocks(keys, store, run, jobs, force, biggest=lambda b: 0):
+    """Every block in `keys` baked into `store`, `jobs` at once, those already there from the same inputs kept. The
+    first that fails stops the rest, once those running are done (each finished one is kept for the next try)."""
+    todo = sorted(keys, key=biggest)
+    lock, failed, made = threading.Lock(), [], []
+
+    def work():
+        while True:
+            with lock:
+                if failed or not todo:
+                    return
+                block = todo.pop()
+            try:
+                if checkpoint(store / block, keys[block], run, block, force):
+                    with lock:
+                        made.append(block)
+                        print(f"block {block} baked ({len(made)}, {len(todo)} left to look at)", flush=True)
+            except BaseException as e:  # noqa: B036 (raised again below, in the caller's thread)
+                with lock:
+                    failed.append(e)
+                return
+
+    threads = [threading.Thread(target=work) for _ in range(min(jobs, len(todo)) or 1)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    if failed:
+        raise failed[0]
+    print(f"blocks: {len(made)} baked, {len(keys) - len(made)} kept", flush=True)
 
 
 def main():
@@ -193,10 +249,9 @@ def main():
     # (ARDUDWY_BAKE_OUT: beside the world being played, to be put in its place once the game's closed)
     out = Path(os.getenv("ARDUDWY_BAKE_OUT") or BUILD / ("world" + ("-switch" if args.switch else "") + suffix)).resolve()
     extras = BUILD / f"extras{suffix}.json"
-    shards = int(os.getenv("ARDUDWY_BAKE_SHARDS", "1"))
     heap = int(os.getenv("ARDUDWY_BAKE_HEAP", "12288"))
-    if shards < 1 or heap < 1:
-        parser.error("shard count and heap must be positive")
+    if heap < 1:
+        parser.error("the heap must be positive")
     if args.only and not (out / "pack.json").exists():
         parser.error("--only requires an existing pack")
     if args.switch and args.only in ("map", "places"):
@@ -211,46 +266,46 @@ def main():
     old = read(out / STATE)
     before = inventory(out)
     def scan():
-        return inputs(world, region, extras, target, shards)
+        return inputs(world, region, extras, target)
+    # (a moment's work, and what tells which of the code the bake's made of)
+    subprocess.run(["node_modules/.bin/vite", "build", "--logLevel", "warn", "--config", "ports/core/js/bake.config.ts"], check=True)
     keys = scan()
     todo = plan(old, keys, before, targets, args.force)
     if not todo or args.dry_run:
         return
-    if todo != ["places"]:
-        subprocess.run(["node_modules/.bin/vite", "build", "--config", "ports/core/js/bake.config.ts"], check=True)
-        # A new import can change the dependency graph.
-        updated = scan()
-        if keys != updated:
-            keys = updated
-            todo = plan(old, keys, before, targets, args.force)
-    if not todo:
-        return
     full = "geometry" in todo
-    cache = out.with_name("." + out.name + ".shards")
+    # the blocks, kept from one bake to the next (the world's own files are links to them: no room taken twice)
+    store = BUILD / "blocks" / (region + ("-switch" if args.switch else ""))
     if full:
-        cache.mkdir(exist_ok=True)
-    png = cache / "map.png"
-    def run(dest, k, only=None):
-        env = dict(os.environ, ARDUDWY_REGION=region, ARDUDWY_BAKE_SHARD=f"{k}/{shards}",
+        store.mkdir(parents=True, exist_ok=True)
+    png = store / "map.png"
+    def run(dest, block="", only=None):
+        env = dict(os.environ, ARDUDWY_REGION=region, ARDUDWY_BAKE_BLOCK=block,
                    ARDUDWY_BAKE_MAP_ONLY=str(int(only == "map")), ARDUDWY_BAKE_LOOKS_ONLY="0",
                    ARDUDWY_BAKE_TEXTURES_ONLY=str(int(only == "textures")), ARDUDWY_MAP_PNG=str(png))
         started = time.monotonic()
-        print(f"bake: {only or f'shard {k}/{shards}'} (heap {heap} MiB)", flush=True)
+        if not block:
+            print(f"bake: {only or 'the whole map, and the blocks joined'}", flush=True)
         subprocess.run(["node", f"--max-old-space-size={heap}", BUNDLE, "public/", str(dest)+"/", extras, target],
                        check=True, env=env)
-        print(f"finished in {time.monotonic()-started:.1f}s", flush=True)
+        if not block:
+            print(f"finished in {time.monotonic()-started:.1f}s", flush=True)
 
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=".baking-") as tmp:
         stage = Path(tmp)
         if full:
-            # Serial by default: a shard count sets restart granularity, never multiplies heap use.
-            for k in range(1, shards):
-                folder = cache / str(k)
-                # Captured scenery is appended by shard zero alone.
-                shard_key = {name: v for name, v in keys["geometry"].items() if name != "scenery"}
-                checkpoint(folder, shard_key, run, k, args.force)
-                link_tree(folder, stage)
-            run(stage, 0)
+            started = time.monotonic()
+            code = {k: v for k, v in keys["geometry"].items() if k in ("blocks", "target", "part")}
+            made_from = block_keys(world, code, store / "digests.json")
+            print(f"{len(made_from)} blocks looked at in {time.monotonic()-started:.1f}s", flush=True)
+            jobs = side_by_side()
+            print(f"bake: {jobs} blocks at once", flush=True)
+            sizes = {b: sum(p.stat().st_size for p in files(store / b)) if (store / b).exists() else 0 for b in made_from}
+            bake_blocks(made_from, store, run, jobs, args.force, lambda b: sizes[b])
+            print(f"blocks done in {time.monotonic()-started:.1f}s", flush=True)
+            for block in made_from:
+                link_tree(store / block, stage)
+            run(stage)
             if not args.switch:
                 subprocess.run(["node", "ports/floorlow.mjs", str(stage)], check=True)  # (for a world joined to others)
             if (out / "joined.json").exists():
@@ -263,7 +318,7 @@ def main():
                     if (world / "places.json").exists():
                         shutil.copyfile(world / "places.json", stage / "places.json")
                 else:
-                    run(stage, 0, k)
+                    run(stage, only=k)
         validate(stage)
         if keys != scan():
             raise RuntimeError("bake inputs changed during generation")
@@ -284,7 +339,8 @@ def main():
             shutil.copyfile(png, world / ".map.png.tmp")
             (world / ".map.png.tmp").replace(world / "map.png")
     if full:
-        shutil.rmtree(cache)
+        for gone in [d for d in store.iterdir() if d.is_dir() and d.name not in made_from]:
+            shutil.rmtree(gone)  # (a block no longer on the map)
 
 
 if __name__ == "__main__":

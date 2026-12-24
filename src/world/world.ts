@@ -107,6 +107,8 @@ export type LoadResult = {
   floorHeight: (x: number, z: number, y?: number) => number;
   /** Whether tile (tx, tz)'s detailed heights are in (or failed, or the world has no coarse level). */
   detailed: (tx: number, tz: number) => boolean;
+  /** Read any tile's detailed heights there and then, from here on (the native bake's: see loadWorld). */
+  readGround: (read: (url: string) => ArrayBuffer | undefined) => void;
   /** Roads, buildings and plants, one piece per tile-sized area, each with its draw distance. */
   chunks: Chunk[];
   /** The buildings and the castle's columns, as blocks: footprints (flattened x, z corners)... */
@@ -262,16 +264,12 @@ export async function loadWorld(
     farStandIns?: boolean;
     /** Metres round you the far level's stand-ins are built (beyond: the backdrop). 20 km if not given. */
     farRange?: number;
-    /** The tiles whose stand-ins (4 m and far) are built, every sector held (a native bake's shard: its own band's,
-     * each stand-in a mesh of its own and every tile's held a county's gigabytes). All of them if not given. Every
-     * tile's heights are held either way. */
+    /** Metres round you the tiles' detailed ground is fetched: FINE_LOAD if not given (the native bake's, no further
+     * than what it stands on needs: fetched all the way out, each tile was read a dozen times over the walk). */
+    fineLoad?: number;
+    /** The tiles whose stand-ins (4 m and far) are built, every sector held (a native bake's block: its own, not the
+     * margin's round it). All of them if not given. Every tile's heights are held either way. */
     standInTiles?: (tx: number, tz: number) => boolean;
-    /** The tiles whose 4 m heights are held (a bake shard's band and a margin: the rest, the far level's 16 m).
-     * All of them if not given. */
-    heightTiles?: (tx: number, tz: number) => boolean;
-    /** The sectors held, every one of them from the start and never let go (a bake shard's: those round its band,
-     * not a county's every road, house and tree). Those round you, by sectorRadius, if not given. */
-    holdSectors?: (sx: number, sz: number) => boolean;
   } = {},
 ): Promise<LoadResult> {
   const group = new THREE.Group();
@@ -313,14 +311,19 @@ export async function loadWorld(
     }
     return { heights, colour: undefined };
   };
-  const fetchTile = async (t: Tile) => {
-    if (t.flatBed !== undefined && t.flatBed < SEA_LEVEL - 1) return bedTile(t.flatBed);
-    const heights = decodeHeights(await fetchBuf(baseUrl + t.file), samples, height);
+  /** A tile's detailed heights from its file, the railway's bed cut in them. */
+  const fineHeights = (t: Tile, file: ArrayBuffer): Float32Array => {
+    const heights = decodeHeights(file, samples, height);
     const profile = region().railProfile;
     if (profile) {
-      const origin = tileOrigin(t.tx,t.tz,tileSize);
-      cutRailBed(profile,origin.x,origin.z,samples,spacing,heights);
+      const origin = tileOrigin(t.tx, t.tz, tileSize);
+      cutRailBed(profile, origin.x, origin.z, samples, spacing, heights);
     }
+    return heights;
+  };
+  const fetchTile = async (t: Tile) => {
+    if (t.flatBed !== undefined && t.flatBed < SEA_LEVEL - 1) return bedTile(t.flatBed);
+    const heights = fineHeights(t, await fetchBuf(baseUrl + t.file));
     // Older packs have no marker. Still skip their cover fetch and fine meshes.
     if (heights[0] === -3 && heights[0] < SEA_LEVEL - 1) {
       let i = 1;
@@ -569,7 +572,6 @@ export async function loadWorld(
         }
       }
       manifest.tiles.forEach((t, k) => {
-        if (opts.heightTiles && !opts.heightTiles(t.tx, t.tz)) return;
         const h = decodeHeights(all.slice(k * per, (k + 1) * per), c.samples, height);
         const key = tileKey(t.tx, t.tz);
         coarseHeights.set(key, h);
@@ -610,6 +612,23 @@ export async function loadWorld(
     far = backdrop[0].value;
   } else failed.push({ key: "backdrop", reason: reasonOf(backdrop[0].reason) });
 
+  let fineNow: ((key: string) => Float32Array | undefined) | undefined;
+  /** From here on, the ground's detailed heights wherever they're asked for, a tile not held read there and then (the
+   * native bake, its files at hand: a road miles long is drawn whole, and its far end lay on the 4 m heights of tiles
+   * not yet come to, up out of the detailed ground it's seen on). */
+  const readGround = (read: (url: string) => ArrayBuffer | undefined) => {
+    const at = new Map(manifest.tiles.map((t) => [tileKey(t.tx, t.tz), t] as const));
+    const kept = new Map<string, Float32Array | undefined>(); // the last few hundred, oldest first
+    fineNow = (key) => {
+      if (kept.has(key)) return kept.get(key);
+      const t = at.get(key);
+      const file = t && t.flatBed === undefined ? read(baseUrl + t.file) : undefined;
+      const heights = t && file ? fineHeights(t, file) : undefined;
+      if (kept.size >= 400) kept.delete(kept.keys().next().value!);
+      kept.set(key, heights);
+      return heights;
+    };
+  };
   const tileSurface = (x: number, z: number): number | undefined => {
     const { tx, tz } = tileOf(x, z, tileSize);
     const key = tileKey(tx, tz);
@@ -617,6 +636,8 @@ export async function loadWorld(
     const heights = tileHeights.get(key);
     if (heights) return sampleSurface(heights, samples, spacing, TILE_STRIDE, x - o.x, z - o.z);
     const rough = coarseHeights.get(key);
+    const now = rough && fineNow?.(key);
+    if (now) return sampleSurface(now, samples, spacing, TILE_STRIDE, x - o.x, z - o.z);
     if (rough && manifest.coarse) {
       const n = manifest.coarse.samples;
       return sampleSurface(rough, n, tileSize / (n - 1), 1, x - o.x, z - o.z);
@@ -820,7 +841,7 @@ export async function loadWorld(
     keys.forEach((k, i) => got[i] && holdGround(k, got[i]!, groundStride(groundDistance(k, near?.x ?? 0, near?.z ?? 0))));
   }
   // Detailed tiles fetched near the viewer and dropped far away (coarse worlds only)
-  const FINE_LOAD = 1600; // metres (times the distance setting, when that's more: the ground under what's drawn)
+  const FINE_LOAD = opts.fineLoad ?? 1600; // metres (times the distance setting, when that's more: the ground under what's drawn)
   const FINE_DROP = 2300;
   const MAX_FETCHING = 4;
   const fineChunks = new Map<string, Chunk>();
@@ -1042,8 +1063,7 @@ export async function loadWorld(
   type Held = { roads: unknown[]; water: unknown[]; buildings: unknown[]; barriers: unknown[]; plants: Record<string, { plants: Float32Array; idx: Uint32Array }> };
   const held = new Map<string, Held>();
   const sec = manifest.sectors;
-  const hold = opts.holdSectors;
-  const sectorSet = sec ? new SectorSet(sec.size, hold ? sec.list.filter(([sx, sz]) => hold(sx, sz)) : sec.list, hold ? Infinity : (opts.sectorRadius ?? Infinity)) : undefined;
+  const sectorSet = sec ? new SectorSet(sec.size, sec.list, opts.sectorRadius ?? Infinity) : undefined;
   const jsonAt = async (url: string) => JSON.parse(new TextDecoder().decode(await fetchBuf(url)));
   const PLANT_KINDS = [["tree", "trees"], ["bush", "bushes"]] as const;
   const fetchSector = async (key: string): Promise<Held> => {
@@ -1694,7 +1714,7 @@ export async function loadWorld(
     const wet = wetRoad(rain);
     roadMaterials.paved.roughness = wet.roughness;
     roadMaterials.paved.color.setHex(ROAD_COLOURS.paved).multiplyScalar(wet.shade);
-  }, groundHeight, floorHeight, detailed, chunks, solid, solidTops, solidBottoms, coverAt, pavedAt: (x, z) => pavements.has(x, z), get roads() {
+  }, groundHeight, floorHeight, detailed, readGround, chunks, solid, solidTops, solidBottoms, coverAt, pavedAt: (x, z) => pavements.has(x, z), get roads() {
       return roadList;
     },
     get buildings() {
