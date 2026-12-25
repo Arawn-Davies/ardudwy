@@ -73,7 +73,7 @@ export type Region = {
   gardens?: import("../world/gardens").GardenRow[];
   railProfile?: import("../world/railBed").RailProfile;
   railCuttings?: {x:number; z:number; halfWidth:number; halfLength:number; height:number}[];
-  infill?: { id:number; base:number; top:number; points:number[]; kind:string }[];
+  infill?: { id:number; base:number; top:number; points:number[]; kind:string; region?:string }[]; // (`region`: whose look it has, on a map of several)
   api: typeof REGION_API;
   /** Lower-case letters, digits and dashes: its pack's folder, and its world's under public/regions/. */
   id: string;
@@ -93,6 +93,8 @@ export type Region = {
   /** Landmarks drawn from the engine's own models (src/world/landmarks.ts), each where it stands (world metres,
    * facing `heading`), in place of the map's building(s) `replaces` (OSM ids: their footprints stay solid). */
   landmarks?: { model: "clockTower" | "maidOfHarlech"; x: number; z: number; heading?: number; replaces?: number[] }[];
+  /** The regions joined on to this one as one map, and how far each is moved (src/region/joinedPack.ts). */
+  joins?: import("./joinedPack").JoinedOn[];
   /** The regions reached from this one, by air (src/region/travel.ts): past an edge, arriving on approach to theirs. */
   neighbours?: Neighbour[];
   /** Console destination names for the on-foot spawn, primary name first. */
