@@ -104,13 +104,9 @@ the browser warns that the certificate is self-made: choose Advanced, then
 Continue. (`.superpowers/` is git-ignored, so the key never reaches the
 repository.) On Edge for Xbox the controller drives the game directly.
 
-With nothing saved, a console (Edge on Xbox) starts on the ultra low preset, a
-device reporting 2 GB of memory or less on ultra low and 4 GB on low; anything
-else starts on high. A phone draws as much of the world as ultra low, and a
-tablet as much as low, but at the screen's resolution and with the photographed
-surfaces (`startingGraphics` in `src/ui/graphics.ts`). If a phone's browser
-closes the page twice running before it's been played a minute, the game goes
-to plain ultra low. If the graphics run out of memory mid-game, the game saves the next
+With nothing saved, a console (Edge on Xbox) or a phone starts on the ultra
+low preset, a tablet on low, a device reporting 2 GB of memory or less on
+ultra low and 4 GB on low; anything else starts on high. If the graphics run out of memory mid-game, the game saves the next
 lighter preset and restarts on it. If a page says the browser has switched
 off 3D graphics, that happened too often: the browser blocks WebGL for the
 site until it's restarted. Close it completely (on Xbox: the Xbox button,

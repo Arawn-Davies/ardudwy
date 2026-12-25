@@ -105,7 +105,7 @@ import { ERYRI_SHADOW, cloudsFor, skyLightScale } from "./render/atmosphere";
 import { meadow } from "./world/meadow";
 import { photoMemory } from "./world/photo";
 import { windTime } from "./world/grove";
-import { type Engine, GRAPHICS_KEY, type Graphics, takeFallbackNote, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, phoneStartOnce, presetOf, renderScale, startedWell, unfinishedStart, withPreset } from "./ui/graphics";
+import { type Engine, GRAPHICS_KEY, type Graphics, takeFallbackNote, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf, withPreset } from "./ui/graphics";
 import { CAR_POUND, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
 import { type GodState, keepIntact, keepNitrous } from "./game/god";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
@@ -154,11 +154,13 @@ import { joinedSave } from "./region/joins";
 import { type OpenMap, openMap } from "./world/openMap";
 import { type Carried, type Neighbour, TRAVEL_KEY, approach, carried as carriedHere, carry, leaving } from "./region/travel";
 
+const MAX_RENDER_WIDTH = 1920;
 // metres round you whose sectors of the map are held: past where anything's drawn (buildings, 3.5 km), and a
 // minute's warning of the next at a jet's speed
 // metres round you whose sectors of the map are held: the furthest anything's drawn (buildings, 3.5 km) and a
 // margin to fetch ahead in (budget: 1.5 GB of heap at Harlech; 6 km held 1.62 GB)
 const SECTOR_RADIUS = 4000;
+const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
 // where a new game starts: the region's (or that of the one joined on to it that the address names)
 const DEFAULT_START = opening().start;
@@ -235,23 +237,6 @@ async function start(): Promise<void> {
     e.preventDefault();
     captureFrame = true;
   }, {capture:true});
-  // a phone that ran out of memory twice running before it had played a minute: ultra low from here on
-  let tooHeavy = false;
-  const wentWell = () => {
-    try {
-      startedWell(localStorage);
-    } catch {
-      /* nothing kept */
-    }
-  };
-  try {
-    phoneStartOnce(localStorage, navigator.userAgent, navigator.maxTouchPoints);
-    tooHeavy = unfinishedStart(localStorage, navigator.userAgent, navigator.maxTouchPoints);
-  } catch {
-    /* nothing kept */
-  }
-  window.addEventListener("pagehide", wentWell);
-  document.addEventListener("visibilitychange", () => document.hidden && wentWell()); // (a page put away can be killed for others' sake)
   // anti-aliasing is done after the scene (the effect composer's samples, set by the graphics settings), not on the canvas too.
   // Depth: reversed, into the effects pass's float depth buffer, wherever the browser can (it keeps the
   // precision 80 km off that the view needs); logarithmic only where it can't, or when the scene is drawn
@@ -550,7 +535,6 @@ async function start(): Promise<void> {
       console.warn("ERYRI fell back to Classic:", why);
       overlay.say(t("ERYRI won't run here · using Classic"));
     }
-    if (tooHeavy) overlay.say(t("Low on memory · graphics on ultra low"));
   }
   // A newer build ready? Say so quietly; never reload the page from under you.
   {
@@ -599,7 +583,7 @@ async function start(): Promise<void> {
     const w = window.innerWidth;
     const h = window.innerHeight;
     // the graphics' render resolution scales a sensible base (the screen's, capped at 1080p)
-    renderer.setPixelRatio(renderScale(w, h, window.devicePixelRatio) * Math.max(0.5, gfx.resolution * scaleFactor));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_RENDER_WIDTH / w, MAX_RENDER_HEIGHT / h) * Math.max(0.5, gfx.resolution * scaleFactor));
     renderer.setSize(w, h, false);
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(w, h);
@@ -610,16 +594,14 @@ async function start(): Promise<void> {
   window.addEventListener("resize", resize);
   resize();
 
-  const world = await loadWorld(manifest, region().worldPath, fetchBuf, { x: START.x, z: START.z }, { files: map.files, batchCoarse: true, sectorRadius: SECTOR_RADIUS, distance: gfx.distance });
+  const world = await loadWorld(manifest, region().worldPath, fetchBuf, { x: START.x, z: START.z }, { files: map.files, batchCoarse: true, sectorRadius: SECTOR_RADIUS });
   progress.set(0.85);
   scene.add(world.group);
   // the scenery never moves: placed once, and skipped by the scene's update each frame (chunks built later
   // are placed as they're built)
   freeze(world.group);
-  // everything in range of the start, built before the first frame (shadows are set as each piece is built); at less than
-  // the full render distance (a phone) the nearest of it, the rest a few a frame: a city built in one go left a gigabyte
-  // for the browser to clear up at its fullest
-  streamChunks(world.chunks, START.x, START.z, gfx.distance * Math.min(1, gfx.distance), Infinity);
+  // everything in range of the start, built before the first frame (shadows are set as each piece is built)
+  streamChunks(world.chunks, START.x, START.z, gfx.distance, Infinity);
   /** Go somewhere once its ground's been read (a joined region's, far off, isn't till you near it). */
   const onceThere = (x: number, z: number, go: () => void) => {
     if (world.holds(x, z)) return go();
@@ -1307,8 +1289,6 @@ async function start(): Promise<void> {
   };
   // The mini-map, toggled with M.
   const span = tileExtent(manifest.tiles); // (not Math.min(...): a whole region's tiles overflow the stack)
-  let worldUp = () => {}; // (the world's loaded and drawn: what can wait for it, does)
-
   const minimap = createMinimap({
     extent: {
       x0: span.tx0 * manifest.tileSize,
@@ -1335,7 +1315,6 @@ async function start(): Promise<void> {
     },
     airfield: world.airfield,
     pictures: map.pictures(), // (each whole region: the bake's)
-    picturesAfter: new Promise((r) => (worldUp = r)),
     worldAt: mapGround.at,
     key: [
       ...SUBSTANCES.map((sub) => ({ colour: `#${PACKET_COLOURS[sub.id].toString(16).padStart(6, "0")}`, shape: "dot" as const, text: `${sub.name} (packet)` })),
@@ -2392,10 +2371,9 @@ async function start(): Promise<void> {
   ];
   // built just before the game loop starts, once everything it reads (the clock, drink, health...) exists
   // Graphics: presets and every setting, applied at once where it can be (surfaces and trees after a reload)
-  // (kept once something's been changed: what a device starts on isn't its player's choice, and may get better)
-  const applyGraphics = (keep = true) => {
+  const applyGraphics = () => {
     try {
-      if (keep) localStorage.setItem(GRAPHICS_KEY, JSON.stringify(gfx));
+      localStorage.setItem(GRAPHICS_KEY, JSON.stringify(gfx));
     } catch {
       /* not kept */
     }
@@ -3082,7 +3060,7 @@ async function start(): Promise<void> {
   }
   buildGraphics();
   buildGodMode();
-  applyGraphics(false);
+  applyGraphics();
   const MAP_LOOK = new THREE.Vector3();
   let hintsAt = 0;
   let boardsAt = 0;
@@ -4099,7 +4077,6 @@ async function start(): Promise<void> {
     );
   };
   const frameDue = createFrameCap();
-  setTimeout(wentWell, 60_000);
   renderer.setAnimationLoop((now) => {
     if (!travelling && controls.mode() === "pilot" && !ownPlane.grounded && !ownPlane.wrecked) {
       const n = leaving(region().neighbours ?? [], ownPlane.x, ownPlane.z, true);
@@ -4107,7 +4084,6 @@ async function start(): Promise<void> {
     }
     if (!splashGone && splash) {
       splashGone = true;
-      setTimeout(worldUp, 3000);
       requestAnimationFrame(() => {
         progress.set(1);
         progress.stop();

@@ -64,12 +64,3 @@ test("the sector you're in is read first, then the nearest", () => {
   expect(fetch[0]).toEqual([5, 0]);
   expect(fetch.map(([x]) => x)).toEqual([5, 4, 6, 3, 7]);
 });
-
-test("held less far round you at less than the full reach, and the rest fetched when it's put back", () => {
-  const set = new SectorSet(SIZE, LIST, 2 * SIZE);
-  set.reach = 0.2;
-  const at = [4.5 * SIZE, SIZE / 2] as const;
-  expect(set.update(...at).fetch.map((s) => s[0])).toEqual([4]);
-  set.reach = 1;
-  expect(set.update(...at).fetch.map((s) => s[0]).sort()).toEqual([2, 3, 5, 6]);
-});
