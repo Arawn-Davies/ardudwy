@@ -89,7 +89,6 @@ App::App(const AppConfig& cfg) {
   pack_ = std::make_unique<Pack>(worlds_, [&](float part) { stage(0.02f + part * 0.20f); });
   stage(0.22f);
   // the look comes from the web game's own code, through the bundle
-  paleWalls_ = cfg.region == "leicestershire";
   seaLevel_ = float(script_->look("SEA_LEVEL"));
   Look look;
   look.sea = uint32_t(script_->look("SEA_COLOUR"));
@@ -497,18 +496,6 @@ void App::upload(LoadedUnit& l) {
           }
           if (hi.x-lo.x < 3 && hi.z-lo.z < 3 && hi.y-lo.y > 1.4f)
             std::fill(vertices.begin()+i+1, vertices.begin()+i+36, a);
-        }
-      }
-    }
-    // Older packs baked red brick into vertex colours. Convert only
-    // those wall vertices, retaining their shading and leaving roofs alone.
-    if ((paleWalls_ || pu.source > 0) && pu.meshes[k].look == "wall") {
-      for (auto& v : l.geometry[k].v) {
-        if (v.r > 2.f * v.g && v.r > 3.f * v.b) {
-          const float shade = std::min(1.f, v.r * 2.48f);
-          v.r = shade;
-          v.g = shade * 0.97f;
-          v.b = shade * 0.90f;
         }
       }
     }
