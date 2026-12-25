@@ -7,6 +7,7 @@ import { MAP_STYLE } from "./mapStyle";
 
 const rgb = (hex: string) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)] as const;
 const COAST = rgb(MAP_STYLE.coast), LAND = rgb(MAP_STYLE.land), SEA = rgb(MAP_STYLE.water);
+const isSea = (d: Uint8ClampedArray, i: number) => Math.abs(d[i] - SEA[0]) + Math.abs(d[i + 1] - SEA[1]) + Math.abs(d[i + 2] - SEA[2]) < 12;
 const NEAR = 200; // metres: a few of the picture's pixels
 
 /** Whose ground a place is on: a region's number, or -1. */
@@ -22,8 +23,11 @@ export function ownGround(d: Uint8ClampedArray, { x0, z0, scale, width }: Placed
       d[i + 3] = 0;
       continue;
     }
-    if (d[i] !== COAST[0] || d[i + 1] !== COAST[1] || d[i + 2] !== COAST[2]) continue;
-    for (const [dx, dz] of [[-NEAR, 0], [NEAR, 0], [0, -NEAR], [0, NEAR]]) {
+    // (its sea goes on past its own ground: none on another's, nor on the pixel beside it, as no two pictures' pixels
+    // lie alike and a line of it showed between them)
+    const near = isSea(d, i) ? 1 / scale : d[i] === COAST[0] && d[i + 1] === COAST[1] && d[i + 2] === COAST[2] ? NEAR : 0;
+    if (!near) continue;
+    for (const [dx, dz] of [[0, 0], [-near, 0], [near, 0], [0, -near], [0, near]]) {
       const there = worldAt(x + dx, z + dz);
       if (there < 0 || there === world) continue;
       [d[i], d[i + 1], d[i + 2]] = LAND;
@@ -31,8 +35,6 @@ export function ownGround(d: Uint8ClampedArray, { x0, z0, scale, width }: Placed
     }
   }
 }
-
-const isSea = (d: Uint8ClampedArray, i: number) => Math.abs(d[i] - SEA[0]) + Math.abs(d[i + 1] - SEA[1]) + Math.abs(d[i + 2] - SEA[2]) < 12;
 
 /** How many pixels of a row are sea before its first land: the open sea at that side. (Further along, a region's
  * picture has sea past its own last ground, where another's ground may be.) */

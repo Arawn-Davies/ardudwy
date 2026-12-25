@@ -67,7 +67,10 @@ with its folder and how far it's moved, in metres (always whole sectors of 4096)
 - `joined.json` is written by hand, and a bake keeps it. Without it, the game plays the one world.
 - `src/world/joined.ts` moves the positions in each world's files; `src/region/joins.ts` moves an old Leicestershire save
   to its place on the map. `src/region/noPlaceInEngine.test.ts` keeps the places themselves out of the engine.
-- The Switch and the browser don't use it yet.
+- The browser joins the same worlds at the same places, but takes them from the `joins` in
+  `regions/gogledd-cymru/index.ts` (`src/world/openMap.ts` loads them). `&alone` on the address opens one region by itself,
+  as the bake, the captures and the native host ask for it.
+- The Switch doesn't use it yet.
 
 ## Things that move and bend
 

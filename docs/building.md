@@ -77,7 +77,7 @@ npm run dev
 ```
 
 `npm run dev` prints a local address, usually <http://localhost:5173/>. Open it with the region on the end
-(`?region=test-dolgellau`; without one it plays `gogledd-cymru`) and click the page to start. `npm run dev -- --host` also serves it to other
+(`?region=test-dolgellau`; without one it opens the joined map at Harlech, with whichever of its regions you've built) and click the page to start. `npm run dev -- --host` also serves it to other
 machines on your network (a phone, another PC); it prints the network address
 too.
 

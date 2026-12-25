@@ -10,9 +10,9 @@ const at = { x0: 0, z0: 0, scale: 0.01, width: 5 };
 const worldAt = (x: number, z: number) => (z < -300 || z > 300 || x < 0 || x > 1000 ? -1 : x < 300 ? 0 : 1);
 
 test("no coast where another region's ground goes on; a coast by the sea is kept", () => {
-  const d = row(COAST, LAND, COAST, SEA, LAND);
+  const d = row(COAST, SEA, COAST, LAND, LAND);
   ownGround(d, at, 0, 0, worldAt, false);
-  expect(pixels(d)).toEqual([COAST, LAND, LAND, SEA, LAND]);
+  expect(pixels(d)).toEqual([COAST, SEA, LAND, LAND, LAND]);
 });
 
 test("a region joined on is drawn over its own ground alone", () => {
@@ -38,4 +38,15 @@ test("the map's outermost pixels, carried on past its edges, are land or sea and
   const d = row(SEA, ROAD, COAST, LAND);
   plainEdge(d);
   expect(pixels(d)).toEqual([SEA, LAND, LAND, LAND]);
+});
+
+test("the first region's sea stops at another's ground, and at the pixel beside it: a line of it showed through", () => {
+  // (x 50 to 450: world 1 from x 300)
+  const d = row(SEA, SEA, SEA, SEA, ROAD);
+  ownGround(d, at, 0, 0, worldAt, false);
+  expect(pixels(d)).toEqual([SEA, SEA, LAND, LAND, ROAD]);
+  // and a joined region's own, beside the first's
+  const e = row(SEA, SEA, SEA, SEA, SEA);
+  ownGround(e, at, 0, 1, worldAt, true);
+  expect(pixels(e).slice(3)).toEqual([LAND, SEA]);
 });

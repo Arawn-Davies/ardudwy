@@ -20,7 +20,7 @@ The measure of success is that someone who knows Harlech recognises it.
 | **Gogledd Cymru** | All six counties built: 139,025 tiles of 256 m, 615,000 buildings. Ardudwy has hand-made content; elsewhere it's the land, streets, buildings, traffic and people the data gives |
 | **Y Gororau** | Built: 63,844 tiles, from Newtown and Welshpool to Shrewsbury, Chester and the Wirral. No content of its own yet |
 | **Leicestershire** | Built: 51,920 tiles, 547,000 buildings. The Clock Tower and the city's own mix of house styles; no other content yet |
-| **One map** | Native only: Leicestershire joined on east of Shrewsbury by the A5. The browser still has separate maps with a flight between them |
+| **One map** | In the browser and the native game: Leicestershire joined on east of Shrewsbury by the A5. The Switch still has separate maps with a flight between them. Trains run on the Cambrian line alone |
 | **Buildings and streets** | Scanned brick, stone, render and roofs by place; set-in windows with rooms; kerbs, pavements and markings; interiors by what a building is |
 | **The player** | One continuous MakeHuman body, five builds, both sexes, all clothes cut from it. The crowd still has the older figure |
 | **macOS app** | The best version: the joined map, about 60 fps at 1280 × 720 in Harlech and Welshpool on an M1 Pro |
@@ -141,7 +141,7 @@ and named residents.
 2. **Rebuild time:** a Gogledd Cymru build with nothing changed takes an hour, 39 minutes of it levelling every tile
    across its roads again (`ports/INCREMENTAL.md`).
 3. **Rebuild and bake Leicestershire,** and bake Gogledd Cymru again, with today's code.
-4. **The joined map on the web and the Switch,** and rules by place.
+4. **The joined map on the Switch,** and rules by place.
 5. **Sound** (`docs/superpowers/specs/2026-12-24-audio-design.md`): engines, footsteps, weather and music. Only two
    effects exist today.
 6. **Volumetric clouds** (the one-map design's last section).

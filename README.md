@@ -31,8 +31,8 @@ Leicester. Drive it, fly it, take the train or a boat, or just wander about.
   | Y Gororau (the Marches) | Powys round Newtown and Welshpool, Shropshire to Shrewsbury, Chester and the Wirral | 4,200 km² |
   | Leicestershire | Leicester and its county | 3,400 km² |
 
-  In the native game they're **one map**, side by side and joined by the A5. In the browser they're separate, and you
-  fly between North Wales and Leicestershire.
+  They're **one map**, in the browser and the native game alike, side by side and joined by the A5. Trains run on the
+  Cambrian coast line alone.
 - **Buildings as they are there.** Brick, stone, render, slate and tile by place and age, from real scans; windows set
   into the walls with rooms behind them; kerbs, pavements and road markings. Go in: a surgery has a reception and
   couches, a school has classrooms, a shop has aisles.
@@ -55,7 +55,7 @@ Leicester. Drive it, fly it, take the train or a boat, or just wander about.
 
 | | |
 |---|---|
-| Browser | Gogledd Cymru and Leicestershire, on their own maps |
+| Browser | the whole joined map |
 | macOS app | the whole joined map, and the fastest way to play |
 | Switch (homebrew) | the same game code; not yet tried on a console with the newest maps, buildings and figures ([details](ports/switch/README.md)) |
 | Windows and Linux | the native code is written to build there too (Linux does, in Docker), but Windows isn't checked and nothing is packaged |

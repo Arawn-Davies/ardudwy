@@ -13,10 +13,10 @@ Three maps, all from real ground, roads and buildings:
   the Wirral.
 - **Leicestershire:** Leicester, Loughborough, Hinckley, Melton Mowbray, Market Harborough and the country between.
 
-**In the native game they are one map.** Leicestershire stands just east of Shrewsbury, not at its true distance, and
-the A5 runs across a short stretch of ordinary country between them. You can drive, walk or fly from Harlech to
-Leicester without a break. **In the browser** Gogledd Cymru and Leicestershire are separate maps, and you fly between
-them (see [Going to Leicestershire](#going-to-leicestershire)).
+**They are one map,** in the browser and the native game. Leicestershire stands just east of Shrewsbury, not at its true
+distance, and the A5 runs across a short stretch of ordinary country between them. You can drive, walk or fly from
+Harlech to Leicester without a break (see [Going to Leicestershire](#going-to-leicestershire)). Trains run on the
+Cambrian coast line; the other railways have their tracks, stations and platforms, but no trains yet.
 
 Harlech, its castle, the reservoir and the Ardudwy towns have content of their own: named pubs, Dewi, dialogue, the
 castle's real plan, Llanbedr's traffic. Elsewhere it's what the map gives: streets, buildings, people, traffic, and
@@ -234,11 +234,12 @@ W A S D; let go and you come down. It never runs out, and wearing it, Space catc
 
 ### Going to Leicestershire
 
-- **The native game:** drive or fly east. It's on the same map, past Shrewsbury on the A5.
-- **The browser:** fly past Gogledd Cymru's eastern edge. The screen fades, you cross over the clouds, and you arrive in
-  the air on approach. Fly west out of Leicestershire to come back.
-- **Either:** `tp leics` and `tp harlech` in the console. Your money, health, weapons and clothes are the same
-  everywhere.
+- Drive or fly east. It's on the same map, past Shrewsbury on the A5.
+- Or go straight there: `tp leics` and `tp harlech` in the console, or a double-click on the big map. Somewhere far off,
+  its map loads first, which takes a few seconds.
+- Your money, health, weapons and clothes are the same everywhere. A game saved in Leicestershire when it was a map of
+  its own opens at the same spot on this one.
+- (Before 2026-12-25 the browser had separate maps, with a flight over the clouds between them. The Switch still does.)
 
 ### The map
 
