@@ -2,6 +2,8 @@
 // single way) split into its houses, each with its own door, floor, roof and rooms. The same in both games: the
 // world splits them as it loads, and the bake writes them so for the ports.
 import { region } from "../region/active";
+import { type Job, finish } from "../shared/slices";
+import { cellKey } from "./barriers";
 import { resolvedLook } from "../region/look";
 import { type Building, rectangleOf } from "./buildings";
 
@@ -25,10 +27,15 @@ const HOUSE_DEPTH: [number, number] = resolvedLook(region()).terraceHouse.depth;
  * divides evenly near HOUSE; its door on the row's street side (its mapped door's), off-centre (in mirrored pairs,
  * as terraces are built); its ridge along the row; its id the row's times 100, plus its number.
  */
-export function splitTerraces(buildings: Building[]): Building[] {
+export const splitTerraces = (buildings: Building[]): Building[] => finish(splitTerracesJob(buildings));
+
+/** splitTerraces a few buildings at a time (slices.ts). */
+export function* splitTerracesJob(buildings: Building[]): Job<Building[]> {
   const out: Building[] = [];
-  const inStreet = streetCounter(buildings);
+  const inStreet = yield* streetCounterJob(buildings);
+  let done = 0;
   for (const b of buildings) {
+    if (++done % 100 === 0) yield;
     const houses = split(b, b.kind === "yes" ? inStreet(b) : false);
     if (houses) out.push(...houses);
     else out.push(b);
@@ -42,7 +49,7 @@ export function splitTerraces(buildings: Building[]): Building[] {
  * estate mapped as a few long rows is a street of them; a farmyard's sheds are a house apiece). Its own houses
  * don't count: a long range alone in a field stays whole.
  */
-function streetCounter(buildings: Building[]): (b: Building) => boolean {
+function* streetCounterJob(buildings: Building[]): Job<(b: Building) => boolean> {
   const middle = (b: Building) => {
     let x = 0, z = 0;
     for (let i = 0; i < b.points.length; i += 2) {
@@ -62,11 +69,13 @@ function streetCounter(buildings: Building[]): (b: Building) => boolean {
     }
     return n === 4 && short <= HOUSE_DEPTH[1] ? Math.max(1, Math.round(long / HOUSE)) : 1;
   };
-  const cells = new Map<string, { b: Building; m: number[]; worth: number }[]>();
+  const cells = new Map<number, { b: Building; m: number[]; worth: number }[]>();
   const CELL = 100;
+  let done = 0;
   for (const b of buildings) {
+    if (++done % 200 === 0) yield;
     const m = middle(b);
-    const key = `${Math.floor(m[0] / CELL)},${Math.floor(m[1] / CELL)}`;
+    const key = cellKey(Math.floor(m[0] / CELL), Math.floor(m[1] / CELL));
     (cells.get(key) ?? cells.set(key, []).get(key)!).push({ b, m, worth: worth(b) });
   }
   return (b) => {
@@ -75,7 +84,7 @@ function streetCounter(buildings: Building[]): (b: Building) => boolean {
     let n = 0;
     for (let i = ci - 1; i <= ci + 1; i++)
       for (let j = cj - 1; j <= cj + 1; j++)
-        for (const o of cells.get(`${i},${j}`) ?? []) if (o.b !== b && distanceTo(b.points, o.m[0], o.m[1]) <= NEIGHBOURHOOD) n += o.worth;
+        for (const o of cells.get(cellKey(i, j)) ?? []) if (o.b !== b && distanceTo(b.points, o.m[0], o.m[1]) <= NEIGHBOURHOOD) n += o.worth;
     return n >= STREET;
   };
 }

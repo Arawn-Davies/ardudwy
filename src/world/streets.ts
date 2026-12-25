@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { type Job, batches, finish } from "../shared/slices";
 import { type Road, ROAD_LIFT, surfaceOf, waySections } from "./roads";
 import { skinIndex } from "./skins";
 import { lot } from "./houseStyle";
@@ -42,17 +43,26 @@ export type StreetGround = {
 };
 
 /** What the streets are laid round, indexed once for the whole map. */
-export function streetGround(roads: Road[], buildings: { points: number[]; kind?: string; name?: string }[], inBuilding: (x: number, z: number) => boolean, walls: { points: number[] }[]): StreetGround {
+export const streetGround = (...of: Parameters<typeof streetGroundJob>): StreetGround => finish(streetGroundJob(...of));
+
+/** streetGround a few at a time (slices.ts). */
+export function* streetGroundJob(roads: Road[], buildings: { points: number[]; kind?: string; name?: string }[], inBuilding: (x: number, z: number) => boolean, walls: { points: number[] }[]): Job<StreetGround> {
   const index = new Map<string, Segment[]>(), wallIndex = new Map<string, Segment[]>();
   const add = (to: Map<string, Segment[]>, s: Segment, pad: number) => cellsOf(s, pad, (k) => (to.get(k) ?? to.set(k, []).get(k)!).push(s));
-  roads.forEach((r, road) => {
-    if (surfaceOf(r.kind) === "path" || r.bridge) return;
+  for (let road = 0; road < roads.length; road++) {
+    const r = roads[road];
+    if (road % 100 === 99) yield;
+    if (surfaceOf(r.kind) === "path" || r.bridge) continue;
     for (let i = 0; i + 3 < r.points.length; i += 2) add(index, { ax: r.points[i], az: r.points[i + 1], bx: r.points[i + 2], bz: r.points[i + 3], half: r.width / 2, road }, r.width / 2);
+  }
+  yield* batches(walls, 100, (some) => {
+    for (const w of some) for (let i = 0; i + 3 < w.points.length; i += 2) add(wallIndex, { ax: w.points[i], az: w.points[i + 1], bx: w.points[i + 2], bz: w.points[i + 3], half: 0.3, road: -1 }, 0.3);
   });
-  for (const w of walls) for (let i = 0; i + 3 < w.points.length; i += 2) add(wallIndex, { ax: w.points[i], az: w.points[i + 1], bx: w.points[i + 2], bz: w.points[i + 3], half: 0.3, road: -1 }, 0.3);
   // (houses by a coarser grid: a sixteen-metre cell with one in it, and those round it)
   const houses = new Map<string, number>(), shops = new Map<string, number>();
+  let done = 0;
   for (const b of buildings) {
+    if (++done % 500 === 0) yield;
     const k = `${Math.floor(b.points[0] / CELL)},${Math.floor(b.points[1] / CELL)}`;
     houses.set(k, (houses.get(k) ?? 0) + 1);
     if (/^(retail|commercial|shop|office|pub|hotel)$/.test(b.kind ?? "")) shops.set(`${Math.floor(b.points[0] / 64)},${Math.floor(b.points[1] / 64)}`, (shops.get(`${Math.floor(b.points[0] / 64)},${Math.floor(b.points[1] / 64)}`) ?? 0) + 1);

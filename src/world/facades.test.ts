@@ -1,3 +1,4 @@
+import type { Building } from "./buildings";
 import * as THREE from "three";
 import { describe, expect, it, test } from "vitest";
 import { STEP_RISE, buildFacadeGeometries, doorSteps } from "./facades";
@@ -212,4 +213,22 @@ test("garden doors replace only ground floor windows and have their own steps", 
   const steps = doorSteps(b,flat);
   expect(steps.some(s=>s.points[3]<0 || s.points[5]<0)).toBe(true);
   expect(steps.some(s=>s.points[3]>10 || s.points[5]>10)).toBe(true);
+});
+
+test("a building's doors, found without laying out its windows, are the ones its whole front has", async () => {
+  const { doorsOf, facadeLayout } = await import("./facades");
+  const slope = (x: number, z: number) => x * 0.1 + z * 0.05;
+  const box = (w: number, d: number) => [0, 0, w, 0, w, d, 0, d];
+  const list = [
+    { id: 7, base: 0, top: 6, kind: "house", points: box(9, 7), door: [4, 0] },
+    { id: 8, base: 0, top: 24, kind: "retail", points: box(60, 40), door: [30, 40] },
+    { id: 9, base: 0, top: 6, kind: "terrace", points: box(5, 9), door: [2.5, 0], floor: 0.4 },
+    { id: 10, base: 0, top: 6, kind: "yes", points: box(9, 7) }, // (none mapped)
+    { id: 11, base: 0, top: 6, kind: "roof", points: box(9, 7), door: [4, 0] }, // (a canopy)
+  ] as Building[];
+  for (const b of list) {
+    const { door, rear } = facadeLayout(b, slope);
+    expect(doorsOf(b, slope)).toEqual({ door, rear });
+  }
+  expect(doorsOf(list[1], slope).door).toBeDefined();
 });
