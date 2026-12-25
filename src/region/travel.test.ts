@@ -1,4 +1,6 @@
 import { expect, test } from "vitest";
+import { homeField } from "../air/homeField";
+import type { Airfield } from "../world/world";
 import { startRegion } from "./active";
 import { type Neighbour, approach, carried, carry, leaving } from "./travel";
 
@@ -38,6 +40,27 @@ test("how you arrive is taken up only by where you're going, and soon (all else 
   expect(carried("not json", "leicestershire", now)).toBeUndefined();
   expect(carried(null, "leicestershire", now)).toBeUndefined();
   expect(carried(JSON.stringify({ to: "leicestershire", at: now, kind: "light", out: "far" }), "leicestershire", now)).toBeUndefined();
+});
+
+test("where a region's many airfields are mapped, the one you're flying to is handed over with you", () => {
+  const going = { from: "gogledd-cymru", to: "leicestershire", kind: "light", out: 6000, height: 450, by: { x: -14600, z: -16150 } };
+  expect(carried(carry(going, 1000), "leicestershire", 2000)).toEqual(going);
+  expect(carried(JSON.stringify({ ...going, by: { x: "far" }, at: 1000 }), "leicestershire", 2000)).toBeUndefined();
+});
+
+test("flying east says East Midlands, and lines you up on its runway, not the longest in the county", async () => {
+  const { gogleddCymru } = await import("../../regions/gogledd-cymru");
+  const { arrive } = gogleddCymru.neighbours![0];
+  const eastMidlands = [-16081, -16094, -13191, -16208], bruntingthorpe = [-2201, 22346, 267, 20630];
+  const field = { runways: [{ points: bruntingthorpe }, { points: eastMidlands }], taxiways: [], aprons: [], hangars: [] } as unknown as Airfield;
+  const a = approach(homeField(field, arrive.by!).runways, arrive.out, arrive.height)!;
+  expect(a.x).toBeLessThan(-22000);
+  expect(Math.abs(a.z - -15860)).toBeLessThan(50);
+});
+
+test("flying west is to Harlech", async () => {
+  const { leicestershire } = await import("../../regions/leicestershire");
+  expect(leicestershire.neighbours![0].scene).toEqual({ en: "Flying west, to Harlech", cy: "Hedfan i'r gorllewin, i Harlech" });
 });
 
 test("the game opens in the region it was saved in, unless the address says where", () => {

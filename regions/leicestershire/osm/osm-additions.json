@@ -1,0 +1,50 @@
+{
+ "about": "Made by scripts/join-roads.py: the roads carried over the edge y-gororau shares with leicestershire, which nothing real joins",
+ "crs": "EPSG:27700",
+ "ways": [
+  {
+   "id": -1000,
+   "points": [
+    [
+     429760.38,
+     298318.2
+    ],
+    [
+     429778.95,
+     298311.35
+    ],
+    [
+     429797.43,
+     298304.19
+    ],
+    [
+     429815.84,
+     298296.72
+    ],
+    [
+     429834.15,
+     298288.93
+    ],
+    [
+     429852.38,
+     298280.81
+    ],
+    [
+     429870.51,
+     298272.35
+    ],
+    [
+     429888.56,
+     298263.56
+    ]
+   ],
+   "tags": {
+    "highway": "trunk",
+    "ref": "A5",
+    "name": "Watling Street",
+    "lanes": "2"
+   }
+  }
+ ],
+ "places": []
+}

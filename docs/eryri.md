@@ -9,7 +9,7 @@ It isn't part of a preset, as the frame rate limit isn't.
 
 ## Where it came from
 
-ERYRI was a fork of Ardudwy: one commit, `f60f31f`, on Ardudwy's `3efaee1`. Ardudwy has 37 commits since then.
+ERYRI was a fork of Ardudwy: one commit, `f60f31f`, on Ardudwy's `3efaee1`.
 The fork changed 71 files (+1396/−225). Only its rendering was ported, and Ardudwy's side won wherever the two met.
 
 | ERYRI change | Ported | Where |
@@ -22,7 +22,7 @@ The fork changed 71 files (+1396/−225). Only its rendering was ported, and Ard
 | Clouds driven by the weather, drifting | yes | `src/render/atmosphere.ts`, `src/main.ts` |
 | PCF shadows with a radius, smaller normal bias; sky fill balance | yes | `src/render/atmosphere.ts` |
 | Wet roads in rain | yes | `world.setRoadWetness` |
-| Shaped people: lathe limbs and jacket, face, hair, shoes, hands, crowd details | yes | `src/npc/human.ts`, `src/npc/wardrobe.ts` |
+| Shaped people: lathe limbs and jacket, face, hair, shoes, hands, crowd details | yes, for the crowd. The player now has a body of their own in both renderers (`src/npc/body.ts`) | `src/npc/human.ts`, `src/npc/wardrobe.ts` |
 | Tide (`tideHeight`) | no | It raises the flood level, which is world state shared by both renderers |
 | Combat arm animations, police patrol, vehicle audio, cheats, missions, new weapons, flight and controls changes | no | Gameplay |
 | Opening camera, start position, start time, title, README, package name | no | Branding and gameplay |
@@ -98,6 +98,8 @@ They add about 112 MB to `public/textures`, which the web build copies. They're 
 
 ## Measured (headless Chrome, M1 Pro, 1920×1080, high preset, 14:00, clear)
 
+Measured 2026-12-22, before the scanned buildings went in.
+
 | View | Classic | ERYRI |
 | --- | --- | --- |
 | Harlech Castle (45 m up) | 43 fps, 6.17M tris, 1490 draws | 41 fps, 6.17M tris, 1490 draws |
@@ -113,14 +115,14 @@ quality and 42 MB at a quarter.
 
 ERYRI's commit didn't have these, so they aren't here either:
 
-- high-resolution photographic materials beyond the six scans: buildings' walls and roofs use the stone and slate
-  scans, and there are no per-material ambient occlusion maps beyond the packed one;
+- photographic materials of its own beyond the six scans. (buildings and streets have since got scanned brick, stone,
+  render and roofs in both renderers: `src/world/skins.ts`);
 - grass that moves in the wind beyond the near ring of tufts;
 - improved ferns and hedgerows (hedges only change material);
 - cinematic exposure or tone mapping (both renderers use ACES at 0.9);
 - atmospheric perspective beyond the existing fog;
 - better weather, rain, sunsets, ocean reflections, wet surfaces other than paved roads, or night lighting;
-- better NPC faces and clothing beyond the shaped figure and its details.
+- better faces and clothing for the crowd beyond the shaped figure and its details.
 
 ## Known limitations
 

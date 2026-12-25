@@ -71,3 +71,24 @@ export function bikesByRoad(roads: Road[], perKm: number, seed: number): (Bike &
   }
   return out;
 }
+
+/** A bicycle or motorbike left at speed: `slide` its velocity (m/s) and how fast it's spinning. */
+export type LeftBike = { x: number; z: number; heading: number; mesh: { position: { set(x: number, y: number, z: number): unknown }; rotation: { set(x: number, y: number, z: number): unknown } }; slide?: { vx: number; vz: number; spin: number; down: number } };
+const SCRAPE = 5.5; // m/s² it slows by on its side
+
+/** It goes down on its side and slides on without you, turning as it goes, till it stops or meets something. */
+export function slideBike(b: LeftBike, dt: number, ground: (x: number, z: number) => number, solid: (x: number, z: number) => { x: number; z: number }): void {
+  const s = b.slide;
+  if (!s) return;
+  const v = Math.hypot(s.vx, s.vz), slow = Math.min(v, SCRAPE * dt);
+  if (v > 1e-6) (s.vx -= (s.vx / v) * slow), (s.vz -= (s.vz / v) * slow);
+  const x = b.x + s.vx * dt, z = b.z + s.vz * dt, c = solid(x, z);
+  if (Math.hypot(c.x - x, c.z - z) > 1e-3) (s.vx *= -0.2), (s.vz *= -0.2);
+  b.x = c.x;
+  b.z = c.z;
+  s.down = Math.min(1, s.down + 3.5 * dt);
+  b.heading += s.spin * Math.min(1, v / 8) * dt;
+  b.mesh.position.set(b.x, ground(b.x, b.z) + 0.2 * s.down, b.z);
+  b.mesh.rotation.set(0, b.heading, 0.25 + 1.2 * s.down);
+  if (v < 0.05 && s.down === 1) b.slide = undefined;
+}

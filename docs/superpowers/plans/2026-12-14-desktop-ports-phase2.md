@@ -1,5 +1,7 @@
 # Desktop ports, phase 2: ANGLE on the Mac, and the web game's materials
 
+> **Status, 2026-12-25:** Done (#25), 2026-12-15. Its boxes were never ticked as the work went in.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** The Mac game runs on ANGLE (Metal) shipped inside the app, and its ground, roads, walls, roofs,

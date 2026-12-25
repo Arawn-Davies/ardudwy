@@ -71,3 +71,12 @@ test("arms alternate, elbows pump more at speed and reset when seated",()=>{
   f.seat();
   expect(left.rotation.x).toBe(0);
 });
+
+test("looking round stood still doesn't turn you; setting off, you turn to where the view points", () => {
+  const figure = buildHumanFigure(4242, true, true), move = createLocomotion(figure);
+  move(0, 0, 1 / 60, 0, false, 0);
+  for (let i = 1; i <= 60; i++) move(0, 0, 1 / 60, 0, false, i / 30);
+  expect(figure.group.rotation.y).toBeCloseTo(0);
+  for (let i = 0; i < 30; i++) move((-Math.sin(2) * 2.5) / 60, (-Math.cos(2) * 2.5) / 60, 1 / 60, 0, false, 2);
+  expect(figure.group.rotation.y).toBeCloseTo(2, 1);
+});

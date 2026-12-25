@@ -1,7 +1,11 @@
 # The Switch port (homebrew)
 
 A native build for a Switch running homebrew (the Homebrew Menu). It's the same game as the browser
-version: the same world, and the same rules run in QuickJS. See `ports/README.md`.
+version, its rules run in QuickJS. See `ports/README.md`.
+
+**State, 2026-12-25:** it builds in CI, but nothing since the counties, the new buildings and the new player's body went
+in has been tried on a console. Memory, frame rate and the time it takes to bend the new body on its CPU are unknown. It
+plays Gogledd Cymru alone, not the joined map. It stays offline: no network features.
 
 ## Build
 
@@ -11,7 +15,7 @@ ports/switch/build.sh   # ports/switch/out/ardudwy.nro (and ardudwy.elf, its sym
 
 This builds in Docker with devkitPro's toolchain (libnx, SDL2, Mesa). It bakes the world first if it
 has changed (`ports/bake.sh`), renders the sound effects, and repacks the `.nro` every time. CI builds
-the `.nro` on every pull request too (the "Switch port (.nro)" job, artifact `ardudwy-nro`), without
+the `.nro` on every pull request too (the "Switch port (.nro)" job, artifact `annwn-nro`), without
 the world.
 
 ## Put it on the SD card
@@ -52,15 +56,19 @@ Controller.
 | L (hold) | the weapon wheel (time slows): right stick points, D-pad changes the weapon |
 | D-pad left / right | the previous or next weapon |
 | R | choose what to take |
-| X | take it, on foot, driving or flying (on foot with a gun in hand: reload, unless R has just chosen) |
+| X | take it, on foot or driving (on foot with a gun in hand: reload, unless R has just chosen) |
+| X / R (flying) | landing gear up or down / a jump jet's hover or jet mode |
 | ZR / ZL (driving) | accelerate / brake and reverse |
 | Left stick (driving) | steer; A: handbrake |
 | ZR / ZL (flying) | throttle up / down |
 | Left stick (flying) | back lifts the nose; left and right roll |
-| Y (flying) | climb out, or bail out in the air; again, cut the parachute away |
+| Y (flying) | climb out, or bail out if it's moving, in the air or on the ground; under a parachute, cut it away |
+| A (falling after bailing out) | open the parachute (it opens itself in the end) |
+| Y (moving, in a car or on a bike) | jump out: you're thrown clear |
 | R-stick click | bring your car to the nearest road (in it: out you get; on a bike: off it first); a written-off car: the garage's offer |
 | D-pad up | the large map: left stick moves it, D-pad left / right zoom, A back to you, X go there, B close |
 | D-pad down | the timetable for the nearest station or bus stop |
+| Jetpack | on and off in God Mode; hold A to rise, left stick to steer |
 | − | fly freely; again, walk from right there |
 | A / B (flying freely) | up / down; L-stick click: fast |
 | + | the pause menu (Options, God Mode, Command console…, Controls, About, Quit) |

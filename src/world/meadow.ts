@@ -3,7 +3,7 @@ import { seeded, windTime } from "./grove";
 
 const CELL = 8;
 const density: Record<string, number> = {
-  field: 1, grass: 0.85, gardens: 0.55, fairway: 0.22, heath: 1.3, woodland: 0.65, marsh: 1.6,
+  field: 1, grass: 0.4, gardens: 0.2, fairway: 0.14, heath: 1.3, woodland: 0.65, marsh: 1.6,
 };
 
 /** A tuft of tapered, arching blades. The root stays anchored as gusts pass. */

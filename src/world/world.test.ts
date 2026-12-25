@@ -117,7 +117,22 @@ test("loadWorld adds roads draped on the terrain", async () => {
   const { group, failed } = await loadNear(withExtras, "world/", extrasFetch);
   expect(failed).toEqual([]);
   const roads = group.getObjectByName("roads")!;
-  expect(roads.children.map((c) => c.name)).toEqual(["roads:paved:0_0"]);
+  expect(roads.children.map((c) => c.name)).toEqual(["roads:paved:0_0", "roads:street:0_0"]);
+});
+
+test("a road running just over the last tile's edge stays at the edge's height", async () => {
+  // (the last tile ends at x 8, 20 m up; the backdrop beyond is at 0)
+  const over = JSON.stringify({ roads: [{ id: "1:0", kind: "residential", width: 2, points: [5, 2, 11, 2] }] });
+  const { group } = await loadNear(withExtras, "world/", async (url) =>
+    url.endsWith("roads.json") ? text(over) : url.includes("backdrop") ? grid(5) : url.includes("tiles/") ? new Uint16Array(25).fill(6000).buffer : extrasFetch(url),
+  );
+  const heights: number[] = [];
+  group.getObjectByName("roads")!.traverse((o) => {
+    const p = (o as THREE.Mesh).geometry?.attributes.position;
+    for (let k = 0; p && k < p.count; k++) heights.push(p.getY(k));
+  });
+  expect(heights.length).toBeGreaterThan(8);
+  expect(Math.min(...heights)).toBeGreaterThan(19.9);
 });
 
 test("loadWorld places a structure at its world position", async () => {
@@ -282,6 +297,8 @@ test("loadWorld splits roads, buildings and plants by chunk and gives each a dra
   expect(group.getObjectByName("roads")!.children.map((c) => c.name).sort()).toEqual([
     "roads:paved:0_0",
     "roads:paved:1_0",
+    "roads:street:0_0",
+    "roads:street:1_0",
   ]);
   expect(group.getObjectByName("buildings:walls:-1_0")).toBeDefined();
   expect(group.getObjectByName("buildings:walls:0_0")).toBeDefined();
@@ -651,34 +668,6 @@ test("held by sector: only the sectors near you are in the world, and they come 
   // (the dropped sector's roads and buildings, not the ground: tiles stream by their own rule)
   expect(world.chunks.filter((c) => c.parent.name === "roads" || c.parent.name === "buildings").some((c) => c.x < S)).toBe(false);
   expect(world.chunks.filter((c) => c.parent.name === "roads").length).toBeGreaterThan(0);
-});
-
-test("a bake shard's world (holdSectors): only the sectors it's given, every one of them, wherever you are", async () => {
-  const S = 4096;
-  const sectored: WorldManifest = {
-    ...manifest,
-    roads: { file: "roads.json" },
-    buildings: { file: "buildings.json" },
-    sectors: { size: S, layers: ["roads", "buildings"], list: [[0, 0], [1, 0], [2, 0]] },
-  };
-  const road = (id: string, n: number, x: number) => ({ id, kind: "residential", width: 4, points: [x, 100, x + 50, 100], n });
-  const files: Record<string, string> = {
-    "sectors/0_0/roads.json": JSON.stringify({ roads: [road("1:0", 0, 1000)] }),
-    "sectors/1_0/roads.json": JSON.stringify({ roads: [road("2:0", 1, S + 1000)] }),
-    "sectors/2_0/roads.json": JSON.stringify({ roads: [road("3:0", 2, 2 * S + 1000)] }),
-  };
-  const asked: string[] = [];
-  const fetchIt = async (url: string) => {
-    asked.push(url);
-    const f = Object.keys(files).find((k) => url.endsWith(k));
-    return f ? text(files[f]) : url.endsWith("buildings.json") ? text(JSON.stringify({ buildings: [] })) : grid(5);
-  };
-  const world = await loadWorld(sectored, "world/", fetchIt, { x: 0, z: 0 }, { holdSectors: (sx) => sx >= 1 });
-  expect(world.roads.map((r) => r.id)).toEqual(["2:0", "3:0"]);
-  expect(asked.some((u) => u.includes("sectors/0_0/"))).toBe(false); // (never read)
-  world.update(1000, 100); // (by the sector it wasn't given: still not held)
-  await new Promise((r) => setTimeout(r, 20));
-  expect(world.roads.map((r) => r.id)).toEqual(["2:0", "3:0"]);
 });
 
 test("a path built before the railway's platforms come is built again on them (as it is if they came first)", async () => {

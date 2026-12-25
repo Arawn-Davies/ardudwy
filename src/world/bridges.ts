@@ -1,3 +1,4 @@
+import { batches, finish, type Job } from "../shared/slices";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
@@ -133,9 +134,10 @@ export function buildSurface(lines: BridgeLine[], height: (x: number, z: number)
   return indexed(segments);
 }
 
-function indexed(segments: Segment[]): Bridges {
+const indexed = (segments: Segment[]): Bridges => finish(indexedJob(segments));
+function* indexedJob(segments: Segment[]): Job<Bridges> {
   const cells = new Map<string, Segment[]>();
-  for (const s of segments) {
+  const file = (s: Segment) => {
     const x0 = Math.floor((Math.min(s.ax, s.bx) - s.half) / CELL), x1 = Math.floor((Math.max(s.ax, s.bx) + s.half) / CELL);
     const z0 = Math.floor((Math.min(s.az, s.bz) - s.half) / CELL), z1 = Math.floor((Math.max(s.az, s.bz) + s.half) / CELL);
     for (let i = x0; i <= x1; i++)
@@ -145,13 +147,22 @@ function indexed(segments: Segment[]): Bridges {
         if (list) list.push(s);
         else cells.set(key, [s]);
       }
-  }
+  };
+  yield* batches(segments, 200, (some) => some.forEach(file));
   return { segments, cells, cell: CELL };
 }
 
+const lastCell = new WeakMap<Bridges, { i: number; j: number; list: Bridges["cells"] extends Map<string, infer L> ? L | undefined : never }>();
+
 /** The deck's height at (x, z), or undefined off every bridge. */
 export function deckAt(b: Bridges, x: number, z: number): number | undefined {
-  const list = b.cells.get(`${Math.floor(x / b.cell)}_${Math.floor(z / b.cell)}`);
+  // (the cell asked for last, kept with the bridges: asked along a line or over a grid it's nearly always the same one,
+  // and its key made of text each time was a sixth of the whole native bake)
+  const i = Math.floor(x / b.cell), j = Math.floor(z / b.cell);
+  let at = lastCell.get(b);
+  if (!at) lastCell.set(b, (at = { i: NaN, j: NaN, list: undefined }));
+  if (at.i !== i || at.j !== j) (at.i = i), (at.j = j), (at.list = b.cells.get(`${i}_${j}`));
+  const list = at.list;
   if (!list) return undefined;
   let best: number | undefined;
   let bestD = Infinity;
@@ -201,14 +212,19 @@ export function decksToJson(d: Decks): Record<string, number[]> {
 }
 
 /** The decks back from decksToJson's JSON. */
-export function decksFromJson(j: Record<string, number[]>): Decks {
+export const decksFromJson = (j: Record<string, number[]>): Decks => finish(decksJob(j));
+/** decksFromJson a few decks at a time (slices.ts). */
+export function* decksJob(j: Record<string, number[]>): Job<Decks> {
   const out: Decks = {};
   for (const k of ["road", "rail", "platforms", "level"] as const) {
     const v = j?.[k];
     if (!Array.isArray(v)) continue;
     const segments: Segment[] = [];
-    for (let i = 0; i + 6 < v.length; i += 7) segments.push({ ax: v[i], az: v[i + 1], bx: v[i + 2], bz: v[i + 3], ya: v[i + 4], yb: v[i + 5], half: v[i + 6] });
-    out[k] = indexed(segments);
+    for (let i = 0; i + 6 < v.length; i += 7) {
+      if (i && i % 3500 === 0) yield;
+      segments.push({ ax: v[i], az: v[i + 1], bx: v[i + 2], bz: v[i + 3], ya: v[i + 4], yb: v[i + 5], half: v[i + 6] });
+    }
+    out[k] = yield* indexedJob(segments);
   }
   return out;
 }

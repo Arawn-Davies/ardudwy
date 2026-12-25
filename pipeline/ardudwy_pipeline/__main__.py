@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .build import build_world
 from .config import WorldConfig, load_config
+from .ease import write_ease
 from .fetch import build_vrt, fetch, load_sources, terrain50_members
 from .grid import slice_tiles
 from .terrain import tile_void_percent
@@ -98,6 +99,7 @@ def cmd_build() -> None:
     sources = load_sources(_sources())
     osm = next((Path(s.url) for s in sources if s.kind == "osm"), None)
     dsm = _vrt("dsm") if any(s.kind == "dsm" for s in sources) else None
+    write_ease(cfg, _vrt("dtm"), _vrt("terrain50"), world_out)
     build_world(cfg, _vrt("dtm"), _vrt("terrain50"), sources, _out(), osm=osm, dsm=dsm, cache=CACHE / "tiles")
     print(f"built {len(slice_tiles(cfg))} tiles into {_out()}")
     # and what's made from the same snapshot and origin, made again with them (carried over, they could be a
@@ -145,12 +147,15 @@ def cmd_refresh_osm() -> None:
     keep = CACHE / "osm-pieces" / REGION
     extract = os.environ.get("ARDUDWY_OSM_EXTRACT")
     if extract:
-        # read from a local extract (Geofabrik's): the same boxes, the same answer, in minutes not hours
-        from .osm_extract import extract_elements, extract_timestamp
+        # read from local extracts (Geofabrik's; several, for a map over a border, with ":" between): the same
+        # boxes, the same answer, in minutes not hours
+        from .osm_extract import extract_timestamp, extracts_elements
+
+        pbfs = [Path(p) for p in extract.split(":")]
 
         boxes = [(w, s, e, n) for s, w, n, e in (osm.bbox_lonlat(b) for b in osm.area_coverages(cfg))]
-        raw = extract_elements(Path(extract), boxes)
-        raw["osm3s"] = {"timestamp_osm_base": extract_timestamp(Path(extract))}
+        raw = extracts_elements(pbfs, boxes)
+        raw["osm3s"] = {"timestamp_osm_base": min(extract_timestamp(p) for p in pbfs)}
         keep.mkdir(parents=True, exist_ok=True)
     else:
         raw = osm.merge_responses(osm.fetch_areas(osm.area_coverages(cfg), keep))

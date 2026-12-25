@@ -4,6 +4,8 @@ import { SUBSTANCES, type SubstanceId, findSubstance, substance } from "../items
 import { clockText } from "../world/sky";
 import { COMMANDS, parseCommand } from "./commands";
 
+/** What `spawn` (and God Mode) puts beside you, or, the jetpack, on you. */
+export type SpawnKind = "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "vtol" | "bike" | "motorbike" | "jetpack";
 export type DisasterKind = "surge" | "earthquake" | "gale";
 type Spot = { name: string; x: number; z: number };
 
@@ -17,7 +19,7 @@ export type CommandDeps = {
   teleport: (x: number, z: number) => void;
   /** The places you can go by name (towns, villages, stations, the airfield). */
   spots: () => Spot[];
-  spawn?: (kind: "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "vtol" | "bike" | "motorbike") => string;
+  spawn?: (kind: SpawnKind) => string;
   combat: {
     give(id: string): boolean;
     equip(id: string): unknown;
@@ -74,17 +76,17 @@ export function runCommand(line: string, d: CommandDeps): string[] {
         spots.find((p) => p.name.toLowerCase().includes(want));
       if (!hit) return [`! Nowhere called "${c.args.join(" ")}".`];
       d.teleport(hit.x, hit.z);
-      return [`You arrive at ${hit.name}.`];
+      return [`Arrived at ${hit.name}`];
     }
     case "spawn":
       if (!d.spawn) return ["! Nothing to spawn here."];
-      return a0 === "car" || a0 === "plane" || a0 === "jet" || a0 === "widebody" || a0 === "fighter" || a0 === "jumpjet" || a0 === "vtol" || a0 === "bike" || a0 === "motorbike" ? [d.spawn(a0)] : ["! spawn car|plane|jet|widebody|fighter|vtol|jumpjet|bike|motorbike"];
+      return a0 === "car" || a0 === "plane" || a0 === "jet" || a0 === "widebody" || a0 === "fighter" || a0 === "jumpjet" || a0 === "vtol" || a0 === "bike" || a0 === "motorbike" || a0 === "jetpack" ? [d.spawn(a0)] : ["! spawn car|plane|jet|widebody|fighter|vtol|jumpjet|bike|motorbike|jetpack"];
     case "give": {
       if (!a0) return ["! give <weapon>|all|ammo|<drug> [n]|drugs"]; // (an empty name matches every weapon)
       // substances: give drugs (five of each), or give <substance> [how many]
       if (a0 === "drugs") {
         for (const sub of SUBSTANCES) d.habit.stash[sub.id] += 5;
-        return ["Five of everything."];
+        return ["Five of everything"];
       }
       const sub = a0 ? findSubstance(a0) : undefined;
       if (sub) {
@@ -94,7 +96,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       }
       if (a0 === "all") {
         for (const w of WEAPONS) d.combat.give(w.id);
-        return ["Every weapon, and ammo for the guns."];
+        return ["All weapons"];
       }
       if (a0 === "ammo") {
         d.combat.give(d.combat.current().id);

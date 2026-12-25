@@ -25,7 +25,7 @@ test("the gate is locked to start with; E unlocks, opens, shuts and locks it in 
   expect(g.open).toBe(true);
   expect(operateGate(g)).toMatch(/shut|close/i);
   expect(g.open).toBe(false);
-  expect(gateHint(g)).toMatch(/lock the gate/i);
+  expect(gateHint(g)).toMatch(/: lock gate/i);
   expect(operateGate(g)).toMatch(/lock/i);
   expect(g).toMatchObject({ locked: true, open: false });
 });

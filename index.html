@@ -15,7 +15,11 @@
       #splash .bar { width: min(52vmin, 380px); height: 6px; margin-top: 28px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; }
       #splash .bar div { width: 0; height: 100%; background: #c8102e; transition: width .35s; }
       #splash-line { margin-top: 14px; font: 500 14px/1.3 system-ui, sans-serif; color: #e8dccf; min-height: 1.3em; text-align: center; max-width: 90vw; }
+      /* flying in from another region: the dusk it left in, till the game draws the flight on (ui/crossingScene.ts) */
+      .flying body { background: linear-gradient(#0b1530, #3a3f6b 55%, #d9824a 75%, #f3c27a); }
+      .flying #splash { visibility: hidden; }
     </style>
+    <script>try { if (sessionStorage.getItem("ardudwy.flight")) document.documentElement.classList.add("flying"); } catch {}</script>
   </head>
   <body>
     <canvas id="view"></canvas>

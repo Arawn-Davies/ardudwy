@@ -72,7 +72,21 @@ App::App(const AppConfig& cfg) {
   const std::string storedLang = script_->loadSettings();
   const std::string lang = cfg.langGiven ? cfg.lang : storedLang;
   stage(0.02f);
-  pack_ = std::make_unique<Pack>(cfg.worldDir, [&](float part) { stage(0.02f + part * 0.20f); });
+  worlds_ = {{cfg.worldDir}};
+  // (joined.json: the worlds beside this one, each its folder from here and how far it's moved)
+  nlohmann::json counties = nlohmann::json::array();
+  if (const auto joins = nlohmann::json::parse(readText(cfg.worldDir + "joined.json"), nullptr, false); joins.is_array())
+    for (const auto& j : joins) {
+      const std::string dir = cfg.worldDir + j.at("dir").get<std::string>();
+      if (std::FILE* there = openFile(dir + "pack.json", "rb")) {
+        std::fclose(there);
+        worlds_.push_back({dir, j.at("x").get<float>(), j.at("z").get<float>(), j.value("backdrop", true)});
+        if (j.contains("region")) counties.push_back({{"region", j["region"]}, {"x", j["x"]}, {"z", j["z"]}});
+      } else
+        std::printf("joined: %s isn't here\n", dir.c_str());
+    }
+  script_->setJoins(counties.dump());
+  pack_ = std::make_unique<Pack>(worlds_, [&](float part) { stage(0.02f + part * 0.20f); });
   stage(0.22f);
   // the look comes from the web game's own code, through the bundle
   paleWalls_ = cfg.region == "leicestershire";
@@ -91,7 +105,18 @@ App::App(const AppConfig& cfg) {
     railProfile_.emplace_back(p.at(0).get<float>(),p.at(2).get<float>(),p.at(1).get<float>());
   sectored_ = pack_->sectored();
   if (sectored_) {
-    std::printf("sectors: %d in the world\n", script_->setSectors(readText(cfg.worldDir + "sectors.json"), SECTOR_RADIUS));
+    // (named as src/world/joined.ts names them: a square an earlier world has too, with this world's number after)
+    for (size_t k = 0; k < worlds_.size(); k++) {
+      const auto own = nlohmann::json::parse(readText(worlds_[k].dir + "sectors.json"));
+      const float size = own.at("size").get<float>();
+      for (const auto& c : own.at("list")) {
+        const int a = c[0].get<int>(), b = c[1].get<int>();
+        std::string key = std::to_string(a + int(std::lround(worlds_[k].x / size))) + "_" + std::to_string(b + int(std::lround(worlds_[k].z / size)));
+        if (sectorFrom_.count(key)) key += "_" + std::to_string(k);
+        sectorFrom_[key] = {int(k), std::to_string(a) + "_" + std::to_string(b)};
+      }
+    }
+    std::printf("sectors: %d in the world\n", script_->setSectors(joinedText("sectors"), SECTOR_RADIUS));
     holdSectors(regionX, regionZ, true);
     stage(0.48f);
   } else {
@@ -99,10 +124,11 @@ App::App(const AppConfig& cfg) {
     const std::string decks = readText(cfg.worldDir + "decks.json");
     if (!decks.empty()) script_->setDecks(decks);
   }
-  script_->createPlayer(regionX, regionZ, readText(cfg.worldDir + "places.json"), lang);
+  const std::string places = joinedText("places");
+  script_->createPlayer(regionX, regionZ, places, lang);
   // the places, for naming on the large map
   {
-    const nlohmann::json pj = nlohmann::json::parse(readText(cfg.worldDir + "places.json"), nullptr, false);
+    const nlohmann::json pj = nlohmann::json::parse(places, nullptr, false);
     if (pj.is_object() && pj.contains("streets") && pj["streets"].is_array())
       for (const auto& p : pj["streets"])
         if (p.is_object() && p.contains("name") && p.contains("x") && p.contains("z"))
@@ -130,9 +156,9 @@ App::App(const AppConfig& cfg) {
   }
   stage(0.7f);
   // Llanbedr airfield, for its aircraft (read before the town, which makes them)
-  if (const std::string af = readText(cfg.worldDir + "airfield.json"); !af.empty()) std::printf("airfield: %d runways\n", script_->setAirfield(af));
+  if (const std::string af = joinedText("airfield"); !af.empty()) std::printf("airfield: %d runways\n", script_->setAirfield(af));
   // the lakes and the reservoir (where cars stop; the reservoir's private land), read before the town
-  if (const std::string wj = readText(cfg.worldDir + "water.json"); !wj.empty()) std::printf("water: %d bodies\n", script_->setWater(wj));
+  if (const std::string wj = joinedText("water"); !wj.empty()) std::printf("water: %d bodies\n", script_->setWater(wj));
   // the people and the traffic: the web game's own, near you
   // the buildings first: the town puts packets inside them (and names the pubs)
   if (!sectored_)
@@ -163,23 +189,38 @@ App::App(const AppConfig& cfg) {
       if (script_->arrive(text)) {
         std::printf("travel: arrived from another region\n");
         fade_ = 1;  // (in from black: you were faded out leaving the other)
+        if (cfg.flight.scene > 0) crossing_ = cfg.flight, crossing_.black = 0;  // (or down out of the clouds, flown in one go)
       }
     }
   }
   if (sectored_) holdSectors(startX, startZ, true);  // (where the game carries on: its sectors before the first frame)
+#ifndef __SWITCH__
+  // (left to itself, the script's heap was gone through whole each time it grew by half, as squares of the map came in:
+  // 180 ms, and nothing found to clear. What's let go of is freed as it goes; this is only for what goes round in circles)
+  script_->cleanUpAt(size_t(2) << 30);
+#endif
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
-  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL") + "\n" + script_->text("GRASS_LIGHT_GLSL"));
+  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL") + "\n" + script_->text("GRASS_LIGHT_GLSL") + "\n" + script_->text("SURFACE_GLSL"));
 #ifdef ARDUDWY_LOOKS
   // what the surfaces are made of (the web game's photos and details), where this build draws them
   looks_ = std::make_unique<Looks>(cfg.worldDir);
+  skinsDir_ = worlds_[0].dir;  // (the first of the joined worlds baked with them: one from before draws plain)
+  for (const auto& w : worlds_)
+    if (std::FILE* there = openFile(w.dir + "textures/skins/plastered_wall/color.jpg", "rb")) {
+      std::fclose(there);
+      skinsDir_ = w.dir;
+      break;
+    }
+  skins_ = std::make_unique<Skins>(skinsDir_, script_->text("SKIN_TABLE"), 512);
+  looks_->setSkins(skins_.get());
   renderer_->setLooks(looks_.get());
   applyVideo();  // (ERYRI, if that's what was chosen last time)
 #endif
   stage(0.89f);
   sea_.upload(seaMesh(45000, seaLevel_));
   text_ = std::make_unique<Text>(cfg.fontFile);
-  map_ = std::make_unique<MapView>(cfg.worldDir);
+  map_ = std::make_unique<MapView>(worlds_, [this](float x, float z) { return pack_->worldAt(x, z); });
 
   // what's always there (the coarse ground everywhere, the backdrop, water) and the chunks round the
   // start, read before play so you never stand in an empty world
@@ -261,6 +302,7 @@ void App::applyVideo() {
   auto classic = [&](const std::string& reason) {
     renderer_->useEryri(false, why);
     renderer_->setLooks(looks_.get());
+    eryriSkins_.reset();
     eryriLooks_.reset();  // (its scans' graphics memory given back)
     eryriOn_ = false;
     if (!reason.empty()) {
@@ -274,6 +316,8 @@ void App::applyVideo() {
     eryriLooks_.reset();  // (the other size's freed before this one's read)
     auto scans = std::make_unique<Looks>(worldDir_, textures);
     if (!scans->failed().empty()) return classic(scans->failed());
+    eryriSkins_ = textures < 2 ? std::make_unique<Skins>(skinsDir_, script_->text("SKIN_TABLE"), 1024) : nullptr;  // (else Classic's 512)
+    scans->setSkins(eryriSkins_ && eryriSkins_->colour ? eryriSkins_.get() : skins_.get());
     eryriLooks_ = std::move(scans);
     eryriTextures_ = textures;
     std::printf("eryri: the scans (1/%d) read in %.1f s\n", textures, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
@@ -284,8 +328,15 @@ void App::applyVideo() {
 #endif
 }
 
-App::SectorData App::readSector(std::string dir) {
+std::string App::joinedText(const std::string& kind) {
+  std::vector<Script::Joined> others;
+  for (size_t k = 1; k < worlds_.size(); k++) others.push_back({worlds_[k].x, worlds_[k].z, readText(worlds_[k].dir + kind + ".json")});
+  return script_->joined(kind, readText(worlds_[0].dir + kind + ".json"), others);
+}
+
+App::SectorData App::readSector(std::string dir, Pack::Place at) {
   SectorData data;
+  data.at = at;
   const auto sj = nlohmann::json::parse(readText(dir + "sector.json"));
   for (const auto& t : sj.at("tiles")) data.tiles.emplace_back(t.at(0).get<int>(), t.at(1).get<int>());
   auto binary = [&](const char* name, auto& dest) {
@@ -297,6 +348,7 @@ App::SectorData App::readSector(std::string dir) {
     if (bytes > 0 && !file.read(reinterpret_cast<char*>(dest.data()), bytes))
       throw std::runtime_error("Short sector read " + dir + name);
   };
+  for (auto& [tx, tz] : data.tiles) tx += int(std::lround(at.x / 256)), tz += int(std::lround(at.z / 256));
   binary("floor.bin", data.heights);
   binary("solids.bin", data.solids);
   data.decks = readText(dir + "decks.json");
@@ -308,7 +360,14 @@ App::SectorData App::readSector(std::string dir) {
 void App::adoptSector(const std::string& key, SectorData data) {
   pack_->addFloor(data.tiles, data.heights);
   sectorTiles_[key] = std::move(data.tiles);
-  script_->addSector(key, data.solids, data.decks, data.roads, data.buildings);
+  script_->addSector(key, data.solids, data.decks, data.roads, data.buildings, data.at.x, data.at.z);
+}
+
+App::SectorData App::sectorAt(const std::string& key) {
+  const auto from = sectorFrom_.find(key);
+  if (from == sectorFrom_.end()) return readSector(worldDir_ + "sectors/" + key + "/", worlds_[0]);
+  const Pack::Place& at = worlds_[size_t(from->second.first)];
+  return readSector(at.dir + "sectors/" + from->second.second + "/", at);
 }
 
 #ifndef __SWITCH__
@@ -324,7 +383,7 @@ void App::pumpSector() {
   if (!waitingSectors_.empty()) {
     readingKey_ = waitingSectors_.front();
     waitingSectors_.erase(waitingSectors_.begin());
-    sectorRead_ = std::async(std::launch::async, &App::readSector, worldDir_ + "sectors/" + readingKey_ + "/");
+    sectorRead_ = std::async(std::launch::async, [this, key = readingKey_] { return sectorAt(key); });
   }
 }
 #endif
@@ -354,7 +413,7 @@ void App::holdSectors(float x, float z, bool now) {
       continue;
     }
 #endif
-    adoptSector(key, readSector(worldDir_ + "sectors/" + key + "/"));
+    adoptSector(key, sectorAt(key));
     changed = true;
   }
   if (changed) std::printf("sectors: read in %.0f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tRead).count());
@@ -443,7 +502,7 @@ void App::upload(LoadedUnit& l) {
     }
     // Older packs baked red brick into vertex colours. Convert only
     // those wall vertices, retaining their shading and leaving roofs alone.
-    if (paleWalls_ && pu.meshes[k].look == "wall") {
+    if ((paleWalls_ || pu.source > 0) && pu.meshes[k].look == "wall") {
       for (auto& v : l.geometry[k].v) {
         if (v.r > 2.f * v.g && v.r > 3.f * v.b) {
           const float shade = std::min(1.f, v.r * 2.48f);
@@ -465,6 +524,7 @@ void App::upload(LoadedUnit& l) {
 }
 
 void App::stream(float x, float z) {
+  const auto tSectors = std::chrono::steady_clock::now();
   // a world in sectors: those round you held, looked at twice a second
   if (sectored_ && (sinceSectors_ += 1.0f / 60) >= 0.5f) {
     sinceSectors_ = 0;
@@ -475,6 +535,7 @@ void App::stream(float x, float z) {
 #endif
   // a few milliseconds a frame indexing the sectors read
   if (sectored_) relayerIfReady(view_.flying || detailPressure_ > 0.25f ? 2.0 : SECTOR_WORK_MS);
+  sectorMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tSectors).count();
   // what the loader has read since
   pack_->around(x, z);
   LoadedUnit l;
@@ -610,7 +671,19 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       if (pad.pointerX >= h.x && pad.pointerX <= h.x + h.w && pad.pointerY >= h.y && pad.pointerY <= h.y + h.h) hit = &h;
     const float wheel = pad.menuWheel + pad.wheel;
     const bool moved = !wheel && (pad.pointerX != pointerX_ || pad.pointerY != pointerY_);
-    if (wheel) menuScroll_ -= wheel * 50.f;
+    if (wheel && menuLimit_ > 0) menuScroll_ -= wheel * 50.f;
+    else if (wheel) {
+      // (all of the page showing already: there's nothing to scroll, so it moves the highlight, a row a click)
+      if (wheel * menuClicks_ < 0) menuClicks_ = 0;
+      menuClicks_ += wheel;
+      const int rows = std::clamp(int(menuClicks_), -1, 1);
+      menuClicks_ = rows ? 0 : menuClicks_;
+      const int to = rows > 0 ? focusAbove_ : rows < 0 ? focusBelow_ : -1;
+      if (to >= 0) {
+        script_->menuCommand("focus:" + std::to_string(to));
+        menu_ = script_->menuView();
+      }
+    }
     if (hit && (moved || pad.click)) script_->menuCommand("focus:" + std::to_string(hit->focus));
     if (hit && pad.click) {
       if (hit->slider && hit->trackW > 0)
@@ -725,7 +798,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     } else {
       // leaving: the fade to black, the flight between over the clouds, then the host starts the other region
       crossing_ = script_->crossingFrame(travelClock_ += dt, float(screenW_));
-      if (crossing_.go && travelTo_.empty()) travelTo_ = travelGoing_;
+      // (as soon as you're up over the clouds: the flight goes on over the other region's loading, main.cpp)
+      if ((crossing_.go || crossing_.scene >= 1) && travelTo_.empty()) travelTo_ = travelGoing_;
     }
     // arriving: in from black over a second and a half
     fade_ = std::max(0.0f, fade_ - dt / 1.5f);
@@ -952,7 +1026,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     std::vector<Script::MoverShape> added;
     std::vector<Script::MoverDraw> draws;
     std::vector<int> gone;
-    script_->moversFrame(added, draws, view_.camX, view_.camZ, &gone);
+    std::vector<Script::MoverSkin> skins;
+    script_->moversFrame(added, draws, view_.camX, view_.camZ, &gone, &skins);
     moversScriptMs_ = std::chrono::duration<double, std::milli>(Clock::now() - f4).count();
     moversAdded_ = int(added.size());
     // shapes no longer in the scene: freed on the GPU
@@ -965,13 +1040,24 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
         it->second.free();
         moverShapes_.erase(it);
       }
+      bodies_.erase(id);
     }
-    for (const auto& a : added) {
-      moverShapes_[a.id].upload(fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow));
+    for (auto& a : added) {
+      Geometry shape = fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow);
+      // (one that's changed its form, a skirt in a stride: into the buffers it has, which its copies draw from)
+      if (moverShapes_[a.id].refill(shape)) continue;
+      moverShapes_[a.id].upload(shape);
       moverShapes_[a.id].twoSided = a.shape.twoSided;
       moverShapes_[a.id].worldLook = looks_ && !a.look.empty() ? looks_->index(a.look) : -1;
       moverShapes_[a.id].surface = {a.shape.roughness, a.shape.metalness, a.shape.detailKind};
+      if (!a.bone.empty()) bodies_[a.id] = {std::move(shape), {}, std::move(a.bone), std::move(a.share)};
     }
+    // the bodies that have moved, bent to how they stand now
+    for (const auto& s : skins)
+      if (auto it = bodies_.find(s.id); it != bodies_.end()) {
+        it->second.bend(s.matrices);
+        moverShapes_[s.id].refill(it->second.posed);
+      }
     for (auto& [id, inst] : movers_) inst.count = 0;
     // the solid ones first, then the see-through (flames, smoke) over them
     for (int pass = 0; pass < 2; pass++)
@@ -993,9 +1079,14 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   if (menu_.open) drawMenu(width, height);
   const auto f6 = Clock::now();
   // a frame that took long enough to be seen: logged with where the time went (ARDUDWY_HITCHES)
-  if (static const bool hitches = std::getenv("ARDUDWY_HITCHES") != nullptr; hitches && ms(f0, f6) > 10)
-    std::printf("hitch: %.1f ms  script %.1f other %.1f town %.1f world %.1f (uploads %d, %.1f ms) movers %.1f (script %.1f, %d new) hud %.1f\n", ms(f0, f6), ms(f0, f1),
-                ms(f1, f2), ms(f2, f3), ms(f3, f4), uploads_, uploadMs_, ms(f4, f5), moversScriptMs_, moversAdded_, ms(f5, f6));
+  if (static const bool hitches = std::getenv("ARDUDWY_HITCHES") != nullptr; hitches) {
+    const size_t due = script_->cleanUpDueAt();
+    if (ms(f0, f6) > 10 || due != cleanUpDueAt_)
+      std::printf("hitch: %.1f ms  script %.1f other %.1f town %.1f world %.1f (sectors %.1f, uploads %d, %.1f ms) movers %.1f (script %.1f, %d new) hud %.1f%s\n", ms(f0, f6),
+                  ms(f0, f1), ms(f1, f2), ms(f2, f3), ms(f3, f4), sectorMs_, uploads_, uploadMs_, ms(f4, f5), moversScriptMs_, moversAdded_, ms(f5, f6),
+                  due != cleanUpDueAt_ ? (" CLEAN-UP, next at " + std::to_string(due >> 20) + " MB").c_str() : "");
+    cleanUpDueAt_ = due;
+  }
   uploads_ = 0;
   uploadMs_ = 0;
   perf_.step += ms(f0, f1);
@@ -1021,10 +1112,15 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   }
   if (fade_ > 0) {
     text_->begin(width, height);
-    text_->rect(0, 0, float(width), float(height), glm::vec3(0), fade_);
+    if (crossing_.scene <= 0) text_->rect(0, 0, float(width), float(height), glm::vec3(0), fade_);
     text_->end();
+    if (crossing_.scene > 0 && travelGoing_.empty()) {
+      crossing_.scene = fade_;
+      driftCrossing(crossing_, 1 / 60.0f, float(width));
+      drawCrossing(*text_, crossing_, width, height);
+    }
   }
-  if (!travelGoing_.empty()) drawCrossing(width, height);
+  if (!travelGoing_.empty()) drawCrossing(*text_, crossing_, width, height);
   drawPerf(width, height);
 }
 
@@ -1309,6 +1405,7 @@ void App::drawMenu(int width, int height) {
   int selected = -1;
   float lastY = -1;
   const float limit = std::max(0.f, y - view);
+  menuLimit_ = limit;
   float scroll = std::clamp(menuScroll_ * s, 0.f, limit);
   for (const Box& b : boxes) {
     if (b.item->kind == "note") continue;
@@ -1534,13 +1631,24 @@ void App::drawPlaceNames(float cx, float cz, float range, float x0, float y0, fl
   }
 }
 
-void App::drawCrossing(int width, int height) {
+void App::driftCrossing(Script::Crossing& c, float dt, float width) {
+  // (the clouds' own speeds, from their sizes: src/region/crossing.ts cloudsAt)
+  c.since += dt;
+  for (size_t i = 0; i + 3 < c.clouds.size(); i += 4) {
+    const float r = c.clouds[i + 2], span = width + 2 * r;
+    float x = std::fmod(c.clouds[i] + r - c.dir * (80 + (r - 30) / 90 * 380) * dt, span);
+    if (x < 0) x += span;
+    c.clouds[i] = x - r;
+  }
+}
+
+void App::drawCrossing(Text& text, const Script::Crossing& crossing, int width, int height) {
   // as the web game's (src/ui/crossingScene.ts): the game fading to black, then dusk over the clouds, your aircraft
   // heading the way you're going, the destination named
   const float w = float(width), h = float(height), s = std::max(1.0f, h / 720.0f);
-  text_->begin(width, height);
-  text_->rect(0, 0, w, h, glm::vec3(0), crossing_.black);
-  const float a = crossing_.scene;
+  text.begin(width, height);
+  text.rect(0, 0, w, h, glm::vec3(0), crossing.black);
+  const float a = crossing.scene;
   if (a > 0) {
     // the sky, in bands from deep blue overhead to a warm glow low down
     // (the overlay's colours as the web canvas's, sRGB as they are: rgb() is the 3D shading's, made linear)
@@ -1553,32 +1661,34 @@ void App::drawCrossing(int width, int height) {
       int k = 0;
       while (k < 2 && f > at[k + 1]) k++;
       const glm::vec3 c = glm::mix(stops[k], stops[k + 1], (f - at[k]) / (at[k + 1] - at[k]));
-      text_->rect(0, h * b / bands, w, h / bands + 1, c, a);
+      text.rect(0, h * b / bands, w, h / bands + 1, c, a);
     }
     // the clouds: each an ellipse as layered panels
-    const float t = crossing_.since;
-    for (size_t i = 0; i + 3 < crossing_.clouds.size(); i += 4) {
-      const float cx = crossing_.clouds[i], cy = crossing_.clouds[i + 1] * h, r = crossing_.clouds[i + 2], shade = crossing_.clouds[i + 3];
+    const float t = crossing.since;
+    for (size_t i = 0; i + 3 < crossing.clouds.size(); i += 4) {
+      const float cx = crossing.clouds[i], cy = crossing.clouds[i + 1] * h, r = crossing.clouds[i + 2], shade = crossing.clouds[i + 3];
       const glm::vec3 c = glm::vec3(235, 225, 230) / 255.0f * shade;
       // (an ellipse 1.6r by 0.45r, as slices across it)
       const int slices = 7;
       for (int k = 0; k < slices; k++) {
         const float v0 = -1 + 2.0f * k / slices, v1 = -1 + 2.0f * (k + 1) / slices, v = (v0 + v1) / 2;
         const float rw = 1.6f * r * std::sqrt(std::max(0.0f, 1 - v * v));
-        text_->rect(cx - rw, cy + v0 * 0.45f * r, 2 * rw, (v1 - v0) * 0.45f * r + 1, c, a * 0.85f);
+        text.rect(cx - rw, cy + v0 * 0.45f * r, 2 * rw, (v1 - v0) * 0.45f * r + 1, c, a * 0.85f);
       }
     }
     // your aircraft, small, rocking gently, nose the way you're going
-    const float d = crossing_.dir < 0 ? -1.0f : 1.0f;
+    const float d = crossing.dir < 0 ? -1.0f : 1.0f;
     const float px = w / 2, py = h * 0.42f + std::sin(t * 1.3f) * 6 * s;
     const glm::vec3 dark = srgb(0x14161c);
-    text_->rect(px - 60 * s, py - 6 * s, 120 * s, 12 * s, dark, a);                                  // fuselage
-    text_->rect(px + d * -7 * s - 5 * s, py - 40 * s, 10 * s, 80 * s, dark, a);                      // the wings
-    text_->line(px + d * 60 * s, py, px + d * 78 * s, py, 8 * s, dark, a);                           // the nose
-    text_->line(px - d * 54 * s, py - 4 * s, px - d * 72 * s, py - 28 * s, 8 * s, dark, a);          // the fin
-    writeOutlined(crossing_.text, px, h * 0.2f, 28 * s, glm::vec3(1), 0.5f);
+    text.rect(px - 60 * s, py - 6 * s, 120 * s, 12 * s, dark, a);                                  // fuselage
+    text.rect(px + d * -7 * s - 5 * s, py - 40 * s, 10 * s, 80 * s, dark, a);                      // the wings
+    text.line(px + d * 60 * s, py, px + d * 78 * s, py, 8 * s, dark, a);                           // the nose
+    text.line(px - d * 54 * s, py - 4 * s, px - d * 72 * s, py - 28 * s, 8 * s, dark, a);          // the fin
+    const float size = 28 * s;
+    for (const auto& [ox, oy] : {std::pair{-1.f, 0.f}, {1.f, 0.f}, {0.f, -1.f}, {0.f, 1.f}}) text.write(crossing.text, px + ox * 2 * s, h * 0.2f + oy * 2 * s, size, glm::vec3(0), 0.5f, a);
+    text.write(crossing.text, px, h * 0.2f, size, glm::vec3(1), 0.5f, a);
   }
-  text_->end();
+  text.end();
 }
 
 void App::drawWay(float cx, float cz, float range, float x0, float y0, float w, float h, bool round) {

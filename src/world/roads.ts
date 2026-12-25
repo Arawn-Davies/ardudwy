@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { lot } from "./houseStyle";
+import { skinIndex } from "./skins";
 
 export const ROAD_LIFT = 0.15; // render clearance above the terrain, in metres
 
@@ -28,6 +30,12 @@ const SURFACES: Record<string, Surface> = {
   steps: "path",
   path: "path",
 };
+
+/** The way it's drawn: a footway or public steps in tarmac, as a road; a path across country as earth. */
+export function drawnAs(kind: string): Surface {
+  return kind === "footway" || kind === "steps" ? "paved" : surfaceOf(kind);
+}
+const TARMAC = [0x6b6b6b, 0x747370, 0x5f6062, 0x7a7873, 0x6f6e6c];
 
 export function surfaceOf(kind: string): Surface {
   return SURFACES[kind] ?? "paved";
@@ -70,7 +78,7 @@ export function parseRoads(json: unknown): Road[] {
 const STEP = 2; // metres between cross-sections
 
 /** Centre line resampled so no two cross-sections are more than STEP apart. */
-function centreLine(points: number[], edges?: number[]): { x: number; z: number; dx: number; dz: number; l: number; r: number }[] {
+export function waySections(points: number[], edges?: number[]): { x: number; z: number; dx: number; dz: number; l: number; r: number }[] {
   const pts: [number, number][] = [];
   const sides: [number, number][] = []; // (each point's half-widths, where the road has its own: else 0)
   for (let i = 0; i < points.length; i += 2) {
@@ -124,10 +132,15 @@ export function buildRoadGeometry(
   lift: number,
   deckHeight = groundHeight,
 ): THREE.BufferGeometry {
-  const positions: number[] = [];
+  const positions: number[] = [], colours: number[] = [], skins: number[] = [];
   const index: number[] = [];
+  const asphalt = skinIndex("asphalt");
   for (const road of roads) {
-    const line = centreLine(road.points, road.edges);
+    // (each road its own age of tarmac: newly laid and dark, or worn pale; a footway paler, and under a road it meets)
+    const footway = surfaceOf(road.kind) !== "paved";
+    const [x0, z0] = road.points;
+    const tone = new THREE.Color(footway ? 0x86837d : TARMAC[Math.floor(lot(Math.round(x0), Math.round(z0), 31) * TARMAC.length)]);
+    const line = waySections(road.points, road.edges);
     if (line.length < 2) continue;
     const half = road.width / 2;
     const base = positions.length / 3;
@@ -139,7 +152,10 @@ export function buildRoadGeometry(
       const lz = c.z - c.dx * left;
       const rx = c.x - c.dz * right;
       const rz = c.z + c.dx * right;
-      positions.push(lx, height(lx, lz) + lift, lz, rx, height(rx, rz) + lift, rz);
+      const up = footway ? lift - 0.02 : lift;
+      positions.push(lx, height(lx, lz) + up, lz, rx, height(rx, rz) + up, rz);
+      colours.push(tone.r, tone.g, tone.b, tone.r, tone.g, tone.b);
+      skins.push(asphalt, 0, asphalt, 0);
     }
     for (let i = 0; i < line.length - 1; i++) {
       const l0 = base + i * 2;
@@ -148,6 +164,8 @@ export function buildRoadGeometry(
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
+  g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(colours), 3)); // (used by the paved ways only)
+  g.setAttribute("skin", new THREE.BufferAttribute(new Float32Array(skins), 2));
   g.setIndex(new THREE.BufferAttribute(new Uint32Array(index), 1));
   g.computeVertexNormals();
   g.computeBoundingSphere();

@@ -1,5 +1,7 @@
 # Phase 2, step 4: streaming by sector
 
+> **Status, 2026-12-25:** Done (#37), 2026-12-21.
+
 **Spec:** `docs/superpowers/specs/2026-12-19-regions-phase2-county-scale-design.md` (step 4).
 
 **Before this step (done):**

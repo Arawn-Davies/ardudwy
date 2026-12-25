@@ -4,18 +4,26 @@ Everything the game does, by subject. The keys and buttons are in [controls.md](
 
 ## The world
 
-The world runs along the A496 and the Cambrian Coast line: from Fairbourne and Morfa Mawddach over
-Barmouth Bridge to Abermaw (Barmouth), through Llanaber, Tal-y-bont and Dyffryn Ardudwy, past
-Llanbedr and its airfield (with the dunes of Morfa Dyffryn on the shore, and the lanes up Cwm Nantcol and
-Cwm Artro to Cwm Bychan and its lake), through Llandanwg, Llanfair and
-Harlech (Morfa Harlech's dunes out to the point), past Ynys and Talsarnau, over Pont
-Briwet to Penrhyndeudraeth, Minffordd and Portmeirion, along the Cob (the A487) to Porthmadog and
-up to Tremadog, and up the Vale of Ffestiniog to Maentwrog (the A487 has its traffic and street lights
-like the A496). Inland, and not joined to the coast, the A4212 runs from Llyn Celyn by Frongoch to Bala,
-with Llyn Tegid and Llanuwchllyn at its south-west end: go there by the map, or fly. The terrain is the real
-ground from 1 m LiDAR. Roads,
-the railway, buildings, walls, fences, hedges, woods and water come from OpenStreetMap. The hills
-beyond come from OS Terrain 50.
+Three maps, all from real ground, roads and buildings:
+
+- **Gogledd Cymru:** the six counties of North Wales. Harlech and the Ardudwy coast are where a new game starts and
+  where most of the hand work is; round them are Eryri, Llŷn, Ynys Môn and Caergybi, the north coast by Conwy and
+  Llandudno, Dyffryn Clwyd, Wrecsam and the Dee.
+- **Y Gororau (the Marches):** Powys round Newtown and Welshpool, Shropshire to Shrewsbury and Oswestry, Chester and
+  the Wirral.
+- **Leicestershire:** Leicester, Loughborough, Hinckley, Melton Mowbray, Market Harborough and the country between.
+
+**In the native game they are one map.** Leicestershire stands just east of Shrewsbury, not at its true distance, and
+the A5 runs across a short stretch of ordinary country between them. You can drive, walk or fly from Harlech to
+Leicester without a break. **In the browser** Gogledd Cymru and Leicestershire are separate maps, and you fly between
+them (see [Going to Leicestershire](#going-to-leicestershire)).
+
+Harlech, its castle, the reservoir and the Ardudwy towns have content of their own: named pubs, Dewi, dialogue, the
+castle's real plan, Llanbedr's traffic. Elsewhere it's what the map gives: streets, buildings, people, traffic, and
+places without stories yet.
+
+The ground is the real one, from 1 m LiDAR. Roads, the railway, buildings, walls, fences, hedges, woods and water come
+from OpenStreetMap. The hills beyond come from OS Terrain 50.
 
 - **Streamed as you go.** Detailed ground is fetched near you and dropped far behind. Roads,
   buildings and plants are built in tile-sized pieces as you approach. Terrain gets coarser with
@@ -49,10 +57,16 @@ beyond come from OS Terrain 50.
   stands two storeys high in a street: six houses' worth or more round it, a long row counting as the houses it
   holds, so an estate mapped as a few long rows (Penyrhwylfa's) is split too. Out in the fields a long building
   is a barn.
-- **Buildings.** Most have a front door facing the nearest road: E goes in. Inside is a room the
-  shape of the building, furnished to suit it: a counter and shelves in a shop, a bar in a pub, pews
-  in a chapel, a table and sofa in a house. Taller houses have stairs to each floor. You can see
-  into buildings through their windows; the glass is clear up close and darkens with distance.
+- **What buildings are made of.** Brick, stone, render, pebbledash, slate and tile, from real scans, chosen by where
+  the building is and how old it looks: slate and stone in Harlech, red-brick terraces in Leicester. Windows are set
+  into the walls. On the plainest graphics setting they're flat colours.
+- **Streets.** Kerbs and pavements where it's built up, white lines on the bigger roads, and double yellow lines in the
+  middle of towns.
+- **Going in.** Most buildings have a front door facing the nearest road: E goes in. Inside is a room the
+  shape of the building, fitted out for what it is: a counter and aisles in a shop, a bar in a pub, pews
+  in a chapel, a reception and couches in a surgery, tables in a school, a table and sofa in a house. Taller houses
+  have stairs to each floor. You can see into buildings through their windows; the glass is clear up close and darkens
+  with distance.
 - **Front doors.** About half the houses have something outside. Mostly it's what you'd expect (a
   wheelie bin, plant pots, a bike), sometimes odd (a shopping trolley, a gnome), and now and then
   bizarre (a bathtub of geraniums, a red dragon, a suit of armour).
@@ -74,6 +88,17 @@ beyond come from OS Terrain 50.
   earthquake or a gale hits the coast, one at a time (starting another from God Mode or the console
   waits for the first to end). A gale brings the rain in over a minute or so.
 
+## You
+
+Pause menu → Character changes who you are at any time: a man or a woman, five builds (Regular, Slim, Athletic, Broad,
+Full), skin, face, eyes, hair, and what you wear from hat to shoes, in any colour.
+
+- **Your body is one piece.** Neck, shoulders, elbows, hips and knees bend as one surface, and every garment is cut
+  from the body that's wearing it, so clothes fit all five builds and move with you.
+- **Skirts and dresses** hang from the hips and follow your stride.
+- **Weather.** Outerwear left on Automatic puts a coat on when it rains.
+- People in the street still have the older, simpler figure.
+
 ## Getting about
 
 ### Cars
@@ -81,7 +106,8 @@ beyond come from OS Terrain 50.
 A new game starts on foot by the health centre in Harlech, your car parked nearby (always on dry ground, never
 in the reservoir); a saved game carries on
 where you were, on your feet if you'd been flying. V brings the car to you on the nearest road.
-Cars are hatchbacks (small, about 84 mph flat out) or SUVs (bigger and stronger, about 98 mph).
+Cars are hatchbacks (small, about 84 mph flat out) or SUVs (bigger and stronger, about 98 mph), and the garage has a
+touring racer and a GT racer, faster again.
 
 - **How it drives.** The car follows the terrain and feels the slope. Tyres have a grip limit: past
   it the front runs wide, the handbrake lets the back step out, and grass and mud slide where tarmac
@@ -96,6 +122,9 @@ Cars are hatchbacks (small, about 84 mph flat out) or SUVs (bigger and stronger,
   shell.
 - **A new car.** V offers the garage's terms for a wreck: £30 to repair it and bring it to you, or
   £10 to collect it yourself from the beach car park.
+- **Garage and boot.** Stopped in your car or standing beside it, the pause menu's Garage & boot changes which vehicle
+  it is and keeps things in its boot. Each kind has a boot of its own.
+- **Jumping out.** E gets you out at any speed: moving, you're thrown clear and tumble, and the car rolls on.
 - **Taking one.** E next to a car in the traffic hauls the driver out and takes it, which is a crime
   if anyone sees. You get the kind of car it was.
 
@@ -163,7 +192,8 @@ and you walk up the slope at either end to stand on them.
 ### Aircraft
 
 Llanbedr airfield, from its real map: runways, taxiways, aprons and hangars. Nobody walks or drives
-on the airside except the staff, a fire engine and an ambulance.
+on the airside except the staff, a fire engine and an ambulance. The other maps' airfields have their runways, taxiways
+and hangars too.
 
 | Aircraft | Size | Top speed | Takes off at | Runway needed |
 |---|---|---|---|---|
@@ -171,22 +201,44 @@ on the airside except the staff, a fire engine and an ambulance.
 | Twin-jet airliner | 33 m, 34 m span | about 440 knots | about 150 knots | about 1 km |
 | Tri-jet wide-body | 55 m, 50 m span | about 440 knots | about 165 knots | about 0.9 km (in about 22 seconds) |
 
-- **Parked planes.** The apron has one of each airliner as well as light aircraft, and more stand
-  outside the hangars. Take one and another is wheeled out shortly.
+There's also a **fighter jet**, the quickest thing to turn or roll, which lifts off at about 145 knots; and a **jump
+jet**. T (RB) switches it between hover mode, where it rises, hangs and lands straight up and down, and jet mode, where
+it flies like the others and lifts off a runway at about 115 knots.
+
+G (X) raises and lowers the landing gear on the jets. Gear up there's less drag; land without it and you're down on the
+belly.
+
+- **Parked planes.** The apron has an airliner, a wide-body, a fighter, a jump jet and light aircraft, as room allows,
+  and more stand outside the hangars. Take one and another is wheeled out shortly.
 - **The tug.** Stopped on the ground at the airfield, V (R3) calls the tug. It tows you out to the
   end of the runway and lines you up for take-off. It takes the straight way there, across the
   grass and past whatever's parked.
 - **Air traffic.** Flights come and go all the time, mostly light aircraft with the odd airliner.
   One in a hundred dives on wherever you are.
+- **Stalling.** Pull up too steeply or fly too slowly and the wings let go: the nose drops and you fall until you've
+  speed again. More engine doesn't hold you up. The height is yours to lose.
 - **Landing and crashing.** Land gently with the wings level. Flying into a building or the castle
   below its top is a crash; skimming low over fences, walls, hedges and trees isn't. A crash leaves
   a burnt, broken wreck where it came down.
-- **Bailing out.** E in the air bails you out under a parachute. The aircraft flies on, nose
-  dropping, until it comes down, and goes up in a fireball. E again cuts the parachute away, and you
-  fall.
+- **Bailing out.** E gets you out, in the air or rolling along the ground. From more than about 25 m up you've a
+  parachute on: you fall free until Space (A) opens it, and it opens itself in the end, 130 m up. E again cuts it away,
+  and you fall. The aircraft flies on, nose dropping, until it comes down, and goes up in a fireball.
 - **Falling.** Coming down harder than about 11 m/s (a 6 m drop) hurts, and from about 30 m it
   kills. Leaving the free camera puts you exactly where it was, even in mid-air; the first time, out
   of the view the game starts on, you're put on the ground below it.
+
+### The jetpack
+
+B puts it on or takes it off (or God Mode, or `spawn jetpack` in the console). Hold Space to rise and steer with
+W A S D; let go and you come down. It never runs out, and wearing it, Space catches you out of any fall.
+
+### Going to Leicestershire
+
+- **The native game:** drive or fly east. It's on the same map, past Shrewsbury on the A5.
+- **The browser:** fly past Gogledd Cymru's eastern edge. The screen fades, you cross over the clouds, and you arrive in
+  the air on approach. Fly west out of Leicestershire to come back.
+- **Either:** `tp leics` and `tp harlech` in the console. Your money, health, weapons and clothes are the same
+  everywhere.
 
 ### The map
 
@@ -195,8 +247,11 @@ aircraft, bicycles, bus stops, trains, your car, the traffic and Dewi (a big bro
 water and railway, and Llanbedr airfield's runways, taxiways, aprons and hangars. Islands in the
 lakes are drawn as land.
 
-- **Moving it.** Drag it anywhere from Fairbourne to Maentwrog and out to Bala, and zoom from a single street out to
-  the whole coast.
+- **Moving it.** Drag it anywhere, and zoom from a single street out to the whole map.
+- **Finding a place.** `/` searches for a town, village or street by name, with or without its accents.
+- **Waypoints.** Right-click a spot (Y on a controller, for the middle of the map) to mark it: both maps draw the way
+  there by road and the HUD counts down the distance. Right-click it again to clear it; it clears itself when you
+  arrive.
 - **Travelling by map.** Double-click a spot to go straight there: in your car if you're driving,
   or to the nearest road if you pick the sea.
 
@@ -240,6 +295,10 @@ Witnessed crimes raise your wanted level, up to five stars (Police, on the HUD).
 proportion: at one star they come to grab you, from two they shoot. Stay out of sight for 20
 seconds to drop a level. One shotgun blast is one crime, however many pellets hit.
 
+Smashing into other people's cars, walls and buildings counts too. A knock or two is let go; about half a car's
+worth of damage in a minute or so (one crash at 35 mph, three at 22) and someone calls them. A driver you've hit
+always does. A wall's only reported if somebody's near enough to hear it.
+
 ### People in a fight
 
 People who see trouble run, and about one in four comes at you. Knocked down, they go as ragdolls,
@@ -259,7 +318,7 @@ health centre all the same. A wrecked car you left is a burnt-out shell when you
 
 ## Money
 
-You start with £100. Cash lies about the streets (£1 to £100, mostly small change).
+Survival starts you with £100. Cash lies about the streets (£1 to £100, mostly small change).
 
 ## Drugs and drink
 
@@ -285,8 +344,8 @@ cannabis slowest).
   - **Drink:** past a couple of pints you wander and react slowly, and well gone you fall over.
   - **Come-downs:** shaky and slow.
   - Tripping takes a little health; you can't trip in mid-jump, falling, or on a train.
-- **Taking them anywhere.** You can take what you carry on foot, driving or flying (G; X on a
-  controller).
+- **Taking them.** You can take what you carry on foot or driving (G; X on a controller), but not at the controls of
+  an aircraft, where those are its gear and a jump jet's mode.
 - **Sanity.** It runs down once you've gone two minutes without anything working. A dose lifts it,
   and the come-down lets it slip. Low sanity sways, greys and shakes the view, and at none you black out.
 - **The law.** Taking anything where the police can see is a crime.
@@ -303,15 +362,15 @@ unlocked and you're reminded once.
 God Mode, in the pause menu, bends the rules while it's switched on. It's kept between visits. Its
 quick actions come first, at the top: the spawns, every weapon, five of everything, full health,
 £1,000, sobering up, mending the car and starting a disaster.
-- **Rules you can switch off.** Infinite health, sanity or ammo, rapid fire, indestructible vehicles (cars, bikes
+- **Rules you can switch off.** Infinite health, sanity, money, ammo or nitrous, rapid fire, indestructible vehicles (cars, bikes
   and aircraft: they bump down, stop at a wall and float, and never wreck), and the
   wanted level held at any number of stars. Infinite health is on to start with, and `god on` in the
   console turns it on: then nothing hurts you at all, not a fall, a train or a burning car.
-- **What you can tune.** The speed of time, walking speed, car power, traffic, fixed weather and
-  the time of day.
+- **What you can tune.** The speed of time, walking speed, the free camera's speed, vehicle power, traffic, fixed
+  weather and the time of day.
 - **What it can hand you.** Every weapon, five of every substance (or five of one you choose), full
   health, £1,000, a repaired car, and teleporting to any town, station or pub.
-- **Spawning.** A car, a bicycle, a motorbike, a light aircraft, a twin-jet or a wide-body.
+- **Spawning.** A car, a bicycle, any of the five aircraft, or the jetpack.
 
 The command console (`` ` ``) does much of the same from the keyboard. See
 [controls.md](controls.md#the-command-console).
@@ -320,6 +379,8 @@ The command console (`` ` ``) does much of the same from the keyboard. See
 
 The pause menu's Video Settings have five presets: ultra low, low, medium, high and ultra.
 
+- **ERYRI.** An experimental second renderer with finer ground, trees and grass, slower than the Classic one
+  ([eryri.md](eryri.md)).
 - **Every setting on its own.** Render resolution, render distance, shadows, anti-aliasing, the
   night glow, sky lighting, how many buildings show their rooms, surfaces (plain, made-up detail or
   photographed) and tree detail.
@@ -336,11 +397,17 @@ the HUD, the map and its key, the hints, the clock panel and the going-down scre
 to redraw everything, and the choice is kept. People's dialogue and passing messages are in English
 for now.
 
-## Saving
+## Creative, Survival and saving
 
-The game saves itself in the browser every couple of seconds, so a refresh puts you back where you
-were. The pause menu holds your settings, also kept between visits. The Switch port keeps the same
-save, in the same format, on the SD card.
+New Game offers two ways to play:
+
+- **Creative:** starts in Gogledd Cymru or Leicestershire with God Mode on: infinite health, money and ammunition,
+  fast, indestructible vehicles and endless nitrous.
+- **Survival:** starts in Leicestershire with God Mode off and £100.
+
+The game saves itself every couple of seconds, so closing it puts you back where you were. Save Game keeps a copy that
+the autosave won't touch, and Load Game goes back to one. A save covers every region. The browser keeps saves in its own
+storage, the desktop app in your app folder, and the Switch on the SD card, all in the same format.
 
 ## Loading
 

@@ -46,9 +46,9 @@ export const loadingCy: string[] = [] = [
 /** Welsh for what's said about this region's places and people (the rest of the game's Welsh is the engine's). */
 export const placesCy: Record<string, string> = {
   "Llanbedr Airfield": "Maes Awyr Llanbedr",
-  "You've left the reservoir gate open.": "Rydych chi wedi gadael giât y gronfa ddŵr ar agor.",
-  "You've left the reservoir gate unlocked.": "Rydych chi wedi gadael giât y gronfa ddŵr heb ei chloi.",
+  "Reservoir gate left open": "Giât y gronfa ddŵr ar agor",
+  "Reservoir gate left unlocked": "Giât y gronfa ddŵr heb ei chloi",
   "Dewi (even odds: a gift, or a beating)": "Dewi (hanner a hanner: rhodd, neu gweir)",
-  "Dewi's in no mood to chat.": "Dydy Dewi ddim yn yr hwyl i sgwrsio.",
-  "Dewi doesn't like the look of you. He's coming for you.": "Dydy Dewi ddim yn hoffi golwg arnoch chi. Mae e'n dod amdanoch chi.",
+  "Dewi won't talk": "Dydy Dewi ddim am siarad",
+  "Dewi's coming for you!": "Mae Dewi'n dod amdanoch chi!",
 };

@@ -49,6 +49,7 @@ struct PackUnit {
   enum Kind { Always, Chunk, StandIn } kind = Always;
   float x = 0, z = 0, range = 0;
   int standIn = -1;  // the coarse ground this chunk replaces
+  int source = 0;    // which of the joined worlds it's from (Pack::Source)
   std::vector<PackMesh> meshes;  // (a newer pack's: only while the unit's loaded, from pack-meta.bin)
   bool lazy = false;              // its meshes in pack-meta.bin, read when it's loaded
   uint64_t metaAt = 0;
@@ -66,8 +67,14 @@ struct LoadedUnit {
 
 class Pack {
  public:
-  /** `dir` holds pack.json, pack.bin and floor.bin. Throws if they can't be read. */
-  explicit Pack(const std::string& dir, std::function<void(float)> progress = {});
+  /** One of the worlds the map is made of: its folder, and how far its own metres are moved (whole sectors). */
+  struct Place {
+    std::string dir;
+    float x = 0, z = 0;
+    bool backdrop = true;  // whether its distant land is drawn (not one whose square lies in an earlier world's)
+  };
+  /** Each world's `dir` holds pack.json, pack.bin and floor.bin. Throws if they can't be read. */
+  explicit Pack(const std::vector<Place>& worlds, std::function<void(float)> progress = {});
   ~Pack();
   const std::vector<PackUnit>& units() const { return units_; }
   /** Where you are: what's asked for is read, and handed back, nearest first. */
@@ -87,6 +94,12 @@ class Pack {
   float floorAt(float x, float z) const;
   /** Whether the world is in sectors (sectors.json): its floor then comes and goes with them (addFloor, dropFloor). */
   bool sectored() const { return sectored_; }
+  /** Which of the joined worlds has the tile at (x, z), or -1. */
+  int worldAt(float x, float z) const {
+    const int tx = int(std::floor(x / tileSize_)), tz = int(std::floor(z / tileSize_));
+    if (lowOf_.empty() || tx < tx0_ || tz < tz0_ || tx >= tx0_ + tw_ || tz >= tz0_ + th_) return -1;
+    return lowOf_[size_t(tz - tz0_) * tw_ + (tx - tx0_)];
+  }
   /** A sector's tiles' floor (each floorSamples² u16, in the order given), held; or let go. */
   void addFloor(const std::vector<std::pair<int, int>>& tiles, const std::vector<uint16_t>& heights);
   void dropFloor(const std::vector<std::pair<int, int>>& tiles);
@@ -96,16 +109,30 @@ class Pack {
   LoadedUnit load(int unit);
   /** A unit's meshes: those kept, or (a newer pack's) read from pack-meta.bin. */
   std::vector<PackMesh> meshesOf(int unit);
-  std::vector<uint8_t> inflate(const PackBlock& b);
   void run();
+  struct Source {
+    Place at;
+    std::vector<std::FILE*> parts;
+    std::vector<uint64_t> partAt;
+    std::FILE* meta = nullptr;  // pack-meta.bin (a newer pack's)
+    size_t firstTile = 0;       // where its tiles start in the map's list of them
+  };
+  /** Distant land (mesh `m` of the world `source`, `position` its points) kept below the other worlds' ground. */
+  void sinkBackdrop(const PackMesh& m, int source, std::vector<float>& position) const;
+  void open(const Place& at, std::vector<std::pair<int, int>>& tiles, const std::function<void(float)>& progress);
+  std::vector<uint8_t> inflate(const PackBlock& b, int source);
 
-  std::string dir_;
   std::vector<PackUnit> units_;
   // the floor
   float floorStep_ = 2, tileSize_ = 256, hScale_ = 1, hOffset_ = 0;
   int floorSamples_ = 0, tx0_ = 0, tz0_ = 0, tw_ = 0, th_ = 0;
   std::vector<int> tileIndex_;  // (tz - tz0) * tw + (tx - tx0) -> tile, or -1
   std::vector<uint16_t> floor_;
+  // joined worlds: which is each tile's (by the grid above, or -1), its place in lows_, and the lowest ground of its
+  // 64 m squares, 4 by 4 (floor-low.bin: ports/floorlow.mjs)
+  std::vector<int> lowAt_;
+  std::vector<int8_t> lowOf_;
+  std::vector<uint16_t> lows_;
  public:
   /** Bytes of the 2 m floor held. */
   size_t floorBytes() const { return floor_.capacity() * 2; }
@@ -116,9 +143,7 @@ class Pack {
   std::mutex fileLock_;
   // pack.bin, in parts (pack.bin, pack.1.bin, ...) each under 4 GB: an SD card's FAT32 holds no bigger file.
   // Each part's first byte's place in the whole; a block never spans two.
-  std::vector<std::FILE*> parts_;
-  std::vector<uint64_t> partAt_;
-  std::FILE* meta_ = nullptr;  // pack-meta.bin (a newer pack's)
+  std::vector<Source> sources_;
   mutable std::mutex lock_;
   std::condition_variable wake_;
   std::unordered_set<int> todo_;

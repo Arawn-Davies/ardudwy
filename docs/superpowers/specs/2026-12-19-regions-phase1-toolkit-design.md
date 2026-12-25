@@ -1,5 +1,7 @@
 # Phase 1: the region toolkit
 
+> **Status, 2026-12-25:** Built (#37).
+
 Phase 1 of `2026-12-15-regions-toolkit-roadmap.md`. The engine names no place; Ardudwy's content moves into a
 region pack, and a new region can be started from national data alone.
 

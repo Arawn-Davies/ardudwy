@@ -1,3 +1,4 @@
+import type { SpawnKind } from "./runCommand";
 import { WEAPONS } from "../combat/weapons";
 import { SUBSTANCES, type SubstanceId, substance } from "../items/substances";
 import type { UI } from "../ui/menuModel";
@@ -17,7 +18,7 @@ export type GodDeps = {
   say: (text: string) => void;
   close: () => void;
   drunk?: { units: number };
-  spawn?: (kind: "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "vtol" | "bike") => string;
+  spawn?: (kind: SpawnKind) => string;
   disaster?: () => void;
   repairCar?: () => void;
   teleport?: { targets: () => { name: string; x: number; z: number }[]; go: (t: { name: string; x: number; z: number }) => void };
@@ -43,27 +44,28 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
     ui.action("Spawn a fighter jet in front of you", () => (d.close(), d.say(spawn("fighter"))));
     ui.action("Spawn a VTOL jump jet in front of you", () => (d.close(), d.say(spawn("vtol"))));
     ui.action("Spawn a bicycle beside you", () => (d.close(), d.say(spawn("bike"))));
+    ui.action("Jetpack on or off", () => (d.close(), d.say(spawn("jetpack"))));
   }
   ui.action("Give every weapon (and its ammo)", () => {
     for (const w of WEAPONS) d.combat.give(w.id);
-    d.say("Every weapon, and ammo for the guns.");
+    d.say("All weapons");
   });
   ui.action("Five of every substance", () => {
     for (const sub of SUBSTANCES) d.habit.stash[sub.id] += 5;
-    d.say("Five of everything.");
+    d.say("Five of everything");
   });
   ui.action("Full health", () => {
     d.combat.setHealth(100);
-    d.say("Right as rain.");
+    d.say("Full health");
   });
   ui.action("£1,000", () => {
     d.wallet.cash += 1000;
-    d.say("£1,000 richer.");
+    d.say("+£1,000");
   });
   ui.action("Sober up", () => {
     d.habit.active = [];
     if (drunk) drunk.units = 0;
-    d.say("Clear-headed again.");
+    d.say("Sober");
   });
   if (repair) ui.action("Repair the car", repair);
   if (disaster) ui.action("Start a natural disaster", () => (disaster(), d.close()));
@@ -91,7 +93,7 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
   ui.cycle("Substance", SUBSTANCES.map((sub) => sub.id), (id) => substance(id).name, () => substancePick, (id) => (substancePick = id));
   ui.action("Give five of it", () => {
     d.habit.stash[substancePick] += 5;
-    d.say(`5 × ${substance(substancePick).name}. T to choose it, G to take it.`);
+    d.say(`5 × ${substance(substancePick).name}`);
   });
   const tp = d.teleport;
   if (tp) {

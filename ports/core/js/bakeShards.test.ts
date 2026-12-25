@@ -1,28 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { bandOf, mergeShard, shardHold, shardOf, type ShardOut } from "./bakeShards";
+import { mergeShard, type ShardOut } from "./bakeShards";
 
-describe("the native bake in shards (several processes, a band of the map's tile rows each)", () => {
-  test("which shard this is: ARDUDWY_BAKE_SHARD k/n, else the one", () => {
-    expect(shardOf(undefined)).toEqual({ k: 0, n: 1 });
-    expect(shardOf("2/4")).toEqual({ k: 2, n: 4 });
-    expect(() => shardOf("4/4")).toThrow();
-    expect(() => shardOf("x")).toThrow();
-  });
-
-  test("the bands: contiguous rows, about as many tiles each, every row (and beyond the edges) in one", () => {
-    // rows 0..9, row 5 very full
-    const tzs = [0, 1, 2, 3, 4, 5, 5, 5, 5, 5, 5, 6, 7, 8, 9];
-    const band = bandOf(tzs, 3);
-    const counts = [0, 0, 0];
-    for (const tz of tzs) counts[band(tz)]++;
-    expect(counts.reduce((a, b) => a + b)).toBe(tzs.length);
-    for (let tz = 1; tz < 10; tz++) expect(band(tz)).toBeGreaterThanOrEqual(band(tz - 1)); // (contiguous)
-    expect(band(-50)).toBe(0);
-    expect(band(500)).toBe(2);
-    expect(Math.max(...counts)).toBeLessThanOrEqual(7);
-    expect(bandOf(tzs, 1)(5)).toBe(0);
-  });
-
+describe("the native bake's blocks joined", () => {
   test("a shard's units joined on: their blocks past the shared start moved after what's packed, stand-ins renumbered", () => {
     // every shard builds the same first units (the ground: P of them, preBytes packed), then its own
     const P = 2;
@@ -87,48 +66,25 @@ describe("the native bake in shards (several processes, a band of the map's tile
   });
 });
 
-test("a later shard holds its rows and a margin either side: the tiles' 4 m heights, and the sectors over them", () => {
-  // tiles of 256 m, sectors of 4096 m (16 rows); this shard's rows 20 to 30, a margin of 4: rows 16 to 34
-  const held = shardHold({ tz0: 20, tz1: 30 }, 4, 256, 4096);
-  expect([15, 16, 34, 35].map(held.row)).toEqual([false, true, true, false]);
-  // sector 0 is rows 0 to 15 (not held), 1 is 16 to 31, 2 is 32 to 47 (both held), 3 is 48 on (not)
-  expect([0, 1, 2, 3].map(held.sector)).toEqual([false, true, true, false]);
-  // negative rows and sectors: rows -3 to -1, margin 1 (-4 to 0): sectors -1 (rows -16 to -1) and 0
-  const south = shardHold({ tz0: -3, tz1: -1 }, 1, 256, 4096);
-  expect([-5, -4, 0, 1].map(south.row)).toEqual([false, true, true, false]);
-  expect([-2, -1, 0, 1].map(south.sector)).toEqual([false, true, true, false]);
-});
-
-test("a tall region retains every sector at band joins and moves offsets beyond 4 GiB", () => {
-  const rows = Array.from({ length: 1025 }, (_, i) => i - 513);
-  const band = bandOf(rows, 8);
+test("a big world's blocks: each one's offsets moved past 4 GiB, its stand-ins to where they've come", () => {
   const units: ShardOut["units"] = [{ meshes: [] }];
   const start = { pre: 1, preBytes: 1024 };
-  const stride = 8 * 1024 * 1024;
-  let base = start.preBytes;
-  for (let k = 0; k < 8; k++) {
-    const own = rows.filter(z => band(z) === k);
-    const hold = shardHold({ tz0: own[0], tz1: own[own.length - 1] }, 2, 256, 4096);
-    for (let z = own[0] - 2; z <= own[own.length - 1] + 2; z++)
-      if (!hold.row(z) || !hold.sector(Math.floor(z / 16))) throw new Error("Missing margin at row " + z);
-    const shard: ShardOut = {
-      pre: 1, preBytes: 0, parts: [{file: "band" + k, at: 0}], packed: own.length * stride, units: [],
-    };
-    for (const [i] of own.entries()) {
-      shard.units.push({ kind: "standin", meshes: [] }, {
-        kind: "chunk", standIn: 1 + 2 * i,
-        meshes: [{ position: [stride * i, 50, 100], normal: [stride * i + 50, 20, 40] }],
-      });
-    }
+  const stride = 8 * 1024 * 1024, rows = 1025, blocks = 8;
+  let base = start.preBytes, at = 0;
+  for (let k = 0; k < blocks; k++) {
+    const own = Math.floor((rows * (k + 1)) / blocks) - at;
+    const shard: ShardOut = { pre: 1, preBytes: 0, parts: [{ file: "block" + k, at: 0 }], packed: own * stride, units: [] };
+    for (let i = 0; i < own; i++)
+      shard.units.push({ kind: "standin", meshes: [] }, { kind: "chunk", standIn: 1 + 2 * i, meshes: [{ position: [stride * i, 50, 100], normal: [stride * i + 50, 20, 40] }] });
     const joined = mergeShard(units, shard, start, base);
     expect(joined.parts[0].at).toBe(base);
     base = joined.packed;
+    at += own;
   }
-  expect(base).toBe(start.preBytes + rows.length * stride);
-  expect(units).toHaveLength(1 + 2 * rows.length);
-  for (const [i] of rows.entries()) {
-    const chunk = units[2 + i * 2];
-    expect(chunk.standIn).toBe(1 + i * 2);
-    expect(chunk.meshes[0].position[0]).toBe(start.preBytes + stride * i);
+  expect(base).toBe(start.preBytes + rows * stride);
+  expect(units).toHaveLength(1 + 2 * rows);
+  for (let i = 0; i < rows; i++) {
+    expect(units[2 + i * 2].standIn).toBe(1 + i * 2);
+    expect(units[2 + i * 2].meshes[0].position[0]).toBe(start.preBytes + stride * i);
   }
 });

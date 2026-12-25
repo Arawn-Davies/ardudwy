@@ -2,14 +2,14 @@
 
 # Annwn
 
-**An open-world sandbox game set on the real coast of north-west Wales, playable in your browser.**
+**An open-world sandbox game set in real places: all of North Wales, the Marches and Leicestershire. Play it in
+your browser, or as a native app on a Mac or a homebrew Switch.**
 
-Thirty kilometres of the Gwynedd coast: from Fairbourne over Barmouth Bridge to Abermaw, up through
-Tal-y-bont, Dyffryn Ardudwy and Llanbedr and its airfield, into Cwm Nantcol and Cwm Bychan, through
-Harlech and its castle, over Pont Briwet to Portmeirion, Porthmadog and Tremadog, and up the Vale of
-Ffestiniog to Maentwrog. Inland, on their own, Bala, Llyn Tegid and Llyn Celyn. Built from 1 m LiDAR terrain and OpenStreetMap, with
-every road, building, wall, railway line and wood where it really is. Drive it, fly it, ride the
-late-running Cambrian Coast line, take a boat out, or just wander about.
+About 16,700 square kilometres of 1 m LiDAR ground, with the roads, buildings, walls, railways, woods and water where
+OpenStreetMap has them: some 1.5 million buildings. It began as Harlech and the Ardudwy coast, and that's still the
+part made with most care: the castle to its real plan, the late-running Cambrian Coast line, Llanbedr airfield. From
+there it runs to Ynys Môn, Wrexham and Chester, down through Powys to Welshpool and Shrewsbury, and along the A5 to
+Leicester. Drive it, fly it, take the train or a boat, or just wander about.
 
 ![Harlech castle and Tremadog Bay in the afternoon](docs/screenshots/hero.jpg)
 
@@ -19,40 +19,64 @@ late-running Cambrian Coast line, take a boat out, or just wander about.
 | ![Airliners and light aircraft on the apron at Llanbedr airfield](docs/screenshots/airfield.jpg) | ![Flying a light aircraft over Llanbedr airfield and the coast](docs/screenshots/flying.jpg) |
 | ![The map of Harlech, with pubs, dealers and weapons marked](docs/screenshots/map.jpg) | ![The pause menu](docs/screenshots/menu.jpg) |
 
+*Pictures from 15 December 2026, before the scanned buildings and the new player's body.*
+
 ## What's in it
 
-- **The real place.** Fairbourne, Abermaw, Llanaber, Tal-y-bont, Dyffryn Ardudwy, Llanbedr, Cwm Nantcol,
-  Cwm Bychan, Llandanwg, Llanfair, Harlech, Ynys, Talsarnau, Penrhyndeudraeth, Portmeirion, Porthmadog,
-  Tremadog and Maentwrog; and Bala, Llyn Tegid, Llanuwchllyn, Frongoch and Llyn Celyn, streamed as you travel. Real terrain, roads, buildings, rail and water, with a day and
-  night, weather, haze and fog that lie as real ones do (in the valleys and over the bay, the hilltops
+- **Real places.** Three maps from open data:
+
+  | | What it covers | 1 m ground |
+  |---|---|---|
+  | Gogledd Cymru | all six counties of North Wales: Ynys Môn, Gwynedd, Conwy, Sir Ddinbych, Sir y Fflint, Wrecsam | 9,100 km² |
+  | Y Gororau (the Marches) | Powys round Newtown and Welshpool, Shropshire to Shrewsbury, Chester and the Wirral | 4,200 km² |
+  | Leicestershire | Leicester and its county | 3,400 km² |
+
+  In the native game they're **one map**, side by side and joined by the A5. In the browser they're separate, and you
+  fly between North Wales and Leicestershire.
+- **Buildings as they are there.** Brick, stone, render, slate and tile by place and age, from real scans; windows set
+  into the walls with rooms behind them; kerbs, pavements and road markings. Go in: a surgery has a reception and
+  couches, a school has classrooms, a shop has aisles.
+- **You.** One continuous body with a wardrobe to match: men and women, five builds, and every top, coat, skirt and
+  pair of trousers cut from the body that wears it.
+- **Drive, ride, sail and fly.** Cars, bicycles, motorbikes, buses, trains you sit inside, boats, light aircraft,
+  airliners, a fighter, a jump jet and a jetpack. Bail out of any of them at any speed.
+- **A living town.** 1,400 people on the streets, traffic that follows the rush hour, pubs with regulars, people
+  indoors to talk to, sheep in the fields.
+- **Trouble.** Weapons from a pistol to a frozen leek, a wanted level and the Heddlu, cars to take, and things to buy
+  that you probably shouldn't.
+- **Weather, day and night.** Haze and fog that lie as real ones do (in the valleys and over the bay, the hilltops
   standing clear), and the moon's real phase.
-- **Drive, ride, sail and fly.** Hatchbacks and SUVs, bicycles, the trains and their replacement coaches,
-  boats (a rowing boat, dinghies, a motor launch, a yacht and jet skis), and aircraft from Llanbedr: light aircraft, twin-jet airliners and tri-jet wide-bodies.
-- **A living town.** 1,400 people on the streets, traffic that follows the rush hour, pubs with
-  regulars, people indoors to talk to, and rooms you can walk into.
-- **Trouble.** Weapons from a pistol to a frozen leek, a wanted level and the Heddlu, cars to take,
-  and things to buy that you probably shouldn't.
-- **Cheats.** A God Mode menu and a command console (`` ` ``) to spawn vehicles, teleport, and change
-  the time, the weather and the rules.
+- **Creative or Survival.** Start with everything or with £100; God Mode and a command console (`` ` ``) bend the rules.
 - **In English or Welsh.** Switch the interface to Cymraeg under Options.
-- **Keyboard and mouse, a controller, or a touch screen.** It also runs in Edge on an Xbox, and in
-  Safari or Chrome on a phone or tablet, with controls on the screen.
-- **On a Switch, too.** A homebrew port runs the same game code natively (see
-  [ports/switch/README.md](ports/switch/README.md)).
+- **Keyboard and mouse, a controller, or a touch screen.** It also runs in Edge on an Xbox, and in Safari or Chrome on
+  a phone or tablet.
+
+### Where it runs
+
+| | |
+|---|---|
+| Browser | Gogledd Cymru and Leicestershire, on their own maps |
+| macOS app | the whole joined map, and the fastest way to play |
+| Switch (homebrew) | the same game code; not yet tried on a console with the newest maps, buildings and figures ([details](ports/switch/README.md)) |
+| Windows and Linux | the native code is written to build there too (Linux does, in Docker), but Windows isn't checked and nothing is packaged |
 
 ## Play it
 
 You need Docker, Node and npm (the geodata tools run in a container; nothing else is installed).
 
+**Try it on a small piece first.** All of North Wales is tens of gigabytes to download and hours to build. The repo has
+a 5 km² pack of Dolgellau that downloads about 200 MB and builds in minutes:
+
 ```sh
-docker compose run --rm pipeline python -m ardudwy_pipeline fetch     # source data, about 500 MB
-docker compose run --rm pipeline python -m ardudwy_pipeline build     # the world, into public/regions/gogledd-cymru/ (with the place names, railway and airfield)
+docker compose build pipeline
+docker compose run --rm pipeline python -m ardudwy_pipeline --region test-dolgellau fetch
+docker compose run --rm pipeline python -m ardudwy_pipeline --region test-dolgellau build
 npm ci
-npm run dev
+npm run dev          # then open the address it prints, with ?region=test-dolgellau on the end
 ```
 
-Open the address Vite prints and click the view. Full instructions for Windows, macOS and Linux,
-including serving it to other devices on your network, are in [docs/building.md](docs/building.md).
+**The whole of North Wales** is the same without `--region`. Sizes, other regions, the Mac app, and full instructions
+for Windows, macOS and Linux are in [docs/building.md](docs/building.md).
 
 ## Controls
 
@@ -60,10 +84,11 @@ including serving it to other devices on your network, are in [docs/building.md]
 |---|---|---|
 | Move, look | W A S D, mouse | left stick, right stick |
 | Run / jump | Shift / Space | L3 / A |
-| Use (doors, cars, bikes, aircraft, trains) | E | Y |
+| Use (doors, cars, bikes, boats, aircraft, trains), and get or bail out | E | Y |
 | Shoot / aim | click / hold right button | RT / LT |
-| Choose what to take / take it | T / G | RB / X (X reloads a gun in hand, unless RB has just chosen) |
+| Choose what to take / take it (not while flying) | T / G | RB / X (X reloads a gun in hand, unless RB has just chosen) |
 | Bring your car | V | R3 |
+| Jetpack on or off | B | God Mode |
 | Map | M | D-pad up |
 | Walk or fly the free camera | F | View |
 | Pause menu | Esc | Menu |
@@ -77,8 +102,10 @@ Every control, for each vehicle, is in [docs/controls.md](docs/controls.md) and 
 - [Controls](docs/controls.md): every key and button, and the console's commands.
 - [Building and running](docs/building.md): setup on each platform and the data pipeline.
 - [Data sources](docs/data-sources.md): where every piece of the world comes from.
-- [Native ports](ports/README.md): the Switch (homebrew) port, and how the ports share the web game's code.
+- [Native ports](ports/README.md): the desktop app and the Switch, and how they share the web game's code.
+- [Incremental builds](ports/INCREMENTAL.md): what gets rebuilt when something changes.
 - [Handoff](docs/handoff.md): where the project stands, how it's put together, and what's next.
+- [Roadmap](docs/superpowers/specs/2026-12-15-regions-toolkit-roadmap.md): the regions, done and to come.
 
 ```sh
 npm test                                                  # the game's tests
@@ -90,13 +117,14 @@ docker compose run --rm pipeline pytest pipeline/tests -q  # the pipeline's test
 The code is MIT licensed (see [LICENSE](LICENSE)). The data keeps its own licences:
 
 - Contains public sector information licensed under the Open Government Licence v3.0 (Welsh
-  Government 1 m LiDAR, DataMapWales).
+  Government 1 m LiDAR, DataMapWales; Environment Agency 1 m LiDAR Composite).
 - Contains OS data © Crown copyright and database right 2026.
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available
   under the [Open Database Licence](https://opendatacommons.org/licenses/odbl/1-0/). The OSM
-  snapshot in `regions/gogledd-cymru/osm/` and the roads, buildings, water and vegetation generated from it are
+  snapshots in `regions/*/osm/` and the roads, buildings, water and vegetation generated from them are
   ODbL data.
-- Photographed surface textures are CC0, from ambientCG (see `public/textures/README.md`).
+- Photographed surfaces are CC0, from ambientCG and Poly Haven (see `public/textures/README.md`).
+- The player's body, head and hands are derived from MakeHuman's CC0 mesh (see `LICENSES/MakeHuman.md`).
 
-Sources, licences and checksums for every dataset are in `regions/gogledd-cymru/sources.toml`. The pubs in
+Sources, licences and checksums for every dataset are in each region's `sources.toml`. The pubs in
 the game have made-up names.

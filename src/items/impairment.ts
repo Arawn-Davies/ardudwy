@@ -29,12 +29,12 @@ const COMEDOWN: Profile = { lag: 0.25, drift: 0.04, tremor: 0.35, swapRate: 0, t
 
 /** What tripping over or nodding off was, to say. */
 const TRIPS = [
-  "You trip over a kerb.",
-  "You trip over your own feet.",
-  "You catch your foot on a loose paving slab and go flying.",
-  "You trip over nothing at all.",
-  "You go over on your ankle.",
-  "You stumble into a wall and down you go.",
+  "Tripped on the kerb",
+  "Tripped over your own feet",
+  "Tripped on a loose slab",
+  "Tripped over nothing",
+  "Turned your ankle",
+  "Walked into a wall",
 ];
 
 export type ImpairmentNow = {
@@ -101,8 +101,8 @@ export function createImpairment(rand: () => number = Math.random) {
       if (swapFor === 0 && rand() < p.swapRate * dt) swapFor = 3 + rand() * 4;
       if (nodFor === 0 && rand() < p.nodRate * dt) {
         nodFor = nodLen = 1.5 + rand() * 2;
-        now.say = "You're nodding off…";
-      } else if (wasNodding && nodFor === 0) now.say = "You come to with a start.";
+        now.say = "Nodding off…";
+      } else if (wasNodding && nodFor === 0) now.say = "Awake again";
       if (onFoot && moving && downFor === 0 && rand() < p.tripRate * (running ? 2.5 : 1) * dt) {
         downFor = 1.6;
         now.say = TRIPS[Math.floor(rand() * TRIPS.length)];

@@ -25,8 +25,24 @@ struct SurfaceLook {
   unsigned cliffColour = 0, cliffNormal = 0, cliffMask = 0;
 };
 
+/** The scans buildings and streets are drawn in (src/world/skins.ts), as two texture arrays: colour, and relief with
+ * roughness and occlusion; and each one's average colour with 1 / metres, and its relief and contrast. */
+struct Skins {
+  unsigned colour = 0, surface = 0;
+  std::vector<float> mean, depth;
+  /** Read them from the baked world, `size` pixels a side. None (0) if any of its files isn't there: a world baked
+   * before them, whose buildings don't ask for them. */
+  Skins(const std::string& worldDir, const std::string& table, int size);
+  ~Skins();
+  Skins(const Skins&) = delete;
+  Skins& operator=(const Skins&) = delete;
+};
+
 class Looks {
  public:
+  /** The skins drawn with these looks (kept by whoever made them). */
+  const Skins* skins() const { return skins_; }
+  void setSkins(const Skins* s) { skins_ = s; }
   /** Read looks.json and its textures from the baked world (`worldDir`, ending in '/'). A look whose
    * textures aren't there draws plain (its photo falls back to its detail, else nothing). */
   explicit Looks(const std::string& worldDir);
@@ -42,6 +58,7 @@ class Looks {
   bool empty() const { return looks_.empty(); }
 
  private:
+  const Skins* skins_ = nullptr;
   std::vector<SurfaceLook> looks_;
   std::unordered_map<std::string, int> byName_;
   std::vector<unsigned> textures_;

@@ -24,6 +24,14 @@ void Geometry::add(const Geometry& o) {
 
 long long gpuBytes = 0;
 
+bool Mesh::refill(const Geometry& g) {
+  if (!ready() || g.v.size() * sizeof(Vertex) + g.i.size() * sizeof(uint32_t) != bytes) return false;
+  glBindBuffer(GL_ARRAY_BUFFER, vbo);
+  glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(g.v.size() * sizeof(Vertex)), g.v.data());
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  return true;
+}
+
 void Mesh::upload(const Geometry& g) {
   free();
   if (g.empty()) return;
@@ -88,8 +96,11 @@ out vec3 vDetailPosition;
 #endif
 out vec3 vColour;
 out vec3 vWorld;
+uniform vec3 uOrigin;  // the mesh's own corner: what its scans are laid from, so they're sharp 80 km out
+out vec3 vLocal;
 out float vGlow;
 void main() {
+  vLocal = aPos - uOrigin;
 #ifdef INSTANCED
   mat4 m = uModel * mat4(aM0, aM1, aM2, aM3);
   vDetailPosition = aPos;
@@ -113,7 +124,9 @@ in vec3 vDetailPosition;
 #endif
 in vec3 vColour;
 in vec3 vWorld;
-in float vGlow;
+in vec3 vLocal;
+in float vGlow;  // 0, or 1 lit after dark; 1 to 2 a window's glass; 2 and up a skin and a height (skins.ts skinCode)
+uniform int uSkins;  // 1 with the skins' scans loaded
 uniform vec3 uSun;
 uniform vec3 uSky;
 uniform vec3 uEye;
@@ -172,14 +185,28 @@ void main() {
   base *= surfaceLight;
 #endif
   float dist = length(vWorld - uEye);
-#ifdef ERYRI
   float rough = max(uSurface.x, 0.20);  // (the roughness: three.js's 1 where nothing says)
-#endif
+  bool skinned = vGlow > 2.0, window = vGlow > 1.002 && vGlow < 2.0;
+  float emission = min(vGlow, 1.0) * uLight.z;
+  vec3 glowing = vec3(1.0, 0.72, 0.38) * 0.9;
+  if (skinned) {
+    emission = 0.0;
+    float code = vGlow - 2.0, skin = floor(code / 128.0);
+    if (uSkins == 1) {
+      laySkin(vLocal, vNormal, skin, (code - skin * 128.0 - 0.5) * SKIN_UP_STEP + SKIN_UP_LOW, dist, base, n, rough);
+      if (!gl_FrontFacing) n = -n;
+    }
+  } else if (window) {
+    vec4 room = roomBehind(vLocal, normalize(vNormal), vWorld - uEye, vec4(vColour, (vGlow - 1.0) * 256.0 / 255.0));
+    base = room.rgb * 0.62;
+    emission = uLight.z * room.a;
+    glowing *= 0.25 + 1.6 * room.rgb;
+  }
 #ifdef LOOKS
   // Past the scan fade, keep the broad cliff/colour variation. No
   // high-frequency colour, normal or mask contribution survives there.
 #ifdef ERYRI
-  if (uPhoto > 0 && dist >= 260.0) {
+  if (!skinned && uPhoto > 0 && dist >= 260.0) {
     if (uWeather == 1 || uCliff == 1) {
       float wear = sin(dot(vWorld, vec3(0.34, 0.51, 0.21)) + sin(vWorld.y * 1.9)) * cos(dot(vWorld, vec3(-0.16, 0.17, 0.43)));
       base *= 1.0 + 0.14 * wear;
@@ -187,7 +214,7 @@ void main() {
     }
   } else
 #endif
-  if (uPhoto > 0 && dist < 260.0) {
+  if (!skinned && uPhoto > 0 && dist < 260.0) {
     vec3 p = vWorld * uPhotoK.x;
     vec3 w = n * n;
     w *= w;
@@ -248,7 +275,7 @@ void main() {
       n = normalize(mix(n, n0 + relief * near, rock));
     }
 #endif
-  } else if (uDetail > 0 && dist < 220.0) {
+  } else if (!skinned && uDetail > 0 && dist < 220.0) {
     vec3 p = vWorld * uDetailK.x;
     vec3 w = n * n;
     w *= w;
@@ -293,12 +320,17 @@ void main() {
     lit += direct * (a2 / (3.14159 * d * d)) * fresnel * 0.25 * max(dot(n, uSun), 0.0) * uLight.x * 0.45;
   }
 #endif
+  if (window) {
+    // the sky in the glass, and the street below the horizon
+    vec3 v = normalize(uEye - vWorld), ray = reflect(-v, n);
+    vec3 env = mix(vec3(0.16, 0.15, 0.135) * uLight.y, uSky * (1.0 - 0.35 * max(ray.y, 0.0)), smoothstep(-0.06, 0.06, ray.y));
+    lit = mix(lit, env, 0.09 + 0.91 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0));
+  }
   // lit windows after dark
-  float emission = vGlow * uLight.z;
 #ifdef INSTANCED
   if (uSurface.z > 8.5) emission *= surfaceLight;
 #endif
-  lit += emission * vec3(1.0, 0.72, 0.38) * 0.9;
+  lit += emission * glowing;
   if (uWater == 1) lit = waterShade(vColour, vWorld, uEye, uSun, uSky, uLight.x, uLight.y, uTime, vWorld.y - groundUnder(uGround, uGroundK, vWorld.xz));
   if (uMat.y > 0.5) lit = vColour;
   // haze and fog as the air makes them (world/fog.ts): thicker low down, exponential with distance
@@ -469,6 +501,13 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
     glUniform1i(glGetUniformLocation(p.id, "uDetailMap"), 3);
     glUniform1i(glGetUniformLocation(p.id, "uGround"), 4);
     glUniform1i(p.water, 0);
+    // the skins (looks.h): their arrays on units 9 and 10, whether or not there are any
+    p.origin = glGetUniformLocation(p.id, "uOrigin");
+    p.skins = glGetUniformLocation(p.id, "uSkins");
+    p.skinMean = glGetUniformLocation(p.id, "skinMean");
+    p.skinDepth = glGetUniformLocation(p.id, "skinDepth");
+    glUniform1i(glGetUniformLocation(p.id, "skinColour"), 9);
+    glUniform1i(glGetUniformLocation(p.id, "skinSurface"), 10);
     glUniform1i(p.photo, 0);
     glUniform1i(p.detail, 0);
     // ERYRI's: the mask 5, the cliff's colour 6, relief 7 and mask 8 (none of them in Classic's programs: -1)
@@ -623,6 +662,17 @@ void Renderer::use(const Program& p) {
   glUniform4fv(p.groundK, 1, groundK_);
   glActiveTexture(GL_TEXTURE4);
   glBindTexture(GL_TEXTURE_2D, ground_);
+  const Skins* skins = looks_ ? looks_->skins() : nullptr;
+  const bool on = skins && skins->colour;
+  glUniform1i(p.skins, on ? 1 : 0);
+  if (on) {
+    glUniform4fv(p.skinMean, GLsizei(skins->mean.size() / 4), skins->mean.data());
+    glUniform2fv(p.skinDepth, GLsizei(skins->depth.size() / 2), skins->depth.data());
+    glActiveTexture(GL_TEXTURE9);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, skins->colour);
+    glActiveTexture(GL_TEXTURE10);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, skins->surface);
+  }
   glActiveTexture(GL_TEXTURE0);
 }
 
@@ -707,6 +757,7 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod,
   if (m.twoSided) glDisable(GL_CULL_FACE);
   const glm::mat4 rel = relative(model);
   glUniformMatrix4fv(plainP_->model, 1, GL_FALSE, glm::value_ptr(rel));
+  glUniform3fv(plainP_->origin, 1, glm::value_ptr(m.lo));
   glBindVertexArray(m.vao);
   const bool coarse = lod > 0 && lod <= int(m.lods.size());
   const int n = coarse ? m.lods[size_t(lod - 1)].second : m.count;
@@ -799,6 +850,7 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
   }
   const glm::mat4 rel = relative(model);
   glUniformMatrix4fv(instancedP_->model, 1, GL_FALSE, glm::value_ptr(rel));
+  glUniform3fv(instancedP_->origin, 1, glm::value_ptr(m.shape.lo));
   const bool see = alpha < 1;
   if (see || unlit) glUniform2f(instancedP_->mat, alpha, unlit ? 1.0f : 0.0f);
   if (see) {

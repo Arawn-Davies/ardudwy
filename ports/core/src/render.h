@@ -41,6 +41,8 @@ struct Mesh {
   int worldLook = -1;
   glm::vec3 surface{1, 0, 0};
   bool twoSided = false;  // drawn from either face (not culled)
+  /** The same shape in a new form (as many vertices, joined alike): into the buffers it has. False if it isn't. */
+  bool refill(const Geometry& g);
   void upload(const Geometry& g);
   void free();
   bool ready() const { return count > 0; }
@@ -114,6 +116,7 @@ class Renderer {
     int surface = -1;
     int photo = -1, photoTone = -1, photoK = -1, detail = -1, detailK = -1;
     int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1;
+    int origin = -1, skins = -1, skinMean = -1, skinDepth = -1;  // the buildings' scans (looks.h Skins)
     int packed = -1, weather = -1, cliff = -1;  // ERYRI's (-1 in Classic's)
   };
   std::string fs_;  // the fragment shader's source (the fog's and the water's functions in front)

@@ -1,5 +1,7 @@
 # Trains that pass properly, riding inside, a camera that stops at walls, water and boats
 
+> **Status, 2026-12-25:** Built: trains (#30, #32); the camera, water and boats (#37).
+
 ## Why
 
 The owner plays the game on the web and the native ports and found:

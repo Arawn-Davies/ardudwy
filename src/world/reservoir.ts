@@ -68,9 +68,9 @@ export const newGate = (): Gate => ({ locked: true, open: false });
 
 /** What pressing E at the gate will do next. */
 export function gateHint(g: Gate): string {
-  if (g.locked) return "E: unlock the gate (you have the key)";
-  if (g.open) return "E: shut the gate";
-  return g.used ? "E: lock the gate" : "E: open the gate";
+  if (g.locked) return "E: unlock gate";
+  if (g.open) return "E: shut gate";
+  return g.used ? "E: lock gate" : "E: open gate";
 }
 
 /** Press E at the gate: unlock, open, shut, lock, in turn. Returns what happened. */
@@ -78,20 +78,20 @@ export function operateGate(g: Gate): string {
   if (g.locked) {
     g.locked = false;
     g.used = false;
-    return "You unlock the gate.";
+    return "Gate unlocked";
   }
   if (g.open) {
     g.open = false;
-    return "You shut the gate. E again to lock it.";
+    return "Gate shut · E to lock";
   }
   if (g.used) {
     g.locked = true;
     g.used = false;
-    return "You lock the gate.";
+    return "Gate locked";
   }
   g.open = true;
   g.used = true;
-  return "You open the gate.";
+  return "Gate open";
 }
 
 const GATE_REACH = 4; // metres from the gate that count as going through it

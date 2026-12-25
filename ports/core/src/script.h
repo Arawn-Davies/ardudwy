@@ -67,7 +67,7 @@ struct MenuView {
 
 /** A geometry's arrays from the JS side: positions, normals, colours (if any), indices (if any). */
 struct Arrays {
-  std::vector<float> position, normal, colour;
+  std::vector<float> position, normal, colour, code;  // (code: its scan, or its window: src/world/skins.ts)
   std::vector<uint32_t> index;
 };
 
@@ -152,7 +152,16 @@ class Script {
   // The world held by sector (port.ts): which to hold round (x, z), a sector read, one let go, and all merged again
   int setSectors(const std::string& json, float radius);
   std::string sectorUpdate(float x, float z);  // JSON {fetch: [keys], drop: [keys]}
-  void addSector(const std::string& key, const std::vector<uint8_t>& solids, const std::string& decks, const std::string& roads, const std::string& buildings);
+  void addSector(const std::string& key, const std::vector<uint8_t>& solids, const std::string& decks, const std::string& roads, const std::string& buildings, float x = 0, float z = 0);
+  /** A whole-map file (`kind`: places, water, airfield, sectors) with the joined worlds' own added, moved to where
+   * they stand (src/world/joined.ts). */
+  struct Joined {
+    float x = 0, z = 0;
+    std::string text;
+  };
+  /** The counties joined on (JSON [{region, x, z}]), told before a game's loaded. */
+  void setJoins(const std::string& json);
+  std::string joined(const std::string& kind, const std::string& text, const std::vector<Joined>& others);
   void dropSector(const std::string& key);
   void relayerSectors(float tileSize);
   /** The sectors read, indexed for up to `ms` (0: all now). True when it's time to relayerSectors. */
@@ -169,6 +178,10 @@ class Script {
   bool arrive(const std::string& text);
   /** Bytes the script's heap has from malloc just now. */
   size_t heapBytes() const;
+  /** No whole clean-up of the heap until it's this many bytes: one stops the game for a sixth of a second. */
+  void cleanUpAt(size_t bytes);
+  /** The heap size its next whole clean-up is due at, in bytes: it moves each time one has been done. */
+  size_t cleanUpDueAt() const;
   /** What the heap holds, counted (objects, strings, arrays and their elements, binary buffers). */
   std::string heapReport() const;
 
@@ -205,6 +218,13 @@ class Script {
     int id;
     Shape shape;
     std::string look;
+    std::vector<uint8_t> bone;  // a body's (body.h): the bones its points go with
+    std::vector<float> share;
+  };
+  /** Where a body's bones are now, 16 numbers each. */
+  struct MoverSkin {
+    int id;
+    std::vector<float> matrices;
   };
   struct MoverDraw {
     int id;
@@ -214,7 +234,7 @@ class Script {
   };
   /** The movers seen from the camera at (camX, camZ): those too far off to see are left out. */
   /** `removed`: shapes no longer in the scene, to free. */
-  void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX = 0, float camZ = 0, std::vector<int>* removed = nullptr);
+  void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX = 0, float camZ = 0, std::vector<int>* removed = nullptr, std::vector<MoverSkin>* skins = nullptr);
 
   HudView hud();
   /** The maps' markers (the web game's, ui/mapMarkers.ts). */

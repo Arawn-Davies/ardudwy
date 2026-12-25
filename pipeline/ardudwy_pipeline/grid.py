@@ -34,27 +34,63 @@ def slice_tiles(cfg: WorldConfig) -> list[tuple[int, int]]:
         tx0, tz0 = math.floor(x_min / s), math.floor(z_min / s)
         tx1, tz1 = math.ceil(x_max / s) - 1, math.ceil(z_max / s) - 1
         tiles.update((tx, tz) for tz in range(tz0, tz1 + 1) for tx in range(tx0, tx1 + 1))
+    for other in cfg.beside:
+        if (other.origin_e, other.origin_n, other.tile_size) != (cfg.origin_e, cfg.origin_n, s):
+            raise ValueError("a world beside another must have the same origin and tiles as it")
+        tiles.difference_update(slice_tiles(other))
+    for j in cfg.joined:
+        tiles.difference_update(joined_tiles(j, s))
     return sorted(tiles, key=lambda t: (t[1], t[0]))
 
 
-_tile_sets: dict[int, frozenset] = {}
+def joined_tiles(j, tile_size: int) -> set[tuple[int, int]]:
+    """A joined world's tiles, as this one numbers them."""
+    if j.world.tile_size != tile_size or j.east % tile_size or j.south % tile_size:
+        raise ValueError(f"{j.region} must have the same tiles, and be set down a whole number of them away")
+    return {(tx + j.east // tile_size, tz + j.south // tile_size) for tx, tz in slice_tiles(j.world)}
 
 
-def on_tiles(x: float, z: float, cfg: WorldConfig, margin: float = 4.0) -> bool:
-    """Whether (x, z) lies on the detailed tiles, at least `margin` metres from their outer edge."""
-    tiles = _tile_sets.get(id(cfg))
-    if tiles is None:
-        tiles = _tile_sets[id(cfg)] = frozenset(slice_tiles(cfg))
+SIDES = ((-1, 0), (1, 0), (0, -1), (0, 1))
+OVER = 8.0  # metres a line runs on over the edge onto a neighbouring world: its own may stop that far short of it
+
+# (by the config's id, the config kept with it: a freed one's id is given to the next)
+_tile_sets: dict[int, tuple[WorldConfig, frozenset, frozenset]] = {}
+
+
+def _held(cfg: WorldConfig) -> tuple[WorldConfig, frozenset, frozenset]:
+    """The config's tiles, and those with its neighbours' too."""
+    held = _tile_sets.get(id(cfg))
+    if held is None:
+        own = frozenset(slice_tiles(cfg))
+        every = own.union(*(slice_tiles(o) for o in cfg.beside), *(joined_tiles(j, cfg.tile_size) for j in cfg.joined))
+        held = _tile_sets[id(cfg)] = (cfg, own, every)
+    return held
+
+
+def on_tiles(x: float, z: float, cfg: WorldConfig, margin: float = 4.0, over: bool = False) -> bool:
+    """Whether (x, z) lies on the detailed tiles, at least `margin` metres from their outer edge. `over`: or up to
+    OVER past it onto a neighbouring world's, whose own lines stop short of the edge: so the two meet."""
+    _, own, every = _held(cfg)
     s = cfg.tile_size
     m = max(0.0, margin - 1e-6)  # exactly `margin` from the edge still counts
-    return all(
-        tile_of(x + dx * m, z + dz * m, s) in tiles
-        for dx, dz in ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1))
-    )
+    under = [tile_of(x + dx * m, z + dz * m, s) for dx, dz in ((0, 0), *SIDES)]
+    if over:
+        return all(t in every for t in under) and tile_near(x, z, cfg) in own
+    return all(t in own for t in under)
+
+
+def tile_near(x: float, z: float, cfg: WorldConfig) -> tuple[int, int]:
+    """The tile (x, z) is on, or the detailed one it's just past the edge of (on_tiles `over`)."""
+    own, s = _held(cfg)[1], cfg.tile_size
+    here = tile_of(x, z, s)
+    if here in own:
+        return here
+    return next((t for dx, dz in SIDES if (t := tile_of(x + dx * OVER, z + dz * OVER, s)) in own), here)
 
 
 def split_on_tiles(points: list[tuple[float, float]], cfg: WorldConfig, step: float = 4.0, margin: float = 4.0) -> list[list[tuple[float, float]]]:
-    """The parts of a line lying on the detailed tiles, as runs of two or more points."""
+    """The parts of a line lying on the detailed tiles (and just over their edge, to meet a neighbouring world's), as
+    runs of two or more points."""
     runs: list[list[tuple[float, float]]] = []
     current: list[tuple[float, float]] = []
     dense: list[tuple[tuple[float, float], bool]] = []  # (point, original corner?)
@@ -67,7 +103,7 @@ def split_on_tiles(points: list[tuple[float, float]], cfg: WorldConfig, step: fl
             dense.append(((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t), k == n))
     prev: tuple[float, float] | None = None
     for pt, corner in dense:
-        if on_tiles(pt[0], pt[1], cfg, margin):
+        if on_tiles(pt[0], pt[1], cfg, margin, over=True):
             # a run starts at the first point back on the tiles, and keeps the line's own corners
             if not current or corner:
                 current.append(pt)

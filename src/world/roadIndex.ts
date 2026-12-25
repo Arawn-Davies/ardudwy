@@ -1,4 +1,5 @@
 import { type Road, surfaceOf } from "./roads";
+import { batches, finish, type Job } from "../shared/slices";
 import { tileKey } from "./tileGrid";
 
 type Segment = { ax: number; az: number; bx: number; bz: number; half: number };
@@ -6,10 +7,12 @@ type Segment = { ax: number; az: number; bx: number; bz: number; half: number };
 export type RoadIndex = { size: number; chunks: Map<string, Segment[]> };
 
 /** Index the roads and tracks (not footpaths or steps) by the chunks they pass through. */
-export function buildRoadIndex(roads: Road[], size: number): RoadIndex {
+export const buildRoadIndex = (roads: Road[], size: number): RoadIndex => finish(roadIndexJob(roads, size));
+/** buildRoadIndex a few roads at a time (slices.ts). */
+export function* roadIndexJob(roads: Road[], size: number): Job<RoadIndex> {
   const chunks = new Map<string, Segment[]>();
-  for (const road of roads) {
-    if (surfaceOf(road.kind) === "path") continue;
+  const file = (road: Road) => {
+    if (surfaceOf(road.kind) === "path") return;
     const half = road.width / 2;
     for (let i = 0; i + 3 < road.points.length; i += 2) {
       const seg = { ax: road.points[i], az: road.points[i + 1], bx: road.points[i + 2], bz: road.points[i + 3], half };
@@ -26,7 +29,8 @@ export function buildRoadIndex(roads: Road[], size: number): RoadIndex {
         }
       }
     }
-  }
+  };
+  yield* batches(roads, 40, (some) => some.forEach(file));
   return { size, chunks };
 }
 

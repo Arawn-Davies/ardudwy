@@ -142,12 +142,19 @@ test("a bake shard's world (standInTiles): only its own tiles' stand-ins, both l
   expect(world.groundHeight(4001, 1)).toBeCloseTo(60, 1); // (a tile without its stand-in: its 4 m heights still held)
 });
 
-test("a bake shard's world (heightTiles): the 4 m heights only of the tiles it's given, the far level's elsewhere", async () => {
-  const world = await loadWorld(far, "world/", farFetch([]), { x: 2000, z: 0 }, { farStandIns: true, heightTiles: (tx) => tx < 10, standInTiles: (tx) => tx < 10 });
-  // (from 2 km off, no tile's detailed heights are fetched: what's held of the 4 m and 16 m is seen)
-  expect(world.groundHeight(5, 1)).toBeCloseTo(60, 1); // (tile 1: its 4 m)
-  expect(world.groundHeight(4001, 1)).toBeCloseTo(40, 1); // (tile 1000: not given, its 16 m)
-  expect(world.group.getObjectByName("tile:1000_0:coarse")).toBeUndefined();
+test("once told how to read it, the ground's detailed heights wherever they're asked for, each tile read once", async () => {
+  const world = await loadWorld(far, "world/", farFetch([]), { x: 2000, z: 0 }, { farStandIns: true });
+  expect(world.groundHeight(4001, 1)).toBeCloseTo(60, 1); // (nobody near: its 4 m)
+  const asked: string[] = [];
+  const n = far.samples * far.samples;
+  world.readGround((url) => {
+    asked.push(url);
+    return url.includes("1000_0") ? new Uint16Array(n).fill((85 - far.height.offset) / far.height.scale).buffer : undefined;
+  });
+  expect(world.groundHeight(4001, 1)).toBeCloseTo(85, 1);
+  expect(world.groundHeight(4002, 2)).toBeCloseTo(85, 1);
+  expect(world.groundHeight(5, 1)).toBeCloseTo(60, 1); // (no file: what's held)
+  expect(asked.filter((u) => u.includes("1000_0"))).toHaveLength(1);
 });
 
 test("the far level is built only within its range of you (the rest is the backdrop's), and follows you", async () => {

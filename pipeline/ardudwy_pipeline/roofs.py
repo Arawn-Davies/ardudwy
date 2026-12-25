@@ -242,8 +242,8 @@ def _piece(args):
     if len(args) == 7:
         from .stagecache import kept
         root, key = args[-1]
-        _, _, bounds, mapped, _, inner, _ = args
-        return kept(root, "roof-piece", [key, bounds, mapped, inner], lambda: _piece(args[:-1]))
+        _, _, bounds, mapped, avoid, inner, _ = args
+        return kept(root, "roof-piece", [key, bounds, mapped, avoid, inner], lambda: _piece(args[:-1]), quiet=True)
     dsm, dtm, p, given, avoid, inner = args
     return find_unmapped_buildings(dsm, dtm, p, given, avoid, inner)
 
@@ -263,8 +263,12 @@ def _pieces_of(dsm: Path, dtm: Path, window, mapped: list, boxes, avoid, piece: 
     """One window's pieces, north to south then west to east (a window no bigger than a piece is one, with no cuts)."""
     e_min, n_min, e_max, n_max = window
     near_of = lambda p: [mapped[k] for k in (np.nonzero((boxes[:, 0] <= p[2]) & (boxes[:, 2] >= p[0]) & (boxes[:, 1] <= p[3]) & (boxes[:, 3] >= p[1]))[0] if len(boxes) else [])]
+    # (only the woods that reach it: every one of a county's was sent to each piece, and a new one anywhere had them
+    # all searched again)
+    woods = _outline_boxes([a[0] for a in avoid])
+    over = lambda p: [avoid[k] for k in np.nonzero((woods[:, 0] <= p[2]) & (woods[:, 2] >= p[0]) & (woods[:, 1] <= p[3]) & (woods[:, 3] >= p[1]))[0]]
     if e_max - e_min <= piece and n_max - n_min <= piece:
-        return [(dsm, dtm, tuple(window), near_of(window), list(avoid), (False, False, False, False))]
+        return [(dsm, dtm, tuple(window), near_of(window), over(window), (False, False, False, False))]
     step = piece - overlap
     starts = lambda lo, hi: [lo + k * step for k in range(max(1, math.ceil((hi - lo - overlap) / step)))]
     jobs = []
@@ -272,7 +276,7 @@ def _pieces_of(dsm: Path, dtm: Path, window, mapped: list, boxes, avoid, piece: 
         for west in starts(e_min, e_max):
             p = (west, max(n_min, top - piece), min(e_max, west + piece), top)
             inner = (p[0] > e_min, p[1] > n_min, p[2] < e_max, p[3] < n_max)
-            jobs.append((dsm, dtm, p, near_of(p), list(avoid), inner))
+            jobs.append((dsm, dtm, p, near_of(p), over(p), inner))
     return jobs
 
 
@@ -338,8 +342,10 @@ def find_unmapped_buildings_in_areas(dsm: Path, dtm: Path, windows: list, mapped
     boxes = _outline_boxes(mapped)
     jobs = [j for w in windows for j in _pieces_of(dsm, dtm, w, mapped, boxes, avoid, piece, overlap)]
     if checkpoint:
-        from .stagecache import digest
-        root, inputs = checkpoint
-        key = digest([inputs, piece, overlap])
-        jobs = [(*job, (root, key)) for job in jobs]
+        # (each piece kept by what's in it and, `under(box)`, the LiDAR beneath it)
+        from .stagecache import code_reached
+
+        root, under = checkpoint
+        code = code_reached("roofs.find_unmapped_buildings")
+        jobs = [(*job, (root, [code, under(job[2])])) for job in jobs]
     return _search(jobs, workers)

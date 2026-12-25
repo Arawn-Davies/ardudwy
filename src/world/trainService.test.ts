@@ -68,6 +68,16 @@ test("a train placed just short of a station is slow enough to stop at it, not r
   expect(arrived).toBe("Middle");
 });
 
+test("every train's carriages are the same two shapes: made once, not again for each train sent out", () => {
+  for (const front of [true, false]) {
+    const [a, b] = [buildTrainCar(front), buildTrainCar(front)];
+    expect(a).not.toBe(b); // (each its own place on the line)
+    const parts = (g: THREE.Group) => { const out: THREE.Mesh[] = []; g.traverse((o) => { if ((o as THREE.Mesh).isMesh) out.push(o as THREE.Mesh); }); return out; };
+    expect(parts(a).length).toBeGreaterThan(10);
+    parts(a).forEach((m, k) => expect(m.geometry).toBe(parts(b)[k].geometry));
+  }
+});
+
 test("a carriage is modelled: a curved roof, bogies on wheels, doors, its lit windows; the front one's nose, screen and lights", () => {
   for (const front of [false, true]) {
     const car = buildTrainCar(front);

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { buildBuildingGeometries, canopySolids, parseBuildings } from "./buildings";
+import { RECESS, buildBuildingGeometries, canopySolids, parseBuildings } from "./buildings";
 import { facadeLayout } from "./facades";
 import { HEADROOM, inTheWay } from "./obstacles";
 
@@ -79,10 +79,22 @@ test("a building too low for a roof keeps a flat one", () => {
   for (const y of ys(roofs)) expect(y).toBeCloseTo(2.6);
 });
 
-test("an irregular building keeps a flat roof, lowered to below its measured top", () => {
-  const { roofs } = buildBuildingGeometries([{ id: 2, base: 0, top: 8, points: L }], 0);
-  for (const y of ys(roofs)) expect(y).toBeLessThan(8);
-  for (const y of ys(roofs)) expect(y).toBeGreaterThan(5);
+test("an L-shaped house has a pitched roof over each wing, up to its measured top", () => {
+  const { roofs, walls } = buildBuildingGeometries([{ id: 2, base: 0, top: 8, points: L }], 0);
+  const n = roofs.getAttribute("normal");
+  let sloping = 0;
+  const ways = new Set<string>();
+  for (let i = 0; i < n.count; i++) if (n.getY(i) < 0.99) sloping++, ways.add(`${Math.sign(Math.round(n.getX(i) * 100))},${Math.sign(Math.round(n.getZ(i) * 100))}`);
+  expect(sloping).toBeGreaterThan(0);
+  expect(ways.size).toBe(4); // two wings, at right angles
+  expect(Math.max(...ys(roofs))).toBeCloseTo(8);
+  expect(Math.max(...ys(walls))).toBeLessThanOrEqual(8 + 1e-6);
+});
+
+test("a round tower isn't given wings: its roof is flat", () => {
+  const points = Array.from({ length: 24 }, (_, i) => [8 * Math.cos((i / 12) * Math.PI), 8 * Math.sin((i / 12) * Math.PI)]).flat();
+  const { roofs } = buildBuildingGeometries([{ id: 3, base: 0, top: 12, points }], 0);
+  expect(new Set(ys(roofs).map((y) => y.toFixed(3))).size).toBe(1);
 });
 
 test.each([["anticlockwise", CCW], ["clockwise", CW]])("walls face outwards for a %s footprint", (_n, pts) => {
@@ -101,14 +113,14 @@ test.each([["anticlockwise", CCW], ["clockwise", CW]])("walls face outwards for 
   }
 });
 
-test("an L-shaped roof covers exactly the footprint", () => {
-  const { roofs, walls } = buildBuildingGeometries([{ id: 2, base: 0, top: 4, points: L }], 0);
+test("a low L-shaped building's flat roof covers exactly the footprint", () => {
+  const { roofs, walls } = buildBuildingGeometries([{ id: 2, base: 0, top: 2.6, points: L }], 0);
   expect(roofArea(roofs)).toBeCloseTo(300);
   expect(walls.getAttribute("position").count).toBe(6 * 6);
 });
 
 test("several buildings are merged", () => {
-  const far = CCW.map((v, i) => (i % 2 === 0 ? v + 100 : v));
+  const far = CCW.map((v, i) => (i % 2 === 0 ? v + 12 : v)); // (next door: built the same)
   const one = buildBuildingGeometries([sq(CCW)], 0.5);
   const { walls, roofs } = buildBuildingGeometries([sq(CCW), sq(far)], 0.5);
   expect(walls.getAttribute("position").count).toBe(2 * one.walls.getAttribute("position").count);
@@ -135,7 +147,8 @@ test("walls have holes where their windows are, so you can see in", () => {
     { wall: 2, along: 5, w: 1, y0: 1, y1: 2.2 },
   ];
   const holed = areaOf(buildBuildingGeometries([house(RECT)], 0.5, () => holes).walls);
-  expect(holed).toBeCloseTo(solid - 2 * 1.2, 1);
+  // (less the two windows, and more by the sides, head and sill of each, turned in to the glass)
+  expect(holed).toBeCloseTo(solid - 2 * 1.2 + 2 * RECESS * 2 * (1 + 1.2), 1);
 });
 
 test("a hole is where the window is along its wall", () => {
@@ -231,4 +244,18 @@ test("a canopy has no windows or door", () => {
 
 test("shop outlines tagged building=no do not create conflicting roofs", () => {
   expect(parseBuildings({buildings:[sq(CCW),{...sq(CW),id:2,kind:"no"}]})).toEqual([sq(CCW)]);
+});
+
+test("every vertex of a building says what it's faced with and how high it stands", async () => {
+  const { SKIN_NAMES } = await import("./skins");
+  const { styleOf } = await import("./houseStyle");
+  const b = { ...house(RECT), base: 40, top: 48 };
+  const { walls, roofs } = buildBuildingGeometries([b], 0.5);
+  const style = styleOf(b);
+  for (const [g, skin] of [[walls, style.wall], [roofs, style.roof]] as const) {
+    const s = g.getAttribute("skin"), p = g.getAttribute("position");
+    expect(s.count).toBe(p.count);
+    for (let i = 0; i < s.count; i++) expect(s.getY(i)).toBeCloseTo(p.getY(i) - 40, 4);
+    expect(SKIN_NAMES[s.getX(0)]).toBe(skin);
+  }
 });

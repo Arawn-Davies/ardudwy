@@ -73,11 +73,12 @@ test("driving: W and S are the accelerator and the brake, A and D steer; the mou
   expect(applyKeys(still, held("aim"), held(), "drive").brake ?? 0).toBe(0);
 });
 
-test("flying an aircraft: W and S the throttle, A and D roll, the arrows pitch (down lifts the nose), Z and X the rudder", () => {
-  const p = applyKeys(still, held("forward", "right", "lookDown", "rudderLeft"), held(), "pilot");
+test("flying an aircraft: W and S the throttle, A and D roll, the arrows lift the nose (down) and turn it, Z and X the rudder", () => {
+  const p = applyKeys(still, held("forward", "right", "lookDown", "lookLeft", "rudderLeft"), held(), "pilot");
   expect(p.throttle).toBe(1);
   expect(p.moveX).toBe(1);
-  expect(p.moveY).toBe(1);
+  expect([p.keyLookX, p.keyLookY]).toEqual([-1, 1]); // (at the arrows' own rates, quicker than the stick's: air/flight.ts)
+  expect(p.moveY).toBe(0);
   expect(p.rudder).toBe(-1);
   expect(applyKeys(still, held("back"), held(), "pilot").brake).toBe(1);
 });
@@ -143,8 +144,10 @@ const DOCUMENTED: [string, string, (p: ReturnType<typeof applyKeys>) => unknown,
   ["drive", "left", (p) => p.moveX, -1],
   ["pilot", "forward", (p) => p.throttle, 1],
   ["pilot", "back", (p) => p.brake, 1],
-  ["pilot", "lookDown", (p) => p.moveY, 1],
-  ["pilot", "lookUp", (p) => p.moveY, -1],
+  ["pilot", "lookDown", (p) => p.keyLookY, 1],
+  ["pilot", "lookUp", (p) => p.keyLookY, -1],
+  ["pilot", "lookLeft", (p) => p.keyLookX, -1],
+  ["pilot", "lookRight", (p) => p.keyLookX, 1],
   ["pilot", "right", (p) => p.moveX, 1],
   ["pilot", "rudderLeft", (p) => p.rudder, -1],
   ["pilot", "rudderRight", (p) => p.rudder, 1],

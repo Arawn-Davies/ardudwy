@@ -147,13 +147,7 @@ export function followCamera(
   pitch: number,
   distance: number,
   shoulder = 0,
-  orbit = 0,
 ): THREE.Vector3 {
-  // The side and front views follow the head, easing out of the aiming offset.
-  const front = (1 - Math.cos(orbit)) * 0.5;
-  shoulder *= (1 - front) ** 2;
-  distance *= 1 - 0.52 * front;
-  yaw += orbit;
   const cp = Math.cos(pitch);
   return new THREE.Vector3(
     feet.x + Math.sin(yaw) * cp * distance + Math.cos(yaw) * shoulder,

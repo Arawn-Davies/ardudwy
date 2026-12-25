@@ -1,14 +1,53 @@
 /**
  * The web game's drawing of the flight between regions (src/region/crossing.ts has its timing and its clouds): a
  * canvas over everything, the game fading to black, then dusk over the clouds with your aircraft heading the way
- * you're going, the destination named, and `go()` when it's over. The native host draws the same (app.cpp).
+ * you're going, the destination named, and `go()` once you're up there. The native host draws the same (app.cpp).
  */
-import { cloudsAt, crossingAt } from "../region/crossing";
+import { CROSSING, FLIGHT_KEY, cloudsAt, crossingAt, flightOn } from "../region/crossing";
 
-export function playCrossing(text: string, dir: number, go: () => void): void {
+function canvas() {
   const c = document.createElement("canvas");
   c.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:1000;pointer-events:none";
   document.body.appendChild(c);
+  return c;
+}
+
+/** Arriving: the flight you left in, still on over this region's loading (nothing if you didn't come by air). */
+let arrivingOn: HTMLCanvasElement | undefined;
+let ended = false;
+{
+  let f: ReturnType<typeof flightOn>;
+  try {
+    f = flightOn(sessionStorage.getItem(FLIGHT_KEY), Date.now());
+    sessionStorage.removeItem(FLIGHT_KEY);
+  } catch {
+    /* no storage: the splash, as ever */
+  }
+  if (f) {
+    const { text, dir, since } = f;
+    const c = (arrivingOn = canvas());
+    const start = performance.now();
+    const frame = (now: number) => {
+      if (!c.isConnected) return;
+      drawScene(c.getContext("2d")!, (c.width = window.innerWidth), (c.height = window.innerHeight), since + Math.max(0, now - start) / 1000, dir, text);
+      requestAnimationFrame(frame);
+    };
+    frame(start);
+  } else document.documentElement.classList.remove("flying");
+}
+
+/** The world's up: down out of the clouds into it. */
+export function endCrossing(): void {
+  if (!arrivingOn || ended) return;
+  ended = true;
+  const c = arrivingOn;
+  c.style.transition = "opacity 1.5s";
+  c.style.opacity = "0";
+  setTimeout(() => c.remove(), 1600);
+}
+
+export function playCrossing(text: string, dir: number, go: () => void): void {
+  const c = canvas();
   const g = c.getContext("2d")!;
   const start = performance.now();
   let gone = false;
@@ -21,11 +60,17 @@ export function playCrossing(text: string, dir: number, go: () => void): void {
     if (st.scene > 0) {
       g.save();
       g.globalAlpha = st.scene;
-      drawScene(g, w, h, Math.max(0, t - 1.5), dir, text);
+      drawScene(g, w, h, Math.max(0, t - CROSSING.fade), dir, text);
       g.restore();
     }
-    if (st.go && !gone) {
+    // up over the clouds: the other region opens, and the flight goes on over its loading
+    if ((st.go || st.scene >= 1) && !gone) {
       gone = true;
+      try {
+        sessionStorage.setItem(FLIGHT_KEY, JSON.stringify({ text, dir, since: t - CROSSING.fade, at: Date.now() }));
+      } catch {
+        /* no storage: the splash instead */
+      }
       go();
     }
     if (!gone) requestAnimationFrame(frame);

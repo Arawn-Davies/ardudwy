@@ -42,7 +42,7 @@ export function privateZone(zone: PrivateZone | undefined) {
       if (!zone || gate.locked || warned) return undefined;
       if (Math.hypot(x - at.x, z - at.z) <= WALKED_OFF || inside(x, z)) return undefined;
       warned = true;
-      return gate.open ? "You've left the reservoir gate open." : "You've left the reservoir gate unlocked.";
+      return gate.open ? "Reservoir gate left open" : "Reservoir gate left unlocked";
     },
     /** The gate's meshes, hung in its gateway on `ground` (none with no zone). */
     buildGate: (ground: (x: number, z: number) => number): ReservoirGate | undefined => (zone ? buildReservoirGate(ground, zone) : undefined),

@@ -1,9 +1,7 @@
 """Write the world: terrain tiles, backdrop and manifest."""
 
-import hashlib
 import json
 import shutil
-from dataclasses import asdict
 
 import numpy as np
 from pathlib import Path
@@ -13,18 +11,17 @@ from .barriers import build_barriers
 from .buildings import build_buildings
 from .config import WorldConfig
 from .fetch import Source
-from .grid import slice_tiles, tile_index, tile_origin_bng, world_to_bng
+from .grid import slice_tiles, tile_index, tile_near, tile_origin_bng, world_to_bng
 from .landcover import CLASSES, STEP, area_index, areas_on_tile, build_landcover, prepare_areas
-from .parallel import parallel_map
-from .osm import ADDITIONS, load_snapshot
+from .parallel import LIGHT, parallel_map, workers_wanted
+from .osm import load_snapshot
 from .levelling import level_tile, road_corridors, smooth_centres
 from .roads import build_roads, fit_roads
 from .structures import CELL, build_structure, castle_polygon, structure_window
-from .stagecache import code_of, kept
 from .vegetation import PLANT_BYTES, packed_vegetation
 from .water import build_water
-from .tilecache import TileCache, key as cache_key
-from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, SEA_BED, build_tile, decode_heights, encode_heights
+from .tilecache import CODE_KEYS, TileCache, key as cache_key
+from .terrain import HEIGHT_OFFSET, HEIGHT_SCALE, SEA_BED, build_tile, decode_heights, ease_under, encode_heights
 
 MANIFEST_VERSION = 1
 BACKDROP_FILE = "backdrop/height.bin"
@@ -54,6 +51,10 @@ def _bilinear(metres, x: float, z: float) -> float:
     top = metres[j, i] * (1 - fx) + metres[j, i + 1] * fx
     bottom = metres[j + 1, i] * (1 - fx) + metres[j + 1, i + 1] * fx
     return float(top * (1 - fz) + bottom * fz)
+
+
+def _read_heights(path: Path, samples: int) -> np.ndarray:
+    return decode_heights(np.fromfile(path, dtype="<u2").reshape(samples, samples))
 
 
 def _write_heights(path: Path, values) -> None:
@@ -105,7 +106,7 @@ RASTER_KINDS = ("dtm", "terrain50")
 WINDOW_MARGIN = 16  # metres round a tile whose rasters it depends on (sampling reaches a little past its edge)
 
 
-def _rasters_under(tx: int, tz: int, cfg: WorldConfig, sources: list[Source]) -> list[str]:
+def _rasters_under(tx: int, tz: int, cfg: WorldConfig, sources: list[Source], dtm: Path | None = None) -> list[str]:
     """The checksums of the height rasters a tile is made from: each LiDAR window over it, and
     every raster without a window (OS Terrain 50, which fills voids anywhere)."""
     e0, n0 = tile_origin_bng(tx, tz, cfg)
@@ -119,7 +120,8 @@ def _rasters_under(tx: int, tz: int, cfg: WorldConfig, sources: list[Source]) ->
             if we1 < e0 - WINDOW_MARGIN or we0 > e1 + WINDOW_MARGIN or wn1 < n1 - WINDOW_MARGIN or wn0 > n0 + WINDOW_MARGIN:
                 continue
         out.append(f"{s.kind}:{s.sha256}")
-    return out
+    eased = ease_under(dtm, e0 - WINDOW_MARGIN, n1 - WINDOW_MARGIN, e1 + WINDOW_MARGIN, n0 + WINDOW_MARGIN) if dtm is not None else None
+    return out + ([f"ease:{eased}"] if eased else [])
 
 
 def _carve_on_tile(tx: int, tz: int, cfg: WorldConfig, carve: list, index: dict | None = None) -> list:
@@ -147,6 +149,24 @@ def _carve_index(carve: list, cfg: WorldConfig) -> dict:
     return tile_index(boxes, cfg.tile_size)
 
 
+# what each kind of tile is made by, and nothing else: a change to one of these, or to anything they run, makes that kind
+# again (tilecache.py PRODUCERS)
+def _heights_of(tx, tz, c, carved):
+    return build_tile(tx, tz, c["cfg"], c["dtm"], c["terrain50"], water=carved)
+
+
+def _cover_of(tx, tz, c, encoded):
+    return build_landcover(tx, tz, c["cfg"], decode_heights(encoded), areas=c["areas"], index=c["area_index"]).tobytes()
+
+
+def _levelled(encoded, x0, z0, near):
+    return encode_heights(level_tile(decode_heights(encoded), x0, z0, near))
+
+
+def height_key_of(tx, tz, cfg, sources, carved, dtm):
+    return cache_key("height", tx, tz, cfg.tile_size, cfg.origin_e, cfg.origin_n, _rasters_under(tx, tz, cfg, sources, dtm), carved)
+
+
 def _measure_tile(job):
     """One tile's heights (from the cache, or built) and land cover written, and what's gathered from it: its
     height key, the heights under the road middles on it, its manifest entry, its coarse cover strip, and the
@@ -157,12 +177,12 @@ def _measure_tile(job):
     cache = TileCache(c["cache_root"])
     rel = f"tiles/{tx}_{tz}/height.bin"
     carved = _carve_on_tile(tx, tz, cfg, c["carve"], c["carve_index"])
-    height_key = cache_key("height", tx, tz, cfg.tile_size, cfg.origin_e, cfg.origin_n, _rasters_under(tx, tz, cfg, c["sources"]), carved)
+    height_key = height_key_of(tx, tz, cfg, c["sources"], carved, c["dtm"])
     hit = cache.get(height_key)
     if hit is not None:
         encoded = np.frombuffer(hit, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
     else:
-        encoded = build_tile(tx, tz, cfg, c["dtm"], c["terrain50"], water=carved)
+        encoded = _heights_of(tx, tz, c, carved)
         cache.put(height_key, np.ascontiguousarray(encoded, dtype="<u2").tobytes())
     _write_heights(out_dir / rel, encoded)
     raw = []
@@ -177,7 +197,7 @@ def _measure_tile(job):
         cover_key = cache_key("cover", height_key, areas_on_tile(c["areas"], tx, tz, cfg, c["area_index"]))
         cover_bytes = cache.get(cover_key)
         if cover_bytes is None:
-            cover_bytes = build_landcover(tx, tz, cfg, decode_heights(encoded), areas=c["areas"], index=c["area_index"]).tobytes()
+            cover_bytes = _cover_of(tx, tz, c, encoded)
             cache.put(cover_key, cover_bytes)
         (out_dir / cover_rel).write_bytes(cover_bytes)
         n = cfg.tile_size // STEP + 1
@@ -215,7 +235,7 @@ def _level_tile_job(job):
         if hit is not None:
             encoded = np.frombuffer(hit, dtype="<u2").reshape(cfg.tile_size + 1, cfg.tile_size + 1)
         else:
-            encoded = encode_heights(level_tile(decode_heights(encoded), x0, z0, near))
+            encoded = _levelled(encoded, x0, z0, near)
             cache.put(level_key, np.ascontiguousarray(encoded, dtype="<u2").tobytes())
         _write_heights(out_dir / rel, encoded)
         did = 1
@@ -232,13 +252,18 @@ def _stage(name: str, since: list) -> None:
     since[0] = now
 
 
-def _map_key(osm: Path) -> str:
-    """A hash of the map data as load_snapshot reads it: the snapshot, and the additions beside it."""
-    h = hashlib.sha256(Path(osm).read_bytes())
-    extra = Path(osm).with_name(ADDITIONS)
-    if extra.exists():
-        h.update(extra.read_bytes())
-    return h.hexdigest()
+def carved(bodies: list, cfg: WorldConfig) -> list:
+    """The water as it's carved into the tiles: (ring, level) in BNG, and the holes where there are any."""
+    carve = []
+    for body in bodies:
+        pts = body["points"]
+        ring = [world_to_bng(pts[k], pts[k + 1], cfg) for k in range(0, len(pts), 2)]
+        holes = []
+        for h in body.get("holes", []):
+            hr = [world_to_bng(h[k], h[k + 1], cfg) for k in range(0, len(h), 2)]
+            holes.append(hr + hr[:1])
+        carve.append((ring + ring[:1], body["level"], holes) if holes else (ring + ring[:1], body["level"]))
+    return carve
 
 
 def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCache | None = None) -> None:
@@ -250,15 +275,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     _stage(f"OpenStreetMap read ({len(snapshot['ways']) if snapshot else 0} ways)", since)
     water_bodies = build_water(snapshot, cfg, dtm) if snapshot is not None else []
     _stage(f"water ({len(water_bodies)} bodies)", since)
-    carve = []
-    for body in water_bodies:
-        pts = body["points"]
-        ring = [world_to_bng(pts[k], pts[k + 1], cfg) for k in range(0, len(pts), 2)]
-        holes = []
-        for h in body.get("holes", []):
-            hr = [world_to_bng(h[k], h[k + 1], cfg) for k in range(0, len(h), 2)]
-            holes.append(hr + hr[:1])
-        carve.append((ring + ring[:1], body["level"], holes) if holes else (ring + ring[:1], body["level"]))
+    carve = carved(water_bodies, cfg)
 
     areas = prepare_areas(snapshot["ways"]) if snapshot is not None else []
     # the buildings, then the roads fitted between them (roads.py fit_roads), then the ground levelled across
@@ -266,10 +283,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     # then each tile levelled across the roads that reach it
     built = None
     if snapshot is not None and dsm is not None:
-        made_from = [_map_key(osm), [[s.kind, s.window, s.sha256] for s in sources if s.kind in ("dtm", "dsm", "terrain50")], asdict(cfg), code_of("buildings", "osm")]
-        built = kept(cache.root, "buildings", made_from, lambda: build_buildings(
-            snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50, cache_root=cache.root, inputs=made_from,
-        ))
+        built = build_buildings(snapshot, cfg, dsm, dtm, recover=True, coarse=terrain50, cache_root=cache.root, sources=sources)
     _stage(f"buildings ({len(built or [])})", since)
     fitted = fit_roads(build_roads(snapshot, cfg), built or []) if snapshot is not None else []
     _stage(f"roads fitted ({len(fitted)})", since)
@@ -277,7 +291,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     on_tile: dict[tuple[int, int], list[tuple[dict, int]]] = {}
     for c in corridors:
         for k, (x, z) in enumerate(c["points"]):
-            on_tile.setdefault((int(x // cfg.tile_size), int(z // cfg.tile_size)), []).append((c, k))
+            on_tile.setdefault(tile_near(x, z, cfg), []).append((c, k))
     height_keys = {}
     tiles = []
     coarse = []  # every tile on a 4 m grid, in one file: the game's heights everywhere from the start
@@ -296,7 +310,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
         covered=snapshot is not None,
     )
     jobs = [(tx, tz, [tuple(c["points"][k]) for c, k in on_tile.get((tx, tz), ())]) for tx, tz in every]
-    measured = parallel_map(_measure_tile, jobs, chunksize=32, fork=True, progress=lambda n: print(f"tiles: {n} of {len(every)} measured", flush=True))
+    measured = parallel_map(_measure_tile, jobs, workers_wanted(LIGHT), chunksize=32, fork=True, progress=lambda n: print(f"tiles: {n} of {len(every)} measured", flush=True))
     for (tx, tz), (height_key, raw, entry, cover_strip, hits, misses) in zip(every, measured):
         height_keys[(tx, tz)] = height_key
         for (c, k), v in zip(on_tile.get((tx, tz), ()), raw):
@@ -310,7 +324,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
     _stage("tiles measured", since)
     smooth_centres(corridors)
     _TILES.update(corridors=corridors, corridor_index=tile_index([c["box"] for c in corridors], cfg.tile_size), height_keys=height_keys)
-    levels = parallel_map(_level_tile_job, every, chunksize=32, fork=True, progress=lambda n: print(f"tiles: {n} of {len(every)} levelled", flush=True))
+    levels = parallel_map(_level_tile_job, every, workers_wanted(LIGHT), chunksize=32, fork=True, progress=lambda n: print(f"tiles: {n} of {len(every)} levelled", flush=True))
     levelled = 0
     for tile, (strip, did, hits, misses, seabed) in zip(tiles, levels, strict=True):
         if seabed:
@@ -323,6 +337,11 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
 
     if cache.root is not None:
         print(f"tiles: {cache.hits} from the cache, {cache.misses} built")
+        # (the code each region's kept tiles were last made by: scripts/same-tiles.py)
+        last = cache.root / "code.json"
+        cache.root.mkdir(parents=True, exist_ok=True)
+        made_by = json.loads(last.read_text()) if last.exists() else {}
+        last.write_text(json.dumps({**made_by, dtm.name.split(".")[0]: CODE_KEYS}, indent=1, sort_keys=True))
     (out_dir / COARSE_FILE).write_bytes(b"".join(coarse))
     if coarse_cover:
         (out_dir / COARSE_COVER_FILE).write_bytes(b"".join(coarse_cover))
@@ -375,7 +394,7 @@ def _write_world(cfg, dtm, terrain50, sources, out_dir, osm, dsm, cache: TileCac
         )
         manifest["barriers"] = {"file": BARRIERS_FILE}
     if snapshot is not None and dsm is not None:
-        plants = packed_vegetation(snapshot, cfg, dsm, dtm)
+        plants = packed_vegetation(snapshot, cfg, dsm, dtm, cache.root, sources)
         _stage("barriers and plants", since)
         manifest["vegetation"] = {}
         for kind in ("trees", "bushes"):

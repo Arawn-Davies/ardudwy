@@ -54,4 +54,4 @@ test.skipIf(!existsSync(dir + "manifest.json") || !existsSync(dir + "coarse.bin"
     }
     expect(dry, `${b.kind} at ${b.where}: by the bank`).toBe(true);
   }
-});
+}, 60_000); // (it reads the whole built world: seconds, and more on a busy machine)

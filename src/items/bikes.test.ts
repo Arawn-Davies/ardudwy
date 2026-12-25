@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { bikesByRoad } from "./bikes";
+import * as THREE from "three";
+import { type LeftBike, bikesByRoad, slideBike } from "./bikes";
 
 const street = (id: string, points: number[], kind = "residential") => ({ id, kind, width: 5, points });
 
@@ -42,4 +43,20 @@ test("a road's own bikes: the same whatever else is held (a sector come or gone 
   expect(all.length / km).toBeLessThan(BIKES_PER_KM * 1.3);
   // a bike's key is its road's and its place on it: the game keeps track of each by it
   expect(new Set(all.map((b) => b.key)).size).toBe(all.length);
+});
+
+test("left at speed, a bike goes down and slides on along the road, and stops at a wall", () => {
+  const left = () => ({ x: 0, z: 0, heading: 0, mesh: new THREE.Group(), slide: { vx: 0, vz: -12, spin: 2, down: 0 } }) as LeftBike;
+  const run = (b: LeftBike, solid = (x: number, z: number) => ({ x, z })) => {
+    for (let t = 0; t < 6 && b.slide; t += 1 / 60) slideBike(b, 1 / 60, () => 3, solid);
+    return b;
+  };
+  const b = run(left());
+  expect(b.slide).toBeUndefined();
+  expect(b.z).toBeLessThan(-10);
+  expect(b.z).toBeGreaterThan(-16);
+  const m = b.mesh as THREE.Group;
+  expect(m.rotation.z).toBeGreaterThan(1.3); // on its side
+  expect(m.position.y).toBeCloseTo(3.2);
+  expect(run(left(), (x, z) => ({ x, z: Math.max(z, -4) })).z).toBeGreaterThan(-4.01);
 });

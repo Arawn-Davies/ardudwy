@@ -274,7 +274,7 @@ def test_piece_checkpoint_survives_interruption(tmp_path, monkeypatch):
         return []
     monkeypatch.setattr(roofs, "find_unmapped_buildings", detect)
     def run():
-        return roofs.find_unmapped_buildings_in_areas(None, None, [WINDOW, (1, 2, 3, 4)], [], workers=1, checkpoint=(tmp_path, ["input"]))
+        return roofs.find_unmapped_buildings_in_areas(None, None, [WINDOW, (1, 2, 3, 4)], [], workers=1, checkpoint=(tmp_path, lambda box: ["input"]))
     with pytest.raises(RuntimeError):
         run()
     assert run() == []

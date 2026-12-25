@@ -71,6 +71,9 @@ export const MOUSE_LOOK = 0.002;
 /** Radians a second turning, and looking up and down, with the arrow keys (the web game's and the desktops'). */
 export const KEY_TURN = 2.2;
 export const KEY_TILT = 1.3;
+/** And round a car, bike or boat: quicker, there being further to go. */
+export const KEY_ORBIT = 3.2;
+export const KEY_ORBIT_TILT = 1.8;
 
 /** The right trigger fires on foot (and accelerates when driving). */
 export const FIRE = 7;

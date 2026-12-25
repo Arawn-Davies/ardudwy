@@ -50,7 +50,7 @@ function judge(h: Habit): void {
   if (load >= OD_LIMIT) {
     h.harm += OVERDOSE_HARM;
     h.active = []; // (you come round clean, not into a come-down)
-  } else if (load >= OD_WARN) h.warning = "Your heart's hammering and the edges are going dark. Any more and you'll overdose.";
+  } else if (load >= OD_WARN) h.warning = "Careful: any more is an overdose";
 }
 
 // How much a dose of each kind lifts your sanity.

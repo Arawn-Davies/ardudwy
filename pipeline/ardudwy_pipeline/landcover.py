@@ -9,7 +9,7 @@ residential area is woodland), whatever order they appear in the snapshot.
 import numpy as np
 
 from .config import WorldConfig
-from .geometry import inside, inside_area
+from .geometry import inside_area_grid
 from .grid import tile_origin_bng
 
 CLASSES = (
@@ -114,13 +114,13 @@ def build_landcover(tx: int, tz: int, cfg: WorldConfig, heights: np.ndarray, way
     """
     e0, n0 = tile_origin_bng(tx, tz, cfg)
     n = (cfg.tile_size // STEP) + 1
-    ee, nn = np.meshgrid(e0 + STEP * np.arange(n, dtype=np.float64), n0 - STEP * np.arange(n, dtype=np.float64))
+    e, north = e0 + STEP * np.arange(n, dtype=np.float64), n0 - STEP * np.arange(n, dtype=np.float64)
     cover = np.zeros((n, n), dtype=np.uint8)
 
     if areas is None:
         areas = prepare_areas(ways or [])
     for _, _, cls, ring, holes in areas_on_tile(areas, tx, tz, cfg, index):
-        cover[inside_area(ring, holes, ee, nn)] = cls  # (a clearing keeps what's under it)
+        cover[inside_area_grid(ring, holes, e, north)] = cls  # (a clearing keeps what's under it)
 
     h = np.asarray(heights, dtype=np.float64)
     gz, gx = np.gradient(h)

@@ -156,12 +156,29 @@ def build_railway(snap: dict, cfg) -> dict:
     def world(e: float, n: float) -> list[float]:
         return [round(float(e - cfg.origin_e), 2), round(float(cfg.origin_n - n), 2)]
 
-    line, loops = chain_with_loops([r["points"] for r in snap["rails"]])
-    stops = [
-        s for s in snap["stations"]
-        if _distance_to_line(s["point"], line) <= STATION_REACH
-        and on_tiles(*world(*s["point"]), cfg)  # (the line runs on off the map; its stations there aren't stops)
-    ]
+    here = [s for s in snap["stations"] if on_tiles(*world(*s["point"]), cfg)]  # (the line runs on off the map; its stations there aren't stops)
+
+    def stops_on(line: list[list[float]]) -> list[dict]:
+        return [s for s in here if _distance_to_line(s["point"], line) <= STATION_REACH]
+
+    pieces = [r["points"] for r in snap["rails"]]
+    line, loops = chain_with_loops(pieces)
+    stops = stops_on(line)
+    if not stops:
+        # the first piece belongs to a railway that never calls here (a map among many lines, its snapshot reaching
+        # past its edges): the line through the most of the map's own stations, tried from each one not yet reached
+        reached: set[int] = set()
+        for s in here:
+            if s["id"] in reached:
+                continue
+            by = next((i for i, p in enumerate(pieces) if len(p) > 1 and _distance_to_line(s["point"], p) <= STATION_REACH), None)
+            if by is None:
+                continue
+            tried, set_aside = chain_with_loops([pieces[by], *pieces[:by], *pieces[by + 1 :]])
+            calls = stops_on(tried)
+            reached.update(c["id"] for c in calls)
+            if len(calls) > len(stops):
+                line, loops, stops = tried, set_aside, calls
     # trains run at the real speed under the game's quick clock: miles of line off the map are hours of a run
     # nobody sees, holding up the signalling for the trains that are; the line stops a little past its end stations
     if stops and len(line) > 1:

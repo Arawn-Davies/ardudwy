@@ -6,51 +6,44 @@ the lakes carved into it and the areas that colour it. Adding a new area, or ref
 then rebuilds only the tiles those changes touch. The cache lives under data/cache/ (not in git).
 """
 
-import ast
 import hashlib
 import json
 import os
 from pathlib import Path
 
-from .stagecache import code_of
+from .stagecache import code_reached
 
 PACKAGE = Path(__file__).parent
 
 
-# At 789a6ab all three kinds used the hash of the entire package. Keep its
-# cache only while the actual producers still match that revision.
-LEGACY = "2596bc89680037599dc24a8574039fc2349a3ac019c6733dd1b773fc3648d74b"
-BASELINE = {
-    "height": "80ce457ff54cac47aa857e441258f54ae359ba3a9d75e13763b228c06a4a9693",
-    "cover": "adc9ef69c8de200d170b647bdfad5e1fea9a3c8b55b30b6b595e13596d57787a",
-    "level": "60fac0baf964da05332064f562abfda286ff8fe47dd006f7c353aede60317478",
-}
+# What makes each kind, by the functions it's made with (stagecache.py code_reached: what they run, no more).
 PRODUCERS = {
-    "height": ("terrain", {"_measure_tile", "_rasters_under", "_carve_on_tile", "_carve_index", "RASTER_KINDS", "WINDOW_MARGIN"}),
-    "cover": ("landcover", {"_measure_tile"}),
-    "level": ("levelling", {"_level_tile_job", "_bilinear", "_write_heights"}),
+    "height": ("build._heights_of",),
+    "cover": ("build._cover_of",),
+    "level": ("build._levelled",),
+}
+# Code that makes the same tiles as the code before it, and that code's key: {kind: {fingerprint: key}}. An edit that's
+# quicker, or tidier, or about something else in the same functions, keeps every tile a county's build has made. Only
+# with proof: scripts/same-tiles.py makes some hundreds of the kept tiles again, compares them byte for byte, and
+# writes the line to put here.
+SAME = {
+    # 2026-12-24: the areas asked by rows, a neighbouring world's ease (none here), keys by the code reached: 501 of
+    # Gogledd Cymru's tiles the same; levelling.py itself unchanged
+    "height": {"2edb31341525ba3fcf14f9cb520bd48bab1d9301482086a107816644a6d114aa": "c524be1958ed166489d2c926ed99f436a0da8533376fe37fd33157f40f198475"},
+    "cover": {"b30f7bb918ca9994aa1d6aae5cf3d86629d37ddc9cb091a7afc0e46310df92cd": "45d599b2a53c7d146f57755e19791a90b9d120f927728c30dc34d8ae0e1e1c0c"},
+    "level": {"48f138eef7cd1d3705f42b15a448f40a416960d34faddc123335bc258be57c5c": "df7ce8b375778f4a0d94026a3e8d5d4f6fbbb44681b12dc8919706dbe41b045d"},
 }
 
 
 def _fingerprint(kind, package):
-    module, names = PRODUCERS[kind]
-    source = (package / "build.py").read_text()
-    tree = ast.parse(source)
-    lines = source.splitlines(keepends=True)
-    h = hashlib.sha256(code_of(module, package=package).encode())
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name in names or (
-            isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in names for t in node.targets)
-        ):
-            h.update("".join(lines[node.lineno - 1:node.end_lineno]).encode())
-    return h.hexdigest()
+    return code_reached(*PRODUCERS[kind], package=package)
 
 
 def _code_key(kind="height", package=PACKAGE):
     if given := os.environ.get("ARDUDWY_CODE_KEY"):
         return given
     fingerprint = _fingerprint(kind, package)
-    return LEGACY if fingerprint == BASELINE.get(kind) else fingerprint
+    return SAME.get(kind, {}).get(fingerprint, fingerprint)
 
 
 CODE_KEYS = {kind: _code_key(kind) for kind in PRODUCERS}

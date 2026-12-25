@@ -4,7 +4,7 @@ import { releaseWreck, setWrecked } from "../world/wreck";
 import { inPoly } from "../world/publicLand";
 import type { Airfield } from "../world/world";
 import { homeField } from "./homeField";
-import { type Aircraft, newAircraft, nozzlesDown } from "./flight";
+import { type Aircraft, meetObstacles, newAircraft, nozzlesDown, stepAircraft } from "./flight";
 import { PLANE_THROWN_OFF, buildPlaneMesh, showGear, spinPropeller, swivelNozzles } from "./planeMesh";
 import { showNitro } from "../player/nitroFx";
 import { AIRFIELD, type Plane, newFlight, stepPlane } from "./planes";
@@ -268,7 +268,34 @@ export function besidePlane(a: Aircraft): { x: number; z: number } {
 }
 
 /** The input a plane you've bailed out of flies on with: throttle back, nose dropping, banking. */
-export const UNPILOTED = { throttle: -0.3, pitch: -0.12, roll: 0.15, yaw: 0 };
+const UNPILOTED = { throttle: -0.3, pitch: -0.12, roll: 0.15, yaw: 0 };
+const ROLLING = { throttle: -0.5, pitch: 0, roll: 0, yaw: 0 }; // (left on the ground, its throttle falls shut)
+
+/**
+ * A plane you've bailed out of, a step on: in the air it flies on till it comes down ("crash", wrecked); on the ground
+ * it rolls on till it stops ("stopped", as good as parked) or runs into something. `into`: what it has met, if anything
+ * (flight.ts meetObstacles), `wet` whether it's over water.
+ */
+export function stepUnpiloted(a: Aircraft, dt: number, ground: (x: number, z: number) => number, into: () => { x: number; z: number } | undefined, wet: () => boolean): "crash" | "stopped" | undefined {
+  const rolling = a.grounded;
+  let ev = stepAircraft(a, rolling ? ROLLING : UNPILOTED, dt, ground);
+  ev = meetObstacles(a, ev, into(), wet());
+  if (ev === "crash" || a.wrecked || (!rolling && a.grounded)) {
+    a.wrecked = true;
+    return "crash";
+  }
+  if (rolling && a.grounded && Math.abs(a.speed) < 0.3) {
+    a.speed = a.throttle = 0;
+    return "stopped";
+  }
+  return undefined;
+}
+
+/** An aircraft's velocity, m/s: what you leave it with. */
+export function velocityOf(a: Aircraft): { x: number; y: number; z: number } {
+  const c = Math.cos(a.pitch), v = a.speed;
+  return { x: -Math.sin(a.heading) * c * v, y: a.grounded ? 0 : a.climb, z: -Math.cos(a.heading) * c * v };
+}
 
 /** A parachute: an orange dome with a white band, and its lines down to you. */
 export function buildCanopy(): THREE.Group {
@@ -320,15 +347,11 @@ export function spawnPlane(
   z: number,
   heading: number,
   what: string,
-  buttons = false, // (a controller connected: its buttons named, Y and RB and X, not the keys)
 ): string | undefined {
   const kind = PLANE_SPAWNS[what];
   if (!kind) return undefined;
   const type = AIRCRAFT[kind];
   const d = Math.round(10 + Math.max(type.length, type.span) / 2);
   wheelOut({ x: x - Math.sin(heading) * d, z: z - Math.cos(heading) * d, heading, kind });
-  const use = buttons ? "Y" : "E";
-  if (type.hover) return `A ${type.name}, ${d} m ahead. Walk up and press ${use}. (Hover mode: full throttle lifts it straight up, nose down to move off. ${buttons ? "RB" : "T"} switches to jet mode, ${buttons ? "X" : "G"} the gear.)`;
-  const runway = kind === "light" ? "somewhere open" : `about ${Math.round(type.liftOff ** 2 / (2 * type.thrust * 0.85) / 100) * 100} m of runway`;
-  return `A ${type.name}, ${d} m ahead. Walk up and press ${use}. (It needs ${runway} to take off.)`;
+  return `${type.name[0].toUpperCase()}${type.name.slice(1)} · ${d} m ahead`;
 }

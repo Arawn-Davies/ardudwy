@@ -1,5 +1,7 @@
 # Phase 4: Leicester and Leicestershire, reached by air — Implementation Plan
 
+> **Status, 2026-12-25:** The land and the flight are done (#39, #40). On the desktop the flight has been replaced by one joined map (`specs/2026-12-24-one-map-design.md`).
+
 > For agentic workers: executed inline (superpowers:executing-plans); the owner chose full speed, no check-ins.
 
 **Goal:** A second region, `regions/leicestershire`, with no land joining it to Wales, reached by flying east from

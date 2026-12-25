@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from ardudwy_pipeline.railway import build_railway, chain, chain_with_loops, normalise_railway, railway_query
 
 # detailed tiles over everything these tests draw (E 900-2200, N 1400-2600)
-CFG = SimpleNamespace(origin_e=1000, origin_n=2000, tile_size=256, areas=((900, 1400, 2200, 2600),), bounds_e=(900, 2200), bounds_n=(1400, 2600))
+CFG = SimpleNamespace(beside=(), joined=(), origin_e=1000, origin_n=2000, tile_size=256, areas=((900, 1400, 2200, 2600),), bounds_e=(900, 2200), bounds_n=(1400, 2600))
 
 
 def test_the_query_asks_for_the_line_its_stations_platforms_and_crossings():
@@ -117,7 +117,7 @@ def test_loops_keep_their_track_ref_and_sidings_stay_off_the_line():
 def test_stations_beyond_the_detailed_tiles_are_left_out():
     # the line runs on past the map's end (over Barmouth Bridge, towards Llwyngwril): its stations there aren't
     # stops in the game, whose trains turn at the last station on the map
-    near = SimpleNamespace(origin_e=1000, origin_n=2000, tile_size=256, areas=((900, 1900, 1500, 2100),), bounds_e=(900, 1500), bounds_n=(1900, 2100))
+    near = SimpleNamespace(beside=(), joined=(), origin_e=1000, origin_n=2000, tile_size=256, areas=((900, 1900, 1500, 2100),), bounds_e=(900, 1500), bounds_n=(1900, 2100))
     raw = {
         "elements": [
             {"type": "way", "id": 1, "tags": {"railway": "rail"}, "geometry": [{"lat": 0, "lon": 0}, {"lat": 0, "lon": 10}]},
@@ -134,7 +134,7 @@ def test_the_line_runs_on_a_little_past_its_last_stations_on_the_map_and_no_furt
     # beyond Fairbourne) are hours of a run nobody sees: the line stops RUN_ON past the end stations
     from ardudwy_pipeline.railway import RUN_ON
 
-    wide = SimpleNamespace(origin_e=1000, origin_n=2000, tile_size=256, areas=((5500, 1400, 26500, 2600),), bounds_e=(5500, 26500), bounds_n=(1400, 2600))
+    wide = SimpleNamespace(beside=(), joined=(), origin_e=1000, origin_n=2000, tile_size=256, areas=((5500, 1400, 26500, 2600),), bounds_e=(5500, 26500), bounds_n=(1400, 2600))
     raw = {
         "elements": [
             # 30 km of line east-west through N 2000 (lon is 100 m: E 1000 to 31000)
@@ -164,3 +164,22 @@ def test_disconnected_running_tracks_survive_without_duplicate_edges():
                 platforms=[], stations=[], crossings=[])
     result = build_railway(snap, CFG)
     assert result["branches"] == [[300, -100, 400, -100]]
+
+
+def test_the_line_is_one_that_calls_here_not_the_first_in_the_snapshot():
+    """Among many railways the snapshot's first piece can be one that never calls on the map (the Marches': a line at
+    Warrington, and no station at Welshpool or Shrewsbury): the line is the one through most of the map's stations."""
+    def line(i, lat, *lons):
+        return {"type": "way", "id": i, "tags": {"railway": "rail"}, "geometry": [{"lat": lat, "lon": x} for x in lons]}
+
+    def stop(i, lat, lon, name):
+        return {"type": "node", "id": i, "lat": lat, "lon": lon, "tags": {"railway": "station", "name": name}}
+
+    raw = {"elements": [
+        line(1, 3, 0, 1),
+        line(2, 2, 0, 4),
+        line(3, 1, 0, 2), line(4, 1, 2, 4),
+        stop(10, 2, 1, "One call"), stop(11, 1, 1, "Y Trallwng"), stop(12, 1, 3, "Amwythig"),
+    ]}  # fmt: skip
+    out = build_railway(normalise_railway(raw, to_bng, "x"), CFG)
+    assert [s["name"] for s in out["stations"]] == ["Y Trallwng", "Amwythig"]

@@ -6,13 +6,17 @@ import os
 from collections.abc import Callable, Iterable
 
 
-def workers_wanted() -> int:
-    """Processes to use: ARDUDWY_WORKERS, else the machine's cores less two (left for the rest), at most six (a
-    LiDAR roof piece holds about 2.5 GB at its peak: six in a 31 GB Docker VM leave room)."""
+LIGHT = 64  # (workers_wanted: no limit but the cores)
+
+
+def workers_wanted(most: int = 6) -> int:
+    """Processes to use: ARDUDWY_WORKERS, else the machine's cores less two (left for the rest), at most `most` (six: a
+    LiDAR roof piece holds about 2.5 GB at its peak, and six in a 31 GB Docker VM leave room; LIGHT for work that
+    holds next to nothing)."""
     given = os.environ.get("ARDUDWY_WORKERS")
     if given and given.isdigit() and int(given) > 0:
         return int(given)
-    return max(1, min(6, (os.cpu_count() or 2) - 2))
+    return max(1, min(most, (os.cpu_count() or 2) - 2))
 
 
 def parallel_map(fn: Callable, items: Iterable, workers: int | None = None, chunksize: int = 1, fork: bool = False, progress: Callable[[int], None] | None = None, every: int = 2000) -> list:

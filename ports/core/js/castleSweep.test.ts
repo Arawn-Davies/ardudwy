@@ -14,7 +14,7 @@ import { createPlayer, loadGame, setDecks, setSolids } from "../../../src/shared
 
 import { WORLD, bakedFloor } from "./bakedWorld";
 import { encodeSolids } from "./solidsFile";
-const baked = existsSync(WORLD + "solids.bin") && existsSync(WORLD + "floor.bin") && existsSync(WORLD + "pack.json");
+const baked = (existsSync(WORLD + "solids.bin") || existsSync(WORLD + "sectors.json")) && existsSync(WORLD + "floor.bin") && existsSync(WORLD + "pack.json");
 
 /** How far from the world's origin (Harlech Castle) a castle cell is Harlech's. */
 const HARLECH_REACH = 300;

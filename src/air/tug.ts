@@ -35,10 +35,10 @@ export function startTow(a: Pose & { speed: number; grounded: boolean }, runway:
 
 /** What V (R3) does in an aircraft: a tow to the runway's end, and what to say (or only why not). */
 export function callTug(a: Pose & { speed: number; grounded: boolean }, runway: Pose): { tow?: Tow; say: string } {
-  if (!a.grounded || Math.abs(a.speed) > 1) return { say: "Stop on the ground first, then call the tug." };
-  if (Math.hypot(runway.x - a.x, runway.z - a.z) > TOW_REACH) return { say: "There's no tug out here: it's the airfield's." };
+  if (!a.grounded || Math.abs(a.speed) > 1) return { say: "Stop on the ground first" };
+  if (Math.hypot(runway.x - a.x, runway.z - a.z) > TOW_REACH) return { say: "No tug here" };
   const tow = startTow(a, runway);
-  return tow ? { tow, say: "The tug's here: towing you out to the end of the runway." } : { say: "You're at the end of the runway already." };
+  return tow ? { tow, say: "Under tow" } : { say: "Already on the runway" };
 }
 
 /** The tow `dt` seconds on: where the aircraft is now, and whether it's done (at the runway's end, lined up). */

@@ -176,8 +176,8 @@ test("up on the walls, a taller passage's masonry stops you, walking or jumping,
 
 test("the hints name the keyboard's keys after the keyboard's used, the controller's buttons after it", async () => {
   const { keyedHint } = await import("./port");
-  expect(keyedHint("Y: fly your aircraft", true)).toBe("E: fly your aircraft");
-  expect(keyedHint("Y: fly your aircraft", false)).toBe("Y: fly your aircraft");
+  expect(keyedHint("Y: fly", true)).toBe("E: fly");
+  expect(keyedHint("Y: fly", false)).toBe("Y: fly");
   expect(keyedHint("Y: get in", true)).toBe("E: get in");
   expect(keyedHint("RB to choose it, X to take it", true)).toBe("T to choose it, G to take it");
   expect(keyedHint("Yr Hebog", true)).toBe("Yr Hebog"); // (a name, not a button)
@@ -223,11 +223,11 @@ test("going in, you're told the keys you're using: E on a keyboard, Y on a contr
     const p = createPlayer(0, -0.8, flat, places);
     let v = p.step({ ...still, keyboard } as never, 1 / 60);
     // (in: one E, or two where the last test left someone inside, the indoors being the port's own)
-    for (let tries = 0; tries < 2 && !/at the door to leave/.test(v.hint ?? ""); tries++) {
+    for (let tries = 0; tries < 2 && !/to leave/.test(v.hint ?? ""); tries++) {
       v = p.step({ ...still, use: true, keyboard } as never, 1 / 60);
       for (let k = 0; k < 5; k++) v = p.step({ ...still, keyboard } as never, 1 / 60);
     }
-    expect(v.hint, `${keyboard ? "keyboard" : "controller"}: ${v.hint}`).toContain(`${key} at the door to leave`);
+    expect(v.hint, `${keyboard ? "keyboard" : "controller"}: ${v.hint}`).toContain(`${key} to leave`);
   }
 });
 
@@ -238,11 +238,11 @@ test("indoors the camera stays in the room, whichever way you turn: inside its w
   setBuildings({ buildings: [{ id: 8, kind: "house", base: 10, top: 16, points: [-1.5, -4.5, 1.5, -4.5, 1.5, -1.5, -1.5, -1.5], door: [0, -1.5] }] });
   const p = createPlayer(0, -0.8, flat, places);
   let v = p.step({ ...still, keyboard: true } as never, 1 / 60);
-  for (let tries = 0; tries < 2 && !/at the door to leave/.test(v.hint ?? ""); tries++) {
+  for (let tries = 0; tries < 2 && !/to leave/.test(v.hint ?? ""); tries++) {
     v = p.step({ ...still, use: true, keyboard: true } as never, 1 / 60);
     for (let k = 0; k < 5; k++) v = p.step({ ...still, keyboard: true } as never, 1 / 60);
   }
-  expect(v.hint).toContain("at the door to leave");
+  expect(v.hint).toContain("to leave");
   for (let k = 0; k < 240; k++) {
     v = p.step({ ...still, lookX: 1, lookY: k < 120 ? 1 : -1 }, 1 / 60);
     expect(Math.abs(v.camera.x), `camera x at step ${k}`).toBeLessThanOrEqual(1.5);
@@ -279,11 +279,11 @@ test("a new player starts outdoors, even where the last one was left inside a bu
   setBuildings({ buildings: [{ id: 11, kind: "house", base: 10, top: 16, points: [-3, -8, 3, -8, 3, -2, -3, -2], door: [0, -2] }] });
   const first = createPlayer(0, -0.8, flat, places);
   let v = first.step({ ...still, keyboard: true } as never, 1 / 60);
-  for (let tries = 0; tries < 2 && !/at the door to leave/.test(v.hint ?? ""); tries++) {
+  for (let tries = 0; tries < 2 && !/to leave/.test(v.hint ?? ""); tries++) {
     v = first.step({ ...still, use: true, keyboard: true } as never, 1 / 60);
     for (let k = 0; k < 5; k++) v = first.step({ ...still, keyboard: true } as never, 1 / 60);
   }
-  expect(v.hint).toContain("at the door to leave");
+  expect(v.hint).toContain("to leave");
   const second = createPlayer(0, 20, flat, places);
   let w = second.step(still, 1 / 60);
   for (let k = 0; k < 120; k++) w = second.step({ ...still, moveY: -1 }, 1 / 60);
@@ -360,7 +360,7 @@ test("natively, teleported (the console, the map, the menu, coming round) from a
   for (let k = 0; k < 10; k++) p.step(still, 1 / 60);
   let v = p.step({ ...still, use: true }, 1 / 60);
   for (let k = 0; k < 5; k++) v = p.step(still, 1 / 60);
-  expect(v.hint).toMatch(/go and steer/i); // (sat in it)
+  expect(v.hint).toMatch(/stick steers/i); // (sat in it)
   teleport(-1200, -150);
   for (let k = 0; k < 10; k++) v = p.step(still, 1 / 60);
   expect(Math.hypot(v.x + 1200, v.z + 150)).toBeLessThan(1);
@@ -383,7 +383,7 @@ test("natively, in the yacht A takes the sail down, once a press, and sets it ag
   expect(v.hint).toMatch(/sail down/i);
   v = p.step(still, 1 / 60);
   v = p.step({ ...still, jump: true }, 1 / 60);
-  expect(v.hint).toMatch(/set the sail/i);
+  expect(v.hint).toMatch(/sail up/i);
 });
 
 test("natively, a waypoint set on the big map is shown with the way there and its distance; again on it clears it; reaching it clears it", async () => {

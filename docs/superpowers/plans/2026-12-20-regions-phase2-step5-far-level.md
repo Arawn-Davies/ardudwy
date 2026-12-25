@@ -1,5 +1,7 @@
 # Phase 2 step 5b: the 16 m far level
 
+> **Status, 2026-12-25:** Done (#37), 2026-12-21. Its boxes were never ticked as the work went in.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan
 > task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

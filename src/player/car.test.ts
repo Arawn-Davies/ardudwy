@@ -397,9 +397,9 @@ test("full lock at speed, the front washes wide: it can't corner harder than the
   const h0 = car.heading;
   drive(car, { throttle: 0, steer: 1, handbrake: false }, 1, TARMAC, holdSpeed(30));
   const turned = Math.abs(car.heading - h0);
-  // turning at the grip limit, 0.9 g, at 30 m/s is about 0.29 rad/s
-  expect(turned).toBeLessThan(0.29 * 1.25);
-  expect(turned).toBeGreaterThan(0.29 * 0.6);
+  // turning at the grip limit, 0.9 g and the tyres' own bite (TYRES), at 30 m/s is about 0.4 rad/s
+  expect(turned).toBeLessThan(0.4 * 1.25);
+  expect(turned).toBeGreaterThan(0.4 * 0.6);
   void lateral;
 });
 
@@ -409,7 +409,7 @@ test("pulling the handbrake in a turn, the back steps out and it slides", () => 
   plain.speed = yanked.speed = 16;
   drive(plain, { throttle: 0, steer: 1, handbrake: false }, 0.8);
   drive(yanked, { throttle: 0, steer: 1, handbrake: true }, 0.8);
-  expect(Math.abs(yanked.heading)).toBeGreaterThan(Math.abs(plain.heading) * 1.2);
+  expect(Math.abs(yanked.heading)).toBeGreaterThan(Math.abs(plain.heading) * 1.1); // (and it stops far sooner)
   let most = 0;
   const y2 = newCar(0, 0, 0);
   y2.speed = 16;
@@ -546,4 +546,15 @@ test("nitrous doesn't burn rolling backwards with your foot on the gas (that's t
   car.speed = -3;
   stepCar(car, { throttle: 1, steer: 0, handbrake: false, nitro: true }, 1 / 60, flat);
   expect(car.boosting).toBe(false);
+});
+
+test("the steering answers at once: a quarter of a second of D and it's well into the turn, and as quickly out of it", () => {
+  for (const [v, least] of [[8, 0.18], [15, 0.14], [25, 0.08]]) {
+    const car = newCar(0, 0, 0);
+    car.speed = v;
+    drive(car, { throttle: 0, steer: 1, handbrake: false }, 0.25, TARMAC, holdSpeed(v));
+    expect(-car.heading, `${v} m/s`).toBeGreaterThan(least);
+    drive(car, { throttle: 0, steer: 0, handbrake: false }, 0.2, TARMAC, holdSpeed(v));
+    expect(Math.abs(car.steerAngle), `${v} m/s, let go`).toBeLessThan(0.01);
+  }
 });

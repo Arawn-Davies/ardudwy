@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildHumanFigure } from "../npc/human";
-import { nearestNode, routeBetween } from "../npc/busroute";
+import { type Job, finish } from "../shared/slices";
+import { nearestNode, routeJob } from "../npc/busroute";
 import { type DriveGraph, laneOffset } from "../npc/traffic";
 import type { Places } from "./districts";
 import { nearestAlong, PLATFORM_WIDTH, type Railway, type Station, stationSpot } from "./railway";
@@ -339,6 +340,7 @@ export type Coach = {
  * The rail replacement coaches: one sent out by road, station to station, for each train cancelled (a
  * coach is reused once its run is done); each added with `add`.
  */
+const STOP_REACH = 600; // metres from a stop to the nearest point of a road, at most
 export function createCoaches(graph: DriveGraph | (() => DriveGraph), ground: (x: number, z: number) => number, add: (o: THREE.Object3D) => void) {
   // (the roads held now: a getter, as they change with the sectors; a coach already on its way keeps its path)
   const roads = typeof graph === "function" ? graph : () => graph;
@@ -351,11 +353,16 @@ export function createCoaches(graph: DriveGraph | (() => DriveGraph), ground: (x
     },
     /** A coach or the regular bus, by road through `calls` in order, waiting a while at each. */
     sendVia(calls: { x: number; z: number; name: string }[], service: string, bus: boolean) {
+      finish(this.sendViaJob(calls, service, bus));
+    },
+    /** sendVia a little at a time (slices.ts): on the road once its way's worked out. A stop no road held comes near
+     * is passed by (the whole coast's bus, seen from another county, was a second's search for nothing). */
+    *sendViaJob(calls: { x: number; z: number; name: string }[], service: string, bus: boolean): Job {
       const path: { x: number; z: number }[] = [];
       const stops: number[] = [];
       const names: string[] = [];
       for (let i = 0; i + 1 < calls.length; i++) {
-        const leg = routeBetween(roads(), calls[i], calls[i + 1]);
+        const leg = yield* routeJob(roads(), calls[i], calls[i + 1], STOP_REACH);
         if (!leg) continue;
         if (!path.length) names.push(calls[i].name);
         if (path.length) leg.shift();

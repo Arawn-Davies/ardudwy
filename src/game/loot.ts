@@ -1,3 +1,4 @@
+import { batches, finish, type Job } from "../shared/slices";
 import { around, spatialCells } from "../world/spatialCells";
 import * as THREE from "three";
 import { type CashDrop, pickUpCash } from "../items/cash";
@@ -94,10 +95,22 @@ export function createLoot(ground: (x: number, z: number) => number) {
      * a sector's comes with it and goes with it; what's been taken stays taken.
      */
     hold(roads: { id?: string; kind: string; points: number[] }[], buildings: { id: number; points: number[]; door?: [number, number] }[], floorOf: (b: { id: number; points: number[] }) => number) {
-      const got = lootByRoad(roads, 99, WEAPON_PICKUPS);
-      keep(pickups, [...got.pickups, ...indoorsByBuilding(buildings, floorOf, 0.33, 4321)]);
-      keep(cashDrops, got.cash);
-      keep(weaponPickups, got.weapons);
+      finish(this.holdJob(roads, buildings, floorOf));
+    },
+    /** hold a few roads and buildings at a time (slices.ts): what lay about stays until it's all worked out. */
+    *holdJob(roads: Parameters<typeof lootByRoad>[0], buildings: Parameters<typeof indoorsByBuilding>[0], floorOf: Parameters<typeof indoorsByBuilding>[1]): Job {
+      const packets: (Pickup & Keyed)[] = [], cash: (CashDrop & Keyed)[] = [], weapons: typeof weaponPickups = [];
+      yield* batches(roads, 60, (some) => {
+        const got = lootByRoad(some, 99, WEAPON_PICKUPS);
+        packets.push(...got.pickups);
+        cash.push(...got.cash);
+        weapons.push(...got.weapons);
+      });
+      yield* batches(buildings, 100, (some) => packets.push(...indoorsByBuilding(some, floorOf, 0.33, 4321)));
+      keep(pickups, packets);
+      yield;
+      keep(cashDrops, cash);
+      keep(weaponPickups, weapons);
       packetsNear = local(pickups);
       notesNear = local(cashDrops);
       cratesNear = local(weaponPickups);
@@ -151,12 +164,12 @@ export function createLoot(ground: (x: number, z: number) => number) {
         p.taken = true;
         if (p.key) takenKeys.add(p.key);
         const w = WEAPONS.find((k) => k.id === p.id)!;
-        say(give(p.id) ? `Picked up: ${w.name}. Hold Q for the weapon wheel.` : w.magazine ? `${w.name}: you take its ammo.` : `${w.name}: you've already got one.`);
+        say(give(p.id) ? `Picked up: ${w.name}` : w.magazine ? `Ammo: ${w.name}` : `Already have: ${w.name}`);
       }
       const cash = notesNear(x, z);
       const found = pickUpCash(cash, wallet, x, z, 1.0);
       for (const d of cash) if (d.taken && d.key) takenKeys.add(d.key);
-      if (found > 0) say(`Picked up £${found}.`);
+      if (found > 0) say(`Picked up £${found}`);
       const here = packetsNear(x, z).filter((p) => !!p.indoors === inside);
       const got = collect(here, x, z, 0.9);
       for (const p of here) if (p.taken && p.key) takenKeys.add(p.key);

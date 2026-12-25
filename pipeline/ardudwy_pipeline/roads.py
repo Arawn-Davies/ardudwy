@@ -3,7 +3,7 @@
 import math
 
 from .config import WorldConfig
-from .grid import bng_to_world, slice_tiles, split_on_tiles
+from .grid import OVER, bng_to_world, slice_tiles, split_on_tiles
 
 # Carriageway width in metres by OSM highway value. Anything else is not drawn.
 ROAD_WIDTHS = {
@@ -114,7 +114,9 @@ def build_roads(snapshot: dict, cfg: WorldConfig) -> list[dict]:
                 f"OpenStreetMap snapshot covers {covered} but does not cover the tiles {list(need)}: "
                 "run `python -m ardudwy_pipeline refresh-osm`"
             )
-    box = (x_min + EDGE_MARGIN, z_min + EDGE_MARGIN, x_max - EDGE_MARGIN, z_max - EDGE_MARGIN)
+    # (where a neighbouring world goes on, to just past the edge: split_on_tiles)
+    margin = -OVER if cfg.beside or cfg.joined else EDGE_MARGIN
+    box = (x_min + margin, z_min + margin, x_max - margin, z_max - margin)
     roads = []
     for way in sorted(snapshot["ways"], key=lambda w: w["id"]):
         tags = way["tags"]

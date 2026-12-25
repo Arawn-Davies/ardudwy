@@ -1,22 +1,21 @@
 """Buildings: OpenStreetMap footprints with heights from the LiDAR surface model."""
 
-import hashlib
 import math
 import time
 from pathlib import Path
 
 import numpy as np
 
-from .stagecache import code_of, digest, kept
+from .stagecache import code_reached, kept
 
 from .config import WorldConfig
 from .geometry import area as _area
 from .grid import _areas, bng_to_world, on_tiles
 from .roads import CARRIAGEWAYS, EDGE_MARGIN, road_kind, tile_extent
-from .parallel import parallel_map
+from .parallel import LIGHT, parallel_map, workers_wanted
 from .roofs import find_unmapped_buildings_in_areas
-from .geometry import inside as _inside
-from .terrain import sample_grid
+from .geometry import inside as _inside, inside_grid
+from .squares import Cells, Held, Tiles, box_of, by_square, point, rasters_under, round_all, window
 
 DEFAULT_HEIGHT = 5.0  # metres, where the surface model has no data at all
 MIN_HEIGHT = 2.2
@@ -29,7 +28,7 @@ STANDING = 1.0  # a cell counts as building if the surface is this far above gro
 HEIGHT_PERCENTILE = 80
 
 
-def _measure(polygon, dsm: Path, dtm: Path, coarse: Path | None = None) -> tuple[float, float, float | None]:
+def _measure(polygon, dsm: Path | Held, dtm: Path | Held, coarse: Path | None = None) -> tuple[float, float, float | None]:
     """(lowest ground, typical ground, height) for a BNG footprint.
 
     Height is None where the LiDAR looked and found nothing standing.
@@ -39,20 +38,18 @@ def _measure(polygon, dsm: Path, dtm: Path, coarse: Path | None = None) -> tuple
     e_min, n_max = math.floor(min(es)), math.ceil(max(ns))
     cols = max(1, math.ceil(max(es)) - e_min)
     rows = max(1, n_max - math.floor(min(ns)))
-    args = (e_min + 0.5, n_max - 0.5, 1.0, cols, rows)
-    ground = sample_grid(dtm, *args)
-    surface = sample_grid(dsm, *args)
-    ee, nn = np.meshgrid(e_min + 0.5 + np.arange(cols), n_max - 0.5 - np.arange(rows))
-    inside = _inside(polygon, ee, nn) & ~np.isnan(ground)
+    ground = window(dtm, e_min, n_max, cols, rows)
+    surface = window(dsm, e_min, n_max, cols, rows)
+    inside = inside_grid(polygon, e_min + 0.5 + np.arange(cols), n_max - 0.5 - np.arange(rows)) & ~np.isnan(ground)
     if not inside.any():
         # smaller than a cell: use the nearest ground sample
         ce, cn = float(np.mean(es[:-1])), float(np.mean(ns[:-1]))
-        centre = sample_grid(dtm, ce, cn, 1.0, 1, 1)
+        centre = point(dtm, ce, cn)
         # no 1 m LiDAR here at all: the ground the tiles are made from (Terrain 50), not 0 (836 houses round
         # Dyffryn were buried 20-40 m under the ground that way)
-        if np.isnan(centre[0, 0]) and coarse is not None:
-            centre = sample_grid(coarse, ce, cn, 1.0, 1, 1)
-        g = float(np.nan_to_num(centre, nan=0.0)[0, 0])
+        if math.isnan(centre) and coarse is not None:
+            centre = point(coarse, ce, cn)
+        g = 0.0 if math.isnan(centre) else centre
         return g, g, DEFAULT_HEIGHT
     g = ground[inside]
     above = (surface - ground)[inside]
@@ -205,7 +202,7 @@ def _on_carriageway(outline, carriageways) -> bool:
 
 def build_buildings(
     snapshot: dict, cfg: WorldConfig, dsm: Path, dtm: Path, recover: bool = False, coarse: Path | None = None,
-    *, cache_root=None, inputs=None
+    *, cache_root=None, sources=()
 ) -> list[dict]:
     """Closed building ways lying wholly inside the detailed tiles.
 
@@ -256,14 +253,9 @@ def build_buildings(
                 windows.append(w)
         # (a big area, a county, a piece at a time: as one window it was billions of cells, more than memory; every
         # area's pieces side by side on all the cores, roofs.py find_unmapped_buildings_in_areas)
-        # Detection depends on the raster sources and the actual search arguments.
-        # Door placement or height code can change without repeating the roof search.
-        search = [inputs[1], code_of("roofs"), digest(woodland)] if cache_root is not None else []
-        roof_key = [digest([search, windows, mapped])] if cache_root is not None else []
-        found = kept(cache_root, "roofs", roof_key,
-                     lambda: find_unmapped_buildings_in_areas(dsm, dtm, windows, mapped, woodland,
-                                                              checkpoint=(cache_root, search) if cache_root is not None else None))
-        del roof_key, mapped, woodland
+        found = find_unmapped_buildings_in_areas(
+            dsm, dtm, windows, mapped, woodland, checkpoint=(cache_root, lambda box: rasters_under(box, sources, ("dtm", "dsm"), dtm)) if cache_root is not None else None)
+        del mapped, woodland
         # (not one standing on a road: a lorry, a van, a tree over it)
         carriageways = [
             (*a, *b, drawn[1] / 2)
@@ -274,47 +266,66 @@ def build_buildings(
         index = CarriagewayIndex(carriageways)
         found = [o for o in found if not _on_carriageway(o, index)]
         found.sort(key=lambda o: (-max(q[1] for q in o), min(q[0] for q in o)))
-        for k, outline in enumerate(found):
-            ways.append({"id": -(k + 1), "tags": {"building": "yes"}, "points": outline, "lidar": True})
+        ways.extend({"id": found_id(o), "tags": {"building": "yes"}, "points": o, "lidar": True} for o in found)
     # each building measured on the LiDAR and given its door: on all the cores (a county's 425,000 one after
     # another was the better part of an hour), forked with what they read (parallel.py); the same, in order
     _BUILD.clear()
     _BUILD.update(cfg=cfg, box=(lo_x, lo_z, hi_x, hi_z), dsm=dsm, dtm=dtm, coarse=coarse, roads=RoadSegments(roads))
-    candidates = [w for w in ways if w["tags"].get("building") not in (None, "no")]
-    batch = 1024
-    # Per-batch geometry and tags replace the region-wide OSM hash. All road
-    # segments remain a dependency because door placement searches them.
-    measure_inputs = [inputs[1:], hashlib.sha256(roads).hexdigest()] if cache_root is not None else []
-    _BUILD.update(candidates=candidates, root=cache_root, inputs=measure_inputs, batch=batch)
+    candidates = [w for w in ways if w["tags"].get("building") not in (None, "no") and w["points"]]
+    # a square of the map at a time, each kept by what's in it and under it (squares.py)
+    squares = by_square(candidates)
+    _BUILD.update(candidates=candidates, squares=squares, root=cache_root, sources=sources, tiles=Tiles(cfg), code=code_reached("buildings._one_building", "squares.Held"))
     start = time.monotonic()
 
     def progress(n):
-        done = min(n * batch, len(candidates))
         elapsed = time.monotonic() - start
-        print(f"buildings: {done}/{len(candidates)} in {elapsed:.1f}s ({done/max(elapsed, .001):.1f}/s)", flush=True)
+        print(f"buildings: {n} of {len(squares)} squares in {elapsed:.0f} s", flush=True)
 
     try:
-        groups = parallel_map(_measure_batch, range(0, len(candidates), batch), fork=True, progress=progress, every=10)
-        progress(len(groups))
-        return [b for group in groups for b in group]
+        built: list = [None] * len(candidates)
+        for ks, got in zip(squares, parallel_map(_measured_square, range(len(squares)), workers_wanted(LIGHT), chunksize=4, fork=True, progress=progress, every=500)):
+            for k, b in zip(ks, got):
+                built[k] = b
+        progress(len(squares))
+        return [b for b in built if b is not None]
     finally:
         _BUILD.clear()
 
 
-def _measure_batch(start):
+def found_id(outline) -> int:
+    """A roof the LiDAR shows and the map lacks, numbered (below nought) by where it is: counted off, one more found in
+    the north gave every house after it another number, and with it another colour, roof and door."""
+    e, n = (sum(p[k] for p in outline[:-1]) / (len(outline) - 1) for k in (0, 1))
+    return -(round(e) * 2_000_000 + round(n))
+
+
+def _measured_square(which: int) -> list:
+    """Every building of a square, in their order in it (None: not one after all)."""
     c = _BUILD
-    ways = c["candidates"][start:start + c["batch"]]
+    ways = [c["candidates"][k] for k in c["squares"][which]]
+    boxes = [box_of(w["points"]) for w in ways]
+    box = round_all(boxes)
 
     def measure():
-        return [b for w in ways if (b := _one_building(w)) is not None]
-    return kept(c["root"], "measured", [c["inputs"], ways], measure)
+        held = {**c, "dsm": Held.over(c["dsm"], boxes), "dtm": Held.over(c["dtm"], boxes), "coarse": c["coarse"] and Cells(c["coarse"], box)}
+        return [_one_building(w, held) for w in ways]
+
+    if c["root"] is None:
+        return measure()
+    cfg, (lo_x, lo_z, hi_x, hi_z) = c["cfg"], c["box"]
+    x0, z1 = bng_to_world(box[0], box[1], cfg)
+    x1, z0 = bng_to_world(box[2], box[3], cfg)
+    edges = [max(lo_x, x0 - 1), max(lo_z, z0 - 1), min(hi_x, x1 + 1), min(hi_z, z1 + 1)]  # (the map's own, where they cross it)
+    roads = c["roads"].near(x0 - DOOR_SEARCH, z0 - DOOR_SEARCH, x1 + DOOR_SEARCH, z1 + DOOR_SEARCH)
+    made_from = [c["code"], [cfg.origin_e, cfg.origin_n, cfg.tile_size], edges, c["tiles"].near(box),
+                 rasters_under(box, c["sources"], ("dtm", "dsm", "terrain50"), c["dtm"]), roads.tolist(), ways]
+    return kept(c["root"], "houses", made_from, measure, quiet=True)
 
 
 _BUILD: dict = {}
 
 
-def _one_building(way):
-    c = _BUILD
+def _one_building(way, c):
     cfg, (lo_x, lo_z, hi_x, hi_z), dsm, dtm, coarse, roads = c["cfg"], c["box"], c["dsm"], c["dtm"], c["coarse"], c["roads"]
     pts = [tuple(p) for p in way["points"]]
     if len(pts) < 4 or pts[0] != pts[-1] or abs(_area(pts)) < 1.0:

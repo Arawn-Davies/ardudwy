@@ -124,8 +124,8 @@ def test_a_wood_wholly_outside_the_detailed_tiles_is_not_read(cfg, rasters, monk
     from ardudwy_pipeline import vegetation
 
     read = []
-    real = vegetation.sample_grid
-    monkeypatch.setattr(vegetation, "sample_grid", lambda *a, **k: read.append(a[1:3]) or real(*a, **k))
+    real = vegetation.window
+    monkeypatch.setattr(vegetation, "window", lambda *a, **k: read.append(a[1:3]) or real(*a, **k))
     monkeypatch.setenv("ARDUDWY_WORKERS", "1")
     far = way(9, square(50000, 50000, 70), natural="wood")
     assert build_vegetation(snap(far), cfg, *rasters) == {"trees": [], "bushes": []}
@@ -139,3 +139,17 @@ def test_the_plants_packed_as_they_come_are_the_ones_packed_after(cfg, rasters):
     ways = [way(1, square(0, 0, 70), natural="wood"), way(2, square(-60, -60, 40), natural="scrub"), way(4, square(20, 100, 50), natural="wood")]
     plants = build_vegetation(snap(*ways), cfg, *rasters)
     assert packed_vegetation(snap(*ways), cfg, *rasters) == {k: pack(v) for k, v in plants.items()}
+
+
+def test_the_plants_packed_a_square_at_a_time_are_the_same_and_kept(cfg, rasters, tmp_path, monkeypatch):
+    from ardudwy_pipeline import vegetation
+
+    monkeypatch.setenv("ARDUDWY_WORKERS", "1")
+    snapshot = snap(way(5, square(-40, -40, 30), natural="wood"), way(6, square(10, 10, 25), natural="scrub"), way(7, square(20, -30, 20), natural="wood"))
+    plain = vegetation.build_vegetation(snapshot, cfg, *rasters)
+    assert plain["trees"] and plain["bushes"]
+    packed = lambda: vegetation.packed_vegetation(snapshot, cfg, *rasters, tmp_path)
+    first = packed()
+    assert first == {kind: vegetation.pack(plants) for kind, plants in plain.items()}
+    monkeypatch.setattr(vegetation, "_plant_job", lambda *a: pytest.fail("planted again"))
+    assert packed() == first

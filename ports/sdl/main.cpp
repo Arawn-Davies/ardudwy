@@ -5,9 +5,6 @@
 //   ardudwy [--world DIR/] [--logic FILE] [--lang en|cy] [--at X Z] [--time HH:MM] [--shot OUT.ppm [--frames N]] [--size WxH]
 //           [--press plus,down,a,...]   (buttons pressed one by one, for checking the menu in a shot)
 #include <SDL.h>
-#ifdef _WIN32
-#include <process.h>
-#endif
 
 #include "audio.h"
 #include "files.h"
@@ -15,12 +12,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cerrno>
-#if !defined(__SWITCH__) && !defined(_WIN32)
-#include <unistd.h>  // (execv: going to another region)
-#endif
-#ifdef _WIN32
-#include <process.h>  // (_wexecv: the same)
-#endif
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
@@ -65,13 +56,22 @@ static const char* BENCH_VIEWS = "romfs:/views.json";
 #else
 #include <filesystem>
 // A desktop's data: beside the app (its folder; on macOS, the bundle's Resources), or,
-// run from the repo, where the build leaves it. The first that's there.
+// a build in the repo, where the build leaves it. The first that's there.
 static std::vector<std::string> dataPlaces(const std::string& name, const char* inRepo) {
   std::vector<std::string> out;
   if (char* base = SDL_GetBasePath()) {
     const std::string b = base;
     SDL_free(base);
     out.push_back(b + name);  // beside the program: SDL's base path is the bundle's Resources on macOS
+    out.push_back(inRepo);
+    // (a build still in the repo, opened from Finder or Explorer: from the root it's in)
+    std::error_code no;
+    for (auto at = std::filesystem::path(b); at.has_relative_path(); at = at.parent_path())
+      if (std::filesystem::exists(at / inRepo, no)) {
+        out.push_back((at / inRepo).generic_string());
+        break;
+      }
+    return out;
   }
   out.push_back(inRepo);
   return out;
@@ -355,10 +355,16 @@ int main(int argc, char** argv) {
     base.resize(base.find_last_of("/\\") + 1);
     return base + (region == "gogledd-cymru" ? "world/" : "world-" + region + "/");
   };
+  // a county joined on to the default world (its joined.json): played there, not as a world of its own
+  auto joinedOn = [&](const std::string& region) {
+    const auto joins = nlohmann::json::parse(readText(worldFor("gogledd-cymru") + "joined.json"), nullptr, false);
+    if (!joins.is_array()) return false;
+    return std::any_of(joins.begin(), joins.end(), [&](const nlohmann::json& j) { return j.value("region", std::string()) == region; });
+  };
   // the region the game was left in (src/region/active.ts REGION_KEY, kept with the save), unless one's asked for
   if (cfg.region.empty() && cfg.worldDir == WORLD_DIR && std::isnan(cfg.startX) && !cfg.saveDir.empty()) {
     const std::string left = readText(cfg.saveDir + "ardudwy-region.json");
-    if (left == "leicestershire") {
+    if (left == "leicestershire" && !joinedOn(left)) {
       if (auto* index = openFile(worldFor(left) + "pack.json", "rb")) {
         std::fclose(index);
         cfg.worldDir = worldFor(left);
@@ -502,18 +508,15 @@ int main(int argc, char** argv) {
 #endif
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 
-  bool restarting = false;
   for (const std::string region : {"gogledd-cymru", "leicestershire"}) {
     if (auto* index = openFile(worldFor(region) + "pack.json", "rb")) {
       std::fclose(index);
       cfg.installedWorlds += region + " ";
     }
   }
-#ifdef __SWITCH__
-  // Re-enter the same SDL shell after the previous App has released its
-  // world and QuickJS runtime. Homebrew has no desktop execv handoff.
+  // Going to another region, or another game: the same program and window, once the App you left has let its
+  // world and its QuickJS runtime go.
   for (;;) {
-#endif
   std::string travelTo;  // (flown past this region's edge: the region to start once this one's closed)
   try {
     // the logo while the world loads, with the web game's bar and its line of what's going on, redrawn as
@@ -523,9 +526,26 @@ int main(int argc, char** argv) {
       Splash splash(LOGO_FILE);
       Text text(cfg.fontFile);
       bool shotTaken = false;
+      Uint64 drawn = SDL_GetPerformanceCounter();
       auto drawSplash = [&](float f, const std::string& line) {
         int w = width, h = height;
         SDL_GL_GetDrawableSize(win, &w, &h);
+        if (cfg.flight.scene > 0) {
+          // flying between regions: still over the clouds, not back at the logo
+          const Uint64 at = SDL_GetPerformanceCounter();
+          App::driftCrossing(cfg.flight, float(at - drawn) / float(SDL_GetPerformanceFrequency()), float(w));
+          drawn = at;
+          glBindFramebuffer(GL_FRAMEBUFFER, 0);
+          glViewport(0, 0, w, h);
+          App::drawCrossing(text, cfg.flight, w, h);
+          if (!shot.empty() && f >= 0.5f && !shotTaken) {
+            savePpm(shot + ".flight.ppm", w, h);
+            shotTaken = true;
+          }
+          SDL_GL_SwapWindow(win);
+          SDL_PumpEvents();
+          return;
+        }
         splash.draw(w, h);
         const float sc = h / 720.0f, barW = std::min(380 * sc, w * 0.6f), top = h * 0.715f;
         text.begin(w, h);
@@ -549,6 +569,7 @@ int main(int argc, char** argv) {
       cfg.progress = drawSplash;
       made = std::make_unique<App>(cfg);
       cfg.progress = nullptr;
+      cfg.flight = {};
     }
     App& app = *made;
 #ifndef __SWITCH__
@@ -582,7 +603,7 @@ int main(int argc, char** argv) {
     // the mouse: captured by a click in the game (it looks round, the buttons fire and aim), freed by Esc.
     // The click that captures it does nothing else (it isn't a shot) until it's let go. Not on the Switch,
     // whose touch screen SDL would otherwise pass off as a mouse.
-    bool mouseHeld = false, fireDown = false, aimDown = false, captureClick = false;
+    bool mouseHeld = SDL_GetRelativeMouseMode() == SDL_TRUE, fireDown = false, aimDown = false, captureClick = false;
     bool freeDrag = false;  // the left button held with the pointer free (the large map's drag)
 #ifdef __SWITCH__
     const bool desktop = false;  // (the Switch: its controllers' buttons, always)
@@ -850,10 +871,13 @@ int main(int argc, char** argv) {
         else SDL_StopTextInput();
       }
       if (app.quit()) running = false;
-      if (!app.travelTo().empty()) travelTo = app.travelTo();
+      if (!app.travelTo().empty()) {
+        travelTo = app.travelTo();
+        cfg.flight = app.crossing();
+      }
       if (!app.restart().empty()) {
-        restarting = true;
         travelTo = app.restart();
+        cfg.flight = {};
       }
 #if !defined(__SWITCH__) && !defined(_WIN32)
       if (frameWanted) {  // (kill -USR1: the frame as the player sees it, read back from the game itself)
@@ -863,6 +887,16 @@ int main(int argc, char** argv) {
         std::ofstream(filePath(dir + "frame.txt")) << app.view().x << " " << app.view().z << " " << app.view().place << "\n";
       }
 #endif
+      // (a check: ARDUDWY_FILM=<frame>:<every> keeps a run of frames too, to look at something moving)
+      if (static const char* film = std::getenv("ARDUDWY_FILM"); film && !shot.empty()) {
+        int from = 0, every = 1;
+        std::sscanf(film, "%d:%d", &from, &every);
+        if (frame >= from && (frame - from) % std::max(every, 1) == 0) {
+          char n[16];
+          std::snprintf(n, sizeof n, ".%05d.ppm", frame);
+          savePpm(shot + n, w, h);
+        }
+      }
       if (!shot.empty() && app.worldReady()) shotFrames++;  // (counted once the world is up)
       if (!shot.empty() && shotFrames >= frames) {
         savePpm(shot, w, h);
@@ -883,67 +917,24 @@ int main(int argc, char** argv) {
     SDL_Quit();
     return 1;
   }
-#ifdef __SWITCH__
     if (travelTo.empty()) break;
-    cfg.worldDir = worldFor(travelTo);
-    cfg.region = travelTo;
+    if (joinedOn(travelTo)) travelTo = "gogledd-cymru";
+    {
+      const std::string world = worldFor(travelTo);  // (before the region's changed: it's read there)
+      cfg.worldDir = world;
+      cfg.region = travelTo;
+      std::printf("travel: to %s (%s)\n", travelTo.c_str(), world.c_str());
+    }
     cfg.startX = cfg.startZ = cfg.startYaw = NAN;
     cfg.startMinutes = -1;
     cfg.commands.clear();
     presses.clear();
-    restarting = false;
   }
-#endif
   SDL_GL_DeleteContext(gl);
   SDL_DestroyWindow(win);
   SDL_Quit();
 #ifdef __SWITCH__
   romfsExit();
-#endif
-#ifndef __SWITCH__
-  if (!travelTo.empty()) {
-    const std::string world = worldFor(travelTo);
-    std::vector<std::string> args{argv[0]};
-    for (int k = 1; k < argc; k++) {
-      const std::string a = argv[k];
-      if (restarting && a == "--at") { k += 2; continue; }
-      if (restarting && (a == "--time" || a == "--yaw" || a == "--command" || a == "--press")) { ++k; continue; }
-      if ((a == "--region" || a == "--world") && k + 1 < argc) {
-        k++;
-        continue;
-      }
-      args.push_back(a);
-    }
-    for (const std::string& a : {std::string("--region"), travelTo, std::string("--world"), world}) args.push_back(a);
-    std::printf("travel: to %s (%s)\n", travelTo.c_str(), world.c_str());
-    std::fflush(stdout);
-#ifdef _WIN32
-    // (Windows joins them into one line, to be split again by the new program: each quoted, as it splits them)
-    std::vector<std::wstring> quoted;
-    for (const std::string& a : args) {
-      std::wstring q = L"\"";
-      size_t slashes = 0;
-      for (const wchar_t c : std::filesystem::u8path(a).wstring()) {
-        if (c == L'"') q.append(slashes + 1, L'\\');
-        slashes = c == L'\\' ? slashes + 1 : 0;
-        q += c;
-      }
-      q.append(slashes, L'\\');
-      quoted.push_back(q + L"\"");
-    }
-    std::vector<const wchar_t*> cargs;
-    for (const std::wstring& q : quoted) cargs.push_back(q.c_str());
-    cargs.push_back(nullptr);
-    _wexecv(filePath(argv[0]).c_str(), cargs.data());
-#else
-    std::vector<char*> cargs;
-    for (std::string& a : args) cargs.push_back(a.data());
-    cargs.push_back(nullptr);
-    execv(argv[0], cargs.data());
-#endif
-    std::fprintf(stderr, "travel: couldn't start %s: %s\n", argv[0], std::strerror(errno));
-    return 1;
-  }
 #endif
   return 0;
 }

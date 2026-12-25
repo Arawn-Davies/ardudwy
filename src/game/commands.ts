@@ -7,7 +7,7 @@ export type Command = { name: string; usage: string; help: string };
 export const COMMANDS: Command[] = [
   { name: "help", usage: "help", help: "this list" },
   { name: "tp", usage: "tp <place> | tp <x> <z>", help: `go to a place or coordinates. Region shortcuts: ${destinations.map(p=>"tp "+p.shortcut).join(", ")}` },
-  { name: "spawn", usage: "spawn car|plane|jet|widebody|fighter|vtol|jumpjet|bike|motorbike", help: "a vehicle beside you (plane: light aircraft; jet: twin-jet airliner; widebody: tri-jet; fighter: fighter jet; vtol or jumpjet: a jump jet that hovers)" },
+  { name: "spawn", usage: "spawn car|plane|jet|widebody|fighter|vtol|jumpjet|bike|motorbike|jetpack", help: "a vehicle beside you (plane: light aircraft; jet: twin-jet airliner; widebody: tri-jet; fighter: fighter jet; vtol or jumpjet: a jump jet that hovers)" },
   { name: "give", usage: "give <weapon>|all|ammo|<drug> [n]|drugs", help: "a weapon (all: every one; ammo: full ammunition), or a substance (n of it, default 5; drugs: five of each)" },
   { name: "money", usage: "money <pounds>", help: "set the cash in your pocket" },
   { name: "health", usage: "health <0-100>", help: "set your health" },

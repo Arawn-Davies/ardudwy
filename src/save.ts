@@ -34,6 +34,8 @@ export type SaveState = {
   owned?: string[];
   /** Rounds in each gun: in the magazine and spare. */
   ammo?: Record<string, { mag: number; spare: number }>;
+  /** Wearing the jetpack. */
+  jetpack?: boolean;
   /** The date, as days since 1 January 1970. */
   day?: number;
   /** Game time, minutes past midnight. */
@@ -125,6 +127,7 @@ export function parseSave(text: string | null): SaveState | undefined {
   if (finite(o.minutes)) s.minutes = ((o.minutes % 1440) + 1440) % 1440;
   if (o.weather === "clear" || o.weather === "cloudy" || o.weather === "rain" || o.weather === "fog" || o.weather === "snow" || o.weather === "thunderstorm") s.weather = o.weather;
   if (o.down === true) s.down = true;
+  if (o.jetpack === true) s.jetpack = true;
   if (finite(o.cash)) s.cash = Math.max(0, Math.round(o.cash * 100) / 100); // to the penny: drinks cost £4.20
   if (finite(o.sanity)) s.sanity = Math.min(100, Math.max(1, o.sanity));
   if (typeof o.stash === "object" && o.stash !== null) {

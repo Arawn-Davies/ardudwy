@@ -21,6 +21,7 @@
 #include "pack.h"
 #include "postfx.h"
 #include "render.h"
+#include "body.h"
 #include "script.h"
 #include "text.h"
 
@@ -28,6 +29,7 @@ struct AppConfig {
   std::string worldDir;     // the baked world (pack.json, pack.bin, floor.bin) and places.json, ending in '/'
   std::string logicSource;  // the logic bundle's text
   std::string installedWorlds;
+  Script::Crossing flight;  // arriving out of the flight between regions, as the host last drew it (scene 0: not)
   std::string region;       // the region played (its pack's id: the logic's ?region=); empty: the default
   std::string fontFile;     // a TrueType font for the HUD
   std::string lang = "en";
@@ -73,6 +75,11 @@ class App {
    * save folder's travel.json); empty otherwise. */
   const std::string& restart() const { return menu_.restart; }
   const std::string& travelTo() const { return travelTo_; }
+  /** The flight between regions as it stands (none: scene 0), its clouds moved on `dt` seconds, and drawn: the host
+   * keeps it up while the other region loads, and that one's App comes down out of it (AppConfig's flight). */
+  const Script::Crossing& crossing() const { return crossing_; }
+  static void driftCrossing(Script::Crossing& c, float dt, float width);
+  static void drawCrossing(Text& text, const Script::Crossing& crossing, int width, int height);
 
  private:
   struct Drawn {
@@ -98,8 +105,16 @@ class App {
     std::vector<uint16_t> heights;
     std::vector<uint8_t> solids;
     std::string decks, roads, buildings;
+    Pack::Place at;
   };
-  static SectorData readSector(std::string dir);
+  static SectorData readSector(std::string dir, Pack::Place at);
+  /** The worlds the map's made of (the folder's own, then joined.json's), and which each sector is from. */
+  std::vector<Pack::Place> worlds_;
+  std::string skinsDir_;  // whose folder the building scans are read from
+  std::unordered_map<std::string, std::pair<int, std::string>> sectorFrom_;  // (its world, and its key there)
+  SectorData sectorAt(const std::string& key);
+  /** A whole-map file of the map's worlds, as one. */
+  std::string joinedText(const std::string& kind);
   void adoptSector(const std::string& key, SectorData data);
 #ifndef __SWITCH__
   std::future<SectorData> sectorRead_;
@@ -150,6 +165,7 @@ class App {
   std::unique_ptr<Pack> pack_;
   std::unique_ptr<Script> script_;
   std::unique_ptr<Renderer> renderer_;
+  std::unique_ptr<Skins> skins_, eryriSkins_;  // the buildings' scans, at 512 and (ERYRI, full textures) 1024
   std::unique_ptr<Looks> looks_;  // what the surfaces are made of (photos, details), where drawn
   // ERYRI (docs/eryri.md): its looks (the scans, at the texture quality chosen) while it's the renderer
   std::unique_ptr<Looks> eryriLooks_;
@@ -172,7 +188,6 @@ class App {
   float fade_ = 0;                // the screen faded to black (0 to 1): in from black as you arrive
   Script::Crossing crossing_;     // the flight between regions, as you leave (src/region/crossing.ts)
   int screenW_ = 1280;
-  void drawCrossing(int width, int height);
   bool sectored_ = false;
   std::unordered_map<std::string, std::vector<std::pair<int, int>>> sectorTiles_;
   float sinceSectors_ = 0;
@@ -193,6 +208,7 @@ class App {
   Mesh sea_;
   std::unordered_map<int, Mesh> moverShapes_;     // your figure's and your car's pieces, by id
   std::unordered_map<int, Instanced> movers_;     // and where each is this frame
+  std::unordered_map<int, Body> bodies_;          // the figures' bodies among them, to bend
   std::vector<Mesh> townShapes_;  // the people's body parts and the cars' pieces
   std::vector<Instanced> town_;   // and everyone and everything near, a shape at a time
   float seaLevel_ = 0;
@@ -203,6 +219,8 @@ class App {
   Sky sky_;
   MenuView menu_;
   float menuScroll_ = 0;  // in 720p layout units
+  float menuLimit_ = 0;   // how far the page scrolls (0: all of it shows)
+  float menuClicks_ = 0;  // the wheel, short of a row, on a page that all shows
   bool revealFocus_ = true;
   std::string scrollPage_;
   int focusAbove_ = -1, focusBelow_ = -1, menuColumn_ = 0;
@@ -226,6 +244,8 @@ class App {
   int missingNear_ = 0;    // units round you not read in yet
   bool nearIn_ = false;    // and whether what's nearest has come in since
   double uploadMs_ = 0;    // and what it cost
+  double sectorMs_ = 0;    // the squares of the map taken in and indexed this frame, for the hitch log
+  size_t cleanUpDueAt_ = 0;  // (the script's heap clean-up, seen to have happened when this moves)
   double moversScriptMs_ = 0;  // the game's movers this frame, read from the script
   int moversAdded_ = 0;        // and how many shapes were new
   float perfAge_ = 0;  // seconds of lightning's flash left

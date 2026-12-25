@@ -92,6 +92,7 @@ Arrays readArrays(JSContext* ctx, JSValueConst obj) {
   a.position = typedArray<float>(ctx, obj, "position");
   a.normal = typedArray<float>(ctx, obj, "normal");
   a.colour = typedArray<float>(ctx, obj, "colour");
+  a.code = typedArray<float>(ctx, obj, "code");
   a.index = typedArray<uint32_t>(ctx, obj, "index");
   return a;
 }
@@ -453,17 +454,26 @@ static float detailKind(JSContext* ctx, JSValueConst m) {
   return v >= 1 && v <= 9 && v == std::floor(v) ? float(v) : 0.f;
 }
 
-void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed) {
+void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed, std::vector<MoverSkin>* skins) {
   JSContext* ctx = impl_->ctx;
   JSValue args[2] = {JS_NewFloat64(ctx, camX), JS_NewFloat64(ctx, camZ)};
   JSValue r = callMethod(ctx, impl_->game, "moversFrame", 2, args);
   JSValue a = JS_GetPropertyStr(ctx, r, "added");
   for (int k = 0, n = int(num(ctx, a, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, a, uint32_t(k));
-    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m), num(ctx, m, "twoSided") > 0.5}, str(ctx, m, "look")});
+    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m), num(ctx, m, "twoSided") > 0.5}, str(ctx, m, "look"), typedArray<uint8_t>(ctx, m, "bone"), typedArray<float>(ctx, m, "share")});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, a);
+  if (skins) {
+    JSValue s = JS_GetPropertyStr(ctx, r, "skins");
+    for (int k = 0, n = int(num(ctx, s, "length")); k < n; k++) {
+      JSValue m = JS_GetPropertyUint32(ctx, s, uint32_t(k));
+      skins->push_back({int(num(ctx, m, "id")), typedArray<float>(ctx, m, "matrices")});
+      JS_FreeValue(ctx, m);
+    }
+    JS_FreeValue(ctx, s);
+  }
   if (removed) {
     JSValue rm = JS_GetPropertyStr(ctx, r, "removed");
     for (int k = 0, n = int(num(ctx, rm, "length")); k < n; k++) {
@@ -565,10 +575,29 @@ std::string Script::sectorUpdate(float x, float z) {
   return out;
 }
 
-void Script::addSector(const std::string& key, const std::vector<uint8_t>& solids, const std::string& decks, const std::string& roads, const std::string& buildings) {
+void Script::addSector(const std::string& key, const std::vector<uint8_t>& solids, const std::string& decks, const std::string& roads, const std::string& buildings, float x, float z) {
   JSContext* ctx = impl_->ctx;
-  JSValue args[5] = {JS_NewString(ctx, key.c_str()), JS_NewArrayBufferCopy(ctx, solids.data(), solids.size()), JS_NewString(ctx, decks.c_str()), JS_NewString(ctx, roads.c_str()), JS_NewString(ctx, buildings.c_str())};
-  JS_FreeValue(ctx, callMethod(ctx, impl_->game, "addSector", 5, args));
+  JSValue args[7] = {JS_NewString(ctx, key.c_str()), JS_NewArrayBufferCopy(ctx, solids.data(), solids.size()), JS_NewString(ctx, decks.c_str()), JS_NewString(ctx, roads.c_str()), JS_NewString(ctx, buildings.c_str()), JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z)};
+  JS_FreeValue(ctx, callMethod(ctx, impl_->game, "addSector", 7, args));
+}
+
+void Script::setJoins(const std::string& json) {
+  JSValue args[1] = {JS_NewString(impl_->ctx, json.c_str())};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "setJoins", 1, args));
+}
+
+std::string Script::joined(const std::string& kind, const std::string& text, const std::vector<Joined>& others) {
+  if (others.empty()) return text;
+  nlohmann::json list = nlohmann::json::array();
+  for (const Joined& o : others) list.push_back({{"x", o.x}, {"z", o.z}, {"text", o.text}});
+  JSContext* ctx = impl_->ctx;
+  JSValue args[3] = {JS_NewString(ctx, kind.c_str()), JS_NewString(ctx, text.c_str()), JS_NewString(ctx, list.dump().c_str())};
+  JSValue r = callMethod(ctx, impl_->game, "joined", 3, args);
+  const char* s = JS_ToCString(ctx, r);
+  std::string out = s ? s : "";
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, r);
+  return out;
 }
 
 void Script::dropSector(const std::string& key) {
@@ -588,6 +617,10 @@ size_t Script::heapBytes() const {
   JS_ComputeMemoryUsage(impl_->rt, &u);
   return size_t(u.malloc_size);
 }
+
+void Script::cleanUpAt(size_t bytes) { JS_SetGCThreshold(impl_->rt, bytes); }
+
+size_t Script::cleanUpDueAt() const { return JS_GetGCThreshold(impl_->rt); }
 
 std::string Script::heapReport() const {
   JSMemoryUsage u;

@@ -5,7 +5,7 @@ import { COVER_COLOURS, SEA_LEVEL, STRUCTURE_COLOUR } from "../shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { cutGateway } from "./reservoir";
 import { BARRIER_KINDS, type Barrier, buildBarbedWire, buildBarrierGeometry, buildPostAndRail, gateAdder, parseBarriers, roadOpener, withBarbedWire } from "./barriers";
-import { type Building, buildBuildingGeometries, canopySolids, parseBuildings } from "./buildings";
+import { type Building, buildBuildingGeometries, canopySolids, isCanopy, parseBuildings } from "./buildings";
 import { type Chunk, ChunkList, free, groupByChunk, groupPointsByChunk, splitAtTiles } from "./chunks";
 import { type LayoutStep, runSteps, spreadSteps } from "./layoutRun";
 import { replaceFront } from "./arrays";
@@ -14,16 +14,21 @@ import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges
 import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
-import { type Road, type Surface, ROAD_LIFT, buildRoadGeometry, parseRoads, surfaceOf } from "./roads";
+import { type Road, type Surface, ROAD_LIFT, buildRoadGeometry, drawnAs, parseRoads } from "./roads";
 import { buildStructureGeometry, fillDropouts } from "./structures";
 import { type CastleGrid, archOver, carveWalks, layStairs, refine } from "./castlePlan";
 import { dressCastle } from "./castleDrawing";
-import { MAX_STEPS, STEP_RISE, STEP_TREAD, doorSteps, doorWays, buildFacadeGeometries, facadeLayout } from "./facades";
+import { MAX_STEPS, STEP_RISE, STEP_TREAD, doorSteps, doorWays, buildFacadeGeometries, facadeLayout, wallHoles } from "./facades";
+import { addSkins } from "./skins";
+import { buildObstacleIndex, insideAny } from "./obstacles";
+import { buildStreets, streetGround } from "./streets";
+import { glassMaterial } from "./glass";
 import { buildingOnFloor } from "./storeys";
 import { roadRoom } from "./roadRoom";
 import { recentred } from "./recentre";
 import { cutBox, cutPlanes } from "./groundCut";
 import { mergePlants } from "./mergePlants";
+import { CellMarks } from "./cellMarks";
 import { SectorSet, farStride, groundStride } from "./sectors";
 import { splitTerraces } from "./terraces";
 import { coverColourer, decodeCover } from "./landcover";
@@ -102,6 +107,8 @@ export type LoadResult = {
   floorHeight: (x: number, z: number, y?: number) => number;
   /** Whether tile (tx, tz)'s detailed heights are in (or failed, or the world has no coarse level). */
   detailed: (tx: number, tz: number) => boolean;
+  /** Read any tile's detailed heights there and then, from here on (the native bake's: see loadWorld). */
+  readGround: (read: (url: string) => ArrayBuffer | undefined) => void;
   /** Roads, buildings and plants, one piece per tile-sized area, each with its draw distance. */
   chunks: Chunk[];
   /** The buildings and the castle's columns, as blocks: footprints (flattened x, z corners)... */
@@ -113,6 +120,8 @@ export type LoadResult = {
   solidBottoms: number[];
   /** The land cover at (x, z) by the coarse grid (8 m): "field", "grass", "woodland"..., or undefined off the map. */
   coverAt: (x: number, z: number) => string | undefined;
+  /** Whether a pavement's been laid there (near you). */
+  pavedAt: (x: number, z: number) => boolean;
   /** Every building that was read, with its kind and door. */
   buildings: Building[];
   /** Walls, fences and hedges, as lines. */
@@ -155,9 +164,9 @@ export type LoadResult = {
 };
 
 /** Window glass: see-through up to GLASS_CLEAR metres away, where the rooms behind are furnished, opaque by GLASS_OPAQUE. */
-export const GLASS_CLEAR = 25;
-export const GLASS_OPAQUE = 45;
-const GLASS_NEAR_OPACITY = 0.22;
+export const GLASS_CLEAR = 3.5;
+export const GLASS_OPAQUE = 9;
+const GLASS_NEAR_OPACITY = 0.35;
 const TILE_STRIDE = 2; // the nearest, finest level: also the surface things stand on
 // Coarser levels of each tile and the distance (m) beyond which each is used.
 const TILE_LEVELS = [
@@ -170,8 +179,9 @@ const SKIRT_PER_STRIDE = 1.5; // metres of skirt per metre of cell, hiding gaps 
 const BACKDROP_PIECES = [8, 4, 2, 1]; // pieces per side, the largest that divides the grid
 const BACKDROP_STRIDE = 1;
 
-const ROAD_COLOURS: Record<Surface, number> = { paved: 0x3c3f42, track: 0x8a7a5e, path: 0xb5a98c };
+const ROAD_COLOURS: Record<Surface, number> = { paved: 0xffffff, track: 0x8a7a5e, path: 0xb5a98c };
 const WATER_COLOUR = 0x3f6478;
+const STREET_RANGE = 450; // kerbs, pavements and white lines
 const STRUCTURE_FOOTING = 0.5; // metres the castle walls continue below ground
 const BUILDING_FOOTING = 2.5; // deeper for buildings, which are also seen on coarser distant terrain
 
@@ -254,16 +264,12 @@ export async function loadWorld(
     farStandIns?: boolean;
     /** Metres round you the far level's stand-ins are built (beyond: the backdrop). 20 km if not given. */
     farRange?: number;
-    /** The tiles whose stand-ins (4 m and far) are built, every sector held (a native bake's shard: its own band's,
-     * each stand-in a mesh of its own and every tile's held a county's gigabytes). All of them if not given. Every
-     * tile's heights are held either way. */
+    /** Metres round you the tiles' detailed ground is fetched: FINE_LOAD if not given (the native bake's, no further
+     * than what it stands on needs: fetched all the way out, each tile was read a dozen times over the walk). */
+    fineLoad?: number;
+    /** The tiles whose stand-ins (4 m and far) are built, every sector held (a native bake's block: its own, not the
+     * margin's round it). All of them if not given. Every tile's heights are held either way. */
     standInTiles?: (tx: number, tz: number) => boolean;
-    /** The tiles whose 4 m heights are held (a bake shard's band and a margin: the rest, the far level's 16 m).
-     * All of them if not given. */
-    heightTiles?: (tx: number, tz: number) => boolean;
-    /** The sectors held, every one of them from the start and never let go (a bake shard's: those round its band,
-     * not a county's every road, house and tree). Those round you, by sectorRadius, if not given. */
-    holdSectors?: (sx: number, sz: number) => boolean;
   } = {},
 ): Promise<LoadResult> {
   const group = new THREE.Group();
@@ -305,14 +311,19 @@ export async function loadWorld(
     }
     return { heights, colour: undefined };
   };
-  const fetchTile = async (t: Tile) => {
-    if (t.flatBed !== undefined && t.flatBed < SEA_LEVEL - 1) return bedTile(t.flatBed);
-    const heights = decodeHeights(await fetchBuf(baseUrl + t.file), samples, height);
+  /** A tile's detailed heights from its file, the railway's bed cut in them. */
+  const fineHeights = (t: Tile, file: ArrayBuffer): Float32Array => {
+    const heights = decodeHeights(file, samples, height);
     const profile = region().railProfile;
     if (profile) {
-      const origin = tileOrigin(t.tx,t.tz,tileSize);
-      cutRailBed(profile,origin.x,origin.z,samples,spacing,heights);
+      const origin = tileOrigin(t.tx, t.tz, tileSize);
+      cutRailBed(profile, origin.x, origin.z, samples, spacing, heights);
     }
+    return heights;
+  };
+  const fetchTile = async (t: Tile) => {
+    if (t.flatBed !== undefined && t.flatBed < SEA_LEVEL - 1) return bedTile(t.flatBed);
+    const heights = fineHeights(t, await fetchBuf(baseUrl + t.file));
     // Older packs have no marker. Still skip their cover fetch and fine meshes.
     if (heights[0] === -3 && heights[0] < SEA_LEVEL - 1) {
       let i = 1;
@@ -561,7 +572,6 @@ export async function loadWorld(
         }
       }
       manifest.tiles.forEach((t, k) => {
-        if (opts.heightTiles && !opts.heightTiles(t.tx, t.tz)) return;
         const h = decodeHeights(all.slice(k * per, (k + 1) * per), c.samples, height);
         const key = tileKey(t.tx, t.tz);
         coarseHeights.set(key, h);
@@ -602,6 +612,23 @@ export async function loadWorld(
     far = backdrop[0].value;
   } else failed.push({ key: "backdrop", reason: reasonOf(backdrop[0].reason) });
 
+  let fineNow: ((key: string) => Float32Array | undefined) | undefined;
+  /** From here on, the ground's detailed heights wherever they're asked for, a tile not held read there and then (the
+   * native bake, its files at hand: a road miles long is drawn whole, and its far end lay on the 4 m heights of tiles
+   * not yet come to, up out of the detailed ground it's seen on). */
+  const readGround = (read: (url: string) => ArrayBuffer | undefined) => {
+    const at = new Map(manifest.tiles.map((t) => [tileKey(t.tx, t.tz), t] as const));
+    const kept = new Map<string, Float32Array | undefined>(); // the last few hundred, oldest first
+    fineNow = (key) => {
+      if (kept.has(key)) return kept.get(key);
+      const t = at.get(key);
+      const file = t && t.flatBed === undefined ? read(baseUrl + t.file) : undefined;
+      const heights = t && file ? fineHeights(t, file) : undefined;
+      if (kept.size >= 400) kept.delete(kept.keys().next().value!);
+      kept.set(key, heights);
+      return heights;
+    };
+  };
   const tileSurface = (x: number, z: number): number | undefined => {
     const { tx, tz } = tileOf(x, z, tileSize);
     const key = tileKey(tx, tz);
@@ -609,6 +636,8 @@ export async function loadWorld(
     const heights = tileHeights.get(key);
     if (heights) return sampleSurface(heights, samples, spacing, TILE_STRIDE, x - o.x, z - o.z);
     const rough = coarseHeights.get(key);
+    const now = rough && fineNow?.(key);
+    if (now) return sampleSurface(now, samples, spacing, TILE_STRIDE, x - o.x, z - o.z);
     if (rough && manifest.coarse) {
       const n = manifest.coarse.samples;
       return sampleSurface(rough, n, tileSize / (n - 1), 1, x - o.x, z - o.z);
@@ -812,7 +841,7 @@ export async function loadWorld(
     keys.forEach((k, i) => got[i] && holdGround(k, got[i]!, groundStride(groundDistance(k, near?.x ?? 0, near?.z ?? 0))));
   }
   // Detailed tiles fetched near the viewer and dropped far away (coarse worlds only)
-  const FINE_LOAD = 1600; // metres (times the distance setting, when that's more: the ground under what's drawn)
+  const FINE_LOAD = opts.fineLoad ?? 1600; // metres (times the distance setting, when that's more: the ground under what's drawn)
   const FINE_DROP = 2300;
   const MAX_FETCHING = 4;
   const fineChunks = new Map<string, Chunk>();
@@ -970,6 +999,18 @@ export async function loadWorld(
     const pl = platforms ? deckAt(platforms, x, z) : undefined;
     return pl !== undefined && pl > top ? pl : top;
   };
+  /** The ground a road's laid on: past the last tiles, their edge's for a few metres, where it runs on to meet a
+   * neighbouring world's (the pipeline's grid.py OVER); on the backdrop there it dropped away at its end. */
+  const PAST_EDGE = 9;
+  const roadGround = (x: number, z: number) => {
+    if (tileSurface(x, z) !== undefined) return groundHeight(x, z);
+    const { tx, tz } = tileOf(x, z, tileSize);
+    const o = tileOrigin(tx, tz, tileSize);
+    // the nearest point of each side of the square it's in, just across it
+    const across: [number, number][] = [[o.x - 1e-3, z], [o.x + tileSize + 1e-3, z], [x, o.z - 1e-3], [x, o.z + tileSize + 1e-3]];
+    for (const [ex, ez] of across) if (Math.hypot(ex - x, ez - z) < PAST_EDGE && tileSurface(ex, ez) !== undefined) return groundHeight(ex, ez);
+    return groundHeight(x, z);
+  };
   /** The height a road's bridge carries it at: its deck, whatever passes under it (groundHeight there is the way's). */
   const bridgeHeight = (x: number, z: number) => {
     const g = terrainHeight(x, z);
@@ -1034,8 +1075,7 @@ export async function loadWorld(
   type Held = { roads: unknown[]; water: unknown[]; buildings: unknown[]; barriers: unknown[]; plants: Record<string, { plants: Float32Array; idx: Uint32Array }> };
   const held = new Map<string, Held>();
   const sec = manifest.sectors;
-  const hold = opts.holdSectors;
-  const sectorSet = sec ? new SectorSet(sec.size, hold ? sec.list.filter(([sx, sz]) => hold(sx, sz)) : sec.list, hold ? Infinity : (opts.sectorRadius ?? Infinity)) : undefined;
+  const sectorSet = sec ? new SectorSet(sec.size, sec.list, opts.sectorRadius ?? Infinity) : undefined;
   const jsonAt = async (url: string) => JSON.parse(new TextDecoder().decode(await fetchBuf(url)));
   const PLANT_KINDS = [["tree", "trees"], ["bush", "bushes"]] as const;
   const fetchSector = async (key: string): Promise<Held> => {
@@ -1127,6 +1167,8 @@ export async function loadWorld(
   } catch {
     airfield = undefined;
   }
+  // the pavements laid so far, by half-metre square (no grass grows on them)
+  const pavements = new CellMarks();
   // whether a point's on a mapped way (set with the buildings: their flights of steps stop at the kerb)
   let onRoad: ((x: number, z: number) => boolean) | undefined;
   let waterList: Water[] = [];
@@ -1134,11 +1176,19 @@ export async function loadWorld(
   let treeList: Float32Array<ArrayBufferLike> = new Float32Array(0);
 
   // the groups and materials, made once
+  // the scans the buildings and streets are drawn in (skins.ts), pixels a side; 0 on the plain settings
+  const surfaces = typeof document !== "undefined" && detailWanted() ? graphicsWanted().surfaces : "plain";
+  const skinSize = eryri() ? 1024 / graphicsWanted().eryriTextures : photos() ? 512 : surfaces === "detail" ? 256 : 0;
   const roadGroup = new THREE.Group();
   roadGroup.name = "roads";
   const roadMaterials = Object.fromEntries((["paved", "track", "path"] as const).map((surface) => {
     const material = new THREE.MeshStandardMaterial({ color: ROAD_COLOURS[surface], roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    applyLook(material, surface === "paved" ? "road-paved" : "road-unpaved", photos(), eryri(), graphicsWanted().eryriTextures);
+    if (surface === "paved") {
+      // (each road's own tarmac by vertex, in its scan: roads.ts, skins.ts)
+      material.name = "road-paved";
+      material.vertexColors = true;
+      if (skinSize) addSkins(material, skinSize);
+    } else applyLook(material, "road-unpaved", photos(), eryri(), graphicsWanted().eryriTextures);
     return [surface, material];
   })) as Record<"paved" | "track" | "path", THREE.MeshStandardMaterial>;
   if (manifest.roads) group.add(roadGroup);
@@ -1151,23 +1201,16 @@ export async function loadWorld(
   buildingGroup.name = "buildings";
   // (each house's own colour by vertex, buildings.ts buildingColours: the stone, painted, the slate)
   const wallMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1 });
-  const roofMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.75 });
-  applyLook(wallMaterial, "wall", photos(), eryri(), graphicsWanted().eryriTextures); // Harlech's stone walls
-  applyLook(roofMaterial, "roof", photos(), eryri(), graphicsWanted().eryriTextures); // and slate roofs
-  // window glass you can see through up close, where the rooms behind are furnished, turning to
-  // dark reflective glass with distance, so a far building is never seen straight through
-  const glassMaterial = new THREE.MeshStandardMaterial({ color: 0x2b3946, roughness: 0.08, metalness: 0.4, transparent: true, depthWrite: false });
-  glassMaterial.name = "glass"; // (its look, for the native bake: materials.ts)
-  glassMaterial.customProgramCacheKey = () => "glass-fades-with-distance";
-  glassMaterial.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <dithering_fragment>",
-      `#include <dithering_fragment>
-      float glassDistance = length(vViewPosition);
-      gl_FragColor.a = mix(${GLASS_NEAR_OPACITY.toFixed(2)}, 1.0, smoothstep(${GLASS_CLEAR.toFixed(1)}, ${GLASS_OPAQUE.toFixed(1)}, glassDistance));`,
-    );
-  };
-  const FRAME_COLOUR = new THREE.Color(0xeeece6);
+  const roofMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }); // (its underside seen from the street, where it overhangs)
+  wallMaterial.name = "wall"; // (their looks, for the native bake: materials.ts)
+  roofMaterial.name = "roof";
+  if (skinSize) {
+    // each house in its own scan: brick, stone, render, slate, tile (by its style: houseStyle.ts)
+    addSkins(wallMaterial, skinSize);
+    addSkins(roofMaterial, skinSize);
+  }
+  // window glass: clear up close where the rooms behind are furnished, else with a room of its own behind it (glass.ts)
+  const windowGlass = glassMaterial(GLASS_CLEAR, GLASS_OPAQUE, GLASS_NEAR_OPACITY);
   const doorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
   if (manifest.buildings) group.add(buildingGroup);
   const barrierGroup = new THREE.Group();
@@ -1207,11 +1250,11 @@ export async function loadWorld(
           roadBridgeLines.length = 0;
           addBridges(roads.filter((r) => r.bridge).map((r) => ({ points: r.points, width: r.width + 1 })));
           for (const surface of ["paved", "track", "path"] as const) {
-            const some = roads.filter((r) => surfaceOf(r.kind) === surface);
+            const some = roads.filter((r) => drawnAs(r.kind) === surface);
             const material = roadMaterials[surface];
             for (const [key, list] of byTile(some)) {
               const build = () => {
-                const mesh = new THREE.Mesh(buildRoadGeometry(list, groundHeight, ROAD_LIFT, bridgeHeight), material);
+                const mesh = new THREE.Mesh(buildRoadGeometry(list, roadGround, ROAD_LIFT, bridgeHeight), material);
                 mesh.name = `roads:${surface}:${key}`;
                 return shade(mesh);
               };
@@ -1352,23 +1395,19 @@ export async function loadWorld(
           for (const [key, list] of byChunk) {
             if (++chunks % 60 === 0) yield;
             const build = () => {
-              const holesFor = (b: Building) => facadeLayout(b, groundHeight).windows;
+              const holesFor = (b: Building) => wallHoles(facadeLayout(b, groundHeight));
               const { walls: wallsOnly, roofs, stacks } = buildBuildingGeometries(list, BUILDING_FOOTING, holesFor);
-              const walls = stacks.getAttribute("position").count ? mergeGeometries([wallsOnly, stacks])! : wallsOnly; // (the chimneys, in the walls' stone)
+              const facade = buildFacadeGeometries(list, groundHeight, onRoad);
+              const walls = mergeGeometries([wallsOnly, stacks, facade.bays].filter((g) => g.getAttribute("position").count)) ?? wallsOnly; // (with the chimneys, eaves and bays)
               const wallMesh = new THREE.Mesh(walls, wallMaterial);
               wallMesh.name = `buildings:walls:${key}`;
               const roofMesh = new THREE.Mesh(roofs, roofMaterial);
               roofMesh.name = `buildings:roofs:${key}`;
-              const facade = buildFacadeGeometries(list, groundHeight, onRoad);
-              const glassMesh = new THREE.Mesh(facade.glass, glassMaterial);
+              const glassMesh = new THREE.Mesh(facade.glass, windowGlass);
               glassMesh.name = `buildings:glass:${key}`;
-              // window frames and doors in one mesh (the frames painted by vertex colour): one draw, not two;
-              // and only drawn near enough to see (past that they're a pixel or less)
+              // window frames, sills, curtains, doors and steps in one mesh, coloured by vertex: one draw; and only
+              // drawn near enough to see (past that they're a pixel or less)
               const frames = facade.frames;
-              const n = frames.attributes.position.count;
-              const rgb = new Float32Array(n * 3);
-              for (let i = 0; i < n; i++) rgb.set([FRAME_COLOUR.r, FRAME_COLOUR.g, FRAME_COLOUR.b], i * 3);
-              frames.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
               const trimMesh = new THREE.Mesh(mergeGeometries([frames, facade.doors, facade.steps]) ?? facade.doors, doorMaterial); // (and the steps up to the doors, slate)
               trimMesh.name = `buildings:trim:${key}`;
               frames.dispose();
@@ -1468,6 +1507,29 @@ export async function loadWorld(
           failed.push({ key: "barriers", reason: reasonOf(e) });
         }
         commit("barriers");
+      }
+    },
+    function* () {
+      // the streets: kerbs, pavements and painted lines, laid round the houses and the garden walls (streets.ts)
+      if (manifest.roads && manifest.buildings) {
+        try {
+          const feet = buildObstacleIndex(buildingList.filter((b) => !isCanopy(b)).map((b) => b.points), 32);
+          yield;
+          const ground = streetGround(roadList, buildingList, (x, z) => insideAny(x, z, feet), barrierList);
+          yield;
+          pavements.clear();
+          for (const [key, list] of byTile(roadList.map((road, n) => ({ id: road.id, road, n, points: road.points })))) {
+            const build = () => {
+              const mesh = new THREE.Mesh(buildStreets(list, ground, groundHeight, (x, z) => pavements.add(x, z)), roadMaterials.paved);
+              mesh.name = `roads:street:${key}`;
+              return shade(mesh);
+            };
+            put("streets", key, list.map(({ road }) => `${road.id}:${road.points.length}`).join(","), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: roadGroup, ...chunkCentre(key), range: STREET_RANGE, ready: groundReady(key), tile: key });
+          }
+        } catch (e) {
+          failed.push({ key: "streets", reason: reasonOf(e) });
+        }
+        commit("streets");
       }
     },
     () => {
@@ -1664,7 +1726,7 @@ export async function loadWorld(
     const wet = wetRoad(rain);
     roadMaterials.paved.roughness = wet.roughness;
     roadMaterials.paved.color.setHex(ROAD_COLOURS.paved).multiplyScalar(wet.shade);
-  }, groundHeight, floorHeight, detailed, chunks, solid, solidTops, solidBottoms, coverAt, get roads() {
+  }, groundHeight, floorHeight, detailed, readGround, chunks, solid, solidTops, solidBottoms, coverAt, pavedAt: (x, z) => pavements.has(x, z), get roads() {
       return roadList;
     },
     get buildings() {

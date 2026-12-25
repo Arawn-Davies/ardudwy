@@ -14,8 +14,13 @@ export { CAR_LENGTH };
  * along its length, the red stripe, the window band (`trainWindows`: lit after dark), two doors a side, the
  * underframe and two bogies on their wheels; on the front car, a nose sloping back to the cab's screen, in the
  * yellow warning paint, with its lights.
+ *
+ * Every train's the same two carriages, so each is made once and the rest are copies sharing its shapes and paint (the
+ * lamps go on in all of them together): made again for each train, a morning's timetable held the native game up a second.
  */
-export function buildTrainCar(front: boolean): THREE.Group {
+export const buildTrainCar = (front: boolean): THREE.Group => (moulds[front ? 0 : 1] ??= makeTrainCar(front)).clone();
+const moulds: THREE.Group[] = [];
+function makeTrainCar(front: boolean): THREE.Group {
   const g = new THREE.Group();
   const len = CAR_LENGTH - 0.6, W = 2.8, FLOOR = 1.0, TOP = 3.85;
   const grey = new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.4, metalness: 0.3 });
