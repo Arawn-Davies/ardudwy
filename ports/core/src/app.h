@@ -21,6 +21,7 @@
 #include "pack.h"
 #include "postfx.h"
 #include "render.h"
+#include "body.h"
 #include "script.h"
 #include "text.h"
 
@@ -207,6 +208,7 @@ class App {
   Mesh sea_;
   std::unordered_map<int, Mesh> moverShapes_;     // your figure's and your car's pieces, by id
   std::unordered_map<int, Instanced> movers_;     // and where each is this frame
+  std::unordered_map<int, Body> bodies_;          // the figures' bodies among them, to bend
   std::vector<Mesh> townShapes_;  // the people's body parts and the cars' pieces
   std::vector<Instanced> town_;   // and everyone and everything near, a shape at a time
   float seaLevel_ = 0;

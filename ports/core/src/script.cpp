@@ -454,17 +454,26 @@ static float detailKind(JSContext* ctx, JSValueConst m) {
   return v >= 1 && v <= 9 && v == std::floor(v) ? float(v) : 0.f;
 }
 
-void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed) {
+void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed, std::vector<MoverSkin>* skins) {
   JSContext* ctx = impl_->ctx;
   JSValue args[2] = {JS_NewFloat64(ctx, camX), JS_NewFloat64(ctx, camZ)};
   JSValue r = callMethod(ctx, impl_->game, "moversFrame", 2, args);
   JSValue a = JS_GetPropertyStr(ctx, r, "added");
   for (int k = 0, n = int(num(ctx, a, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, a, uint32_t(k));
-    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m), num(ctx, m, "twoSided") > 0.5}, str(ctx, m, "look")});
+    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m), num(ctx, m, "twoSided") > 0.5}, str(ctx, m, "look"), typedArray<uint8_t>(ctx, m, "bone"), typedArray<float>(ctx, m, "share")});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, a);
+  if (skins) {
+    JSValue s = JS_GetPropertyStr(ctx, r, "skins");
+    for (int k = 0, n = int(num(ctx, s, "length")); k < n; k++) {
+      JSValue m = JS_GetPropertyUint32(ctx, s, uint32_t(k));
+      skins->push_back({int(num(ctx, m, "id")), typedArray<float>(ctx, m, "matrices")});
+      JS_FreeValue(ctx, m);
+    }
+    JS_FreeValue(ctx, s);
+  }
   if (removed) {
     JSValue rm = JS_GetPropertyStr(ctx, r, "removed");
     for (int k = 0, n = int(num(ctx, rm, "length")); k < n; k++) {

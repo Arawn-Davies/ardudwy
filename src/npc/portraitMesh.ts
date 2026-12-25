@@ -4,7 +4,8 @@ import portraits from "./portraits.json";
 // The QuickJS host has no browser atob. Decode only the selected appearance,
 // then reuse the immutable source data for the editor and weather changes.
 const cache = new Map<string, T.BufferGeometry>();
-function unpack(encoded: string) {
+/** Base64's bytes. */
+export function bytesOf(encoded: string): Uint8Array {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   const sextets = new Uint8Array(128);
   for (let i=0; i<alphabet.length; i++) sextets[alphabet.charCodeAt(i)] = i;
@@ -15,6 +16,10 @@ function unpack(encoded: string) {
     bits += 6;
     if (bits >= 8) bytes[n++] = value >> (bits -= 8);
   }
+  return bytes;
+}
+function unpack(encoded: string) {
+  const bytes = bytesOf(encoded);
   const data = new DataView(bytes.buffer);
   const count = data.getUint16(0, true);
   const position = new Float32Array(3 * count), rgb = new Float32Array(3 * count);

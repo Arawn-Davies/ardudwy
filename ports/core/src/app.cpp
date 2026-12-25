@@ -1026,7 +1026,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     std::vector<Script::MoverShape> added;
     std::vector<Script::MoverDraw> draws;
     std::vector<int> gone;
-    script_->moversFrame(added, draws, view_.camX, view_.camZ, &gone);
+    std::vector<Script::MoverSkin> skins;
+    script_->moversFrame(added, draws, view_.camX, view_.camZ, &gone, &skins);
     moversScriptMs_ = std::chrono::duration<double, std::milli>(Clock::now() - f4).count();
     moversAdded_ = int(added.size());
     // shapes no longer in the scene: freed on the GPU
@@ -1039,16 +1040,24 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
         it->second.free();
         moverShapes_.erase(it);
       }
+      bodies_.erase(id);
     }
-    for (const auto& a : added) {
-      const Geometry shape = fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow);
+    for (auto& a : added) {
+      Geometry shape = fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow);
       // (one that's changed its form, a skirt in a stride: into the buffers it has, which its copies draw from)
       if (moverShapes_[a.id].refill(shape)) continue;
       moverShapes_[a.id].upload(shape);
       moverShapes_[a.id].twoSided = a.shape.twoSided;
       moverShapes_[a.id].worldLook = looks_ && !a.look.empty() ? looks_->index(a.look) : -1;
       moverShapes_[a.id].surface = {a.shape.roughness, a.shape.metalness, a.shape.detailKind};
+      if (!a.bone.empty()) bodies_[a.id] = {std::move(shape), {}, std::move(a.bone), std::move(a.share)};
     }
+    // the bodies that have moved, bent to how they stand now
+    for (const auto& s : skins)
+      if (auto it = bodies_.find(s.id); it != bodies_.end()) {
+        it->second.bend(s.matrices);
+        moverShapes_[s.id].refill(it->second.posed);
+      }
     for (auto& [id, inst] : movers_) inst.count = 0;
     // the solid ones first, then the see-through (flames, smoke) over them
     for (int pass = 0; pass < 2; pass++)

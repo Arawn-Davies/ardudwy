@@ -218,6 +218,13 @@ class Script {
     int id;
     Shape shape;
     std::string look;
+    std::vector<uint8_t> bone;  // a body's (body.h): the bones its points go with
+    std::vector<float> share;
+  };
+  /** Where a body's bones are now, 16 numbers each. */
+  struct MoverSkin {
+    int id;
+    std::vector<float> matrices;
   };
   struct MoverDraw {
     int id;
@@ -227,7 +234,7 @@ class Script {
   };
   /** The movers seen from the camera at (camX, camZ): those too far off to see are left out. */
   /** `removed`: shapes no longer in the scene, to free. */
-  void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX = 0, float camZ = 0, std::vector<int>* removed = nullptr);
+  void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX = 0, float camZ = 0, std::vector<int>* removed = nullptr, std::vector<MoverSkin>* skins = nullptr);
 
   HudView hud();
   /** The maps' markers (the web game's, ui/mapMarkers.ts). */

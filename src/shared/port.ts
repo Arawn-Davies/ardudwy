@@ -738,10 +738,11 @@ function placedWhereItStands(o: THREE.Object3D) {
   o.userData.cullAt = { x: at.x, z: at.z };
 }
 let cullX = NaN, cullZ = NaN; // the camera, this frame (for leaving out what's too far off)
+const moverBent = new WeakMap<THREE.Mesh, number>(); // how each body's bones stood when they were last sent
 const moverBaked = new Map<number, THREE.Color>(); // each mover's colour when it was first sent
 /**
  * The movers this frame: shapes not seen before (sent once), then which shapes to draw where (each
- * mesh's world matrix), grouped by shape.
+ * mesh's world matrix), grouped by shape; and, for the bodies that have moved, where their bones are now.
  */
 export function moversFrame(camX = NaN, camZ = NaN) {
   if (!mannequin?.visible) nearbyTracks?.(camX,camZ);
@@ -752,6 +753,7 @@ export function moversFrame(camX = NaN, camZ = NaN) {
   movers.updateMatrix();
   movers.matrixWorld.copy(movers.matrix);
   const added: (Shape & { id: number })[] = [];
+  const skins: { id: number; matrices: Float32Array }[] = [];
   const by = new Map<number, number[]>();
   const tints = new Map<number, number[]>();
   const looks = new Map<number, { alpha: number; unlit: boolean }>();
@@ -765,6 +767,7 @@ export function moversFrame(camX = NaN, camZ = NaN) {
     while (stack.length) {
       const o = stack.pop()!;
       if (!o.visible) continue;
+      (o.userData.bend as (() => void) | undefined)?.(); // (a figure's bones, to how it stands)
       const m = o as THREE.Mesh;
       if (m.isMesh && m.geometry?.getAttribute("position")) {
         const reshaped = (m.userData.drape as (() => boolean) | undefined)?.(); // (a skirt, shaped to how its wearer stands)
@@ -776,6 +779,11 @@ export function moversFrame(camX = NaN, camZ = NaN) {
           const mat0 = m.material as THREE.MeshStandardMaterial;
           if (mat0?.color) moverBaked.set(id, mat0.color.clone());
         } else if (reshaped) added.push({ ...meshShape(m), id }); // (the same shape's new form)
+        const bent = m.userData.bent as { matrices: Float32Array; version: number } | undefined;
+        if (bent && moverBent.get(m) !== bent.version) {
+          moverBent.set(m, bent.version);
+          skins.push({ id, matrices: bent.matrices });
+        }
         // see-through (flames, smoke): its opacity, unlit, and its colour now against the one first sent
         const mat = m.material as THREE.MeshBasicMaterial;
         looks.set(id, { alpha: mat?.transparent ? mat.opacity : 1, unlit: !!(mat as { isMeshBasicMaterial?: boolean })?.isMeshBasicMaterial });
@@ -857,7 +865,7 @@ export function moversFrame(camX = NaN, camZ = NaN) {
   }
   const draws = [...by].map(([id, list]) => ({ id, matrices: new Float32Array(list), colours: new Float32Array(tints.get(id) ?? []), ...looks.get(id) }));
   for (const [id, h] of still) draws.push({ id, matrices: h.matrices, colours: h.colours, ...looks.get(id) });
-  return { added, removed, draws };
+  return { added, removed, draws, skins };
 }
 
 /** Everything solid (the bake's solids.bin), once it's read: the walls you and everyone walk round. */
@@ -3131,7 +3139,7 @@ const PEOPLE_REFRESH = 0.5;
 /** Meshes lit after dark by the web game's own clock (trainService), which natively glow by the shader's night. */
 const GLOWS_AFTER_DARK = new Set(["ceilingLights", "trainWindows"]);
 /** A shape to draw many of: its arrays, colour (sRGB hex) and whether it glows after dark. */
-type Shape = { look: string; detailKind: number; roughness: number; metalness: number; name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array; twoSided?: number };
+type Shape = { look: string; detailKind: number; roughness: number; metalness: number; name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array; twoSided?: number; bone?: Uint8Array; share?: Float32Array };
 const shapeOf = (m: THREE.InstancedMesh, glow = 0): Shape => meshShape(m, glow);
 export function meshShape(m: THREE.Mesh, glow = 0): Shape {
   const g = m.geometry.index ? m.geometry : m.geometry;
@@ -3153,6 +3161,8 @@ export function meshShape(m: THREE.Mesh, glow = 0): Shape {
     // its vertex colours, where the material uses them (a bike's frame and tyres: without them, all white)
     ...(mat?.vertexColors && g.getAttribute("color")?.itemSize === 3 ? { colour: new Float32Array(g.getAttribute("color").array) } : {}),
     ...vertexCodes(g), // (its scan, or its window: skins.ts)
+    // the four bones each point goes with, and its share of each (ports/core/src/body.cpp)
+    ...((m as THREE.SkinnedMesh).isSkinnedMesh ? { bone: new Uint8Array(g.getAttribute("skinIndex").array), share: g.getAttribute("skinWeight").array as Float32Array } : {}),
   };
 }
 /** An instanced mesh's matrices and colours this frame, for the port to draw. */

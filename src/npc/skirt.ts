@@ -1,4 +1,5 @@
 import * as T from "three";
+import { ROUND as TURNS } from "./body";
 
 /**
  * A skirt, or the skirt of a dress: one piece of cloth round both legs, not half of one on each (which, walking,
@@ -9,12 +10,14 @@ import * as T from "three";
 export type SkirtCut = {
   /** From the hip joints down to the hem, metres. */
   length: number;
-  /** From the hip joints up to its top edge, inside the cloth of the body above. */
+  /** From the hip joints up to its top edge, tucked just inside the cloth of the body above; it's seen from 8 mm lower. */
   top: number;
-  /** The body's half width at `y` above the hip joints, and its depth behind and in front. */
-  body: (y: number) => [width: number, back: number, front: number];
-  /** The same of a thigh, cloth included, at `r` below its joint. */
+  /** How far out it goes round the body, cloth included: see body.ts `outline`. */
+  body: Outline;
+  /** A thigh's half width, cloth included, at `r` below its joint, and its depth behind and in front. */
   thigh: (r: number) => [width: number, back: number, front: number];
+  /** How much fuller than an ellipse a thigh is there, between front and side: a share. */
+  square?: (r: number) => number;
   /** How far clear of the thighs it hangs at the hem (0: it's tight). */
   loose?: number;
   /** How far down a coat over it reaches (it hangs loose from there). */
@@ -25,6 +28,9 @@ export type SkirtCut = {
   /** One edge laid over the other down the front. */
   wrapped?: boolean;
 };
+
+/** Distances from the middle at `ROUND` even turns (body.ts), at heights above the hip joints from `low` up in `step`s. */
+export type Outline = { low: number; step: number; rows: number; far: Float32Array };
 
 /** Where a leg, or the body, is: moved from where it stands, and turned about its joint. */
 export type Limb = { position: T.Vector3; rotation: T.Euler };
@@ -65,14 +71,26 @@ export function buildSkirt(cut: SkirtCut) {
     inverse.copy(forward).transpose();
     local.set(v.x - side * APART - leg.position.x, v.y - leg.position.y, v.z - leg.position.z).applyMatrix4(inverse);
     const [tw, thick, front] = thigh(Math.max(0, -local.y)), deep = local.z < 0 ? front : thick;
-    const inside = Math.hypot(local.x / tw, local.z / deep), least = 1 - T.MathUtils.smoothstep(local.y, -0.05, 0.03);
+    const inside = Math.hypot(local.x / tw, local.z / deep) / (1 + (cut.square?.(Math.max(0, -local.y)) ?? 0) * Math.sin(2 * Math.atan2(local.z / deep, local.x / tw)) ** 2), least = 1 - T.MathUtils.smoothstep(local.y, -0.05, 0.03);
     if (inside < 0.3 || inside >= least) return;
     local.x *= least / inside;
     local.z *= least / inside;
     local.applyMatrix4(forward);
     v.set(local.x + side * APART + leg.position.x, local.y + leg.position.y, local.z + leg.position.z);
   };
-  const turned = new T.Matrix4(), p = new T.Vector3(), q = new T.Vector3();
+  const turned = new T.Matrix4(), p = new T.Vector3(), q = new T.Vector3(), here = new T.Vector3(), out = new T.Vector3();
+  /** The cloth over the body at a height and a turn, and which way it faces there. */
+  const overBody = (y: number, angle: number) => {
+    const { low, step, rows: high, far } = body, up = T.MathUtils.clamp((y - low) / step, 0, high - 1.001), j = Math.floor(up), v = up - j;
+    const round = T.MathUtils.euclideanModulo((angle * TURNS) / (2 * Math.PI), TURNS), i = Math.floor(round), u = round - i;
+    const cell = (row: number, turn: number) => far[row * TURNS + ((i + turn + TURNS) % TURNS)];
+    const along = (row: number) => cell(row, 0) * (1 - u) + cell(row, 1) * u;
+    const a = along(j), b = along(j + 1), R = a + (b - a) * v, rising = (b - a) / step;
+    const steep = (row: number) => ((cell(row, 1) - cell(row, -1)) * (1 - u) + (cell(row, 2) - cell(row, 0)) * u) * (TURNS / (4 * Math.PI));
+    const across = steep(j) * (1 - v) + steep(j + 1) * v, cos = Math.cos(angle), sin = Math.sin(angle);
+    here.set(cos * R, y, sin * R);
+    out.set(R * cos + across * sin, -rising * R, R * sin - across * cos).normalize();
+  };
 
   /** Shape it to the pose; whether that changed anything. */
   const drape = (left: Limb, right: Limb, torso: Limb): boolean => {
@@ -83,13 +101,13 @@ export function buildSkirt(cut: SkirtCut) {
     for (let j = 0; j < rows; j++) {
       const hem = j === rows - 1; // (the cloth turned under: a little up, and inside)
       const r = levels[Math.min(j, levels.length - 1)] - (hem ? 0.012 : 0);
-      const down = T.MathUtils.smoothstep(r, -0.06, 0.02); // how far it's the legs' shape here, not the body's
-      const deep = Math.max(0, r);
-      const [bw, behind, before] = body(Math.max(-r, 0));
+      const down = T.MathUtils.smoothstep(r, -0.035, 0.06); // how far it's the legs' shape here, not the body's
+      const deep = Math.max(0, r), square = cut.square?.(deep) ?? 0;
       const [tw, thick, front] = thigh(deep);
       // (a leg turned away from the line between the two is cut across at a slant: deeper so)
       const td = thick / Math.max(0.4, Math.cos(((left.rotation.x - right.rotation.x) / 2) * down));
-      const slack = loose * T.MathUtils.smoothstep(deep, (cut.covered ?? 0) - 0.03, Math.max((cut.covered ?? 0) + 0.1, length * 0.8)) - (hem ? 0.005 : 0) - (j === 0 ? 0.006 : 0);
+      const from = (cut.covered ?? 0) - 0.03, spread = from < length ? T.MathUtils.clamp((deep - from) / (length - from), 0, 1) : 0; // (it widens evenly, once it's clear of the hips)
+      const slack = loose * spread * (0.55 + 0.45 * spread) - (hem ? 0.005 : 0) - (j === 0 ? 0.006 : 0);
       // each thigh's middle at this level; both seen square on, down the middle of the two of them
       const [a, b] = [left, right].map((leg, k) => {
         const turn = leg.rotation.x * down, out = leg.rotation.z * down;
@@ -100,8 +118,8 @@ export function buildSkirt(cut: SkirtCut) {
           z: leg.position.z - Math.sin(turn) * deep,
         };
       });
-      const lean = ((left.rotation.x + right.rotation.x) / 2) * down;
-      const cos = Math.cos(lean), sin = Math.sin(lean);
+      const bow = ((left.rotation.x + right.rotation.x) / 2) * down;
+      const cos = Math.cos(bow), sin = Math.sin(bow);
       // (along the skirt's own back-to-front, and down it)
       const za = (a.z * cos - a.y * sin) / td, zb = (b.z * cos - b.y * sin) / td;
       const ya = a.z * sin + a.y * cos, yb = b.z * sin + b.y * cos;
@@ -116,7 +134,7 @@ export function buildSkirt(cut: SkirtCut) {
         else if ((k -= ACROSS) < ROUND) { angle = between - Math.PI / 2 + (Math.PI * k) / ROUND; share = 1; }
         else if ((k -= ROUND) < ACROSS) { angle = between + Math.PI / 2; share = 1 - k / ACROSS; }
         else { angle = between + Math.PI / 2 + (Math.PI * (k - ACROSS)) / ROUND; share = 0; }
-        const u = Math.cos(angle), w = Math.sin(angle);
+        const full = 1 + square * Math.sin(2 * angle) ** 2, u = Math.cos(angle) * full, w = Math.sin(angle) * full;
         // (between the thighs, the seat's roundness carries on a little way down; in front the cloth goes straight across)
         const round = w > 0 ? 4 * share * (1 - share) * 0.06 * (1 - T.MathUtils.smoothstep(deep, 0.02, 0.2)) : 0;
         const wide = Math.hypot(u / tw, w / td);
@@ -142,15 +160,14 @@ export function buildSkirt(cut: SkirtCut) {
         }
         if (down < 1) {
           // the body's shape above the hips, turned with it, in the same direction from the middle
-          const bd = v.w < 0 ? before : behind;
-          const angle = Math.atan2(v.w * bd, v.u * bw), inside = j === 0 ? 0.016 : 0; // (its top edge well inside the folds of what goes on up)
-          const x = Math.cos(angle) * (bw - inside), z = Math.sin(angle) * (bd - inside);
-          const here = new T.Vector3(x, -r, z).applyMatrix4(turned).add(torso.position);
-          const out = new T.Vector3(Math.cos(angle) / bw, 0, Math.sin(angle) / bd).normalize().applyMatrix4(turned);
+          overBody(-r, Math.atan2(v.z, v.x));
+          if (j === 0) here.addScaledVector(out, -0.009);
+          here.applyMatrix4(turned).add(torso.position);
+          out.applyMatrix4(turned);
           p.lerpVectors(here, p, down);
           q.lerpVectors(out, q, down).normalize();
         }
-        if (r > -0.05 && r < 0.16) { pushedBy(left, -1, p); pushedBy(right, 1, p); }
+        if (r > -0.05) { pushedBy(left, -1, p); pushedBy(right, 1, p); }
         if (hem) q.negate();
         position[n] = p.x; position[n + 1] = p.y; position[n + 2] = p.z;
         normal[n] = q.x; normal[n + 1] = q.y; normal[n + 2] = q.z;

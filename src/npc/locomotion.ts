@@ -11,6 +11,7 @@ export function createLocomotion(figure: ReturnType<typeof buildHumanFigure>) {
     elbow: figure.group.getObjectByName(side+"Elbow")!,
     ankle: figure.group.getObjectByName(side+"Ankle")!, sign: i === 0 ? 1 : -1,
   }));
+  const aside = new T.Vector3(), off = new T.Vector3();
   let cycle = 0, weight = 0, run = 0, forward = 1, lateral = 0;
   let facing = 0, goal = 0, seen: number | undefined; // (facing and goal: round from the view)
   return (dx: number, dz: number, dt: number, pitch: number, aiming = false, view = 0) => {
@@ -78,15 +79,22 @@ export function createLocomotion(figure: ReturnType<typeof buildHumanFigure>) {
       // The foot rolls off its toes at the limit of the leg's reach.
       const vertical = Math.min(0.80-drop-lift,Math.sqrt(Math.max(0.01,
         0.8**2-side**2-(forward*along)**2)));
-      const down = Math.hypot(vertical,side);
       // Two-bone solve from the hip to the ankle. The shoe rotates
       // separately so its sole stays level while the knee flexes.
-      const z = forward*along;
-      const d = T.MathUtils.clamp(Math.hypot(down,z),0.101,0.8);
-      const bend = Math.acos(T.MathUtils.clamp((d*d-0.45**2-0.35**2)/(2*0.45*0.35),-1,1));
       leg.rotation.order = "ZXY";
-      leg.rotation.z = Math.atan2(side,vertical);
-      leg.rotation.x = Math.atan2(z,down)+Math.atan2(0.35*Math.sin(bend),0.45+0.35*Math.cos(bend));
+      aside.set(knee.position.x,0,knee.position.z);
+      off.set(0,0,0);
+      let bend = 0;
+      // (a fitted body's knee isn't quite under its hip: what that moves the ankle by as the leg turns is taken off, a
+      // tenth of it left each time round)
+      for (let k=0;k<(aside.lengthSq()>1e-8 ? 5 : 1);k++) {
+        const x = side-off.x, y = vertical+off.y, z = forward*along+off.z, down = Math.hypot(y,x);
+        const d = T.MathUtils.clamp(Math.hypot(down,z),0.101,0.8);
+        bend = Math.acos(T.MathUtils.clamp((d*d-0.45**2-0.35**2)/(2*0.45*0.35),-1,1));
+        leg.rotation.z = Math.atan2(x,y);
+        leg.rotation.x = Math.atan2(z,down)+Math.atan2(0.35*Math.sin(bend),0.45+0.35*Math.cos(bend));
+        off.copy(aside).applyEuler(leg.rotation).sub(aside);
+      }
       knee.rotation.x = -bend;
       ankle.rotation.x = bend-leg.rotation.x-lift*1.2;
       ankle.rotation.z = -leg.rotation.z;

@@ -148,12 +148,15 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
   ride: (targets: { left: THREE.Vector3; right: THREE.Vector3; bars: THREE.Vector3 }) => void;
   /** Both arms up in the air, or back down. */
   cheer: (up: boolean) => void;
+  /** Hang its arms from the shoulders, elbows and wrists of a body that's one piece (body.ts). */
+  fit: (at: { shoulder: number[]; elbow: number[]; wrist: number[]; knee: number[] }) => void;
   /** Hold `item` in the right hand (undefined for empty), and raise the arm to aim if `aim`. */
   hold: (item: THREE.Object3D | undefined, aim: boolean) => void;
 } {
   const group = new THREE.Group();
   group.scale.setScalar(FIGURE_SCALE);
-  const joints: { joint: THREE.Object3D; part: Part }[] = [];
+  const joints: { joint: THREE.Object3D; part: Part; pivot: THREE.Vector3 }[] = [];
+  let armLength = ARM;
   const knees = new Map<string, THREE.Object3D>(); // each leg's knee: its shin hangs from it
   const elbows: THREE.Group[] = [];
   const ankles: THREE.Group[] = [];
@@ -212,9 +215,41 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
       }
     }
     group.add(joint);
-    joints.push({ joint, part });
+    joints.push({ joint, part, pivot: new THREE.Vector3(...part.pivot) });
   }
   if (player) {
+    // (what bends the one-piece body: body.ts boneMatrices)
+    const named = (name: string) => joints.find((j) => j.part.name === name)!.joint;
+    group.userData.joints = [named("torso"), named("head"), named("rightArm"), elbows[1], named("rightLeg"), knees.get("rightLeg")!, ankles[1],
+      named("leftArm"), elbows[0], named("leftLeg"), knees.get("leftLeg")!, ankles[0]];
+    const resting = () => (group.userData.joints as THREE.Object3D[]).map((joint) => {
+      const at = joint.position.clone();
+      for (let o = joint.parent; o && o !== group; o = o.parent) at.add(o.position);
+      return at;
+    });
+    group.userData.rest = resting();
+    group.userData.fit = (at: { shoulder: number[]; elbow: number[]; wrist: number[]; knee: number[] }) => {
+      // (whatever it's doing now, it goes on doing)
+      const off = joints.map(({ joint, pivot }) => joint.position.clone().sub(pivot));
+      for (const one of joints) one.joint.position.copy(one.pivot);
+      for (const one of joints) if (one.part.name.endsWith("Arm")) {
+        const side = one.part.name.startsWith("left") ? -1 : 1, [x, y, z] = at.shoulder;
+        one.pivot.set(side * x, y, z);
+        one.joint.position.copy(one.pivot);
+        const elbow = elbows[side < 0 ? 0 : 1];
+        elbow.position.set(side * (at.elbow[0] - x), at.elbow[1] - y, at.elbow[2] - z);
+        // (in the palm: on past the wrist, the way the forearm goes)
+        const grip = new THREE.Vector3(side * at.wrist[0], at.wrist[1], at.wrist[2]), from = new THREE.Vector3(side * at.elbow[0], at.elbow[1], at.elbow[2]);
+        elbow.userData.grip = grip.clone().sub(from).add(grip.sub(from).normalize().multiplyScalar(0.085));
+        for (const c of elbow.children) if (c.name.startsWith("weapon:")) c.position.copy(elbow.userData.grip);
+      }
+      // (its shins hang where they are under its hips)
+      for (const [name, knee] of knees) knee.position.set((name.startsWith("left") ? -1 : 1) * (at.knee[0] - 0.1), at.knee[1] - 0.9, at.knee[2]);
+      armLength = at.shoulder[1] - at.wrist[1] + 0.085;
+      fitted = true;
+      group.userData.rest = resting();
+      joints.forEach(({ joint }, k) => joint.position.add(off[k]));
+    };
     // Two extra draws for the close-up figure only. The trim follows the
     // existing joints, including in the driver's seat and on a bicycle.
     const trim = new THREE.MeshStandardMaterial({ color: 0x282128, roughness: 0.78 });
@@ -238,7 +273,9 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
   }
   /** How far across from its joint a sleeve's shoulder end is, as it's dressed now (avatar.ts). */
   const insets = new WeakMap<THREE.BufferGeometry, number>();
+  let fitted = false;
   const shoulderInset = (joint: THREE.Object3D) => {
+    if (fitted) return 0; // (its joint is where its shoulder is)
     const g = (joint.children.find((c) => c.name.endsWith("Arm")) as THREE.Mesh).geometry;
     let inset = insets.get(g);
     if (inset === undefined) {
@@ -264,8 +301,8 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
     if (gliding) { showWeapon(true); gliding = false; }
     group.rotation.x = 0;
     group.rotation.z = 0;
-    for (const { joint, part } of joints) {
-      joint.position.set(...part.pivot);
+    for (const { joint, pivot } of joints) {
+      joint.position.copy(pivot);
       joint.rotation.set(0, 0, 0);
     }
     for (const k of knees.values()) k.rotation.x = 0;
@@ -276,6 +313,7 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
   const aim = (fy: number, fz: number, ty: number, tz: number) => Math.atan2(-(tz - fz), -(ty - fy));
   return {
     group,
+    fit: (at) => (group.userData.fit as (a: typeof at) => void)?.(at),
     animate(phase: number, pitch = 0, aiming = true) {
       stand();
       for (const { joint, part } of joints) joint.rotation.x = part.swing * Math.sin(phase) * part.reach;
@@ -290,8 +328,11 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
       const arm = elbows[1] ?? joints.find((j) => j.part.name === "rightArm")!.joint;
       for (const c of [...arm.children]) if (c.name.startsWith("weapon:")) arm.remove(c);
       if (item) {
-        item.position.set(arm.userData.gripX ?? 0, -0.62, 0.02);
-        if (elbows.length) item.position.sub(arm.position); // in the hand, at the end of the arm
+        if (arm.userData.grip) item.position.copy(arm.userData.grip);
+        else {
+          item.position.set(arm.userData.gripX ?? 0, -0.62, 0.02);
+          if (elbows.length) item.position.sub(arm.position); // in the hand, at the end of the arm
+        }
         // models are full size, like the figure's own parts, and scale with it
         item.rotation.set(aim ? -Math.PI / 2 : 2.1, 0, 0); // a gun's barrel along the raised arm; a club held up and forward
         arm.add(item);
@@ -309,17 +350,17 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
     body(pose: BodyPose, much: number) {
       const mix = (from: number, to: number) => from + (to - from) * much;
       const bend = pose[HELD.bend] * much;
-      const hang = (joint: THREE.Object3D, part: Part) => {
+      const hang = (joint: THREE.Object3D, pivot: THREE.Vector3) => {
         // (the back bends at the hips: the head and arms go with it)
-        const y = part.pivot[1] - 0.9, z = part.pivot[2];
-        joint.position.set(part.pivot[0], 0.9 + y * Math.cos(bend) - z * Math.sin(bend), y * Math.sin(bend) + z * Math.cos(bend));
+        const y = pivot.y - 0.9, z = pivot.z;
+        joint.position.set(pivot.x, 0.9 + y * Math.cos(bend) - z * Math.sin(bend), y * Math.sin(bend) + z * Math.cos(bend));
       };
-      for (const { joint, part } of joints) {
+      for (const { joint, part, pivot } of joints) {
         const left = part.name.startsWith("left"), side = left ? -1 : 1;
         if (part.name.endsWith("Arm")) {
           const at = HELD.arms[left ? 0 : 1], out = side * pose[at + 1];
           joint.rotation.set(mix(joint.rotation.x, pose[at] + bend), mix(joint.rotation.y, 0), mix(joint.rotation.z, out));
-          hang(joint, part);
+          hang(joint, pivot);
           // (raised about its own shoulder, as under a parachute: glide)
           const inset = shoulderInset(joint), turn = joint.rotation.z, high = Math.sin(turn / 2) ** 2;
           joint.position.x += inset * (1 - Math.cos(turn)) - side * 0.014 * high;
@@ -329,16 +370,16 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
         } else if (part.name.endsWith("Leg")) {
           const at = HELD.legs[left ? 0 : 1];
           joint.rotation.set(mix(joint.rotation.x, pose[at]), mix(joint.rotation.y, 0), mix(joint.rotation.z, side * pose[at + 1]));
-          joint.position.set(mix(joint.position.x, part.pivot[0]), mix(joint.position.y, part.pivot[1]), mix(joint.position.z, part.pivot[2]));
+          joint.position.set(mix(joint.position.x, pivot.x), mix(joint.position.y, pivot.y), mix(joint.position.z, pivot.z));
           const knee = knees.get(part.name), ankle = ankles[left ? 0 : 1];
           if (knee) knee.rotation.x = mix(knee.rotation.x, pose[at + 2]);
           if (ankle) ankle.rotation.set(mix(ankle.rotation.x, pose[at + 3]), mix(ankle.rotation.y, 0), mix(ankle.rotation.z, 0));
         } else if (part.name === "torso") {
           joint.rotation.set(mix(joint.rotation.x, pose[HELD.bend]), mix(joint.rotation.y, 0), mix(joint.rotation.z, 0));
-          joint.position.set(...part.pivot);
+          joint.position.copy(pivot);
         } else {
           joint.rotation.set(mix(joint.rotation.x, pose[HELD.bend] + pose[HELD.nod]), mix(joint.rotation.y, 0), mix(joint.rotation.z, 0));
-          hang(joint, part);
+          hang(joint, pivot);
         }
       }
       // tipped and rolled about the hips, and those at their height off the ground
@@ -354,14 +395,14 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
       gliding = true;
       showWeapon(false);
       const swing = Math.sin(seconds * 1.65);
-      for (const {joint, part} of joints) {
+      for (const {joint, part, pivot} of joints) {
         const side = part.name.startsWith("left") ? -1 : 1;
         if (part.name.endsWith("Arm")) {
           // (raised about its own shoulder: a dressed sleeve's is in from the joint, and turned about that, it swung
           // out clear of the body)
           const turn = side * 2.3, inset = shoulderInset(joint);
           joint.rotation.z = turn;
-          joint.position.set(part.pivot[0] + inset * (1 - Math.cos(turn)) - side * 0.014, part.pivot[1] - inset * Math.sin(turn) + 0.006, part.pivot[2]); // (a raised arm takes its shoulder in and up)
+          joint.position.set(pivot.x + inset * (1 - Math.cos(turn)) - side * 0.014, pivot.y - inset * Math.sin(turn) + 0.006, pivot.z); // (a raised arm takes its shoulder in and up)
           const elbow = elbows[side < 0 ? 0 : 1];
           if (elbow) elbow.rotation.z = side * 0.95;
         } else if (part.name.endsWith("Leg")) {
@@ -387,27 +428,31 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
       for (const [name, pedal] of [["leftLeg", left], ["rightLeg", right]] as const) {
         const { joint, part } = joints.find((j) => j.part.name === name)!;
         const [, hy, hz] = part.pivot;
-        const d = Math.min(Math.hypot(pedal.y - hy, pedal.z - hz), LEG * 0.999);
-        const bend = Math.acos(d / LEG); // (each bone half the leg: the triangle's base angle)
-        joint.rotation.x = aim(hy, hz, pedal.y, pedal.z) + bend;
-        knees.get(name)!.rotation.x = -2 * bend;
+        const knee = knees.get(name)!, behind = knee.position.z;
+        // (its knee isn't quite under its hip: the pedal's that much further off, whichever way the thigh points)
+        for (let k = 0; k < 5; k++) {
+          const y = pedal.y + behind * Math.sin(joint.rotation.x), z = pedal.z - behind * Math.cos(joint.rotation.x);
+          const bend = Math.acos(Math.min(Math.hypot(y - hy, z - hz), LEG * 0.999) / LEG); // (each bone half the leg: the triangle's base angle)
+          joint.rotation.x = aim(hy, hz, y, z) + bend;
+          knee.rotation.x = -2 * bend;
+        }
       }
       // leaning forward from the hips until the hands reach the bars (the arms straight to them)
       const hip = PARTS.find((p) => p.name === "torso")!.pivot;
-      const arm = PARTS.find((p) => p.name === "rightArm")!;
-      const up = arm.pivot[1] - hip[1];
-      const shoulder = (lean: number) => ({ y: hip[1] + up * Math.cos(lean), z: hip[2] - up * Math.sin(lean) });
+      const arm = joints.find((j) => j.part.name === "rightArm")!.pivot;
+      const up = arm.y - hip[1], back = arm.z - hip[2];
+      const shoulder = (lean: number) => ({ y: hip[1] + up * Math.cos(lean) + back * Math.sin(lean), z: hip[2] - up * Math.sin(lean) + back * Math.cos(lean) });
       let lo = 0, hi = 1.4;
       for (let k = 0; k < 30; k++) {
         const mid = (lo + hi) / 2, s = shoulder(mid);
-        if (Math.hypot(bars.y - s.y, bars.z - s.z) > ARM) lo = mid;
+        if (Math.hypot(bars.y - s.y, bars.z - s.z) > armLength) lo = mid;
         else hi = mid;
       }
       const lean = (lo + hi) / 2, s = shoulder(lean);
-      for (const { joint, part } of joints) {
+      for (const { joint, part, pivot } of joints) {
         if (part.name.endsWith("Leg")) continue;
-        const ry = part.pivot[1] - hip[1];
-        joint.position.set(part.pivot[0], hip[1] + ry * Math.cos(lean), hip[2] - ry * Math.sin(lean));
+        const ry = pivot.y - hip[1], rz = pivot.z - hip[2];
+        joint.position.set(pivot.x, hip[1] + ry * Math.cos(lean) + rz * Math.sin(lean), hip[2] - ry * Math.sin(lean) + rz * Math.cos(lean));
         if (part.name === "torso") joint.rotation.x = -lean;
         else if (part.name.endsWith("Arm")) joint.rotation.x = aim(s.y, s.z, bars.y, bars.z);
         else joint.rotation.x = -lean * 0.4; // (the head up, looking ahead)

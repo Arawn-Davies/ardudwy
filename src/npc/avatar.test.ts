@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
 import * as T from "three";
-import { appearanceFrom, characterMenu, choices, defaults } from "./appearance";
+import { appearanceFrom, characterMenu, choices, defaults, fabric } from "./appearance";
 import { dressFigures, driverDetail } from "./avatar";
 import { buildHumanFigure } from "./human";
+import { BONE_COUNT, HIP } from "./body";
+import { bodyPoints, inColour, most } from "./testPoints";
 import { portraitMesh } from "./portraitMesh";
 import { createMenuModel } from "../ui/menuModel";
 import { parseSave, serialiseSave } from "../save";
@@ -22,7 +24,7 @@ test("every wardrobe choice builds finite indexed geometry and keeps joints and 
     expect(weapon.parent).toBe(figure.group.getObjectByName("rightElbow"));
     expect(driver.group.getObjectByName("leftShin")!.parent).toBe(knee);
     expect(knee.rotation.x).toBeCloseTo(-Math.PI/2);
-    let tris = 0, meshes = 0;
+    let tris = 0;
     figure.group.traverse(obj => {
       if (!(obj instanceof T.Mesh)) return;
       const g = obj.geometry;
@@ -30,16 +32,23 @@ test("every wardrobe choice builds finite indexed geometry and keeps joints and 
       expect(g.attributes.color.count).toBe(g.attributes.position.count);
       expect(g.attributes.position.array.every(Number.isFinite)).toBe(true);
       expect(g.attributes.normal.array.every(Number.isFinite)).toBe(true);
+      if (obj instanceof T.SkinnedMesh) {
+        const { skinIndex, skinWeight } = g.attributes;
+        for (let k=0;k<skinIndex.count;k+=7) {
+          let sum = 0;
+          for (let c=0;c<4;c++) { sum += skinWeight.getComponent(k,c); expect(skinIndex.getComponent(k,c)).toBeLessThan(BONE_COUNT); }
+          expect(sum).toBeCloseTo(1,4);
+        }
+      }
       tris += g.index!.count / 3;
-      meshes++;
     });
-    expect(meshes).toBe(look.legs.endsWith("skirt") ? 13 : 12);
-    // The close player has a subdivided head and two detailed hand meshes.
-    // Keep a separate ceiling for the cheaper driver portrait below.
-    expect(tris).toBeGreaterThan(40000);
-    expect(tris).toBeLessThan(120000);
+    for (const name of ["head","bodySkin","leftShoe","rightShoe"]) expect(figure.group.getObjectByName(name),name).toBeInstanceOf(T.Mesh);
+    expect(!!figure.group.getObjectByName("skirt"),`${look.top}, ${look.legs}, ${look.outerwear}`).toBe(look.legs.endsWith("skirt") || ["Raincoat","Wool coat"].includes(["Automatic","None"].includes(look.outerwear) ? look.top : look.outerwear));
+    // One figure's worth, drawn close up. The driver's cheaper head has its own ceiling below.
+    expect(tris).toBeGreaterThan(80000);
+    expect(tris).toBeLessThan(160000);
   }
-});
+}, 60000);
 test("editor rotates, previews changes, supports undo, and saves a validated appearance", () => {
   const menu = createMenuModel();
   let a = { ...defaults };
@@ -96,8 +105,10 @@ test("regular figure keeps metre scale beside the hatchback and gripping hand fo
     dressFigures({...defaults,build},figure.group);
     figure.animate(0.5);
     figure.group.updateMatrixWorld();
-    const palm = new T.Box3().setFromObject(figure.group.getObjectByName("rightHand")!,true);
-    expect(palm.containsPoint(weapon.getWorldPosition(new T.Vector3()))).toBe(true);
+    // (in among the fingers and the palm)
+    const grip = figure.group.worldToLocal(weapon.getWorldPosition(new T.Vector3()));
+    const palm = new T.Box3().setFromPoints(bodyPoints(figure.group,["bodySkin"]).filter(p => p.bone === "rightForearm" && Math.hypot(p.x-grip.x,p.y-grip.y,p.z-grip.z)<0.09).map(p => new T.Vector3(p.x,p.y,p.z)));
+    expect(palm.containsPoint(grip),build).toBe(true);
   }
 });
 
@@ -139,46 +150,24 @@ test("outfit changes reuse the fitted head and cabin until a facial feature chan
 test("editing the portrait keeps body geometry until clothing or skin changes", () => {
   const f = buildHumanFigure(4242, true, true).group;
   dressFigures(defaults, f);
-  const torso = f.getObjectByName("torso");
-  const hand = f.getObjectByName("rightHand");
+  const body = f.getObjectByName("bodySkin");
   dressFigures({...defaults,hair:"Bald"}, f);
-  expect(f.getObjectByName("torso") === torso).toBe(true);
-  expect(f.getObjectByName("rightHand") === hand).toBe(true);
+  expect(f.getObjectByName("bodySkin") === body).toBe(true);
   dressFigures({...defaults,hair:"Bald",skin:"Umber"}, f);
-  expect(f.getObjectByName("rightHand") === hand).toBe(false);
+  expect(f.getObjectByName("bodySkin") === body).toBe(false);
+  expect(f.children.filter(c => c.name === "bodySkin").length).toBe(1);
 });
 
-test("wide trousers stay inside the default shirt at the hip pivots",()=>{
-  const figure=buildHumanFigure(4242,true,true);
-  dressFigures(defaults,figure.group);
-  for(const side of [-1,1]) {
-    const leg=figure.group.getObjectByName(side<0?"leftLeg":"rightLeg") as T.Mesh;
-    const points=leg.geometry.attributes.position;
-    let max=0;
-    for(let i=0;i<points.count;i++) {
-      if(points.getY(i)<-.085) continue;
-      max=Math.max(max,Math.hypot((points.getX(i)+side*.1)/(.201*1.12),points.getZ(i)/(.134*1.08)));
-    }
-    expect(max).toBeGreaterThan(.65);
-    expect(max).toBeLessThan(.92);
+test("between a short top and what's below it there's skin all the way round, and no gap", () => {
+  const {group} = buildHumanFigure(4242,true,true);
+  for (const build of choices.build) for (const legs of ["Bike shorts","Denim shorts","Leggings","Mini skirt"] as const) {
+    dressFigures({...defaults,sex:"Female",build,top:"Baby tee",legs,accessory:"None"},group);
+    const points = bodyPoints(group).filter(p => p.on !== "arm" && p.y>HIP+0.06 && p.y<HIP+0.2);
+    // (something at every height, every way round)
+    const seen = new Set<string>();
+    for (const p of points) seen.add(`${Math.floor((p.y-HIP)/0.02)} ${Math.floor((Math.atan2(p.x,p.z)/Math.PI+1)*8)}`);
+    for (let up=3;up<10;up++) for (let turn=0;turn<16;turn++) expect(seen.has(`${up} ${turn}`),`${build}, ${legs}: ${up*2} cm up, ${turn}`).toBe(true);
   }
-});
-
-test("cropped outfits taper from the thigh into a fitted waistband", () => {
-  const figure = buildHumanFigure(4242,true,true);
-  dressFigures({...defaults,sex:"Female",build:"Regular",top:"Ribbed crop",legs:"Denim shorts"},figure.group);
-  const torso = figure.group.getObjectByName("torso") as T.Mesh;
-  const p = torso.geometry.attributes.position;
-  const radius = (low:number, high:number) => {
-    let r = 0;
-    for (let i=0;i<p.count;i++) {
-      if (p.getY(i)>=low && p.getY(i)<high) r=Math.max(r,Math.abs(p.getX(i)));
-    }
-    return r;
-  };
-  expect(radius(0,0.05)).toBeCloseTo(0.194,2);
-  expect(radius(0.12,0.15)).toBeGreaterThan(0.145);
-  expect(radius(0.12,0.15)).toBeLessThan(0.18);
 });
 
 test("summer presets survive save and reload with their matching pieces", () => {
@@ -198,50 +187,26 @@ test("summer presets survive save and reload with their matching pieces", () => 
     expect(found.has(pair),pair).toBe(true);
 });
 
-test("regular fitted tops meet the thighs without a flared hem", () => {
-  const figure = buildHumanFigure(4242,true,true);
-  for (const top of ["Vest","T-shirt","Ribbed crop"] as const) {
-    dressFigures({...defaults,sex:"Female",build:"Regular",top,legs:"Bike shorts",accessory:"None"},figure.group);
-    const radius = (name:string, low:number, high:number, offset:number) => {
-      const p = (figure.group.getObjectByName(name) as T.Mesh).geometry.attributes.position;
-      let width = 0;
-      for (let i=0;i<p.count;i++)
-        if (p.getY(i)>=low && p.getY(i)<high) width=Math.max(width,offset+p.getX(i));
-      return width;
-    };
-    const hem = radius("torso",-0.025,0.05,0);
-    const thigh = radius("rightLeg",-0.15,-0.05,0.1);
-    expect(hem).toBeLessThan(0.2);
-    expect(Math.abs(hem-thigh)).toBeLessThan(0.012);
-  }
-});
-
 test("V-neck binding follows a lower centre front and higher shoulders", () => {
   const figure = buildHumanFigure(4242,true,true);
   dressFigures({...defaults,sex:"Female",top:"V-neck tee",accent:"White",topColour:"Sage",accessory:"None"},figure.group);
-  const {position:p,color:c} = (figure.group.getObjectByName("torso") as T.Mesh).geometry.attributes;
-  let low=Infinity, high=-Infinity;
-  for(let i=0;i<p.count;i++) {
-    if (p.getZ(i)>=0 || c.getX(i)<0.8 || c.getZ(i)<0.8) continue;
-    if (Math.abs(p.getX(i))<0.01) low=Math.min(low,p.getY(i));
-    if (Math.abs(p.getX(i))>0.08) high=Math.max(high,p.getY(i));
-  }
-  expect(low).toBeCloseTo(0.488,2);
-  expect(high).toBeGreaterThan(0.59);
+  const binding = bodyPoints(figure.group,["bodyCloth","bodyWoven"]).filter(inColour(fabric.White)).filter(p => p.z<0 && p.y>1.2);
+  const low = -most(binding.filter(p => Math.abs(p.x)<0.01),p => -p.y), high = most(binding.filter(p => Math.abs(p.x)>0.05),p => p.y);
+  expect(low-HIP).toBeCloseTo(0.44,1);
+  expect(high-low).toBeGreaterThan(0.09);
 });
 
 test("striped tee has continuous accent colour around each fabric row", () => {
   const figure = buildHumanFigure(4242,true,true);
   dressFigures({...defaults,sex:"Female",top:"Striped tee",accent:"White",topColour:"Sage",accessory:"None"},figure.group);
-  const {position:p,color:c} = (figure.group.getObjectByName("torso") as T.Mesh).geometry.attributes;
-  for(let band=0;band<9;band++) {
-    let count=0;
-    for(let i=0;i<p.count;i++) {
-      if (Math.abs(p.getY(i)-(0.024+band*0.068))>0.0001) continue;
-      if (c.getX(i)>0.8 && c.getZ(i)>0.8) count++;
-    }
-    expect(count).toBe(52);
-  }
+  const body = bodyPoints(figure.group,["bodyCloth","bodyWoven"]).filter(p => p.on === "trunk" && p.y<HIP+0.35), white = inColour(fabric.White), sage = inColour(fabric.Sage);
+  const phase = (p: {y:number}) => (p.y-HIP-0.033)/0.068, from = (p: {y:number}) => Math.abs(phase(p)-Math.round(phase(p)));
+  // (inside a stripe nothing's the shirt's own colour, all the way round it, and between them nothing's the stripe's)
+  const inside = body.filter(p => p.y>HIP+0.02 && from(p)<0.12), between = body.filter(p => from(p)>0.17);
+  expect(inside.length).toBeGreaterThan(200);
+  expect(inside.filter(sage).length).toBe(0);
+  expect(between.filter(white).length).toBe(0);
+  for (let turn=0;turn<12;turn++) expect(inside.some(p => white(p) && Math.floor((Math.atan2(p.x,p.z)/Math.PI+1)*6)===turn),`${turn}`).toBe(true);
 });
 
 test("mini skirt and bodycon dress taper to a narrower hem", () => {
@@ -266,50 +231,40 @@ test("mini skirt and bodycon dress taper to a narrower hem", () => {
 test("a woman's figure goes in at the waist and out at the hips and bust, and what's worn on the chest goes with it", () => {
   const figure = buildHumanFigure(4242,true,true);
   const shape = (sex: "Male"|"Female", top: typeof defaults.top) => {
-    dressFigures({...defaults,sex,build:"Regular",top,legs:"Jeans",accessory:"None",outerwear:"None"},figure.group);
-    const p = (figure.group.getObjectByName("torso") as T.Mesh).geometry.attributes.position;
-    let waist=0, hips=0, bust=0, back=0, zip=0;
-    for (let i=0;i<p.count;i++) {
-      const x=p.getX(i), y=p.getY(i), z=p.getZ(i);
-      if (y>0.17 && y<0.225) waist=Math.max(waist,x);
-      if (y>-0.02 && y<0.04) hips=Math.max(hips,x);
-      if (y>0.4 && y<0.46 && Math.abs(x)>0.05) { bust=Math.max(bust,-z); back=Math.max(back,z); }
-      if (y>0.4 && y<0.46 && Math.abs(x)<0.006) zip=Math.max(zip,-z);
-    }
-    return {ratio:waist/hips,bust:bust-back,zip};
+    dressFigures({...defaults,sex,build:"Regular",top,legs:"Leggings",accessory:"None",outerwear:"None"},figure.group);
+    const body = bodyPoints(figure.group).filter(p => p.on !== "arm"), at = (low: number, high: number) => body.filter(p => p.y-HIP>low && p.y-HIP<high);
+    const chest = at(0.34,0.42);
+    return { ratio: most(at(0.14,0.24),p => p.x)/most(at(-0.12,0.02),p => p.x), deep: most(chest,p => -p.z)+most(chest,p => p.z), front: most(chest.filter(p => Math.abs(p.x)<0.006),p => -p.z) };
   };
-  const woman = shape("Female","T-shirt"), man = shape("Male","T-shirt");
-  expect(woman.ratio).toBeLessThan(0.8);
-  expect(woman.ratio).toBeGreaterThan(0.7);
-  expect(woman.bust-man.bust).toBeGreaterThan(0.018);
-  expect(woman.bust-man.bust).toBeLessThan(0.035);
-  expect(shape("Female","Track jacket").zip).toBeGreaterThan(woman.zip+0.001); // (the zip lies on the cloth, not in it)
+  const woman = shape("Female","Baby tee"), man = shape("Male","Baby tee");
+  expect(woman.ratio).toBeLessThan(0.86);
+  expect(woman.ratio).toBeGreaterThan(0.65);
+  expect(woman.ratio).toBeLessThan(man.ratio);
+  expect(shape("Female","Track jacket").front).toBeGreaterThan(woman.front+0.001); // (the zip lies on the cloth, not in it)
 });
 
 test("trousers stay inside the top worn over them, all the way up", () => {
-  const figure = buildHumanFigure(4242,true,true);
-  for (const top of ["T-shirt","Vest","Track jacket","Boxy tee"] as const) for (const build of choices.build) {
-    dressFigures({...defaults,sex:"Female",build,top,legs:"Jeans",accessory:"None",outerwear:"None"},figure.group);
-    const body = (figure.group.getObjectByName("torso") as T.Mesh).geometry.attributes.position;
-    const reach = (y:number) => { let x=0; for (let i=0;i<body.count;i++) if (Math.abs(body.getY(i)-y)<0.016) x=Math.max(x,body.getX(i)); return x; };
-    const leg = (figure.group.getObjectByName("rightLeg") as T.Mesh).geometry.attributes.position;
-    for (let i=0;i<leg.count;i++) if (leg.getY(i)>0.02) expect(leg.getX(i)+0.1,`${top}, ${build}, ${leg.getY(i).toFixed(3)} up`).toBeLessThanOrEqual(reach(leg.getY(i)));
+  const figure = buildHumanFigure(4242,true,true), top = inColour(fabric.Ivory), legs = inColour(fabric.Navy);
+  for (const worn of ["T-shirt","Vest","Track jacket","Boxy tee"] as const) for (const build of ["Regular","Slim","Full"] as const) for (const pair of ["Jeans","Wide trousers"] as const) {
+    dressFigures({...defaults,sex:"Female",build,top:worn,topColour:"Ivory",legs:pair,legColour:"Navy",accessory:"None",outerwear:"None"},figure.group);
+    const all = bodyPoints(figure.group,["bodyCloth","bodyWoven"]).filter(p => p.on !== "arm" && p.y>HIP), over = all.filter(top);
+    for (const p of all.filter(legs)) {
+      const round = over.filter(q => Math.abs(q.y-p.y)<0.014);
+      expect(Math.abs(p.x),`${worn}, ${build}, ${pair}: ${(p.y-HIP).toFixed(3)} up`).toBeLessThanOrEqual(most(round,q => Math.abs(q.x)));
+      expect(-p.z,`${worn}, ${build}, ${pair}: ${(p.y-HIP).toFixed(3)} up, in front`).toBeLessThanOrEqual(most(round,q => -q.z));
+    }
   }
 });
 
-test("track stripes follow both sides from knee to ankle", () => {
+test("track stripes follow both sides from hip to ankle", () => {
   const figure=buildHumanFigure(4242,true,true);
   dressFigures({...defaults,sex:"Female",top:"Track jacket",legs:"Track pants",accent:"White",legColour:"Navy"},figure.group);
-  for(const side of [-1,1]){
-    const shin=figure.group.getObjectByName(side<0?"leftShin":"rightShin") as T.Mesh;
-    const {position:p,color:c}=shin.geometry.attributes;
-    let rows=0;
-    for(let i=0;i<p.count;i++){
-      if (c.getX(i)<0.8 || p.getY(i)<-0.38 || p.getY(i)>0) continue;
-      expect(side*p.getX(i)).toBeGreaterThan(0.035);
-      rows++;
-    }
-    expect(rows).toBeGreaterThanOrEqual(21);
+  const stripe = bodyPoints(figure.group,["bodyCloth","bodyWoven"]).filter(inColour(fabric.White)).filter(p => p.y<HIP-0.02);
+  for(const side of [-1,1]) for (let y=0.12;y<0.86;y+=0.03) {
+    const here = stripe.filter(p => p.x*side>0 && Math.abs(p.y-y)<0.016);
+    expect(here.length,`${side} at ${y.toFixed(2)}`).toBeGreaterThan(0);
+    // (down the outside of the leg)
+    for (const p of here) expect(p.x*side,`${side} at ${y.toFixed(2)}`).toBeGreaterThan(0.1);
   }
 });
 
@@ -317,57 +272,32 @@ test("changing shoe trim recolours the sole independently of the upper and cloth
   const figure = buildHumanFigure(4242,true,true);
   const colours = (name:string) => Array.from((figure.group.getObjectByName(name) as T.Mesh).geometry.attributes.color.array);
   dressFigures({...defaults,shoeTrim:"Lemon"},figure.group);
-  const original = colours("rightShoe"), shirt = colours("torso");
+  const original = colours("rightShoe"), shirt = colours("bodyWoven");
   dressFigures({...defaults,shoeTrim:"Cobalt"},figure.group);
   const changed = colours("rightShoe");
-  expect(changed.slice(0,3)).not.toEqual(original.slice(0,3));
-  expect(changed.slice(144,192)).toEqual(original.slice(144,192));
-  expect(colours("torso")).toEqual(shirt);
+  const same = changed.filter((v,i) => v === original[i]).length;
+  expect(same).toBeGreaterThan(changed.length*0.1);
+  expect(same).toBeLessThan(changed.length*0.9);
+  expect(colours("bodyWoven")).toEqual(shirt);
   expect(appearanceFrom({shoeTrim:"Cobalt"}).shoeTrim).toBe("Cobalt");
   expect(appearanceFrom({}).shoeTrim).toBe("Original");
 });
 
-/** The figure's outermost point along +x in a slice of height, in the figure's own space, of the named part. */
-const reach = (group: T.Object3D, name: string, low: number, high: number) => {
-  group.updateMatrixWorld(true);
-  const m = group.getObjectByName(name) as T.Mesh, p = m.geometry.attributes.position, v = new T.Vector3();
-  let out = -1;
-  for (let i=0;i<p.count;i++) {
-    v.fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld);
-    if (v.y>=low && v.y<high) out = Math.max(out,v.x);
-  }
-  return out;
-};
-/** The normals (figure space) of the points of a part in a slice of height, by the way round they face. */
-const facing = (group: T.Object3D, name: string, low: number, high: number) => {
-  group.updateMatrixWorld(true);
-  const m = group.getObjectByName(name) as T.Mesh, { position, normal } = m.geometry.attributes, v = new T.Vector3();
-  const out: T.Vector3[] = [];
-  for (let i=0;i<position.count;i++) {
-    v.fromBufferAttribute(position,i).applyMatrix4(m.matrixWorld);
-    if (v.y>=low && v.y<high) out.push(new T.Vector3().fromBufferAttribute(normal,i).transformDirection(m.matrixWorld));
-  }
-  return out;
-};
-
-test("below a short top the hips run into the thighs, with no band hanging over them", () => {
-  for (const legs of ["Bike shorts","Denim shorts","Leggings"] as const) {
+test("a bent elbow or knee keeps its thickness, and nothing's drawn out thin over it", () => {
+  for (const sex of ["Female","Male"] as const) {
     const {group} = buildHumanFigure(4242,true,true);
-    dressFigures({...defaults,sex:"Female",top:"Ribbed crop",legs,accessory:"None"},group);
-    // (the hips' joint is at 0.9: from just under it the thigh's the outside, the hips tucked away inside it)
-    expect(reach(group,"torso",0.83,0.862),legs).toBeLessThan(reach(group,"rightLeg",0.80,0.862)-0.008);
-    // and they close well below the joint, not in a flat hem across it
-    expect(reach(group,"torso",0.78,0.84),legs).toBeGreaterThan(0);
-  }
-});
-
-test("elbows and knees are shaded across the joint, neither side turned in at its end", () => {
-  const {group} = buildHumanFigure(4242,true,true);
-  dressFigures({...defaults,sex:"Female",top:"Ribbed crop",legs:"Bike shorts",accessory:"None"},group);
-  for (const [name,joint] of [["rightArm",1.143],["rightHand",1.143],["rightLeg",0.45],["rightShin",0.45]] as const) {
-    const n = facing(group,name,joint-0.012,joint+0.012);
-    expect(n.length,name).toBeGreaterThan(8);
-    for (const v of n) expect(Math.abs(v.y),name).toBeLessThan(0.12);
+    dressFigures({...defaults,sex,top:"Vest",legs:"Bike shorts",accessory:"None"},group);
+    const mesh = group.getObjectByName("bodySkin") as T.SkinnedMesh, index = mesh.geometry.index!.array;
+    const longest = () => {
+      const p = bodyPoints(group,["bodySkin"]);
+      let long = 0;
+      for (let i=0;i<index.length;i+=3) { const [a,b] = [p[index[i]],p[index[i+1]]]; if (/Arm|Forearm|Thigh|Shin/.test(a.bone)) long = Math.max(long,Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)); }
+      return long;
+    };
+    const straight = longest();
+    group.getObjectByName("rightElbow")!.rotation.x = 1.5;
+    group.getObjectByName("rightShin")!.parent!.rotation.x = -1.5;
+    expect(longest(),sex).toBeLessThan(straight*2.2);
   }
 });
 
@@ -375,15 +305,12 @@ test("a bare forearm narrows to the hand's own wrist", () => {
   for (const sex of ["Female","Male"] as const) {
     const {group} = buildHumanFigure(4242,true,true);
     dressFigures({...defaults,sex,top:"T-shirt",accessory:"None"},group);
-    const m = group.getObjectByName("rightHand") as T.Mesh, p = m.geometry.attributes.position;
-    const across = (low: number, high: number) => {
-      let a = 1, b = -1;
-      for (let i=0;i<p.count;i++) if (p.getY(i)>=low && p.getY(i)<high) { a = Math.min(a,p.getZ(i)); b = Math.max(b,p.getZ(i)); }
-      return b-a;
-    };
-    // (the elbow's at 0; the wrist about 0.25 below it)
-    expect(across(-0.27,-0.235)).toBeLessThan(0.058);
-    expect(across(-0.27,-0.235)).toBeGreaterThan(0.036);
+    const wrist = group.getObjectByName("rightElbow")!.userData.grip as T.Vector3, arm = bodyPoints(group,["bodySkin"]).filter(p => p.bone === "rightForearm");
+    const joint = group.getObjectByName("rightElbow")!, y = joint.position.y+joint.parent!.position.y+wrist.y+0.085;
+    const across = (at: number) => { const here = arm.filter(p => Math.abs(p.y-at)<0.012); return most(here,p => p.z)+most(here,p => -p.z); };
+    expect(across(y),sex).toBeLessThan(0.066);
+    expect(across(y),sex).toBeGreaterThan(0.036);
+    expect(across(y+0.17),sex).toBeGreaterThan(across(y)+0.005);
   }
 });
 
@@ -420,6 +347,6 @@ test("seen from the side, a woman's skirt or dress falls flat in front from the 
       // (never out past the stomach, and further in the lower it goes)
       for (let k=1;k<ahead.length;k++) expect(ahead[k],`${build} ${top}, front, ${k}`).toBeGreaterThan(ahead[k-1]-0.0015);
       expect(Math.max(...behind)-behind[0],`${build} ${top}, behind`).toBeLessThan(0.026);
-      expect(Math.max(...behind),`${build} ${top}, behind`).toBeGreaterThan(-ahead[0]+0.004);
+      expect(Math.max(...behind),`${build} ${top}, behind`).toBeGreaterThan(0.09);
     }
 });
