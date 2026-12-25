@@ -887,6 +887,16 @@ int main(int argc, char** argv) {
         std::ofstream(filePath(dir + "frame.txt")) << app.view().x << " " << app.view().z << " " << app.view().place << "\n";
       }
 #endif
+      // (a check: ARDUDWY_FILM=<frame>:<every> keeps a run of frames too, to look at something moving)
+      if (static const char* film = std::getenv("ARDUDWY_FILM"); film && !shot.empty()) {
+        int from = 0, every = 1;
+        std::sscanf(film, "%d:%d", &from, &every);
+        if (frame >= from && (frame - from) % std::max(every, 1) == 0) {
+          char n[16];
+          std::snprintf(n, sizeof n, ".%05d.ppm", frame);
+          savePpm(shot + n, w, h);
+        }
+      }
       if (!shot.empty() && app.worldReady()) shotFrames++;  // (counted once the world is up)
       if (!shot.empty() && shotFrames >= frames) {
         savePpm(shot, w, h);

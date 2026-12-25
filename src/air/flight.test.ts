@@ -606,3 +606,18 @@ test("taxiing, A and D bring it round smartly", () => {
   run(a, { ...idle, roll: 1 }, 1);
   expect(a.heading).toBeLessThan(-0.35);
 });
+
+test("however much God Mode's vehicle power, straight up it slows, stalls and falls; level, it's still far faster", () => {
+  const go = (pitch: number, seconds: number, power: number) => {
+    const a = Object.assign(newAircraft(0, 0, 0, () => 0), { grounded: false, y: 500, speed: 60, throttle: 1, pitch, power });
+    let fell = 0, fastest = 0;
+    for (let t = 0; t < seconds; t += 1 / 60) {
+      stepAircraft(a, { throttle: 0, pitch: 0, roll: 0, yaw: 0 }, 1 / 60, () => -1e6);
+      fell = Math.min(fell, a.climb);
+      fastest = Math.max(fastest, a.speed);
+    }
+    return { fell, fastest };
+  };
+  expect(go(Math.PI / 2 - 0.05, 20, 8).fell).toBeLessThan(-15);
+  expect(go(0.04, 20, 8).fastest).toBeGreaterThan(150);
+});

@@ -139,7 +139,8 @@ const LEAN = 0.7; // the arrow keys' bank in a turn, of the most it holds (maxRo
 const LEAN_HOVER = 0.25; // radians: and hovering
 const LEAN_RATE = 3.5; // per second: into the turn, and level again out of it
 const STALL_DEEP = 0.85; // of its stalling speed: under it the wings let go altogether (half what lift's left)
-const STALL_OUT = 1.1; // and over this they've taken hold again
+const STALL_OUT = 1.45;
+const STEEPEST = 0.42; // radians short of straight down the nose falls to // and over this they've taken hold again
 const FALL_DRAG = 0.1; // per second: the air holding back its fall
 const CATCH = 1.3; // per second: its wings, flying again, catching it
 const ARROW_STEER = 0.6; // rad/s: the arrow keys' steering on the ground
@@ -189,7 +190,10 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   const down = nozzlesDown(a);
   const boost = burnNitrous(a, !!input.nitro && a.throttle > 0, dt);
   // (tipped nose down in the hover, its nozzles' push leans forwards: that's how it gets going)
-  const thrust = a.throttle * (THRUST * (a.power ?? 1) * (1 - down) + HOVER * down * Math.max(0, -Math.sin(a.pitch))) * boost;
+  // (God Mode's extra power makes it faster, not weightless: the steeper the climb the less of it there is, so any
+  // aircraft pulled up far enough still slows, stalls and falls)
+  const power = 1 + ((a.power ?? 1) - 1) * (a.grounded || (a.power ?? 1) < 1 ? 1 : a.stalled ? 0 : (1 - Math.max(0, Math.sin(a.pitch))) ** 2);
+  const thrust = a.throttle * (THRUST * power * (1 - down) + HOVER * down * Math.max(0, -Math.sin(a.pitch))) * boost;
   // on the ground with the throttle closed, holding it back (S) is the brakes
   const braking = a.grounded && a.throttle === 0 && input.throttle < 0 ? BRAKE : 0;
   // (the gear tucked away: cleaner through the air; hovering, the air holds it back as it would a helicopter)
@@ -240,7 +244,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   // (nothing for the controls to bite on: they can't hold its nose up)
   const bite = stalling ? 0.2 + 0.6 * lift : 1;
   const rolling = Math.abs(input.roll) > HANDS_OFF, pitching = Math.abs(input.pitch) > HANDS_OFF || !!input.tilt;
-  const upright = Math.abs(a.roll) < MAX_ROLL && Math.abs(a.pitch) < MAX_PITCH + 0.3;
+  const upright = Math.abs(a.roll) < MAX_ROLL && a.pitch < MAX_PITCH + 0.3 && a.pitch > -1.3; // (let go in a dive, it eases out of it)
   // (the arrow keys lean it into the turn, and it comes level as quickly when they're let go)
   if (rolling || !upright) a.leaning = undefined;
   else if (right) a.leaning = true;
@@ -271,7 +275,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   if (stalling) {
     // too slow to fly: the nose falls towards the ground, whichever way up it is, and a wing drops with it
     const nose = V.set(0, 0, -1).applyQuaternion(q);
-    const over = Math.acos(clamp(-nose.y, -1, 1)); // (from straight down)
+    const over = Math.max(0, Math.acos(clamp(-nose.y, -1, 1)) - STEEPEST); // (from nearly straight down)
     const about = W.set(nose.z, 0, -nose.x); // (across the nose, level: turning about it lowers it)
     if (about.lengthSq() < 1e-4) about.set(-1, 0, 0).applyQuaternion(q); // (straight up: over on its back or its belly)
     q.premultiply(R.setFromAxisAngle(about.normalize(), Math.min(over, 1.4 * (1 - lift) * dt)));

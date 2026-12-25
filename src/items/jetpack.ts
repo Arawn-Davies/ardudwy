@@ -43,6 +43,14 @@ export function buildJetpack(): THREE.Group {
   }
   const flames = buildNitroFlames([[-0.105, 0, 0], [0.105, 0, 0]], 0.62);
   flames.name = "jets";
+  // (seen by day, against your legs: brighter than a car's, less to see through)
+  const [outer, inner] = (flames.children[0].children as THREE.Mesh[]).map((m) => m.material as THREE.MeshStandardMaterial);
+  outer.opacity = 0.72;
+  outer.color.setHex(0xffa23a);
+  outer.emissive.setHex(0xff7a10);
+  inner.opacity = 0.96;
+  inner.color.setHex(0xf4fbff);
+  inner.emissive.setHex(0xaadcff);
   flames.position.set(0, 0.0, 0.25);
   flames.rotation.x = Math.PI / 2; // (their back is down)
   g.add(flames);
@@ -54,5 +62,5 @@ export function showJetpack(pack: THREE.Object3D, worn: boolean, lit: number, t:
   pack.visible = worn;
   const jets = pack.getObjectByName("jets")!;
   poseNitroFlames(jets, worn && lit > 0.05, t);
-  jets.scale.set(0.8 + 0.2 * lit, 0.8 + 0.2 * lit, 0.35 + 0.75 * lit);
+  jets.scale.set(0.8 + 0.2 * lit, 0.8 + 0.2 * lit, 0.25 + 0.6 * lit);
 }

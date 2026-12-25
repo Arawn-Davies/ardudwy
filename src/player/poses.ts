@@ -45,7 +45,7 @@ export function spread(t: number, ahead: number, side: number): BodyPose {
 /** Rolled up small, `turned` radians into a forward roll; `loose` (0 to 1) flung about by the speed of it. */
 export function tuck(turned: number, loose: number, t: number): BodyPose {
   const a = sin(t * 13), b = sin(t * 11 + 2), k = 1 - 0.45 * loose;
-  return pose(-turned, 0.35 * loose * sin(t * 5), 0.47 + 0.12 * loose, -0.75 * k, -0.45 * k,
+  return pose(-turned, 0.35 * loose * sin(t * 5), 0.47 + 0.12 * loose, -0.38 * k, -0.6 * k,
     [1.5 * k + 0.9 * loose * a, 0.25 + 0.8 * loose * (0.5 + 0.5 * b), 1.3 * k, 0], [1.5 * k + 0.9 * loose * b, 0.25 + 0.8 * loose * (0.5 - 0.5 * a), 1.3 * k, 0],
     [1.85 * k + 0.5 * loose * b, 0.12 + 0.2 * loose, -2.05 * k - 0.4 * loose * (0.5 + 0.5 * a), 0.1], [1.85 * k + 0.5 * loose * a, 0.12 + 0.2 * loose, -2.05 * k - 0.4 * loose * (0.5 + 0.5 * b), 0.1]);
 }
@@ -53,11 +53,11 @@ export function tuck(turned: number, loose: number, t: number): BodyPose {
 /** Down on your knees' bend, `k` of the way (0 stood, 1 deep), the feet flat under you. */
 export function crouch(k: number): BodyPose {
   const a = 1.05 * k;
-  return pose(0, 0, 0.9 * cos(a), -0.65 * k, 0.35 * k, [0.55 * k, 0.3 * k, 0.5 * k, 0], [0.35 * k, 0.35 * k, 0.6 * k, 0], [a, 0.05 * k, -2 * a, a], [a, 0.05 * k, -2 * a, a]);
+  return pose(0, 0, 0.9 * cos(a), -0.34 * k, 0.12 * k, [0.55 * k, 0.3 * k, 0.5 * k, 0], [0.35 * k, 0.35 * k, 0.6 * k, 0], [a, 0.05 * k, -2 * a, a], [a, 0.05 * k, -2 * a, a]);
 }
 
 /** Face down on the ground. */
-export const LYING = pose(-PI / 2, 0, 0.15, 0, 0.25, [0.35, 0.9, 0.2, 1.3], [0.35, 0.9, 0.2, 1.3], [0, 0.16, -0.05, -1.1], [0.12, 0.2, -0.3, -1.1]);
+export const LYING = pose(-PI / 2, 0, 0.15, 0, 0.2, [-0.08, 1.05, 0, 1.25], [-0.08, 0.85, 0, 1.45], [0, 0.16, -0.05, -1.1], [0.12, 0.2, -0.3, -1.1]);
 /** Up on hands and knees. */
 export const KNEELING = pose(-1.2, 0, 0.47, 0, 0.4, [1.25, 0.12, 0.12, 0], [1.25, 0.12, 0.12, 0], [1.2, 0.08, -1.55, -0.9], [1.2, 0.08, -1.55, -0.9]);
 
