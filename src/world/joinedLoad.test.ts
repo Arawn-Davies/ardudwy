@@ -2,6 +2,7 @@ import { expect, test, vi } from "vitest";
 import type * as THREE from "three";
 import type { WorldManifest } from "./manifest";
 import type { WorldFiles } from "./joinedFiles";
+import { streamChunks } from "./chunks";
 import { loadWorld } from "./world";
 
 // Two worlds as one map (joinedFiles.ts), tiles of 4 m in squares of 64 m. The first: tiles 0 and 1, in square 0_0. The
@@ -118,7 +119,7 @@ test("each world's own backdrop past the first's, and the first's sunk under a j
   // (drawn in 4 x 4 pieces: the one south-east of the middle has tile 2 on it, the north-west corner's is clear of it)
   const drawn = (k: number) => (world.group.children.find((o) => o.name === "backdrop")!.children[k] as THREE.Mesh).geometry.uuid;
   const before = [drawn(10), drawn(0)];
-  for (let i = 0; i < 40; i++) (world.update(1, 1), await settle(1)); // (a piece of the work a frame)
+  for (let i = 0; i < 40 && drawn(10) === before[0]; i++) (world.update(1, 1), await settle(1)); // (a piece of the work a frame)
   expect(drawn(10)).not.toBe(before[0]);
   expect(drawn(0)).toBe(before[1]);
   expect(world.groundHeight(4050, 60)).toBeCloseTo(20, 1);
@@ -141,4 +142,48 @@ test("a joined world's castle is built when you're there, on its own ground, and
   expect(world.solidTops.map(Math.round)).toEqual([110, 120]);
   expect(world.layersVersion()).toBeGreaterThan(before);
   expect(asked.filter((f) => f === "@1/castle")).toHaveLength(1);
+});
+
+test("somewhere in a world not read yet: waited for, then stood on", async () => {
+  const asked: string[] = [];
+  const world = await load(asked);
+  expect(world.holds(1, 1)).toBe(true);
+  expect(world.holds(4001, 1)).toBe(false);
+  expect(world.tileGround(1, 1)).toBeGreaterThan(50);
+  expect(world.tileGround(4001, 1)).toBeUndefined(); // (its height isn't known: not taken for the backdrop's, or the sea)
+  const read = world.groundRead();
+  // (two askings, one reading)
+  expect(await Promise.all([world.near(4001, 1), world.near(4001, 1)])).toEqual([true, true]);
+  expect(asked.filter((f) => f === "@1/far.bin")).toHaveLength(1);
+  expect(world.tileGround(4001, 1)).toBeCloseTo(30, 1);
+  expect(world.groundRead()).toBeGreaterThan(read);
+  expect(await world.near(4001, 1)).toBe(true);
+});
+
+test("ground that wouldn't load says so to whoever waits for it", async () => {
+  const asked: string[] = [];
+  const files = served(asked);
+  const world = await load(asked, manifest, {}, { files: { ...files, buf: async (f: string) => { if (f === "@1/far.bin") throw new Error("HTTP 503"); return files.buf(f); } } });
+  expect(await world.near(4001, 1)).toBe(false);
+  expect(world.holds(4001, 1)).toBe(false);
+});
+
+test("the railway bridges of the worlds joined on are there only round you; the first's always are", async () => {
+  const world = await load([]);
+  world.addBridges([{ points: [2, 0, 2, 4], width: 3 }], "rail");
+  world.addBridges([{ points: [10, 0, 10, 4], width: 3 }, { points: [30000, 0, 30000, 4], width: 3 }], "rail", true);
+  const ends = () => new Set((world.decks().rail?.segments ?? []).map((s) => Math.round(s.ax)));
+  expect([...ends()].sort((a, b) => a - b)).toEqual([2, 10]);
+});
+
+test("platforms added leave the paths by the others as they are", async () => {
+  const world = await load([]);
+  const paths = () => world.chunks.filter((c) => c.object && c.parent.name === "roads").length;
+  const first = [0, 2, 4, 2];
+  world.setPlatforms([first], [3]);
+  streamChunks(world.chunks, 1, 1, 1, Infinity);
+  const built = paths();
+  expect(built).toBeGreaterThan(0);
+  world.setPlatforms([first, [30000, 0, 30010, 0]], [3, 3]);
+  expect(paths()).toBe(built);
 });

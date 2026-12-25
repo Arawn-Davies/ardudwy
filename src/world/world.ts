@@ -145,9 +145,19 @@ export type LoadResult = {
    */
   update: (x: number, z: number, distance?: number) => void;
   /** More bridges (the railway's), whose decks the ground then follows. */
-  addBridges: (lines: BridgeLine[], kind?: "road" | "rail") => void;
+  /** `near`: a railway's too far off to be there always (a world joined on): only those round you, as its roads' are. */
+  addBridges: (lines: BridgeLine[], kind?: "road" | "rail", near?: boolean) => void;
+  /** The ground alone at (x, z), from the finest of it held; undefined where there's no tile, or its world's isn't
+   * read yet. */
+  tileGround: (x: number, z: number) => number | undefined;
+  /** Whether the ground of the world at (x, z) has been read (a map of several reads each as you near it). */
+  holds: (x: number, z: number) => boolean;
+  /** Read it, if it hasn't been: whether it's held then. Waited for before you're put down somewhere far off. */
+  near: (x: number, z: number) => Promise<boolean>;
+  /** Goes up each time a world's ground is read. */
+  groundRead: () => number;
   /** The railway's line, once it's loaded: a road or path bridge over it is lifted clear of the trains. */
-  setRailLine: (line: number[]) => void;
+  setRailLine: (line: number[], more?: number[][]) => void;
   /** The stations' platforms (their centre lines): ground you stand on, 0.9 m up, not slabs you walk through. */
   setPlatforms: (lines: number[][], widths?: number[]) => void;
   /** Indoors: the ground not drawn inside the room (its footprint, from its floor up); undefined: drawn again. */
@@ -659,6 +669,7 @@ export async function loadWorld(
   batchCoarse();
   batchCoarse(farTiles, "tile:far");
   const backdrops: Backdrop[] = [];
+  const here = { x: near?.x ?? 0, z: near?.z ?? 0 }; // where you are, as of the last update
   /** Work that can wait, done a piece a frame (update): what comes as you go stalls nothing. */
   const chores: (() => void)[] = [];
   const SUNK_AT_ONCE = 4000; // tiles
@@ -890,14 +901,26 @@ export async function loadWorld(
     for (const q of farParts) {
       if (q.heights || q.coming || farAway(q, x, z) > FAR_RANGE * 1.5) continue;
       if (q.failedAt !== undefined && Date.now() - q.failedAt < FAR_RETRY) continue;
-      q.coming = readFar(q)
-        .then(() => partCame(q))
-        .catch((e) => {
-          if (q.failedAt === undefined) failed.push({ key: "far", reason: reasonOf(e) });
-          q.failedAt = Date.now();
-        })
-        .finally(() => (q.coming = undefined));
+      void readPart(q);
     }
+  };
+  const readPart = (q: FarPart) =>
+    (q.coming ??= readFar(q)
+      .then(() => partCame(q))
+      .catch((e) => {
+        if (q.failedAt === undefined) failed.push({ key: "far", reason: reasonOf(e) });
+        q.failedAt = Date.now();
+      })
+      .finally(() => (q.coming = undefined)));
+  /** The worlds whose ground may be at (x, z), or the nearest. */
+  const partsAt = (x: number, z: number) => {
+    const least = Math.min(...farParts.map((q) => farAway(q, x, z)));
+    return farParts.filter((q) => farAway(q, x, z) <= least);
+  };
+  const holds = (x: number, z: number) => partsAt(x, z).every((q) => q.heights);
+  const nearGround = async (x: number, z: number) => {
+    await Promise.all(partsAt(x, z).map((q) => (q.heights ? undefined : readPart(q))));
+    return holds(x, z);
   };
   const streamFar = (x: number, z: number) => {
     if (!farSet) return;
@@ -978,6 +1001,8 @@ export async function loadWorld(
   };
   let streamStructures = () => {};
   const update = (x: number, z: number, distance = 1) => {
+    here.x = x;
+    here.z = z;
     chores.shift()?.();
     streamStructures();
     streamSectors(x, z); // (the sectors round you: held, and the layers laid out again as they come and go)
@@ -1059,13 +1084,16 @@ export async function loadWorld(
   let levelWays: Bridges | undefined; // every road and path that isn't a bridge, for "is this underneath?"
   const bridgeMaterial = new THREE.MeshStandardMaterial({ color: 0xa7a59e, roughness: 0.85 }); // concrete
   let bridgeMesh: THREE.Mesh | undefined;
-  let railLine: number[] | undefined;
-  const addBridges = (lines: BridgeLine[], kind: "road" | "rail" = "road") => {
-    (kind === "road" ? roadBridgeLines : railBridgeLines).push(...lines);
-    const railFor = railLine ? { line: railLine, height: terrainHeight } : undefined;
+  let railLine: number[] | undefined, otherLines: number[][] = []; // (the map's own, and the joined worlds')
+  const railBridgesAbout: BridgeLine[] = []; // (the joined worlds': those within RAIL_ABOUT of you are built)
+  const RAIL_ABOUT = 6000;
+  const addBridges = (lines: BridgeLine[], kind: "road" | "rail" = "road", about = false) => {
+    (kind === "road" ? roadBridgeLines : about ? railBridgesAbout : railBridgeLines).push(...lines);
+    const railLines = [...railBridgeLines, ...railBridgesAbout.filter(({ points: p }) => Math.hypot(p[0] - here.x, p[1] - here.z) < RAIL_ABOUT)];
+    const railFor = railLine ? { line: railLine, more: otherLines, height: terrainHeight } : undefined;
     roadBridges = roadBridgeLines.length ? buildBridges(roadBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES, railFor) : undefined;
-    railBridges = railBridgeLines.length ? buildBridges(railBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
-    const all = [...roadBridgeLines, ...railBridgeLines];
+    railBridges = railLines.length ? buildBridges(railLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
+    const all = [...roadBridgeLines, ...railLines];
     // (the structure: the road bridges lifted as their decks are, the railway's as theirs)
     alignSpans(roadBridges, region().suspensionSpans);
     for (const cut of region().railCuttings ?? []) {
@@ -1103,6 +1131,7 @@ export async function loadWorld(
     return underneath(x, z) && !upOnDeck(d, y) ? undefined : d;
   };
   let platforms: Bridges | undefined;
+  let platformLines = new Set<number[]>();
   const groundHeight = (x: number, z: number) => {
     const g = terrainHeight(x, z);
     const d = deck(x, z);
@@ -1873,7 +1902,7 @@ export async function loadWorld(
       return treeList;
     },
     layersVersion: () => layersVersion,
-    floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
+    floodlit: flood, update, addBridges, setRailLine: (line: number[], more: number[][] = []) => ((railLine = line), (otherLines = more), addBridges([])),
     decks: () => ({ road: roadBridges, rail: railBridges, platforms, level: levelWays }),
     setPlatforms: (lines: number[][], widths: number[] = []) => {
       // (each with a slope up at either end: a 0.9 m step was a wall, or a lucky jump)
@@ -1881,14 +1910,17 @@ export async function loadWorld(
       platforms = lines.length
         ? buildSurface(lines.map((points, k) => ({ points: withRamps(points), width: widths[k] ?? PLATFORM_WIDTH })), (x, z) => terrainHeight(x, z) + PLATFORM_HEIGHT * platformRise(ends, x, z))
         : undefined;
-      // the paths built already where the platforms are (built before the railway came: on the ground, under them)
-      // built again, on them
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-      for (const pl of lines)
-        for (let i = 0; i < pl.length; i += 2) (x0 = Math.min(x0, pl[i])), (x1 = Math.max(x1, pl[i])), (z0 = Math.min(z0, pl[i + 1])), (z1 = Math.max(z1, pl[i + 1]));
+      // the paths built already where a platform's come or gone (built before the railway came: on the ground, under
+      // it) built again, on it
+      const changed = [...lines.filter((pl) => !platformLines.has(pl)), ...[...platformLines].filter((pl) => !lines.includes(pl))].map((pl) => {
+        const box = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+        for (let i = 0; i < pl.length; i += 2) (box.x0 = Math.min(box.x0, pl[i])), (box.x1 = Math.max(box.x1, pl[i])), (box.z0 = Math.min(box.z0, pl[i + 1])), (box.z1 = Math.max(box.z1, pl[i + 1]));
+        return box;
+      });
+      platformLines = new Set(lines);
       const m = tileSize;
       for (const c of chunks)
-        if (c.object && c.parent.name === "roads" && c.x >= x0 - m && c.x <= x1 + m && c.z >= z0 - m && c.z <= z1 + m) free(c);
+        if (c.object && c.parent.name === "roads" && changed.some((b) => c.x >= b.x0 - m && c.x <= b.x1 + m && c.z >= b.z0 - m && c.z <= b.z1 + m)) free(c);
     },
     platformAt: (x: number, z: number) => (platforms ? deckAt(platforms, x, z) : undefined),
     setGroundCut: (room: { points: number[]; floor: number } | undefined) => {
@@ -1899,5 +1931,6 @@ export async function loadWorld(
         m.needsUpdate = true;
       }
     },
+    tileGround: tileSurface, holds, near: nearGround, groundRead: () => farParts.filter((q) => q.heights).length,
     railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
 }

@@ -17,6 +17,9 @@ export const gogleddCymru: Region = {
   worldPath: "regions/gogledd-cymru/",
   seaLevel: 0.4,
   bridgeDatum: 0,
+  // the one map: Y Gororau, on the same National Grid origin, and Leicestershire next to it, moved west by whole 4 km
+  // squares to stand where the A5 comes out of Shropshire
+  joins: [{ region: "y-gororau", x: 0, z: 0, backdrop: false }, { region: "leicestershire", x: 131072, z: 8192 }],
   // south-west of Harlech's castle, level with its towers, looking north-east at it
   start: { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 },
   // east past the map's edge (E 350000: x 91900), a kilometre on: Leicestershire, on approach to East Midlands

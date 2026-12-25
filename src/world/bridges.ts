@@ -31,27 +31,25 @@ function crossing(ax: number, az: number, bx: number, bz: number, cx: number, cz
 /**
  * `over`: the railway's line and the height of its rails. A road or path bridge that crosses it is held
  * RAIL_CLEAR over the rails there, and comes down either side as steeply as a stair (its ends on the ground:
- * a deck from end to end crossed the line at the rails' own height).
+ * a deck from end to end crossed the line at the rails' own height). `more`: other lines, held clear of the same.
  */
 export function buildBridges(
   lines: BridgeLine[],
   ground: (x: number, z: number) => number,
   seaLevel: number,
-  over?: { line: number[]; height: (x: number, z: number) => number },
+  over?: { line: number[]; more?: number[][]; height: (x: number, z: number) => number },
 ): Bridges {
   const segments: Segment[] = [];
   const liftsOf = (p: number[], along: number[]) => {
     const lifts: { d: number; h: number }[] = [];
-    if (over) {
-      const r = over.line;
+    for (const r of over ? [over.line, ...(over.more ?? [])] : [])
       for (let i = 0; i + 3 < p.length; i += 2)
         for (let j = 0; j + 3 < r.length; j += 2) {
           const t = crossing(p[i], p[i + 1], p[i + 2], p[i + 3], r[j], r[j + 1], r[j + 2], r[j + 3]);
           if (t === undefined) continue;
           const x = p[i] + (p[i + 2] - p[i]) * t, z = p[i + 1] + (p[i + 3] - p[i + 1]) * t;
-          lifts.push({ d: along[i / 2] + (along[i / 2 + 1] - along[i / 2]) * t, h: over.height(x, z) + RAIL_CLEAR });
+          lifts.push({ d: along[i / 2] + (along[i / 2 + 1] - along[i / 2]) * t, h: over!.height(x, z) + RAIL_CLEAR });
         }
-    }
     return lifts;
   };
   const alongOf = (p: number[]) => {

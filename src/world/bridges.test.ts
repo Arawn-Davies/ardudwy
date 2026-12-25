@@ -61,6 +61,9 @@ test("a footbridge over the railway clears the trains, and comes down either sid
   expect(deckAt(b, 0, 2.5)).toBeGreaterThanOrEqual(14.8); // still over it
   expect(deckAt(b, 0, 19.5)!).toBeLessThan(deckAt(b, 0, 0)!); // lower towards the ends
   // not crossing the line: as before, ground to ground
+  // (over another region's line, the same)
+  const other = buildBridges([{ points: [0, -20, 0, 20], width: 2 }], () => 10, 0, { line: [-50, 900, 50, 900], more: [[-50, 0, 50, 0]], height: () => 10 });
+  expect(other.segments).toEqual(b.segments);
   const flat = buildBridges([{ points: [0, 30, 0, 60], width: 2 }], () => 10, 0, { line: [-50, 0, 50, 0], height: () => 10 });
   expect(deckAt(flat, 0, 45)).toBeCloseTo(10, 5);
 });

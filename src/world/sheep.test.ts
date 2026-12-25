@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { placeSheep, sheepNear, stepSheep } from "./sheep";
+import { createFlocks, placeSheep, sheepNear, stepSheep } from "./sheep";
 
 const tiles = Array.from({ length: 16 }, (_, k) => ({ tx: k % 4, tz: Math.floor(k / 4) }));
 const allField = () => "field";
@@ -37,4 +37,24 @@ test("only the near ones, nearest first, at most so many", () => {
   const near = sheepNear(a, 512, 512, 150, 20);
   expect(near.length).toBeLessThanOrEqual(20);
   for (let k = 1; k < near.length; k++) expect(Math.hypot(near[k].x - 512, near[k].z - 512)).toBeGreaterThanOrEqual(Math.hypot(near[k - 1].x - 512, near[k - 1].z - 512));
+});
+
+test("the flocks of the tiles round you, each placed once its land's known, and let go far behind", () => {
+  let known = false;
+  const asked = new Set<string>();
+  const flocks = createFlocks((tx, tz) => tx >= 0 && tz >= 0, 256, (x, z) => {
+    asked.add(`${Math.floor(x / 256)}_${Math.floor(z / 256)}`);
+    return known || x < 512 ? "field" : undefined;
+  }, () => false);
+  const near = (x: number) => flocks.near(x, 512, 260, 1000);
+  const same = (x: number) => sheepNear(placeSheep(tiles, 256, allField, () => false), x, 512, 260, 1000).map((s) => [s.x, s.z]);
+  near(700);
+  known = true;
+  expect(near(700).map((s) => [s.x, s.z])).toEqual(same(700)); // (the same as the whole map's at once)
+  expect([...asked].some((k) => k.startsWith("-"))).toBe(false);
+  const [one] = near(700);
+  one.heading = 9;
+  expect(near(700)[0]).toBe(one); // (the same sheep, gone on where they are)
+  near(50000);
+  expect(flocks.all().some((s) => s.x < 5000)).toBe(false);
 });
