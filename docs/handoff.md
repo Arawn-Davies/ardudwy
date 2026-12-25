@@ -19,7 +19,7 @@ The measure of success is that someone who knows Harlech recognises it.
 |---|---|
 | **Gogledd Cymru** | All six counties built: 139,025 tiles of 256 m, 615,000 buildings. Ardudwy has hand-made content; elsewhere it's the land, streets, buildings, traffic and people the data gives |
 | **Y Gororau** | Built: 63,844 tiles, from Newtown and Welshpool to Shrewsbury, Chester and the Wirral. No content of its own yet |
-| **Leicestershire** | Built: 51,920 tiles, 547,000 buildings. The Clock Tower and the city's own mix of house styles; no other content yet |
+| **Leicestershire** | Built: 51,920 tiles, 658,000 buildings. The Clock Tower and the city's own mix of house styles; no other content yet |
 | **One map** | In the browser and the native game: Leicestershire joined on east of Shrewsbury by the A5. The Switch still has separate maps with a flight between them. Trains run on the Cambrian line alone |
 | **Buildings and streets** | Scanned brick, stone, render and roofs by place; set-in windows with rooms; kerbs, pavements and markings; interiors by what a building is |
 | **The player** | One continuous MakeHuman body, five builds, both sexes, all clothes cut from it. The crowd still has the older figure |
@@ -30,7 +30,7 @@ The measure of success is that someone who knows Harlech recognises it.
 
 `main` is protected by a ruleset: changes go through pull requests, and CI runs on each (the web game's types, tests
 and build; the pipeline's tests; the Switch `.nro`; the macOS app). Changes to docs alone don't run it. There are about
-1,500 web tests and 360 pipeline and bake tests.
+1,560 web tests and 360 pipeline and bake tests.
 
 ## How it is put together
 
@@ -104,8 +104,8 @@ and named residents.
 ## Known problems
 
 **The map**
-- The A5's last 100 m or so at the join isn't laid on the Leicestershire side until that region is rebuilt.
-- Leicestershire was baked before the newest building looks. It needs a rebuild and a bake.
+- Only the A5 is laid across the join. The other roads there (about 18 on Leicestershire's side, 49 on Y Gororau's)
+  stop at it, because the places they'd lead to aren't next to each other.
 - North and south of the join, where one map reaches further than the other, only the backdrop is drawn.
 - The engine still takes its rules (pubs, looks, language) from one region at a time, not from where you are on the
   joined map.
@@ -130,6 +130,7 @@ and named residents.
 
 **Older, small**
 - The car collides as one 1.2 m circle; its nose and tail can sink into walls.
+- In the native game a car's rear light clusters are bright pale stripes after dark, not red.
 - Streams and drains aren't drawn, and buildings with courtyards are left out.
 - The OS Terrain 50 link serves the latest release, so `fetch` fails its checksum after each OS update until the
   checksum is recorded again.
@@ -140,7 +141,7 @@ and named residents.
 1. **The new body in the streets:** proper men and women, with something to keep the crowd cheap.
 2. **Rebuild time:** a Gogledd Cymru build with nothing changed takes an hour, 39 minutes of it levelling every tile
    across its roads again (`ports/INCREMENTAL.md`).
-3. **Rebuild and bake Leicestershire,** and bake Gogledd Cymru again, with today's code.
+3. **Bake Gogledd Cymru again** with today's code (Leicestershire was rebuilt and baked on 2026-12-25).
 4. **The joined map on the Switch,** and rules by place.
 5. **Sound** (`docs/superpowers/specs/2026-12-24-audio-design.md`): engines, footsteps, weather and music. Only two
    effects exist today.
