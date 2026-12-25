@@ -176,3 +176,10 @@ test("flying free on the keyboard: Space up, Shift down, C faster (a controller'
   const walking = applyKeys({ ...pad, run: true, keyboard: true }, none, none, "walk");
   expect(walking.run, "(on foot Shift still runs)").toBe(true);
 });
+
+test("H sounds the horn", () => {
+  const idle = { moveX: 0, moveY: 0, lookX: 0, lookY: 0 } as Parameters<typeof applyKeys>[0];
+  expect(KEYMAP).toContainEqual({ code: "KeyH", does: "horn" });
+  expect(applyKeys(idle, new Set(), new Set(["horn"]), "drive").horn).toBe(true);
+  expect(applyKeys(idle, new Set(["horn"]), new Set(), "drive").horn).toBeFalsy();
+});

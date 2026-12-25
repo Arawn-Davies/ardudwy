@@ -412,12 +412,14 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
     return 1;
   }
-  // the sound effects (silent, not stopped, if there's no audio)
+  // the sound (silent, not stopped, if there's no audio); a check run makes none, unless it's told where
+  // (SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=...: kept in a file, to look at)
+  if (!shot.empty() || (!bench.empty() && std::getenv("ARDUDWY_HIDDEN") != nullptr)) SDL_setenv("SDL_AUDIODRIVER", "dummy", 0);
   std::unique_ptr<Audio> audio;
   if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) audio = std::make_unique<Audio>(SOUND_DIR);
   else std::printf("sound: %s\n", SDL_GetError());
-  cfg.playSound = [&audio](const std::string& name) {
-    if (audio) audio->play(name);
+  cfg.playVoices = [&audio](const float* voices, size_t count) {
+    if (audio) audio->want(voices, count);
   };
 #ifdef ARDUDWY_DESKTOP_GL
   // desktop OpenGL, core profile: 4.1 on macOS (its newest, and only forward-compatible), 3.3 or later elsewhere
@@ -833,6 +835,7 @@ int main(int argc, char** argv) {
       in.drag = freeDrag && !mouseHeld;
       // the hints name the keys with no controller connected, its buttons once one is (and again when it's gone)
       in.keyboard = desktop && !pad;
+      in.away = desktop && shot.empty() && bench.empty() && !(SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS);
       // the large map, as the menu: the mouse freed to point, drag and zoom on it (the cursor shown)
       if (app.bigMapOpen() && mouseHeld) {
         SDL_SetRelativeMouseMode(SDL_FALSE);
@@ -851,6 +854,7 @@ int main(int argc, char** argv) {
       int w = width, h = height;
       SDL_GL_GetDrawableSize(win, &w, &h);
       if (w <= 0 || h <= 0) {  // minimised: nothing to draw (and no aspect to draw it at) until it's back
+        cfg.playVoices(nullptr, 0);
         SDL_Delay(16);
         continue;
       }
@@ -906,6 +910,7 @@ int main(int argc, char** argv) {
       SDL_GL_SwapWindow(win);
     }
     if (pad) SDL_GameControllerClose(pad);
+    cfg.playVoices(nullptr, 0);  // (off to another region: quiet while it loads)
   } catch (const std::exception& ex) {
     std::fprintf(stderr, "error: %s\n", ex.what());
     std::fflush(stdout);

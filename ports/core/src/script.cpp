@@ -68,9 +68,8 @@ JSValue floorAtJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
 }
 
 template <typename T>
-std::vector<T> typedArray(JSContext* ctx, JSValueConst obj, const char* name) {
+std::vector<T> typedArrayOf(JSContext* ctx, JSValueConst v) {
   std::vector<T> out;
-  JSValue v = JS_GetPropertyStr(ctx, obj, name);
   if (JS_IsObject(v)) {
     size_t offset = 0, length = 0, per = 0;
     JSValue buf = JS_GetTypedArrayBuffer(ctx, v, &offset, &length, &per);
@@ -83,6 +82,13 @@ std::vector<T> typedArray(JSContext* ctx, JSValueConst obj, const char* name) {
       JS_FreeValue(ctx, JS_GetException(ctx));
     }
   }
+  return out;
+}
+
+template <typename T>
+std::vector<T> typedArray(JSContext* ctx, JSValueConst obj, const char* name) {
+  JSValue v = JS_GetPropertyStr(ctx, obj, name);
+  std::vector<T> out = typedArrayOf<T>(ctx, v);
   JS_FreeValue(ctx, v);
   return out;
 }
@@ -841,12 +847,12 @@ bool Script::loadGame(float& x, float& z) {
   return ok;
 }
 
-std::string Script::takeSounds() {
-  JSValue r = callMethod(impl_->ctx, impl_->game, "takeSounds", 0, nullptr);
-  const char* s = JS_ToCString(impl_->ctx, r);
-  const std::string out = s ? s : "";
-  JS_FreeCString(impl_->ctx, s);
-  JS_FreeValue(impl_->ctx, r);
+std::vector<float> Script::soundFrame(float dt, bool paused, bool away) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[3] = {JS_NewFloat64(ctx, dt), JS_NewBool(ctx, paused), JS_NewBool(ctx, away)};
+  JSValue r = callMethod(ctx, impl_->game, "soundFrame", 3, args);
+  std::vector<float> out = typedArrayOf<float>(ctx, r);
+  JS_FreeValue(ctx, r);
   return out;
 }
 

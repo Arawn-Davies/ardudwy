@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { type Actor, type CombatEvent, alarm, damage, newPlayer, spawnPolice, stepBehaviour } from "../npc/behaviour";
 import { type WalkGraph, knockDown, pedestrianPose } from "../npc/pedestrians";
 import type { Car } from "../player/car";
+import type { SoundName } from "../audio/catalogue";
 import { type ObstacleIndex, resolve } from "../world/obstacles";
 import { firstHit, lineOfSight } from "./rays";
 import { CRIME, crime, newHavoc, newWanted, stepHavoc, stepWanted, wreak } from "./wanted";
@@ -24,6 +25,8 @@ const REGEN_AFTER = 6; // seconds
 const TRACER_TIME = 0.08;
 const CAR_DAMAGE = 3; // health per metre per second of impact speed
 const BODY_RADIUS = 0.5;
+/** What each weapon sounds like. */
+const soundOf = (w: Weapon): SoundName => (w.slot === "melee" ? "swing" : w.loud ? w.slot : "airgun");
 
 type Controls = {
   mode(): "fly" | "walk" | "drive" | "pilot";
@@ -61,6 +64,8 @@ export function createCombat(opts: {
   wasted?: (cause: string, comeRound: () => void) => void;
   /** Told whenever someone is knocked out, where they fell. */
   onKnockOut?: (x: number, z: number) => void;
+  /** A sound made: at a place, or (without one) by you. */
+  sound?: (name: SoundName, at?: { x: number; y: number; z: number }) => void;
 }) {
   const { scene, camera, actors, graph, crowd, groundHeight, controls } = opts;
   const arsenal: Arsenal = newArsenal();
@@ -214,7 +219,9 @@ export function createCombat(opts: {
     /** R: reload the gun in hand. */
     /** Reload now: `now` is the same clock as update's and attack's (game time, not the page's). */
     reload(now: number) {
-      if (reload(arsenal, now)) opts.message("Reloading");
+      if (!reload(arsenal, now)) return;
+      opts.message("Reloading");
+      opts.sound?.("reload");
     },
     /** God mode: no wait between shots or swings. */
     setRapidFire(on: boolean) {
@@ -289,11 +296,13 @@ export function createCombat(opts: {
       if (shot === "reloading") return;
       if (shot === "empty") {
         opts.message("Reloading");
+        opts.sound?.("reload");
         return;
       }
       if (shot === "dry") {
         pull(arsenal, now);
         opts.message("Out of ammo");
+        opts.sound?.("click");
         return;
       }
       pull(arsenal, now);
@@ -302,6 +311,7 @@ export function createCombat(opts: {
       const w = arsenal.current;
       const rand = Math.random;
 
+      opts.sound?.(soundOf(w));
       if (w.slot === "melee") {
         const yaw = controls.heading();
         const fx = -Math.sin(yaw);
@@ -322,6 +332,7 @@ export function createCombat(opts: {
         }
         if (target) {
           hurt(target, w.damage, now);
+          opts.sound?.("punch");
           if (w.hitLine) opts.message(w.hitLine);
           alarm(actors, graph, me.x, me.z, FIST_ALARM, rand);
         }
@@ -355,6 +366,7 @@ export function createCombat(opts: {
         knockDown(actors, graph, car, clear, (p) => {
           const a = p as Actor;
           a.health = Math.max(0, a.health - speed * CAR_DAMAGE);
+          opts.sound?.("bump", { x: car.x, y: car.y, z: car.z });
           if (a.health === 0 && a.down) {
             a.down.lasts = Infinity;
             opts.onKnockOut?.(a.down.x, a.down.z);
@@ -423,6 +435,7 @@ export function createCombat(opts: {
           if (e.hit) shotAt = true;
           const y0 = groundHeight(e.x, e.z) + 1.4;
           const y1 = groundHeight(e.toX, e.toZ) + 1.2;
+          opts.sound?.("pistol", { x: e.x, y: y0, z: e.z });
           tracer(e.x, y0, e.z, e.toX + (e.hit ? 0 : 1.5), y1, e.toZ, now);
         }
       });

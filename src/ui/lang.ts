@@ -56,6 +56,10 @@ const ENGINE_CY: Record<string, string> = {
   "Invert look up/down": "Gwrthdroi edrych i fyny ac i lawr",
   "Look sensitivity": "Sensitifrwydd edrych",
   "Stick deadzone": "Parth marw'r ffon",
+  Volume: "Lefel y sain",
+  "Weather and wildlife": "Tywydd a byd natur",
+  "Sound in the background": "Sain yn y cefndir",
+  "the horn": "y corn",
   "Controllers only work over a secure connection: open the game at its https:// address (see docs/building.md), or on this computer at localhost.":
     "Dim ond dros gysylltiad diogel y mae rheolyddion yn gweithio: agorwch y gêm yn ei chyfeiriad https:// (gweler docs/building.md), neu ar y cyfrifiadur hwn yn localhost.",
   "No controller connected. Wired or Bluetooth: pair it with the computer, then press a button on it.":

@@ -35,6 +35,7 @@ buttons when one is in use.
 | Brake, then reverse | S | LT |
 | Steer | A / D | left stick |
 | Handbrake | Space | A |
+| Horn | H | |
 | Look round the car: behind, over, under (it settles back behind after a moment) | mouse, or the arrow keys | right stick |
 | Nitrous (cars, bikes, motorbikes and aircraft) | hold Shift | hold L3 |
 | Get in or out, at any speed: moving, you're thrown clear and tumble | E | Y |

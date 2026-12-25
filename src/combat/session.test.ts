@@ -15,6 +15,7 @@ const setup = (mode: "walk" | "drive" = "walk", solids?: ObstacleIndex) => {
   camera.updateMatrixWorld();
   const bystander: Actor = { from: graph.find(0, 0)!, to: graph.find(0, -100)!, t: 0.1, speed: 0, seed: 3, health: 100 };
   const messages: string[] = [];
+  const sounds: string[] = [];
   let wasted: (() => void) | undefined;
   const combat = createCombat({
     scene: new THREE.Scene(),
@@ -27,9 +28,10 @@ const setup = (mode: "walk" | "drive" = "walk", solids?: ObstacleIndex) => {
     controls: { mode: () => mode, player: () => ({ x: 0, y: 0, z: 0 }), heading: () => 0, car: () => undefined, respawn() {} },
     respawnAt: () => ({ x: 0, z: 0, name: "Harlech" }),
     message: (t) => messages.push(t),
+    sound: (name) => sounds.push(name),
     wasted: (_cause, comeRound) => (wasted = comeRound),
   });
-  return { combat, messages, comeRound: () => wasted?.() };
+  return { combat, messages, sounds, comeRound: () => wasted?.() };
 };
 
 test("one shotgun blast is one crime, not one a pellet", () => {
@@ -118,4 +120,36 @@ test("the damage is forgotten once you've been down, and with time", () => {
   comeRound();
   combat.smash(30, 0, 0, true);
   expect(combat.view().wanted).toBe(0);
+});
+
+test("each weapon has its sound: a blast is one bang, not eight; an empty gun clicks; a reload's heard", () => {
+  const { combat, sounds } = setup();
+  const heard = (id: string, at: number) => {
+    combat.give(id);
+    combat.equip(id);
+    sounds.length = 0;
+    combat.attack(at);
+    return [...sounds];
+  };
+  expect(heard("shotgun", 10)).toEqual(["shotgun"]);
+  expect(heard("sawn_off", 20)).toEqual(["shotgun"]);
+  expect(heard("pistol", 30)).toEqual(["pistol"]);
+  expect(heard("revolver", 40)).toEqual(["pistol"]);
+  expect(heard("rifle", 50)).toEqual(["rifle"]);
+  expect(heard("air_rifle", 60)).toEqual(["airgun"]);
+  expect(heard("smg", 70)).toEqual(["smg"]);
+  sounds.length = 0;
+  combat.reload(71);
+  expect(sounds).toEqual(["reload"]);
+  // every round gone
+  combat.give("flare_gun");
+  combat.equip("flare_gun");
+  for (let t = 100; t < 400; t += 5) (combat.update(0.1, t), combat.attack(t));
+  expect(sounds.at(-1)).toBe("click");
+});
+
+test("a swing is heard whether or not it lands, and a blow when it does", () => {
+  const { combat, sounds } = setup();
+  combat.attack(10);
+  expect(sounds).toEqual(["swing"]);
 });

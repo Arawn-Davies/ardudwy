@@ -13,6 +13,7 @@
 
 
 struct PadInput {
+  bool away = false;  // the game's window isn't in front
   bool findPlace = false, eraseLetter = false;
   std::string searchText;
   float moveX = 0, moveY = 0, lookX = 0, lookY = 0;
@@ -131,8 +132,9 @@ class Script {
   void saveGame();
   /** True once after the menu's "Command console": ask for a line. */
   bool wantsConsole();
-  /** The sound effects asked for since last time, comma-separated ("smash,cheer"). */
-  std::string takeSounds();
+  /** What's sounding now, for the mixer (mixer.h VoiceAsked, one after another). Call it every frame, `paused` with
+   * the menu up; `away`: another window's in front. */
+  std::vector<float> soundFrame(float dt, bool paused, bool away);
   /** Run a console line: what it says back (lines split by '\n'). */
   std::string command(const std::string& line);
   ~Script();

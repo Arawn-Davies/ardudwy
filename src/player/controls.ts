@@ -62,6 +62,7 @@ export function attachControls(
   mode(): Mode;
   mph(): number;
   car(): Car | undefined;
+  driving(): { throttle: number; handbrake: boolean };
   /** Where you are on the ground: the walker, the car, or under the flying camera. */
   player(): { x: number; y: number; z: number };
   /** Which way you face (0 north, positive turns left). */
@@ -450,6 +451,7 @@ export function attachControls(
   };
   let lastMode = "";
 
+  const driving = { throttle: 0, handbrake: false };
   return {
     mode: () => mode,
     player: () => {
@@ -605,6 +607,8 @@ export function attachControls(
       nitro: shift(), // (Shift held, or L3: nitrous)
     }),
     car: () => car,
+    /** How you're driving it, as of the last step (for its sound). */
+    driving: () => driving,
     update(dt: number) {
       const p = camera.position;
       if (mode !== lastMode) {
@@ -618,7 +622,7 @@ export function attachControls(
         if (mode === "drive") {
           driveStep(
             car,
-            { throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake), steer: impairment.steer(axis("KeyD", "KeyA"), dt), handbrake: held.has("Space"), nitro: shift() },
+            { throttle: (driving.throttle = clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake)), steer: impairment.steer(axis("KeyD", "KeyA"), dt), handbrake: (driving.handbrake = held.has("Space")), nitro: shift() },
             dt,
             carFloor,
             solidAt,
