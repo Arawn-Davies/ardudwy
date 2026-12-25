@@ -1,3 +1,4 @@
+import { fetchAgain } from "./fetchAgain";
 import * as THREE from "three";
 
 /**
@@ -182,9 +183,7 @@ function skinArrays(size: number, base = "textures/skins/"): Arrays {
   const g = canvas.getContext("2d", { willReadFrequently: true })!;
   const colour = new Uint8Array(size * size * 4 * SKIN_NAMES.length), surface = new Uint8Array(size * size * 4 * SKIN_NAMES.length);
   const pixels = async (url: string) => {
-    const r = await fetch(url);
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const image = await createImageBitmap(await r.blob(), { resizeWidth: size, resizeHeight: size, resizeQuality: "high", colorSpaceConversion: "none" });
+    const image = await createImageBitmap(await (await fetchAgain(url)).blob(), { resizeWidth: size, resizeHeight: size, resizeQuality: "high", colorSpaceConversion: "none" });
     g.drawImage(image, 0, 0);
     image.close();
     return g.getImageData(0, 0, size, size).data;
