@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { GRAPHICS_KEY, PRESETS, PRESET_NAMES, fallBackToClassic, graphicsWanted, lighterThan, parseGraphics, presetOf, startingPreset, takeFallbackNote, withPreset } from "./graphics";
+import { GRAPHICS_KEY, PRESETS, PRESET_NAMES, fallBackToClassic, graphicsWanted, lighterThan, parseGraphics, phoneStartOnce, presetOf, renderScale, startingPreset, startedWell, startingGraphics, takeFallbackNote, unfinishedStart, withPreset } from "./graphics";
 
 test("five presets from ultra low to ultra, each a full set of settings", () => {
   expect(PRESET_NAMES).toEqual(["ultra low", "low", "medium", "high", "ultra"]);
@@ -154,4 +154,97 @@ test("a preset saved before ERYRI had settings of its own is still that preset",
     const { eryriTextures: _t, eryriGrass: _g, eryriTrees: _n, ...old } = PRESETS[name];
     expect(presetOf(parseGraphics(JSON.stringify(old)))).toBe(name);
   }
+});
+
+// --- what a phone or tablet starts on ---
+const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+const PIXEL = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
+const IPAD = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+test("a phone or tablet starts sharp, on the real materials, with no more of the world loaded than its preset has", () => {
+  for (const [ua, touch, preset] of [[IPHONE, 5, "ultra low"], [PIXEL, 5, "ultra low"], [IPAD, 5, "low"]] as const) {
+    const g = startingGraphics(ua, undefined, touch);
+    expect(g).toMatchObject({ resolution: 1, surfaces: "photos", antialias: 2, skyLight: true, adaptive: true });
+    // (what costs memory: how much is drawn, shadow maps, rooms, trees)
+    const { distance, shadows, rooms, trees, bloom } = PRESETS[preset];
+    expect(g).toMatchObject({ distance, shadows, rooms, trees, bloom });
+  }
+});
+
+test("a phone with 2 GB of memory or less stays on ultra low, and a computer starts on its preset as it is", () => {
+  expect(startingGraphics(PIXEL, 2, 5)).toEqual(PRESETS["ultra low"]);
+  expect(startingGraphics(MAC, 8, 0)).toEqual(PRESETS.high);
+  expect(startingGraphics(MAC, 4, 0)).toEqual(PRESETS.low);
+});
+
+test("out of graphics memory on what a phone starts on, the next step down is ultra low", () => {
+  expect(presetOf(lighterThan(startingGraphics(IPHONE, undefined, 5)))).toBe("ultra low");
+});
+
+test("a phone whose page is killed twice running before it's played a minute is put on ultra low, and kept there", () => {
+  const kept = new Map<string, string>();
+  const local = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+  const start = () => unfinishedStart(local, IPHONE, 5);
+  expect(start()).toBe(false);
+  expect(start(), "killed once").toBe(false);
+  expect(kept.has(GRAPHICS_KEY)).toBe(false);
+  expect(start(), "killed twice").toBe(true);
+  expect(presetOf(parseGraphics(kept.get(GRAPHICS_KEY)!))).toBe("ultra low");
+  expect(start(), "said once").toBe(false);
+});
+
+test("a start that went well, or settings of your own, or a computer, is never put on ultra low", () => {
+  const store = (m: Map<string, string>) => ({ getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) });
+  const well = new Map<string, string>();
+  for (let i = 0; i < 5; i++) {
+    expect(unfinishedStart(store(well), IPHONE, 5)).toBe(false);
+    startedWell(store(well));
+  }
+  expect(well.size).toBe(0);
+  const own = new Map([[GRAPHICS_KEY, JSON.stringify(PRESETS.medium)]]);
+  for (let i = 0; i < 5; i++) expect(unfinishedStart(store(own), IPHONE, 5)).toBe(false);
+  expect(presetOf(parseGraphics(own.get(GRAPHICS_KEY)!))).toBe("medium");
+  const mac = new Map<string, string>();
+  for (let i = 0; i < 5; i++) expect(unfinishedStart(store(mac), MAC, 0)).toBe(false);
+  expect(mac.size).toBe(0);
+});
+
+test("the preset an earlier version saved on a phone by itself gives way once to what phones start on now", () => {
+  const store = (m: Map<string, string>) => ({ getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) });
+  const wanted = (m: Map<string, string>, ua: string) => (m.has(GRAPHICS_KEY) ? parseGraphics(m.get(GRAPHICS_KEY)!) : startingGraphics(ua, undefined, 5));
+  const phone = new Map([[GRAPHICS_KEY, JSON.stringify(PRESETS["ultra low"])]]);
+  phoneStartOnce(store(phone), IPHONE, 5);
+  expect(wanted(phone, IPHONE)).toEqual(startingGraphics(IPHONE, undefined, 5));
+  // picked in the menu after that, it stays
+  phone.set(GRAPHICS_KEY, JSON.stringify(PRESETS["ultra low"]));
+  phoneStartOnce(store(phone), IPHONE, 5);
+  expect(presetOf(wanted(phone, IPHONE))).toBe("ultra low");
+  // ...as it does on a phone that never had the old version
+  const fresh = new Map<string, string>();
+  phoneStartOnce(store(fresh), IPHONE, 5);
+  fresh.set(GRAPHICS_KEY, JSON.stringify(PRESETS["ultra low"]));
+  phoneStartOnce(store(fresh), IPHONE, 5);
+  expect(presetOf(wanted(fresh, IPHONE))).toBe("ultra low");
+  // a frame rate limit set on top is kept
+  const capped = new Map([[GRAPHICS_KEY, JSON.stringify({ ...PRESETS.low, frameCap: 30 })]]);
+  phoneStartOnce(store(capped), IPAD, 5);
+  expect(wanted(capped, IPAD)).toEqual({ ...startingGraphics(IPAD, undefined, 5), frameCap: 30 });
+});
+
+test("settings of your own, and a computer's, are left as they were", () => {
+  for (const [ua, touch, g] of [[IPHONE, 5, PRESETS.medium], [IPHONE, 5, { ...PRESETS["ultra low"], distance: 1 }], [MAC, 0, PRESETS["ultra low"]]] as const) {
+    const m = new Map([[GRAPHICS_KEY, JSON.stringify(g)]]);
+    phoneStartOnce({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) }, ua, touch);
+    expect(parseGraphics(m.get(GRAPHICS_KEY)!)).toEqual(g);
+  }
+});
+
+test("the game's drawn at the screen's resolution up to 1080p, whichever way up the screen is", () => {
+  expect(renderScale(1920, 1080, 1)).toBe(1);
+  expect(renderScale(1920, 1080, 2)).toBe(1);
+  expect(renderScale(1280, 720, 1)).toBe(1); // (never finer than the screen)
+  const across = renderScale(844, 390, 3), upright = renderScale(390, 844, 3);
+  expect(844 * across).toBeCloseTo(1920);
+  expect(upright).toBe(across); // (upright, it was held to 1080 pixels tall: 499 x 1080)
 });
