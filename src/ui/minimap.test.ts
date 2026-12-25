@@ -99,3 +99,13 @@ test("the map of several regions is as fine as a canvas on a phone can be", asyn
   expect(s).toBeGreaterThan(0.026);
   expect(mapScale(extent, 1)).toBeCloseTo(Math.sqrt(BAKE_PIXELS / ((extent.x1 - extent.x0) * (extent.z1 - extent.z0))), 6);
 });
+
+test("the corner map is drawn at the screen's own resolution, up to twice (a phone's was soft)", async () => {
+  const { cornerDensity } = await import("./minimap");
+  expect(cornerDensity(1)).toBe(1);
+  expect(cornerDensity(2)).toBe(2);
+  expect(cornerDensity(3)).toBe(2);
+  expect(cornerDensity(1.5)).toBe(1.5);
+  expect(cornerDensity(0.8)).toBe(1); // (zoomed out in the browser)
+  expect(cornerDensity(undefined)).toBe(1);
+});

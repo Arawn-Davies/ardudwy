@@ -176,7 +176,9 @@ export function toMap(x: number, z: number, centre: { x: number; z: number }, ra
   return { px: size / 2 + (x - centre.x) * scale, py: size / 2 + (z - centre.z) * scale };
 }
 
-const SIZE = 220; // pixels
+const SIZE = 220; // points
+/** The corner map's pixels to a point: the screen's own, up to 2 (soft at 1 on a phone; drawn every frame, so no more). */
+export const cornerDensity = (devicePixels: number | undefined): number => Math.min(2, Math.max(1, devicePixels || 1));
 const RANGE = 400; // metres across
 /** The large map's zoom: metres across, from a single street to the whole coast. */
 export const BIG_RANGE_MIN = 200;
@@ -446,14 +448,15 @@ export function createMinimap(base: {
   } else setTimeout(paintSea, 0);
 
   const el = document.createElement("canvas");
-  el.width = SIZE;
-  el.height = SIZE;
+  const density = cornerDensity(window.devicePixelRatio);
+  el.width = el.height = Math.round(SIZE * density);
   el.style.cssText =
     "position:fixed;top:84px;right:8px;width:220px;height:220px;border-radius:50%;" +
     "border:2px solid rgba(255,255,255,.6);box-shadow:0 0 8px rgba(0,0,0,.5);pointer-events:none;";
   el.id = "minimap";
   document.body.appendChild(el);
   const c = el.getContext("2d")!;
+  c.scale(el.width / SIZE, el.width / SIZE); // (drawn in points)
   let shown = true;
   let bigRange = BIG_RANGE_START;
   const lines: { points: number[]; colour: string; width: number; dash: number[] }[] = [];
@@ -478,19 +481,21 @@ export function createMinimap(base: {
   // changes or the player reaches the margin. Markers stay live over it.
   const corner = document.createElement("canvas");
   const pad = SIZE / 2;
-  corner.width = corner.height = SIZE * 2;
+  corner.width = corner.height = el.width * 2;
+  const fine = el.width / SIZE; // pixels to a point
   const ink = corner.getContext("2d")!;
+  ink.scale(fine, fine);
   let lastPatch: { x: number; z: number; roads: typeof base.roads; buildings: typeof base.buildings; lines: number } | undefined;
   const drawCorner = (x: number, z: number) => {
     const { roads, buildings } = base;
     const scale = SIZE / RANGE;
     if (!lastPatch || lastPatch.roads !== roads || lastPatch.buildings !== buildings || lastPatch.lines !== lines.length ||
         Math.max(Math.abs(x - lastPatch.x), Math.abs(z - lastPatch.z)) * scale >= pad - 1) {
-      ink.clearRect(0, 0, corner.width, corner.height);
+      ink.clearRect(0, 0, SIZE * 2, SIZE * 2);
       paintShapes(ink, shapes(), { centre: { x, z }, range: RANGE * 2, size: SIZE * 2 });
       lastPatch = { x, z, roads, buildings, lines: lines.length };
     }
-    c.drawImage(corner, pad + (x - lastPatch.x) * scale, pad + (z - lastPatch.z) * scale, SIZE, SIZE, 0, 0, SIZE, SIZE);
+    c.drawImage(corner, (pad + (x - lastPatch.x) * scale) * fine, (pad + (z - lastPatch.z) * scale) * fine, el.width, el.height, 0, 0, SIZE, SIZE);
   };
 
   // the big map's shapes (mapShapes.ts), drawn once a little wider than the view and kept: drawn again when you've
