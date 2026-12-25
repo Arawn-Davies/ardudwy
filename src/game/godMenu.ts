@@ -1,3 +1,4 @@
+import type { SpawnKind } from "./runCommand";
 import { WEAPONS } from "../combat/weapons";
 import { SUBSTANCES, type SubstanceId, substance } from "../items/substances";
 import type { UI } from "../ui/menuModel";
@@ -17,7 +18,7 @@ export type GodDeps = {
   say: (text: string) => void;
   close: () => void;
   drunk?: { units: number };
-  spawn?: (kind: "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "vtol" | "bike") => string;
+  spawn?: (kind: SpawnKind) => string;
   disaster?: () => void;
   repairCar?: () => void;
   teleport?: { targets: () => { name: string; x: number; z: number }[]; go: (t: { name: string; x: number; z: number }) => void };
@@ -43,6 +44,7 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
     ui.action("Spawn a fighter jet in front of you", () => (d.close(), d.say(spawn("fighter"))));
     ui.action("Spawn a VTOL jump jet in front of you", () => (d.close(), d.say(spawn("vtol"))));
     ui.action("Spawn a bicycle beside you", () => (d.close(), d.say(spawn("bike"))));
+    ui.action("Jetpack on or off", () => (d.close(), d.say(spawn("jetpack"))));
   }
   ui.action("Give every weapon (and its ammo)", () => {
     for (const w of WEAPONS) d.combat.give(w.id);

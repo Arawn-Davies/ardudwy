@@ -30,14 +30,14 @@ import { suspensionBridge } from "./world/suspensionBridge";
 import { LANDMARK_MODELS } from "./world/landmarks";
 import { arrived, distanceText, routePoints, strayed, toggleWaypoint, wayDue } from "./ui/waypoint";
 import { routeBetween } from "./npc/busroute";
-import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach as planeInReachOf, spawnPlane } from "./air/airport";
+import { besidePlane, buildCanopy, createAirport, planeInReach as planeInReachOf, spawnPlane, stepUnpiloted, velocityOf } from "./air/airport";
 import { homeField } from "./air/homeField";
 import { AIRCRAFT } from "./air/types";
 import { setWrecked } from "./world/wreck";
 import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, meetObstacles, stepAircraft, toggleGear, toggleVtol } from "./air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "./air/tug";
 import { AIRFIELD } from "./air/planes";
-import { BIKE_COLOURS, BIKES_PER_KM, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, bikesByRoad } from "./items/bikes";
+import { BIKE_COLOURS, BIKES_PER_KM, BIKE_POWER, BIKE_REACH, BIKE_TOP, type LeftBike, bikeColourFor, bikesByRoad, slideBike } from "./items/bikes";
 import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_POWER, MOTORBIKE_SEED, MOTORBIKE_TOP, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "./items/motorbikes";
 import { buildMotorbikeMesh, turnMotorbike } from "./items/motorbikeMesh";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "./items/bikeMesh";
@@ -53,7 +53,7 @@ import { createOverlay, showFatal } from "./debug/overlay";
 import { createConsole } from "./ui/console";
 import { createWastedScreen, wastedWord } from "./ui/wasted";
 import { lang, t, tLines } from "./ui/lang";
-import { runCommand } from "./game/runCommand";
+import { type SpawnKind, runCommand } from "./game/runCommand";
 import { MAX_POLICE, createCombat } from "./combat/session";
 import { CRIME } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
@@ -81,7 +81,7 @@ import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
 import { PAD_KEY, attachControls } from "./player/controls";
 import { freeze, streamChunks } from "./world/chunks";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "./world/fares";
-import { type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "./world/busService";
+import { type BusStop, COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "./world/busService";
 import { type Disaster, createDisasterRun } from "./world/disasters";
 import { createExplosions } from "./world/explosions";
 import { fogModel } from "./world/fog";
@@ -140,7 +140,9 @@ import { type WaterIndex, indexWater, waterSurface } from "./world/water";
 import { worldSolidParts } from "./world/worldSolids";
 import { createSplashProgress } from "./ui/splash";
 import { mapMarkers } from "./ui/mapMarkers";
-import { fallDamage, swimFloor } from "./player/walker";
+import { swimFloor } from "./player/walker";
+import { STEP_OUT, thrownFrom } from "./player/onFoot";
+import { buildJetpack, showJetpack } from "./items/jetpack";
 import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "./world/rooms";
 import { PACKET_COLOURS, createLoot } from "./game/loot";
 import { buildGodMode as buildGodModePage } from "./game/godMenu";
@@ -777,31 +779,60 @@ async function start(): Promise<void> {
       overlay.say("Parachute gone");
       return true;
     }
+    if (controls.onFoot.busy()) return true; // (tumbling: not till you're up)
+    // off a moving train or bus (at a stand it's only a step down)
+    if (riding || onBus !== undefined) {
+      const bus = onBus !== undefined ? coachService.coaches[onBus] : undefined;
+      const at = riding ? carPose(trains[riding.train].cars[riding.car]) : bus ? carPose(bus.mesh) : undefined;
+      if (!at) return true;
+      const v = riding ? trains[riding.train].t.speed : bus!.wait > 0 ? 0 : COACH_SPEED;
+      const x = at.x + Math.cos(at.heading) * 2.7, z = at.z - Math.sin(at.heading) * 2.7;
+      riding = undefined;
+      onBus = undefined;
+      figure.visible = true;
+      controls.seatAt(undefined);
+      controls.setRideView(false);
+      if (v > STEP_OUT) controls.throwOut({ x, y: airGround(x, z), z }, thrownFrom(at.heading, v));
+      else controls.respawn(x, z);
+      return true;
+    }
     if (boating >= 0) {
-      // out of the boat: onto dry land beside it, or over the side into the water
+      // out of the boat: onto dry land beside it, or over the side into the water (it goes on without you)
       const b = boats.list[boating].boat;
       const out = stepAshore(b, (x, z) => waterUnder(x, z) === undefined);
       boating = -1;
       controls.seatAt(undefined);
-      controls.respawn(out.x, out.z, true);
+      if (Math.abs(b.speed) > STEP_OUT) controls.throwOut({ x: out.x, y: b.y, z: out.z }, thrownFrom(b.heading, b.speed));
+      else controls.respawn(out.x, out.z, true);
       overlay.say(out.swimming ? "Overboard" : "Ashore");
       return true;
     }
     if (controls.mode() === "pilot") {
-      // climbing out: once it's stopped on the ground; in the air, bailing out under a parachute
-      if (ownPlane.grounded && ownPlane.speed < 3) {
-        controls.setPiloting(besideOwnPlane());
+      // climbing out, once it's stopped on the ground; else bailing out as it goes, on the ground or in the air
+      const side = besideOwnPlane();
+      if (ownPlane.grounded && Math.abs(ownPlane.speed) <= STEP_OUT) {
+        controls.setPiloting(side);
         overlay.say("Out");
-      } else if (!ownPlane.grounded) {
-        const side = besideOwnPlane();
-        unpiloted.add(ownPlane); // it flies on without you, for a while
-        controls.bailOut(side.x + (side.x - ownPlane.x), ownPlane.y - 2, side.z + (side.z - ownPlane.z));
-        overlay.say("Parachute open");
-      } else overlay.say("Stop first");
+      } else {
+        tow = undefined;
+        unpiloted.add(ownPlane); // it goes on without you, for a while
+        const v = velocityOf(ownPlane), push = thrownFrom(ownPlane.heading, 0);
+        const at = ownPlane.grounded ? { x: side.x, y: airGround(side.x, side.z), z: side.z } : { x: side.x + (side.x - ownPlane.x), y: ownPlane.y - 2, z: side.z + (side.z - ownPlane.z) };
+        controls.throwOut(at, { x: v.x + push.x, y: v.y, z: v.z + push.z }, true);
+        overlay.say(controls.onFoot.chute() === "packed" ? `Bailed out${controls.onFoot.pack.worn ? "" : " · Space: parachute"}` : "Bailed out");
+      }
       return true;
     }
     if (cycling && controls.mode() === "drive") {
+      const v = controls.car()?.speed ?? 0, h = controls.car()?.heading ?? 0;
       getOffBike();
+      if (Math.abs(v) > STEP_OUT) {
+        // off it as it goes: it slides on down the road, and so do you
+        const me = controls.player(), slid = bikes.find((b) => b.mesh.visible && Math.hypot(b.x - me.x, b.z - me.z) < 2);
+        const by = thrownFrom(h, v);
+        if (slid) slid.slide = { vx: by.x - Math.cos(h) * 3, vz: by.z + Math.sin(h) * 3, spin: Math.sin(me.x * 7 + me.z) * 5, down: 0 };
+        controls.throwOut({ x: me.x, y: me.y, z: me.z }, by);
+      }
       return true;
     }
     if (controls.mode() !== "walk") return false;
@@ -879,6 +910,7 @@ async function start(): Promise<void> {
     }
     if (nearOwnPlane()) {
       ownPlane = planeInReach()!.craft;
+      unpiloted.delete(ownPlane);
       controls.setPiloting();
       overlay.say(`W/S throttle · arrows steer · A/D roll · G gear${AIRCRAFT[ownPlane.kind].hover ? " · T hover/jet" : ""} · E out`);
       return true;
@@ -1078,6 +1110,10 @@ async function start(): Promise<void> {
   // a parachute over you while you come down
   const canopy = buildCanopy();
   figure.add(canopy);
+  const jetpack = buildJetpack();
+  figure.getObjectByName("torso")!.parent!.add(jetpack);
+  /** The jetpack on or off (B, God Mode, the console). */
+  const wearJetpack = () => (controls.onFoot.wear() ? "Jetpack · hold Space" : "Jetpack off");
   const besideOwnPlane = () => besidePlane(ownPlane);
   /** A grounded, sound aircraft within reach on foot, if any. */
   const planeInReach = () => {
@@ -1089,7 +1125,7 @@ async function start(): Promise<void> {
   // Bicycles about the towns: E to ride one (it goes where you leave it); your car waits where it was
   // (each road's own, by its id: a sector come or gone moves none of them; one ridden and left, or ordered, is kept
   // wherever it is: `key` and `home` say which were placed, and where)
-  const bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean; key?: string; home?: { x: number; z: number } }[] = [];
+  const bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean; key?: string; home?: { x: number; z: number }; slide?: LeftBike["slide"] }[] = [];
   /** The bicycles and motorbikes parked on the roads held: those of roads come added, those of roads gone taken
    * away (unless ridden, or moved from where they were parked). */
   const placeBikesNow = () => {
@@ -1878,6 +1914,7 @@ async function start(): Promise<void> {
     combat.restore(saved);
     for (const [id, n] of Object.entries(saved.stash ?? {})) habit.stash[id as SubstanceId] = n;
     if (saved.sanity !== undefined) habit.sanity = saved.sanity;
+    controls.onFoot.pack.worn = !!saved.jetpack;
     if (saved.cash !== undefined) wallet.restore(saved.cash);
     if (saved.minutes !== undefined) clock.minutes = saved.minutes;
     if (saved.day !== undefined) clock.day = saved.day;
@@ -1916,7 +1953,7 @@ async function start(): Promise<void> {
   const save = (verify = false) => {
     if (travelling) return false;
     try {
-      const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...savedControls(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
+      const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...savedControls(), ...(controls.onFoot.pack.worn ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
       games.keep(state);
       if (verify) games.keepGod(god);
       return !verify || localStorage.getItem(games.key) === state;
@@ -2361,7 +2398,8 @@ async function start(): Promise<void> {
     ui.cycle<0 | 30 | 60>("Frame rate limit", [0, 60, 30], (v) => (v ? `${v} a second` : "off"), () => gfx.frameCap, set("frameCap"));
   }, { under: "options", label: "Video Settings…" });
   /** A vehicle beside you, there and then (God Mode, and the console's spawn). */
-  const spawn = (kind: "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "vtol" | "bike" | "motorbike"): string => {
+  const spawn = (kind: SpawnKind): string => {
+    if (kind === "jetpack") return wearJetpack();
     const me = controls.player();
     const h = controls.heading();
     const ahead = (d: number) => ({ x: me.x - Math.sin(h) * d, z: me.z - Math.cos(h) * d, heading: h });
@@ -2751,6 +2789,7 @@ async function start(): Promise<void> {
     }
     if (e.code === "KeyC" && !e.repeat && controls.mode() === "walk") startTalk();
     // J: the timetable for the nearest station (or bus stop); J or Escape again to put it away
+    if (e.code === "KeyB" && !e.repeat && controls.mode() === "walk") overlay.say(wearJetpack());
     if (e.code === "KeyJ" && !e.repeat && rail) {
       if (timetableOpen) {
         timetableOpen = false;
@@ -3792,10 +3831,11 @@ async function start(): Promise<void> {
           unpiloted.delete(a);
           continue;
         }
-        let ev = stepAircraft(a, UNPILOTED, dt, airGround);
-        if (airTops && a.y < topNear(a.x, a.z, 2, airTops)) ev = "crash";
-        if (ev === "landed" || ev === "crash" || a.grounded) {
-          a.wrecked = true;
+        const ev = stepUnpiloted(a, dt, airGround,
+          () => (obstacles && airTops && a.y < topNear(a.x, a.z, 2, airTops) ? resolve(a.x, a.z, 2, obstacles) : undefined),
+          () => a.grounded && !onDeck(a.x, a.z) && !!groundAt && waterSurface(a.x, a.z, groundAt(a.x, a.z), SEA_LEVEL, waterIndex) !== undefined);
+        if (ev === "stopped") unpiloted.delete(a);
+        if (ev === "crash") {
           unpiloted.delete(a);
           explode(a.x, a.y, a.z, secs);
           const me = controls.player();
@@ -3803,8 +3843,11 @@ async function start(): Promise<void> {
         }
       }
       canopy.visible = controls.parachuting();
+      controls.onFoot.limp = wastedScreen.active();
+      showJetpack(jetpack, controls.onFoot.pack.worn, controls.onFoot.pack.lit, secs);
+      for (const b of bikes) if (b.slide) slideBike(b, dt, airGround, (x, z) => (obstacles ? resolve(x, z, 0.4, obstacles) : { x, z }));
       // coming down too hard on your feet hurts, and from high enough it kills
-      const hit = fallDamage(controls.landing());
+      const hit = controls.onFoot.harm();
       if (hit > 0) combat.hurt(hit, combatClock, "Fell");
       // wrecks cleared after a minute, enough standing ready, each on its wheels or its belly
       airport.stepFleet(secs, controls.player(), controls.mode() === "pilot" ? ownPlane : undefined);
@@ -3864,7 +3907,10 @@ async function start(): Promise<void> {
       player.seat(); // (sat in your seat on the train, or in a boat)
     } else {
       if (controls.parachuting()) player.glide(glideTime += dt);
-      else locomotion(dx,dz,dt,camera.rotation.x,mouseAiming || padAiming || adsAmount>0.01 || combatClock<firingUntil,controls.heading());
+      else {
+        locomotion(dx,dz,dt,camera.rotation.x,mouseAiming || padAiming || adsAmount>0.01 || combatClock<firingUntil,controls.heading());
+        controls.onFoot.pose(player, controls.heading(), dt);
+      }
     }
     const peopleNear = figures.update(
       pedestrians,

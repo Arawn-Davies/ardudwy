@@ -15,7 +15,7 @@ import { driverDetail, dressForWeather } from "../npc/avatar";
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
 import { boatControl, triggersFight } from "../boats/boatInput";
-import { CHASE_LIFT, CHUTE_FALL, fallDamage, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, stepWalker, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
+import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, topNear, topUnder } from "../world/obstacles";
@@ -73,7 +73,7 @@ import { PACKET_COLOURS, createLoot } from "../game/loot";
 import { SLOTS, WEAPONS, wheelPick } from "../combat/weapons";
 import { mapMarkers } from "../ui/mapMarkers";
 import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
-import { UNPILOTED, besidePlane, buildCanopy, createAirport, planeInReach, spawnPlane } from "../air/airport";
+import { besidePlane, buildCanopy, createAirport, planeInReach, spawnPlane, stepUnpiloted, velocityOf } from "../air/airport";
 import { homeField } from "../air/homeField";
 import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, meetObstacles, stepAircraft, toggleGear, toggleVtol } from "../air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
@@ -104,7 +104,9 @@ import { gameWallet, saveGames, gameMenu } from "../game/saveGames";
 import { GOD_DEFAULTS, keepIntact, keepNitrous, type GodState } from "../game/god";
 import { savedIn, serialiseSave, type SaveState } from "../save";
 import { buildGodMode } from "../game/godMenu";
-import { runCommand } from "../game/runCommand";
+import { type SpawnKind, runCommand } from "../game/runCommand";
+import { STEP_OUT, createOnFoot, thrownFrom } from "../player/onFoot";
+import { buildJetpack, showJetpack } from "../items/jetpack";
 import { dropCash } from "../items/cash";
 import { type Effects, SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "../items/substances";
 import { type ColourFilter, cssFilter } from "./cssFilter";
@@ -112,9 +114,9 @@ import { buildWeaponMesh } from "../combat/weaponMesh";
 import { parseRailway, type Railway } from "../world/railway";
 import { applyKeys, digitChoice, keymapJson } from "../input/keymap";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
-import { type BusStop, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
+import { type BusStop, COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
 import { SEATED_DROP, SWIM_LIFT, buildHumanFigure } from "../npc/human";
-import { BIKE_COLOURS, BIKES_PER_KM, BIKE_POWER, BIKE_REACH, BIKE_TOP, bikeColourFor, bikesByRoad } from "../items/bikes";
+import { BIKE_COLOURS, BIKES_PER_KM, BIKE_POWER, BIKE_REACH, BIKE_TOP, type LeftBike, bikeColourFor, bikesByRoad, slideBike } from "../items/bikes";
 import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_POWER, MOTORBIKE_SEED, MOTORBIKE_TOP, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "../items/motorbikes";
 import { buildMotorbikeMesh, turnMotorbike } from "../items/motorbikeMesh";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "../items/bikeMesh";
@@ -198,6 +200,8 @@ export type PadInput = {
    * slot (1 to 5) pressed this frame, and the mouse moved, in pixels since the last frame. */
   rudder?: number;
   reload?: boolean;
+  /** B on a keyboard, pressed this frame: the jetpack on, or off. */
+  jetpack?: boolean;
   /** A number key pressed this frame (1 to 9, 0 as 10): a choice on screen, else a weapon slot (1 to 5). */
   digit?: number;
   /** The mouse wheel scrolled this frame (1 up, -1 down): on-foot zoom or weapon selection. */
@@ -342,7 +346,9 @@ let you:
       /** The aircraft you're flying, if you are. */
       flying: () => Aircraft | undefined;
       /** God Mode: a car or bicycle beside you (aircraft not yet), and mending your car. */
-      spawn: (kind: "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "vtol" | "bike" | "motorbike") => string;
+      spawn: (kind: SpawnKind) => string;
+      /** Wearing the jetpack. */
+      jetpack: () => boolean;
       repairCar: () => void;
       /** Where you are and what you're in, as the web game saves it (indoors: on the doorstep). */
       snapshot: () => Pick<SaveState, "mode" | "camera" | "yaw" | "pitch" | "walker" | "car" | "boat">;
@@ -356,7 +362,7 @@ let you:
     }
   | undefined;
 /** The bicycles parked about the place (the web game's 90, in its colours), once the town's made. */
-let bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean; key?: string; home?: { x: number; z: number } }[] = [];
+let bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean; key?: string; home?: { x: number; z: number }; slide?: LeftBike["slide"] }[] = [];
 /** The bicycles and motorbikes parked on the roads held (each road's own, by its id, as the web game's): those of
  * roads come added, those of roads gone taken away unless ridden or moved from where they were parked. */
 function* placeBikes(roads: Road[], ground: (x: number, z: number) => number): Job {
@@ -532,7 +538,7 @@ export function saveGame(verify = false) {
   if (leftForAnother) return; // (on your way to another region: this one's last save stands, as the web game's)
   if (!you || !combat) return;
   const weather = skyWeather ? (skyWeather.blend >= 1 ? skyWeather.kind : skyWeather.next) : undefined;
-  const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...you.snapshot(), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), minutes: skyClock?.minutes, day: skyClock?.day, weather });
+  const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...you.snapshot(), ...(you.jetpack() ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), minutes: skyClock?.minutes, day: skyClock?.day, weather });
   games.keep(state);
   if (verify) games.keepGod(god);
   return !verify || kept(games.key) === state;
@@ -1230,8 +1236,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const tug = buildTugMesh();
   tug.visible = false;
   movers.add(tug);
-  let parachute = false;
+  const onFoot = createOnFoot();
+  const canopyUp = () => onFoot.chute() === "open";
   const canopy = buildCanopy();
+  const jetpack = buildJetpack();
   let hint = "";
   let keyboardLast = false; // (no controller connected, on a desktop: the hints name the keys, not the buttons)
   let hintFor = 0;
@@ -1244,6 +1252,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const figure = buildHumanFigure(4242, true, true);
   movers.add(figure.group);
   figure.group.add(canopy);
+  figure.group.getObjectByName("torso")!.parent!.add(jetpack);
   const locomotion = createLocomotion(figure);
   let swimming = false; // out of your depth (swimFloor): the figure swims
   let glideTime = 0;
@@ -1328,7 +1337,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           if (e) e.wreckedAt = -Infinity;
           ownPlane.wrecked = true;
         }
-        parachute = false;
+        onFoot.reset();
         mode = "walk";
         walker.pos.x = px;
         walker.pos.z = pz;
@@ -1350,6 +1359,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     flying: () => (mode === "pilot" ? ownPlane : undefined),
     car: () => (mode === "drive" || cycling ? undefined : car),
     spawn: (what) => {
+      if (what === "jetpack") return wearJetpack();
       const me = walker.pos;
       const ax = me.x - Math.sin(yaw) * 2, az = me.z - Math.cos(yaw) * 2; // ahead of you
       if (what === "motorbike") {
@@ -1406,7 +1416,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     face: (heading: number) => {
       yaw = heading;
     },
-    airborne: () => parachute || !walker.grounded,
+    airborne: () => !walker.grounded || onFoot.busy(),
+    jetpack: () => onFoot.pack.worn,
     fly: () => {
       if (mode !== "walk") return; // as − does: from on foot
       mode = "fly";
@@ -1415,6 +1426,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     },
     restore: (sv: SaveState) => {
       leaveIndoors();
+      onFoot.reset();
+      onFoot.pack.worn = !!sv.jetpack;
       walker.pos.x = sv.walker.x;
       walker.pos.z = sv.walker.z;
       walker.pos.y = Math.max(sv.walker.y, floorAt(sv.walker.x, sv.walker.z));
@@ -1788,18 +1801,46 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     you!.controls.respawn(at.x, at.z);
     say(t(`${next} · £${SKIP_FARE}`));
   };
+  /** Out of something moving: at `at`, thrown at `v` m/s; out of an `aircraft` high up, with a parachute on. */
+  const throwOut = (at: { x: number; y: number; z: number }, v: { x: number; y: number; z: number }, aircraft = false) => {
+    onFoot.throwOut(walker, at, v, aircraft, at.y - floorAt(at.x, at.z));
+    mode = "walk";
+    camReach = 1;
+  };
+  /** The jetpack on or off (B, God Mode, the console). */
+  const wearJetpack = () => t(onFoot.wear() ? (keyboardLast ? "Jetpack · hold Space" : "Jetpack · hold A") : "Jetpack off");
   const use = () => {
     // under a parachute: cut it away, as in GTA (and fall)
-    if (parachute) {
-      parachute = false;
+    if (canopyUp()) {
+      onFoot.ditch();
       say(t("Parachute gone"));
+      return;
+    }
+    if (onFoot.busy()) return; // (tumbling: not till you're up)
+    // off a moving train or bus (at a stand it's only a step down)
+    if (riding || onBus !== undefined) {
+      const bus = onBus !== undefined ? coaches?.coaches[onBus] : undefined, train = riding && trainService?.trains[riding.train];
+      const at = riding && train ? carPose(train.cars[riding.car]) : bus ? carPose(bus.mesh) : undefined;
+      if (!at) return;
+      const v = train ? train.t.speed : bus!.wait > 0 ? 0 : COACH_SPEED;
+      const x = at.x + Math.cos(at.heading) * 2.7, z = at.z - Math.sin(at.heading) * 2.7;
+      riding = undefined;
+      onBus = undefined;
+      if (v > STEP_OUT) throwOut({ x, y: floorAt(x, z), z }, thrownFrom(at.heading, v));
+      else you!.controls.respawn(x, z);
       return;
     }
     // out of the boat: onto dry land beside it, or over the side into the water (as the web game's)
     if (boating >= 0) {
-      const out = stepAshore(theBoats().list[boating].boat, (x, z) => !wetAt(floorAt, x, z));
+      const b = theBoats().list[boating].boat;
+      const out = stepAshore(b, (x, z) => !wetAt(floorAt, x, z));
       boating = -1;
       boatSeat = undefined;
+      if (Math.abs(b.speed) > STEP_OUT) {
+        throwOut({ x: out.x, y: b.y, z: out.z }, thrownFrom(b.heading, b.speed)); // (it goes on without you)
+        say(t(out.swimming ? "Overboard" : "Ashore"));
+        return;
+      }
       walker.pos.x = out.x;
       walker.pos.z = out.z;
       walker.pos.y = swimHere(out.x, out.z).swimming ? (surfaceOver(floorAt, out.x, out.z) ?? floorAt(out.x, out.z)) : floorAt(out.x, out.z);
@@ -1817,34 +1858,31 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         return;
       }
     }
-    // in the air: climbing out once it's stopped on the ground; bailing out under a parachute aloft
+    // climbing out of an aircraft once it's stopped on the ground; else bailing out as it goes, there or in the air
     if (mode === "pilot" && ownPlane) {
-      if (ownPlane.grounded && ownPlane.speed < 3) {
-        const out = besidePlane(ownPlane);
+      const out = besidePlane(ownPlane);
+      if (ownPlane.grounded && Math.abs(ownPlane.speed) <= STEP_OUT) {
         mode = "walk";
         walker.pos.x = out.x;
         walker.pos.z = out.z;
         walker.pos.y = floorAt(out.x, out.z);
         walker.vy = 0;
         say(t("Out"));
-      } else if (!ownPlane.grounded) {
-        const side = besidePlane(ownPlane);
-        unpiloted.add(ownPlane); // it flies on without you, for a while
-        walker.pos.x = side.x + (side.x - ownPlane.x);
-        walker.pos.y = ownPlane.y - 2;
-        walker.pos.z = side.z + (side.z - ownPlane.z);
-        walker.vy = 0;
-        walker.grounded = false;
-        mode = "walk";
-        parachute = true;
-        say(t("Parachute open"));
-      } else say(t("Stop first"));
+      } else {
+        tow = undefined;
+        unpiloted.add(ownPlane); // it goes on without you, for a while
+        const v = velocityOf(ownPlane), push = thrownFrom(ownPlane.heading, 0);
+        const at = ownPlane.grounded ? { x: out.x, y: floorAt(out.x, out.z), z: out.z } : { x: out.x + (out.x - ownPlane.x), y: ownPlane.y - 2, z: out.z + (out.z - ownPlane.z) };
+        throwOut(at, { x: v.x + push.x, y: v.y, z: v.z + push.z }, true);
+        say(onFoot.chute() === "packed" && !onFoot.pack.worn ? t(keyboardLast ? "Bailed out · Space: parachute" : "Bailed out · A: parachute") : t("Bailed out"));
+      }
       return;
     }
     if (mode === "walk" && !indoors && airport) {
       const p = planeInReach(airport.fleet, walker.pos.x, walker.pos.y, walker.pos.z);
       if (p) {
         ownPlane = p.craft;
+        unpiloted.delete(ownPlane);
         mode = "pilot";
         // (the keys you're flying with: the keyboard's, as the web game's, or the controller's)
         const vt = ownPlane && AIRCRAFT[ownPlane.kind].hover;
@@ -1873,9 +1911,17 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     }
     if (mode === "drive" && cycling) {
       // off the bike, beside it; it stays where you leave it
-      const at = { x: car.x, z: car.z, heading: car.heading };
+      const at = { x: car.x, z: car.z, heading: car.heading }, v = car.speed;
       getOffBike();
       const out = clearOf(at.x + Math.cos(at.heading) * -1.2, at.z - Math.sin(at.heading) * -1.2, WALKER_RADIUS);
+      if (Math.abs(v) > STEP_OUT) {
+        // off it as it goes: it slides on down the road, and so do you
+        const by = thrownFrom(at.heading, v, -1), slid = bikes.find((b) => b.mesh.visible && b.x === at.x && b.z === at.z);
+        if (slid) slid.slide = { vx: by.x + Math.cos(at.heading) * 3, vz: by.z - Math.sin(at.heading) * 3, spin: Math.sin(at.x * 7 + at.z) * 5, down: 0 };
+        throwOut({ x: out.x, y: floorAt(out.x, out.z), z: out.z }, by);
+        yaw = at.heading;
+        return;
+      }
       walker.pos.x = out.x;
       walker.pos.z = out.z;
       walker.pos.y = floorAt(out.x, out.z);
@@ -1889,6 +1935,13 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const side = (k: number) => clearOf(car.x + Math.cos(car.heading) * k, car.z - Math.sin(car.heading) * k, WALKER_RADIUS);
       const ok = (p: { x: number; z: number }) => zone.canCross({ x: car.x, z: car.z }, p);
       const out = [side(-1.6), side(1.6)].find(ok) ?? { x: car.x, z: car.z };
+      if (Math.abs(car.speed) > STEP_OUT) {
+        // out of it as it goes: thrown clear of the door, at its speed (it rolls on without you)
+        const right = (out.x - car.x) * Math.cos(car.heading) - (out.z - car.z) * Math.sin(car.heading) > 0;
+        throwOut({ x: out.x, y: Math.max(car.y, floorAt(out.x, out.z)), z: out.z }, { ...thrownFrom(car.heading, car.speed, right ? 1 : -1), y: car.vy });
+        yaw = car.heading;
+        return;
+      }
       walker.pos.x = out.x;
       walker.pos.z = out.z;
       walker.pos.y = floorAt(out.x, out.z);
@@ -2059,6 +2112,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const bar = indoors?.pub?.bar;
         return !!bar && mode === "walk" && Math.hypot(walker.pos.x - bar.x, walker.pos.z - bar.z) < 2.6 && walker.pos.y < indoors!.plan.floor0 + 1;
       };
+      if (pad.jetpack && mode === "walk" && !talking && !ordering && !downed) say(wearJetpack());
       if (pad.summon && !recovering && !talking && !ordering && !downed) summon(); // (not from the Wasted screen)
       if (recovering) {
         const n = 3;
@@ -2491,15 +2545,14 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           if (orbiting && !wheelOpen && !talking && !ordering && !downed && pad.run) yaw += walkView.step(mx, mz, dt); // (running only: walking, you may be on a wall's top, going straight along it)
           const [right, forward] = impairment.move(mx, mz, dt);
           swimming = !indoors && swimHere(walker.pos.x, walker.pos.z).swimming;
-          stepWalker(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, parachute, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere);
+          const chute = onFoot.chute();
+          onFoot.limp = !!downed;
+          onFoot.step(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, indoors: !!indoors, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere,
+            (x, z, over) => (indoors ? keepInRoom(x, z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls) : solidAt(x, z, WALKER_RADIUS, over ? "hop" : false)));
           // coming down too hard on your feet hurts, and from high enough it kills
-          const hit = fallDamage(walker.landed ?? 0);
+          const hit = onFoot.harm();
           if (hit > 0) combat?.hurt(hit, clockNow, "Fell");
-          // under a parachute: a gentle fall, until you're down
-          if (parachute) {
-            if (walker.grounded) parachute = false;
-            else if (walker.vy < -CHUTE_FALL) walker.vy = -CHUTE_FALL;
-          }
+          if (chute === "packed" && canopyUp()) say(t("Parachute open"));
           // (in the air from a jump, over a fence: fences aren't in your way)
           const hopping = !walker.grounded && walker.pos.y - floorHere(me.x, me.z) > HOP_CLEAR;
           const clear = indoors ? keepInRoom(me.x, me.z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls) : solidAt(me.x, me.z, WALKER_RADIUS, hopping ? "hop" : false);
@@ -2540,7 +2593,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE); // never under the ground
           // not through what's behind you, as the web game's (not under a parachute: what's far below isn't behind you)
           const head = { x: me.x, y: me.y + 1.6, z: me.z };
-          const held = holdClear(head, c, parachute ? 1 : camReach, parachute ? {} : cameraProbe(true), dt);
+          const held = holdClear(head, c, canopyUp() ? 1 : camReach, canopyUp() ? {} : cameraProbe(true), dt);
           camReach = held.reach;
           tight = held.close;
           c.set(held.x, held.y, held.z);
@@ -2589,7 +2642,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       lastX = me.x;
       lastZ = me.z;
       figure.group.visible = mode === "walk" && onBus === undefined; // (on the train, sat in your seat)
-      canopy.visible = parachute;
+      canopy.visible = canopyUp();
+      showJetpack(jetpack, onFoot.pack.worn, onFoot.pack.lit, clockNow);
+      for (const b of bikes) if (b.slide) slideBike(b, dt, floorAt, (x, z) => (obstacles ? resolve(x, z, 0.4, obstacles) : { x, z }));
       figure.group.rotation.y = yaw;
       if (riding && ridingSeat) {
         // sat in your seat on the train
@@ -2608,14 +2663,17 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         figure.swim(stroke);
       } else {
         figure.group.position.set(me.x, me.y, me.z);
-        if (parachute) figure.glide(glideTime += dt);
-        else locomotion(dx,dz,dt,pitch,!orbiting || you!.attack,yaw);
+        if (canopyUp()) figure.glide(glideTime += dt);
+        else {
+          locomotion(dx,dz,dt,pitch,!orbiting || you!.attack,yaw);
+          onFoot.pose(figure, yaw, dt);
+        }
       }
       carMesh.position.set(car.x, car.y, car.z);
       if (!cycling) turnCarWheels(carMesh, car.speed * dt, car.steerAngle);
       carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean));
       carShade(carMesh,floorAt,!cycling,town?.roadIndex,carBody.scale);
-      footShade(figure.group,floorAt,!swimming && !riding && !boatSeat && !parachute,town?.roadIndex);
+      footShade(figure.group,floorAt,!swimming && !riding && !boatSeat && !canopyUp(),town?.roadIndex);
       // pedalling (as the web game's): the cranks turned by the distance ridden, the rider's feet on them
       if (cycling && mode === "drive") {
         const ridden = Math.abs(car.speed) * dt;
@@ -2917,7 +2975,9 @@ const SWITCH_CONTROLS: [string, string][] = [
   ["Left stick (driving)", "steer; A: handbrake"],
   ["ZR / ZL (flying)", "throttle up / down"],
   ["Left stick (flying)", "back lifts the nose; left and right roll"],
-  ["Y (flying)", "climb out, or bail out in the air; again, cut the parachute away"],
+  ["Y (moving)", "bail out of anything, at any speed"],
+  ["A (falling)", "open the parachute; Y cuts it away"],
+  ["A (jetpack on)", "hold to rise; L-stick click: fast"],
   ["R-stick click", "bring your car to the nearest road (written off: the garage)"],
   ["D-pad up", "the large map"],
   ["D-pad down", "the timetable for the nearest station or bus stop"],
@@ -3361,10 +3421,11 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
             unpiloted.delete(a);
             continue;
           }
-          let ev = stepAircraft(a, UNPILOTED, dt, ground);
-          if (flownInto(a.x, a.y, a.z, ground(a.x, a.z))) ev = "crash";
-          if (ev === "landed" || ev === "crash" || a.grounded) {
-            a.wrecked = true;
+          const ev = stepUnpiloted(a, dt, ground,
+            () => (obstacles && flownInto(a.x, a.y, a.z, ground(a.x, a.z)) ? resolve(a.x, a.z, 2, obstacles) : undefined),
+            () => a.grounded && waterSurface(a.x, a.z, ground(a.x, a.z), look.SEA_LEVEL, waterBoxes) !== undefined);
+          if (ev === "stopped") unpiloted.delete(a);
+          if (ev === "crash") {
             explosions.explode(a.x, a.y, a.z, clockSeconds); // the plane you bailed out of, coming down
             unpiloted.delete(a);
             if (Math.hypot(me.x - a.x, me.z - a.z) < 15 && Math.abs(me.y - a.y) < 10) combat?.hurt(100, clockSeconds, "Your own plane came down on you");

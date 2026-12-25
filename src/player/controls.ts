@@ -6,10 +6,11 @@ import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } f
 import { type Wall, clearToWalls } from "../world/fitout";
 import { keepInRoom } from "../world/interiors";
 import { type Probe, holdClear } from "../camera/clearView";
+import { type OnFoot, STEP_OUT, createOnFoot, thrownFrom } from "./onFoot";
 import { coast, driveStep } from "./drive";
 import { SHOULDER_REST, createDriveView, createFlightView, createWalkView, driveTilt, driveTrail, walkTrail } from "../camera/followView";
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
-import { CHASE_LIFT, CHUTE_FALL, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, stepWalker, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
+import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive" | "pilot";
 export type ControlState = {
@@ -124,16 +125,16 @@ export function attachControls(
   setParking(fn: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[]): void;
   /** Where there's water over the ground (the sea, a lake, the reservoir): no car is parked in it. */
   setWet(fn: (x: number, z: number) => boolean): void;
-  /** Jump out of an aircraft in flight at (x, y, z), under a parachute that lets you down gently. */
-  bailOut(x: number, y: number, z: number): void;
+  /** Out of something moving: at `at`, thrown at `v` m/s; out of an `aircraft` high up, with a parachute on. */
+  throwOut(at: { x: number; y: number; z: number }, v: { x: number; y: number; z: number }, aircraft?: boolean): void;
+  /** You off your feet: falling, tumbling, on the jetpack (onFoot.ts). */
+  onFoot: OnFoot;
   /** Whether you're coming down under a parachute. */
   parachuting(): boolean;
   /** On your feet on the ground (not mid-jump or falling). */
   grounded(): boolean;
   /** Cut the parachute away (you fall). */
   ditchParachute(): void;
-  /** How hard (m/s) you last came down onto the ground on foot, once (then 0). */
-  landing(): number;
   /** Take the controls of an aircraft (no argument), or climb out at (x, z). */
   setPiloting(outAt?: { x: number; z: number }): void;
   /** The flight controls from the keys and the controller: throttle change, pitch, roll and rudder, each -1 to 1. */
@@ -158,7 +159,8 @@ export function attachControls(
   let aiming = false, shoulderBlend = 0;
   let pitch = start.pitch;
   let mode: Mode = "fly";
-  let parachute = false;
+  const onFoot = createOnFoot();
+  const canopyUp = () => onFoot.chute() === "open";
   const walker: Walker = { pos: new THREE.Vector3(), vy: 0, grounded: false };
   const held = new Set<string>();
   let use: () => boolean = () => false;
@@ -357,12 +359,20 @@ export function attachControls(
     walker.pos.set(x, Math.max(floorAt(x, z), y), z);
     walker.vy = 0;
     walker.grounded = false;
+    onFoot.reset();
     startView = false; // walking now, however you got here: no longer on the view the game starts on
     camReach = 1; // (the camera at its full distance, not pulled in from where you last stood)
     mode = "walk";
     if (!car) {
       summonCar(x, z, yaw); // the first time you walk, the car is parked beside you
     }
+  };
+  const throwOut = (at: { x: number; y: number; z: number }, v: { x: number; y: number; z: number }, aircraft = false) => {
+    onFoot.throwOut(walker, at, v, aircraft, at.y - floorAt(at.x, at.z));
+    startView = false;
+    camReach = 1;
+    mode = "walk";
+    figure.visible = true;
   };
 
   const turn = (dx: number, dy: number, flip = invert) => {
@@ -407,7 +417,13 @@ export function attachControls(
       } else if (mode === "drive" && car) {
         const door = beside(car.x, car.z, car.heading, -2);
         yaw = car.heading;
-        startWalking(door.x, floorAt(door.x, door.z), door.z);
+        const v = car.speed;
+        if (Math.abs(v) <= STEP_OUT) startWalking(door.x, floorAt(door.x, door.z), door.z);
+        else {
+          // out of it as it goes: thrown clear of the door, at its speed (it rolls on without you)
+          const out = solidAt(door.x, door.z, WALKER_RADIUS, true);
+          throwOut({ x: out.x, y: Math.max(car.y, floorAt(out.x, out.z, car.y)), z: out.z }, { ...thrownFrom(car.heading, v, -1), y: car.vy });
+        }
       }
     }
     figure.visible = mode === "walk";
@@ -563,25 +579,11 @@ export function attachControls(
         figure.visible = false;
       }
     },
-    bailOut: (x: number, y: number, z: number) => {
-      // out of the aircraft in mid-air, under a parachute
-      walker.pos.set(x, y, z);
-      walker.vy = 0;
-      walker.grounded = false;
-      mode = "walk";
-      parachute = true;
-      figure.visible = true;
-    },
-    parachuting: () => parachute,
+    throwOut,
+    onFoot,
+    parachuting: canopyUp,
     grounded: () => walker.grounded,
-    ditchParachute: () => {
-      parachute = false;
-    },
-    landing: () => {
-      const v = walker.landed ?? 0;
-      walker.landed = 0;
-      return v;
-    },
+    ditchParachute: () => onFoot.ditch(),
     setPiloting: (outAt?: { x: number; z: number }) => {
       if (outAt) {
         startWalking(outAt.x, floorAt(outAt.x, outAt.z), outAt.z);
@@ -694,19 +696,17 @@ export function attachControls(
         const mx = axis("KeyD","KeyA"), mz = axis("KeyW","KeyS");
         if (!aiming && !rideView && !lookHeld && shift()) yaw += walkView.step(mx, mz, dt); // (running only: walking, you may be on a wall's top, going straight along it)
         const [right, forward] = impairment.move(mx, mz, dt);
-        stepWalker(
+        const chute = onFoot.chute();
+        onFoot.step(
           walker,
-          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, parachute, pace: pace * (swimNow ? SWIM_PACE : 1) },
+          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, indoors: !!indoors, pace: pace * (swimNow ? SWIM_PACE : 1) },
           yaw,
           dt,
           // (up on a wall: the castle's wall-walk; in the water, wading or swimming)
           (x, z) => Math.max(swimAt ? swimAt(x, z).floor : floorAt(x, z, walker.pos.y), topAt(x, z, walker.pos.y)),
+          (x, z, over) => solidAt(x, z, WALKER_RADIUS, over ? "hop" : undefined, walker.pos.y),
         );
-        // under a parachute: a gentle fall, until you're down
-        if (parachute) {
-          if (walker.grounded) parachute = false;
-          else if (walker.vy < -CHUTE_FALL) walker.vy = -CHUTE_FALL;
-        }
+        if (chute === "packed" && canopyUp()) tell("Parachute open");
         // (in the air from a jump, over a fence: fences aren't in your way)
         const hopping = !walker.grounded && walker.pos.y - floorAt(walker.pos.x, walker.pos.z) > HOP_CLEAR;
         const clear = solidAt(walker.pos.x, walker.pos.z, WALKER_RADIUS, hopping ? "hop" : undefined, walker.pos.y);
@@ -735,7 +735,7 @@ export function attachControls(
           // parachute (whatever's far below isn't behind you)
           const head = { x: walker.pos.x, y: walker.pos.y + 1.6, z: walker.pos.z };
           keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE); // (where it wants to be: never under the ground)
-          if (!parachute) clearOut(head, p, dt);
+          if (!canopyUp()) clearOut(head, p, dt);
           else camReach = 1;
           keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
         }

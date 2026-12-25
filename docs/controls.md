@@ -35,9 +35,10 @@ buttons when one is in use.
 | Steer | A / D | left stick |
 | Handbrake | Space | A |
 | Nitrous (cars, bikes, motorbikes and aircraft) | hold Shift | hold L3 |
-| Get in or out | E | Y |
+| Get in or out, at any speed: moving, you're thrown clear and tumble | E | Y |
 
-A car you jump out of keeps rolling until it stops. A wrecked car catches fire: get out. V (R3)
+A car you jump out of keeps rolling until it stops, and a bike goes down and slides. The faster
+you're going the more it hurts: nothing at a jog, about half your health at 60 mph. A wrecked car catches fire: get out. V (R3)
 offers the garage's terms for a wrecked one.
 
 ## Boats
@@ -59,14 +60,27 @@ offers the garage's terms for a wrecked one.
 | Look round the aircraft: behind, over, under | mouse | right stick |
 | Rudder | Z / X | |
 | Brakes, then back up slowly once stopped (on the ground, throttle closed) | hold S | hold LT |
-| Climb out (stopped on the ground) / bail out under a parachute (in the air) | E | Y |
+| Climb out, or bail out if it's moving, on the ground or in the air | E | Y |
+| Open the parachute (it opens itself in the end, 130 m up) | Space | A |
 | Call the tug (stopped on the ground at the airfield): towed out to the end of the runway, lined up | V | R3 |
 | Cut away the parachute (and fall) | E | Y |
 
 Take off past the aircraft's lift-off speed (about 55 knots for a light aircraft, 150 for a
 twin-jet, 165 for a wide-body) and pull the nose up. Land gently and with the wings level:
 anything else is a crash. An aircraft you bail out of flies on until it comes down, and goes up when
-it does. A landing faster than about 11 m/s (a 6 m drop) hurts, and from about 30 m it kills.
+it does; on the ground it rolls to a stop, and you can get back in. A landing faster than about 11 m/s (a 6 m drop) hurts, and from about 30 m it kills.
+
+## The jetpack
+
+| | Keyboard | Controller |
+|---|---|---|
+| On or off (also in God Mode, and `spawn jetpack` in the console) | B | God Mode |
+| Rise | hold Space | hold A |
+| Move, faster with Run | W A S D | left stick |
+| Come down | let go of Space | let go of A |
+
+It never runs out. Wearing it, Space catches you out of any fall. Take it off in the air and you
+drop.
 
 ## The free camera
 

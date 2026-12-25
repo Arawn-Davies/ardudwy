@@ -21,6 +21,7 @@ const KEYBOARD: [string, string][] = [
   ["C", "talk / order at the bar / fly down"],
   ["F", "walk or fly"],
   ["V", "bring the car"],
+  ["B", "jetpack on or off (Space: rise)"],
   ["Q (hold)", "weapon wheel"],
   ["1-5", "weapon slots"],
   ["T / G", "choose / take what you're holding"],

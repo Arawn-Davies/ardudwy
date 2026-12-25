@@ -1,3 +1,4 @@
+import { type BodyPose, POSE as HELD } from "../player/poses";
 import { closeDetail } from "../render/closeDetail";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -135,6 +136,11 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
   glide: (seconds: number) => void;
   swim: (phase: number) => void;
   /**
+   * Held as `pose` says (player/poses.ts), `much` of the way there (0 to 1) from how it was just posed: falling,
+   * tumbling, getting up. Tips the figure about its hips, so put it where its feet would be first, each frame.
+   */
+  body: (pose: BodyPose, much: number) => void;
+  /**
    * Riding a bicycle (items/bikeMesh.ts, the figure where BIKE_SEAT puts it), `targets` its pedals and bars in the
    * figure's own units (bikeMesh.ts riderTargets): each foot on its pedal (thigh and shin to it, the knee
    * bending), leaning forward to the bars, the head up.
@@ -249,6 +255,7 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
   group.rotation.order = "YXZ"; // (turned to face its way first, then lying forward to swim)
   /** Back to standing: every joint at its pivot, knees straight, upright (after riding, which moves them). */
   let gliding = false;
+  const hips = new THREE.Vector3();
   const showWeapon = (visible: boolean) => {
     for (const arm of elbows) for (const c of arm.children)
       if (c.name.startsWith("weapon:")) c.visible = visible;
@@ -256,6 +263,7 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
   const stand = () => {
     if (gliding) { showWeapon(true); gliding = false; }
     group.rotation.x = 0;
+    group.rotation.z = 0;
     for (const { joint, part } of joints) {
       joint.position.set(...part.pivot);
       joint.rotation.set(0, 0, 0);
@@ -297,6 +305,49 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
           joint.rotation.z = up ? (part.name.startsWith("left") ? 0.25 : -0.25) : 0;
         }
       }
+    },
+    body(pose: BodyPose, much: number) {
+      const mix = (from: number, to: number) => from + (to - from) * much;
+      const bend = pose[HELD.bend] * much;
+      const hang = (joint: THREE.Object3D, part: Part) => {
+        // (the back bends at the hips: the head and arms go with it)
+        const y = part.pivot[1] - 0.9, z = part.pivot[2];
+        joint.position.set(part.pivot[0], 0.9 + y * Math.cos(bend) - z * Math.sin(bend), y * Math.sin(bend) + z * Math.cos(bend));
+      };
+      for (const { joint, part } of joints) {
+        const left = part.name.startsWith("left"), side = left ? -1 : 1;
+        if (part.name.endsWith("Arm")) {
+          const at = HELD.arms[left ? 0 : 1], out = side * pose[at + 1];
+          joint.rotation.set(mix(joint.rotation.x, pose[at] + bend), mix(joint.rotation.y, 0), mix(joint.rotation.z, out));
+          hang(joint, part);
+          // (raised about its own shoulder, as under a parachute: glide)
+          const inset = shoulderInset(joint), turn = joint.rotation.z, high = Math.sin(turn / 2) ** 2;
+          joint.position.x += inset * (1 - Math.cos(turn)) - side * 0.014 * high;
+          joint.position.y += 0.006 * high - inset * Math.sin(turn);
+          const elbow = elbows[left ? 0 : 1];
+          if (elbow) elbow.rotation.set(mix(elbow.rotation.x, pose[at + 2]), mix(elbow.rotation.y, 0), mix(elbow.rotation.z, side * pose[at + 3]));
+        } else if (part.name.endsWith("Leg")) {
+          const at = HELD.legs[left ? 0 : 1];
+          joint.rotation.set(mix(joint.rotation.x, pose[at]), mix(joint.rotation.y, 0), mix(joint.rotation.z, side * pose[at + 1]));
+          joint.position.set(mix(joint.position.x, part.pivot[0]), mix(joint.position.y, part.pivot[1]), mix(joint.position.z, part.pivot[2]));
+          const knee = knees.get(part.name), ankle = ankles[left ? 0 : 1];
+          if (knee) knee.rotation.x = mix(knee.rotation.x, pose[at + 2]);
+          if (ankle) ankle.rotation.set(mix(ankle.rotation.x, pose[at + 3]), mix(ankle.rotation.y, 0), mix(ankle.rotation.z, 0));
+        } else if (part.name === "torso") {
+          joint.rotation.set(mix(joint.rotation.x, pose[HELD.bend]), mix(joint.rotation.y, 0), mix(joint.rotation.z, 0));
+          joint.position.set(...part.pivot);
+        } else {
+          joint.rotation.set(mix(joint.rotation.x, pose[HELD.bend] + pose[HELD.nod]), mix(joint.rotation.y, 0), mix(joint.rotation.z, 0));
+          hang(joint, part);
+        }
+      }
+      // tipped and rolled about the hips, and those at their height off the ground
+      group.rotation.x = pose[HELD.lean] * much;
+      group.rotation.z = pose[HELD.roll] * much;
+      hips.set(0, 0.9 * FIGURE_SCALE, 0).applyEuler(group.rotation);
+      group.position.x -= hips.x;
+      group.position.y += mix(0.9, pose[HELD.hips]) * FIGURE_SCALE - hips.y;
+      group.position.z -= hips.z;
     },
     glide(seconds: number) {
       stand();
