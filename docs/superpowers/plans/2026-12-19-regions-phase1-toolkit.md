@@ -1,5 +1,7 @@
 # Regions Phase 1: the toolkit — Implementation Plan
 
+> **Status, 2026-12-25:** Done (#37), 2026-12-21. Its boxes were never ticked as the work went in.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** The engine names no place. Ardudwy's content and behaviour live in `regions/gogledd-cymru/`, and a new

@@ -1,6 +1,6 @@
 # Sound: effects, ambience and music
 
-Status: plan, 2026-12-24. Nothing here is built yet beyond what "Today" lists.
+Status, 2026-12-25: still a plan. Nothing here is built yet beyond what "Today" lists.
 
 ## Today
 

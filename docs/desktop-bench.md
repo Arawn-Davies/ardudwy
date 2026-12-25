@@ -1,7 +1,12 @@
 # Desktop bench results
 
+**These tables are from 2026-12-14** and haven't been measured again. Since then the native game has gained the web
+game's surfaces, scanned buildings, rooms, the joined county maps and the new player's body, so today's numbers will
+differ. As a rough guide, on 2026-12-25 it held 60 fps with vsync at 1280 × 720 in Harlech and in Welshpool, drawing 2.0
+to 2.3 million triangles (Apple M1 Pro, ANGLE). Run `Annwn --bench` for a proper answer.
+
 Phase 1 of the desktop ports (`docs/superpowers/specs/2026-12-14-native-desktop-ports-design.md`): how
-fast today's native game runs on a Mac, through desktop OpenGL and through ANGLE on Metal, beside the web
+fast the native game of the time ran on a Mac, through desktop OpenGL and through ANGLE on Metal, beside the web
 game in Chrome, at the ten reference views (`ports/views.json`).
 
 ## macOS: Apple M1 Pro, 2026-12-14
@@ -39,11 +44,10 @@ a 60 here means "at least 60", and below 60 it's what the browser managed.
 | street-at-night | 27.2 |
 | a496-rain | 31.4 |
 
-**What this compares, and what it doesn't.** The native game still draws the Switch's picture (about 1.3M
-triangles, vertex colours, no textures or shadows); the web game draws its full one (6 to 7M triangles,
-photo textures, shadows). So these say how the native renderer stands before phases 2 to 4 bring the
-web look across, not how the finished desktop game will compare. Native frame times are mostly the rules
-and the town (people, traffic) on the CPU, not drawing.
+**What this compared, and what it didn't.** The native game then drew the Switch's picture (about 1.3M
+triangles, vertex colours, no textures or shadows); the web game drew its full one (6 to 7M triangles,
+photo textures, shadows). So these say how the native renderer stood before the web's look came across, not how the two
+compare now. Native frame times were mostly the rules and the town (people, traffic) on the CPU, not drawing.
 
 ## Decision: ANGLE on Metal for the Mac
 
@@ -52,13 +56,10 @@ doesn't: the castle averages 59.6 fps and its slowest frames drop to 49. ANGLE o
 view (about 10 to 20% on the mean, more on the slowest frames); its slowest 5% of frames stay at 58.7
 fps or better (the castle), against OpenGL's 49. Apple's OpenGL is a deprecated layer over Metal; ANGLE talks to Metal directly.
 
-Phase 2 ships it, prebuilt: `ports/desktop/angle.sh` takes Mozilla's ANGLE out of a pinned Firefox release
+Phase 2 shipped it, prebuilt: `ports/desktop/angle.sh` takes Mozilla's ANGLE out of a pinned Firefox release
 (checked against Mozilla's SHA-256), and `native.sh` bundles it into the app. Building ANGLE in CI took
-about an hour a time, so it isn't built. So the Mac build moves to the OpenGL ES flavour through ANGLE (`ports/desktop/native.sh --gles`), and
-**shipping a redistributable ANGLE build** inside the app is the first task of phase 2's plan. The ANGLE
-measured here was Firefox's own (`/Applications/Firefox.app/Contents/MacOS/libEGL.dylib` and
-`libGLESv2.dylib`, run with `DYLD_LIBRARY_PATH` and `SDL_OPENGL_ES_DRIVER=1`), for this measurement only:
-nothing of it is in the repo or the app. Until phase 2 ships ANGLE, the packaged app uses OpenGL 4.1.
+about an hour a time, so it isn't built. The Mac app is the OpenGL ES flavour through ANGLE whenever that's been fetched,
+and OpenGL 4.1 without it. The ANGLE measured above was an installed Firefox's own, for that measurement only.
 
 ## Stutter: the script's collector (2026-12-15)
 
@@ -73,6 +74,15 @@ To look for more: `ARDUDWY_HITCHES=1` logs every frame over 10 ms with where its
 `ARDUDWY_HIDDEN=1` keeps the bench's window hidden (a `--shot` run's always is). Any closure in per-frame script
 code must not refer to itself, or to anything that holds it.
 
+## Stutter: whole-map jobs (2026-12-24)
+
+Stops "in places" while driving came from work done for the whole map at once as squares of it came and went, and as
+buses set off: the traffic's roads, the walkers' paths, the lamps, and a train's carriage built again for every train.
+They're now done a little a frame, and trains share one carriage.
+
+A change of clothes is still a stop: cutting an outfit from the body takes QuickJS a quarter to three quarters of a
+second.
+
 ## Windows
 
-To come: `bench.bat` on the owner's Windows PC, when its build lands.
+Not measured: there's no packaged Windows build yet.

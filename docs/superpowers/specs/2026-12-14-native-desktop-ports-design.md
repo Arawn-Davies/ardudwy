@@ -1,6 +1,7 @@
 # Native macOS and Windows ports with the web game's look: design
 
-Date: 2026-12-14. Status: for approval (reviewed; the owner's decisions in).
+Date: 2026-12-14. Status, 2026-12-25: the macOS game is built and is now the best version. Windows has
+the build script, but it isn't in CI, checked or packaged. Current instructions are in `ports/README.md`.
 
 ## Intent
 

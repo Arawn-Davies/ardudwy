@@ -20,11 +20,12 @@ buttons when one is in use.
 | Weapon wheel (time slows; scroll to change the weapon in a slot) | hold Q | hold LB |
 | Weapon slot | 1 to 5 | D-pad left / right |
 | Reload | R | X (with a gun in hand) |
-| Choose what to take / take it (on foot, driving or flying) | T / G | RB / X (for five seconds after RB chooses, X takes it even with a gun in hand) |
+| Choose what to take / take it (on foot or driving) | T / G | RB / X (for five seconds after RB chooses, X takes it even with a gun in hand) |
 | Order at the bar | C | B |
 | Timetable for the nearest station or bus stop | J | |
 | On a train or bus: skip to the next stop (£100) | G | X |
 | Bring your car to the nearest road | V | R3 |
+| Put the jetpack on, or take it off | B | God Mode |
 
 ## Driving and cycling
 
@@ -34,6 +35,7 @@ buttons when one is in use.
 | Brake, then reverse | S | LT |
 | Steer | A / D | left stick |
 | Handbrake | Space | A |
+| Look round the car: behind, over, under (it settles back behind after a moment) | mouse, or the arrow keys | right stick |
 | Nitrous (cars, bikes, motorbikes and aircraft) | hold Shift | hold L3 |
 | Get in or out, at any speed: moving, you're thrown clear and tumble | E | Y |
 
@@ -59,6 +61,8 @@ offers the garage's terms for a wrecked one.
 | Roll right over, and steer on the ground | A / D | left stick |
 | Look round the aircraft: behind, over, under | mouse | right stick |
 | Rudder | Z / X | |
+| Landing gear up or down (not the light aircraft's) | G | X |
+| The jump jet: hover mode or jet mode | T | RB |
 | Brakes, then back up slowly once stopped (on the ground, throttle closed) | hold S | hold LT |
 | Climb out, or bail out if it's moving, on the ground or in the air | E | Y |
 | Open the parachute (it opens itself in the end, 130 m up) | Space | A |
@@ -85,7 +89,7 @@ drop.
 ## The free camera
 
 F (View on a controller) switches between walking and the free camera. Flying free, W A S D move,
-Space goes up, Shift down, and C is fast. It moves only while a key's held, and stops when you let go. Switching back puts you on foot exactly where the camera
+Space goes up, Shift down, and C is fast; God Mode's Fly speed makes it faster still. It moves only while a key's held, and stops when you let go. Switching back puts you on foot exactly where the camera
 was, even in mid-air (and you fall from there).
 
 ## Maps
@@ -98,11 +102,13 @@ was, even in mid-air (and you fall from there).
 | Zoom | scroll, + / - | D-pad left / right (desktop and Switch) |
 | Back to where you are | Space, C or "Back to you" | A |
 | Go somewhere | double-click it | move the crosshair there, X |
+| Set or clear a waypoint | right-click it | move the crosshair there, Y |
+| Search for a place or a street | / | |
 
 ## The pause menu
 
-Esc (Menu on a controller) pauses and opens it: Back to Game, Options (controller settings and
-Video Settings), God Mode, Controls, and About & Credits. Esc (B) goes back a page; the D-pad moves
+Esc (Menu on a controller) pauses and opens it: Back to Game, New Game, Save Game, Load Game, Character, Garage & boot,
+Options (controller settings, language and Video Settings), God Mode, Controls, and About & Credits. Esc (B) goes back a page; the D-pad moves
 between buttons, left and right change a slider or step a choice (Weather, Wanted level...), A
 presses.
 
@@ -114,9 +120,9 @@ back through what you've typed, Tab finishes a command's name, and Esc or `` ` `
 | Command | What it does |
 |---|---|
 | `help` | the list of commands |
-| `tp harlech` or `tp leics` | travel on foot to Harlech or Leicester, switching regions if needed |
+| `tp harlech` or `tp leics` | go to Harlech or Leicester on foot, opening the other map if you're in a browser |
 | `tp <place>` or `tp <x> <z>` | go to a town, village or station by name, or to world x, z |
-| `spawn car\|plane\|jet\|widebody\|bike` | a vehicle beside you (plane: light aircraft; jet: twin-jet; widebody: tri-jet) |
+| `spawn car\|plane\|jet\|widebody\|fighter\|vtol\|bike\|motorbike\|jetpack` | a vehicle beside you (plane: light aircraft; jet: twin-jet; widebody: tri-jet; vtol or jumpjet: the jump jet), or the jetpack on |
 | `give <weapon>\|all\|ammo` | a weapon, every weapon, or full ammunition |
 | `give <drug> [n]`, `give drugs` | a substance (n of it, default 5; by name or street name: `give coke 3`, `give shrooms`), or five of each |
 | `money <pounds>` | set the cash in your pocket |

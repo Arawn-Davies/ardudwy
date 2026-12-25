@@ -1,5 +1,7 @@
 # Ardudwy Step 1 (Real Terrain Fly-Over) Implementation Plan
 
+> **Status, 2026-12-25:** Done (#1), 2026-12-12. A record, not instructions: the world has since moved to region packs (`regions/<id>/`). Its boxes were never ticked as the work went in.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Fly a camera in the browser over the real terrain of Harlech, built from NRW 1 m LiDAR, with the Eryri/Llŷn skyline behind it from OS Terrain 50.

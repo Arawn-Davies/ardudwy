@@ -1,5 +1,7 @@
 # Better models, real interiors, terraces as houses, and handling
 
+> **Status, 2026-12-25:** Built (#26). Interiors have since been fitted out by what a building is (`src/world/fitout.ts`).
+
 ## Why
 
 The owner played the native and web games after desktop phase 2 (#25) and asked for:

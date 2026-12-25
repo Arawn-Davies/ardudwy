@@ -1,5 +1,7 @@
 # Desktop ports, phase 1: macOS and Windows builds of today's native port
 
+> **Status, 2026-12-25:** Done for macOS (#24), 2026-12-14. Windows has the build script but was never checked, packaged or benched. Its boxes were never ticked as the work went in.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Mac and Windows builds of the native port as it is today (the Switch's look), with the web

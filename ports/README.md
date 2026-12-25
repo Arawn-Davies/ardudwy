@@ -1,17 +1,19 @@
 # Native ports
 
 The browser game in `src/` is the main version. The native ports run it where a browser can't, or
-better than one does: on a Switch (homebrew), on the desktops (macOS now; Windows next, from the same
-code), and on an Xbox in Developer Mode later. They share as much as they can, so a fix
-lands everywhere and the versions can't drift apart. The Switch port plays the whole game: the same
-world, people, traffic, trains, buses, cars, bikes, aircraft, fighting, pubs, menus, God Mode, console,
-saves, weather, fog, disasters and sound.
+better than one does: on the desktops (macOS now; Linux builds in Docker, and Windows has a build script
+but isn't checked), on a Switch (homebrew), and on an Xbox in Developer Mode later. They share as much as they can, so a fix
+lands everywhere and the versions can't drift apart. They play the whole game: the same people, traffic, trains, buses,
+cars, bikes, boats, aircraft, fighting, pubs, menus, God Mode, console, saves, weather, fog, disasters and sound.
+
+**The desktop game goes further than the browser's in one way: it plays the maps as one.** Gogledd Cymru, Y Gororau and
+Leicestershire are drawn, walked, flown and mapped together (see [One map](#one-map)).
 
 ## What's shared, and how
 
 | Layer | Where | Shared by |
 |---|---|---|
-| The world: terrain, roads, buildings, water, places | `public/regions/gogledd-cymru/`, from the pipeline, baked for the ports by `ports/bake.sh` | the web game and every port |
+| The world: terrain, roads, buildings, water, places | `public/regions/<id>/`, from the pipeline, baked for the ports by `ports/bake.sh` | the web game and every port |
 | The scenery `main.ts` builds (railway, platforms, lamps, clutter, bus stops, signs) | captured from a dev build in headless Chrome by `ports/capture.sh` | baked in with the world |
 | The rules: everything that plays | `src/` (TypeScript), entered through `src/shared/port.ts` | the web game directly; each port runs them as one bundle (`ports/build/logic.js`) in [QuickJS](https://github.com/quickjs-ng/quickjs) |
 | The look: colours, sea level, the fog's GLSL | `src/shared/look.ts`, `src/world/fog.ts` | the web game imports them; the ports read them from the bundle |
@@ -35,10 +37,12 @@ Windows through ANGLE (ES on Direct3D).
 ```
 ports/
   CMakeLists.txt     one build for every target (GLM and QuickJS-ng fetched at pinned versions)
-  bake.sh            the world, baked for the ports into ports/build/world/ (runs only when it's changed)
+  bake.sh            the world, baked for the ports into ports/build/world/, in 16 km blocks, only those that have
+                     changed (bake.py, bakeblocks.py; INCREMENTAL.md)
   capture.sh         main.ts's scenery, captured from a dev build (needs Google Chrome)
   core/src/          app.* (the game loop, the HUD), pack.* (the baked world, streamed on a thread),
-                     render.* (the shader, LODs), geometry.*, script.* (the QuickJS host), map.*,
+                     render.* (the shader, LODs), geometry.*, body.* (the player's skin, bent by its joints),
+                     looks.* (what surfaces are made of), script.* (the QuickJS host), map.*,
                      postfx.* (what you've taken does to the view), splash.*, text.*
   core/js/           the bundle's Vite config, the bake, the capture, the sound renderer
   core/third_party/  nlohmann/json, the glad GLES 3.0 loader (generated)
@@ -49,12 +53,34 @@ ports/
   xbox/              the plan for a UWP build in Developer Mode
 ```
 
+## One map
+
+`ports/build/world/` is Gogledd Cymru's world. A `joined.json` beside its pack names the worlds joined on to it, each
+with its folder and how far it's moved, in metres (always whole sectors of 4096):
+
+```json
+[{"region": "y-gororau", "dir": "../world-y-gororau/", "x": 0, "z": 0, "backdrop": false},
+ {"region": "leicestershire", "dir": "../world-leicestershire/", "x": 131072, "z": 8192}]
+```
+
+- Each world is baked on its own (`ports/bake.sh --region <id>`), and they're streamed together by where you are.
+- `joined.json` is written by hand, and a bake keeps it. Without it, the game plays the one world.
+- `src/world/joined.ts` moves the positions in each world's files; `src/region/joins.ts` moves an old Leicestershire save
+  to its place on the map. `src/region/noPlaceInEngine.test.ts` keeps the places themselves out of the engine.
+- The Switch and the browser don't use it yet.
+
+## Things that move and bend
+
+The rules send the C++ side each moving shape once, and then only where its parts are. The player's body and clothes are
+one skinned shape: each point comes with up to four joints and how much it follows each, and every frame only the 20
+joints' matrices are sent. `core/src/body.cpp` bends it on the CPU and refills its mesh.
+
 ## Building
 
-### The desktops (macOS now; Windows next)
+### The desktops
 
 The desktop game builds natively, with the machine's own compiler (Xcode on macOS, Visual Studio's on
-Windows), CMake and Node; SDL2 is built from source and linked in, so playing it needs nothing installed.
+Windows, GCC or Clang on Linux), CMake and Node; SDL2 is built from source and linked in, so playing it needs nothing installed.
 One script for every desktop:
 
 ```sh
@@ -101,12 +127,15 @@ ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and 
   `npm test` once the world's baked.
 - **What the surfaces are made of** (`src/world/materials.ts`): the web game's photographs and surface detail,
   baked beside the world (`looks.json`, `textures/`) and drawn natively the same way (`core/src/looks.*`).
-  On by default (`ARDUDWY_LOOKS`); the Switch keeps its plain look until its quality setting can turn them
-  down.
+  On by default (`ARDUDWY_LOOKS`). Buildings and streets wear scanned skins (`src/world/skins.ts`): one texture array,
+  each corner of a wall or roof carrying the number of its skin. The Switch keeps a plainer look.
 - **The bench**: `Annwn --bench` times the ten reference views in `ports/views.json` (1920×1080, or
   `--size`; `--retina` at the screen's own sharpness) and writes `bench.csv`. On macOS, double-click
   `bench.command` beside the app. With `ARDUDWY_HIDDEN=1` its window stays hidden, as a `--shot` run's always
   does (the frame is read from the GL back buffer, not the screen; on a Mac neither takes the focus or the Dock).
+- **Pictures and films**: `--shot FILE.ppm --frames N` draws N frames, saves the last and exits; `--at X Z`, `--yaw R`,
+  `--time HH:MM`, `--command LINE` and `--press` set the scene, and `ARDUDWY_FILM=FROM:EVERY` saves frames along the way.
+  `--save DIR/` plays on the save in that folder.
 - **Hitches**: with `ARDUDWY_HITCHES=1` any frame over 10 ms is logged with where its time went (the script, the
   town, the world and its uploads, the movers).
 - **macOS 11 or later** (Apple Silicon; the bundled ANGLE runs from 10.15). **Unsigned**: the Mac app is signed ad hoc. The first time, macOS says it can't check it: open it from
@@ -145,6 +174,8 @@ The Switch draws what the web game draws, with distance doing the work, as BOTW-
 - **Fog:** whatever it hides entirely isn't drawn.
 - **Moving things:** anything too far off to see is left out before it reaches the renderer.
 - **People:** only the nearest 80 are stepped, drawn and walked round.
+- **Whole-map jobs** (the traffic's roads, the walkers' paths, the lamps) are done a little a frame as squares of the
+  map come and go, never all at once.
 - **Loot:** only packets, cash and crates within 200 m are placed; the rest are hidden once.
 
 The stats box top left gives frames a second, triangles, draw calls and each part of the frame's CPU

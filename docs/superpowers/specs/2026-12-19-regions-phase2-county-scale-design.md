@@ -1,5 +1,7 @@
 # Phase 2: a map the size of a county
 
+> **Status, 2026-12-25:** Built (#37), and carrying maps three times this size since. The Switch's budgets here have never been measured on a console.
+
 Phase 2 of `2026-12-15-regions-toolkit-roadmap.md`. Gogledd Cymru is about 6,200 km², 18 times today's
 342 km² of detailed tiles (5,221 tiles of 256 m). At today's density that is about 18 GB of world for the web and
 20 GB baked for the native ports. This phase makes the engine carry a map that size, before Phase 3 fills it.

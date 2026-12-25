@@ -1,5 +1,7 @@
 # A Camera That Stops at What's in the Way: Implementation Plan
 
+> **Status, 2026-12-25:** Done, 2026-12-21. The camera has since been taught to follow you (`src/camera/followView.ts`) and to slide along walls (`clearView.ts`).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax.
 
 **Goal:** In every mode, on the web and natively, the third-person camera stops 0.3 m short of the first thing between you and where it wants to be. That covers buildings, walls and fences (with their heights), the ground, vehicles, a room's walls and ceiling, and the carriage you're riding in. It snaps in at once and eases back out.

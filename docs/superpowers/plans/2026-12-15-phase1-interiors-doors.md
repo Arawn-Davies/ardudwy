@@ -1,5 +1,7 @@
 # Phase 1: interiors and doors
 
+> **Status, 2026-12-25:** Done (#26), 2026-12-15.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Fix every door and interior fault the door sheet found, both games, with the door sheet as a tool that proves it.

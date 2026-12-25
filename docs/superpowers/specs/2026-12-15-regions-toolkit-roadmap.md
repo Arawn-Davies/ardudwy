@@ -1,7 +1,24 @@
 # Roadmap: a region toolkit, Gogledd Cymru, then Leicestershire
 
-A future major update, planned now so today's work doesn't close doors. Each phase below gets its own design
-and plan when it starts. This document fixes the direction, the order and the open decisions.
+First written 2026-12-15 as a plan; brought up to date 2026-12-25. Each phase has its own design and plan. This document
+fixes the direction, the order and the open decisions.
+
+## Where it stands (2026-12-25)
+
+| Phase | State |
+|---|---|
+| 1. The toolkit | **Done.** The engine names no place (a test enforces it), and the starter kit makes a playable region from national data |
+| 2. A map the size of a county | **Done** on the web and the desktop: sectors, a far level, camera-relative drawing. **Not measured on a Switch** |
+| 3. Gogledd Cymru | **The land is done:** all six counties, 139,025 tiles. **Not done:** most towns' own life, most landmarks, and most railways beyond the Cambrian Coast line |
+| 4. Leicestershire | **The land is done,** with the Clock Tower and the city's house styles. **Not done:** its other landmarks, its railways' services and its buses |
+| One map (added 2026-12-24) | **Done on the desktop:** Y Gororau (Powys, Shropshire, Chester) built, and Leicestershire joined on by the A5. **Not done:** the web, the Switch, and rules by place |
+| 5. More places | Glasgow and the lower Clyde later (below) |
+
+What's next, in order, is in [the handoff](../../handoff.md#what-to-do-next).
+
+**Two things changed from the plan below.** Leicestershire was to be a separate map reached only by air. That's still how
+the browser does it, but the owner chose one whole map instead (`2026-12-24-one-map-design.md`), and the desktop game has
+it. And `world.toml` became each region's `region.toml`.
 
 ## Why
 
@@ -15,7 +32,7 @@ The owner wants three things, in order:
 3. **A toolkit.** The engine scriptable enough that a new city or county is a matter of configuration, data and
    scripts, not changes to the engine.
 
-## Where the game is today (2026-12-15)
+## Where the game was when this was planned (2026-12-15)
 
 - **The map.**
   - It is one region: the Ardudwy coast, Llanbedr to Porthmadog.
@@ -160,6 +177,8 @@ North Wales' land and life. This phase is the first end goal, before Leicestersh
 
 ### Phase 4: Leicester and Leicestershire, reached by air
 
+(On the desktop, since 2026-12-24, reached by road as well: see the top of this document.)
+
 A second region, `regions/leicestershire`, with no land joining it to Wales.
 
 - **Getting there.**
@@ -195,6 +214,10 @@ A second region, `regions/leicestershire`, with no land joining it to Wales.
 With the toolkit, a new place is a new pack: the starter kit for the land, then authored landmarks, services
 and characters. Anyone working on a pack never touches the engine. If a pack needs something new, it becomes a
 script API addition, versioned and documented.
+
+- **Glasgow and the lower Clyde (the owner, 2026-12-25), to the north:** Glasgow, Balloch, Helensburgh and round about.
+  Not started, and not to be until the owner asks. To settle then: Scotland's LiDAR covers less than Wales's or
+  England's and comes from another publisher; and how it joins the map, since Cumbria and the Borders lie between.
 
 ## Licences
 

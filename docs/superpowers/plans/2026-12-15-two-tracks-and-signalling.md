@@ -1,5 +1,7 @@
 # Two Tracks and Signalling Implementation Plan
 
+> **Status, 2026-12-25:** Done (#30), 2026-12-21. Its boxes were never ticked as the work went in.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build the Harlech and Porthmadog passing loops (and Porthmadog's CE siding) from OpenStreetMap, and

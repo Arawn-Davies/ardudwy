@@ -1,5 +1,7 @@
 # Harlech castle: real passages, arches and stairs
 
+> **Status, 2026-12-25:** Built (#25). The castle as it stands is described in `docs/castle-reference.md`.
+
 ## Why
 
 The castle is a 1 m heightfield from the survey: tops only. Nothing in it says where the real openings are, so

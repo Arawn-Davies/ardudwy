@@ -1,5 +1,7 @@
 # Riding Inside the Train Implementation Plan
 
+> **Status, 2026-12-25:** Done (#32), 2026-12-21. Its boxes were never ticked as the work went in.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Riding a train puts you in a seat inside a carriage you can see out of, with other passengers seated around you, on the web and natively.

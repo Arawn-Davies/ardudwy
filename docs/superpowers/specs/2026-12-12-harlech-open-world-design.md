@@ -1,7 +1,8 @@
 # Ardudwy (working title): open-world Harlech in the browser
 
 Date: 2026-12-12
-Status: open questions answered by the author 2026-12-12, no corrections raised
+Status: built, and long outgrown (three counties' maps, native ports, trains, aircraft). Kept as the first intent; for
+the game as it is, see `docs/gameplay.md` and `docs/handoff.md`.
 
 ## Intent
 
