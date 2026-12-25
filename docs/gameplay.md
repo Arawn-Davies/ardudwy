@@ -389,13 +389,8 @@ The pause menu's Video Settings have five presets: ultra low, low, medium, high 
   night glow, sky lighting, how many buildings show their rooms, surfaces (plain, made-up detail or
   photographed) and tree detail.
 - **Presets.** Change any setting and the preset becomes custom; all settings are kept.
-- **Starting preset.** A console (Edge on Xbox) starts on ultra low; otherwise 2 GB of memory or less
-  starts on ultra low and 4 GB on low.
-- **Render distance and memory.** Below 100%, less of the map is held in memory round you as well as
-  drawn, so it's the setting to turn down on a device that runs out.
-- **Phones and tablets.** They draw as much of the world as ultra low (a tablet, low), but at the
-  screen's resolution and with photographed surfaces. The resolution comes down by itself if the
-  frame rate drops.
+- **Starting preset.** A console (Edge on Xbox) or a phone starts on ultra low, and a tablet on low;
+  otherwise 2 GB of memory or less starts on ultra low and 4 GB on low.
 - **Out of memory.** If the graphics run out of memory, the game drops to the next lighter preset by
   itself.
 

@@ -158,8 +158,8 @@ screen, and it does everything a controller does:
 | ☰ Map Fly Car | the menu, the large map, walk or fly, bring your car |
 | On the large map | drag to move it, pinch to zoom, double-tap to go there; Map again closes it (the other buttons hide while it's open) |
 
-Turn the phone on its side. Phones and tablets start sharp but with less of the distance drawn
-([gameplay.md](gameplay.md)); the corner map and the clock move to the top left, out of the buttons' way. To try the touch controls
+Turn the phone on its side. Phones start on the ultra low graphics preset and tablets on low; the
+corner map and the clock move to the top left, out of the buttons' way. To try the touch controls
 on a computer, add `?touch=1` to the address. A phone or tablet the game didn't take for one gets the
 controls the first time the screen is touched.
 

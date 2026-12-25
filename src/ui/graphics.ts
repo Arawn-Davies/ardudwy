@@ -129,67 +129,6 @@ export function startingPreset(userAgent: string, deviceMemory: number | undefin
   return "high";
 }
 
-const handheld = (userAgent: string, touchPoints: number) =>
-  /iphone|ipod|ipad|android/i.test(userAgent) || (/macintosh/i.test(userAgent) && touchPoints > 1);
-
-/**
- * The settings to start on when nothing is saved: the starting preset, but a phone or tablet's drawn at the screen's
- * resolution (as on a computer, at most 1080p) and on the real materials. That costs about 25 MB of textures; how much
- * of the world there is, which is what fills a phone's memory, stays the preset's. The resolution comes down by itself
- * if the frame rate does.
- */
-export function startingGraphics(userAgent: string, deviceMemory: number | undefined, touchPoints = 0): Graphics {
-  const preset = PRESETS[startingPreset(userAgent, deviceMemory, touchPoints)];
-  if (!handheld(userAgent, touchPoints) || (deviceMemory !== undefined && deviceMemory <= 2)) return { ...preset };
-  return { ...preset, resolution: 1, surfaces: "photos", antialias: 2, skyLight: true, adaptive: true };
-}
-
-const PHONES_KEY = "ardudwy-graphics-phones-2"; // (2: the first sharp start was too much for an iPhone, which put itself back on ultra low)
-
-/**
- * Earlier versions saved the starting preset as soon as the game opened, so a phone or tablet that's been here before
- * has it saved without anyone choosing it. Once on each: that preset gives way to startingGraphics (the renderer and the
- * frame rate limit, if set, kept). Anything else saved was chosen, as is the preset if it's picked again.
- */
-export function phoneStartOnce(local: Store, userAgent: string, touchPoints = 0): void {
-  if (!handheld(userAgent, touchPoints) || local.getItem(PHONES_KEY) !== null) return;
-  local.setItem(PHONES_KEY, "1");
-  const text = local.getItem(GRAPHICS_KEY);
-  if (text === null) return;
-  const { engine, frameCap, ...saved } = parseGraphics(text);
-  if (presetOf({ ...saved, engine, frameCap }) !== startingPreset(userAgent, undefined, touchPoints)) return;
-  if (engine === "classic" && !frameCap) local.removeItem(GRAPHICS_KEY);
-  else local.setItem(GRAPHICS_KEY, JSON.stringify({ ...startingGraphics(userAgent, undefined, touchPoints), engine, frameCap }));
-}
-
-/** Pixels to a point the game's drawn at, before the resolution setting: the screen's own, up to 1080p either way up. */
-export const renderScale = (width: number, height: number, devicePixels: number): number =>
-  Math.min(devicePixels, 1920 / Math.max(width, height), 1080 / Math.min(width, height));
-
-const STARTS_KEY = "ardudwy-unfinished-starts";
-
-/**
- * A phone short of memory kills the page and says nothing to it (Safari), so each start on a phone or tablet is counted
- * until it's gone well (startedWell). Two that didn't, one after the other: ultra low is saved, and this is true, once.
- * Settings of your own are left alone.
- */
-export function unfinishedStart(local: Store, userAgent: string, touchPoints = 0): boolean {
-  if (!handheld(userAgent, touchPoints) || local.getItem(GRAPHICS_KEY) !== null) return false;
-  const before = Number(local.getItem(STARTS_KEY)) || 0;
-  if (before < 2) {
-    local.setItem(STARTS_KEY, String(before + 1));
-    return false;
-  }
-  local.setItem(GRAPHICS_KEY, JSON.stringify(PRESETS["ultra low"]));
-  local.removeItem(STARTS_KEY);
-  return true;
-}
-
-/** The game's been played a minute, or left by the player: the start before it wasn't one the phone killed. */
-export function startedWell(local: Pick<Store, "removeItem">): void {
-  local.removeItem(STARTS_KEY);
-}
-
 /** One preset lighter than these settings (a custom set counts as the heaviest preset it reaches). */
 export function lighterThan(g: Graphics): Graphics {
   if (g.engine === "eryri") return { ...g, engine: "classic" }; // (ERYRI's scans first: the heaviest thing there is)
@@ -256,7 +195,7 @@ export function graphicsWanted(): Graphics {
     const saved = globalThis.localStorage?.getItem(GRAPHICS_KEY) ?? null;
     if (saved === null && globalThis.navigator) {
       const nav = globalThis.navigator as Navigator & { deviceMemory?: number };
-      return startingGraphics(nav.userAgent ?? "", nav.deviceMemory, nav.maxTouchPoints ?? 0);
+      return { ...PRESETS[startingPreset(nav.userAgent ?? "", nav.deviceMemory, nav.maxTouchPoints ?? 0)] };
     }
     return parseGraphics(saved);
   } catch {

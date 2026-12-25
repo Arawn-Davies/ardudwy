@@ -36,7 +36,6 @@ import { splitTerracesJob } from "./terraces";
 import { type Job, batches, finish } from "../shared/slices";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
-import { letGo } from "../render/letGo";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
 import { type Water, WATER_LIFT, buildWaterGeometry, parseWater } from "./water";
 import { WATER, addWaterLook } from "./waterLook";
@@ -292,8 +291,6 @@ export async function loadWorld(
     farStandIns?: boolean;
     /** Metres round you the far level's stand-ins are built (beyond: the backdrop). 20 km if not given. */
     farRange?: number;
-    /** The render distance to start at (then update's): below 1, sectorRadius and farRange come in with it. */
-    distance?: number;
     /** Metres round you the tiles' detailed ground is fetched: FINE_LOAD if not given (the native bake's, no further
      * than what it stands on needs: fetched all the way out, each tile was read a dozen times over the walk). */
     fineLoad?: number;
@@ -458,7 +455,6 @@ export async function loadWorld(
         c.bind(batch, id);
         c.mesh.geometry.dispose(); // (copied into the batch)
       }
-      letGo(batch);
       group.add(shade(batch));
       made.push(batch);
     }
@@ -474,7 +470,6 @@ export async function loadWorld(
     } else for (const level of valid.slice(0, -1)) lod.addLevel(levelMesh(heights, samples, spacing, level.stride, colour), level.distance);
     // Anchored at the tile's centre, because that is where the level's distance is measured from.
     lod.name = `tile:${tileKey(t.tx, t.tz)}`;
-    if (opts.batchCoarse) for (const m of lod.children) letGo((m as THREE.Mesh).geometry);
     const c = centreOf(t);
     lod.position.set(c.x, 0, c.z);
     return shade(lod);
@@ -503,7 +498,6 @@ export async function loadWorld(
       window: { i0: pi * size, j0: pj * size, ni: size, nj: size },
       colour: (i, j, out) => backdropColour(d.heights[j * d.samples + i], out),
     });
-    if (opts.batchCoarse) letGo(geometry); // (the browser's: the native bake reads it)
     const had = d.mesh.children[pj * perSide + pi] as THREE.Mesh | undefined;
     if (had) {
       had.geometry.dispose();
@@ -907,17 +901,6 @@ export async function loadWorld(
     farStrides.delete(sk);
   };
   let farCheckedAt = { x: Infinity, z: Infinity };
-  /** How much of the usual ranges is held, for the render distance: what isn't drawn as far isn't held as far (a map
-   * of three regions held as a computer does was 3 GB as it loaded, and a phone's browser closed it). */
-  let reach = 1;
-  const ranged = [groundSet, farSet]; // (and the sectors' own set, once made)
-  const setReach = (distance: number) => {
-    const to = Math.min(1, distance);
-    if (to === reach) return;
-    reach = to;
-    for (const set of ranged) if (set) set.reach = to;
-    lastFarX = lastFarZ = Infinity; // (looked at again now, not a few steps on)
-  };
   let lastFarX = Infinity, lastFarZ = Infinity;
   const resample = new Set<string>();
   const stale = new Set<string>(); // the squares held with a world's ground missing, come since
@@ -931,7 +914,7 @@ export async function loadWorld(
   /** Read the far ground of the worlds near (x, z) that isn't held. */
   const nearFar = (x: number, z: number) => {
     for (const q of farParts) {
-      if (q.heights || q.coming || farAway(q, x, z) > FAR_RANGE * reach * 1.5) continue;
+      if (q.heights || q.coming || farAway(q, x, z) > FAR_RANGE * 1.5) continue;
       if (q.failedAt !== undefined && Date.now() - q.failedAt < FAR_RETRY) continue;
       void readPart(q);
     }
@@ -995,7 +978,6 @@ export async function loadWorld(
       break;
     }
   };
-  setReach(opts.distance ?? 1);
   streamFar(near?.x ?? 0, near?.z ?? 0);
   // (the start's own, before its detailed tiles are fetched: they're fetched only where the 4 m ground is held)
   if (groundSet) {
@@ -1037,7 +1019,6 @@ export async function loadWorld(
     here.x = x;
     here.z = z;
     chores.shift()?.();
-    setReach(distance);
     streamStructures();
     streamSectors(x, z); // (the sectors round you: held, and the layers laid out again as they come and go)
     streamGround(x, z); // (and their ground at 4 m)
@@ -1255,8 +1236,6 @@ export async function loadWorld(
   const held = new Map<string, Held>();
   const sec = manifest.sectors;
   const sectorSet = sec ? new SectorSet(sec.size, sec.list, opts.sectorRadius ?? Infinity) : undefined;
-  if (sectorSet) sectorSet.reach = reach;
-  ranged.push(sectorSet);
   const PLANT_KINDS = [["tree", "trees"], ["bush", "bushes"]] as const;
   const fetchSector = async (key: string): Promise<Held> => {
     const h: Held = { roads: [], water: [], buildings: [], barriers: [], plants: {} };
