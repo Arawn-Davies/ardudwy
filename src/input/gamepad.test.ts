@@ -44,6 +44,8 @@ test("saved settings are read back, and anything odd falls back to the defaults"
   expect(parseSettings("not json")).toEqual(DEFAULT_SETTINGS);
   expect(parseSettings(JSON.stringify({ sensitivity: 99, deadzone: -1, invertY: "yes" }))).toEqual(DEFAULT_SETTINGS);
   expect(parseSettings(null)).toEqual(DEFAULT_SETTINGS);
+  expect(parseSettings(JSON.stringify({ volume: 0, ambience: 0.4, soundAway: true }))).toMatchObject({ volume: 0, ambience: 0.4, soundAway: true });
+  expect(parseSettings(JSON.stringify({ volume: 7, ambience: -1, soundAway: 1 }))).toEqual(DEFAULT_SETTINGS);
 });
 
 describe("padX", () => {

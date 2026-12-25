@@ -45,6 +45,8 @@ Leicester. Drive it, fly it, take the train or a boat, or just wander about.
   indoors to talk to, sheep in the fields.
 - **Trouble.** Weapons from a pistol to a frozen leek, a wanted level and the Heddlu, cars to take, and things to buy
   that you probably shouldn't.
+- **Sound.** Engines that rev and change gear, traffic, trains, the wind and the sea, birds, footsteps and gunshots, each
+  from where it is.
 - **Weather, day and night.** Haze and fog that lie as real ones do (in the valleys and over the bay, the hilltops
   standing clear), and the moon's real phase.
 - **Creative or Survival.** Start with everything or with £100; God Mode and a command console (`` ` ``) bend the rules.

@@ -45,6 +45,7 @@ export function createMenuModel() {
   let focus = 0;
   let open = false;
   const listeners: (() => void)[] = [];
+  let sound: (name: "tick" | "choose" | "back") => void = () => {};
   const changed = () => {
     for (const l of listeners) l();
   };
@@ -134,18 +135,30 @@ export function createMenuModel() {
     },
     isOpen: () => open,
     open() {
+      sound("choose");
       open = true;
       stack.length = 0;
       show("main");
     },
-    close,
-    back,
+    close() {
+      sound("back");
+      close();
+    },
+    back() {
+      sound("back");
+      back();
+    },
+    /** Told of each sound the menu makes: moving, choosing, going back. */
+    onSound(fn: (name: "tick" | "choose" | "back") => void) {
+      sound = fn;
+    },
     /** Up (-1) or down (1). */
     move(dir: number) {
       const p = current();
       if (!p) return;
       const n = focusable(p).length;
       focus = (focus + dir + n) % n;
+      sound("tick");
       changed();
     },
     /** Highlight the button at place `n` among the page's buttons (a mouse over it); else leave it. */
@@ -153,6 +166,7 @@ export function createMenuModel() {
       const p = current();
       if (!p || n < 0 || n >= focusable(p).length || n === focus) return;
       focus = n;
+      sound("tick");
       changed();
     },
     /** Left (-1) or right (1): change a slider, else move across. */
@@ -161,15 +175,18 @@ export function createMenuModel() {
       if (item?.slider) {
         const s = item.slider;
         s.set(Math.max(s.min, Math.min(s.max, s.get() + dir * s.step * 5)));
+        sound("tick"); // (after it's set: the volume's heard as it now is)
         changed();
       } else if (item?.step) {
         item.step(dir);
+        sound("tick");
         changed();
       } else this.move(dir);
     },
     /** A: press the highlighted button. */
     choose() {
       const item = this.focused();
+      if (item?.press) sound(item.done ? "back" : "choose");
       item?.press?.();
       changed();
     },
@@ -182,6 +199,7 @@ export function createMenuModel() {
     /** Press a given button (the web game's clicks). */
     press(item: MenuItem) {
       focusOn(item); // (before it acts: a button that opens a page starts that page at its top)
+      if (item.press) sound(item.done ? "back" : "choose");
       item.press?.();
       changed();
     },
@@ -236,5 +254,8 @@ export function addOptions(model: MenuModel, s: Settings, changed: () => void, r
   ui.toggle("Invert look up/down", () => s.invertY, (v) => ((s.invertY = v), changed()));
   ui.slider("Look sensitivity", 0.25, 3, 0.05, () => s.sensitivity, (v) => ((s.sensitivity = v), changed()), (v) => `${Math.round(v * 100)}%`);
   ui.slider("Stick deadzone", 0, 0.5, 0.01, () => s.deadzone, (v) => ((s.deadzone = v), changed()), (v) => `${Math.round(v * 100)}%`);
+  ui.slider("Volume", 0, 1, 0.01, () => s.volume, (v) => ((s.volume = v), changed()), (v) => (v > 0 ? `${Math.round(v * 100)}%` : "off"));
+  ui.slider("Weather and wildlife", 0, 1, 0.01, () => s.ambience, (v) => ((s.ambience = v), changed()), (v) => (v > 0 ? `${Math.round(v * 100)}%` : "off"));
+  ui.toggle("Sound in the background", () => s.soundAway, (v) => ((s.soundAway = v), changed()));
   return options;
 }

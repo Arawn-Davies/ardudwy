@@ -96,7 +96,8 @@ import { type Plan, floorLevel, floorUnder } from "./world/storeys";
 import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "./items/pubs";
 import { createImpairment } from "./items/impairment";
 import { createTouchPad, wantsTouch } from "./input/touch";
-import { cheer, prepare as preparePubSounds, smash } from "./ui/sound";
+import { type HearState, createHearing } from "./audio/hear";
+import { createSoundPlayer } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, readPad } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
@@ -792,6 +793,9 @@ async function start(): Promise<void> {
   // (worked out again when the walk network's roads change: the relayer clears it, below)
   const hospitalWake = () => nearestOf((hospitalList ??= hospitalsOf(places, walkGraph)), controls.player());
   const wastedScreen = createWastedScreen();
+  // what's to be heard (audio/hear.ts, as the ports'), and what plays it
+  const hearing = createHearing({ max: 48 });
+  const speakers = createSoundPlayer({ ahead: !wantsTouch() });
   /** The combat's clock, in seconds: game time (it stops while paused and slows with the weapon wheel). */
   let combatClock = 0;
   const combat = createCombat({
@@ -815,6 +819,7 @@ async function start(): Promise<void> {
       wastedScreen.show(wastedWord(Math.random(), lang()), t(cause), comeRound);
     },
     onKnockOut: (x, z) => dropCash(cashDrops, x, z, dropSeed++),
+    sound: (name, at) => hearing.play(name, at),
   });
   // Doors: E within reach of one goes in, and E at it from inside comes out.
   controls.setUse(() => {
@@ -1000,7 +1005,7 @@ async function start(): Promise<void> {
       glimpses.delete(b.id);
     }
     const furnished = furnishRoom(b, world.groundHeight, pubNames.get(b.id), combatClock);
-    if (furnished.pub) preparePubSounds(Math.max(4, furnished.pub.crowd.length + 3)); // (the glass and the cheer, ready)
+    hearing.play("door", { x: me.x, y: me.y + 1, z: me.z });
     const room = furnished.room;
     scene.add(room);
     // its shaders compiled in the background (no stall), on a layer the camera doesn't draw till they're
@@ -1272,6 +1277,7 @@ async function start(): Promise<void> {
     light.distance = 80;
     light.intensity = 60;
     explosions.explode(x, y, z, at, light);
+    hearing.play("boom", { x, y, z });
   };
 
   // The waypoint you set on the big map (waypoint.ts), and the way there by road
@@ -1345,6 +1351,7 @@ async function start(): Promise<void> {
     if (e.code === "KeyM" && !e.repeat) minimap.toggleBig();
     if (e.code === "KeyN" && !e.repeat) minimap.toggle();
     if (e.code === "KeyR" && !e.repeat && controls.mode() === "walk") combat.reload(combatClock);
+    if (e.code === "KeyH" && !e.repeat && controls.mode() === "drive" && (!cycling || cycling.motor) && (controls.car()?.damage ?? 0) < 100) hearing.play("horn", controls.car());
     if (minimap.bigOpen() && (e.code === "Equal" || e.code === "NumpadAdd")) minimap.zoomBig(1);
     if (minimap.bigOpen() && (e.code === "Minus" || e.code === "NumpadSubtract")) minimap.zoomBig(-1);
   });
@@ -2061,6 +2068,7 @@ async function start(): Promise<void> {
       }
     },
   });
+  menu.model.onSound((name) => hearing.ui(name));
   garageMenu(menu.model,garage,habit,()=>{
     const c=controls.car(), p=controls.player();
     return !!c && !cycling && Math.abs(c.speed)<0.5 && (controls.mode()==="drive" ||
@@ -2656,6 +2664,7 @@ async function start(): Promise<void> {
     if (!indoors) return;
     if (talk?.indoor) endTalk();
     ordering = false;
+    hearing.play("door");
     scene.remove(indoors.room);
     disposeTree(indoors.room);
     indoors = undefined;
@@ -2848,6 +2857,7 @@ async function start(): Promise<void> {
       renderer,
       figures,
       camera,
+      sound: speakers.state,
       buildings: () => world.buildings,
       habit: () => habit,
       wallet: () => wallet,
@@ -3065,6 +3075,35 @@ async function start(): Promise<void> {
   let hintsAt = 0;
   let boardsAt = 0;
   const NO_BOARDS: typeof boards = [];
+  /** How things stand, as the sounds need to know it. */
+  const lookNow = new THREE.Vector3();
+  let boatPull = 0; // (its throttle, as of the last step)
+  const heardNow = (): HearState => {
+    const me = controls.player(), car = controls.car(), light = lightingAt(clock.minutes, weather), v = combat.view();
+    const boat = boating >= 0 ? boats.list[boating].boat : undefined;
+    camera.getWorldDirection(lookNow);
+    const wanted = v.wanted;
+    return {
+      camera: camera.position, look: lookNow, you: me, mode: controls.mode(), minutes: clock.minutes,
+      paused: menu.isOpen() || minimap.bigOpen() || consoleUi.isOpen(),
+      volume: settings.soundAway || document.hasFocus() ? settings.volume : 0, ambience: settings.ambience,
+      indoors, grounded: controls.grounded(), swimming: controls.swimming(), canopy: controls.parachuting(),
+      jetpack: controls.onFoot.flying() ? controls.onFoot.pack.lit : 0,
+      carried: !!riding || onBus !== undefined || !!boat,
+      car, carKind, cycling, drive: controls.driving(), plane: controls.mode() === "pilot" ? ownPlane : undefined,
+      boat, boatThrottle: boatPull,
+      sea: SEA_LEVEL + floodRise, ground: world.groundHeight,
+      road: (x, z) => (!!roadIndex && onRoad(x, z, roadIndex)) || onDeck(x, z), water: surfaceOver,
+      traffic: { vehicles: traffic, poses: trafficPoses },
+      trains: trains.flatMap((tr) => (tr.done ? [] : [{ of: tr, x: tr.cars[0].position.x, y: tr.cars[0].position.y, z: tr.cars[0].position.z, speed: tr.t.speed }])),
+      buses: coachService.coaches.flatMap((c) => (c.done ? [] : [{ of: c, x: c.mesh.position.x, y: c.mesh.position.y, z: c.mesh.position.z, speed: c.wait > 0 ? 0 : COACH_SPEED }])),
+      flights: airport.flights.filter((f) => f.mesh.visible).map((f) => f.plane),
+      sheep: nearSheep,
+      wanted, health: v.health, down: wastedScreen.active(), cash: wallet.cash,
+      police: wanted ? pedestrians.filter((p) => (p as Actor).police && !p.down).map((p) => ({ ...pedestrianPose(p, walkGraph), y: me.y })) : [],
+      fires, rain: weather.kind === "snow" ? 0 : light.rain /* (snow falls without a sound) */, storm: weather.kind === "thunderstorm", lightning: performance.now() < lightningUntil,
+    };
+  };
   const frame = (now: number) => {
     const real = Math.min((now - last) / 1000, 0.1);
     // paused in the menu; time slows while you choose a weapon
@@ -3140,6 +3179,7 @@ async function start(): Promise<void> {
           combat.hurt((car.impact - 10) * 6, combatClock, "A hard landing"); // a 25 m drop lands at about 22 m/s: badly hurt, not dead
           if (car.impact > 14) overlay.say(car.impact > 22 ? "Crash landing" : "Hard landing");
         }
+        hearing.knock(car.impact * 0.7, car);
         car.impact = 0;
       }
       // indestructible (God Mode): the traffic shoved aside slowly, blown up fast, and you drive on
@@ -3163,6 +3203,7 @@ async function start(): Promise<void> {
           driven = true;
         }
         combat.smash(crashDamage(car.crash), car.x, car.z, driven);
+        hearing.knock(car.crash, car);
         car.crash = 0;
       }
       // smoke when it's badly knocked about; on fire when wrecked, then it goes up
@@ -3301,8 +3342,11 @@ async function start(): Promise<void> {
       const inFor = combatClock - pub.since; // (game time: no glass smashing behind the pause menu)
       if (pub.dropAt !== undefined && !pub.dropped && inFor >= pub.dropAt) {
         pub.dropped = true;
-        smash();
-        cheer(Math.max(4, pub.crowd.length + 3));
+        // (from behind the bar, and from the room)
+        const from = pub.bar ?? controls.player(), y = controls.player().y + 1;
+        hearing.play("smash", { x: from.x, y, z: from.z });
+        const loudest = pub.crowd[1]?.group.position ?? from;
+        hearing.play("cheer", { x: loudest.x, y: y + 0.5, z: loudest.z }, { delay: 0 });
         pub.crowd.forEach((f, i) => i > 0 && f.cheer(true));
         overlay.say(`Glass smashed: "WAHEYYYY!"`);
       }
@@ -3742,6 +3786,7 @@ async function start(): Promise<void> {
       const input = boating >= 0 ? controls.flightInput(dt) : undefined;
       // (the keys, and a controller's triggers or stick or a touch screen's stick: boats/boatInput.ts)
       const drive = { throttle: Math.max(-1, Math.min(1, (input?.throttle ?? 0) + padBoat.throttle)), steer: Math.max(-1, Math.min(1, (input?.roll ?? 0) + padBoat.steer)) };
+      boatPull = boating >= 0 ? drive.throttle : 0;
       boats.step(dt, now / 1000, clock.minutes, waterUnder, boating, boating >= 0 ? drive : { throttle: 0, steer: 0 }); // (aground at the shore, it stops)
       if (boating >= 0) {
         const i = boating;
@@ -3835,7 +3880,7 @@ async function start(): Promise<void> {
         // (the sea at its usual level: a storm surge over the runway doesn't ditch it, it rolls through the flood)
         ev = meetObstacles(ownPlane, ev, into, (ev === "landed" || ownPlane.grounded) && !onDeck(ownPlane.x, ownPlane.z) && !!groundAt && waterSurface(ownPlane.x, ownPlane.z, groundAt(ownPlane.x, ownPlane.z), SEA_LEVEL, waterIndex) !== undefined);
         if (ev === "takeoff") overlay.say("Airborne");
-        if (ev === "landed") overlay.say("Landed");
+        if (ev === "landed") (overlay.say("Landed"), hearing.knock(3, ownPlane));
         if (ev === "crash") {
           const e = entryOf(ownPlane);
           if (e) e.wreckedAt = secs;
@@ -3997,6 +4042,8 @@ async function start(): Promise<void> {
         }
       }
     }
+
+    speakers.play(hearing.step(heardNow(), dt));
 
     // Read the composited WebGL frame before the browser discards it. Keeping
     // preserveDrawingBuffer off avoids a copy on every ordinary frame.

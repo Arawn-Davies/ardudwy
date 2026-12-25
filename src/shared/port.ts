@@ -14,6 +14,7 @@ import { driverDetail, dressForWeather } from "../npc/avatar";
  * follow camera, the place names, the language, the look), so the two versions can't drift apart.
  * Plain numbers and objects in and out: nothing here touches the DOM or draws.
  */
+import { type HearState, createHearing, packVoices } from "../audio/hear";
 import { boatControl, triggersFight } from "../boats/boatInput";
 import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
@@ -203,6 +204,8 @@ export type PadInput = {
   reload?: boolean;
   /** B on a keyboard, pressed this frame: the jetpack on, or off. */
   jetpack?: boolean;
+  /** H on a keyboard, pressed this frame: the horn. */
+  horn?: boolean;
   /** A number key pressed this frame (1 to 9, 0 as 10): a choice on screen, else a weapon slot (1 to 5). */
   digit?: number;
   /** The mouse wheel scrolled this frame (1 up, -1 down): on-foot zoom or weapon selection. */
@@ -360,6 +363,8 @@ let you:
       face: (heading: number) => void;
       /** Off your feet: under a parachute, or falling. */
       airborne: () => boolean;
+      /** How things stand with you, for the sounds (audio/hear.ts). */
+      heard: () => Pick<HearState, "camera" | "look" | "you" | "mode" | "grounded" | "swimming" | "canopy" | "jetpack" | "carried" | "car" | "carKind" | "cycling" | "drive" | "plane" | "boat" | "boatThrottle" | "ground" | "road" | "water">;
     }
   | undefined;
 /** The bicycles parked about the place (the web game's 90, in its colours), once the town's made. */
@@ -392,6 +397,11 @@ function* placeBikes(roads: Road[], ground: (x: number, z: number) => number): J
 
 /** The fighting, the police, your health: the web game's own (combat/session.ts), once the town's made. */
 let combat: ReturnType<typeof createCombat> | undefined;
+/** What's to be heard (audio/hear.ts, as the web game's): the host's mixer plays it (soundFrame). */
+const hearing = createHearing({ max: 48 });
+/** Where the police are about, for their sirens, once there's a town; and whether there's lightning this moment. */
+let officers: () => { x: number; y: number; z: number }[] = () => [];
+let flashing = false;
 const wallet = gameWallet(STARTING_CASH, () => god);
 /** What you've taken and carry, and your sanity: the web game's own (items/substances.ts). */
 const habit = newHabit();
@@ -524,6 +534,11 @@ const disasters = createDisasterRun({
   },
 });
 let floodRise = 0;
+/** A fireball, and its bang. */
+const explode = (x: number, y: number, z: number, at: number) => {
+  explosions.explode(x, y, z, at);
+  hearing.play("boom", { x, y, z });
+};
 const startDisaster = (kind: "surge" | "earthquake" | "gale") => disasters.start({ kind, start: ((skyClock?.day ?? 0) * 1440 + (skyClock?.minutes ?? 0)), length: 0 });
 
 /** Your settings and God Mode, as you left them (before the menu's made). */
@@ -547,6 +562,7 @@ export function saveGame(verify = false) {
 
 /** Carry on where you left off, if there's a game saved (once you, the town and the sky are made): where you are, if so. */
 export function loadGame(): [number, number] | null {
+  hearing.reset(); // (what's changed by loading isn't something that happened)
   const game = games.current();
   if (!game || !you) return null;
   const { state: saved, here } = savedIn(joinedSave(game, region().id, joins), region().id);
@@ -1254,6 +1270,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   tug.visible = false;
   movers.add(tug);
   const onFoot = createOnFoot();
+  // for the sounds: which way you're looking, how you're driving, the boat's throttle, as of the last step
+  const looking = new THREE.Vector3();
+  const driving = { throttle: 0, handbrake: false };
+  let boatPull = 0;
   const canopyUp = () => onFoot.chute() === "open";
   const canopy = buildCanopy();
   const jetpack = buildJetpack();
@@ -1434,6 +1454,27 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       yaw = heading;
     },
     airborne: () => !walker.grounded || onFoot.busy(),
+    heard: () => ({
+      camera: camera.position,
+      look: camera.getWorldDirection(looking),
+      you: mode === "drive" ? car : mode === "pilot" && ownPlane ? ownPlane : mode === "fly" ? flyAt : walker.pos,
+      mode,
+      grounded: walker.grounded,
+      swimming,
+      canopy: canopyUp(),
+      jetpack: onFoot.flying() ? onFoot.pack.lit : 0,
+      carried: !!riding || onBus !== undefined || boating >= 0,
+      car,
+      carKind: kind,
+      cycling,
+      drive: driving,
+      plane: mode === "pilot" ? ownPlane : undefined,
+      boat: boating >= 0 ? theBoats().list[boating].boat : undefined,
+      boatThrottle: boatPull,
+      ground: floorAt,
+      road: (px, pz) => (!!town && onRoad(px, pz, town.roadIndex)) || (!!decks && deckFloor(decks, px, pz) !== undefined),
+      water: (px, pz) => surfaceOver(floorAt, px, pz),
+    }),
     jetpack: () => onFoot.pack.worn,
     fly: () => {
       if (mode !== "walk") return; // as − does: from on foot
@@ -1641,7 +1682,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (mode === "drive") say(t("Engine fire! Get out!"));
     }
     if (burningSince !== undefined && !burnt && clockNow - burningSince > 6) {
-      explosions.explode(car.x, car.y, car.z, clockNow);
+      explode(car.x, car.y, car.z, clockNow);
       if (mode === "drive") combat?.hurt(100, clockNow, "Burned in a wrecked car");
       burnt = true; // done: a burnt-out shell
       setWrecked(carMesh, true, { seed: Math.round(car.x + car.z), crumple: 0.14 });
@@ -1757,7 +1798,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     if (ramming && town) {
       for (const i of ramTraffic(town.traffic.vehicles, town.traffic.driveGraph, car, CAR_RADIUS)) {
         const p = town.traffic.poses()[i] ?? { x: car.x, z: car.z };
-        explosions.explode(p.x, floorAt(p.x, p.z) + 1, p.z, clockNow);
+        explode(p.x, floorAt(p.x, p.z) + 1, p.z, clockNow);
         town.traffic.remove(i);
         combat?.smash(crashDamage(Math.abs(car.speed)), p.x, p.z, true);
       }
@@ -1767,6 +1808,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         combat?.hurt((car.impact - 10) * 6, clockNow, "A hard landing");
         if (car.impact > 14) say(t(car.impact > 22 ? "Crash landing" : "Hard landing"));
       }
+      hearing.knock(car.impact * 0.7, car);
       car.impact = 0;
     }
     if (car.crash > 0) {
@@ -1780,6 +1822,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         driven = true;
       }
       combat?.smash(crashDamage(car.crash), car.x, car.z, driven);
+      hearing.knock(car.crash, car);
       car.crash = 0;
     }
   };
@@ -1789,6 +1832,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const floorHere = (px: number, pz: number) => (indoors ? floorUnder(indoors.plan, px, pz, walker.pos.y) : Math.max(swimHere(px, pz).floor, topUnder(px, pz, walker.pos.y, airTops)));
   const leaveIndoors = () => {
     if (!indoors) return;
+    hearing.play("door");
     movers.remove(indoors.room);
     indoors = undefined;
   };
@@ -2075,6 +2119,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         });
         movers.add(f.room);
         indoors = { building: b, room: f.room, plan: f.plan, people: f.people, pub: f.pub };
+        hearing.play("door", { x: me0.x, y: me0.y + 1, z: me0.z });
         const at = stepInside(b, me0);
         walker.pos.x = at.x;
         walker.pos.z = at.z;
@@ -2266,6 +2311,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       if (pad.use) use();
       // the boats: the one you're in by your input, the rest at their moorings; you sat in yours
+      boatPull = boating >= 0 ? boatInput.throttle : 0;
       theBoats().step(dt, clockNow, skyClock?.minutes ?? 12 * 60, (x, z) => surfaceOver(floorAt, x, z), boating, boatInput);
       boatSeat = boating >= 0 ? theBoats().seat(boating) : undefined;
       if (boatSeat) {
@@ -2467,9 +2513,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // (the sea at its usual level: a storm surge over the runway doesn't ditch it, it rolls through the flood)
         ev = meetObstacles(plane, ev, into, (ev === "landed" || plane.grounded) && waterSurface(plane.x, plane.z, floorAt(plane.x, plane.z), look.SEA_LEVEL, waterBoxes) !== undefined);
         if (ev === "takeoff") say(t("Airborne"));
-        if (ev === "landed") say(t("Landed"));
+        if (ev === "landed") (say(t("Landed")), hearing.knock(3, plane));
         if (ev === "crash") {
-          explosions.explode(plane.x, plane.y, plane.z, clockNow);
+          explode(plane.x, plane.y, plane.z, clockNow);
           const out = besidePlane(plane);
           mode = "walk";
           walker.pos.x = out.x;
@@ -2501,9 +2547,12 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         yaw = h;
         if (hintFor <= 0) hint = "";
       } else if (mode === "drive") {
+        driving.throttle = Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0)));
+        driving.handbrake = pad.jump;
+        if (pad.horn && car.damage < 100 && (!cycling || cycling.motor)) hearing.play("horn", car);
         driveStep(
           car,
-          { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), steer: impairment.steer(deadzone(pad.moveX), dt), handbrake: pad.jump, nitro: pad.run }, // (Shift or L3: nitrous)
+          { throttle: driving.throttle, steer: impairment.steer(deadzone(pad.moveX), dt), handbrake: pad.jump, nitro: pad.run }, // (Shift or L3: nitrous)
           dt,
           carGround,
           solidAt,
@@ -2881,6 +2930,7 @@ export function createSky(minutes = 9 * 60, day = today()) {
       const driving = you && you.controls.mode() === "drive" ? you.controls.car() : undefined;
       const now = disasters.step((clock.day ?? 0) * 1440 + clock.minutes, dt, Date.now(), { weather, car: driving, habit });
       floodRise = now.floodRise;
+      flashing = !!now.lightning;
       const light = lightingAt(clock.minutes, weather);
       const fogNow = fogModel(light.fog, light.night);
       const sun = sunAt(clock.minutes);
@@ -2912,13 +2962,37 @@ export function createSky(minutes = 9 * 60, day = today()) {
   };
 }
 
-/** The sound effects to play (audio/synth.ts's, rendered at build time): "smash", "cheer". */
-const sounds: string[] = [];
-/** The sounds asked for since last time, comma-separated (the host plays them). */
-export function takeSounds(): string {
-  const s = sounds.join(",");
-  sounds.length = 0;
-  return s;
+/**
+ * What's sounding this frame, for the host's mixer: the shared hearing's voices, packed (audio/hear.ts packVoices).
+ * `paused`: the menu's up; `away`: another window's in front of the game's.
+ */
+export function soundFrame(dt: number, paused: boolean, away: boolean): Float32Array {
+  const mine = you?.heard();
+  if (!mine) return packVoices([]);
+  const light = skyWeather ? lightingAt(skyClock?.minutes ?? 12 * 60, skyWeather) : undefined;
+  const v = combat?.view();
+  return packVoices(hearing.step({
+    ...mine,
+    minutes: skyClock?.minutes ?? 12 * 60,
+    paused,
+    volume: away && !settings.soundAway ? 0 : settings.volume,
+    ambience: settings.ambience,
+    indoors,
+    sea: look.SEA_LEVEL + floodRise,
+    traffic: town && { vehicles: town.traffic.vehicles, poses: town.traffic.poses() },
+    trains: trainService?.trains.flatMap((tr) => (tr.done ? [] : [{ of: tr, x: tr.cars[0].position.x, y: tr.cars[0].position.y, z: tr.cars[0].position.z, speed: tr.t.speed }])),
+    buses: coaches?.coaches.flatMap((c) => (c.done ? [] : [{ of: c, x: c.mesh.position.x, y: c.mesh.position.y, z: c.mesh.position.z, speed: c.wait > 0 ? 0 : COACH_SPEED }])),
+    flights: airport?.flights.filter((f) => f.mesh.visible).map((f) => f.plane),
+    wanted: v?.wanted ?? 0,
+    health: v?.health ?? 100,
+    down: !!downed,
+    cash: wallet.cash,
+    police: v?.wanted ? officers() : [],
+    fires: airport?.fires ?? [],
+    rain: skyWeather?.kind === "snow" ? 0 : light?.rain ?? 0, // (snow falls without a sound)
+    storm: skyWeather?.kind === "thunderstorm",
+    lightning: flashing,
+  }, dt * slowTime));
 }
 
 let consoleAsked = false;
@@ -3023,6 +3097,7 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
   installedRegions = new Set(worlds.split(" "));
   const about = `${region().about ?? `An open world: ${region().names.en}.`}\n${hostAbout}`;
   const model = createMenuModel();
+  model.onSound((name) => hearing.ui(name));
   let quit = false;
   const options = addOptions(model, settings, () => keep(SETTINGS_KEY, JSON.stringify(settings)), () => keep(LANG_KEY, lang()));
   {
@@ -3238,6 +3313,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
       controls: me.controls as never,
       respawnAt: () => wakePoint!(),
       message: (text) => me.say(t(text)),
+      sound: (name, at) => hearing.play(name, at),
       wasted: (cause, comeRound) => {
         // down: out of the car, the train, the room, the talk, straight away (as the web game's)
         if (you) {
@@ -3264,6 +3340,11 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
     };
   }
   town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
+  officers = () => people.peds.flatMap((p) => {
+    if (!(p as Actor).police || p.down) return [];
+    const at = pedestrianPose(p, people.graph);
+    return [{ x: at.x, y: ground(at.x, at.z), z: at.z }];
+  });
   townSetRoads = function* (next: Road[]) {
     townRoads = next;
     buildReservoirZone();
@@ -3429,7 +3510,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
         const me = you.controls.player();
         airport.stepFleet(clockSeconds, me, you.flying());
         airport.stepFlights(dt, clockSeconds, me, (px, py, pz) => {
-          explosions.explode(px, py, pz, clockSeconds);
+          explode(px, py, pz, clockSeconds);
           if (Math.hypot(px - me.x, pz - me.z) < 15) {
             combat?.hurt(100, clockSeconds, "A plane came down on you");
             you!.say(t("Hit by a plane"));
@@ -3451,7 +3532,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
             () => a.grounded && waterSurface(a.x, a.z, ground(a.x, a.z), look.SEA_LEVEL, waterBoxes) !== undefined);
           if (ev === "stopped") unpiloted.delete(a);
           if (ev === "crash") {
-            explosions.explode(a.x, a.y, a.z, clockSeconds); // the plane you bailed out of, coming down
+            explode(a.x, a.y, a.z, clockSeconds); // the plane you bailed out of, coming down
             unpiloted.delete(a);
             if (Math.hypot(me.x - a.x, me.z - a.z) < 15 && Math.abs(me.y - a.y) < 10) combat?.hurt(100, clockSeconds, "Your own plane came down on you");
           }
@@ -3473,7 +3554,12 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
         const inFor = clockSeconds - pub.since;
         if (pub.dropAt !== undefined && !pub.dropped && inFor >= pub.dropAt) {
           pub.dropped = true;
-          sounds.push("smash", "cheer"); // as the web game's: the glass, and the roar
+          // the glass from behind the bar, and the roar from the room (as the web game's)
+          {
+            const me = you!.controls.player(), from = pub.bar ?? me, loudest = pub.crowd[1]?.group.position ?? from;
+            hearing.play("smash", { x: from.x, y: me.y + 1, z: from.z });
+            hearing.play("cheer", { x: loudest.x, y: me.y + 1.5, z: loudest.z });
+          }
           pub.crowd.forEach((f, i) => i > 0 && f.cheer(true));
           you?.say(t(`Glass smashed: "WAHEYYYY!"`));
         }

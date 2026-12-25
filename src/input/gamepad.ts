@@ -15,12 +15,19 @@ export type Settings = {
   invertY: boolean;
   /** How far a stick must move before it counts, 0 to 0.5. */
   deadzone: number;
+  /** How loud everything is, 0 to 1; and the weather, the sea and the wildlife besides. */
+  volume: number;
+  ambience: number;
+  /** Heard while the game's window isn't in front. */
+  soundAway: boolean;
 };
 
-export const DEFAULT_SETTINGS: Settings = { controller: true, sensitivity: 1, invertY: false, deadzone: 0.15 };
+export const DEFAULT_SETTINGS: Settings = { controller: true, sensitivity: 1, invertY: false, deadzone: 0.15, volume: 0.8, ambience: 1, soundAway: false };
 
 /** Where the settings are kept (the browser's storage; the Switch's card). */
 export const SETTINGS_KEY = "ardudwy-settings";
+
+const share = (v: unknown, or: number) => (typeof v === "number" && v >= 0 && v <= 1 ? v : or);
 
 export function parseSettings(text: string | null): Settings {
   try {
@@ -30,6 +37,9 @@ export function parseSettings(text: string | null): Settings {
       sensitivity: typeof o.sensitivity === "number" && o.sensitivity >= 0.25 && o.sensitivity <= 3 ? o.sensitivity : DEFAULT_SETTINGS.sensitivity,
       invertY: typeof o.invertY === "boolean" ? o.invertY : DEFAULT_SETTINGS.invertY,
       deadzone: typeof o.deadzone === "number" && o.deadzone >= 0 && o.deadzone <= 0.5 ? o.deadzone : DEFAULT_SETTINGS.deadzone,
+      volume: share(o.volume, DEFAULT_SETTINGS.volume),
+      ambience: share(o.ambience, DEFAULT_SETTINGS.ambience),
+      soundAway: typeof o.soundAway === "boolean" ? o.soundAway : DEFAULT_SETTINGS.soundAway,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

@@ -117,4 +117,32 @@ describe("the menu model", () => {
     m.setSlider(slider, slider.slider!.max);
     expect(m.focused()).toBe(slider);
   });
+
+  it("ticks as you move, and says when you've chosen or gone back: nothing for a slider's drag, or a button already lit", () => {
+    const m = createMenuModel(), heard: string[] = [];
+    addOptions(m, settings(), () => {}, () => {});
+    m.onSound((s) => heard.push(s));
+    m.open();
+    m.move(1);
+    m.choose();
+    m.back();
+    m.focusAt(0);
+    m.focusAt(1);
+    m.close();
+    expect(heard).toEqual(["choose", "tick", "choose", "back", "tick", "back"]);
+  });
+
+  it("has the volume, the ambience and whether it's heard from behind another window", () => {
+    const s = { ...(settings() as object), volume: 0.8, ambience: 1, soundAway: false } as unknown as { volume: number; ambience: number; soundAway: boolean };
+    const m = createMenuModel();
+    addOptions(m, s as never, () => {}, () => {});
+    m.open();
+    m.move(1);
+    m.choose();
+    const item = (label: string) => m.current()!.items.find((i) => i.text().startsWith(label))!;
+    m.setSlider(item("Volume"), 0.25);
+    m.setSlider(item("Weather and wildlife"), 0.5);
+    m.press(item("Sound in the background"));
+    expect(s).toMatchObject({ volume: 0.25, ambience: 0.5, soundAway: true });
+  });
 });

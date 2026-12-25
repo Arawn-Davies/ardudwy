@@ -7,73 +7,9 @@
  * Audio's), and gains moved by set / linear / exponential steps.
  */
 
-/** Samples a second the effects are rendered at. */
-export const SAMPLE_RATE = 22050;
+import { SAMPLE_RATE, biquad, mixIn, noise, param } from "./dsp.ts";
 
-type Step = { at: number; value: number; kind: "set" | "linear" | "exp" };
-
-/** A value moved over time as a Web Audio AudioParam is: set, ramped in a straight line, or exponentially. */
-function param(initial: number, steps: Step[]): (t: number) => number {
-  const s = [...steps].sort((a, b) => a.at - b.at);
-  return (t) => {
-    let v = initial;
-    let from = { at: 0, value: initial };
-    for (const st of s) {
-      if (t < st.at) {
-        // ramping towards this step
-        if (st.kind === "set") return v;
-        const f = (t - from.at) / Math.max(1e-9, st.at - from.at);
-        if (st.kind === "linear") return from.value + (st.value - from.value) * f;
-        const a = Math.max(1e-6, from.value), b = Math.max(1e-6, st.value);
-        return a * Math.pow(b / a, f);
-      }
-      v = st.value;
-      from = { at: st.at, value: st.value };
-    }
-    return v;
-  };
-}
-
-type FilterKind = "highpass" | "bandpass";
-
-/** A biquad filter (as Web Audio's), its frequency perhaps moving: filters `x` in place. */
-function biquad(x: Float32Array, kind: FilterKind, freq: (t: number) => number, q: number, start = 0): void {
-  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-  let b0 = 0, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
-  for (let i = 0; i < x.length; i++) {
-    if (i % 32 === 0) {
-      const w = (2 * Math.PI * Math.min(freq(start + i / SAMPLE_RATE), SAMPLE_RATE * 0.49)) / SAMPLE_RATE;
-      const cw = Math.cos(w), sw = Math.sin(w);
-      const alpha = sw / (2 * q);
-      const a0 = 1 + alpha;
-      if (kind === "highpass") {
-        b0 = (1 + cw) / 2 / a0;
-        b1 = -(1 + cw) / a0;
-        b2 = (1 + cw) / 2 / a0;
-      } else {
-        b0 = alpha / a0;
-        b1 = 0;
-        b2 = -alpha / a0;
-      }
-      a1 = (-2 * cw) / a0;
-      a2 = (1 - alpha) / a0;
-    }
-    const y = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-    x2 = x1;
-    x1 = x[i];
-    y2 = y1;
-    y1 = y;
-    x[i] = y;
-  }
-}
-
-const noise = (n: number, rand: () => number) => Float32Array.from({ length: n }, () => rand() * 2 - 1);
-
-/** Add `src` (starting `at` seconds in, each sample times `gain(t)` for t since the sound began) into `out`. */
-function mixIn(out: Float32Array, src: Float32Array, at: number, gain: (t: number) => number): void {
-  const o = Math.round(at * SAMPLE_RATE);
-  for (let i = 0; i < src.length && o + i < out.length; i++) if (o + i >= 0) out[o + i] += src[i] * gain((o + i) / SAMPLE_RATE);
-}
+export { SAMPLE_RATE };
 
 /** A glass hitting a stone floor: a bright crack and tinkling shards. */
 export function renderSmash(rand: () => number = Math.random): Float32Array {

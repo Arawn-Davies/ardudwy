@@ -394,6 +394,17 @@ The pause menu's Video Settings have five presets: ultra low, low, medium, high 
 - **Out of memory.** If the graphics run out of memory, the game drops to the next lighter preset by
   itself.
 
+## Sound
+
+You hear the place: the wind, louder in a storm and on the tops, the rain, and the sea as you near the shore; birds by
+day, owls by night, gulls on the coast and sheep in the fields (on the web, where they're drawn). Your footsteps change
+with the ground. Cars rev and change gear, tyres hiss, skid and crunch on the rough, and traffic, trains, buses and
+aircraft get louder as they come near and drop in pitch as they pass. Guns, blows, crashes and explosions come from where
+they happen, late if they're far away, and everything's muffled from indoors. H sounds your horn.
+
+Options has the volume, a separate one for the weather and wildlife, and whether you still hear the game with another
+window in front (off to begin with). In a browser there's no sound until you first press a key, click or tap.
+
 ## Language
 
 Options → Language · Iaith switches the interface between English and Welsh (Cymraeg): the menus,

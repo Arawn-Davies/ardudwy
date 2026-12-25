@@ -2,6 +2,7 @@
 #include "gl.h"
 #include "files.h"
 #include "json.hpp"
+#include "mixer.h"
 
 #include <algorithm>
 #include <iterator>
@@ -256,7 +257,7 @@ App::App(const AppConfig& cfg) {
     }
   }
   askText_ = cfg.askText;
-  playSound_ = cfg.playSound;
+  playVoices_ = cfg.playVoices;
   pendingCommands_ = cfg.commands;
   stage(1.f);
   std::printf("world: read in %.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
@@ -805,15 +806,6 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       pendingCommands_.clear();
     }
     consoleFor_ = std::max(0.0f, consoleFor_ - dt);
-    // the sound effects the game asked for
-    if (const std::string snd = script_->takeSounds(); !snd.empty() && playSound_) {
-      size_t a = 0;
-      while (a <= snd.size()) {
-        const size_t b = std::min(snd.find(',', a), snd.size());
-        if (b > a) playSound_(snd.substr(a, b - a));
-        a = b + 1;
-      }
-    }
     saveAge_ += dt;
     if (saveAge_ > 2) {
       script_->saveGame();
@@ -846,6 +838,17 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     f3 = Clock::now();
   } else
     f1 = f2 = f3 = Clock::now();
+  // what's sounding now (with the menu up, only its own)
+  if (playVoices_) {
+    const std::vector<float> voices = script_->soundFrame(std::min(dt, 0.1f), menu_.open, pad.away);
+    playVoices_(voices.data(), voices.size() / kVoiceNumbers);
+    soundMs_ += std::chrono::duration<double, std::milli>(Clock::now() - f3).count();
+    if (++soundFrames_ == 1800) {
+      std::printf("sound: %.2f ms a frame\n", soundMs_ / soundFrames_);
+      soundMs_ = 0;
+      soundFrames_ = 0;
+    }
+  }
   // Altitude above local terrain, not sea level. Ease changes over ridges.
   const float clearance = view_.camY - floorAt(view_.camX, view_.camZ);
   // Ignore menu edits and isolated stalls. Recover more slowly than we

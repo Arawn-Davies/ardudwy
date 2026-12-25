@@ -44,8 +44,8 @@ struct AppConfig {
   std::function<std::string(const std::string& header)> askText;
   /** Console lines run once the game's up (for testing on the desktop: --command). */
   std::vector<std::string> commands;
-  /** Plays a sound effect by name (the shell's audio). */
-  std::function<void(const std::string&)> playSound;            // --lang given: it, not the one kept
+  /** Told every frame what should be sounding: `count` voices (mixer.h), for the shell's audio. */
+  std::function<void(const float* voices, size_t count)> playVoices;            // --lang given: it, not the one kept
   /** Told how far the start has got (0 to 1) and the splash's line, to show it: the shell redraws the splash. */
   std::function<void(float, const std::string&)> progress;
 };
@@ -251,7 +251,7 @@ class App {
   int moversAdded_ = 0;        // and how many shapes were new
   float perfAge_ = 0;  // seconds of lightning's flash left
   std::function<std::string(const std::string&)> askText_;
-  std::function<void(const std::string&)> playSound_;
+  std::function<void(const float*, size_t)> playVoices_;
   std::vector<std::string> pendingCommands_;
   std::string consoleOut_;  // what the last console line said back, shown a while
   float consoleFor_ = 0;
@@ -278,4 +278,6 @@ class App {
   double townMs_ = 0;  // what the people and traffic cost (logged every 600 frames)
   double townUploadMs_ = 0;
   int townFrames_ = 0;
+  double soundMs_ = 0;  // and the sound's
+  int soundFrames_ = 0;
 };

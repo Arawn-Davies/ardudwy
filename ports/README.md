@@ -17,7 +17,8 @@ Leicestershire are drawn, walked, flown and mapped together (see [One map](#one-
 | The scenery `main.ts` builds (railway, platforms, lamps, clutter, bus stops, signs) | captured from a dev build in headless Chrome by `ports/capture.sh` | baked in with the world |
 | The rules: everything that plays | `src/` (TypeScript), entered through `src/shared/port.ts` | the web game directly; each port runs them as one bundle (`ports/build/logic.js`) in [QuickJS](https://github.com/quickjs-ng/quickjs) |
 | The look: colours, sea level, the fog's GLSL | `src/shared/look.ts`, `src/world/fog.ts` | the web game imports them; the ports read them from the bundle |
-| The sound effects | `src/audio/synth.ts` | the web game renders them live; the build renders takes for the ports (`ports/core/js/sounds.ts`) |
+| The sounds, and which are heard when | `src/audio/` | the web game makes them as it runs; the build writes them out for the ports (`ports/core/js/sounds.ts`) |
+| Mixing them | `ports/core/src/mixer.cpp` (its tests: `ports/core/test/run.sh`) | every native port |
 | Loading, meshes, drawing (OpenGL ES 3.0), streaming, the HUD | `ports/core/` (C++) | every native port |
 | Window, GL context, controller, audio, clock | `ports/sdl/` (SDL2) | every native port |
 | Packaging | `ports/switch/`, `ports/desktop/`, `ports/xbox/` | one per platform: the only code that differs |
@@ -27,7 +28,7 @@ both versions use (the traffic, the trains, the airport, the menus, God Mode, th
 service, the disasters, the explosions, the map markers, saving, the fog, the sound). The rules are
 tested once, by the web game's tests (`npm test`). Adding a rule to a port means exporting it through
 `src/shared/port.ts`, not rewriting it in C++. C++ only does what JavaScript can't do there: the GPU,
-the files, the controller and the audio.
+the files, the controller and mixing the sound.
 
 OpenGL ES 3.0 runs on all of them: the Switch (Mesa), Linux and macOS desktops, and the Xbox and
 Windows through ANGLE (ES on Direct3D).
