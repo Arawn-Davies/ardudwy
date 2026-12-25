@@ -248,3 +248,16 @@ export function holdClear(pivot: V3, wanted: V3, reach: number, probe: Probe, dt
   }
   return { ...p, reach: out, close: near < CLOSE || out < 1 || seen < 1 };
 }
+
+/** How near your middle (metres, across) the camera is in you, or right up against the back of your head; and how far
+ * it goes before it's out again. */
+const IN_YOU = 0.55, OUT_OF_YOU = 0.7;
+
+/**
+ * Whether the camera, drawn in as far as it goes (your back to a wall), is where you are, your feet at `feet`: you're
+ * not drawn then, and it looks out as from your own eyes. `was`: last frame's answer.
+ */
+export function insideYou(camera: V3, feet: V3, was: boolean): boolean {
+  const up = camera.y - feet.y;
+  return up > -0.1 && up < 2.1 && Math.hypot(camera.x - feet.x, camera.z - feet.z) < (was ? OUT_OF_YOU : IN_YOU);
+}

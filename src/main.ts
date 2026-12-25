@@ -121,7 +121,7 @@ import { type Railway, type Train, hasRailway, parseRailway, trimRailway } from 
 import { type AwayRailway, awayRailway, platformMesh, stationThings } from "./world/stations";
 import { trackGeometry } from "./world/trackMesh";
 import { CAR_LENGTH, type RunningTrain, besideCar, carBeside, createTrainService } from "./world/trainService";
-import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear } from "./camera/clearView";
+import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear, insideYou } from "./camera/clearView";
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "./world/carriage";
 import { createPassengers } from "./world/passengers";
 import { signBoard } from "./world/signBoard";
@@ -427,6 +427,7 @@ async function start(): Promise<void> {
   const {boat:boatZoom,flight:flightZoom} = vehicleZoom();
   let boatReach = 1; // how far out its camera is (drawn in by what's behind it)
   let planeTight = false; // (something right by it)
+  let inYou = false; // on foot, the camera drawn in to where you are: you're not drawn (camera/clearView.ts)
   let planeReach = 1; // how far out the plane's chase camera is, of its full distance (drawn in by a hangar behind it)
   let airTops: TopIndex | undefined;
   let spans: Spans = new Map(); // the buildings' and the castle's blocks: each one's bottom and top
@@ -3968,6 +3969,9 @@ async function start(): Promise<void> {
     const carY=carMesh.position.y, footY=figure.position.y;
     carShade(carMesh,world.floorHeight,!cycling,roadIndex,carBody.scale);
     footShade(figure,world.floorHeight,controls.mode()==="walk" && !controls.swimming(),roadIndex);
+    // your back to a wall, the camera's where you are: it looks out as from your own eyes, for this picture
+    inYou = figure.visible && controls.mode() === "walk" && insideYou(camera.position, figure.position, inYou);
+    if (inYou) figure.visible = false;
     const preview = portrait();
     for (const g of [player.group, driver.group, mannequin]) (g.userData.drape as (() => boolean) | undefined)?.();
     if (preview) {
@@ -4009,6 +4013,7 @@ async function start(): Promise<void> {
     }
     carMesh.position.y=carY;
     figure.position.y=footY;
+    if (inYou) figure.visible = true;
     frames++;
     if (now - windowStart >= 500) {
       const ms = (now - windowStart) / frames;
