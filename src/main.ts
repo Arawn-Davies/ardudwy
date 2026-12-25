@@ -2857,6 +2857,7 @@ async function start(): Promise<void> {
       renderer,
       figures,
       camera,
+      sound: speakers.state,
       buildings: () => world.buildings,
       habit: () => habit,
       wallet: () => wallet,

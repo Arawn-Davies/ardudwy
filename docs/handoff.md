@@ -143,8 +143,8 @@ and named residents.
    across its roads again (`ports/INCREMENTAL.md`).
 3. **Bake Gogledd Cymru again** with today's code (Leicestershire was rebuilt and baked on 2026-12-25).
 4. **The joined map on the Switch,** and rules by place.
-5. **Sound** (`docs/superpowers/specs/2026-12-24-audio-design.md`): engines, footsteps, weather and music. Only two
-   effects exist today.
+5. **More sound** (`docs/superpowers/specs/2026-12-24-audio-design.md`): the effects are in, all made in code. Still to
+   come: recordings where those sound like toys, music, the car radio and voices.
 6. **Volumetric clouds** (the one-map design's last section).
 7. **The Switch on a console:** measure, then fix what that shows.
 

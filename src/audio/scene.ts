@@ -295,16 +295,19 @@ export function createSoundScene(o: { max?: number; rand?: () => number } = {}) 
     if (w.indoors && w.pub) hum("babble", "babble", undefined, 1);
 
     // ---- the sea: how far off the shore is, asked of the ground a spot at a time ----
+    const under = (x: number, z: number) => w.ground(x, z) < w.sea - 0.2;
+    const atSea = under(w.ears.x, w.ears.z);
     for (let k = 0; k < 2; k++) {
       const ring = [25, 60, 120, 200, 320, 480][Math.floor(probe / 12) % 6], a = ((probe % 12) / 12) * 2 * Math.PI;
-      if (w.ground(w.ears.x + Math.cos(a) * ring, w.ears.z + Math.sin(a) * ring) < w.sea - 0.2) nearest = Math.min(nearest, ring);
+      if (under(w.ears.x + Math.cos(a) * ring, w.ears.z + Math.sin(a) * ring) !== atSea) nearest = Math.min(nearest, ring);
       if (++probe % 72 === 0) (shore = nearest), (nearest = Infinity);
       else if (nearest < shore) shore = nearest; // (nearer than was thought: at once; further, once it's looked all round)
     }
     const up = Math.max(0, w.ears.y - w.sea - 30);
-    const surf = shore === Infinity ? 0 : clamp(1.05 - shore / 520, 0, 1) ** 1.6 * clamp(1 - up / 250, 0, 1);
+    const breaking = shore === Infinity ? 0 : clamp(1.05 - shore / 520, 0, 1) ** 1.6;
+    const surf = Math.max(breaking, atSea ? 0.25 : 0) * clamp(1 - up / 250, 0, 1); // (out in the open, only the lap of it)
     seaNow += (surf - seaNow) * Math.min(1, dt * 1.5);
-    if (seaNow > 0.005) hum("sea", "sea", undefined, seaNow * (roofed ? 0.3 : 1) * (0.75 + 0.35 * w.wind + 0.3 * w.rain), 1, { cut: shelter ? WALL : OPEN * Math.exp(-Math.min(shore, 600) / 260) });
+    if (seaNow > 0.005) hum("sea", "sea", undefined, seaNow * (roofed ? 0.3 : 1) * (0.75 + 0.35 * w.wind + 0.3 * w.rain), 1, { cut: shelter ? WALL : OPEN * Math.exp(-Math.min(shore, 480) / 260) });
 
     // ---- what lives about: now and then, from somewhere near ----
     if (shelter || w.rain > 0.5 || high > 0.75) return;
@@ -315,8 +318,9 @@ export function createSoundScene(o: { max?: number; rand?: () => number } = {}) 
     };
     const low = w.ears.y - Math.max(w.sea, w.ground(w.ears.x, w.ears.z)) < 40; // (not from an aeroplane)
     if (!low) return;
-    if (day && (bird -= dt) <= 0) (bird = (dawn ? 0.6 : 1.8) + rand() * (dawn ? 2.5 : 7)), self.play("bird", from(8, 45, 5), { gain: 0.6 + 0.4 * rand() });
-    if (!day && (owl -= dt) <= 0) (owl = 14 + rand() * 40), self.play("owl", from(30, 130, 8));
+    const onLand = (name: SoundName, at: At, gain: number) => under(at.x, at.z) || self.play(name, at, { gain }); // (in a tree)
+    if (day && (bird -= dt) <= 0) (bird = (dawn ? 0.6 : 1.8) + rand() * (dawn ? 2.5 : 7)), onLand("bird", from(8, 45, 5), 0.6 + 0.4 * rand());
+    if (!day && (owl -= dt) <= 0) (owl = 14 + rand() * 40), onLand("owl", from(30, 130, 8), 1);
     if (day && shore < 500 && (gull -= dt) <= 0) (gull = 4 + rand() * 12), self.play("gull", from(20, 110, 18));
     if (w.sheep?.length && (bleat -= dt) <= 0) {
       bleat = 2.5 + rand() * 7;

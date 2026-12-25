@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { SOUNDS, TAKES, lasts, takeNumber } from "./catalogue";
+import { SOUNDS, SOUND_NAMES, type SoundName, TAKES, lasts, takeNumber } from "./catalogue";
 import { SAMPLE_RATE } from "./dsp";
 import { renderTake } from "./render";
 
@@ -54,4 +54,15 @@ describe("the sounds made in code", () => {
   test("the takes are numbered in one order", () => {
     TAKES.forEach((t, i) => expect(takeNumber(t.name, t.take)).toBe(i));
   });
+});
+
+test("nothing's lost beside your engine: every sound's loudest tenth of a second is within reach of it", () => {
+  const loudest = (name: SoundName) => {
+    const x = renderTake(name, 0), n = SAMPLE_RATE / 10;
+    let most = 0;
+    for (let k = 0; k < x.length; k += n) most = Math.max(most, Math.sqrt(x.slice(k, k + n).reduce((s, v) => s + v * v, 0) / n));
+    return 20 * Math.log10(most * SOUNDS[name].gain);
+  };
+  const engine = loudest("engine-idle");
+  expect(SOUND_NAMES.filter((n) => loudest(n) < engine - 9)).toEqual([]);
 });

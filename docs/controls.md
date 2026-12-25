@@ -109,7 +109,7 @@ was, even in mid-air (and you fall from there).
 ## The pause menu
 
 Esc (Menu on a controller) pauses and opens it: Back to Game, New Game, Save Game, Load Game, Character, Garage & boot,
-Options (controller settings, language and Video Settings), God Mode, Controls, and About & Credits. Esc (B) goes back a page; the D-pad moves
+Options (controller settings, sound, language and Video Settings), God Mode, Controls, and About & Credits. Esc (B) goes back a page; the D-pad moves
 between buttons, left and right change a slider or step a choice (Weather, Wanted level...), A
 presses.
 

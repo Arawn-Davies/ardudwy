@@ -45,12 +45,15 @@ export function createSoundPlayer(o: { ahead: boolean }) {
       }
       // (several loud things at once are held down, not cut off)
       const limit = ctx.createDynamicsCompressor();
-      limit.threshold.value = -10;
-      limit.knee.value = 8;
-      limit.ratio.value = 8;
-      limit.attack.value = 0.003;
-      limit.release.value = 0.18;
-      limit.connect(ctx.destination);
+      limit.threshold.value = -4;
+      limit.knee.value = 2;
+      limit.ratio.value = 20;
+      limit.attack.value = 0.002;
+      limit.release.value = 0.2;
+      // (a browser's compressor turns everything up to make up for what it holds down: put back)
+      const even = ctx.createGain();
+      even.gain.value = 0.77;
+      limit.connect(even).connect(ctx.destination);
       out = limit;
       try {
         worker = new Worker(new URL("./soundWorker.ts", import.meta.url), { type: "module" });

@@ -288,6 +288,10 @@ describe("the place", () => {
     expect(settled({ ground: shore(20) }, "sea")).toBeGreaterThan(settled({ ground: shore(250) }, "sea"));
     expect(settled({ ground: shore(250) }, "sea")).toBeGreaterThan(0);
     expect(settled({}, "sea")).toBe(0);
+    // it breaks on the shore: out in the open there's only the lap of it
+    const open = settled({ ground: () => -9 }, "sea");
+    expect(open).toBeGreaterThan(0);
+    expect(open).toBeLessThan(settled({ ground: shore(20) }, "sea") / 2);
   });
 
   test("rain by how hard it's raining, the wind up in a storm and on the tops", () => {
@@ -310,6 +314,9 @@ describe("the place", () => {
     expect(heardOver({ rain: 1 })).not.toContain("bird");
     expect(heardOver({ ground: (_x, z) => (z < -60 ? -5 : 4) })).toContain("gull");
     expect(heardOver({})).not.toContain("gull");
+    // out at sea there's no tree for a robin or an owl
+    expect(heardOver({ ground: () => -9 })).not.toContain("bird");
+    expect(heardOver({ ground: () => -9, minutes: 60 })).not.toContain("owl");
     expect(heardOver({ sheep: [{ x: 20, z: 5 }] })).toContain("sheep");
     expect(heardOver({})).not.toContain("sheep");
   });

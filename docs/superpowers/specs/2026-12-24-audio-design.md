@@ -1,13 +1,22 @@
 # Sound: effects, ambience and music
 
-Status, 2026-12-25: still a plan. Nothing here is built yet beyond what "Today" lists.
+Status, 2026-12-25: the effects are built, on the web and natively (stages 1 to 5 below), every one of them made in
+code. No recordings are used yet, so there's no `audio/sources.toml`. Music, the radio and voices haven't been started.
 
 ## Today
 
-Two sounds exist: a glass smashing and a pub cheering, both made in code (`src/audio/synth.ts`). The web game
-plays them through Web Audio (`src/ui/sound.ts`); the native game renders them to 22 kHz mono files at build time
-and mixes up to eight at once with no position, volume or loops (`ports/sdl/audio.cpp`). There's no engine, no
-footsteps, no weather, no guns, no music and no volume setting.
+- `src/audio/catalogue.ts` lists the sounds, `render.ts` makes them (32 kHz mono, 117 takes, 23 MB in memory),
+  `scene.ts` decides what's sounding and `hear.ts` turns the game's state into what the scene needs. Both games use
+  all four.
+- The web plays them with `src/ui/sound.ts`, and a worker makes them. The build writes them to `sounds.pcm` for the native
+  game (`ports/core/js/sounds.ts`), whose mixer is `ports/core/src/mixer.cpp`; `ports/core/test/run.sh` tests it.
+- It took 0.17 to 0.25 ms a frame in the native game on an M-series Mac. The Switch hasn't been measured.
+
+Left out so far, of what's listed under "What makes a sound": ricochets, shouts and police radio, rivers, church bells,
+dogs and cattle, buses' doors and air brakes, the train's horn, blocked drivers' horns, the echo of a room, and
+captions.
+
+Before this, two sounds existed: a glass smashing and a pub cheering.
 
 ## Goals
 
@@ -44,7 +53,7 @@ crowds, sirens, thunder, grunts and shouts, instruments.
    found documents it on the Switch, so it isn't the first choice.
 5. **Music and long ambiences** are streamed from disk, not held in memory.
 
-Limits: 32 voices on the Switch, 64 elsewhere, the quietest dropped first; 32 MB of effects in memory; under 1 ms a
+Limits: 48 voices everywhere (the plan was 32 on the Switch and 64 elsewhere), the quietest dropped first; 32 MB of effects in memory; under 1 ms a
 frame on the game's thread; everything together under 150 MB installed.
 
 ## What makes a sound
@@ -87,7 +96,8 @@ Downloads are cached and offline builds work from the cache, like the building p
 
 ## Settings
 
-Volumes for everything, effects, ambience, music and voices; the radio's station at the start; sound off when the
+Built: the volume, the weather and wildlife's own volume, and sound in the background (off to begin with). Planned:
+volumes for everything, effects, ambience, music and voices; the radio's station at the start; sound off when the
 window isn't in front (on to begin with); captions for sounds that matter (siren behind you, train coming), in both
 languages.
 

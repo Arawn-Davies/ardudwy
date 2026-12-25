@@ -23,7 +23,7 @@ void Mixer::want(const float* numbers, size_t count) {
     const int take = int(a.take), id = int(a.id);
     if (a.take < 0 || take >= int(takes_.size()) || takes_[size_t(take)].size() < 2) continue;
     asked.push_back(id);
-    const float side = (std::clamp(a.pan, -1.f, 1.f) + 1) * kPi / 4, gain = std::clamp(a.gain, 0.f, 1.f);
+    const float side = (std::clamp(a.pan, -1.f, 1.f) + 1) * kPi / 4, gain = std::clamp(a.gain, 0.f, 4.f);
     const float left = gain * std::cos(side), right = gain * std::sin(side);
     const float rate = std::clamp(a.rate, 0.05f, 8.f), cut = std::clamp(a.cut, 40.f, 20000.f);
     const auto v = std::find_if(voices_.begin(), voices_.end(), [id](const Voice& o) { return o.id == id && !o.going; });
