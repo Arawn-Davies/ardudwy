@@ -168,3 +168,15 @@ test("the far level is built only within its range of you (the rest is the backd
   expect(world.group.getObjectByName("tile:1000_0:far")!.visible).toBe(false); // (its 4 m held: hidden under it)
   expect(world.group.getObjectByName("tile:0_0:far")).toBeUndefined();
 });
+
+test("at half the render distance, the far ground's held half as far round you (a phone's memory); past the usual, no further", async () => {
+  const at = (distance: number) => loadWorld(far, "world/", farFetch([]), { x: 0, z: 0 }, { sectorRadius: 0, farRange: 6000, distance });
+  const half = await at(0.5);
+  expect(half.group.getObjectByName("tile:0_0:far")).toBeDefined();
+  expect(half.group.getObjectByName("tile:1000_0:far")).toBeUndefined(); // (4 km off: past 3)
+  expect((await at(1)).group.getObjectByName("tile:1000_0:far")).toBeDefined();
+  expect((await at(1.5)).group.getObjectByName("tile:1000_0:far")).toBeDefined();
+  // the setting turned up as you play: the rest comes, without a step taken
+  half.update(0, 0, 1);
+  expect(half.group.getObjectByName("tile:1000_0:far")).toBeDefined();
+});

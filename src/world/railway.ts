@@ -168,22 +168,33 @@ const PLATFORM_EDGE = 1.45;
  */
 export function clearOfTrack(platform: number[], line: number[], width = PLATFORM_WIDTH): number[] {
   const want = PLATFORM_EDGE + width / 2;
+  // (one answer made, at the end: a new one at every nearer stretch, for every platform against the whole railway, was
+  // 4 GB thrown away as the game loaded, and a phone's browser closed it)
   const nearest = (x: number, z: number) => {
-    let best = { d: Infinity, qx: 0, qz: 0, nx: 0, nz: 0, side: 0 };
+    let bestD = Infinity, bx = 0, bz = 0, bnx = 0, bnz = 0, side = 0;
+    let least = Infinity; // (squared, a hair over: what can't be nearer goes no further)
     for (let i = 0; i + 3 < line.length; i += 2) {
       const ax = line[i], az = line[i + 1], dx = line[i + 2] - ax, dz = line[i + 3] - az;
       const len2 = dx * dx + dz * dz;
       if (len2 < 1e-9) continue;
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2));
       const qx = ax + t * dx, qz = az + t * dz;
-      const d = Math.hypot(x - qx, z - qz);
-      if (d < best.d) {
+      const ex = x - qx, ez = z - qz;
+      if (ex * ex + ez * ez > least) continue;
+      const d = Math.hypot(ex, ez);
+      if (d < bestD) {
         const len = Math.sqrt(len2);
         const nx = -dz / len, nz = dx / len; // (the line's left-hand normal)
-        best = { d, qx, qz, nx, nz, side: (x - qx) * nx + (z - qz) * nz };
+        least = d * d * (1 + 1e-9);
+        bestD = d;
+        bx = qx;
+        bz = qz;
+        bnx = nx;
+        bnz = nz;
+        side = ex * nx + ez * nz;
       }
     }
-    return best;
+    return { d: bestD, qx: bx, qz: bz, nx: bnx, nz: bnz, side };
   };
   // which side of the line the platform is on, by its points as a whole
   let side = 0;

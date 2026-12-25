@@ -17,6 +17,11 @@ type Placed = { x0: number; z0: number; /** pixels a metre */ scale: number; wid
 /** Some rows of region `world`'s picture (from its row `row`), made ready to lie beside the others'. `clip`: only its
  * own ground kept (round it, its picture has sea or bare land where another's ground is). */
 export function ownGround(d: Uint8ClampedArray, { x0, z0, scale, width }: Placed, row: number, world: number, worldAt: WorldAt, clip: boolean): void {
+  // (no arrays made in here: it's asked of every pixel, and they were 3 GB thrown away as the game loaded)
+  const others = (x: number, z: number) => {
+    const there = worldAt(x, z);
+    return there >= 0 && there !== world;
+  };
   for (let i = 0; i < d.length; i += 4) {
     const x = x0 + (((i / 4) % width) + 0.5) / scale, z = z0 + (row + Math.floor(i / 4 / width) + 0.5) / scale;
     if (clip && worldAt(x, z) !== world) {
@@ -27,12 +32,10 @@ export function ownGround(d: Uint8ClampedArray, { x0, z0, scale, width }: Placed
     // lie alike and a line of it showed between them)
     const near = isSea(d, i) ? 1 / scale : d[i] === COAST[0] && d[i + 1] === COAST[1] && d[i + 2] === COAST[2] ? NEAR : 0;
     if (!near) continue;
-    for (const [dx, dz] of [[0, 0], [-near, 0], [near, 0], [0, -near], [0, near]]) {
-      const there = worldAt(x + dx, z + dz);
-      if (there < 0 || there === world) continue;
-      [d[i], d[i + 1], d[i + 2]] = LAND;
-      break;
-    }
+    if (!others(x, z) && !others(x - near, z) && !others(x + near, z) && !others(x, z - near) && !others(x, z + near)) continue;
+    d[i] = LAND[0];
+    d[i + 1] = LAND[1];
+    d[i + 2] = LAND[2];
   }
 }
 

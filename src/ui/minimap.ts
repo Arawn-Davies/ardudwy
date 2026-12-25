@@ -329,6 +329,8 @@ export function createMinimap(base: {
   /** Each region's map picture (the bake's map.png) and the box of ground it's of: drawn under all, once loaded, if
    * they fit. */
   pictures?: { url: string; extent: { x0: number; z0: number; x1: number; z1: number } }[];
+  /** When to load them, if not at once: they're the biggest pictures there are, and the world's own loading comes first. */
+  picturesAfter?: Promise<void>;
   /** Whose ground a place is on, on a map of several regions: a picture's number, or -1. */
   worldAt?: WorldAt;
 }) {
@@ -422,20 +424,20 @@ export function createMinimap(base: {
   // the whole region (the web game holds only the part round you): the bake's picture of it, the same as the
   // native ports' map, put in under everything once it's loaded (if there is one, of this world)
   if (pictures.length) {
-    const loaded = pictures.map(
-      ({ url, extent }) =>
-        new Promise<HTMLImageElement | undefined>((done) => {
-          const img = new Image();
-          img.onload = () => {
-            const fits = mapImageFits(img, extent);
-            if (!fits) console.warn(`${url}: ${img.width} x ${img.height} isn't of the world here: not used`);
-            done(fits ? img : undefined);
-          };
-          img.onerror = () => done(undefined); // (not baked yet)
-          img.src = url;
-        }),
-    );
-    void Promise.all(loaded).then(async (images) => {
+    const load = ({ url, extent }: (typeof pictures)[number]) =>
+      new Promise<HTMLImageElement | undefined>((done) => {
+        const img = new Image();
+        img.onload = () => {
+          const fits = mapImageFits(img, extent);
+          if (!fits) console.warn(`${url}: ${img.width} x ${img.height} isn't of the world here: not used`);
+          done(fits ? img : undefined);
+        };
+        img.onerror = () => done(undefined); // (not baked yet)
+        img.src = url;
+      });
+    void (async () => {
+      await base.picturesAfter;
+      const images = await Promise.all(pictures.map(load));
       if (images.includes(undefined)) paintSea();
       for (const [k, img] of images.entries())
         if (img && base.worldAt && pictures.length > 1) {
@@ -444,7 +446,7 @@ export function createMinimap(base: {
           if (!k && extent.x0 === x0) seaBelow(b, (extent.z1 - z0) * BAKE, (extent.x1 - x0) * BAKE);
         } else if (img) b.drawImage(img, 0, 0);
       plainEdges(b);
-    });
+    })();
   } else setTimeout(paintSea, 0);
 
   const el = document.createElement("canvas");

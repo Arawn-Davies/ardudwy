@@ -144,7 +144,7 @@ export function startingGraphics(userAgent: string, deviceMemory: number | undef
   return { ...preset, resolution: 1, surfaces: "photos", antialias: 2, skyLight: true, adaptive: true };
 }
 
-const PHONES_KEY = "ardudwy-graphics-phones";
+const PHONES_KEY = "ardudwy-graphics-phones-2"; // (2: the first sharp start was too much for an iPhone, which put itself back on ultra low)
 
 /**
  * Earlier versions saved the starting preset as soon as the game opened, so a phone or tablet that's been here before

@@ -436,7 +436,10 @@ export function* gateAdderJob(roads: { kind: string; width: number; points: numb
   const roadDist = (x: number, z: number) => {
     let best = Infinity;
     const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
-    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) for (const [px, pz] of grid.get(cellKey(i, j)) ?? []) best = Math.min(best, Math.hypot(px - x, pz - z));
+    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) {
+      const near = grid.get(cellKey(i, j)); // (gone through by number: asked of every field's edge, 2 m at a time)
+      if (near) for (let k = 0; k < near.length; k++) best = Math.min(best, Math.hypot(near[k][0] - x, near[k][1] - z));
+    }
     return best;
   };
   return (b: Barrier, out: Barrier[]) => {
