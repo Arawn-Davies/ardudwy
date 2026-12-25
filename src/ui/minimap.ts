@@ -1,7 +1,7 @@
 import { type WorldAt, drawRegion, plainEdges, seaBelow } from "./joinedPicture";
+import { GROUND_CELL, SHAPES_BELOW, groundCells, paintShapes } from "./mapShapes";
 import { MAP_STYLE } from "./mapStyle";
 import { placeRank, placeReach, placeStyle } from "../world/districts";
-import { boundsOf, spatialCells } from "../world/spatialCells";
 import { labelRoads, localRoads } from "./roadLabels";
 import { distanceText, edgePin } from "./waypoint";
 import { searchPlaces } from "./placeSearch";
@@ -181,16 +181,14 @@ const RANGE = 400; // metres across
 /** The large map's zoom: metres across, from a single street to the whole coast. */
 export const BIG_RANGE_MIN = 200;
 export const BIG_RANGE_MAX = resolvedLook(region()).mapRange; // (the region's: the whole coast)
-/** Closer in than this the map is drawn afresh from the roads and buildings themselves, so each house is sharp. */
-export const BIG_DETAIL_BELOW = 900;
 const BIG_RANGE_START = 1800;
 
 /** How far across to show a place that's been searched for: its streets, where they're loaded (they're only drawn from
- * the roads near you); further off, just far enough out for the whole map's picture. */
+ * the roads near you); further off, where the whole map's picture starts. */
 export function foundRange(roads: Parameters<typeof localRoads>[0], p: { x: number; z: number }): number {
   // (localRoads is a cheap first pass: it can hand back roads further off)
   const near = (pts: number[]) => pts.some((x, i) => i % 2 === 0 && Math.abs(x - p.x) < 500 && Math.abs(pts[i + 1] - p.z) < 500);
-  return localRoads(roads, p.x, p.z, 225).some((r) => near(r.points)) ? 450 : BIG_DETAIL_BELOW;
+  return localRoads(roads, p.x, p.z, 225).some((r) => near(r.points)) ? 450 : SHAPES_BELOW;
 }
 
 /** One step of zoom: in (dir > 0) or out (dir < 0), within the limits. */
@@ -288,6 +286,27 @@ export function airfieldMap(af: { runways: { points: number[]; width: number }[]
   };
 }
 
+/** The land, the sea and the coast between them (seaMap.ts) as a picture, a pixel to a cell. */
+function groundPicture(cells: Uint8Array, cols: number, rows: number): HTMLCanvasElement {
+  const grid = document.createElement("canvas");
+  grid.width = cols;
+  grid.height = rows;
+  const g = grid.getContext("2d")!;
+  const data = g.createImageData(cols, rows);
+  const colour = (hex: string) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16), 255];
+  const water = colour(MAP_STYLE.water), coast = colour(MAP_STYLE.coast), land = colour(MAP_STYLE.land);
+  for (let k = 0; k < cells.length; k++) data.data.set(cells[k] === SEA ? water : cells[k] === COAST ? coast : land, k * 4);
+  // the coast two cells wide, the second inland (clear zoomed out)
+  for (let k = 0; k < cells.length; k++)
+    if (cells[k] === COAST) {
+      const col = k % cols;
+      for (const n of [col < cols - 1 ? k + 1 : -1, col > 0 ? k - 1 : -1, k + cols < cells.length ? k + cols : -1, k >= cols ? k - cols : -1])
+        if (n >= 0 && cells[n] === LAND) data.data.set(coast, n * 4);
+    }
+  g.putImageData(data, 0, 0);
+  return grid;
+}
+
 export function createMinimap(base: {
   extent: { x0: number; z0: number; x1: number; z1: number };
   roads: { id: string; kind: string; width: number; name?: string; nameCy?: string; ref?: string; points: number[] }[];
@@ -303,6 +322,8 @@ export function createMinimap(base: {
     /** Goes up as more of the ground is known (a map of several regions reads each as you near it). */
     known?: () => number;
   };
+  /** The squares of the map the roads, buildings and water are loaded for (all of it, if not given). */
+  held?: () => { x0: number; z0: number; x1: number; z1: number }[] | undefined;
   /** Each region's map picture (the bake's map.png) and the box of ground it's of: drawn under all, once loaded, if
    * they fit. */
   pictures?: { url: string; extent: { x0: number; z0: number; x1: number; z1: number } }[];
@@ -385,22 +406,7 @@ export function createMinimap(base: {
     seaTried = known;
     const cols = Math.ceil((x1 - x0) / seaCell), rows = Math.ceil((z1 - z0) / seaCell);
     const cells = seaOf({ cols, rows, cell: seaCell, x0, z0, ground: sea.ground, seaLevel: sea.seaLevel, parts: pictures.map((p) => p.extent) });
-    const grid = document.createElement("canvas");
-    grid.width = cols;
-    grid.height = rows;
-    const g = grid.getContext("2d")!;
-    const data = g.createImageData(cols, rows);
-    const colour = (hex: string) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16), 255];
-    const water = colour(MAP_STYLE.water), coast = colour(MAP_STYLE.coast), land = colour(MAP_STYLE.land);
-    for (let k = 0; k < cells.length; k++) data.data.set(cells[k] === SEA ? water : cells[k] === COAST ? coast : land, k * 4);
-    // the coast two cells wide, the second inland (clear zoomed out)
-    for (let k = 0; k < cells.length; k++)
-      if (cells[k] === COAST) {
-        const col = k % cols;
-        for (const n of [col < cols - 1 ? k + 1 : -1, col > 0 ? k - 1 : -1, k + cols < cells.length ? k + cols : -1, k >= cols ? k - cols : -1])
-          if (n >= 0 && cells[n] === LAND) data.data.set(coast, n * 4);
-      }
-    g.putImageData(data, 0, 0);
+    const grid = groundPicture(cells, cols, rows);
     seaLayer = grid;
     return grid;
   };
@@ -453,9 +459,23 @@ export function createMinimap(base: {
   const lines: { points: number[]; colour: string; width: number; dash: number[] }[] = [];
   let places: { name: string; kind: string; x: number; z: number }[] = [];
 
+  // the squares of the map that are loaded, each with sea in it with its own picture of the ground, far finer than the
+  // whole map's (worked out once, and again when more of the ground's known)
+  const grounds = new Map<string, { known: number; picture?: HTMLCanvasElement }>();
+  const heldSquares = () =>
+    (base.held?.() ?? []).map((b) => {
+      const { sea } = base, key = `${b.x0}_${b.z0}`, known = sea?.known?.() ?? 0;
+      let g = grounds.get(key);
+      if (sea && g?.known !== known) {
+        const cells = groundCells(b, sea.ground, sea.seaLevel);
+        grounds.set(key, (g = { known, picture: cells && groundPicture(cells, (b.x1 - b.x0) / GROUND_CELL, (b.z1 - b.z0) / GROUND_CELL) }));
+      }
+      return { ...b, ground: g?.picture };
+    });
+  const shapes = () => ({ roads: base.roads, buildings: base.buildings, water: base.water, held: heldSquares(), airfield: af, lines });
+
   // Keep an overscanned local layer, redrawn when a streamed snapshot
   // changes or the player reaches the margin. Markers stay live over it.
-  const localBuildings = spatialCells<{ points: number[] }>(256, (b) => boundsOf(b.points));
   const corner = document.createElement("canvas");
   const pad = SIZE / 2;
   corner.width = corner.height = SIZE * 2;
@@ -467,38 +487,32 @@ export function createMinimap(base: {
     if (!lastPatch || lastPatch.roads !== roads || lastPatch.buildings !== buildings || lastPatch.lines !== lines.length ||
         Math.max(Math.abs(x - lastPatch.x), Math.abs(z - lastPatch.z)) * scale >= pad - 1) {
       ink.clearRect(0, 0, corner.width, corner.height);
-      const trace = (pts: number[]) => {
-        ink.beginPath();
-        for (let i = 0; i < pts.length; i += 2) ink.lineTo(SIZE + (pts[i] - x) * scale, SIZE + (pts[i + 1] - z) * scale);
-      };
-      ink.lineCap = ink.lineJoin = "round";
-      for (const r of localRoads(roads, x, z, RANGE + 50)) {
-        const small = MAP_STYLE.small.includes(r.kind);
-        ink.strokeStyle = small ? MAP_STYLE.smallRoad : MAP_STYLE.road;
-        ink.lineWidth = Math.max(small ? 1 : 2, r.width * scale);
-        trace(r.points);
-        ink.stroke();
-      }
-      for (const line of lines) {
-        ink.strokeStyle = line.colour;
-        ink.lineWidth = line.width;
-        ink.setLineDash(line.dash);
-        trace(line.points);
-        ink.stroke();
-      }
-      ink.setLineDash([]);
-      ink.fillStyle = MAP_STYLE.building;
-      ink.strokeStyle = "#5e5a52";
-      ink.lineWidth = 0.65;
-      for (const h of localBuildings(buildings, x, z, RANGE)) {
-        trace(h.points);
-        ink.closePath();
-        ink.fill();
-        ink.stroke();
-      }
+      paintShapes(ink, shapes(), { centre: { x, z }, range: RANGE * 2, size: SIZE * 2 });
       lastPatch = { x, z, roads, buildings, lines: lines.length };
     }
     c.drawImage(corner, pad + (x - lastPatch.x) * scale, pad + (z - lastPatch.z) * scale, SIZE, SIZE, 0, 0, SIZE, SIZE);
+  };
+
+  // the big map's shapes (mapShapes.ts), drawn once a little wider than the view and kept: drawn again when you've
+  // panned past them, zoomed, or more of the map's come
+  const sheet = document.createElement("canvas");
+  let sheetOf: { x: number; z: number; range: number; pixels: number; roads: unknown; buildings: unknown; lines: number } | undefined;
+  const drawSheet = (g: CanvasRenderingContext2D, centre: { x: number; z: number }, range: number, size: number, dpr: number) => {
+    const WIDER = 1.3, across = range * WIDER, points = size * WIDER, pixels = Math.round(points * Math.min(dpr, 2));
+    const { roads, buildings } = base;
+    const was = sheetOf, spare = (across - range) / 2;
+    if (!was || was.range !== range || was.pixels !== pixels || was.roads !== roads || was.buildings !== buildings || was.lines !== lines.length ||
+        Math.max(Math.abs(centre.x - was.x), Math.abs(centre.z - was.z)) > spare) {
+      if (sheet.width !== pixels) sheet.width = sheet.height = pixels;
+      const s = sheet.getContext("2d")!;
+      s.setTransform(pixels / points, 0, 0, pixels / points, 0, 0);
+      s.clearRect(0, 0, points, points);
+      const { x, z } = centre;
+      paintShapes(s, shapes(), { centre: { x, z }, range: across, size: points });
+      sheetOf = { x, z, range, pixels, roads, buildings, lines: lines.length };
+    }
+    const k = pixels / across;
+    g.drawImage(sheet, (centre.x - range / 2 - (sheetOf!.x - across / 2)) * k, (centre.z - range / 2 - (sheetOf!.z - across / 2)) * k, range * k, range * k, 0, 0, size, size);
   };
 
   // the large map, with its key alongside
@@ -845,65 +859,9 @@ export function createMinimap(base: {
       const range = bigRange;
       const scale = size / range;
       const view = { x0: centre.x - range / 2, z0: centre.z - range / 2, x1: centre.x + range / 2, z1: centre.z + range / 2 };
-      const at = (x: number, z: number) => [(x - view.x0) * scale, (z - view.z0) * scale] as const;
-      if (range >= BIG_DETAIL_BELOW) {
-        // far out: the map drawn once, scaled
-        drawCarried(g, baked, (view.x0 - x0) * BAKE, (view.z0 - z0) * BAKE, range * BAKE, range * BAKE, size, size);
-      } else {
-        // close in: draw what is in view from the shapes themselves, every house sharp
-        const inView = (pts: number[]) => {
-          for (let i = 0; i < pts.length; i += 2) {
-            if (pts[i] > view.x0 - 50 && pts[i] < view.x1 + 50 && pts[i + 1] > view.z0 - 50 && pts[i + 1] < view.z1 + 50) return true;
-          }
-          return false;
-        };
-        const trace = (pts: number[], close: boolean) => {
-          g.beginPath();
-          for (let i = 0; i < pts.length; i += 2) {
-            const [px, py] = at(pts[i], pts[i + 1]);
-            if (i === 0) g.moveTo(px, py);
-            else g.lineTo(px, py);
-          }
-          if (close) g.closePath();
-        };
-        g.fillStyle = "#3f5a35";
-        g.fillRect(0, 0, size, size);
-        // the sea and the coast under the shapes (seaMap.ts)
-        const seaUnder = seaGrid();
-        if (seaUnder) drawCarried(g, seaUnder, (view.x0 - x0) / seaCell, (view.z0 - z0) / seaCell, range / seaCell, range / seaCell, size, size);
-        g.fillStyle = "#3d6a8a";
-        for (const w of base.water) if (inView(w.points)) (trace(w.points, true), g.fill());
-        g.fillStyle = "#3f5a35"; // (islands: land again)
-        for (const w of base.water) if (inView(w.points)) for (const h of w.holes ?? []) (trace(h, true), g.fill());
-        g.lineCap = "round";
-        g.lineJoin = "round";
-        for (const r of localRoads(base.roads, centre.x, centre.z, range / 2 + 50)) {
-          if (!inView(r.points)) continue;
-          const small = ["footway", "path", "steps", "track", "bridleway", "cycleway"].includes(r.kind);
-          g.strokeStyle = small ? "#b9ad8a" : "#d9d6cf";
-          g.lineWidth = Math.max(small ? 1.5 : 3, r.width * scale);
-          trace(r.points, false);
-          g.stroke();
-        }
-        for (const l of lines) {
-          g.save();
-          g.strokeStyle = l.colour;
-          g.lineWidth = l.width * Math.max(1, scale);
-          g.setLineDash(l.dash.map((d) => d * Math.max(1, scale)));
-          trace(l.points, false);
-          g.stroke();
-          g.restore();
-        }
-        g.fillStyle = "#9a948a";
-        g.strokeStyle = "#5e5a52";
-        g.lineWidth = 1;
-        for (const h of [...localBuildings(base.buildings, centre.x, centre.z, range / 2 + 50), ...af.hangars]) {
-          if (!inView(h.points)) continue;
-          trace(h.points, true);
-          g.fill();
-          g.stroke();
-        }
-      }
+      // the map drawn once, scaled; and over it, closer in, the shapes themselves where they're loaded
+      drawCarried(g, baked, (view.x0 - x0) * BAKE, (view.z0 - z0) * BAKE, range * BAKE, range * BAKE, size, size);
+      if (range < SHAPES_BELOW) drawSheet(g, centre, range, size, dpr);
       const k = Math.max(1, size / 500);
       // labels never overprint one another: each takes its space, and one that would land on another is left off
       const taken: [number, number, number, number][] = [];

@@ -1302,7 +1302,10 @@ async function start(): Promise<void> {
     get buildings() {
       return world.buildings;
     },
-    water: [],
+    get water() {
+      return world.water;
+    },
+    held: world.laidGround,
     // the sea and the coast from the ground (until the bake's map.png has them): past the tiles nothing's known
     sea: {
       ground: world.tileGround,

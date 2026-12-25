@@ -13,7 +13,8 @@ test("north is up and east is right", () => {
 });
 
 // --- zooming the large map ---
-import { BIG_DETAIL_BELOW, BIG_RANGE_MAX, BIG_RANGE_MIN, bigRangeMax, scaleLength, zoomRange } from "./minimap";
+import { SHAPES_BELOW } from "./mapShapes";
+import { BIG_RANGE_MAX, BIG_RANGE_MIN, bigRangeMax, scaleLength, zoomRange } from "./minimap";
 
 test("the scale bar keeps growing as the map zooms out, to 100 km", () => {
   expect(scaleLength(1800)).toBe(500);
@@ -33,7 +34,6 @@ test("the large map zooms in and out between a street and the whole coast, a ste
   expect(r).toBe(BIG_RANGE_MAX);
   expect(BIG_RANGE_MIN).toBeLessThanOrEqual(250); // close enough to pick out each house
   expect(BIG_RANGE_MAX).toBeGreaterThanOrEqual(10000); // far enough to see Llanbedr and Talsarnau
-  expect(BIG_DETAIL_BELOW).toBeGreaterThan(BIG_RANGE_MIN);
 });
 
 // --- the whole region's map picture (the bake's map.png) ---
@@ -73,7 +73,7 @@ test("past the map's edges its edge is carried on (the sea goes on out to sea, n
 test("a place found is shown close in where its streets are loaded, else from where the whole map's picture is used", () => {
   const roads = [{ points: [0, 0, 100, 0], name: "High Street", kind: "residential", width: 5 }] as Parameters<typeof foundRange>[0];
   expect(foundRange(roads, { x: 50, z: 20 })).toBe(450);
-  expect(foundRange(roads, { x: 30000, z: 20 })).toBe(BIG_DETAIL_BELOW);
+  expect(foundRange(roads, { x: 30000, z: 20 })).toBe(SHAPES_BELOW);
 });
 
 test("the sea close in: each region's own, none in the country between them", async () => {

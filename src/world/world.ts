@@ -147,6 +147,8 @@ export type LoadResult = {
   /** Bumped each time the layers (roads, buildings, walls, solids) are laid out again, as sectors come and go:
    * whoever indexes them rebuilds when it changes. */
   layersVersion: () => number;
+  /** The squares of the map whose roads, houses and walls are laid out now (undefined: all of it). */
+  laidGround: () => { x0: number; z0: number; x1: number; z1: number }[] | undefined;
   /** Llanbedr airfield's runways, taxiways, aprons and hangars, if built. */
   airfield?: Airfield;
   /**
@@ -1397,6 +1399,7 @@ export async function loadWorld(
   let buildingSolids = 0;
   /** Bumped each time the layers are laid out again: whoever indexes the solids or roads rebuilds then. */
   let layersVersion = 0;
+  let laidGround: { x0: number; z0: number; x1: number; z1: number }[] | undefined;
 
   /** Lay out every layer from the sectors held now: each layer a step (layoutSteps), run one after another. */
   const layoutSteps = (): LayoutStep[] => [
@@ -1702,6 +1705,8 @@ export async function loadWorld(
     },
     () => {
       layersVersion++;
+      const size = sectorSet?.size ?? 0;
+      laidGround = sectorSet?.loaded().filter((s) => held.has(sectorKey(s))).map(([i, j]) => ({ x0: i * size, z0: j * size, x1: (i + 1) * size, z1: (j + 1) * size }));
     },
   ];
   const layout = () => runSteps(layoutSteps());
@@ -1934,6 +1939,7 @@ export async function loadWorld(
       return treeList;
     },
     layersVersion: () => layersVersion,
+    laidGround: () => laidGround,
     floodlit: flood, update, addBridges, setRailLine: (line: number[], more: number[][] = []) => ((railLine = line), (otherLines = more), addBridges([])),
     decks: () => ({ road: roadBridges, rail: railBridges, platforms, level: levelWays }),
     setPlatforms: (lines: number[][], widths: number[] = []) => {
