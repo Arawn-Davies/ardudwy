@@ -892,6 +892,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   f.sun = sky_.sunStrength * bolt;
   f.ambient = std::min(1.0f, sky_.ambient * bolt);
   f.night = sky_.night;
+  f.lamps = sky_.lampsOn;
   const glm::vec3 day = glm::mix(rgb(0xa9c4dc), rgb(0x9aa3ab), std::min(1.0f, sky_.rain + sky_.fog * 1500));
   f.sky = glm::mix(day, rgb(0x0b1424), sky_.night);
   f.fogBeta = sky_.fogBeta;
@@ -936,6 +937,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     f.sun = 2.1f;
     f.ambient = 1.5f;
     f.night = f.fogBeta = 0;
+    f.lamps = false;
   }
   const bool filtered = !preview && (view_.filtered() || scale < 1);
   if (filtered) post_.begin(rw, rh);
@@ -979,6 +981,12 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
         if (fogAmount(f, std::sqrt(dx * dx + dy * dy + dz * dz), eye.y, pm.hi.y) > 0.997f) continue;
       }
       renderer_->cutGround(pm.name.rfind("tile", 0) == 0);
+      if (pm.name.rfind("structure", 0) == 0) {
+        // a castle: floodlit after dark (main.ts world.floodlit), its lamps placed the first time it's seen
+        const float cx = (pm.lo.x + pm.hi.x) / 2, cz = (pm.lo.z + pm.hi.z) / 2;
+        if (pm.name[9] == ':' && castlesSeen_.insert({int(pm.lo.x), int(pm.lo.z)}).second) script_->castleAt(pm.lo.x, pm.lo.z, pm.hi.x, pm.hi.z);
+        renderer_->setFlood(cx, cz, floorAt(cx, cz), sky_.lampsOn ? std::min(1.f, 0.4f + sky_.night) : 0.f);
+      } else renderer_->setFlood(0, 0, 0, 0);
       if (dr.instanced.count) {
         // trees past 300 m (their chunk's nearest edge): the cheap shape
         const float dx = std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), dz = std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z});
@@ -1002,6 +1010,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       }
     }
   }
+  renderer_->setFlood(0, 0, 0, 0);
   renderer_->cutGround(false);  // (nothing after the world's units is ground)
   for (const Instanced& t : town_)
     if (t.count) renderer_->draw(t);
@@ -1052,6 +1061,10 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
         if ((d.alpha < 1) != (pass == 1)) continue;
         auto shape = moverShapes_.find(d.id);
         if (shape == moverShapes_.end() || !shape->second.ready()) continue;
+        if (shape->second.surface.z == 10) {  // (the lamps' pools: lit on the ground, not drawn)
+          renderer_->setLamps(d.matrices, eye.x, eye.z);
+          continue;
+        }
         Instanced& inst = movers_[d.id];
         inst.update(shape->second, d.matrices, d.colours.size() * 16 == d.matrices.size() * 3 ? d.colours : std::vector<float>(d.matrices.size() / 16 * 3, 1.0f));
         renderer_->draw(inst, glm::mat4(1), d.alpha, d.unlit, shape->second.worldLook);

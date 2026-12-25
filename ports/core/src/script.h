@@ -246,6 +246,8 @@ class Script {
   std::vector<Mark> mapMarks();
   /** The waypoint (src/ui/waypoint.ts): set at (x, z), or cleared if one's within `near` metres of it. */
   void waypointAt(float x, float z, float near);
+  /** A castle's walls, first drawn, within this box: its floodlights go round them. */
+  void castleAt(float x0, float z0, float x1, float z1);
   /** The flight between regions `t` seconds in (src/region/crossing.ts): the black, the scene over it, whether
    * it's time to go, and the clouds (x, y 0 to 1, r, shade) for a view `width` pixels across. */
   struct Crossing {

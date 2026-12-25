@@ -149,6 +149,9 @@ uniform int uWater;
 uniform float uTime;
 uniform highp sampler2D uGround;
 uniform vec4 uGroundK;
+uniform highp sampler2D uLamps; // the street lamps round you (Renderer::setLamps)
+uniform vec4 uLampsK; // its west and north edges, 1/width, and whether they're on
+uniform vec4 uFlood; // the castle's floodlights: the middle they stand round (x, z), the walls' foot, their strength
 uniform vec4 uCutA;  // indoors, the room the ground isn't drawn in: its middle (x, z) and its long wall's way (x, z)
 uniform vec4 uCutB;  // its half length and width, its floor, and 1 while it's cut (the ground's meshes only)
 #ifdef ERYRI
@@ -179,6 +182,14 @@ void main() {
 #ifdef INSTANCED
   if (uSurface.z > 7.5 && uSurface.z < 8.5) {
     outColour = vec4(pow(vColour,vec3(1.0/2.2)),uMat.x*contactOpacity(vDetailPosition.xz));
+    return;
+  }
+  if (uSurface.z > 9.5) {
+    // a lamp's glow (world/lampPools.ts), added to what's behind it: by how squarely its ball faces you here
+    float square = dot(normalize(vNormal), normalize(uEye - vWorld));
+    float out1 = sqrt(max(0.0, 1.0 - square * square));
+    float haze = fogAmount(uFog.x, uFog.y, length(vWorld - uEye), uEye.y - uFog.z, vWorld.y - uFog.z);
+    outColour = vec4(pow(vColour, vec3(1.0 / 2.2)), uMat.x * lampLight(out1) * (1.0 - haze));
     return;
   }
   float surfaceLight = uSurface.z > 0.5 ? closeDetail(vDetailPosition, uSurface.z) : 1.0;
@@ -331,6 +342,28 @@ void main() {
   if (uSurface.z > 8.5) emission *= surfaceLight;
 #endif
   lit += emission * glowing;
+  if (uLampsK.w > 0.0) {
+    // by the nearest street lamp: a pool of light on the ground, and a little up the walls and whoever's in it
+    vec2 lamp = texture(uLamps, (vWorld.xz - uLampsK.xy) * uLampsK.z).rg;
+    if (lamp.x > 0.0) {
+      float up = vWorld.y - lamp.y;
+      float k = lampLight(1.0 - lamp.x) * (1.0 - smoothstep(2.0, 6.0, up)) * smoothstep(-6.0, -3.0, up);
+      lit += base * vec3(1.0, 0.72, 0.42) * (2.0 * k * max(0.0, 0.3 + 0.7 * normalize(n).y));
+    }
+  }
+  if (uFlood.w > 0.0) {
+    // floodlit, as Harlech castle is (world/world.ts masonry, the same sums): warm lamps at the foot of the walls, the
+    // outer faces brightest low down, the tops and the courtyard dark
+    vec3 fn = normalize(vNormal);
+    float face = 1.0 - smoothstep(0.35, 0.9, abs(fn.y));
+    vec2 out2 = vWorld.xz - uFlood.xy;
+    float outward = smoothstep(-0.2, 0.6, dot(fn.xz, out2 / max(length(out2), 1.0)));
+    float under = groundUnder(uGround, uGroundK, vWorld.xz);
+    float rise = 0.12 + 0.88 * exp(-max(vWorld.y - (under > -9000.0 ? under : uFlood.z), 0.0) / 9.0);
+    vec3 cell = floor(vWorld * vec3(1.6, 2.4, 1.6));
+    float stone = 0.78 + 0.32 * fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    lit += base * vec3(1.0, 0.7, 0.4) * (0.95 * uFlood.w * face * outward * rise * stone);
+  }
   if (uWater == 1) lit = waterShade(vColour, vWorld, uEye, uSun, uSky, uLight.x, uLight.y, uTime, vWorld.y - groundUnder(uGround, uGroundK, vWorld.xz));
   if (uMat.y > 0.5) lit = vColour;
   // haze and fog as the air makes them (world/fog.ts): thicker low down, exponential with distance
@@ -455,6 +488,7 @@ Renderer::~Renderer() {
   if (skyVao_) glDeleteVertexArrays(1, &skyVao_);
   if (cloud_) glDeleteTextures(1, &cloud_);
   if (ground_) glDeleteTextures(1, &ground_);
+  if (lampMap_) glDeleteTextures(1, &lampMap_);
 }
 
 Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl) : fs_(fogGlsl + waterGlsl + FS) {
@@ -493,6 +527,8 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
     p.groundK = glGetUniformLocation(p.id, "uGroundK");
     p.cutA = glGetUniformLocation(p.id, "uCutA");
     p.cutB = glGetUniformLocation(p.id, "uCutB");
+    p.flood = glGetUniformLocation(p.id, "uFlood");
+    p.lampsK = glGetUniformLocation(p.id, "uLampsK");
     glUseProgram(p.id);
     glUniform2f(p.mat, 1.0f, 0.0f);  // opaque and lit, unless a draw says otherwise
     // the look's textures on their own units (the colour 1, the relief 2, the detail 3); plain to begin with
@@ -500,6 +536,7 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
     glUniform1i(glGetUniformLocation(p.id, "uPhotoNormal"), 2);
     glUniform1i(glGetUniformLocation(p.id, "uDetailMap"), 3);
     glUniform1i(glGetUniformLocation(p.id, "uGround"), 4);
+    glUniform1i(glGetUniformLocation(p.id, "uLamps"), 11);
     glUniform1i(p.water, 0);
     // the skins (looks.h): their arrays on units 9 and 10, whether or not there are any
     p.origin = glGetUniformLocation(p.id, "uOrigin");
@@ -660,6 +697,10 @@ void Renderer::use(const Program& p) {
   glUniform3f(p.light, frame_.sun, frame_.ambient, frame_.night);
   glUniform1f(p.time, frame_.time);
   glUniform4fv(p.groundK, 1, groundK_);
+  // (indoors, what's drawn as copies is the room and who's in it: the street's lamps don't reach in)
+  glUniform4f(p.lampsK, lampsK_[0], lampsK_[1], lampsK_[2], frame_.lamps && lampMap_ && !(cutOn_ && &p == instancedP_) ? 1.f : 0.f);
+  glActiveTexture(GL_TEXTURE11);
+  glBindTexture(GL_TEXTURE_2D, lampMap_);
   glActiveTexture(GL_TEXTURE4);
   glBindTexture(GL_TEXTURE_2D, ground_);
   const Skins* skins = looks_ ? looks_->skins() : nullptr;
@@ -691,6 +732,43 @@ void Renderer::setGround(const std::vector<float>& heights, int size, float x0, 
   groundK_[1] = z0;
   groundK_[2] = 1.0f / step;
   groundK_[3] = float(size);
+}
+
+/** How far out (metres) a street lamp lights the ground (world/lampPools.ts POOL_RADIUS). */
+static constexpr float LAMP_REACH = 8;
+
+void Renderer::setLamps(const std::vector<float>& matrices, float x, float z) {
+  if (lampMap_ && matrices == lamps_) return;
+  lamps_ = matrices;
+  // how near each spot is to its nearest lamp (1 at its foot, 0 at LAMP_REACH and past it) and that lamp's foot
+  constexpr int N = 512;
+  constexpr float STEP = 1.75f;
+  const float x0 = std::floor(x / STEP) * STEP - N / 2 * STEP, z0 = std::floor(z / STEP) * STEP - N / 2 * STEP;
+  std::vector<float> spots(size_t(N) * N * 2, 0.f);
+  const int reach = int(std::ceil(LAMP_REACH / STEP)) + 1;
+  for (size_t k = 0; k + 16 <= matrices.size(); k += 16) {
+    const float lx = matrices[k + 12], foot = matrices[k + 13], lz = matrices[k + 14];
+    const int ci = int((lx - x0) / STEP), cj = int((lz - z0) / STEP);
+    if (ci < reach || cj < reach || ci >= N - reach || cj >= N - reach) continue;
+    for (int j = cj - reach; j <= cj + reach; j++)
+      for (int i = ci - reach; i <= ci + reach; i++) {
+        float* s = &spots[(size_t(j) * N + size_t(i)) * 2];
+        const float near = 1 - std::hypot(x0 + (i + 0.5f) * STEP - lx, z0 + (j + 0.5f) * STEP - lz) / LAMP_REACH;
+        if (near > s[0] || (s[0] <= 0 && s[1] == 0)) s[0] = std::max(near, 0.f), s[1] = foot;
+      }
+  }
+  if (!lampMap_) glGenTextures(1, &lampMap_);
+  glActiveTexture(GL_TEXTURE11);
+  glBindTexture(GL_TEXTURE_2D, lampMap_);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RG16F, N, N, 0, GL_RG, GL_FLOAT, spots.data());
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glActiveTexture(GL_TEXTURE0);
+  lampsK_[0] = x0;
+  lampsK_[1] = z0;
+  lampsK_[2] = 1 / (N * STEP);
 }
 
 void Renderer::begin(const Frame& f, int width, int height) {
@@ -739,6 +817,15 @@ void Renderer::cutGround(bool ground) {
     glUniform4f(p->cutA, cut_[0], cut_[1], cut_[2], cut_[3]);
     glUniform4f(p->cutB, cut_[4], cut_[5], cut_[6], float(want));
   }
+  glUseProgram(bound_->id);
+}
+
+void Renderer::setFlood(float x, float z, float foot, float strength) {
+  if (strength == flood_ && strength == 0) return;
+  flood_ = strength;
+  if (!plainP_->id || plainP_->flood < 0) return;
+  glUseProgram(plainP_->id);
+  glUniform4f(plainP_->flood, x, z, foot, strength);
   glUseProgram(bound_->id);
 }
 
@@ -856,7 +943,7 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
   if (see) {
     // see-through (drawn after everything solid): blended, and not hiding what's behind it
     glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glBlendFunc(GL_SRC_ALPHA, m.shape.surface.z > 9.5f ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);  // (lamplight adds)
     glDepthMask(GL_FALSE);
   }
   glBindVertexArray(m.vao);
