@@ -401,3 +401,25 @@ test("heads and both hands are right side out", () => {
     expect(volume,part+side).toBeGreaterThan(1e-5);
   }
 });
+
+test("seen from the side, a woman's skirt or dress falls flat in front from the stomach, and is fuller only behind", () => {
+  for (const build of ["Regular","Slim","Athletic","Broad","Full"] as const)
+    for (const [top,legs] of [["Mini dress","Mini skirt"],["Baby tee","Mini skirt"],["Evening dress","Pencil skirt"]] as const) {
+      const f = buildHumanFigure(1,true,true);
+      dressFigures({...defaults,sex:"Female",build,top,legs},f.group);
+      f.animate(0);
+      const skirt = f.group.getObjectByName("skirt") as T.Mesh;
+      (skirt.userData.drape as () => boolean)();
+      const p = skirt.geometry.attributes.position, ahead: number[] = [], behind: number[] = [];
+      for (let i=0;i<p.count;i++) {
+        const k = Math.round((0.05-p.getY(i))/0.025);
+        if (k<0 || k>10) continue;
+        ahead[k] = Math.min(ahead[k]??0,p.getZ(i));
+        behind[k] = Math.max(behind[k]??0,p.getZ(i));
+      }
+      // (never out past the stomach, and further in the lower it goes)
+      for (let k=1;k<ahead.length;k++) expect(ahead[k],`${build} ${top}, front, ${k}`).toBeGreaterThan(ahead[k-1]-0.0015);
+      expect(Math.max(...behind)-behind[0],`${build} ${top}, behind`).toBeLessThan(0.026);
+      expect(Math.max(...behind),`${build} ${top}, behind`).toBeGreaterThan(-ahead[0]+0.004);
+    }
+});

@@ -117,8 +117,8 @@ export function buildSkirt(cut: SkirtCut) {
         else if ((k -= ROUND) < ACROSS) { angle = between + Math.PI / 2; share = 1 - k / ACROSS; }
         else { angle = between + Math.PI / 2 + (Math.PI * (k - ACROSS)) / ROUND; share = 0; }
         const u = Math.cos(angle), w = Math.sin(angle);
-        // (between the thighs, the body's roundness carries on a little way down)
-        const round = 4 * share * (1 - share) * 0.17 * (1 - T.MathUtils.smoothstep(deep, 0.02, 0.2));
+        // (between the thighs, the seat's roundness carries on a little way down; in front the cloth goes straight across)
+        const round = w > 0 ? 4 * share * (1 - share) * 0.06 * (1 - T.MathUtils.smoothstep(deep, 0.02, 0.2)) : 0;
         const wide = Math.hypot(u / tw, w / td);
         v.u = u / tw / wide;
         v.w = w / td / wide;

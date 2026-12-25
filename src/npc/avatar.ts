@@ -360,15 +360,19 @@ function skirtCut(style: string, dress: boolean, hips: Ring[], limb: number, siz
     const over = (r: number) => r*(1+0.02*out)+0.001+0.003*out;
     return [over(w),over(d+o),over(d-o)];
   };
+  // in front it's flat from the stomach down to the thighs, coming in a little all the way
+  const STOMACH = 0.055, stomach = body(STOMACH)[2];
+  const flat = (y: number, deep: number) => T.MathUtils.lerp(stomach,Math.min(stomach-0.004,deep),T.MathUtils.smoothstep(-y,-STOMACH,0.2));
+  const hip = across(THIGH,-0.2)[1]*underSkirt(-0.2,mini)*limb+clear;
+  const front = (y: number): [number, number, number] => { const [w,back,ahead] = body(y); return [w,back,y<STOMACH ? flat(y,hip) : ahead]; };
   return {
     length: mini ? (dress ? 0.25 : 0.235) : tennis ? 0.25 : style === "Midi skirt" ? 0.56 : fitted ? 0.45 : 0.37,
-    top, body,
+    top, body: front,
     thigh: r => {
       const [w,d] = across(THIGH,Math.min(-r,-0.06)), slim = underSkirt(-r,mini)*limb, deep = d*slim+clear;
-      // (as full as the hips are, front and back, easing into the thighs below them)
-      const [,back,front] = body(0);
-      return [w*slim+clear,T.MathUtils.lerp(Math.max(deep,back),deep,T.MathUtils.smoothstep(r,0.02,0.2)),
-        T.MathUtils.lerp(Math.max(deep,front),deep,T.MathUtils.smoothstep(r,0,0.13))];
+      // (as full behind as the hips are, easing into the thighs below them)
+      const [,back] = body(0);
+      return [w*slim+clear,T.MathUtils.lerp(Math.max(deep,back),deep,T.MathUtils.smoothstep(r,0.02,0.2)),r<0.2 ? flat(-r,hip) : deep];
     },
     loose: fitted ? 0 : (style === "Denim skirt" ? 0.03 : 0.075)*size,
     covered,
@@ -553,7 +557,7 @@ function outfit(base: Appearance, weather: string) {
     const x=cloth.getX(i), y=cloth.getY(i), z=cloth.getZ(i);
     const waistFold = Math.exp(-(((y-0.194)/0.092)**2));
     const fold = 0.004*(Math.sin(y*66+x*19)*Math.sin(x*28)+waistFold*Math.cos(y*146+x*32))*(bare?1-T.MathUtils.smoothstep(y,0.25,RIBS-0.01):1)
-      *(skirt && !over ? T.MathUtils.smoothstep(y,0.075,0.13) : 1); // (flat where it goes into a skirt)
+      *(miniDress ? 0.12 : skirt && !over ? T.MathUtils.smoothstep(y,0.075,0.13) : 1); // (flat where it goes into a skirt, and taut all over in a bodycon dress)
     if (dress) {
       // Turn the cloth in at the waist and slope it toward the neck.
       cloth.setX(i,x*(1-0.06*waistFold));
