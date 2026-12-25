@@ -1,3 +1,4 @@
+import { type Job, finish } from "../shared/slices";
 import * as THREE from "three";
 import { type Building, RECESS, buildingColours, gardenEntrance, isCanopy, roofOf } from "./buildings";
 import { type HouseStyle, styleOf } from "./houseStyle";
@@ -100,7 +101,7 @@ export type Step = { points: number[]; top: number; bottom: number };
  * where the door's at the street's own level. Drawn (as closed blocks) and solid, the same in both games.
  */
 export function doorSteps(b: Building, groundHeight: (x: number, z: number) => number, onRoad?: (x: number, z: number) => boolean): Step[] {
-  const { door, rear } = facadeLayout(b, groundHeight);
+  const { door, rear } = doorsOf(b, groundHeight);
   if (!door) return [];
   const front = flight(b,door,groundHeight,onRoad);
   return rear ? front.concat(flight(b,rear,groundHeight,onRoad)) : front;
@@ -147,10 +148,17 @@ function flight(b: Building, door: Opening, groundHeight: (x:number,z:number)=>n
  * one has its gate. (A door at the street's level has its way already.)
  */
 export function doorWays(buildings: Building[], groundHeight: (x: number, z: number) => number, onRoad?: (x: number, z: number) => boolean): { kind: string; width: number; points: number[] }[] {
+  return finish(doorWaysJob(buildings, groundHeight, onRoad));
+}
+
+/** doorWays a few buildings at a time (slices.ts). */
+export function* doorWaysJob(buildings: Building[], groundHeight: (x: number, z: number) => number, onRoad?: (x: number, z: number) => boolean): Job<{ kind: string; width: number; points: number[] }[]> {
   const ways: { kind: string; width: number; points: number[] }[] = [];
+  let done = 0;
   for (const b of buildings) {
-    const layout = facadeLayout(b, groundHeight);
-    for (const door of [layout.door,layout.rear]) {
+    if (++done % 50 === 0) yield;
+    const { door: front, rear } = doorsOf(b, groundHeight);
+    for (const door of [front, rear]) {
       if (!door) continue;
       const steps = flight(b,door,groundHeight,onRoad);
       if (!steps.length) continue;
@@ -161,9 +169,19 @@ export function doorWays(buildings: Building[], groundHeight: (x: number, z: num
   return ways;
 }
 
-export function facadeLayout(
+/** A building's doors alone, as facadeLayout has them: its windows not laid out (a town's doors are looked for three
+ * times over as it's laid out, and Leicester's Haymarket has 1,500 windows). */
+export function doorsOf(b: Building, groundHeight: (x: number, z: number) => number): { door?: Opening; rear?: Opening } {
+  const { door, rear } = layoutOf(b, groundHeight, false);
+  return { door, rear };
+}
+
+export const facadeLayout = (b: Building, groundHeight: (x: number, z: number) => number) => layoutOf(b, groundHeight, true);
+
+function layoutOf(
   b: Building,
   groundHeight: (x: number, z: number) => number,
+  withWindows: boolean,
 ): { windows: Opening[]; door?: Opening; rear?: Opening } {
   if (isCanopy(b)) return { windows: [] }; // (a roof on posts: no walls to put them in)
   const n = b.points.length / 2;
@@ -172,7 +190,7 @@ export function facadeLayout(
   let area = 0;
   for (let i = 0; i < n; i++) area += px(i) * pz(i + 1) - px(i + 1) * pz(i);
   const sign = area >= 0 ? 1 : -1;
-  const { eaves } = roofOf(b);
+  const eaves = withWindows ? roofOf(b).eaves : 0;
   const floor0 = floorLevel(b, groundHeight); // one level for the whole building, the same as inside
   const windows: Opening[] = [];
   let door: Opening | undefined, rear: Opening | undefined;
@@ -218,6 +236,7 @@ export function facadeLayout(
     if (garden && i === (doorWall+2)%4)
       rear = { x: garden.door![0], z: garden.door![1], ux, uz, nx, nz, w: DOOR_W, y0: floor0, y1: floor0+DOOR_H, wall:i, along:len/2 };
 
+    if (!withWindows) continue;
     const put = (along: number, w: number, y0: number, y1: number, more?: Partial<Opening>) =>
       windows.push({ x: px(i) + ux * along, z: pz(i) + uz * along, ux, uz, nx, nz, w, y0, y1, wall: i, along, ...more });
     const { h, sill, spacing } = style.window;

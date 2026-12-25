@@ -33,12 +33,15 @@ function crossing(ax: number, az: number, bx: number, bz: number, cx: number, cz
  * RAIL_CLEAR over the rails there, and comes down either side as steeply as a stair (its ends on the ground:
  * a deck from end to end crossed the line at the rails' own height). `more`: other lines, held clear of the same.
  */
-export function buildBridges(
+export const buildBridges = (...of: Parameters<typeof buildBridgesJob>): Bridges => finish(buildBridgesJob(...of));
+
+/** buildBridges a few lines at a time (slices.ts). */
+export function* buildBridgesJob(
   lines: BridgeLine[],
   ground: (x: number, z: number) => number,
   seaLevel: number,
   over?: { line: number[]; more?: number[][]; height: (x: number, z: number) => number },
-): Bridges {
+): Job<Bridges> {
   const segments: Segment[] = [];
   const liftsOf = (p: number[], along: number[]) => {
     const lifts: { d: number; h: number }[] = [];
@@ -65,7 +68,9 @@ export function buildBridges(
   // the ends of the spans lifted over the railway: a bridge piece that meets one (the steps up to a footbridge)
   // starts at its height there, not the ground's, so it climbs to it instead of a wall
   const raised: { x: number; z: number; h: number }[] = [];
+  let done = 0;
   for (const { points: p } of lines) {
+    if (++done % 100 === 0) yield;
     if (p.length < 4) continue;
     const along = alongOf(p);
     const lifts = liftsOf(p, along);
@@ -80,6 +85,7 @@ export function buildBridges(
     return h;
   };
   for (const { points: p, width } of lines) {
+    if (++done % 100 === 0) yield;
     if (p.length < 4) continue;
     const along = alongOf(p);
     const total = along[along.length - 1] || 1;
@@ -109,7 +115,7 @@ export function buildBridges(
       segments.push({ ax: a0.x, az: a0.z, bx: a1.x, bz: a1.z, ya: deck(d0), yb: deck(d1), half: width / 2 });
     }
   }
-  return indexed(segments);
+  return yield* indexedJob(segments);
 }
 
 /**

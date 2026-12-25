@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { POOL_LIFT, POOL_REACH, createLampPools } from "./lampPools";
+import { LAMPLIGHT, LAMPLIGHT_GLSL, POOL_REACH, createLampPools } from "./lampPools";
 
 const road = (points: number[]) => ({ id: "1:0", kind: "residential", width: 6, points });
 
@@ -9,17 +9,47 @@ test("after dark, the lamps near you each have a pool of light on the ground ben
   const pools = createLampPools((o) => added.push(o), () => 2);
   pools.setRoads([road([0, 0, 300, 0])]); // lamps every 35 m along it
   pools.update(0, 0, true);
-  const rings = added.filter((o) => o.name === "lamps:pools") as THREE.InstancedMesh[];
-  expect(rings.length, "rings of light, faintest outermost").toBeGreaterThan(1);
-  expect(rings.every((r) => r.visible)).toBe(true);
-  expect(rings[0].count).toBeGreaterThan(5);
+  const [pool, ...others] = added.filter((o) => o.name === "lamps:pools") as THREE.InstancedMesh[];
+  expect(others, "one pool that fades out, not rings").toEqual([]);
+  expect(pool.visible).toBe(true);
+  expect(pool.count).toBeGreaterThan(5);
   const m = new THREE.Matrix4();
-  rings[0].getMatrixAt(0, m);
-  expect(m.elements[13], "just over the ground (2 m here)").toBeCloseTo(2 + POOL_LIFT);
-  const alphas = rings.map((r) => (r.material as THREE.MeshBasicMaterial).opacity);
-  expect([...alphas].sort((a, b) => b - a)).toEqual(alphas);
+  pool.getMatrixAt(0, m);
+  expect(m.elements[13], "at the lamp's foot (the ground's 2 m here): the renderer lights what's round it").toBeCloseTo(2);
   pools.update(0, 0, false);
-  expect(rings.every((r) => !r.visible), "by day: none").toBe(true);
+  expect(pool.visible, "by day: none").toBe(false);
+});
+
+test("a pool and a glow fade from their middle to nothing at the edge, and add to what's behind them", () => {
+  const added: THREE.Object3D[] = [];
+  createLampPools((o) => added.push(o), () => 2);
+  for (const [name, kind] of [["lamps:pools", LAMPLIGHT.pool], ["lamps:glow", LAMPLIGHT.glow]] as const) {
+    const mat = (added.find((o) => o.name === name) as THREE.Mesh).material as THREE.MeshBasicMaterial;
+    expect(mat.userData.detailKind).toBe(kind); // (the native shader's own pattern)
+    expect(mat.blending).toBe(THREE.AdditiveBlending);
+  }
+  expect(LAMPLIGHT_GLSL).toContain("float lampLight(");
+});
+
+test("walking on, the next lamps are picked a few a frame; a jump across the map, at once", () => {
+  const added: THREE.Object3D[] = [];
+  let asked = 0;
+  const pools = createLampPools((o) => added.push(o), () => (asked++, 2));
+  pools.setRoads(Array.from({ length: 20 }, (_, k) => ({ ...road([-900, k * 12, 900, k * 12]), id: `${k}:0` })));
+  pools.update(0, 0, true);
+  const pool = added.find((o) => o.name === "lamps:pools") as THREE.InstancedMesh, m = new THREE.Matrix4();
+  const furthest = () => Math.max(...Array.from({ length: pool.count }, (_, k) => (pool.getMatrixAt(k, m), m.elements[12])));
+  const was = furthest();
+  let frames = 0, most = 0;
+  while (furthest() === was && frames < 200) {
+    asked = 0;
+    pools.update(200, 0, true);
+    most = Math.max(most, asked);
+    frames++;
+  }
+  expect(frames).toBeGreaterThan(3);
+  expect(frames).toBeLessThan(100);
+  expect(most).toBeLessThan(120);
 });
 
 test("only the lamps within reach are pooled (the rest of the county's would cost every frame)", () => {

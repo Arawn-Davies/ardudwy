@@ -1,7 +1,7 @@
 import type * as THREE from "three";
 import { PUBS, planVisit } from "../items/pubs";
 import { buildHumanFigure } from "../npc/human";
-import type { Building } from "./buildings";
+import { type Building, isCanopy } from "./buildings";
 import { type Spots, buildInterior } from "./interiors";
 import type { Plan } from "./storeys";
 import { calledOf, speakerIn, useOf } from "./usage";
@@ -10,6 +10,18 @@ import { calledOf, speakerIn, useOf } from "./usage";
 export type Occupant = { figure: ReturnType<typeof buildHumanFigure>; speaker: "resident" | "worker" | "regular"; seed: number };
 /** A visit to a pub: when its glass gets dropped, the crowd, the bar. */
 export type PubVisit = { name: string; dropAt?: number; since: number; dropped: boolean; crowd: ReturnType<typeof buildHumanFigure>[]; bar?: Spots["bar"] };
+
+const GLIMPSE_RANGE = 40; // metres: ready before the glass turns clear (GLASS_OPAQUE), whatever corner of the building is nearest
+
+/** The buildings whose rooms are seen from outside: the `max` nearest `at`, but the one you're in (`inside`) and any
+ * canopy (a roof on posts has no walls: its five floors of shelves stood in the open by Leicester's Clock Tower). */
+export function glimpsed(buildings: Building[], at: { x: number; z: number }, max: number, inside?: number): Building[] {
+  const away = (b: Building) => Math.hypot(b.points[0] - at.x, b.points[1] - at.z);
+  return buildings
+    .filter((b) => away(b) < GLIMPSE_RANGE && b.id !== inside && !isCanopy(b))
+    .sort((a, b) => away(a) - away(b))
+    .slice(0, max);
+}
 
 /** The pubs' names by building (and those buildings marked as pubs). */
 export function pubNamesOf(buildings: Building[]): Map<number, string> {

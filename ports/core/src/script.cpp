@@ -451,7 +451,7 @@ static float surfaceValue(JSContext* ctx, JSValueConst m, const char* name, floa
 // silently turn every patterned surface into cloth.
 static float detailKind(JSContext* ctx, JSValueConst m) {
   const double v = num(ctx, m, "detailKind");
-  return v >= 1 && v <= 9 && v == std::floor(v) ? float(v) : 0.f;
+  return v >= 1 && v <= 11 && v == std::floor(v) ? float(v) : 0.f;  // (the last: LAMPLIGHT's, world/lampPools.ts)
 }
 
 void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed, std::vector<MoverSkin>* skins) {
@@ -779,6 +779,11 @@ Script::Crossing Script::crossingFrame(float t, float width) {
 void Script::waypointAt(float x, float z, float near) {
   JSValue args[3] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z), JS_NewFloat64(impl_->ctx, near)};
   JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "waypointAt", 3, args));
+}
+
+void Script::castleAt(float x0, float z0, float x1, float z1) {
+  JSValue args[4] = {JS_NewFloat64(impl_->ctx, x0), JS_NewFloat64(impl_->ctx, z0), JS_NewFloat64(impl_->ctx, x1), JS_NewFloat64(impl_->ctx, z1)};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "castleAt", 4, args));
 }
 
 Script::Way Script::mapWay() {

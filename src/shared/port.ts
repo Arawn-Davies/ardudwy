@@ -25,7 +25,8 @@ import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { labelRoads } from "../ui/roadLabels";
 import { CROSSING, cloudsAt, crossingAt } from "../region/crossing";
-import { createLampPools } from "../world/lampPools";
+import { LAMPLIGHT_GLSL, createLampPools } from "../world/lampPools";
+import { createFloodlights } from "../world/floodlights";
 import { arrived, distanceText, routePoints, strayed, toggleWaypoint, wayDue } from "../ui/waypoint";
 import { routeJob } from "../npc/busroute";
 import { BOATS, stepAshore } from "../boats/boat";
@@ -54,7 +55,7 @@ import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem
 import { ramTraffic } from "../npc/traffic";
 import { CAR_LENGTH, besideCar, carBeside, createTrainService } from "../world/trainService";
 import { createDryKeeper } from "../world/keepDry";
-import { type Box, type Probe, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear } from "../camera/clearView";
+import { type Box, type Probe, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear, insideYou } from "../camera/clearView";
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "../world/carriage";
 import { createPassengers } from "../world/passengers";
 import { avoidPedestrians } from "../npc/pedestrians";
@@ -140,7 +141,7 @@ import { CONTACT_GLSL } from "../render/contactShade";
 /** The buildings' and streets' scans and the rooms behind their windows, for the native renderer (skins.ts, glass.ts). */
 export const SURFACE_GLSL = SKIN_GLSL + GLASS_GLSL;
 export const SKIN_TABLE = JSON.stringify(skinTable());
-export const CLOSE_DETAIL_GLSL = patterns + CONTACT_GLSL;
+export const CLOSE_DETAIL_GLSL = patterns + CONTACT_GLSL + LAMPLIGHT_GLSL;
 export { FOG_GLSL } from "../world/fog";
 export { WATER_GLSL } from "../world/waterLook";
 export { loadingLine } from "../ui/loading";
@@ -636,6 +637,13 @@ let wayAt = -Infinity;
 let wayYou = { x: 0, z: 0 };
 
 /** The large map's right-click, or its Enter / G / pad X at its middle: a waypoint there, or cleared if it's there. */
+/** A castle's walls, first drawn: within that box of the map (they're in the world's pack, which the host reads). */
+export function castleAt(x0: number, z0: number, x1: number, z1: number) {
+  castles.push({ x0, z0, x1, z1 });
+  floodlights?.round({ x0, z0, x1, z1 });
+}
+const castles: { x0: number; z0: number; x1: number; z1: number }[] = [];
+let floodlights: ReturnType<typeof createFloodlights> | undefined;
 export function waypointAt(x: number, z: number, near: number) {
   waypoint = toggleWaypoint(waypoint, { x, z }, near);
   wayRoute = [];
@@ -879,6 +887,7 @@ let hopObstacles: ObstacleIndex | undefined;
 let airTops: TopIndex | undefined;
 /** The buildings' and the castle's blocks: each one's bottom and top (obstacles.ts: what's drawn is solid). */
 let spans: Spans = new Map();
+let inYou = false; // on foot, the camera drawn in to where you are: you're not drawn (camera/clearView.ts)
 let camReach = 1; // how far out the third-person camera is, of its full distance (drawn in by what's behind you)
 let boatReach = 1; // the same, behind your boat
 let planeReach = 1; // and the plane's chase camera
@@ -2682,6 +2691,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean));
       carShade(carMesh,floorAt,!cycling,town?.roadIndex,carBody.scale);
       footShade(figure.group,floorAt,!swimming && !riding && !boatSeat && !canopyUp(),town?.roadIndex);
+      // your back to a wall, the camera's where you are: it looks out as from your own eyes (as the web game's)
+      inYou = figure.group.visible && insideYou(cam, me, inYou);
+      if (inYou) figure.group.visible = false;
       // pedalling (as the web game's): the cranks turned by the distance ridden, the rider's feet on them
       if (cycling && mode === "drive") {
         const ridden = Math.abs(car.speed) * dt;
@@ -3194,8 +3206,10 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
     movers.add(bridge);
   }
   finish(placeBikes(roads, ground));
-  // the lamps' pools of light after dark (the web game's textured ones, as rings: lampPools.ts)
+  // the lamps' pools of light after dark, and the castles' floodlights (the web game's: lampPools.ts, floodlights.ts)
   const pools = createLampPools((o) => movers.add(o), ground);
+  floodlights = createFloodlights((o) => movers.add(o), ground, (x, z) => !!buildingObstacles && insideAny(x, z, buildingObstacles));
+  for (const box of castles) floodlights.round(box);
   pools.setRoads(roads);
   settleCar(); // (a new game's car, on the road near you now there are roads)
   // packets lie indoors too, a third of the houses with a door (the buildings are read before the town)
@@ -3325,6 +3339,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt) {
       }
       const t0 = Date.now();
       pools.update(x, z, lampsOn);
+      floodlights?.update(x, z, lampsOn);
       people.step(x, z, dt);
       const t1 = Date.now();
       traffic.step({

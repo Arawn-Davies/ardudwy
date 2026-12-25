@@ -17,7 +17,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { clockText, holdWeather, lightingAt, newWeather, placeStreetLights, stepClock, stepWeather, sunAt } from "./world/sky";
+import { clockText, holdWeather, lightingAt, newWeather, placeStreetLights, streetLightsJob, stepClock, stepWeather, sunAt } from "./world/sky";
 import { gameWallet, saveGames, gameMenu } from "./game/saveGames";
 import { savedIn, serialiseSave, type SaveState } from "./save";
 import { STARTING_CASH, dropCash } from "./items/cash";
@@ -63,7 +63,7 @@ import {
   type WalkGraph,
   avoidPedestrians,
   createWalkNetwork,
-  rehomeStranded,
+  rehomeJob,
   pedestrianPose,
   spawnPedestrians,
   stepPedestrians,
@@ -85,10 +85,12 @@ import { createExplosions } from "./world/explosions";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
-import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "./world/obstacles";
+import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, addTops, buildTopIndex, insideAny, moveBody, resolve, topNear, topUnder } from "./world/obstacles";
 import { useOf } from "./world/usage";
 import { buildInterior, doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "./world/interiors";
-import { type RoadIndex, buildRoadIndex, onRoad } from "./world/roadIndex";
+import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "./world/roadIndex";
+import { type Job, batches, finish } from "./shared/slices";
+import { spreadJob } from "./world/layoutRun";
 import { type Building, isShopName } from "./world/buildings";
 import { type Plan, floorLevel, floorUnder } from "./world/storeys";
 import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "./items/pubs";
@@ -119,7 +121,7 @@ import { type Railway, type Train, hasRailway, parseRailway, trimRailway } from 
 import { type AwayRailway, awayRailway, platformMesh, stationThings } from "./world/stations";
 import { trackGeometry } from "./world/trackMesh";
 import { CAR_LENGTH, type RunningTrain, besideCar, carBeside, createTrainService } from "./world/trainService";
-import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear } from "./camera/clearView";
+import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear, insideYou } from "./camera/clearView";
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "./world/carriage";
 import { createPassengers } from "./world/passengers";
 import { signBoard } from "./world/signBoard";
@@ -133,15 +135,15 @@ const SHEEP_DRAWN = 600;
 import { STEAL_REACH, TRAFFIC_NEAR, TRAFFIC_RADIUS, createTraffic } from "./npc/trafficSystem";
 import { buildWeaponMesh } from "./combat/weaponMesh";
 import { loadManifest } from "./world/manifest";
-import { inPoly, publicLand } from "./world/publicLand";
+import { inPoly, publicLand, publicLandJob } from "./world/publicLand";
 import { type WaterIndex, indexWater, waterSurface } from "./world/water";
-import { worldSolidParts } from "./world/worldSolids";
+import { worldSolidParts, worldSolidPartsJob } from "./world/worldSolids";
 import { createSplashProgress } from "./ui/splash";
 import { mapMarkers } from "./ui/mapMarkers";
 import { swimFloor } from "./player/walker";
 import { STEP_OUT, thrownFrom } from "./player/onFoot";
 import { buildJetpack, showJetpack } from "./items/jetpack";
-import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "./world/rooms";
+import { type Occupant, type PubVisit, furnishRoom, glimpsed, indoorAct, pubNamesOf } from "./world/rooms";
 import { PACKET_COLOURS, createLoot } from "./game/loot";
 import { buildGodMode as buildGodModePage } from "./game/godMenu";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "./game/talk";
@@ -425,6 +427,7 @@ async function start(): Promise<void> {
   const {boat:boatZoom,flight:flightZoom} = vehicleZoom();
   let boatReach = 1; // how far out its camera is (drawn in by what's behind it)
   let planeTight = false; // (something right by it)
+  let inYou = false; // on foot, the camera drawn in to where you are: you're not drawn (camera/clearView.ts)
   let planeReach = 1; // how far out the plane's chase camera is, of its full distance (drawn in by a hangar behind it)
   let airTops: TopIndex | undefined;
   let spans: Spans = new Map(); // the buildings' and the castle's blocks: each one's bottom and top
@@ -1300,7 +1303,10 @@ async function start(): Promise<void> {
     get buildings() {
       return world.buildings;
     },
-    water: [],
+    get water() {
+      return world.water;
+    },
+    held: world.laidGround,
     // the sea and the coast from the ground (until the bake's map.png has them): past the tiles nothing's known
     sea: {
       ground: world.tileGround,
@@ -1347,7 +1353,15 @@ async function start(): Promise<void> {
   // Things outside people's front doors, from the everyday to the bizarre; none left in the road. (Placed again
   // when a sector of the map comes or goes: each house's own, the same whichever others are loaded.)
   let clutterMeshes: THREE.InstancedMesh[] = [];
-  const placeClutterNow = () => {
+  const placeClutterNow = () => finish(placeClutterJob());
+  /** The clutter by the doors placed again, a few pieces at a time: the old stands till the new's all found its place. */
+  function* placeClutterJob(): Job {
+    const roads = yield* roadIndexJob(world.roads, manifest.tileSize);
+    const placed: ReturnType<typeof placeClutter> = [];
+    // (each house its own run of chances: the same a hundred houses at a time as all at once)
+    yield* batches(world.buildings, 100, (some) => {
+      for (const p of placeClutter(some, 2026)) if (clutterFits(p, roads)) placed.push(p);
+    });
     // (each placing's geometries are its own: let go on the GPU too, or every sector change kept a set)
     for (const m of clutterMeshes) {
       scene.remove(m);
@@ -1357,14 +1371,6 @@ async function start(): Promise<void> {
     clutterMeshes = [];
     clutterSolids.length = 0;
     clutterNear.length = 0;
-    const roads = buildRoadIndex(world.roads, manifest.tileSize);
-    const placed = placeClutter(world.buildings, 2026).filter((p) => {
-      if (onRoad(p.x, p.z, roads)) return false;
-      // not inside a wall or a neighbour's house: the buildings alone (as when first placed), never the clutter
-      // placed before, which each piece would otherwise find itself inside
-      const free = buildingIndex ? resolve(p.x, p.z, 0.4, buildingIndex) : p;
-      return Math.hypot(free.x - p.x, free.z - p.z) < 0.05;
-    });
     const clutterMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
     const m4 = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -1386,8 +1392,16 @@ async function start(): Promise<void> {
       scene.add(mesh);
       clutterMeshes.push(mesh);
       clutterNear.push(nearInstances(mesh));
+      yield;
     }
-  };
+  }
+  function clutterFits(p: { x: number; z: number }, roads: RoadIndex) {
+    if (onRoad(p.x, p.z, roads)) return false;
+    // not inside a wall or a neighbour's house: the buildings alone (as when first placed), never the clutter
+    // placed before, which each piece would otherwise find itself inside
+    const free = buildingIndex ? resolve(p.x, p.z, 0.4, buildingIndex) : p;
+    return Math.hypot(free.x - p.x, free.z - p.z) < 0.05;
+  }
   placeClutterNow();
 
   // The railway: the Cambrian Line from OpenStreetMap, its stations, and two trains running it.
@@ -1572,17 +1586,13 @@ async function start(): Promise<void> {
 
   // Rooms you can see into: the furnished interiors of the buildings nearest you, built a few at a time.
   const glimpses = new Map<number, THREE.Group>();
-  const GLIMPSE_RANGE = 40; // metres: ready before the glass turns clear (GLASS_OPAQUE), whatever corner of the building is nearest
   const GLIMPSE_MAX = () => gfx.rooms; // the graphics setting: how many nearby buildings show their rooms
   let glimpseCheck = 0;
   const updateGlimpses = (now: number) => {
     if (now - glimpseCheck < 400) return;
     glimpseCheck = now;
     const me = controls.player();
-    const near = world.buildings
-      .filter((b) => Math.hypot(b.points[0] - me.x, b.points[1] - me.z) < GLIMPSE_RANGE && b.id !== indoors?.building.id)
-      .sort((a, b) => Math.hypot(a.points[0] - me.x, a.points[1] - me.z) - Math.hypot(b.points[0] - me.x, b.points[1] - me.z))
-      .slice(0, GLIMPSE_MAX());
+    const near = glimpsed(world.buildings, me, GLIMPSE_MAX(), indoors?.building.id);
     const keep = new Set(near.map((b) => b.id));
     for (const [id, room] of glimpses) {
       if (keep.has(id)) continue;
@@ -1738,11 +1748,12 @@ async function start(): Promise<void> {
   const LAMP_REPICK = 300;
   let allLamps: ReturnType<typeof placeStreetLights> = [];
   let lampsAt = { x: Infinity, z: Infinity };
-  const placeLamps = () => {
-    allLamps = placeStreetLights(world.roads);
+  const placeLamps = () => finish(placeLampsJob());
+  function* placeLampsJob(): Job {
+    allLamps = yield* streetLightsJob(world.roads);
     lampsAt = { x: Infinity, z: Infinity };
     drawLampsNear(camera.position.x, camera.position.z);
-  };
+  }
   // the pools' and glows' texture and materials: made once, every placing's (made per placing they leaked)
   const poolTex = (() => {
     const c = document.createElement("canvas");
@@ -2917,80 +2928,89 @@ async function start(): Promise<void> {
   solidRebuild = solidThings;
   /** A frame drawn (the relayer's steps, and an index made a slice at a time, wait for one between). */
   const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
-  /** An obstacle index of `footprints` made a slice a frame (a county's 800,000 in one frame was most of a second):
-   * the old one stays in use till this one's whole. */
-  const indexSpread = async (footprints: number[][]) => {
+  /** An obstacle index of `footprints`, a few at a time: the old one stays in use till this one's whole. */
+  function* indexJob(footprints: number[][]): Job<ReturnType<typeof buildObstacleIndex>> {
     const next = buildObstacleIndex([], SOLID_CHUNK);
-    for (let i = 0; i < footprints.length; i += SLICE) {
-      addToIndex(next, footprints.slice(i, i + SLICE));
-      if (i + SLICE < footprints.length) await nextFrame();
-    }
+    yield* batches(footprints, 500, (some) => addToIndex(next, some));
     return next;
-  };
-  const SLICE = 60000;
-  /** solidThings, its index made a slice a frame. */
-  const solidThingsSpread = async () => {
-    const parts = worldSolidParts(world, manifest.tileSize);
+  }
+  /** solidThings, a few at a time. */
+  function* solidThingsJob(): Job {
+    const parts = yield* worldSolidPartsJob(world, manifest.tileSize);
     parts.fences.push(...gardenFences);
-    await nextFrame();
-    const next = await indexSpread([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...stationSolids()]);
+    yield;
+    const next = yield* indexJob([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...stationSolids()]);
     obstacles = next;
     hopIndex = { ...next, except: new Set(parts.fences) }; // (the same cells, the fences passed over)
   };
   // a sector of the map come or gone (world.ts lays its layers out again): what's made from them, made again; the
   // people and the traffic put on the new networks where they were
   let seenLayers = world.layersVersion();
-  // (a step a frame, not seconds in one: see relayer)
-  const relayerSteps: (() => void | Promise<void>)[] = [
-    () => {
+  // (each a job in small parts, slices.ts: see relayer)
+  const relayerSteps: (() => Job)[] = [
+    function* () {
       seenLayers = world.layersVersion();
-      clutterSolids.length = 0; // (placed again below, and added to the obstacles then: placeClutterNow)
-      airTops = buildTopIndex(world.solid, world.solidTops, SOLID_CHUNK);
-      spans = new Map(world.solid.map((f, k) => [f, { bottom: world.solidBottoms[k], top: world.solidTops[k] }]));
+      clutterSolids.length = 0; // (placed again below, and added to the obstacles then: placeClutterJob)
+      const { solid, solidTops: tops, solidBottoms: bottoms } = world;
+      const top = buildTopIndex([], [], SOLID_CHUNK), span: typeof spans = new Map();
+      for (let k = 0; k < solid.length; k += 500) {
+        addTops(top, solid.slice(k, k + 500), tops.slice(k, k + 500));
+        for (let i = k; i < Math.min(k + 500, solid.length); i++) span.set(solid[i], { bottom: bottoms[i], top: tops[i] });
+        yield;
+      }
+      airTops = top;
+      spans = span;
     },
-    async () => {
-      buildingIndex = await indexSpread(world.solid);
+    function* () {
+      buildingIndex = yield* indexJob(world.solid);
     },
-    () => void layAwayStations(),
-    () => solidThingsSpread(), // (the obstacles you walk and drive into, with the shelters; the clutter's added below)
-    () => {
-      const land = publicLand(world);
+    function* () {
+      layAwayStations();
+    },
+    solidThingsJob, // (the obstacles you walk and drive into, with the shelters; the clutter's added below)
+    function* () {
+      const land = yield* publicLandJob(world);
       zone.setInside(land.inReservoir);
       publicRoads = land.publicRoads;
     },
-    async () => {
-      groundedIndex = await indexSpread(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity));
+    function* () {
+      groundedIndex = yield* indexJob(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity));
     },
-    () => {
-      walkNetwork.setRoads(publicRoads);
-      rehomeStranded(pedestrians, walkGraph, walkNetwork.nearest);
+    function* () {
+      yield* walkNetwork.setRoadsJob(publicRoads);
+      yield* rehomeJob(pedestrians, walkGraph, walkNetwork.nearest);
       hospitalList = undefined; // (the hospitals' nearest paths, from the network as it is now)
     },
-    () => {
-      trafficSystem.setRoads(publicRoads);
-      roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
+    function* () {
+      yield* trafficSystem.setRoadsJob(publicRoads);
+      roadIndex = yield* roadIndexJob(world.roads, manifest.tileSize);
     },
-    () => placeLamps(),
-    () => placeBikesNow(),
-    () => holdLoot(),
-    () => {
-      placeClutterNow();
+    placeLampsJob,
+    function* () {
+      placeBikesNow();
+    },
+    function* () {
+      holdLoot();
+    },
+    function* () {
+      yield* placeClutterJob();
       if (obstacles) addToIndex(obstacles, clutterSolids); // (the clutter's solids, placed again: the jump's index shares the cells)
     },
-    () => {
+    function* () {
       pubNames = pubNamesOf(world.buildings);
       placeSigns();
     },
   ];
-  /** A sector come or gone (world.ts laid its layers out again): what's made from them made again, a step a frame
-   * (each a fraction of a second, where all at once stalled the game for one or two); the people and traffic put on
+  const RELAYER_MS = 5; // milliseconds of a frame it may have
+  /** A sector come or gone (world.ts laid its layers out again): what's made from them made again, a few
+   * milliseconds a frame (all at once stalled the game for a second or two); the people and traffic put on
    * the new networks where they were. One at a time: a newer change is taken up when this one's done. */
   let relayerBusy = false;
   const relayer = async () => {
     relayerBusy = true;
     try {
       for (const step of relayerSteps) {
-        await step();
+        await spreadJob(step(), nextFrame, RELAYER_MS);
         await nextFrame();
       }
     } catch (e) {
@@ -3949,6 +3969,9 @@ async function start(): Promise<void> {
     const carY=carMesh.position.y, footY=figure.position.y;
     carShade(carMesh,world.floorHeight,!cycling,roadIndex,carBody.scale);
     footShade(figure,world.floorHeight,controls.mode()==="walk" && !controls.swimming(),roadIndex);
+    // your back to a wall, the camera's where you are: it looks out as from your own eyes, for this picture
+    inYou = figure.visible && controls.mode() === "walk" && insideYou(camera.position, figure.position, inYou);
+    if (inYou) figure.visible = false;
     const preview = portrait();
     for (const g of [player.group, driver.group, mannequin]) (g.userData.drape as (() => boolean) | undefined)?.();
     if (preview) {
@@ -3990,6 +4013,7 @@ async function start(): Promise<void> {
     }
     carMesh.position.y=carY;
     figure.position.y=footY;
+    if (inYou) figure.visible = true;
     frames++;
     if (now - windowStart >= 500) {
       const ms = (now - windowStart) / frames;

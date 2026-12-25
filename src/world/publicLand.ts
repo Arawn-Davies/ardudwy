@@ -1,5 +1,6 @@
 import type { Road } from "./roads";
 import { cellKey } from "./barriers";
+import { batches, finish } from "../shared/slices";
 import { roadsOutside, zoneTest } from "./reservoir";
 import type { Airfield } from "./world";
 import { region } from "../region/active";
@@ -27,7 +28,10 @@ export function inPoly(pts: number[], x: number, z: number): boolean {
 /** The public roads: the reservoir zone keeps clear of them, and walkers and traffic keep to them. */
 export const PUBLIC_WAYS = ["trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "service"];
 
-export function publicLand(world: { roads: Road[]; water: { id: number; points: number[] }[]; airfield?: Airfield }) {
+export const publicLand = (world: Parameters<typeof publicLandJob>[0]) => finish(publicLandJob(world));
+
+/** publicLand a few roads at a time (slices.ts). */
+export function* publicLandJob(world: { roads: Road[]; water: { id: number; points: number[] }[]; airfield?: Airfield }) {
   const reservoirWater = world.water.find((w) => w.id === RESERVOIR_WATER);
   const publicWays = world.roads.filter((r) => PUBLIC_WAYS.includes(r.kind));
   const inReservoir = reservoirWater ? zoneTest(reservoirWater.points, publicWays, 6) : () => false;
@@ -71,6 +75,9 @@ export function publicLand(world: { roads: Road[]; water: { id: number; points: 
     (squares.get(cellKey(Math.floor(x / SQUARE), Math.floor(z / SQUARE))) ?? []).some(
       (l) => x >= l.x0 && x <= l.x1 && z >= l.z0 && z <= l.z1 && (l.apron ? inPoly(l.points, x, z) : nearLine(l.points, x, z, l.pad)),
     );
-  const publicRoads = roadsOutside(world.roads, (x, z) => inReservoir(x, z) || inAirside(x, z));
+  const publicRoads: Road[] = [];
+  yield* batches(world.roads, 100, (some) => {
+    for (const r of roadsOutside(some, (x, z) => inReservoir(x, z) || inAirside(x, z))) publicRoads.push(r);
+  });
   return { inReservoir, inAirside, publicRoads };
 }

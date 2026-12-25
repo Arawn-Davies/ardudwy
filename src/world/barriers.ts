@@ -1,3 +1,4 @@
+import { type Job, finish } from "../shared/slices";
 import * as THREE from "three";
 import { region } from "../region/active";
 
@@ -288,7 +289,7 @@ export function openAtRoads(
   /** Areas no wall or fence may stand in at all (an airfield's aprons), as flat x, z outlines. */
   clearAreas: number[][] = [],
 ): Barrier[] {
-  const one = roadOpener(roads, clearAreas);
+  const one = finish(roadOpenerJob(roads, clearAreas));
   const out: Barrier[] = [];
   for (const b of barriers) one(b, out);
   return out;
@@ -296,10 +297,13 @@ export function openAtRoads(
 
 /** openAtRoads one barrier at a time (the roads' cells made once): its pieces added to `out`, in order. The
  * layout runs it over a county's barriers a slice a frame. */
-export function roadOpener(
+export const roadOpener = (...of: Parameters<typeof roadOpenerJob>) => finish(roadOpenerJob(...of));
+
+/** roadOpener, the roads filed a few at a time (slices.ts). */
+export function* roadOpenerJob(
   roads: { kind: string; width: number; points: number[] }[],
   clearAreas: number[][] = [],
-): (b: Barrier, out: Barrier[]) => void {
+): Job<(b: Barrier, out: Barrier[]) => void> {
   const inArea = (areas: number[][], x: number, z: number) =>
     areas.some((p) => {
       let inside = false;
@@ -311,7 +315,9 @@ export function roadOpener(
   const CELL = 32;
   type Seg = { ax: number; az: number; ux: number; uz: number; len: number; half: number };
   const cells = new Map<number, Seg[]>();
+  let filed = 0;
   for (const r of roads) {
+    if (++filed % 100 === 0) yield;
     if (!OPEN_FOR.has(r.kind)) continue;
     for (let i = 0; i + 3 < r.points.length; i += 2) {
       const ax = r.points[i], az = r.points[i + 1], bx = r.points[i + 2], bz = r.points[i + 3];
@@ -406,19 +412,22 @@ const TWO_GATES = 150; // metres: and two once it's this long
  * a road or path (as a real field gate does), or failing that in the middle.
  */
 export function addGates(barriers: Barrier[], roads: { kind: string; width: number; points: number[] }[]): Barrier[] {
-  const one = gateAdder(roads);
+  const one = finish(gateAdderJob(roads));
   const out: Barrier[] = [];
   for (const b of barriers) one(b, out);
   return out;
 }
 
 /** addGates one barrier at a time (the roads' points gridded once): its pieces added to `out`, in order. */
-export function gateAdder(roads: { kind: string; width: number; points: number[] }[]): (b: Barrier, out: Barrier[]) => void {
+/** (The roads filed a few at a time: slices.ts.) */
+export function* gateAdderJob(roads: { kind: string; width: number; points: number[] }[]): Job<(b: Barrier, out: Barrier[]) => void> {
   const roadPts: [number, number][] = [];
   for (const r of roads) if (OPEN_FOR.has(r.kind)) for (let i = 0; i + 1 < r.points.length; i += 2) roadPts.push([r.points[i], r.points[i + 1]]);
   const CELL = 64;
   const grid = new Map<number, [number, number][]>();
+  let filed = 0;
   for (const p of roadPts) {
+    if (++filed % 1000 === 0) yield;
     const key = cellKey(Math.floor(p[0] / CELL), Math.floor(p[1] / CELL));
     const list = grid.get(key);
     if (list) list.push(p);

@@ -201,6 +201,9 @@ and hangars too.
 | Twin-jet airliner | 33 m, 34 m span | about 440 knots | about 150 knots | about 1 km |
 | Tri-jet wide-body | 55 m, 50 m span | about 440 knots | about 165 knots | about 0.9 km (in about 22 seconds) |
 
+Those top speeds are with God Mode off. Its vehicle power goes for aircraft too, and a Creative game starts with it at six
+times, which takes the light aircraft past 300 knots.
+
 There's also a **fighter jet**, the quickest thing to turn or roll, which lifts off at about 145 knots; and a **jump
 jet**. T (RB) switches it between hover mode, where it rises, hangs and lands straight up and down, and jet mode, where
 it flies like the others and lifts off a runway at about 115 knots.

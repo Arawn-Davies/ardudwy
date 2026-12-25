@@ -4,35 +4,36 @@ import { tileExtent } from "./tileExtent";
 import { COVER_COLOURS, SEA_LEVEL, STRUCTURE_COLOUR } from "../shared/look";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { cutGateway } from "./reservoir";
-import { BARRIER_KINDS, type Barrier, buildBarbedWire, buildBarrierGeometry, buildPostAndRail, gateAdder, parseBarriers, roadOpener, withBarbedWire } from "./barriers";
-import { type Building, buildBuildingGeometries, canopySolids, isCanopy, parseBuildings } from "./buildings";
-import { type Chunk, ChunkList, free, groupByChunk, groupPointsByChunk, splitAtTiles } from "./chunks";
+import { BARRIER_KINDS, type Barrier, buildBarbedWire, buildBarrierGeometry, buildPostAndRail, gateAdderJob, parseBarriers, roadOpenerJob, withBarbedWire } from "./barriers";
+import { type Building, buildBuildingGeometries, canopySolids, isCanopy, parseBuildingsJob } from "./buildings";
+import { type Chunk, ChunkList, free, groupByChunk, pointsByChunkJob, splitAtTiles } from "./chunks";
 import { type LayoutStep, runSteps, spreadSteps } from "./layoutRun";
 import { replaceFront } from "./arrays";
 import { alignSpans } from "./spanGrade";
-import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildSurface, deckAt, upOnDeck } from "./bridges";
+import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildBridgesJob, buildSurface, deckAt, upOnDeck } from "./bridges";
 import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
-import { type Road, type Surface, ROAD_LIFT, buildRoadGeometry, drawnAs, parseRoads } from "./roads";
+import { type Road, type Surface, ROAD_LIFT, buildRoadGeometry, drawnAs, parseRoadsJob } from "./roads";
 import { buildStructureGeometry, fillDropouts } from "./structures";
 import { type CastleGrid, archOver, carveWalks, layStairs, refine } from "./castlePlan";
 import { dressCastle } from "./castleDrawing";
-import { MAX_STEPS, STEP_RISE, STEP_TREAD, doorSteps, doorWays, buildFacadeGeometries, facadeLayout, wallHoles } from "./facades";
+import { MAX_STEPS, STEP_RISE, STEP_TREAD, doorSteps, doorWaysJob, doorsOf, buildFacadeGeometries, facadeLayout, wallHoles } from "./facades";
 import { addSkins } from "./skins";
-import { buildObstacleIndex, insideAny } from "./obstacles";
-import { buildStreets, streetGround } from "./streets";
+import { addToIndex, buildObstacleIndex, insideAny } from "./obstacles";
+import { buildStreets, streetGroundJob } from "./streets";
 import { glassMaterial } from "./glass";
 import { buildingOnFloor } from "./storeys";
-import { roadRoom } from "./roadRoom";
+import { roadRoom, roadRoomJob } from "./roadRoom";
 import { recentred } from "./recentre";
 import { cutBox, cutPlanes } from "./groundCut";
-import { mergePlants } from "./mergePlants";
+import { mergePlantsJob } from "./mergePlants";
 import { CellMarks } from "./cellMarks";
 import { type Sector, SectorSet, farStride, groundStride, sectorKey } from "./sectors";
 import { type WorldFiles, plainFiles } from "./joinedFiles";
 import { sinkUnder } from "./sinkBackdrop";
-import { splitTerraces } from "./terraces";
+import { splitTerracesJob } from "./terraces";
+import { type Job, batches, finish } from "../shared/slices";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
 import { buildVegetationMesh, decodePlants } from "./vegetation";
@@ -67,16 +68,25 @@ export function withoutReplaced<B extends { id: number }>(list: B[], replaced: n
 }
 
 export function floorForDoor(roads: Road[], groundHeight: (x: number, z: number) => number, kerb = roadRoom(roads, 1, "every way")) {
-  const onWay = (x: number, z: number) => kerb(x, z).room === 0;
   const reach = MAX_STEPS * STEP_TREAD + STEP_TREAD; // (as far as a flight can ever run)
   return <B extends Building>(b: B) => {
-    const door = b.door ? facadeLayout(b, groundHeight).door : undefined;
+    const door = b.door ? doorsOf(b, groundHeight).door : undefined;
     if (!door) return buildingOnFloor(b, groundHeight);
     const { x, z, ux, uz, nx, nz, w } = door;
     const half = (w + 0.4) / 2;
-    const blocked = (o: number) => [-half, 0, half].some((a) => onWay(x + ux * a + nx * o, z + uz * a + nz * o));
+    // (how far it is to a way from there, up to the metre the kerb's index looks; 0 on one)
+    const clear = (o: number) => {
+      let least = Infinity;
+      for (const a of [-half, 0, half]) least = Math.min(least, kerb(x + ux * a + nx * o, z + uz * a + nz * o).room);
+      return least;
+    };
+    // out 5 cm at a time, but over what's known to be clear in a stride: a town's doors were a second and a half's work
     let room = 0;
-    while (room < reach && !blocked(room + 0.05)) room += 0.05;
+    for (let c = clear(0.05); room < reach && c > 0; c = clear(room + 0.05)) {
+      const to = room + c - 0.05;
+      do room += 0.05;
+      while (room < reach && room < to);
+    }
     if (room >= reach) return buildingOnFloor(b, groundHeight);
     // (over the lower of the ground at the kerb and a tread past it: a road falling away from the wall)
     const kerbGround = Math.min(groundHeight(x + nx * room, z + nz * room), groundHeight(x + nx * (room + STEP_TREAD), z + nz * (room + STEP_TREAD)));
@@ -137,6 +147,8 @@ export type LoadResult = {
   /** Bumped each time the layers (roads, buildings, walls, solids) are laid out again, as sectors come and go:
    * whoever indexes them rebuilds when it changes. */
   layersVersion: () => number;
+  /** The squares of the map whose roads, houses and walls are laid out now (undefined: all of it). */
+  laidGround: () => { x0: number; z0: number; x1: number; z1: number }[] | undefined;
   /** Llanbedr airfield's runways, taxiways, aprons and hangars, if built. */
   airfield?: Airfield;
   /**
@@ -193,6 +205,9 @@ const BACKDROP_STRIDE = 1;
 
 const ROAD_COLOURS: Record<Surface, number> = { paved: 0xffffff, track: 0x8a7a5e, path: 0xb5a98c };
 const WATER_COLOUR = 0x3f6478;
+/** How long a frame may spend laying out what's come in as you go (milliseconds); and where there's nothing round you yet. */
+const LAYOUT_MS = 5;
+const LAYOUT_NOW_MS = 40;
 const STREET_RANGE = 450; // kerbs, pavements and white lines
 const STRUCTURE_FOOTING = 0.5; // metres the castle walls continue below ground
 const BUILDING_FOOTING = 2.5; // deeper for buildings, which are also seen on coarser distant terrain
@@ -1087,11 +1102,13 @@ export async function loadWorld(
   let railLine: number[] | undefined, otherLines: number[][] = []; // (the map's own, and the joined worlds')
   const railBridgesAbout: BridgeLine[] = []; // (the joined worlds': those within RAIL_ABOUT of you are built)
   const RAIL_ABOUT = 6000;
-  const addBridges = (lines: BridgeLine[], kind: "road" | "rail" = "road", about = false) => {
+  /** The railway the road bridges are held clear of. */
+  const railFor = () => (railLine ? { line: railLine, more: otherLines, height: terrainHeight } : undefined);
+  /** `made`: the road bridges, where they're worked out already. */
+  const addBridges = (lines: BridgeLine[], kind: "road" | "rail" = "road", about = false, made?: Bridges) => {
     (kind === "road" ? roadBridgeLines : about ? railBridgesAbout : railBridgeLines).push(...lines);
     const railLines = [...railBridgeLines, ...railBridgesAbout.filter(({ points: p }) => Math.hypot(p[0] - here.x, p[1] - here.z) < RAIL_ABOUT)];
-    const railFor = railLine ? { line: railLine, more: otherLines, height: terrainHeight } : undefined;
-    roadBridges = roadBridgeLines.length ? buildBridges(roadBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES, railFor) : undefined;
+    roadBridges = made ? made : roadBridgeLines.length ? buildBridges(roadBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES, railFor()) : undefined;
     railBridges = railLines.length ? buildBridges(railLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
     const all = [...roadBridgeLines, ...railLines];
     // (the structure: the road bridges lifted as their decks are, the railway's as theirs)
@@ -1192,17 +1209,20 @@ export async function loadWorld(
   };
 
   /** Line features (roads, walls, fences) cut at tile edges and grouped by tile: each tile draws what's on it. */
-  const byTile = <T extends { id: string; points: number[] }>(items: T[]): Map<string, T[]> => {
+  function* byTile<T extends { id: string; points: number[] }>(items: T[]): Job<Map<string, T[]>> {
     const out = new Map<string, T[]>();
-    for (const it of items)
+    let done = 0;
+    for (const it of items) {
+      if (++done % 100 === 0) yield;
       splitAtTiles(it.points, tileSize).forEach((piece, k) => {
         const part = { ...it, id: `${it.id}#${k}`, points: piece.points };
         const list = out.get(piece.key);
         if (list) list.push(part);
         else out.set(piece.key, [part]);
       });
+    }
     return out;
-  };
+  }
   const chunkCentre = (key: string) => {
     const [cx, cz] = key.split("_").map(Number);
     return { x: (cx + 0.5) * tileSize, z: (cz + 0.5) * tileSize };
@@ -1260,15 +1280,21 @@ export async function loadWorld(
     return h;
   };
   /** A layer's items from every held sector, each once, in the map's order. */
-  const merged = (layer: "roads" | "water" | "buildings" | "barriers"): unknown[] => {
+  function* mergedJob(layer: "roads" | "water" | "buildings" | "barriers"): Job<unknown[]> {
     const byPlace = new Map<number, unknown>();
-    for (const h of held.values()) for (const it of h[layer]) if (!byPlace.has((it as { n: number }).n)) byPlace.set((it as { n: number }).n, it);
-    return [...byPlace.keys()].sort((a, b) => a - b).map((n) => byPlace.get(n));
-  };
-  const mergedPlants = (name: string): Float32Array => {
+    for (const h of [...held.values()]) {
+      yield;
+      for (const it of h[layer]) if (!byPlace.has((it as { n: number }).n)) byPlace.set((it as { n: number }).n, it);
+    }
+    yield;
+    // (sorted as bare numbers: a town's in a few milliseconds, where a comparison called for each was tens)
+    return Array.from(Float64Array.from(byPlace.keys()).sort(), (n) => byPlace.get(n));
+  }
+  const merged = (layer: Parameters<typeof mergedJob>[0]): unknown[] => finish(mergedJob(layer));
+  const mergedPlants = (name: string): Job<Float32Array> => {
     const parts: { plants: Float32Array; idx: Uint32Array }[] = [];
     for (const h of held.values()) if (h.plants[name]) parts.push(h.plants[name]);
-    return mergePlants(parts);
+    return mergePlantsJob(parts);
   };
 
   // each layer's chunks as last laid out, by key, with what's in them: a chunk whose contents haven't changed is kept
@@ -1373,25 +1399,32 @@ export async function loadWorld(
   let buildingSolids = 0;
   /** Bumped each time the layers are laid out again: whoever indexes the solids or roads rebuilds then. */
   let layersVersion = 0;
+  let laidGround: { x0: number; z0: number; x1: number; z1: number }[] | undefined;
 
   /** Lay out every layer from the sectors held now: each layer a step (layoutSteps), run one after another. */
   const layoutSteps = (): LayoutStep[] => [
     () => {
       next = new Map();
     },
-    () => {
+    function* () {
       // the roads: drawn tile by tile; bridges' decks; the ways that pass under them
       if (manifest.roads) {
         try {
-          const roads = parseRoads({ roads: merged("roads") });
+          const roads = yield* parseRoadsJob({ roads: yield* mergedJob("roads") });
           roadList = roads;
-          levelWays = buildBridges(roads.filter((r) => !r.bridge).map((r) => ({ points: r.points, width: r.width })), () => 0, -100);
+          yield;
+          levelWays = yield* buildBridgesJob(roads.filter((r) => !r.bridge).map((r) => ({ points: r.points, width: r.width })), () => 0, -100);
+          yield;
+          const spans = roads.filter((r) => r.bridge).map((r) => ({ points: r.points, width: r.width + 1 })), over = railLine;
+          const made = yield* buildBridgesJob(spans, terrainHeight, SEA_LEVEL_FOR_BRIDGES, railFor());
+          yield;
           roadBridgeLines.length = 0;
-          addBridges(roads.filter((r) => r.bridge).map((r) => ({ points: r.points, width: r.width + 1 })));
+          addBridges(spans, "road", false, spans.length && railLine === over ? made : undefined); // (a railway come since: made again)
           for (const surface of ["paved", "track", "path"] as const) {
+            yield;
             const some = roads.filter((r) => drawnAs(r.kind) === surface);
             const material = roadMaterials[surface];
-            for (const [key, list] of byTile(some)) {
+            for (const [key, list] of yield* byTile(some)) {
               const build = () => {
                 const mesh = new THREE.Mesh(buildRoadGeometry(list, roadGround, ROAD_LIFT, bridgeHeight), material);
                 mesh.name = `roads:${surface}:${key}`;
@@ -1446,12 +1479,12 @@ export async function loadWorld(
       if (manifest.vegetation) {
         for (const [kind, name] of PLANT_KINDS) {
           try {
-            const plants = mergedPlants(name);
+            const plants = yield* mergedPlants(name);
             if (kind === "tree") treeList = plants;
             const count = plants.length / 3;
             if (count === 0) continue;
             yield;
-            for (const [key, some] of groupPointsByChunk(plants, tileSize)) {
+            for (const [key, some] of yield* pointsByChunkJob(plants, tileSize)) {
               const list = { length: some.length / 3 };
               const build = () => {
                 const mesh = buildVegetationMesh(some, groundHeight, kind);
@@ -1487,20 +1520,20 @@ export async function loadWorld(
           // (and its door no more steps above the road's edge than fit before the road: a flight never runs across it)
           // (whether a point's on a road, a footway, a path or public steps: a door's flight stops at the kerb; made
           // once, for the doors' floors and their steps)
-          const kerb = roadRoom(roadList, 1, "every way");
-          yield;
-          const split = splitTerraces(parseBuildings({ buildings: merged("buildings") }));
-          yield;
+          const kerb = yield* roadRoomJob(roadList, 1, "every way");
+          const split = yield* splitTerracesJob(yield* parseBuildingsJob({ buildings: yield* mergedJob("buildings") }));
           const floored = floorForDoor(roadList, groundHeight, kerb);
           const all: ReturnType<typeof floored<(typeof split)[number]>>[] = [];
           for (let i = 0; i < split.length; i++) {
             all.push(floored(split[i]));
-            if (i % 1500 === 1499) yield; // (a door's floor is a search out to its kerb: a county's at once was 0.3 s)
+            if (i % 25 === 24) yield; // (a door's floor is a search out to its kerb)
           }
           onRoad = (x: number, z: number) => kerb(x, z).room === 0;
           yield;
           const bs: number[][] = [], bTops: number[] = [], bBottoms: number[] = [];
+          let stood = 0;
           for (const building of all) {
+            if (++stood % 25 === 0) yield;
             // a canopy (a roof on posts): its roof raised off the ground, walked and driven under, and its posts
             const canopy = canopySolids(building);
             if (canopy.length) {
@@ -1587,24 +1620,23 @@ export async function loadWorld(
         try {
           const airLines = airfield ? [...airfield.runways.map((r) => ({ kind: "runway", ...r })), ...airfield.taxiways.map((t) => ({ kind: "taxiway", ...t }))] : [];
           // (and a gate where a house's flight of steps goes out through its garden wall: facades.ts doorWays)
-          const ways = doorWays(buildingList, groundHeight, onRoad);
-          yield;
+          const ways = yield* doorWaysJob(buildingList, groundHeight, onRoad);
           // (and a gateway in each private zone's wall, where its gate hangs: the region's)
-          const wired = withBarbedWire(parseBarriers({ barriers: merged("barriers") }));
+          const wired = withBarbedWire(parseBarriers({ barriers: yield* mergedJob("barriers") }));
           yield;
           // (cut where roads cross, then gated: a barrier at a time, a slice a frame; a county's at once was 0.6 s)
-          const open = roadOpener([...roadList, ...airLines, ...ways], airfield?.aprons ?? []);
+          const open = yield* roadOpenerJob([...roadList, ...airLines, ...ways], airfield?.aprons ?? []);
           const opened: Barrier[] = [];
           for (let i = 0; i < wired.length; i++) {
             open(wired[i], opened);
-            if (i % 2000 === 1999) yield;
+            if (i % 50 === 49) yield;
           }
           yield;
-          const gate = gateAdder(roadList);
+          const gate = yield* gateAdderJob(roadList);
           let all: Barrier[] = [];
           for (let i = 0; i < opened.length; i++) {
             gate(opened[i], all);
-            if (i % 2000 === 1999) yield;
+            if (i % 50 === 49) yield;
           }
           for (const z of region().privateZones ?? []) all = all.flatMap((b) => cutGateway(b.points, z.gate, z.gatewayHalf).map((points) => ({ ...b, points })));
           barrierList = all;
@@ -1615,7 +1647,7 @@ export async function loadWorld(
             yield;
             const material = barrierMaterials.get(kind)!;
             const some = all.filter((b) => b.kind === kind);
-            for (const [key, list] of byTile(some)) {
+            for (const [key, list] of yield* byTile(some)) {
               const build = () => {
                 const mesh = new THREE.Mesh(buildBarrierGeometry(list, kind, groundHeight), material);
                 mesh.name = `barriers:${kind}:${key}`;
@@ -1624,7 +1656,7 @@ export async function loadWorld(
               put("barriers", `${kind}:${key}`, sigOf(list), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
             }
           }
-          for (const [key, list] of byTile(all.filter((b) => b.kind === "barbed"))) {
+          for (const [key, list] of yield* byTile(all.filter((b) => b.kind === "barbed"))) {
             const build = () => {
               const { posts, wire } = buildBarbedWire(list, groundHeight);
               const fence = new THREE.Group();
@@ -1634,7 +1666,7 @@ export async function loadWorld(
             };
             put("barriers", `barbed-wire:${key}`, sigOf(list), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
           }
-          for (const [key, list] of byTile(all.filter((b) => b.kind === "fence"))) {
+          for (const [key, list] of yield* byTile(all.filter((b) => b.kind === "fence"))) {
             const build = () => {
               const mesh = new THREE.Mesh(buildPostAndRail(list, groundHeight), fenceMaterial);
               mesh.name = `barriers:fence:${key}`;
@@ -1652,12 +1684,12 @@ export async function loadWorld(
       // the streets: kerbs, pavements and painted lines, laid round the houses and the garden walls (streets.ts)
       if (manifest.roads && manifest.buildings) {
         try {
-          const feet = buildObstacleIndex(buildingList.filter((b) => !isCanopy(b)).map((b) => b.points), 32);
-          yield;
-          const ground = streetGround(roadList, buildingList, (x, z) => insideAny(x, z, feet), barrierList);
+          const feet = buildObstacleIndex([], 32);
+          yield* batches(buildingList, 100, (some) => addToIndex(feet, some.filter((b) => !isCanopy(b)).map((b) => b.points)));
+          const ground = yield* streetGroundJob(roadList, buildingList, (x, z) => insideAny(x, z, feet), barrierList);
           yield;
           pavements.clear();
-          for (const [key, list] of byTile(roadList.map((road, n) => ({ id: road.id, road, n, points: road.points })))) {
+          for (const [key, list] of yield* byTile(roadList.map((road, n) => ({ id: road.id, road, n, points: road.points })))) {
             const build = () => {
               const mesh = new THREE.Mesh(buildStreets(list, ground, groundHeight, (x, z) => pavements.add(x, z)), roadMaterials.paved);
               mesh.name = `roads:street:${key}`;
@@ -1673,13 +1705,15 @@ export async function loadWorld(
     },
     () => {
       layersVersion++;
+      const size = sectorSet?.size ?? 0;
+      laidGround = sectorSet?.loaded().filter((s) => held.has(sectorKey(s))).map(([i, j]) => ({ x0: i * size, z0: j * size, x1: (i + 1) * size, z1: (j + 1) * size }));
     },
   ];
   const layout = () => runSteps(layoutSteps());
   /** The same, a layer a frame (as you go: a sector's coming laid out without a stall of seconds). */
-  const layoutSpread = () =>
+  const layoutSpread = (urgent: boolean) =>
     // (a frame drawn between, where there are frames; else just the rest of the queue first)
-    spreadSteps(layoutSteps(), () => new Promise<void>((r) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => setTimeout(r, 0)) : setTimeout(r, 0))));
+    spreadSteps(layoutSteps(), () => new Promise<void>((r) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => setTimeout(r, 0)) : setTimeout(r, 0))), undefined, urgent ? LAYOUT_NOW_MS : LAYOUT_MS);
 
   // the sectors round where play starts (all of them, unless the caller gives a radius), then the layers from them
   {
@@ -1695,9 +1729,12 @@ export async function loadWorld(
     const { fetch, drop } = sectorSet.update(x, z);
     if (!fetch.length && !drop.length) return;
     sectorsBusy = true;
+    // (where you stand has nothing laid out yet, a jump across the map: quickly then, not smoothly)
+    const here = sectorSet.keysAt(Math.floor(x / sectorSet.size), Math.floor(z / sectorSet.size));
+    const urgent = fetch.some((s) => here.includes(sectorKey(s)));
     for (const s of drop) held.delete(sectorKey(s));
     void Promise.all(fetch.map(async (s) => held.set(sectorKey(s), await fetchSector(sectorKey(s)))))
-      .then(() => layoutSpread())
+      .then(() => layoutSpread(urgent))
       .finally(() => (sectorsBusy = false));
   };
 
@@ -1902,6 +1939,7 @@ export async function loadWorld(
       return treeList;
     },
     layersVersion: () => layersVersion,
+    laidGround: () => laidGround,
     floodlit: flood, update, addBridges, setRailLine: (line: number[], more: number[][] = []) => ((railLine = line), (otherLines = more), addBridges([])),
     decks: () => ({ road: roadBridges, rail: railBridges, platforms, level: levelWays }),
     setPlatforms: (lines: number[][], widths: number[] = []) => {

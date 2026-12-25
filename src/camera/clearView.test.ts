@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { type Spans, buildObstacleIndex } from "../world/obstacles";
-import { CAMERA_BODY, CLEAR_GAP, EASE_OUT, clearView, easeReach, holdClear } from "./clearView";
+import { CAMERA_BODY, CLEAR_GAP, EASE_OUT, clearView, easeReach, holdClear, insideYou } from "./clearView";
 
 const square = (x0: number, z0: number, x1: number, z1: number) => [x0, z0, x1, z0, x1, z1, x0, z1];
 const solids = (fs: number[][], spans: [number[], { bottom: number; top: number }][] = []) => ({
@@ -143,4 +143,24 @@ test("a bus drawn up beside you holds the camera off too; the car you're in does
   expect(0.75 - c.x).toBeGreaterThan(CAMERA_BODY - 0.01);
   const mine = { x: 0, y: 0, z: 0, heading: 0, halfW: 1, halfL: 2.4, height: 1.75 };
   expect(holdClear({ x: 0, y: 1.2, z: 0 }, { x: 0, y: 2, z: 2.6 }, 1, { boxes: [mine] }, 1 / 60).z).toBeCloseTo(2.6);
+});
+
+test("your back to a wall, the camera's where you are: you're not drawn, till it's clear of you again", () => {
+  // stood as near a wall as you can get (walker.ts WALKER_RADIUS), looking away from it
+  const wall = square(-10, 0.25, 10, 5), you = { x: 0, y: 0, z: 0 };
+  const c = holdClear(pivot, { x: 0.5, y: 2.2, z: 4 }, 1, { solids: solids([wall]) }, 1 / 60);
+  expect(insideYou(c, you, false)).toBe(true);
+  // out in the open, behind you or over your shoulder: you're drawn
+  expect(insideYou({ x: 0.5, y: 2.2, z: 4 }, you, false)).toBe(false);
+  expect(insideYou({ x: 0.5, y: 1.7, z: 1.1 }, you, false)).toBe(false);
+  // over your head, or below your feet (up on a wall's top): not in you
+  expect(insideYou({ x: 0, y: 2.6, z: 0 }, you, false)).toBe(false);
+  expect(insideYou({ x: 0, y: -1, z: 0 }, you, false)).toBe(false);
+});
+
+test("at the edge of that you don't flicker: hidden, it takes a little more room to be drawn again", () => {
+  const you = { x: 0, y: 0, z: 0 }, edge = { x: 0, y: 1.6, z: 0.62 };
+  expect(insideYou(edge, you, false)).toBe(false);
+  expect(insideYou(edge, you, true)).toBe(true);
+  expect(insideYou({ ...edge, z: 0.8 }, you, true)).toBe(false);
 });

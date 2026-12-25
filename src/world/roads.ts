@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { type Job, batches, finish } from "../shared/slices";
 import { lot } from "./houseStyle";
 import { skinIndex } from "./skins";
 
@@ -41,10 +42,13 @@ export function surfaceOf(kind: string): Surface {
   return SURFACES[kind] ?? "paved";
 }
 
-export function parseRoads(json: unknown): Road[] {
+export const parseRoads = (json: unknown): Road[] => finish(parseRoadsJob(json));
+
+/** parseRoads a few at a time (slices.ts). */
+export function* parseRoadsJob(json: unknown): Job<Road[]> {
   const list = (json as { roads?: unknown } | null)?.roads;
   if (!Array.isArray(list)) throw new Error("roads: expected an object with a roads array");
-  return list.map((r, i) => {
+  const read = (r: unknown, i: number): Road => {
     const path = `roads[${i}]`;
     if (typeof r !== "object" || r === null) throw new Error(`${path} must be an object`);
     const o = r as Record<string, unknown>;
@@ -72,7 +76,12 @@ export function parseRoads(json: unknown): Road[] {
       road.edges = e as number[];
     }
     return road;
+  };
+  const out: Road[] = [];
+  yield* batches(list as unknown[], 100, (some) => {
+    for (const r of some) out.push(read(r, out.length));
   });
+  return out;
 }
 
 const STEP = 2; // metres between cross-sections

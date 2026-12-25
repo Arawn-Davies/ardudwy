@@ -431,11 +431,12 @@ LoadedUnit Pack::load(int unit) {
       for (size_t i = 0; i < n; i++)
         for (int k = 0; k < 3; k++) a.colour[i * 3 + k] = c[i * 4 + k] / 255.0f;
       // the bytes to spare: a skin and a height above the ground, or a window's width (src/world/skins.ts skinCode);
-      // nothing in a pack baked before them
+      // nothing in a pack baked before them. Where some of a mesh has a scan, the rest is plain paint (skin 0, which
+      // laySkin leaves alone), as in the browser: a canopy's posts wore the wall look's photograph of mossy stone
       for (size_t i = 0; i < n; i++) {
         const int extra = c[i * 4 + 3];
         if (!extra) continue;
-        if (a.code.empty()) a.code.assign(n, 0.0f);
+        if (a.code.empty()) a.code.assign(n, m.glow > 0 ? 0.0f : 2.5f);
         a.code[i] = m.glow > 0 ? 1.0f + float(extra) / 256.0f : 2.0f + float(extra) * 128.0f + float(uint8_t(q[i * 4 + 3]) & 127) + 0.5f;
       }
     }

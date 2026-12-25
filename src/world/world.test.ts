@@ -753,3 +753,29 @@ test("certified sea skips network requests, old sea uses two triangles, one rock
   expect(world.groundHeight(-2, 2)).toBe(-3);
   expect(world.groundHeight(6, 2)).toBeCloseTo(6);
 });
+
+test("a door's floor is the same found by strides as by creeping out to the kerb 5 cm at a time", async () => {
+  const { floorForDoor } = await import("./world");
+  const { roadRoom } = await import("./roadRoom");
+  const { doorsOf, MAX_STEPS, STEP_RISE, STEP_TREAD } = await import("./facades");
+  const { buildingOnFloor } = await import("./storeys");
+  let seed = 7;
+  const rnd = (lo: number, hi: number) => lo + ((seed = (seed * 16807) % 2147483647) / 2147483647) * (hi - lo);
+  const slope = (x: number, z: number) => 0.31 * z + 0.12 * x;
+  let met = 0;
+  for (let k = 0; k < 400; k++) {
+    const house: import("./buildings").Building = { id: k, base: slope(0, 0), top: 9, kind: "house", door: [rnd(1, 9), 0], points: [0, 0, 10, 0, 10, 8, 0, 8] };
+    const roads = [0, 1].map((n) => ({ id: `${n}:0`, kind: n ? "footway" : "residential", width: rnd(1, 6), points: [rnd(-20, 4), rnd(-12, 1), rnd(5, 30), rnd(-12, 1)] }));
+    const kerb = roadRoom(roads, 1, "every way");
+    const { x, z, ux, uz, nx, nz, w } = doorsOf(house, slope).door!;
+    const on = (o: number) => [-(w + 0.4) / 2, 0, (w + 0.4) / 2].some((a) => kerb(x + ux * a + nx * o, z + uz * a + nz * o).room === 0);
+    const reach = MAX_STEPS * STEP_TREAD + STEP_TREAD;
+    let room = 0;
+    while (room < reach && !on(room + 0.05)) room += 0.05;
+    const at = (o: number) => slope(x + nx * o, z + nz * o);
+    const top = Math.min(at(room), at(room + STEP_TREAD)) + Math.floor(room / STEP_TREAD + 1e-9) * STEP_RISE;
+    if (room < reach) met++;
+    expect(floorForDoor(roads, slope)(house).floor).toBe((room >= reach ? buildingOnFloor(house, slope) : buildingOnFloor(house, slope, () => top)).floor);
+  }
+  expect(met).toBeGreaterThan(100); // (roads that were in the way, not all clear of the door)
+});

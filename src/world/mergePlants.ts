@@ -1,16 +1,22 @@
+import { type Job, finish } from "../shared/slices";
+
 /**
  * The held sectors' plants (each sector's in the map's order, `idx` their places in it) merged into the map's own
  * order: a merge of the sorted lists, not a sort of every plant (a county's hundreds of thousands, each an array
  * of its own, made and sorted every time a sector came: most of a second). A plant in two sectors comes once.
  */
-export function mergePlants(parts: { plants: Float32Array; idx: Uint32Array }[]): Float32Array {
+export const mergePlants = (parts: { plants: Float32Array; idx: Uint32Array }[]): Float32Array => finish(mergePlantsJob(parts));
+
+/** mergePlants a few thousand at a time (slices.ts). */
+export function* mergePlantsJob(parts: { plants: Float32Array; idx: Uint32Array }[]): Job<Float32Array> {
   const at = parts.map(() => 0);
   let total = 0;
   for (const p of parts) total += p.idx.length;
   const out = new Float32Array(total * 3);
   let j = 0;
   let last = -1;
-  for (;;) {
+  for (let done = 1; ; done++) {
+    if (done % 5000 === 0) yield;
     // the part whose next plant comes first in the map (a few parts: looked through each time)
     let best = -1;
     for (let k = 0; k < parts.length; k++)
