@@ -20,7 +20,7 @@ function movePoints(p: number[], at: At): void {
 
 /** Every position in a file's JSON, moved in place: an object's x and z, its `points` and its `door`, and lists of
  * bare points (an airfield's aprons and hangars, a railway's crossings). */
-function moveAll(v: unknown, at: At): void {
+export function moveAll(v: unknown, at: At): void {
   if (Array.isArray(v)) {
     if (typeof v[0] === "number") movePoints(v as number[], at);
     else for (const x of v) moveAll(x, at);

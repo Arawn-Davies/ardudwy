@@ -16,7 +16,7 @@ function host() {
   });
   const start = async (region: string, handoff = "", worlds = `${CY} ${LE}`) => {
     vi.resetModules();
-    vi.stubGlobal("location", { search: `?region=${region}` });
+    vi.stubGlobal("location", { search: `?region=${region}&alone` });
     const game = await import("./port");
     game.loadSettings();
     const player = game.createPlayer(0, 0, () => 10, places);

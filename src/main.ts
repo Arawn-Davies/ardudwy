@@ -12,14 +12,12 @@ import { boatControl, triggersFight } from "./boats/boatInput";
 import { tileExtent } from "./world/tileExtent";
 import * as THREE from "three";
 import { SEA_LEVEL } from "./shared/look";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Sky } from "three/addons/objects/Sky.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { clockText, holdWeather, lightingAt, newWeather, placeStreetLights, stepClock, stepWeather, sunAt } from "./world/sky";
-import { parseStartView } from "./camera/startView";
 import { gameWallet, saveGames, gameMenu } from "./game/saveGames";
 import { savedIn, serialiseSave, type SaveState } from "./save";
 import { STARTING_CASH, dropCash } from "./items/cash";
@@ -117,7 +115,8 @@ import { createFrameCap } from "./ui/frameCap";
 import { postSolid } from "./world/solids";
 import { swingGate } from "./world/reservoirGate";
 import { regionZone } from "./region/zones";
-import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Train, hasRailway, parseRailway, platformEnds, stationSpot, trimRailway } from "./world/railway";
+import { type Railway, type Train, hasRailway, parseRailway, trimRailway } from "./world/railway";
+import { type AwayRailway, awayRailway, platformMesh, stationThings } from "./world/stations";
 import { trackGeometry } from "./world/trackMesh";
 import { CAR_LENGTH, type RunningTrain, besideCar, carBeside, createTrainService } from "./world/trainService";
 import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear } from "./camera/clearView";
@@ -126,14 +125,13 @@ import { createPassengers } from "./world/passengers";
 import { signBoard } from "./world/signBoard";
 import { CHARACTERS, makeCharacter, steerCharacter } from "./region/characters";
 import type { Character } from "./region/api";
-import { type Sheep, createFlockMesh, placeSheep, sheepNear, stepSheep } from "./world/sheep";
+import { type Sheep, createFlockMesh, createFlocks, stepSheep } from "./world/sheep";
 
 const SHEEP_RANGE = 260; // metres: sheep further off aren't walked or drawn
 const CLUTTER_RANGE = 600; // metres (times the distance setting): the bins, bikes and gnomes by the houses drawn within this of you
 const SHEEP_DRAWN = 600;
 import { STEAL_REACH, TRAFFIC_NEAR, TRAFFIC_RADIUS, createTraffic } from "./npc/trafficSystem";
 import { buildWeaponMesh } from "./combat/weaponMesh";
-import { worldToBng } from "./world/coords";
 import { loadManifest } from "./world/manifest";
 import { inPoly, publicLand } from "./world/publicLand";
 import { type WaterIndex, indexWater, waterSurface } from "./world/water";
@@ -149,10 +147,11 @@ import { buildGodMode as buildGodModePage } from "./game/godMenu";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "./game/talk";
 import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf } from "./game/wakeUp";
 import { loadWorld } from "./world/world";
-import { PACKS, destinations, region, walkingStart } from "./region/active";
+import { PACKS, destinations, opening, region, walkingStart } from "./region/active";
+import { joinedSave } from "./region/joins";
+import { type OpenMap, openMap } from "./world/openMap";
 import { type Carried, type Neighbour, TRAVEL_KEY, approach, carried as carriedHere, carry, leaving } from "./region/travel";
 
-const WORLD_URL = region().worldPath; // (the region's world, under public/regions/)
 const MAX_RENDER_WIDTH = 1920;
 // metres round you whose sectors of the map are held: past where anything's drawn (buildings, 3.5 km), and a
 // minute's warning of the next at a jet's speed
@@ -161,8 +160,8 @@ const MAX_RENDER_WIDTH = 1920;
 const SECTOR_RADIUS = 4000;
 const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
-// where a new game starts: the region's
-const DEFAULT_START = region().start;
+// where a new game starts: the region's (or that of the one joined on to it that the address names)
+const DEFAULT_START = opening().start;
 
 // the splash's bar: the manifest, then the world's files as they come in, then setting everything up
 const progress = createSplashProgress();
@@ -197,17 +196,38 @@ async function start(): Promise<void> {
     return;
   }
 
-  let manifest;
+  let map: OpenMap;
   try {
-    manifest = await loadManifest(WORLD_URL);
+    map = await openMap(region(), PACKS, { manifest: loadManifest, fetchBuf });
     progress.set(0.08);
   } catch (e) {
     showFatal(`The world could not be loaded.\n${e instanceof Error ? e.message : String(e)}`);
     return;
   }
 
-  // ?e=&n=&h=&heading=&pitch= in the address starts the camera somewhere else
-  const START = parseStartView(window.location.search, manifest.origin, DEFAULT_START);
+  const { manifest, ground: mapGround } = map;
+  /** The counties joined on to this one's map. */
+  const joins = map.worlds.slice(1).map((w) => ({ region: w.region, ...w.at }));
+  // Carry on where you left off, unless the address asks to start somewhere: ?e=&n=&h=&heading=&pitch= start the
+  // camera there; ?region= in that region, unless you're in it already.
+  const asked = /[?&](e|n)=/.test(window.location.search);
+  const games = saveGames(region().id, {
+    getItem(key) { try { return localStorage.getItem(key); } catch { return null; } },
+    setItem(key, text) { localStorage.setItem(key, text); },
+  });
+  const game = asked ? undefined : games.current();
+  // (saved in another region: all of you, but not where you were: src/save.ts)
+  const { state: saved, here } = game ? savedIn(joinedSave(game, region().id, joins), region().id) : {};
+  const inRegion = (x: number, z: number) => map.worlds[Math.max(0, mapGround.at(x, z))].region;
+  const placed = !!here && !!saved && (!/[?&]region=/.test(window.location.search) || inRegion(saved.camera.x, saved.camera.z) === opening().from);
+  const START = placed && saved
+    ? { ...DEFAULT_START, ...saved.camera }
+    : map.startView(window.location.search, joins.some((j) => j.region === opening().from) || opening().from === region().id ? DEFAULT_START : region().start);
+  // (the address keeps no region: a reload carries on where you are)
+  if (/[?&]region=/.test(window.location.search) && region().joins) {
+    const kept = window.location.search.replace(/^\?/, "").split("&").filter((q) => !q.startsWith("region="));
+    window.history.replaceState(null, "", window.location.pathname + (kept.length ? `?${kept.join("&")}` : "") + window.location.hash);
+  }
   const canvas = document.getElementById("view") as HTMLCanvasElement;
   let captureFrame = false;
   window.addEventListener("keydown", e => {
@@ -415,6 +435,8 @@ async function start(): Promise<void> {
   const clutterSolids: number[][] = [];
   const clutterNear: ReturnType<typeof nearInstances>[] = []; // each kind of clutter, drawn near you only
   const shelterSolids: number[][] = [];
+  /** The stations' shelters: the map's own railway's, and those near you of the regions joined on. */
+  let stationSolids = () => shelterSolids;
   // the region's private land and its gate (the reservoir: you hold the key), as the ports run it too
   const zone = regionZone();
   const inReservoir = (x: number, z: number) => zone.inside(x, z);
@@ -569,7 +591,7 @@ async function start(): Promise<void> {
   window.addEventListener("resize", resize);
   resize();
 
-  const world = await loadWorld(manifest, WORLD_URL, fetchBuf, { x: START.x, z: START.z }, { batchCoarse: true, sectorRadius: SECTOR_RADIUS });
+  const world = await loadWorld(manifest, region().worldPath, fetchBuf, { x: START.x, z: START.z }, { files: map.files, batchCoarse: true, sectorRadius: SECTOR_RADIUS });
   progress.set(0.85);
   scene.add(world.group);
   // the scenery never moves: placed once, and skipped by the scene's update each frame (chunks built later
@@ -577,21 +599,45 @@ async function start(): Promise<void> {
   freeze(world.group);
   // everything in range of the start, built before the first frame (shadows are set as each piece is built)
   streamChunks(world.chunks, START.x, START.z, gfx.distance, Infinity);
+  /** Go somewhere once its ground's been read (a joined region's, far off, isn't till you near it). */
+  const onceThere = (x: number, z: number, go: () => void) => {
+    if (world.holds(x, z)) return go();
+    overlay.say(t("Loading the map there"));
+    void world.near(x, z).then((held) => (held ? go() : overlay.say(t("The map there won't load"))));
+  };
+  /** Put `make`'s object at a place once the ground there's been read (a joined region's is as you near it). */
+  const onGround = (x: number, z: number, make: () => THREE.Object3D | undefined) => {
+    const put = () => {
+      const o = make();
+      if (!o) return;
+      scene.add(o);
+      freeze(o);
+    };
+    if (world.holds(x, z)) put();
+    else awaited.push({ x, z, put });
+  };
+  let awaited: { x: number; z: number; put: () => void }[] = [];
+  let groundRead = world.groundRead();
+  /** Whatever was waiting for the ground read since. */
+  const putAwaited = () => {
+    if (groundRead === world.groundRead()) return;
+    groundRead = world.groundRead();
+    const now = awaited.filter((a) => world.holds(a.x, a.z));
+    awaited = awaited.filter((a) => !now.includes(a));
+    for (const a of now) a.put();
+  };
   // the region's landmarks, drawn from the engine's models where they stand (Leicester's Clock Tower)
-  for (const span of region().suspensionSpans ?? []) {
-    const bridge = suspensionBridge(span, world.groundHeight);
-    scene.add(bridge);
-    freeze(bridge);
-  }
+  for (const span of region().suspensionSpans ?? []) onGround(span.from[0], span.from[1], () => suspensionBridge(span, world.groundHeight));
   for (const l of region().landmarks ?? []) {
     const make = LANDMARK_MODELS[l.model];
-    if (!make) continue;
-    const o = make();
-    o.position.set(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL), l.z);
-    o.rotation.y = l.heading ?? 0;
-    o.name = `landmark:${l.model}`;
-    scene.add(o);
-    freeze(o);
+    if (!make || !mapGround.has(Math.floor(l.x / manifest.tileSize), Math.floor(l.z / manifest.tileSize))) continue; // (its region isn't here)
+    onGround(l.x, l.z, () => {
+      const o = make();
+      o.position.set(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL), l.z);
+      o.rotation.y = l.heading ?? 0;
+      o.name = `landmark:${l.model}`;
+      return o;
+    });
   }
   waterIndex = indexWater(world.water);
   // (in the water: wading on the bottom in the shallows, swimming out of your depth; walker.ts swimFloor)
@@ -706,10 +752,6 @@ async function start(): Promise<void> {
   const figures = createCrowd(pedestrians.length + MAX_POLICE);
   for (const [i, c] of NAMED) figures.dress(i, false, false, i, !!c.hairy);
   // Money, and the dealers among the crowd.
-  const games = saveGames(region().id, {
-    getItem(key) { try { return localStorage.getItem(key); } catch { return null; } },
-    setItem(key, text) { localStorage.setItem(key, text); },
-  });
   let god = games.rules;
   const wallet = gameWallet(STARTING_CASH, () => god);
   // what lies about to be picked up: packets (outdoors and in), cash, weapon crates
@@ -1244,7 +1286,6 @@ async function start(): Promise<void> {
   };
   // The mini-map, toggled with M.
   const span = tileExtent(manifest.tiles); // (not Math.min(...): a whole region's tiles overflow the stack)
-  const tilesHeld = new Set(manifest.tiles.map((t) => `${t.tx},${t.tz}`));
   const minimap = createMinimap({
     extent: {
       x0: span.tx0 * manifest.tileSize,
@@ -1262,11 +1303,13 @@ async function start(): Promise<void> {
     water: [],
     // the sea and the coast from the ground (until the bake's map.png has them): past the tiles nothing's known
     sea: {
-      ground: (x: number, z: number) => (tilesHeld.has(`${Math.floor(x / manifest.tileSize)},${Math.floor(z / manifest.tileSize)}`) ? world.groundHeight(x, z) : undefined),
+      ground: world.tileGround,
       seaLevel: SEA_LEVEL,
+      known: world.groundRead,
     },
     airfield: world.airfield,
-    image: WORLD_URL + "map.png", // (the whole region: the bake's)
+    pictures: map.pictures(), // (each whole region: the bake's)
+    worldAt: mapGround.at,
     key: [
       ...SUBSTANCES.map((sub) => ({ colour: `#${PACKET_COLOURS[sub.id].toString(16).padStart(6, "0")}`, shape: "dot" as const, text: `${sub.name} (packet)` })),
       { colour: "#7ee07a", shape: "square" as const, text: "Cash dropped" },
@@ -1370,30 +1413,70 @@ async function start(): Promise<void> {
   let onBus: number | undefined; // the coach or bus you're riding (its index)
   let busRoute: BusStop[] = []; // the stops in the order the coast road passes them
   let busesSentTo = -1; // minutes into the day the bus timetable has been sent out up to
-  const builtTiles = new Set(manifest.tiles.map((t) => `${t.tx}_${t.tz}`));
   /** Whether the ground at (x, z) is in, at its full detail (or the world has none there). */
   const groundIn = (x: number, z: number) => {
     const tx = Math.floor(x / manifest.tileSize), tz = Math.floor(z / manifest.tileSize);
-    return !builtTiles.has(`${tx}_${tz}`) || world.detailed(tx, tz);
+    return !mapGround.has(tx, tz) || world.detailed(tx, tz);
   };
   const showGardens = gardens(scene,region().gardens ?? [],world.groundHeight,groundIn);
-  let nearbyTracks: ReturnType<typeof branchTracks> | undefined;
-  fetch(`${WORLD_URL}railway.json`)
-    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`railway.json: ${r.status}`))))
+  const nearbyTracks: ReturnType<typeof branchTracks>[] = [];
+  /** The line's own height: the terrain and its own bridges, never a road bridge over it. */
+  const railGround = (x: number, z: number) => Math.max(world.railHeight(x, z), SEA_LEVEL);
+  const onPlatform = (x: number, z: number) => world.platformAt(x, z) ?? railGround(x, z); // (on the platform, where it's on one)
+  const awayRails: AwayRailway[] = [];
+  stationSolids = () => [...shelterSolids, ...awayRails.flatMap((a) => a.solids())];
+  /** The platforms of every railway: the map's own, and those near you of the regions joined on. */
+  const setPlatforms = () => {
+    const all = [...(rail ? [{ lines: rail.platforms, widths: rail.platformWidths }] : []), ...awayRails.map((a) => a.lines())];
+    world.setPlatforms(all.flatMap((a) => a.lines), all.flatMap((a) => a.widths));
+  };
+  const setRailLines = () => {
+    const [own = [], ...more] = [rail?.points, ...awayRails.map((a) => a.line)].filter((l) => l !== undefined);
+    world.setRailLine(own, more); // (a footbridge or a road over a line: lifted clear of the trains)
+  };
+  /** The joined regions' platforms and stations near you: come and gone as the map's sectors do. Whether any did. */
+  const layAwayStations = (): boolean => {
+    const me = controls.player();
+    const changed = awayRails.filter((a) => a.move(me.x, me.z));
+    if (!changed.length) return false;
+    setPlatforms();
+    for (const a of changed) a.build();
+    return true;
+  };
+  joins.forEach((_, k) => {
+    void map
+      .railway(k + 1)
+      .then((j) => {
+        const away = awayRailway(scene, j, { ground: railGround, stand: onPlatform, keep: (x, z) => mapGround.at(x, z) >= 0 });
+        awayRails.push(away);
+        if (away.bridges.length) world.addBridges(away.bridges, "rail", true);
+        nearbyTracks.push(branchTracks(scene, { branches: away.branches }, railGround, groundIn));
+        setRailLines();
+        if (away.line) {
+          minimap.addLine(away.line, "#2a2a2a", 3);
+          minimap.addLine(away.line, "#e8e8e8", 1.5, [6, 6]);
+        }
+        if (layAwayStations()) solidRebuild?.();
+      })
+      .catch((e) => console.warn(e));
+  });
+  map
+    .railway(0)
+    // (its track is laid on its own ground: read first, if you start in a region joined on)
+    .then(async (j) => ((await world.near(0, 0)) ? j : Promise.reject(new Error("railway: no ground to lay it on"))))
     .then((j) => {
       if (!hasRailway(j)) return; // (a region with no railway: its file's line empty)
       // only the stations in the built world (the line runs on south, to Dyffryn and beyond, off the map)
-      const r = trimRailway(parseRailway(j), (x, z) => builtTiles.has(`${Math.floor(x / manifest.tileSize)}_${Math.floor(z / manifest.tileSize)}`));
+      const r = trimRailway(parseRailway(j), (x, z) => mapGround.at(x, z) >= 0);
       rail = r;
       trainService = createTrainService(r, (x, z) => world.railHeight(x, z), (car) => scene.add(car));
       trains = trainService.trains;
-      // the line has its own heights: the terrain and its own bridges, never a road bridge over it
-      const ground = (x: number, z: number) => Math.max(world.railHeight(x, z), SEA_LEVEL);
+      const ground = railGround;
       // the line's bridges (Pont Briwet): the ground follows their decks, so the track and trains cross them
       const bridgesOfLine = (j as { bridges?: number[][] }).bridges ?? [];
       if (bridgesOfLine.length) world.addBridges(bridgesOfLine.map((points) => ({ points, width: 6 })), "rail");
-      nearbyTracks = branchTracks(scene,j,ground,groundIn);
-      world.setRailLine(r.points); // (a footbridge or a road over the line: lifted clear of the trains)
+      nearbyTracks.push(branchTracks(scene,j,ground,groundIn));
+      setRailLines();
       // the track (trackMesh.ts): ballast, sleepers and two rails along every road: the line, each passing
       // loop's other road, the sidings
       const track = trackGeometry([r, ...r.loops, ...r.sidings], ground);
@@ -1421,79 +1504,17 @@ async function start(): Promise<void> {
       closeDetail(sleepers.material,"sleeper");
       sleepers.receiveShadow = true;
       scene.add(sleepers);
-      // platforms and stations: a raised slab, a shelter and the name on a sign
-      // (every platform slab merged into one mesh: one draw, not one per slab)
-      const slab = new THREE.MeshStandardMaterial({ color: 0x9a968c, roughness: 0.9 });
-      const slabs: THREE.BufferGeometry[] = [];
-      // on the ground itself, as the ground you stand on is (a slab under the footbridge's steps was lifted onto them)
-      const under = (x: number, z: number) => Math.max(world.railHeight(x, z), SEA_LEVEL);
-      r.platforms.forEach((pl, k) => {
-        const width = r.platformWidths[k] ?? PLATFORM_WIDTH;
-        for (let i = 0; i + 3 < pl.length; i += 2) {
-          const ax = pl[i], az = pl[i + 1], bx = pl[i + 2], bz = pl[i + 3];
-          const len = Math.hypot(bx - ax, bz - az);
-          if (len < 0.5) continue;
-          slabs.push(
-            new THREE.BoxGeometry(width, PLATFORM_HEIGHT, len + 1.2)
-              .rotateY(Math.atan2(-(bx - ax), -(bz - az)))
-              .translate((ax + bx) / 2, under((ax + bx) / 2, (az + bz) / 2) + PLATFORM_HEIGHT / 2, (az + bz) / 2),
-          );
-        }
-        // a slope up at each end (as the ground you walk on, world.setPlatforms): a wedge, its top brought
-        // down to the ground at the foot
-        for (const e of platformEnds(pl, width)) {
-          const wedge = new THREE.BoxGeometry(width, PLATFORM_HEIGHT, PLATFORM_RAMP);
-          const v = wedge.attributes.position;
-          for (let k = 0; k < v.count; k++) if (v.getZ(k) > 0 && v.getY(k) > 0) v.setY(k, -PLATFORM_HEIGHT / 2);
-          wedge.computeVertexNormals();
-          const cx = e.x + (e.ux * PLATFORM_RAMP) / 2, cz = e.z + (e.uz * PLATFORM_RAMP) / 2;
-          slabs.push(wedge.rotateY(Math.atan2(-e.ux, -e.uz)).translate(cx, under(cx, cz) + PLATFORM_HEIGHT / 2, cz));
-        }
-      });
+      // platforms and stations: a raised slab, a shelter and the name on a sign (stations.ts)
+      const slabs = platformMesh(r.platforms, r.platformWidths, ground);
       // the platforms as ground you stand on, before what stands on them (the shelter, the nameboard, the
       // departure boards) is placed: those stood on the ground beneath, their legs buried in the slab
-      world.setPlatforms(r.platforms, r.platformWidths);
-      const stand = (x: number, z: number) => world.platformAt(x, z) ?? ground(x, z); // (on the platform, where it's on one)
-      if (slabs.length) {
-        const m = new THREE.Mesh(mergeGeometries(slabs)!, slab);
-        m.name = "platforms";
-        m.receiveShadow = true;
-        scene.add(m);
-      }
+      setPlatforms();
+      const stand = onPlatform;
+      if (slabs) scene.add(slabs);
       for (const st of r.stations) {
-        // on the station's platform (railway.ts stationSpot): the shelter 1.2 m in from its back edge, the
-        // nameboard along its back edge beside it (clear of a train's side at the front edge)
-        const p = stationSpot(r, st);
-        const rx = Math.cos(p.heading);
-        const rz = -Math.sin(p.heading);
-        const side = p.side;
-        const fx = -Math.sin(p.heading), fz = -Math.cos(p.heading); // (along the platform)
-        const sx = p.x + rx * side * (PLATFORM_WIDTH / 2 - 1.2) + fx * 4;
-        const sz = p.z + rz * side * (PLATFORM_WIDTH / 2 - 1.2) + fz * 4;
-        const shelter = new THREE.Mesh(new THREE.BoxGeometry(3, 2.4, 1.4), new THREE.MeshStandardMaterial({ color: 0x2f4a3a, roughness: 0.6, transparent: true, opacity: 0.85 }));
-        shelter.position.set(sx, stand(sx, sz) + 1.2, sz);
-        shelter.rotation.y = p.heading;
-        shelter.castShadow = true;
-        scene.add(shelter);
-        shelterSolids.push(postSolid(sx, sz, 1.5));
-        const c = document.createElement("canvas");
-        c.width = 512;
-        c.height = 128;
-        const g = c.getContext("2d")!;
-        g.fillStyle = "#f4f4f4";
-        g.fillRect(0, 0, 512, 128);
-        g.fillStyle = "#b8202a";
-        g.fillRect(0, 96, 512, 32);
-        g.fillStyle = "#1a1a1a";
-        g.font = "bold 64px Helvetica, Arial, sans-serif";
-        g.textAlign = "center";
-        g.fillText(st.name, 256, 72);
-        // the nameboard, on posts on the platform, along its edge: read from the platform and from the train
-        const along = Math.atan2(rx * side, rz * side);
-        const nx = p.x + rx * side * (PLATFORM_WIDTH / 2 - 0.2) - fx * 4, nz = p.z + rz * side * (PLATFORM_WIDTH / 2 - 0.2) - fz * 4;
-        const sign = signBoard(new THREE.CanvasTexture(c), 4, 1, { facing: along, bottom: 2.6 });
-        sign.position.set(nx, stand(nx, nz), nz);
-        scene.add(sign);
+        const { objects, solid } = stationThings(r, st, stand);
+        scene.add(...objects);
+        shelterSolids.push(solid);
       }
       // departure boards under each station's sign, kept up to date from the timetable
       for (const spot of boardSpots(r)) {
@@ -1590,9 +1611,10 @@ async function start(): Promise<void> {
 
   // Where you are, by name, from OpenStreetMap's places and named areas.
   let places: Places = { places: [], areas: [] };
-  const placesReady = fetch(`${WORLD_URL}places.json`)
-    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`places.json: ${r.status}`))))
-    .then((j) => {
+  const placesReady = map
+    .places()
+    .then((found) => {
+      const j = found as { streets?: unknown[] };
       places = parsePlaces(j);
       minimap.setPlaces(places.places);
       if (Array.isArray(j.streets)) minimap.setSearchStreets(parsePlaces({places:j.streets,areas:[]}).places);
@@ -1871,11 +1893,6 @@ async function start(): Promise<void> {
   // Initialise the view before walking, restoring a save or arriving from
   // another region. Otherwise a coordinate link respawns at the origin.
   camera.position.set(START.x, Math.max(START.y, world.groundHeight(START.x, START.z) + 20), START.z);
-  // Carry on where you left off, unless the address asks to start somewhere.
-  const asked = /[?&](e|n)=/.test(window.location.search);
-  const game = asked ? undefined : games.current();
-  // (saved in another region: all of you, but not where you were: src/save.ts)
-  const { state: saved, here: placed = false } = game ? savedIn(game, region().id) : {};
   /** Your car where you left it in the other regions. */
   const elsewhere: NonNullable<SaveState["elsewhere"]> = { ...saved?.elsewhere };
   const garage = readGarage(saved?.garage ?? {kind:carKindFor(Math.random())});
@@ -1967,7 +1984,7 @@ async function start(): Promise<void> {
     if (e.persisted && travelling) window.location.reload();
   });
   /** The other regions whose worlds are here to go to: looked for at the start, and again when one's refused. */
-  const reachable = new Set([region().id]);
+  const reachable = new Set(map.worlds.map((w) => w.region));
   const lookFor = async (id: string) => {
     try {
       const r = await fetch(`${PACKS[id].worldPath}manifest.json`, { method: "HEAD" });
@@ -1977,7 +1994,7 @@ async function start(): Promise<void> {
       /* not reached: not gone to */
     }
   };
-  for (const { id } of destinations) if (id !== region().id) void lookFor(id);
+  for (const { id } of destinations) if (!reachable.has(id)) void lookFor(id);
   const canReach = (id: string) => {
     if (!reachable.has(id)) void lookFor(id);
     return reachable.has(id);
@@ -2113,7 +2130,7 @@ async function start(): Promise<void> {
   // A right-click on the big map sets a waypoint there (waypoint.ts), or clears it
   minimap.onWaypoint((x, z, near) => setWaypoint(toggleWaypoint(waypoint, { x, z }, near)));
   // Picking somewhere on the big map takes you there (in the car, if you were driving)
-  minimap.setTeleport((x, z) => {
+  minimap.setTeleport((x, z) => onceThere(x, z, () => {
     let tx = x;
     let tz = z;
     if (wet(tx, tz)) {
@@ -2133,25 +2150,29 @@ async function start(): Promise<void> {
     } else controls.respawn(tx, tz);
     if (minimap.bigOpen()) minimap.toggleBig();
     overlay.say(`Arrived at ${districtAt(places, tx, tz, Math.max(world.groundHeight(tx, tz), SEA_LEVEL))}`);
-  });
+  }));
   // The command console: ` or / opens it
   const consoleUi = createConsole((line) =>
     runCommand(line, {
       travelTo: (to) => {
-        if (region().id === to) {
-          leaveEverything();
-          controls.respawn(walkingStart().x,walkingStart().z);
-          controls.bringCar();
+        if (map.worlds.some((w) => w.region === to)) {
+          const at = walkingStart(to);
+          onceThere(at.x, at.z, () => {
+            leaveEverything();
+            controls.respawn(at.x, at.z);
+            controls.bringCar();
+          });
           return true;
         }
         if (!setOff(to, { kind: "walk", out: 0, height: 0 })) return false;
         openRegion(to);
         return true;
       },
-      teleport: (x, z) => {
-        leaveEverything();
-        controls.respawn(x, z);
-      },
+      teleport: (x, z) =>
+        onceThere(x, z, () => {
+          leaveEverything();
+          controls.respawn(x, z);
+        }),
       spots: () => [
         ...places.places,
         ...(rail?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
@@ -2454,11 +2475,12 @@ async function start(): Promise<void> {
         },
         teleport: {
           targets: teleportTargets,
-          go: (t) => {
-            leaveEverything();
-            controls.respawn(t.x, t.z);
-            overlay.say(`Arrived at ${t.name}`);
-          },
+          go: (to) =>
+            onceThere(to.x, to.z, () => {
+              leaveEverything();
+              controls.respawn(to.x, to.z);
+              overlay.say(`Arrived at ${to.name}`);
+            }),
         },
       }),
     );
@@ -2826,7 +2848,7 @@ async function start(): Promise<void> {
       roads: () => world.roads,
       barriers: () => world.barriers,
       peds: () => pedestrians,
-      flocks: () => flocks,
+      flocks: () => flocks.all(),
       groundHeight: (x: number, z: number) => Math.max(world.floorHeight(x, z), SEA_LEVEL),
       trains: () => trains,
       rail: () => rail,
@@ -2856,7 +2878,7 @@ async function start(): Promise<void> {
       people: () =>
         pedestrians.map((p) => {
           const at = pedestrianPose(p, walkGraph);
-          const { e, n } = worldToBng(at.x, at.z, manifest.origin);
+          const { e, n } = map.bng(at.x, at.z);
           return { e: Math.round(e), n: Math.round(n), fallen: at.fallen };
         }),
     };
@@ -2866,7 +2888,7 @@ async function start(): Promise<void> {
   // not made at all on Classic
   const groundCover = eryri() && gfx.eryriGrass !== "off" ? meadow(scene, world, (x, z) => !!(roadIndex && onRoad(x, z, roadIndex)) || world.pavedAt(x, z) || !!(obstacles && insideAny(x, z, obstacles)), gfx.eryriGrass === "dense" ? 1.7 : 1) : undefined;
   // sheep in the fields: flocks over the farmland and meadows, not on a road, in a building or in water
-  const flocks = placeSheep(manifest.tiles, manifest.tileSize, world.coverAt, (x, z) =>
+  const flocks = createFlocks(mapGround.has, manifest.tileSize, world.coverAt, (x, z) =>
     wet(x, z) || (roadIndex ? onRoad(x, z, roadIndex) : false) || (obstacles ? insideAny(x, z, obstacles) : false));
   const flockMesh = createFlockMesh(SHEEP_DRAWN);
   scene.add(flockMesh.group);
@@ -2888,7 +2910,7 @@ async function start(): Promise<void> {
   const solidThings = () => {
     const parts = worldSolidParts(world, manifest.tileSize);
     parts.fences.push(...gardenFences);
-    obstacles = buildObstacleIndex([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids], SOLID_CHUNK);
+    obstacles = buildObstacleIndex([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...stationSolids()], SOLID_CHUNK);
     hopIndex = { ...obstacles, except: new Set(parts.fences) }; // (the same cells, the fences passed over)
   };
   solidThings();
@@ -2911,7 +2933,7 @@ async function start(): Promise<void> {
     const parts = worldSolidParts(world, manifest.tileSize);
     parts.fences.push(...gardenFences);
     await nextFrame();
-    const next = await indexSpread([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...shelterSolids]);
+    const next = await indexSpread([...parts.buildings, ...parts.fences, ...parts.rest, ...clutterSolids, ...stationSolids()]);
     obstacles = next;
     hopIndex = { ...next, except: new Set(parts.fences) }; // (the same cells, the fences passed over)
   };
@@ -2929,6 +2951,7 @@ async function start(): Promise<void> {
     async () => {
       buildingIndex = await indexSpread(world.solid);
     },
+    () => void layAwayStations(),
     () => solidThingsSpread(), // (the obstacles you walk and drive into, with the shelters; the clutter's added below)
     () => {
       const land = publicLand(world);
@@ -3475,7 +3498,8 @@ async function start(): Promise<void> {
       world.setRoadWetness(light.rain);
     }
     showGardens(camera.position.x,camera.position.z);
-    nearbyTracks?.(camera.position.x,camera.position.z);
+    for (const near of nearbyTracks) near(camera.position.x,camera.position.z);
+    putAwaited();
     windTime.value += dt * (1 + light.rain); // (the grass and leaves sway, more in the rain)
     groundCover?.(camera.position, !indoors);
     // the water's light and time, and the ground under it round the camera (for its depth)
@@ -3887,7 +3911,7 @@ async function start(): Promise<void> {
     sheepSince += dt;
     if (sheepSince > 1) {
       sheepSince = 0;
-      nearSheep = sheepNear(flocks, camera.position.x, camera.position.z, SHEEP_RANGE, SHEEP_DRAWN);
+      nearSheep = flocks.near(camera.position.x, camera.position.z, SHEEP_RANGE, SHEEP_DRAWN);
     }
     for (const c of clutterNear) c.update(camera.position.x, camera.position.z, CLUTTER_RANGE * gfx.distance);
     stepSheep(nearSheep, dt, (x, z) => (obstacles ? resolve(x, z, 0.4, obstacles) : { x, z }));
@@ -3969,7 +3993,7 @@ async function start(): Promise<void> {
     frames++;
     if (now - windowStart >= 500) {
       const ms = (now - windowStart) / frames;
-      const { e, n } = worldToBng(camera.position.x, camera.position.z, manifest.origin);
+      const { e, n } = map.bng(camera.position.x, camera.position.z);
       overlay.setCombat({ ...combat.view(), sanity: habit.sanity, cash: wallet.cash });
       overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles, controls.mph(), peopleNear, controls.mode() === "drive" ? controls.car() : controls.player(), {
         calls: renderer.info.render.calls, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length ?? 0, photoMB: photoMemory() / 2 ** 20,

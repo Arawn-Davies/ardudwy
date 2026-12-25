@@ -163,6 +163,8 @@ const ENGINE_CY: Record<string, string> = {
   "Motorbike ready": "Beic modur yn barod",
   "E to get off": "E i ddod oddi arno",
   "Can't go there": "Allwch chi ddim mynd yno",
+  "Loading the map there": "Yn llwytho'r map yno",
+  "The map there won't load": "Wnaiff y map yno ddim llwytho",
   "Melee": "Agos",
   "Pistols": "Pistolau",
   "Shotguns": "Gynnau haels",

@@ -1,6 +1,6 @@
 import type { Building } from "./buildings";
 import type { SkinName } from "./skins";
-import { region } from "../region/active";
+import { homeOf } from "../region/active";
 
 /**
  * What kind of building each one is, and so what it's built of. OpenStreetMap says so little (a handful of
@@ -170,7 +170,8 @@ const known = new WeakMap<Building, HouseStyle>();
 export function styleOf(b: Building, given?: RegionBuilding): HouseStyle {
   const had = given ? undefined : known.get(b);
   if (had) return had;
-  const places = given ?? region().look?.building ?? DEFAULT;
+  const home = homeOf(b.region); // (a joined region's streets as they are on its own map: its look, and its own metres)
+  const places = given ?? home.region.look?.building ?? DEFAULT;
   const n = b.points.length / 2;
   let area = 0, x = 0, z = 0;
   for (let i = 0; i < n; i++) {
@@ -180,6 +181,8 @@ export function styleOf(b: Building, given?: RegionBuilding): HouseStyle {
     z += b.points[i * 2 + 1] / n;
   }
   area = Math.abs(area) / 2;
+  x -= home.x;
+  z -= home.z;
   // a house of a row (its id is the row's times 100, and its number: terraces.ts): what the row is, it is
   const row = b.ridge ? Math.trunc(b.id / 100) : b.id;
   const t = ofId(row, 11), mine = (salt: number) => ofId(b.id, salt), rows = (salt: number) => ofId(row, salt);

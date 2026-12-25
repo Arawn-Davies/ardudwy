@@ -75,3 +75,27 @@ test("a place found is shown close in where its streets are loaded, else from wh
   expect(foundRange(roads, { x: 50, z: 20 })).toBe(450);
   expect(foundRange(roads, { x: 30000, z: 20 })).toBe(BIG_DETAIL_BELOW);
 });
+
+test("the sea close in: each region's own, none in the country between them", async () => {
+  const { seaOf } = await import("./minimap");
+  // 12 cells of 100 m: the first region's ground 0 to 400 with sea at 0; the second's 800 to 1200; nothing known between
+  const ground = (x: number) => (x < 100 ? 0 : x < 400 ? 20 : x >= 900 && x < 1100 ? 30 : undefined);
+  const cells = (parts: { x0: number; z0: number; x1: number; z1: number }[] | undefined) =>
+    [...seaOf({ cols: 12, rows: 1, cell: 100, x0: 0, z0: 0, ground, seaLevel: 0, parts })];
+  // (one region: what isn't known, joined to the sea, is sea; here it's shut off by the land)
+  expect(cells(undefined)).toEqual([1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const wet = (x: number) => (x < 100 ? 20 : x < 400 ? 0 : x >= 900 && x < 1100 ? 30 : undefined);
+  const both = [...seaOf({ cols: 12, rows: 1, cell: 100, x0: 0, z0: 0, ground: wet, seaLevel: 0, parts: [{ x0: 0, z0: 0, x1: 600, z1: 100 }, { x0: 800, z0: 0, x1: 1200, z1: 100 }] })];
+  // (the first's sea runs on to its own edge, 600, and stops there)
+  expect(both).toEqual([2, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]);
+});
+
+test("the map of several regions is as fine as a canvas on a phone can be", async () => {
+  const { mapScale } = await import("./minimap");
+  const extent = { x0: -43264, z0: -64768, x1: 161280, z1: 48384 };
+  const s = mapScale(extent, 3);
+  const pixels = Math.ceil((extent.x1 - extent.x0) * s) * Math.ceil((extent.z1 - extent.z0) * s);
+  expect(pixels).toBeLessThan(16_700_000);
+  expect(s).toBeGreaterThan(0.026);
+  expect(mapScale(extent, 1)).toBeCloseTo(Math.sqrt(BAKE_PIXELS / ((extent.x1 - extent.x0) * (extent.z1 - extent.z0))), 6);
+});

@@ -206,11 +206,11 @@ Script::Script(const std::string& source, std::function<float(float, float)> flo
     JS_SetPropertyStr(impl_->ctx, ls, "setItem", JS_NewCFunction(impl_->ctx, storageSet, "setItem", 2));
     JS_SetPropertyStr(impl_->ctx, ls, "removeItem", JS_NewCFunction(impl_->ctx, storageRemove, "removeItem", 1));
     JS_SetPropertyStr(impl_->ctx, global, "localStorage", ls);
-    // the region played, as the web game's address names it (src/region/active.ts reads location.search as the
-    // logic loads)
+    // the region played, as the web game's address names it, by itself (src/region/active.ts reads location.search as
+    // the logic loads; the worlds joined on are the host's own: Pack::joined)
     if (!region.empty()) {
       JSValue loc = JS_NewObject(impl_->ctx);
-      JS_SetPropertyStr(impl_->ctx, loc, "search", JS_NewString(impl_->ctx, ("?region=" + region).c_str()));
+      JS_SetPropertyStr(impl_->ctx, loc, "search", JS_NewString(impl_->ctx, ("?region=" + region + "&alone").c_str()));
       JS_SetPropertyStr(impl_->ctx, global, "location", loc);
     }
     JS_FreeValue(impl_->ctx, global);

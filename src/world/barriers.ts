@@ -280,7 +280,7 @@ const CROSSING = Math.cos((25 * Math.PI) / 180); // more than 25 degrees off the
  * draws the line straight across): never blocking a road. One running alongside a road is left whole.
  */
 /** A grid cell's key: a number (a string made for every half-metre along every wall was most of laying them out). */
-const cellKey = (cx: number, cz: number) => (cx + 1048576) * 2097152 + (cz + 1048576);
+export const cellKey = (cx: number, cz: number) => (cx + 1048576) * 2097152 + (cz + 1048576);
 
 export function openAtRoads(
   barriers: Barrier[],
@@ -300,8 +300,8 @@ export function roadOpener(
   roads: { kind: string; width: number; points: number[] }[],
   clearAreas: number[][] = [],
 ): (b: Barrier, out: Barrier[]) => void {
-  const inArea = (x: number, z: number) =>
-    clearAreas.some((p) => {
+  const inArea = (areas: number[][], x: number, z: number) =>
+    areas.some((p) => {
       let inside = false;
       for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
         if (p[i + 1] > z !== p[j + 1] > z && x < ((p[j] - p[i]) * (z - p[i + 1])) / (p[j + 1] - p[i + 1]) + p[i]) inside = !inside;
@@ -344,16 +344,22 @@ export function roadOpener(
     for (let i = 0; i < a.length; i += 2) (x0 = Math.min(x0, a[i])), (x1 = Math.max(x1, a[i])), (z0 = Math.min(z0, a[i + 1])), (z1 = Math.max(z1, a[i + 1]));
     return [x0, z0, x1, z1];
   });
-  const nearAny = (p: number[]) => {
+  /** Whether a wall comes near any road, and the clear areas it comes near. */
+  const nearTo = (p: number[]): { areas: number[][]; road: boolean } => {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let i = 0; i < p.length; i += 2) (x0 = Math.min(x0, p[i])), (x1 = Math.max(x1, p[i])), (z0 = Math.min(z0, p[i + 1])), (z1 = Math.max(z1, p[i + 1]));
-    if (areaBoxes.some(([a0, b0, a1, b1]) => x0 <= a1 && x1 >= a0 && z0 <= b1 && z1 >= b0)) return true;
-    for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) for (let z = Math.floor(z0 / CELL); z <= Math.floor(z1 / CELL); z++) if (cells.has(cellKey(x, z))) return true;
-    return false;
+    const areas = clearAreas.filter((_, k) => {
+      const [a0, b0, a1, b1] = areaBoxes[k];
+      return x0 <= a1 && x1 >= a0 && z0 <= b1 && z1 >= b0;
+    });
+    for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) for (let z = Math.floor(z0 / CELL); z <= Math.floor(z1 / CELL); z++) if (cells.has(cellKey(x, z))) return { areas, road: true };
+    return { areas, road: false };
   };
   return (b: Barrier, out: Barrier[]) => {
     const p = b.points;
-    if (!nearAny(p)) {
+    // (the areas near it alone: every apron of the map, tried every half-metre of every wall by a road, took seconds)
+    const { areas, road } = nearTo(p);
+    if (!road && !areas.length) {
       out.push(b);
       return;
     }
@@ -369,7 +375,7 @@ export function roadOpener(
       const steps = Math.max(1, Math.ceil(len / 0.5));
       for (let k = i === 0 ? 0 : 1; k <= steps; k++) {
         const x = ax + (bx - ax) * (k / steps), z = az + (bz - az) * (k / steps);
-        if (crossing(x, z, dx, dz) || inArea(x, z)) {
+        if (crossing(x, z, dx, dz) || inArea(areas, x, z)) {
           anyCut = true;
           // the road: close the run at the last open point
           if (run.length && last && (run[run.length - 2] !== last[0] || run[run.length - 1] !== last[1])) run.push(last[0], last[1]);

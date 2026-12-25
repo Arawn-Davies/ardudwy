@@ -3,13 +3,13 @@
 # lamps, doorstep clutter, bus stops, signs) from a development build in headless Chrome, into
 # ports/build/extras.json for the bake (ports/bake.sh). Needs Google Chrome; run it when those change, with
 # no other Vite dev server running (two share one dependency cache and keep reloading each other's pages).
-# --region ID: that region's (?region=ID), into ports/build/extras-ID.json, as ports/bake.sh --region ID reads.
+# --region ID: that region's, by itself (?region=ID&alone), into ports/build/extras-ID.json, as ports/bake.sh --region ID reads.
 set -e
 REGION=
 if [ "$1" = "--region" ]; then REGION=$2; shift 2; fi
 OUT=ports/build/extras.json
 QUERY="?plain"
-[ -n "$REGION" ] && OUT=ports/build/extras-$REGION.json && QUERY="?plain&region=$REGION"
+[ -n "$REGION" ] && OUT=ports/build/extras-$REGION.json && QUERY="?plain&region=$REGION&alone"
 cd "$(dirname "$0")/.."
 CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 PORT=5199

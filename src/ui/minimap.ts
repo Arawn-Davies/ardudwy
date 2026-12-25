@@ -1,3 +1,5 @@
+import { type WorldAt, drawRegion, plainEdges, seaBelow } from "./joinedPicture";
+import { MAP_STYLE } from "./mapStyle";
 import { placeRank, placeReach, placeStyle } from "../world/districts";
 import { boundsOf, spatialCells } from "../world/spatialCells";
 import { labelRoads, localRoads } from "./roadLabels";
@@ -232,28 +234,42 @@ export const BAKE_MAX = 1; // pixels per metre on the baked map, at most
 /** The most cells the map's own sea is worked out in, without a picture (seaMap.ts): about 100 m across the six counties. */
 const SEA_CELLS = 1_500_000;
 export const BAKE_PIXELS = 12_000_000; // and never more pixels than this (memory; iOS refuses canvases over ~16.7M)
-/** The map's look: the land, water, roads (main and small) and buildings. The native ports' map is baked to the same. */
-export const MAP_STYLE = {
-  land: "#3f5a35",
-  water: "#3d6a8a",
-  /** The line along the coast, between the sea and the land (seaMap.ts). */
-  coast: "#e4d8b0",
-  road: "#d9d6cf",
-  smallRoad: "#b9ad8a",
-  building: "#8a857c",
-  /** The airfield's tarmac: runways, taxiways and aprons. */
-  airfield: "#6b6e72",
-  /** Roads drawn thin, in the small colour. */
-  small: ["footway", "path", "steps", "track", "bridleway", "cycleway"],
-  /** The narrowest a road is drawn (pixels), small and main. */
-  minSmall: 1.5,
-  minMain: 4,
-};
+export { MAP_STYLE };
 let BAKE = BAKE_MAX;
 
 /** The scale (pixels per metre) a map of this extent is baked at: as fine as the pixel budget allows. */
 function bakeScale(e: { x0: number; z0: number; x1: number; z1: number }): number {
   return Math.min(BAKE_MAX, Math.sqrt(BAKE_PIXELS / Math.max(1, (e.x1 - e.x0) * (e.z1 - e.z0))));
+}
+
+/** A map of several regions is drawn finer in all, to be about as fine as each one's own picture: just inside what a
+ * phone's canvas holds. */
+const JOINED_PIXELS = 16_000_000;
+
+/** The scale the map itself is kept at: one region's, as its picture's; several regions' together, JOINED_PIXELS. */
+export const mapScale = (e: Parameters<typeof bakeScale>[0], regions: number): number =>
+  regions > 1 ? Math.min(BAKE_MAX, Math.sqrt(JOINED_PIXELS / Math.max(1, (e.x1 - e.x0) * (e.z1 - e.z0)))) : bakeScale(e);
+
+/** The map's own sea and coast (seaMap.ts), `cell` metres to a cell. With `parts`, the boxes of ground of a map's
+ * several regions, each is worked out by itself: the sea past the first's ground runs on to its edge, and there's none
+ * in the unknown country between one region and the next. */
+export function seaOf(o: {
+  cols: number; rows: number; cell: number; x0: number; z0: number;
+  ground: (x: number, z: number) => number | undefined; seaLevel: number; parts?: { x0: number; z0: number; x1: number; z1: number }[];
+}): Uint8Array {
+  const { cols, rows, cell, ground, seaLevel } = o;
+  const height = (col: number, row: number) => ground(o.x0 + (col + 0.5) * cell, o.z0 + (row + 0.5) * cell);
+  if (!o.parts || o.parts.length < 2) return seaCells({ cols, rows, at: height, seaLevel });
+  const all = new Uint8Array(cols * rows); // LAND
+  o.parts.forEach((p, k) => {
+    const c0 = Math.max(0, Math.floor((p.x0 - o.x0) / cell)), r0 = Math.max(0, Math.floor((p.z0 - o.z0) / cell));
+    const w = Math.min(cols, Math.ceil((p.x1 - o.x0) / cell)) - c0, h = Math.min(rows, Math.ceil((p.z1 - o.z0) / cell)) - r0;
+    if (w <= 0 || h <= 0) return;
+    const cells = seaCells({ cols: w, rows: h, at: (c, r) => height(c0 + c, r0 + r), seaLevel });
+    for (let r = 0; r < h; r++)
+      for (let c = 0; c < w; c++) if (!k || height(c0 + c, r0 + r) !== undefined) all[(r0 + r) * cols + c0 + c] = cells[r * w + c];
+  });
+  return all;
 }
 
 /** Whether a picture of the map (the bake's map.png, ports/core/js/bake.ts) is of this extent at the bake's scale:
@@ -281,13 +297,22 @@ export function createMinimap(base: {
   airfield?: Parameters<typeof airfieldMap>[0];
   key: KeyEntry[];
   /** The ground's height (undefined where none is known) and the sea's level: the sea and coast, without a picture. */
-  sea?: { ground: (x: number, z: number) => number | undefined; seaLevel: number };
-  /** The whole region's map picture (the bake's map.png): drawn under all, once it's loaded, if it fits. */
-  image?: string;
+  sea?: {
+    ground: (x: number, z: number) => number | undefined;
+    seaLevel: number;
+    /** Goes up as more of the ground is known (a map of several regions reads each as you near it). */
+    known?: () => number;
+  };
+  /** Each region's map picture (the bake's map.png) and the box of ground it's of: drawn under all, once loaded, if
+   * they fit. */
+  pictures?: { url: string; extent: { x0: number; z0: number; x1: number; z1: number } }[];
+  /** Whose ground a place is on, on a map of several regions: a picture's number, or -1. */
+  worldAt?: WorldAt;
 }) {
   const { x0, z0, x1, z1 } = base.extent;
   // as fine as the size of the world allows (close up, the big map draws the buildings themselves)
-  BAKE = bakeScale(base.extent);
+  const pictures = base.pictures ?? [];
+  BAKE = mapScale(base.extent, pictures.length);
   const baked = document.createElement("canvas");
   const bigMax = bigRangeMax(base.extent); // (zoomed out: the whole world)
   baked.width = Math.ceil((x1 - x0) * BAKE);
@@ -353,13 +378,13 @@ export function createMinimap(base: {
   // (the grid, worked out once on first need: here, and under the shapes on the big map close in)
   const seaCell = Math.max(1 / BAKE, Math.sqrt(((x1 - x0) * (z1 - z0)) / SEA_CELLS));
   let seaLayer: HTMLCanvasElement | undefined;
-  let seaTried = false;
+  let seaTried: number | undefined; // how much of the ground was known then
   const seaGrid = () => {
-    if (seaTried || !base.sea) return seaLayer;
-    seaTried = true;
-    const sea = base.sea;
+    const sea = base.sea, known = sea?.known?.() ?? 0;
+    if (!sea || seaTried === known) return seaLayer;
+    seaTried = known;
     const cols = Math.ceil((x1 - x0) / seaCell), rows = Math.ceil((z1 - z0) / seaCell);
-    const cells = seaCells({ cols, rows, at: (col, row) => sea.ground(x0 + (col + 0.5) * seaCell, z0 + (row + 0.5) * seaCell), seaLevel: sea.seaLevel });
+    const cells = seaOf({ cols, rows, cell: seaCell, x0, z0, ground: sea.ground, seaLevel: sea.seaLevel, parts: pictures.map((p) => p.extent) });
     const grid = document.createElement("canvas");
     grid.width = cols;
     grid.height = rows;
@@ -388,17 +413,30 @@ export function createMinimap(base: {
 
   // the whole region (the web game holds only the part round you): the bake's picture of it, the same as the
   // native ports' map, put in under everything once it's loaded (if there is one, of this world)
-  if (base.image) {
-    const img = new Image();
-    img.onload = () => {
-      if (mapImageFits(img, base.extent)) b.drawImage(img, 0, 0);
-      else {
-        console.warn(`map picture ${img.width} x ${img.height} isn't of this world (${baked.width} x ${baked.height}): not used`);
-        paintSea();
-      }
-    };
-    img.onerror = () => paintSea(); // (not baked yet)
-    img.src = base.image;
+  if (pictures.length) {
+    const loaded = pictures.map(
+      ({ url, extent }) =>
+        new Promise<HTMLImageElement | undefined>((done) => {
+          const img = new Image();
+          img.onload = () => {
+            const fits = mapImageFits(img, extent);
+            if (!fits) console.warn(`${url}: ${img.width} x ${img.height} isn't of the world here: not used`);
+            done(fits ? img : undefined);
+          };
+          img.onerror = () => done(undefined); // (not baked yet)
+          img.src = url;
+        }),
+    );
+    void Promise.all(loaded).then(async (images) => {
+      if (images.includes(undefined)) paintSea();
+      for (const [k, img] of images.entries())
+        if (img && base.worldAt && pictures.length > 1) {
+          const { extent } = pictures[k];
+          await drawRegion(b, { x0, z0, scale: BAKE }, img, extent, k, base.worldAt);
+          if (!k && extent.x0 === x0) seaBelow(b, (extent.z1 - z0) * BAKE, (extent.x1 - x0) * BAKE);
+        } else if (img) b.drawImage(img, 0, 0);
+      plainEdges(b);
+    });
   } else setTimeout(paintSea, 0);
 
   const el = document.createElement("canvas");

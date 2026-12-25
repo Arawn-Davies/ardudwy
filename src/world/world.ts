@@ -29,7 +29,9 @@ import { recentred } from "./recentre";
 import { cutBox, cutPlanes } from "./groundCut";
 import { mergePlants } from "./mergePlants";
 import { CellMarks } from "./cellMarks";
-import { SectorSet, farStride, groundStride } from "./sectors";
+import { type Sector, SectorSet, farStride, groundStride, sectorKey } from "./sectors";
+import { type WorldFiles, plainFiles } from "./joinedFiles";
+import { sinkUnder } from "./sinkBackdrop";
 import { splitTerraces } from "./terraces";
 import { coverColourer, decodeCover } from "./landcover";
 import { buildTerrainGeometry } from "./terrainMesh";
@@ -143,9 +145,19 @@ export type LoadResult = {
    */
   update: (x: number, z: number, distance?: number) => void;
   /** More bridges (the railway's), whose decks the ground then follows. */
-  addBridges: (lines: BridgeLine[], kind?: "road" | "rail") => void;
+  /** `near`: a railway's too far off to be there always (a world joined on): only those round you, as its roads' are. */
+  addBridges: (lines: BridgeLine[], kind?: "road" | "rail", near?: boolean) => void;
+  /** The ground alone at (x, z), from the finest of it held; undefined where there's no tile, or its world's isn't
+   * read yet. */
+  tileGround: (x: number, z: number) => number | undefined;
+  /** Whether the ground of the world at (x, z) has been read (a map of several reads each as you near it). */
+  holds: (x: number, z: number) => boolean;
+  /** Read it, if it hasn't been: whether it's held then. Waited for before you're put down somewhere far off. */
+  near: (x: number, z: number) => Promise<boolean>;
+  /** Goes up each time a world's ground is read. */
+  groundRead: () => number;
   /** The railway's line, once it's loaded: a road or path bridge over it is lifted clear of the trains. */
-  setRailLine: (line: number[]) => void;
+  setRailLine: (line: number[], more?: number[][]) => void;
   /** The stations' platforms (their centre lines): ground you stand on, 0.9 m up, not slabs you walk through. */
   setPlatforms: (lines: number[][], widths?: number[]) => void;
   /** Indoors: the ground not drawn inside the room (its footprint, from its floor up); undefined: drawn again. */
@@ -270,8 +282,12 @@ export async function loadWorld(
     /** The tiles whose stand-ins (4 m and far) are built, every sector held (a native bake's block: its own, not the
      * margin's round it). All of them if not given. Every tile's heights are held either way. */
     standInTiles?: (tx: number, tz: number) => boolean;
+    /** Where the world's files come from, by the manifest's names: `baseUrl`'s folder, if not given (a map of several
+     * worlds has a folder each: joinedFiles.ts). */
+    files?: WorldFiles;
   } = {},
 ): Promise<LoadResult> {
+  const files = opts.files ?? plainFiles(baseUrl, fetchBuf);
   const group = new THREE.Group();
   const failed: LoadResult["failed"] = [];
   const chunks: Chunk[] = new ChunkList(); // (indexed by where they are: streaming looks only at what's near)
@@ -323,7 +339,7 @@ export async function loadWorld(
   };
   const fetchTile = async (t: Tile) => {
     if (t.flatBed !== undefined && t.flatBed < SEA_LEVEL - 1) return bedTile(t.flatBed);
-    const heights = fineHeights(t, await fetchBuf(baseUrl + t.file));
+    const heights = fineHeights(t, await files.buf(t.file));
     // Older packs have no marker. Still skip their cover fetch and fine meshes.
     if (heights[0] === -3 && heights[0] < SEA_LEVEL - 1) {
       let i = 1;
@@ -334,7 +350,7 @@ export async function loadWorld(
     if (t.cover && manifest.cover) {
       const c = manifest.cover;
       try {
-        const cover = decodeCover(await fetchBuf(baseUrl + t.cover), c.samples);
+        const cover = decodeCover(await files.buf(t.cover), c.samples);
         colour = coverColourer(cover, c.samples, c.step, c.classes, COVER_VARIATION);
       } catch (e) {
         failed.push({ key: `cover:${tileKey(t.tx, t.tz)}`, reason: reasonOf(e) });
@@ -452,32 +468,39 @@ export async function loadWorld(
       });
 
   const b = manifest.backdrop;
-  const backdropJob = (async () => {
-    const heights = decodeHeights(await fetchBuf(baseUrl + b.file), b.samples, height);
-    // Split into pieces so the renderer can skip the ones out of view.
-    const cells = b.samples - 1;
+  /** A world's distant ground as drawn and stood on: its grid, its corner in the world's metres, and whose it is
+   * (its world's place among the far level's parts). */
+  type Backdrop = { heights: Float32Array; samples: number; spacing: number; x0: number; z0: number; half: number; part: number; mesh: THREE.Group };
+  // Split into pieces so the renderer can skip the ones out of view.
+  const piecesOf = (d: Backdrop) => {
+    const cells = d.samples - 1;
     const perSide = BACKDROP_PIECES.find((n) => cells % (n * BACKDROP_STRIDE) === 0) ?? 1;
-    const size = cells / perSide;
-    const mesh = new THREE.Group();
-    for (let pj = 0; pj < perSide; pj++) {
-      for (let pi = 0; pi < perSide; pi++) {
-        const piece = new THREE.Mesh(
-          buildTerrainGeometry(heights, b.samples, b.spacing, BACKDROP_STRIDE, {
-            window: { i0: pi * size, j0: pj * size, ni: size, nj: size },
-            colour: (i, j, out) => backdropColour(heights[j * b.samples + i], out),
-          }),
-          backdropMaterial,
-        );
-        piece.name = `backdrop:${pi}_${pj}`;
-        mesh.add(piece);
-      }
+    return { perSide, size: cells / perSide };
+  };
+  const drawPiece = (d: Backdrop, pi: number, pj: number) => {
+    const { perSide, size } = piecesOf(d);
+    const geometry = buildTerrainGeometry(d.heights, d.samples, d.spacing, BACKDROP_STRIDE, {
+      window: { i0: pi * size, j0: pj * size, ni: size, nj: size },
+      colour: (i, j, out) => backdropColour(d.heights[j * d.samples + i], out),
+    });
+    const had = d.mesh.children[pj * perSide + pi] as THREE.Mesh | undefined;
+    if (had) {
+      had.geometry.dispose();
+      had.geometry = geometry;
+      return;
     }
-    const half = ((b.samples - 1) / 2) * b.spacing;
-    mesh.name = "backdrop";
-    shade(mesh);
-    mesh.position.set(-half, 0, -half);
-    return { mesh, heights, half };
-  })();
+    const piece = new THREE.Mesh(geometry, backdropMaterial);
+    piece.name = `backdrop:${pi}_${pj}`;
+    d.mesh.add(piece);
+  };
+  const fetchBackdrop = async ({ file, samples: n, spacing: step }: { file: string; samples: number; spacing: number }, x: number, z: number, part: number): Promise<Backdrop> => {
+    const half = ((n - 1) / 2) * step;
+    const d: Backdrop = { heights: decodeHeights(await files.buf(file), n, height), samples: n, spacing: step, x0: x - half, z0: z - half, half, part, mesh: new THREE.Group() };
+    d.mesh.name = "backdrop";
+    d.mesh.position.set(d.x0, 0, d.z0);
+    return d;
+  };
+  const backdropJob = fetchBackdrop(b, 0, 0, 0);
 
   const [tiles, backdrop] = await Promise.all([
     Promise.allSettled(tileJobs),
@@ -496,18 +519,68 @@ export async function loadWorld(
   // the ports to draw beyond their own 4 m)
   const sectoredGround = !!manifest.far && !!manifest.coarse && !!manifest.sectors?.layers.includes("coarse") && Number.isFinite(opts.sectorRadius ?? Infinity);
   let farLevel = manifest.far && manifest.coarse && (sectoredGround || opts.farStandIns) ? manifest.far : undefined;
-  const farHeights = new Map<string, Float32Array>();
-  const farCovers = new Map<string, Uint8Array>();
+  // Every tile by its place. (A county's 250,000: their numbers, not a copy of them.)
+  const tileNo = new Map<string, number>();
+  manifest.tiles.forEach((t, k) => tileNo.set(tileKey(t.tx, t.tz), k));
+  const tileAt = (key: string): Tile | undefined => {
+    const k = tileNo.get(key);
+    return k === undefined ? undefined : manifest.tiles[k];
+  };
+  /** The far level's ground as its files have it, a part a world: read as you near it, each tile's heights made out
+   * when they're wanted (a map of three worlds decoded whole was 300 MB). */
+  type FarPart = NonNullable<NonNullable<WorldManifest["far"]>["parts"]>[number] & { heights?: ArrayBuffer; covers?: Uint8Array; coming?: Promise<void>; failedAt?: number };
+  const farParts: FarPart[] = farLevel
+    ? (farLevel.parts ?? [{ file: farLevel.file, cover: farLevel.cover?.file, from: 0, count: manifest.tiles.length, x0: -Infinity, z0: -Infinity, x1: Infinity, z1: Infinity }]).map((q) => ({ ...q }))
+    : [];
+  const farPartOf = (k: number) => farParts.find((q) => k >= q.from && k < q.from + q.count);
+  const farDecoded = new Map<string, Float32Array>(); // the last few thousand, oldest first
+  const FAR_DECODED = 3000;
+  const farHeightsOf = (key: string): Float32Array | undefined => {
+    const kept = farDecoded.get(key);
+    if (kept || !farLevel) return kept;
+    const k = tileNo.get(key);
+    const part = k === undefined ? undefined : farPartOf(k);
+    if (k === undefined || !part?.heights) return undefined;
+    const per = farLevel.samples ** 2 * 2;
+    const h = decodeHeights(part.heights.slice((k - part.from) * per, (k - part.from + 1) * per), farLevel.samples, height);
+    if (farDecoded.size >= FAR_DECODED) farDecoded.delete(farDecoded.keys().next().value!);
+    farDecoded.set(key, h);
+    return h;
+  };
+  const farCoverOf = (key: string): Uint8Array | undefined => {
+    const k = tileNo.get(key);
+    const part = k === undefined ? undefined : farPartOf(k);
+    if (k === undefined || !part?.covers || !farLevel?.cover) return undefined;
+    const per = farLevel.cover.samples ** 2;
+    return part.covers.subarray((k - part.from) * per, (k - part.from + 1) * per);
+  };
+  const readFar = async (part: FarPart) => {
+    const { samples: n, cover: fc } = farLevel!;
+    const all = await files.buf(part.file);
+    if (all.byteLength !== n * n * 2 * part.count) throw new Error(`expected ${n * n * 2 * part.count} bytes, got ${all.byteLength}`);
+    if (fc && part.cover && manifest.cover) {
+      try {
+        const buf = new Uint8Array(await files.buf(part.cover));
+        if (buf.byteLength !== fc.samples * fc.samples * part.count) throw new Error(`expected ${fc.samples * fc.samples * part.count} bytes, got ${buf.byteLength}`);
+        part.covers = buf;
+      } catch (e) {
+        failed.push({ key: "far cover", reason: reasonOf(e) });
+      }
+    }
+    part.heights = all;
+  };
   const farStandIns = new Map<string, THREE.Object3D>();
   const farTiles: StandIns = [];
   /** A tile's far stand-in (its 16 m ground), into `list` for batching; hidden where its 4 m is held. */
-  const farStandIn = (t: { tx: number; tz: number }, list: StandIns, stride = 1): THREE.Object3D => {
+  const farStandIn = (t: { tx: number; tz: number }, list: StandIns, stride = 1): THREE.Object3D | undefined => {
     const key = tileKey(t.tx, t.tz);
+    const heights = farHeightsOf(key);
+    if (!heights) return undefined; // (its world's not read yet: partCame, below)
     const n = farLevel!.samples;
     const fc = farLevel!.cover;
-    const cov = farCovers.get(key);
+    const cov = farCoverOf(key);
     const colour = cov && fc && manifest.cover ? coverColourer(cov, fc.samples, (n - 1) / (fc.samples - 1), manifest.cover.classes, COVER_VARIATION) : undefined;
-    const standIn = coarseMesh(t, levelMesh(farHeights.get(key)!, n, tileSize / (n - 1), stride, colour), "far", list);
+    const standIn = coarseMesh(t, levelMesh(heights, n, tileSize / (n - 1), stride, colour), "far", list);
     // The batch draws these tiles. The markers only switch individual
     // instances, so leave them out of scene traversal and shadow passes.
     if (!opts.batchCoarse) group.add(standIn);
@@ -515,46 +588,35 @@ export async function loadWorld(
     if (coarseHeights.has(key)) standIn.visible = false;
     return standIn;
   };
+  /** How far (x, z) is from the box a part of the far level lies in. */
+  const farAway = (q: FarPart, x: number, z: number) => Math.hypot(Math.max(q.x0 - x, 0, x - q.x1), Math.max(q.z0 - z, 0, z - q.z1));
   if (farLevel) {
     try {
-      const n = farLevel.samples, per = n * n * 2;
-      const all = await fetchBuf(baseUrl + farLevel.file);
-      if (all.byteLength !== per * manifest.tiles.length) throw new Error(`expected ${per * manifest.tiles.length} bytes, got ${all.byteLength}`);
-      const fc = farLevel.cover;
-      let covers: Uint8Array | undefined;
-      if (fc && manifest.cover) {
-        try {
-          const buf = new Uint8Array(await fetchBuf(baseUrl + fc.file));
-          if (buf.byteLength === fc.samples * fc.samples * manifest.tiles.length) covers = buf;
-          else throw new Error(`expected ${fc.samples * fc.samples * manifest.tiles.length} bytes, got ${buf.byteLength}`);
-        } catch (e) {
-          failed.push({ key: "far cover", reason: reasonOf(e) });
-        }
-      }
-      const cper = fc ? fc.samples * fc.samples : 0;
-      manifest.tiles.forEach((t, k) => {
-        const key = tileKey(t.tx, t.tz);
-        farHeights.set(key, decodeHeights(all.slice(k * per, (k + 1) * per), n, height));
-        const cov = covers?.subarray(k * cper, (k + 1) * cper);
-        if (cov) farCovers.set(key, cov);
-        // (the bake's: every tile's stand-in now; the web game's: those within the far range, as you go, farSet)
-        if (!sectoredGround && (!opts.standInTiles || opts.standInTiles(t.tx, t.tz))) farStandIn(t, farTiles);
-      });
+      // (the world play starts in; the others as you near them, nearFar)
+      const from = { x: near?.x ?? 0, z: near?.z ?? 0 };
+      const nearest = Math.min(...farParts.map((q) => farAway(q, from.x, from.z)));
+      await Promise.all(farParts.filter((q) => farAway(q, from.x, from.z) <= nearest).map(readFar));
+      // (the bake's: every tile's stand-in now; the web game's: those within the far range, as you go, farSet)
+      if (!sectoredGround) for (const t of manifest.tiles) if (!opts.standInTiles || opts.standInTiles(t.tx, t.tz)) farStandIn(t, farTiles);
     } catch (e) {
-      // (said so, and the whole 4 m file read instead, as a world without a far level: no ground lost)
       failed.push({ key: "far", reason: reasonOf(e) });
-      for (const o of farStandIns.values()) group.remove(o);
-      farStandIns.clear();
-      farHeights.clear();
-      farCovers.clear();
-      farTiles.length = 0;
-      farLevel = undefined;
+      if (farLevel.parts) {
+        for (const q of farParts) if (!q.heights) q.failedAt = Date.now(); // (tried again in a while)
+      } else {
+        // (said so, and the whole 4 m file read instead, as a world without a far level: no ground lost)
+        for (const o of farStandIns.values()) group.remove(o);
+        farStandIns.clear();
+        farDecoded.clear();
+        farParts.length = 0;
+        farTiles.length = 0;
+        farLevel = undefined;
+      }
     }
   }
   if (manifest.coarse && !(farLevel && sectoredGround)) {
     const c = manifest.coarse;
     try {
-      const all = await fetchBuf(baseUrl + c.file);
+      const all = await files.buf(c.file);
       const per = c.samples * c.samples * 2;
       if (all.byteLength !== per * manifest.tiles.length) throw new Error(`expected ${per * manifest.tiles.length} bytes, got ${all.byteLength}`);
       const step = tileSize / (c.samples - 1);
@@ -564,7 +626,7 @@ export async function loadWorld(
       const cc = c.cover;
       if (cc && manifest.cover) {
         try {
-          const buf = new Uint8Array(await fetchBuf(baseUrl + cc.file));
+          const buf = new Uint8Array(await files.buf(cc.file));
           if (buf.byteLength === cc.samples * cc.samples * manifest.tiles.length) covers = buf;
           else throw new Error(`expected ${cc.samples * cc.samples * manifest.tiles.length} bytes, got ${buf.byteLength}`);
         } catch (e) {
@@ -606,11 +668,41 @@ export async function loadWorld(
   });
   batchCoarse();
   batchCoarse(farTiles, "tile:far");
-  let far: { heights: Float32Array; half: number } | undefined;
-  if (backdrop[0].status === "fulfilled") {
-    group.add(backdrop[0].value.mesh);
-    far = backdrop[0].value;
-  } else failed.push({ key: "backdrop", reason: reasonOf(backdrop[0].reason) });
+  const backdrops: Backdrop[] = [];
+  const here = { x: near?.x ?? 0, z: near?.z ?? 0 }; // where you are, as of the last update
+  /** Work that can wait, done a piece a frame (update): what comes as you go stalls nothing. */
+  const chores: (() => void)[] = [];
+  const SUNK_AT_ONCE = 4000; // tiles
+  /** Keep a backdrop below another world's tiles (its own world's, it was built below: sinkBackdrop.ts), then draw the
+   * pieces of it that changed again. */
+  const sink = (d: Backdrop, q: FarPart) => {
+    if (!q.heights || farParts[d.part] === q) return;
+    const n = farLevel!.samples, { perSide, size } = piecesOf(d), changed = new Set<number>();
+    for (let from = 0; from < q.count; from += SUNK_AT_ONCE)
+      chores.push(() => {
+        const count = Math.min(SUNK_AT_ONCE, q.count - from);
+        const box = sinkUnder(d.heights, d, manifest.tiles.slice(q.from + from, q.from + from + count), new Uint16Array(q.heights!, from * n * n * 2, count * n * n), n, tileSize, height);
+        if (!box) return;
+        // (a point on the line between two pieces is in both)
+        const last = (i: number) => Math.min(perSide - 1, Math.floor(i / size)), first = (i: number) => Math.max(0, Math.ceil(i / size) - 1);
+        for (let pj = first(box.j0); pj <= last(box.j1); pj++) for (let pi = first(box.i0); pi <= last(box.i1); pi++) changed.add(pj * perSide + pi);
+      });
+    chores.push(() => {
+      for (const k of changed) chores.push(() => drawPiece(d, k % perSide, Math.floor(k / perSide)));
+    });
+  };
+  const addBackdrop = (d: Backdrop) => {
+    const { perSide } = piecesOf(d);
+    for (let pj = 0; pj < perSide; pj++) for (let pi = 0; pi < perSide; pi++) drawPiece(d, pi, pj);
+    shade(d.mesh);
+    backdrops.push(d);
+    group.add(d.mesh);
+    for (const q of farParts) sink(d, q);
+  };
+  if (backdrop[0].status === "fulfilled") addBackdrop(backdrop[0].value);
+  else failed.push({ key: "backdrop", reason: reasonOf(backdrop[0].reason) });
+  // (the other worlds', seen from afar: not waited for)
+  for (const d of manifest.backdrops ?? []) void fetchBackdrop(d, d.x, d.z, d.part).then(addBackdrop, (e) => failed.push({ key: "backdrop", reason: reasonOf(e) }));
 
   let fineNow: ((key: string) => Float32Array | undefined) | undefined;
   /** From here on, the ground's detailed heights wherever they're asked for, a tile not held read there and then (the
@@ -642,14 +734,13 @@ export async function loadWorld(
       const n = manifest.coarse.samples;
       return sampleSurface(rough, n, tileSize / (n - 1), 1, x - o.x, z - o.z);
     }
-    const farH = farLevel && farHeights.get(key);
+    const farH = farLevel && farHeightsOf(key);
     if (farH && farLevel) return sampleSurface(farH, farLevel.samples, tileSize / (farLevel.samples - 1), 1, x - o.x, z - o.z);
     return undefined;
   };
 
   // ---- Each held sector's tiles at 4 m: their heights, and their stand-ins (one batch a sector), the far level's
   // hidden under them; let go with the sector ----
-  const tileAt = new Map(manifest.tiles.map((t) => [tileKey(t.tx, t.tz), t] as const));
   const groundSet = farLevel && sectoredGround && manifest.sectors ? new SectorSet(manifest.sectors.size, manifest.sectors.list, opts.sectorRadius ?? Infinity) : undefined;
   type Ground = { tiles: [number, number][]; heights: ArrayBuffer; covers?: Uint8Array };
   const groundHeld = new Map<string, { keys: string[]; objects: THREE.Object3D[]; g: Ground; stride: number }>();
@@ -661,14 +752,14 @@ export async function loadWorld(
   let groundCheckedAt = { x: Infinity, z: Infinity };
   const fetchGround = async (key: string): Promise<Ground | undefined> => {
     try {
-      const tiles = (JSON.parse(new TextDecoder().decode(await fetchBuf(`${baseUrl}sectors/${key}/tiles.json`))) as { tiles: [number, number][] }).tiles;
-      const heights = await fetchBuf(`${baseUrl}sectors/${key}/coarse.bin`);
+      const tiles = ((await files.json(`sectors/${key}/tiles.json`)) as { tiles: [number, number][] }).tiles;
+      const heights = await files.buf(`sectors/${key}/coarse.bin`);
       const c = manifest.coarse!;
       if (heights.byteLength !== tiles.length * c.samples * c.samples * 2) throw new Error(`expected ${tiles.length * c.samples * c.samples * 2} bytes, got ${heights.byteLength}`);
       let covers: Uint8Array | undefined;
       if (c.cover && manifest.cover) {
         try {
-          covers = new Uint8Array(await fetchBuf(`${baseUrl}sectors/${key}/coarse_cover.bin`));
+          covers = new Uint8Array(await files.buf(`sectors/${key}/coarse_cover.bin`));
           if (covers.byteLength !== tiles.length * c.cover.samples * c.cover.samples) throw new Error(`expected ${tiles.length * c.cover.samples * c.cover.samples} bytes, got ${covers.byteLength}`);
         } catch (e) {
           failed.push({ key: `coarse cover:${key}`, reason: reasonOf(e) });
@@ -692,7 +783,7 @@ export async function loadWorld(
     const keys: string[] = [];
     g.tiles.forEach(([tx, tz], k) => {
       const tkey = tileKey(tx, tz);
-      const t = tileAt.get(tkey);
+      const t = tileAt(tkey);
       if (!t) return;
       keys.push(tkey);
       const h = decodeHeights(g.heights.slice(k * per, (k + 1) * per), c.samples, height);
@@ -748,10 +839,10 @@ export async function loadWorld(
     }
     const { fetch, drop } = groundSet.update(x, z);
     if (!fetch.length && !drop.length) return;
-    for (const [sx, sz] of drop) dropGround(`${sx}_${sz}`);
+    for (const s of drop) dropGround(sectorKey(s));
     if (!fetch.length) return;
     groundBusy = true;
-    void Promise.all(fetch.map(async ([sx, sz]) => [`${sx}_${sz}`, await fetchGround(`${sx}_${sz}`)] as const))
+    void Promise.all(fetch.map(async (s) => [sectorKey(s), await fetchGround(sectorKey(s))] as const))
       .then((got) => {
         for (const [key, g] of got) if (g) holdGround(key, g, groundStride(groundDistance(key, x, z)));
       })
@@ -759,7 +850,10 @@ export async function loadWorld(
   };
   // The far level's stand-ins, a batch a sector, built within farRange of you and let go beyond it (the backdrop's
   // there): a county's 16 m ground drawn whole would be a gigabyte
-  const farSet = farLevel && sectoredGround && manifest.sectors ? new SectorSet(manifest.sectors.size, manifest.sectors.list, opts.farRange ?? 20000) : undefined;
+  // (by the square, whoever's ground is in it: one two worlds share is drawn in one)
+  const FAR_RANGE = opts.farRange ?? 20000;
+  const farSquares = (list: Sector[]) => [...new Map(list.map(([sx, sz]) => [`${sx}_${sz}`, [sx, sz] as Sector])).values()];
+  const farSet = farLevel && sectoredGround && manifest.sectors ? new SectorSet(manifest.sectors.size, farSquares(manifest.sectors.list), FAR_RANGE) : undefined;
   const tilesOfSector = new Map<string, Tile[]>();
   if (farSet)
     for (const t of manifest.tiles) {
@@ -777,7 +871,7 @@ export async function loadWorld(
   };
   const holdFar = (sk: string, stride = 1) => {
     const list: StandIns = [];
-    const objects = (tilesOfSector.get(sk) ?? []).map((t) => farStandIn(t, list, stride));
+    const objects = (tilesOfSector.get(sk) ?? []).map((t) => farStandIn(t, list, stride)).filter((o) => o !== undefined);
     farHeld.set(sk, opts.batchCoarse ? batchCoarse(list, "tile:far") : objects);
     farStrides.set(sk, stride);
   };
@@ -794,6 +888,40 @@ export async function loadWorld(
   let farCheckedAt = { x: Infinity, z: Infinity };
   let lastFarX = Infinity, lastFarZ = Infinity;
   const resample = new Set<string>();
+  const stale = new Set<string>(); // the squares held with a world's ground missing, come since
+  const FAR_RETRY = 30_000; // ms
+  /** A world's far ground has come: drawn in the squares held already, and the other worlds' backdrops kept below it. */
+  const partCame = (q: FarPart) => {
+    for (const sk of farHeld.keys())
+      if ((tilesOfSector.get(sk) ?? []).some((t) => farPartOf(tileNo.get(tileKey(t.tx, t.tz))!) === q)) (stale.add(sk), resample.add(sk));
+    for (const d of backdrops) sink(d, q);
+  };
+  /** Read the far ground of the worlds near (x, z) that isn't held. */
+  const nearFar = (x: number, z: number) => {
+    for (const q of farParts) {
+      if (q.heights || q.coming || farAway(q, x, z) > FAR_RANGE * 1.5) continue;
+      if (q.failedAt !== undefined && Date.now() - q.failedAt < FAR_RETRY) continue;
+      void readPart(q);
+    }
+  };
+  const readPart = (q: FarPart) =>
+    (q.coming ??= readFar(q)
+      .then(() => partCame(q))
+      .catch((e) => {
+        if (q.failedAt === undefined) failed.push({ key: "far", reason: reasonOf(e) });
+        q.failedAt = Date.now();
+      })
+      .finally(() => (q.coming = undefined)));
+  /** The worlds whose ground may be at (x, z), or the nearest. */
+  const partsAt = (x: number, z: number) => {
+    const least = Math.min(...farParts.map((q) => farAway(q, x, z)));
+    return farParts.filter((q) => farAway(q, x, z) <= least);
+  };
+  const holds = (x: number, z: number) => partsAt(x, z).every((q) => q.heights);
+  const nearGround = async (x: number, z: number) => {
+    await Promise.all(partsAt(x, z).map((q) => (q.heights ? undefined : readPart(q))));
+    return holds(x, z);
+  };
   const streamFar = (x: number, z: number) => {
     if (!farSet) return;
     // Distant sectors start 20 km away and have a full sector of
@@ -803,10 +931,12 @@ export async function loadWorld(
     } else {
       lastFarX=x;
       lastFarZ=z;
+      nearFar(x,z);
       const { fetch, drop } = farSet.update(x, z);
       for (const [sx, sz] of drop) {
         const key = sx + "_" + sz;
         resample.delete(key);
+        stale.delete(key);
         dropFar(key);
       }
       for (const [sx, sz] of fetch) {
@@ -827,7 +957,7 @@ export async function loadWorld(
       const stride = farStrides.get(sk);
       if (stride === undefined) continue;
       const want = farStride(sectorDistance(sk,x,z),stride);
-      if (want === stride) continue;
+      if (!stale.delete(sk) && want === stride) continue;
       dropFar(sk);
       holdFar(sk,want);
       break;
@@ -836,7 +966,7 @@ export async function loadWorld(
   streamFar(near?.x ?? 0, near?.z ?? 0);
   // (the start's own, before its detailed tiles are fetched: they're fetched only where the 4 m ground is held)
   if (groundSet) {
-    const keys = groundSet.update(near?.x ?? 0, near?.z ?? 0).fetch.map(([sx, sz]) => `${sx}_${sz}`);
+    const keys = groundSet.update(near?.x ?? 0, near?.z ?? 0).fetch.map(sectorKey);
     const got = await Promise.all(keys.map(fetchGround));
     keys.forEach((k, i) => got[i] && holdGround(k, got[i]!, groundStride(groundDistance(k, near?.x ?? 0, near?.z ?? 0))));
   }
@@ -869,7 +999,12 @@ export async function loadWorld(
       })
       .finally(() => fetching.delete(key));
   };
+  let streamStructures = () => {};
   const update = (x: number, z: number, distance = 1) => {
+    here.x = x;
+    here.z = z;
+    chores.shift()?.();
+    streamStructures();
     streamSectors(x, z); // (the sectors round you: held, and the layers laid out again as they come and go)
     streamGround(x, z); // (and their ground at 4 m)
     streamFar(x, z); // (and the far level's within its range)
@@ -891,11 +1026,11 @@ export async function loadWorld(
     const near: Tile[] = [];
     for (let tz = cz - reach; tz <= cz + reach; tz++)
       for (let tx = cx - reach; tx <= cx + reach; tx++) {
-        const t = tileAt.get(tileKey(tx, tz));
+        const t = tileAt(tileKey(tx, tz));
         if (t) near.push(t);
       }
     for (const key of tileHeights.keys()) {
-      const t = tileAt.get(key);
+      const t = tileAt(key);
       if (t && (Math.abs(t.tx - cx) > reach || Math.abs(t.tz - cz) > reach)) near.push(t);
     }
     for (const t of near) {
@@ -934,8 +1069,9 @@ export async function loadWorld(
   /** Things drawn on the ground wait for its detailed heights, where those come later. */
   const groundReady = (key: string) => () => !manifest.coarse || tileHeights.has(key) || tileFailedAt.has(key);
   const backdropSurface = (x: number, z: number): number => {
-    if (!far || Math.abs(x) > far.half || Math.abs(z) > far.half) return 0;
-    return sampleSurface(far.heights, b.samples, b.spacing, BACKDROP_STRIDE, x + far.half, z + far.half);
+    for (const d of backdrops)
+      if (Math.abs(x - d.x0 - d.half) <= d.half && Math.abs(z - d.z0 - d.half) <= d.half) return sampleSurface(d.heights, d.samples, d.spacing, BACKDROP_STRIDE, x - d.x0, z - d.z0);
+    return 0;
   };
   const terrainHeight = (x: number, z: number) => tileSurface(x, z) ?? backdropSurface(x, z);
   // Bridges: the deck, where there is one above the terrain (roads now; the railway's when it loads).
@@ -948,13 +1084,16 @@ export async function loadWorld(
   let levelWays: Bridges | undefined; // every road and path that isn't a bridge, for "is this underneath?"
   const bridgeMaterial = new THREE.MeshStandardMaterial({ color: 0xa7a59e, roughness: 0.85 }); // concrete
   let bridgeMesh: THREE.Mesh | undefined;
-  let railLine: number[] | undefined;
-  const addBridges = (lines: BridgeLine[], kind: "road" | "rail" = "road") => {
-    (kind === "road" ? roadBridgeLines : railBridgeLines).push(...lines);
-    const railFor = railLine ? { line: railLine, height: terrainHeight } : undefined;
+  let railLine: number[] | undefined, otherLines: number[][] = []; // (the map's own, and the joined worlds')
+  const railBridgesAbout: BridgeLine[] = []; // (the joined worlds': those within RAIL_ABOUT of you are built)
+  const RAIL_ABOUT = 6000;
+  const addBridges = (lines: BridgeLine[], kind: "road" | "rail" = "road", about = false) => {
+    (kind === "road" ? roadBridgeLines : about ? railBridgesAbout : railBridgeLines).push(...lines);
+    const railLines = [...railBridgeLines, ...railBridgesAbout.filter(({ points: p }) => Math.hypot(p[0] - here.x, p[1] - here.z) < RAIL_ABOUT)];
+    const railFor = railLine ? { line: railLine, more: otherLines, height: terrainHeight } : undefined;
     roadBridges = roadBridgeLines.length ? buildBridges(roadBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES, railFor) : undefined;
-    railBridges = railBridgeLines.length ? buildBridges(railBridgeLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
-    const all = [...roadBridgeLines, ...railBridgeLines];
+    railBridges = railLines.length ? buildBridges(railLines, terrainHeight, SEA_LEVEL_FOR_BRIDGES) : undefined;
+    const all = [...roadBridgeLines, ...railLines];
     // (the structure: the road bridges lifted as their decks are, the railway's as theirs)
     alignSpans(roadBridges, region().suspensionSpans);
     for (const cut of region().railCuttings ?? []) {
@@ -992,6 +1131,7 @@ export async function loadWorld(
     return underneath(x, z) && !upOnDeck(d, y) ? undefined : d;
   };
   let platforms: Bridges | undefined;
+  let platformLines = new Set<number[]>();
   const groundHeight = (x: number, z: number) => {
     const g = terrainHeight(x, z);
     const d = deck(x, z);
@@ -1076,25 +1216,24 @@ export async function loadWorld(
   const held = new Map<string, Held>();
   const sec = manifest.sectors;
   const sectorSet = sec ? new SectorSet(sec.size, sec.list, opts.sectorRadius ?? Infinity) : undefined;
-  const jsonAt = async (url: string) => JSON.parse(new TextDecoder().decode(await fetchBuf(url)));
   const PLANT_KINDS = [["tree", "trees"], ["bush", "bushes"]] as const;
   const fetchSector = async (key: string): Promise<Held> => {
     const h: Held = { roads: [], water: [], buildings: [], barriers: [], plants: {} };
     const whole = key === "all";
-    const at = (layer: string, file: string) => (whole ? baseUrl + file : `${baseUrl}sectors/${key}/${layer}.json`);
+    const at = (layer: string, file: string) => (whole ? file : `sectors/${key}/${layer}.json`);
     const numbered = (list: unknown[]) => (whole ? list.map((it, n) => ({ ...(it as object), n })) : list);
     for (const [layer, entry, field] of [["roads", manifest.roads, "roads"], ["water", manifest.water, "water"], ["buildings", manifest.buildings, "buildings"], ["barriers", manifest.barriers, "barriers"]] as const) {
       if (!entry || (!whole && !sec?.layers.includes(layer))) continue;
       try {
-        const list = ((await jsonAt(at(layer, entry.file))) as Record<string, unknown> | null)?.[field];
+        const list = ((await files.json(at(layer, entry.file))) as Record<string, unknown> | null)?.[field];
         if (!Array.isArray(list)) throw new Error(`${layer}: expected an object with a ${field} array`);
         h[layer] = numbered(list);
         // Native adds these to existing packs at runtime.
         if (layer === "buildings" && !opts.farStandIns && region().infill) {
           const size = sec?.size ?? 1;
           for (const b of region().infill!) {
-            if (whole || key === Math.floor(b.points[0]/size)+"_"+Math.floor(b.points[1]/size))
-              h.buildings.push({...b,n:b.id});
+            // (in the first of its square's sectors, where two worlds have ground in it; numbered past every map's own)
+            if (whole || key === sectorSet?.keysAt(Math.floor(b.points[0] / size), Math.floor(b.points[1] / size))[0]) h.buildings.push({ ...b, n: 1e12 + b.id });
           }
         }
       } catch (e) {
@@ -1106,13 +1245,13 @@ export async function loadWorld(
       if (!entry || (!whole && !sec?.layers.includes(name))) continue;
       try {
         if (whole) {
-          const plants = decodePlants(await fetchBuf(baseUrl + entry.file));
+          const plants = decodePlants(await files.buf(entry.file));
           if (plants.length / 3 !== entry.count) throw new Error(`expected ${entry.count} plants, got ${plants.length / 3}`);
           h.plants[name] = { plants, idx: Uint32Array.from({ length: plants.length / 3 }, (_, i) => i) };
         } else {
           const stem = entry.file.replace(/^.*\//, "").replace(/\.bin$/, "");
-          const plants = decodePlants(await fetchBuf(`${baseUrl}sectors/${key}/${stem}.bin`));
-          h.plants[name] = { plants, idx: new Uint32Array((await fetchBuf(`${baseUrl}sectors/${key}/${stem}.idx`)).slice(0)) };
+          const plants = decodePlants(await files.buf(`sectors/${key}/${stem}.bin`));
+          h.plants[name] = { plants, idx: new Uint32Array((await files.buf(`sectors/${key}/${stem}.idx`)).slice(0)) };
         }
       } catch (e) {
         failed.push({ key: `vegetation:${name}`, reason: reasonOf(e) });
@@ -1163,7 +1302,7 @@ export async function loadWorld(
   // the region's airfield (runways, taxiways, aprons, hangars), if it has one and it's been built
   let airfield: Airfield | undefined;
   try {
-    airfield = usableAirfield(JSON.parse(new TextDecoder().decode(await fetchBuf(baseUrl + "airfield.json"))));
+    airfield = usableAirfield((await files.json("airfield.json")) as Parameters<typeof usableAirfield>[0]);
   } catch {
     airfield = undefined;
   }
@@ -1544,7 +1683,7 @@ export async function loadWorld(
 
   // the sectors round where play starts (all of them, unless the caller gives a radius), then the layers from them
   {
-    const keys = sectorSet ? sectorSet.update(near?.x ?? 0, near?.z ?? 0).fetch.map(([sx, sz]) => `${sx}_${sz}`) : ["all"];
+    const keys = sectorSet ? sectorSet.update(near?.x ?? 0, near?.z ?? 0).fetch.map(sectorKey) : ["all"];
     const got = await Promise.all(keys.map((k) => fetchSector(k)));
     keys.forEach((k, i) => held.set(k, got[i]));
     layout();
@@ -1556,56 +1695,62 @@ export async function loadWorld(
     const { fetch, drop } = sectorSet.update(x, z);
     if (!fetch.length && !drop.length) return;
     sectorsBusy = true;
-    for (const [sx, sz] of drop) held.delete(`${sx}_${sz}`);
-    void Promise.all(fetch.map(async ([sx, sz]) => held.set(`${sx}_${sz}`, await fetchSector(`${sx}_${sz}`))))
+    for (const s of drop) held.delete(sectorKey(s));
+    void Promise.all(fetch.map(async (s) => held.set(sectorKey(s), await fetchSector(sectorKey(s)))))
       .then(() => layoutSpread())
       .finally(() => (sectorsBusy = false));
   };
 
 
-  const structureMaterial = new THREE.MeshStandardMaterial({ color: STRUCTURE_COLOUR, roughness: 1 });
-  applyLook(structureMaterial, "castle", photos(), eryri(), graphicsWanted().eryriTextures); // the castle's masonry
-  // Floodlit at night, as Harlech castle is: warm lamps at the foot of the walls wash the stone brightest at the
-  // base, fading with height, on the wall faces rather than the tops
   const floodlit = { value: 0 };
   const floodGlows: THREE.SpriteMaterial[] = [];
-  const floodCentre = { value: new THREE.Vector2() };
-  {
-    const before = structureMaterial.onBeforeCompile;
-    structureMaterial.onBeforeCompile = (shader, renderer) => {
-      before?.call(structureMaterial, shader, renderer);
-      shader.uniforms.floodlit = floodlit;
-      shader.uniforms.floodCentre = floodCentre;
-      shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute float aboveGround;\nvarying float vAbove;\nvarying vec3 vFloodNormal;\nvarying vec3 vFloodPos;")
-        .replace(
-          "#include <begin_vertex>",
-          "#include <begin_vertex>\nvAbove = aboveGround;\nvFloodNormal = normalize(mat3(modelMatrix) * objectNormal);\nvFloodPos = (modelMatrix * vec4(transformed, 1.0)).xyz;",
-        );
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nuniform float floodlit;\nuniform vec2 floodCentre;\nvarying float vAbove;\nvarying vec3 vFloodNormal;\nvarying vec3 vFloodPos;")
-        .replace(
-          "#include <emissivemap_fragment>",
-          `#include <emissivemap_fragment>
-          {
-            vec3 n = normalize(vFloodNormal);
-            float face = 1.0 - smoothstep(0.35, 0.9, abs(n.y));                          // walls, not tops
-            vec2 out2 = vFloodPos.xz - floodCentre;
-            float outward = smoothstep(-0.2, 0.6, dot(n.xz, out2 / max(length(out2), 1.0))); // the outer faces; the courtyard stays dark
-            float rise = 0.12 + 0.88 * exp(-max(vAbove, 0.0) / 9.0);                      // brightest at the foot, greying up the towers
-            // the masonry: blocks of stone a little lighter or darker, so it reads as stone from afar
-            vec3 cell = floor(vFloodPos * vec3(1.6, 2.4, 1.6));
-            float stone = 0.78 + 0.32 * fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-            totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.7, 0.4) * (0.95 * floodlit * face * outward * rise * stone);
-          }`,
-        );
-    };
-    const key = structureMaterial.customProgramCacheKey.bind(structureMaterial);
-    structureMaterial.customProgramCacheKey = () => `${key()}|floodlit`;
-  }
-  for (const s of manifest.structures) {
+  /** The masonry, floodlit from round `floodCentre` (each structure's own middle). */
+  const masonry = (floodCentre: { value: THREE.Vector2 }) => {
+    const structureMaterial = new THREE.MeshStandardMaterial({ color: STRUCTURE_COLOUR, roughness: 1 });
+    applyLook(structureMaterial, "castle", photos(), eryri(), graphicsWanted().eryriTextures); // the castle's masonry
+    // Floodlit at night, as Harlech castle is: warm lamps at the foot of the walls wash the stone brightest at the
+    // base, fading with height, on the wall faces rather than the tops
+    {
+      const before = structureMaterial.onBeforeCompile;
+      structureMaterial.onBeforeCompile = (shader, renderer) => {
+        before?.call(structureMaterial, shader, renderer);
+        shader.uniforms.floodlit = floodlit;
+        shader.uniforms.floodCentre = floodCentre;
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", "#include <common>\nattribute float aboveGround;\nvarying float vAbove;\nvarying vec3 vFloodNormal;\nvarying vec3 vFloodPos;")
+          .replace(
+            "#include <begin_vertex>",
+            "#include <begin_vertex>\nvAbove = aboveGround;\nvFloodNormal = normalize(mat3(modelMatrix) * objectNormal);\nvFloodPos = (modelMatrix * vec4(transformed, 1.0)).xyz;",
+          );
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", "#include <common>\nuniform float floodlit;\nuniform vec2 floodCentre;\nvarying float vAbove;\nvarying vec3 vFloodNormal;\nvarying vec3 vFloodPos;")
+          .replace(
+            "#include <emissivemap_fragment>",
+            `#include <emissivemap_fragment>
+            {
+              vec3 n = normalize(vFloodNormal);
+              float face = 1.0 - smoothstep(0.35, 0.9, abs(n.y));                          // walls, not tops
+              vec2 out2 = vFloodPos.xz - floodCentre;
+              float outward = smoothstep(-0.2, 0.6, dot(n.xz, out2 / max(length(out2), 1.0))); // the outer faces; the courtyard stays dark
+              float rise = 0.12 + 0.88 * exp(-max(vAbove, 0.0) / 9.0);                      // brightest at the foot, greying up the towers
+              // the masonry: blocks of stone a little lighter or darker, so it reads as stone from afar
+              vec3 cell = floor(vFloodPos * vec3(1.6, 2.4, 1.6));
+              float stone = 0.78 + 0.32 * fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+              totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.7, 0.4) * (0.95 * floodlit * face * outward * rise * stone);
+            }`,
+          );
+      };
+      const key = structureMaterial.customProgramCacheKey.bind(structureMaterial);
+      structureMaterial.customProgramCacheKey = () => `${key()}|floodlit`;
+    }
+    return structureMaterial;
+  };
+  const buildStructure = async (s: WorldManifest["structures"][number]) => {
+    const floodCentre = { value: new THREE.Vector2() };
     try {
-      const heights = decodeGrid(await fetchBuf(baseUrl + s.file), s.cols, s.rows, height);
+      const survey = await files.buf(s.file);
+      const structureMaterial = masonry(floodCentre);
+      const heights = decodeGrid(survey, s.cols, s.rows, height);
       fillDropouts(heights, s.cols, s.rows); // (the survey's one-cell gaps: a wall you'd drop through)
       // the castle as it's built over the survey's tops (castlePlan.ts): at half the cell, its wall-walks
       // levelled, its openings arched, its stairs laid. Every cell a block from its bottom to its top
@@ -1701,7 +1846,22 @@ export async function loadWorld(
     } catch (e) {
       failed.push({ key: `structure:${s.name}`, reason: reasonOf(e) });
     }
-  }
+  };
+  /** Whether the ground under all of a structure is held in detail (its walls are measured up from it). */
+  const grounded = (s: WorldManifest["structures"][number]) => {
+    const a = tileOf(s.x, s.z, tileSize), z = tileOf(s.x + s.cols * s.cell, s.z + s.rows * s.cell, tileSize);
+    for (let tz = a.tz; tz <= z.tz; tz++) for (let tx = a.tx; tx <= z.tx; tx++) if (tileNo.has(tileKey(tx, tz)) && !tileHeights.has(tileKey(tx, tz))) return false;
+    return true;
+  };
+  // (on a map of several worlds, each when you're there: a castle 130 km off has no ground to stand on yet)
+  let structuresToCome = manifest.far?.parts ? manifest.structures.filter((s) => !grounded(s)) : [];
+  for (const s of manifest.structures) if (!structuresToCome.includes(s)) await buildStructure(s);
+  streamStructures = () => {
+    const now = structuresToCome.filter(grounded);
+    if (!now.length) return;
+    structuresToCome = structuresToCome.filter((s) => !now.includes(s));
+    for (const s of now) void buildStructure(s).then(() => layersVersion++);
+  };
 
   // the lamps' glows follow the floodlights
   const flood = { get value() { return floodlit.value; }, set value(v: number) { floodlit.value = v; for (const g of floodGlows) g.opacity = Math.min(1, v * 1.2); } };
@@ -1714,7 +1874,7 @@ export async function loadWorld(
     const tx = Math.floor(x / tileSize), tz = Math.floor(z / tileSize);
     const c = coverSamples ? coarseCovers.get(tileKey(tx, tz)) : undefined;
     // (beyond the held sectors: the far level's cover, at 16 m)
-    const fc = !c && farLevel?.cover ? farCovers.get(tileKey(tx, tz)) : undefined;
+    const fc = !c && farLevel?.cover ? farCoverOf(tileKey(tx, tz)) : undefined;
     const n = c ? coverSamples : (farLevel?.cover?.samples ?? 0);
     const cov = c ?? fc;
     if (!cov || !n) return undefined;
@@ -1742,7 +1902,7 @@ export async function loadWorld(
       return treeList;
     },
     layersVersion: () => layersVersion,
-    floodlit: flood, update, addBridges, setRailLine: (line: number[]) => ((railLine = line), addBridges([])),
+    floodlit: flood, update, addBridges, setRailLine: (line: number[], more: number[][] = []) => ((railLine = line), (otherLines = more), addBridges([])),
     decks: () => ({ road: roadBridges, rail: railBridges, platforms, level: levelWays }),
     setPlatforms: (lines: number[][], widths: number[] = []) => {
       // (each with a slope up at either end: a 0.9 m step was a wall, or a lucky jump)
@@ -1750,14 +1910,17 @@ export async function loadWorld(
       platforms = lines.length
         ? buildSurface(lines.map((points, k) => ({ points: withRamps(points), width: widths[k] ?? PLATFORM_WIDTH })), (x, z) => terrainHeight(x, z) + PLATFORM_HEIGHT * platformRise(ends, x, z))
         : undefined;
-      // the paths built already where the platforms are (built before the railway came: on the ground, under them)
-      // built again, on them
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-      for (const pl of lines)
-        for (let i = 0; i < pl.length; i += 2) (x0 = Math.min(x0, pl[i])), (x1 = Math.max(x1, pl[i])), (z0 = Math.min(z0, pl[i + 1])), (z1 = Math.max(z1, pl[i + 1]));
+      // the paths built already where a platform's come or gone (built before the railway came: on the ground, under
+      // it) built again, on it
+      const changed = [...lines.filter((pl) => !platformLines.has(pl)), ...[...platformLines].filter((pl) => !lines.includes(pl))].map((pl) => {
+        const box = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+        for (let i = 0; i < pl.length; i += 2) (box.x0 = Math.min(box.x0, pl[i])), (box.x1 = Math.max(box.x1, pl[i])), (box.z0 = Math.min(box.z0, pl[i + 1])), (box.z1 = Math.max(box.z1, pl[i + 1]));
+        return box;
+      });
+      platformLines = new Set(lines);
       const m = tileSize;
       for (const c of chunks)
-        if (c.object && c.parent.name === "roads" && c.x >= x0 - m && c.x <= x1 + m && c.z >= z0 - m && c.z <= z1 + m) free(c);
+        if (c.object && c.parent.name === "roads" && changed.some((b) => c.x >= b.x0 - m && c.x <= b.x1 + m && c.z >= b.z0 - m && c.z <= b.z1 + m)) free(c);
     },
     platformAt: (x: number, z: number) => (platforms ? deckAt(platforms, x, z) : undefined),
     setGroundCut: (room: { points: number[]; floor: number } | undefined) => {
@@ -1768,5 +1931,6 @@ export async function loadWorld(
         m.needsUpdate = true;
       }
     },
+    tileGround: tileSurface, holds, near: nearGround, groundRead: () => farParts.filter((q) => q.heights).length,
     railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
 }

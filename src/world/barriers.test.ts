@@ -105,7 +105,7 @@ test("an ordinary fence is posts and two rails you can see through, a little ove
   expect(g.getAttribute("position").count).toBe((5 + 4 * 2) * 24);
 });
 
-import { openAtRoads } from "./barriers";
+import { openAtRoads, roadOpener } from "./barriers";
 
 const lane = { kind: "unclassified", width: 4, points: [0, -100, 0, 100] }; // runs north-south along x = 0
 
@@ -200,4 +200,19 @@ test("the small ring's solid right through, as it's drawn (not four thin walls w
   const index = buildObstacleIndex(solids, 32);
   expect(insideAny(0.8, 15.7, index), "its middle").toBe(true);
   expect(insideAny(0.8, 17.5, index), "beside it").toBe(false);
+});
+
+test("a wall nowhere near an airfield's apron isn't tried against it, half-metre by half-metre", () => {
+  const apron = [50000, 0, 50100, 0, 50100, 100, 50000, 100];
+  let reads = 0;
+  const counted = new Proxy(apron, { get: (t, k, r) => (typeof k === "string" && /^\d+$/.test(k) && reads++, Reflect.get(t, k, r)) });
+  const lane = { kind: "residential", width: 6, points: [0, -100, 0, 100] };
+  const open = roadOpener([lane], [counted]);
+  reads = 0;
+  const out: ReturnType<typeof openAtRoads> = [];
+  open({ id: "f", kind: "fence", points: [-30, 0, 30, 0] }, out);
+  expect(out).toHaveLength(2); // (cut at the lane, as ever)
+  expect(reads).toBe(0);
+  open({ id: "g", kind: "fence", points: [49950, 50, 50150, 50] }, out);
+  expect(out.slice(2).map((b) => b.points.map(Math.round))).toEqual([[49950, 50, 50000, 50], [50100, 50, 50150, 50]]);
 });

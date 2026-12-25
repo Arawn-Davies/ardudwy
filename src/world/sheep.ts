@@ -73,6 +73,30 @@ export function placeSheep(
   return out;
 }
 
+/**
+ * The flocks of a map, a tile's at a time as you near it (a map of several counties has a million sheep): the same ones
+ * placeSheep puts there, on what's known of the land when you come (its cover, its roads), and let go far behind.
+ */
+export function createFlocks(hasTile: (tx: number, tz: number) => boolean, tileSize: number, coverAt: (x: number, z: number) => string | undefined, blocked: (x: number, z: number) => boolean) {
+  const held = new Map<string, { tx: number; tz: number; sheep: Sheep[] }>();
+  return {
+    near(x: number, z: number, range: number, cap: number): Sheep[] {
+      const reach = Math.ceil((range + FLOCK_RADIUS) / tileSize), cx = Math.floor(x / tileSize), cz = Math.floor(z / tileSize);
+      for (const [key, t] of held) if (Math.abs(t.tx - cx) > reach + 2 || Math.abs(t.tz - cz) > reach + 2) held.delete(key);
+      for (let tz = cz - reach; tz <= cz + reach; tz++)
+        for (let tx = cx - reach; tx <= cx + reach; tx++) {
+          const key = `${tx}_${tz}`;
+          // (a tile whose land isn't known yet: looked at again)
+          if (held.has(key) || !hasTile(tx, tz) || coverAt((tx + 0.5) * tileSize, (tz + 0.5) * tileSize) === undefined) continue;
+          held.set(key, { tx, tz, sheep: placeSheep([{ tx, tz }], tileSize, coverAt, blocked) });
+        }
+      return sheepNear([...held.values()].flatMap((t) => t.sheep), x, z, range, cap);
+    },
+    /** Those held now. */
+    all: () => [...held.values()].flatMap((t) => t.sheep),
+  };
+}
+
 /** Let `dt` seconds pass for these sheep: graze, then amble a few metres within the flock, then graze. */
 export function stepSheep(flock: Sheep[], dt: number, clear: (x: number, z: number) => { x: number; z: number } = (x, z) => ({ x, z })): void {
   for (const s of flock) {

@@ -22,6 +22,8 @@ export type Building = {
   door?: [number, number];
   /** Its name, where OpenStreetMap gives one (a shop's goes on a sign). */
   name?: string;
+  /** The region it's in, on a map of several, if not the first's: what it's built of is that region's. */
+  region?: string;
 };
 
 /** A name that reads as a shop's (the sign over its door): Siop..., ... Stores, a garage, a café, the post office. */
@@ -57,6 +59,7 @@ export function* parseBuildingsJob(json: unknown): Job<Building[]> {
     if (Array.isArray(ridge) && ridge.length === 2 && ridge.every((v) => typeof v === "number" && Number.isFinite(v))) building.ridge = [ridge[0], ridge[1]];
     if (typeof o.kind === "string") building.kind = o.kind;
     if (typeof o.name === "string" && o.name) building.name = o.name;
+    if (typeof o.region === "string") building.region = o.region;
     const d = o.door;
     if (Array.isArray(d) && d.length === 2 && d.every((v) => Number.isFinite(v))) building.door = [d[0], d[1]];
     if (isWaitingShelter(building.name)) {

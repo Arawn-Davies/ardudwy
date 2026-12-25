@@ -1,4 +1,5 @@
 import type { Origin } from "./coords";
+import type { Sector } from "./sectors";
 
 export type HeightEncoding = { scale: number; offset: number };
 export type TileEntry = { tx: number; tz: number; file: string; flatBed?: number; cover?: string };
@@ -39,12 +40,22 @@ export type WorldManifest = {
   };
   /** The ground at 16 m (17 x 17 a tile, in tile order) for the whole region: what's drawn beyond the held sectors,
    * whose tiles' 4 m ground comes with them (each sector's coarse.bin, its tiles in its tiles.json). */
-  far?: { file: string; samples: number; cover?: { file: string; samples: number } };
+  far?: {
+    file: string;
+    samples: number;
+    cover?: { file: string; samples: number };
+    /** On a map of several worlds (joinedFiles.ts), each one's own: its `count` tiles from tile `from`, within
+     * these world metres. */
+    parts?: { file: string; cover?: string; from: number; count: number; x0: number; z0: number; x1: number; z1: number }[];
+  };
   vegetation?: { trees: PlantFile; bushes: PlantFile };
   /** The world cut into sectors (`size` metres square): each listed one's files under sectors/<sx>_<sz>/, for the
    * layers named (pipeline sectors.py). */
-  sectors?: { size: number; layers: string[]; list: [number, number][] };
+  sectors?: { size: number; layers: string[]; list: Sector[] };
   structures: StructureEntry[];
+  /** The other worlds' distant ground, on a map of several: each round its own middle (x, z); `part`, its world's
+   * place among far.parts. */
+  backdrops?: { file: string; samples: number; spacing: number; x: number; z: number; part: number }[];
 };
 
 type Rec = Record<string, unknown>;

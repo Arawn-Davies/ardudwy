@@ -40,3 +40,43 @@ test("the region is read from the address without URLSearchParams (QuickJS, the 
     globalThis.URLSearchParams = kept;
   }
 });
+
+test("a page plays the whole map the region it names is on, beginning in that region", async () => {
+  const { opened, PACKS } = await import("./active");
+  const whole = opened("", null);
+  expect(whole.region.id).toBe("gogledd-cymru");
+  expect(whole.region.joins?.map((j) => j.region)).toEqual(["y-gororau", "leicestershire"]);
+  expect(whole.region.landmarks).toHaveLength(2);
+  expect(whole.region.neighbours).toEqual([]);
+  expect(whole.start).toEqual(PACKS["gogledd-cymru"].start);
+  const east = opened("?region=leicestershire", null);
+  expect(east.region).toEqual(whole.region);
+  expect(east.from).toBe("leicestershire");
+  // (Leicester's Clock Tower, 32 squares east and 2 south of where its own map has it)
+  expect(east.start).toEqual({ ...PACKS.leicestershire.start, x: 131072 - 1226, z: 8192 + 5384 });
+  // (and so for a game last left there, when it was a map of its own)
+  expect(opened("", "leicestershire").from).toBe("leicestershire");
+  expect(opened("?region=gogledd-cymru", "leicestershire").from).toBe("gogledd-cymru");
+});
+
+test("a region on its own, as the bake bakes it", async () => {
+  const { opened, PACKS } = await import("./active");
+  const r = opened("?region=leicestershire&alone", null);
+  expect(r.region).toBe(PACKS.leicestershire);
+  expect(r.start).toEqual(PACKS.leicestershire.start);
+});
+
+test("where you're put down in each region of the map", async () => {
+  const { walkingStart, PACKS } = await import("./active");
+  expect(walkingStart("gogledd-cymru")).toEqual(PACKS["gogledd-cymru"].walkStart);
+  expect(walkingStart("leicestershire")).toMatchObject({ x: 129846, z: 13576 });
+});
+
+test("the region others are joined on to, by itself, has none joined", async () => {
+  const { opened, PACKS } = await import("./active");
+  const r = opened("?region=gogledd-cymru&alone", null);
+  expect(r.region.id).toBe("gogledd-cymru");
+  expect(r.region.joins ?? []).toEqual([]);
+  expect(opened("?alone", null).region.joins ?? []).toEqual([]);
+  expect(PACKS["gogledd-cymru"].joins?.length).toBeGreaterThan(0); // (the pack itself still says what's joined)
+});

@@ -1,4 +1,5 @@
 import type { Road } from "./roads";
+import { cellKey } from "./barriers";
 import { roadsOutside, zoneTest } from "./reservoir";
 import type { Airfield } from "./world";
 import { region } from "../region/active";
@@ -40,17 +41,36 @@ export function publicLand(world: { roads: Road[]; water: { id: number; points: 
     }
     return false;
   };
-  // (the airfield's bounds first, with the reach round its runways: every road point tested against every runway's
-  // pieces was a fifth of a second a sector change; the answer's the same)
-  let ax0 = Infinity, az0 = Infinity, ax1 = -Infinity, az1 = -Infinity;
-  if (world.airfield) {
-    const pad = Math.max(0, ...airLines.map((l) => l.width / 2 + 10));
-    for (const p of [...world.airfield.aprons, ...airLines.map((l) => l.points)])
-      for (let i = 0; i + 1 < p.length; i += 2) (ax0 = Math.min(ax0, p[i] - pad)), (ax1 = Math.max(ax1, p[i] + pad)), (az0 = Math.min(az0, p[i + 1] - pad)), (az1 = Math.max(az1, p[i + 1] + pad));
-  }
+  // (the strips and aprons near a place alone, by the squares their own bounds are in: one box round every airfield
+  // ruled nothing out once the map had three regions', and every road point tried against every runway was 15 seconds)
+  const box = (points: number[], pad: number) => {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (let i = 0; i + 1 < points.length; i += 2) {
+      x0 = Math.min(x0, points[i] - pad);
+      x1 = Math.max(x1, points[i] + pad);
+      z0 = Math.min(z0, points[i + 1] - pad);
+      z1 = Math.max(z1, points[i + 1] + pad);
+    }
+    return { points, pad, x0, z0, x1, z1 };
+  };
+  type Laid = ReturnType<typeof box> & { apron: boolean };
+  const laid: Laid[] = [
+    ...(world.airfield?.aprons ?? []).map((a) => ({ ...box(a, 0), apron: true })),
+    ...airLines.map((l) => ({ ...box(l.points, l.width / 2 + 10), apron: false })),
+  ];
+  const SQUARE = 512; // metres
+  const squares = new Map<number, Laid[]>();
+  for (const l of laid)
+    for (let i = Math.floor(l.x0 / SQUARE); i <= Math.floor(l.x1 / SQUARE); i++)
+      for (let j = Math.floor(l.z0 / SQUARE); j <= Math.floor(l.z1 / SQUARE); j++) {
+        const key = cellKey(i, j), list = squares.get(key);
+        if (list) list.push(l);
+        else squares.set(key, [l]);
+      }
   const inAirside = (x: number, z: number) =>
-    !!world.airfield && x >= ax0 && x <= ax1 && z >= az0 && z <= az1 &&
-    (world.airfield.aprons.some((a) => inPoly(a, x, z)) || airLines.some((l) => nearLine(l.points, x, z, l.width / 2 + 10)));
+    (squares.get(cellKey(Math.floor(x / SQUARE), Math.floor(z / SQUARE))) ?? []).some(
+      (l) => x >= l.x0 && x <= l.x1 && z >= l.z0 && z <= l.z1 && (l.apron ? inPoly(l.points, x, z) : nearLine(l.points, x, z, l.pad)),
+    );
   const publicRoads = roadsOutside(world.roads, (x, z) => inReservoir(x, z) || inAirside(x, z));
   return { inReservoir, inAirside, publicRoads };
 }
