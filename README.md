@@ -11,15 +11,16 @@ part made with most care: the castle to its real plan, the late-running Cambrian
 there it runs to Ynys Môn, Wrexham and Chester, down through Powys to Welshpool and Shrewsbury, and along the A5 to
 Leicester. Drive it, fly it, take the train or a boat, or just wander about.
 
-![Harlech castle and Tremadog Bay in the afternoon](docs/screenshots/hero.jpg)
+![Harlech castle over the rooftops, with Tremadog Bay behind](docs/screenshots/hero.jpg)
 
 | | |
 |---|---|
-| ![Harlech castle floodlit at night, the streets lit below](docs/screenshots/night.jpg) | ![A street in Harlech, below the castle](docs/screenshots/street.jpg) |
-| ![Airliners and light aircraft on the apron at Llanbedr airfield](docs/screenshots/airfield.jpg) | ![Flying a light aircraft over Llanbedr airfield and the coast](docs/screenshots/flying.jpg) |
-| ![The map of Harlech, with pubs, dealers and weapons marked](docs/screenshots/map.jpg) | ![The pause menu](docs/screenshots/menu.jpg) |
+| ![A street in Harlech, with the player and their car](docs/screenshots/street.jpg) | ![The Clock Tower in the middle of Leicester](docs/screenshots/leicester.jpg) |
+| ![Driving below Harlech, beside the railway](docs/screenshots/driving.jpg) | ![A light aircraft over Llanbedr, the hills behind](docs/screenshots/flying.jpg) |
+| ![Airliners, a jump jet and a light aircraft on the apron at Llanbedr airfield](docs/screenshots/airfield.jpg) | ![The same street after dark, its windows and lamps lit](docs/screenshots/night.jpg) |
+| ![The map of Harlech, with its streets, pubs and paths named](docs/screenshots/map.jpg) | ![The game menu](docs/screenshots/menu.jpg) |
 
-*Pictures from 15 December 2026, before the scanned buildings and the new player's body.*
+*Taken in the native Mac game with [ERYRI](docs/eryri.md) switched on.*
 
 ## What's in it
 
