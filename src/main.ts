@@ -141,7 +141,7 @@ import { mapMarkers } from "./ui/mapMarkers";
 import { swimFloor } from "./player/walker";
 import { STEP_OUT, thrownFrom } from "./player/onFoot";
 import { buildJetpack, showJetpack } from "./items/jetpack";
-import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "./world/rooms";
+import { type Occupant, type PubVisit, furnishRoom, glimpsed, indoorAct, pubNamesOf } from "./world/rooms";
 import { PACKET_COLOURS, createLoot } from "./game/loot";
 import { buildGodMode as buildGodModePage } from "./game/godMenu";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "./game/talk";
@@ -1572,17 +1572,13 @@ async function start(): Promise<void> {
 
   // Rooms you can see into: the furnished interiors of the buildings nearest you, built a few at a time.
   const glimpses = new Map<number, THREE.Group>();
-  const GLIMPSE_RANGE = 40; // metres: ready before the glass turns clear (GLASS_OPAQUE), whatever corner of the building is nearest
   const GLIMPSE_MAX = () => gfx.rooms; // the graphics setting: how many nearby buildings show their rooms
   let glimpseCheck = 0;
   const updateGlimpses = (now: number) => {
     if (now - glimpseCheck < 400) return;
     glimpseCheck = now;
     const me = controls.player();
-    const near = world.buildings
-      .filter((b) => Math.hypot(b.points[0] - me.x, b.points[1] - me.z) < GLIMPSE_RANGE && b.id !== indoors?.building.id)
-      .sort((a, b) => Math.hypot(a.points[0] - me.x, a.points[1] - me.z) - Math.hypot(b.points[0] - me.x, b.points[1] - me.z))
-      .slice(0, GLIMPSE_MAX());
+    const near = glimpsed(world.buildings, me, GLIMPSE_MAX(), indoors?.building.id);
     const keep = new Set(near.map((b) => b.id));
     for (const [id, room] of glimpses) {
       if (keep.has(id)) continue;
