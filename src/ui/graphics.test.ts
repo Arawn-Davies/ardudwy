@@ -248,3 +248,10 @@ test("the game's drawn at the screen's resolution up to 1080p, whichever way up 
   expect(844 * across).toBeCloseTo(1920);
   expect(upright).toBe(across); // (upright, it was held to 1080 pixels tall: 499 x 1080)
 });
+
+test("a phone the version of 25 December crashed, and so put on ultra low, gets the sharp start again", () => {
+  const kept = new Map([[GRAPHICS_KEY, JSON.stringify(PRESETS["ultra low"])], ["ardudwy-graphics-phones", "1"]]);
+  const local = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+  phoneStartOnce(local, IPHONE, 5);
+  expect(kept.has(GRAPHICS_KEY)).toBe(false);
+});

@@ -610,14 +610,16 @@ async function start(): Promise<void> {
   window.addEventListener("resize", resize);
   resize();
 
-  const world = await loadWorld(manifest, region().worldPath, fetchBuf, { x: START.x, z: START.z }, { files: map.files, batchCoarse: true, sectorRadius: SECTOR_RADIUS });
+  const world = await loadWorld(manifest, region().worldPath, fetchBuf, { x: START.x, z: START.z }, { files: map.files, batchCoarse: true, sectorRadius: SECTOR_RADIUS, distance: gfx.distance });
   progress.set(0.85);
   scene.add(world.group);
   // the scenery never moves: placed once, and skipped by the scene's update each frame (chunks built later
   // are placed as they're built)
   freeze(world.group);
-  // everything in range of the start, built before the first frame (shadows are set as each piece is built)
-  streamChunks(world.chunks, START.x, START.z, gfx.distance, Infinity);
+  // everything in range of the start, built before the first frame (shadows are set as each piece is built); at less than
+  // the full render distance (a phone) the nearest of it, the rest a few a frame: a city built in one go left a gigabyte
+  // for the browser to clear up at its fullest
+  streamChunks(world.chunks, START.x, START.z, gfx.distance * Math.min(1, gfx.distance), Infinity);
   /** Go somewhere once its ground's been read (a joined region's, far off, isn't till you near it). */
   const onceThere = (x: number, z: number, go: () => void) => {
     if (world.holds(x, z)) return go();
@@ -1305,6 +1307,8 @@ async function start(): Promise<void> {
   };
   // The mini-map, toggled with M.
   const span = tileExtent(manifest.tiles); // (not Math.min(...): a whole region's tiles overflow the stack)
+  let worldUp = () => {}; // (the world's loaded and drawn: what can wait for it, does)
+
   const minimap = createMinimap({
     extent: {
       x0: span.tx0 * manifest.tileSize,
@@ -1331,6 +1335,7 @@ async function start(): Promise<void> {
     },
     airfield: world.airfield,
     pictures: map.pictures(), // (each whole region: the bake's)
+    picturesAfter: new Promise((r) => (worldUp = r)),
     worldAt: mapGround.at,
     key: [
       ...SUBSTANCES.map((sub) => ({ colour: `#${PACKET_COLOURS[sub.id].toString(16).padStart(6, "0")}`, shape: "dot" as const, text: `${sub.name} (packet)` })),
@@ -4102,6 +4107,7 @@ async function start(): Promise<void> {
     }
     if (!splashGone && splash) {
       splashGone = true;
+      setTimeout(worldUp, 3000);
       requestAnimationFrame(() => {
         progress.set(1);
         progress.stop();

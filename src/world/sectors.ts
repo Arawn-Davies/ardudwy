@@ -24,6 +24,8 @@ export function sectorsWanted(x: number, z: number, radius: number, size: number
  */
 export class SectorSet {
   private held = new Map<string, Sector>();
+  /** The share of `radius` held (less on a phone, that draws less far). */
+  reach = 1;
   constructor(
     readonly size: number,
     private readonly list: Sector[],
@@ -33,7 +35,8 @@ export class SectorSet {
   /** Move to (x, z): the sectors to fetch now, and those to drop. */
   update(x: number, z: number): { fetch: Sector[]; drop: Sector[] } {
     const fetch: Sector[] = []; // (the one you're in first, then the nearest)
-    for (const s of sectorsWanted(x, z, this.radius, this.size, this.list)) {
+    const radius = this.radius * this.reach;
+    for (const s of sectorsWanted(x, z, radius, this.size, this.list)) {
       const k = sectorKey(s);
       if (this.held.has(k)) continue;
       this.held.set(k, s);
@@ -41,7 +44,7 @@ export class SectorSet {
     }
     const drop: Sector[] = [];
     for (const [k, s] of this.held)
-      if (distanceTo(x, z, s, this.size) > this.radius + this.size) {
+      if (distanceTo(x, z, s, this.size) > radius + this.size) {
         this.held.delete(k);
         drop.push(s);
       }
