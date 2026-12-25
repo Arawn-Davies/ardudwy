@@ -5,13 +5,8 @@ import { REGION_API, type Region } from "../../src/region/api";
 /** Leicestershire: made by the starter kit, from national data alone (no content of its own yet). */
 export const leicestershire: Region = {
   api: REGION_API,
-  // The southern half of this row is already present in the LiDAR bake.
-  infill: [...infill, ...Array.from({length:5},(_,i)=>{
-    const a=i*6.6, b=a+6.56;
-    const corner=(d:number,u:number)=>[-723.4-d*0.044+u,9538+d];
-    return {id:-910000001-i,kind:"house",ridge:[-0.04396,0.99903],base:76.45+i*0.08,top:84.2+i*0.08,
-      points:[...corner(a,0),...corner(b,0),...corner(b,-11),...corner(a,-11)]};
-  })],
+  // (both fitted to the map's own houses by scripts/fit-gardens.mjs)
+  infill,
   gardens,
   railProfile: [
     [-811,9450,73.05],[-788.74,9568,73.42],[-780.36,9614,73.56],
