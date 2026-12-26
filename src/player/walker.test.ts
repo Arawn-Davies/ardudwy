@@ -225,3 +225,15 @@ test("the canopy eases into a slow descent at both frame rates", () => {
     expect(w.pos.y).toBeCloseTo(93.6,0);
   }
 });
+
+test("super jump and moon gravity combine without affecting ordinary jumps", () => {
+  function launch(superJump: boolean, moonGravity: boolean) {
+    const w = standing();
+    stepWalker(w, { ...idle, jump: true, superJump, moonGravity }, 0, 0.1, flat);
+    return w.vy;
+  }
+  expect(launch(false, false)).toBeCloseTo(4);
+  expect(launch(true, false)).toBeCloseTo(16);
+  expect(launch(false, true)).toBeCloseTo(6 - 2 / 6);
+  expect(launch(true, true)).toBeCloseTo(18 - 2 / 6);
+});

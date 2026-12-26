@@ -744,6 +744,14 @@ export function createWalkNetwork(inside?: (x: number, z: number) => boolean, ca
   return {
     graph,
     nearest,
+    townNodes(x:number,z:number) {
+      const nodes:number[]=[];
+      for(let a=Math.floor((x-110)/CELL);a<=Math.floor((x+110)/CELL);a++)
+        for(let b=Math.floor((z-110)/CELL);b<=Math.floor((z+110)/CELL);b++)
+          for(const n of cells.get(key(a,b)) ?? [])
+            if(streetCount.has(n) && adj[n].length && (xs[n]-x)**2+(zs[n]-z)**2<=110**2)nodes.push(n);
+      return nodes;
+    },
     /** Hold exactly these roads: those not held before added, those no longer given taken away. */
     setRoads(roads: Road[]) {
       finish(this.setRoadsJob(roads));

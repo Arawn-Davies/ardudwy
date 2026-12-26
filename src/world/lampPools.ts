@@ -39,7 +39,8 @@ export function lightMesh(name: string, shape: THREE.BufferGeometry, colour: num
   return mesh;
 }
 
-export function createLampPools(add: (o: THREE.Object3D) => void, ground: (x: number, z: number) => number) {
+export function createLampPools(add: (o: THREE.Object3D) => void, ground: (x: number, z: number) => number, damage?: ReturnType<typeof import("./breakables").streetDamage>) {
+  let revision = 0;
   const pool = lightMesh("lamps:pools", new THREE.CircleGeometry(POOL_RADIUS, 8).rotateX(-Math.PI / 2), 0xffc070, 0.45, LAMPLIGHT.pool, CAPACITY);
   const glow = lightMesh("lamps:glow", new THREE.SphereGeometry(GLOW_RADIUS, 16, 12).translate(0, 5.85, 0), 0xffc070, 0.95, LAMPLIGHT.glow, CAPACITY);
   // the lamps themselves, posts and heads (the web game's, main.ts placeLamps): the heads lit after dark
@@ -64,7 +65,7 @@ export function createLampPools(add: (o: THREE.Object3D) => void, ground: (x: nu
   /** The lamps in reach of (x, z) placed, a few at a time: the ones before stand till all of these are ready. */
   function* placeJob(x: number, z: number): Job {
     // nearest first (more than it can draw, in a dense town: the far ones go)
-    const near = lamps.filter((l) => Math.hypot(l.x - x, l.z - z) <= POOL_REACH);
+    const near = lamps.filter((l) => Math.hypot(l.x - x, l.z - z) <= POOL_REACH && !damage?.brokenLamp(l));
     if (near.length > CAPACITY) near.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).length = CAPACITY;
     const stands = new Float32Array(near.length * 16), m = new THREE.Matrix4();
     for (const [n, l] of near.entries()) {
@@ -85,10 +86,15 @@ export function createLampPools(add: (o: THREE.Object3D) => void, ground: (x: nu
     /** setRoads a few roads at a time (slices.ts): the old lamps stand until the new are all placed. */
     *setRoadsJob(roads: Road[]): Job {
       lamps = yield* streetLightsJob(roads);
+      damage?.setLamps(lamps);
       at = { x: Infinity, z: Infinity };
     },
     /** Each frame: shown after dark (`on`), round (x, z). */
     update(x: number, z: number, on: boolean) {
+      if (damage && revision !== damage.revision) {
+        revision = damage.revision;
+        at.x = Infinity;
+      }
       pool.visible = glow.visible = on;
       const gone = Math.hypot(x - at.x, z - at.z);
       if (gone >= REPICK && !(placing && gone < POOL_REACH)) {

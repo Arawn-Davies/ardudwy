@@ -142,3 +142,21 @@ describe("what the game tells the sounds", () => {
     expect(heard).toBe(true);
   });
 });
+
+test("a fighter with a failed engine retains wind noise without jet thrust", () => {
+  const plane = { ...newAircraft(0, 80, 0, () => 0, 0, "fighter"), grounded: false, speed: 120, throttle: 1, failed: 1 };
+  const sounds = named(settle({ mode: "pilot", plane }));
+  expect(sounds).not.toContain("jet");
+  expect(sounds).toContain("rush");
+});
+
+test("engine and effects sliders mix independently of rain and master volume", () => {
+  const plane = { ...newAircraft(0, 80, 0, () => 0, 0, "fighter"), grounded: false, speed: 120, throttle: 1 };
+  const mix = (engines: number, effects: number) => settle({ mode: "pilot", plane, rain: 1, engines, effects });
+  const gain = (voices: Voice[], name: SoundName) => voices.find(v => TAKES[v.take].name === name)?.gain ?? 0;
+  const full = mix(1, 1), quiet = mix(0.25, 0.5);
+  for (const name of ["jet", "rush", "rain"] as const) expect(gain(full, name)).toBeGreaterThan(0);
+  expect(gain(quiet, "jet")).toBeCloseTo(gain(full, "jet") / 4);
+  expect(gain(quiet, "rush")).toBeCloseTo(gain(full, "rush") / 2);
+  expect(gain(quiet, "rain")).toBeCloseTo(gain(full, "rain"));
+});

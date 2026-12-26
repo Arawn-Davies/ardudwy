@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import * as T from "three";
-import { appearanceFrom, characterMenu, choices, defaults, fabric } from "./appearance";
+import { appearanceFrom, characterMenu, choices, defaults, fabric, outfits } from "./appearance";
 import { dressFigures, driverDetail } from "./avatar";
 import { buildHumanFigure } from "./human";
 import { BONE_COUNT, HIP } from "./body";
@@ -56,8 +56,20 @@ test("editor rotates, previews changes, supports undo, and saves a validated app
   menu.open(); menu.show("character");
   menu.adjust(1);
   expect(preview()?.view).toBe(1);
+  expect(preview(0,0,1)?.headYaw).toBe(-0.92);
+  expect(preview()?.angle).toBe(0);
+  expect(preview(0,0,-1)?.headYaw).toBe(0.92);
+  expect(preview(0,-1)?.zoom).toBe(2.3);
+  expect(preview(0,1)?.zoom).toBeCloseTo(0.75);
+  expect(preview()?.zoom).toBeCloseTo(0.75);
+  expect(preview(0,1)?.zoom).toBe(0);
   menu.move(1); menu.adjust(-1);
   expect(preview()?.angle).toBe(Math.PI / 2);
+  for (let i=0; i<30; i++) preview(0.5/30);
+  expect(preview()?.angle).toBeCloseTo(Math.PI * 0.1);
+  for (let i=0; i<60; i++) preview(-0.5/60);
+  expect(preview()?.angle).toBeCloseTo(Math.PI / 2);
+  expect(preview()?.view).toBe(1);
   menu.move(1); menu.choose();
   expect(a.sex).toBe("Female");
   expect(a.hair).toBe("Long");
@@ -177,13 +189,13 @@ test("summer presets survive save and reload with their matching pieces", () => 
   menu.open(); menu.show("character"); menu.focusAt(10);
   const pos = {x:0,y:0,z:0};
   const found = new Set<string>();
-  for (let i=0; i<17; i++) {
+  for (let i=0; i<=Object.keys(outfits).length; i++) {
     menu.adjust(1);
     const text = serialiseSave({version:1,mode:"walk",walker:pos,camera:pos,yaw:0,pitch:0,weapon:1,health:100,wanted:0,appearance:a});
     expect(parseSave(text)?.appearance).toEqual(a);
     found.add(a.top+"/"+a.legs);
   }
-  for (const pair of ["Linen blazer/Linen trousers","Mini dress/Mini skirt","Ribbed crop/Tennis skirt","Bikini top/Bikini bottoms","Vest/Beach shorts"])
+  for (const pair of ["Linen blazer/Linen trousers","Mini dress/Mini skirt","Ribbed crop/Tennis skirt","Bikini top/Bikini bottoms","Vest/Beach shorts","Bandeau/Sarong skirt","Slip dress/Fluted skirt","Skater dress/Skater skirt"])
     expect(found.has(pair),pair).toBe(true);
 });
 

@@ -1,4 +1,5 @@
 import { GRASS_LIGHT_GLSL } from "../render/grassLight";
+import { fetchAgain } from "./fetchAgain";
 import { windTime } from "./grove";
 import * as THREE from "three";
 
@@ -12,7 +13,7 @@ import * as THREE from "three";
 
 export type PhotoSet = { color: THREE.Texture; normal: THREE.Texture; roughness: THREE.Texture };
 
-const loader = new THREE.TextureLoader();
+const loader = new THREE.ImageLoader();
 const sets = new Map<string, PhotoSet>();
 
 type Sized = { image?: unknown };
@@ -31,28 +32,37 @@ export const photoMemory = () => photoBytes(sets.values());
 
 /** Load the maps of a set in public/textures/<name>/. */
 export function loadPhotoSet(name: string, base = "textures/", failed?: (url: string) => void, shrink = 1): PhotoSet {
-  const hit = sets.get(`${name}/${shrink}`);
+  const key = `${base}${name}/${shrink}`;
+  const hit = sets.get(key);
   if (hit) return hit;
   const load = (file: string, colour: boolean) => {
     const url = `${base}${name}/${file}`;
-    // (ERYRI's Texture quality: drawn smaller before it goes to the graphics card, a quarter or a sixteenth the memory)
-    const smaller = shrink > 1 ? (t: THREE.Texture) => {
-      const img = t.image as HTMLImageElement;
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(img.width / shrink));
-      canvas.height = Math.max(1, Math.round(img.height / shrink));
-      canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
-      t.image = canvas;
-      t.needsUpdate = true;
-    } : undefined;
-    const t = loader.load(url, smaller, undefined, failed && (() => failed(url)));
+    const t = new THREE.Texture();
+    // Materials can bind the texture immediately. Keep this same object
+    // through retries so a delayed response also repairs existing meshes.
+    void fetchAgain(url).then(r => r.blob()).then(async blob => {
+      const source = URL.createObjectURL(blob);
+      try {
+        const img = await loader.loadAsync(source);
+        if (shrink > 1) {
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width / shrink));
+          canvas.height = Math.max(1, Math.round(img.height / shrink));
+          canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+          t.image = canvas;
+        } else t.image = img;
+        t.needsUpdate = true;
+      } finally {
+        URL.revokeObjectURL(source);
+      }
+    }).catch(() => failed?.(url));
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 8;
     t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     return t;
   };
   const set = { color: load("color.jpg", true), normal: load("normal.jpg", false), roughness: load("roughness.jpg", false) };
-  sets.set(`${name}/${shrink}`, set);
+  sets.set(key, set);
   return set;
 }
 
@@ -149,6 +159,7 @@ export function addPhoto(material: THREE.MeshStandardMaterial, set: PhotoSet, op
         photoNear = 1.0 - smoothstep(60.0, 260.0, length(vViewPosition));
         {
           vec3 photo = ${sample("photoColor")}.rgb;
+          ${colour === "brightness" ? "photo = mix(photo, texture2D(photoColor, mat2(1.28, 1.71, -1.71, 1.28) * photoP.xz).rgb, 0.28 * photoNear);" : ""}
           float photoBrightness = dot(photo, vec3(0.299, 0.587, 0.114));
           ${
             colour === "brightness"
@@ -165,9 +176,10 @@ export function addPhoto(material: THREE.MeshStandardMaterial, set: PhotoSet, op
           ${opts.cliff ? `
           cliffP = vPhotoPos / 4.6;
           rockW = photoW.xz / max(0.00001, photoW.x + photoW.z);
-          rock = 1.0 - smoothstep(0.57, 0.86, abs(normalize(vPhotoNormal).y) + 0.055 * weathering);
+          rock = 1.0 - smoothstep(0.51, 0.91, abs(normalize(vPhotoNormal).y) + 0.055 * weathering);
           vec3 exposed = texture2D(cliffColor, cliffP.zy).rgb * rockW.x + texture2D(cliffColor, cliffP.xy).rgb * rockW.y;
           cliffSurface = texture2D(cliffMask, cliffP.zy).rg * rockW.x + texture2D(cliffMask, cliffP.xy).rg * rockW.y;
+          rock = smoothstep(0.0, 1.0, rock + rock * (1.0 - rock) * (0.5 - cliffSurface.r) * photoNear * 1.5);
           exposed = mix(vec3(0.17,0.162,0.15), exposed * mix(0.55,1.0,cliffSurface.r), photoNear);
           diffuseColor.rgb = mix(diffuseColor.rgb, exposed, rock);` : ""}
         }`,

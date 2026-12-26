@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { AIRCRAFT } from "./types";
-import { PLANE_THROWN_OFF, buildPlaneMesh } from "./planeMesh";
+import { PLANE_THROWN_OFF, buildPlaneMesh, swivelNozzles } from "./planeMesh";
 
 test("the light aircraft is modelled: a shaped fuselage, struts, gear on the ground, a spinner and two blades", () => {
   const plane = buildPlaneMesh("light");
@@ -78,7 +78,14 @@ test("the airliners' fins sweep back, to the tail", () => {
   let fin: THREE.Object3D | undefined;
   plane.traverse((o) => o.name === "fin" && (fin = o));
   expect(fin).toBeDefined();
-  expect(fin!.rotation.x, "(its top towards +z, the tail)").toBeGreaterThan(0);
+  const positions = (fin as THREE.Mesh).geometry.getAttribute("position");
+  const root: number[] = [], tip: number[] = [];
+  for (let i=0;i<positions.count;i++) {
+    const point = new THREE.Vector3().fromBufferAttribute(positions,i).applyEuler(fin!.rotation);
+    (point.y > 3 ? tip : root).push(point.z);
+  }
+  expect(Math.min(...tip)).toBeGreaterThan(Math.min(...root) + 2);
+  expect(Math.max(...tip) - Math.min(...tip)).toBeLessThan(Math.max(...root) - Math.min(...root));
 });
 
 test("the fast jets are built: a fighter and a jump jet, each with wings to lose, gear, and afterburner flames", () => {
@@ -93,4 +100,13 @@ test("the fast jets are built: a fighter and a jump jet, each with wings to lose
     expect(box.max.z - box.min.z).toBeGreaterThan(AIRCRAFT[kind].length * 0.8);
     expect(box.max.x - box.min.x).toBeGreaterThan(AIRCRAFT[kind].span * 0.8);
   }
+});
+
+test("the new jet details stay attached when flying and point down in hover", () => {
+  const twin = buildPlaneMesh("twinjet");
+  for (const name of ["winglet","fan","windscreen"]) expect(twin.getObjectByName(name)).toBeDefined();
+  const jump = buildPlaneMesh("jumpjet");
+  swivelNozzles(jump,1);
+  const outlet = jump.getObjectByName("nozzle")!;
+  expect(new THREE.Vector3(0,0,1).applyEuler(outlet.rotation).y).toBeCloseTo(-1);
 });

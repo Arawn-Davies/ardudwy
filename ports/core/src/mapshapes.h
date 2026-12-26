@@ -20,6 +20,7 @@ class MapShapes {
  public:
   explicit MapShapes(const std::vector<Pack::Place>& worlds);
   ~MapShapes();
+  bool wooded(float x, float z, bool bare = false) const;
   /**
    * The map centred on (cx, cz), `range` metres across, as a texture `w` x `h` px (the caller's own, by `target`: 0 the
    * corner map, 1 the large), its lines drawn for a screen of scale `s`. 0 if it can't be: no shapes, or too far out.
@@ -35,6 +36,7 @@ class MapShapes {
     std::FILE* file = nullptr;  // its world's map-shapes.bin
     unsigned vbo = 0, fills = 0, lines = 0;  // (0: not read)
     uint32_t fillAt[FILLS + 1] = {}, lineAt[LINES + 1] = {}, linesFrom = 0;
+    std::vector<int16_t> woods, bare;  // retained only while the map cell is resident
     uint64_t used = 0;
   };
   struct Level {

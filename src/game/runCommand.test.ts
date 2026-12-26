@@ -1,3 +1,4 @@
+import { GOD_DEFAULTS, parseGod } from "./god";
 import { expect, test } from "vitest";
 import { newHabit } from "../items/substances";
 import { type CommandDeps, runCommand } from "./runCommand";
@@ -55,7 +56,7 @@ test("give all hands over every weapon", () => {
 
 test("a bare give says how to use it, and gives nothing", () => {
   const { d, given } = deps();
-  expect(runCommand("give", d)[0]).toMatch(/^! give/);
+  expect(runCommand("give", d)[0]).toContain("! /give");
   expect(given).toEqual([]);
 });
 
@@ -76,4 +77,43 @@ test("tp leics accepts the slash and bypasses local place matching", () => {
   expect(count).toBe(3);
   runCommand("/tp 4 -8",d);
   expect(at).toEqual({x:4,z:-8});
+});
+
+test("named times, clock times and invalid times", () => {
+  const { d } = deps();
+  for (const [arg, minutes] of Object.entries({Morning:480,noon:720,afternoon:900,evening:1080,midnight:0,"21:05":1265,"0830":510})) {
+    runCommand("/time "+arg,d);
+    expect(d.clock.minutes).toBe(minutes);
+  }
+  for(const arg of ["25:10","12:60","dinertime","12:","noon extra"]) {
+    expect(runCommand("/time "+arg,d)[0]).toContain("! /time");
+    expect(d.clock.minutes).toBe(510);
+  }
+  expect(runCommand("/help",d).every(l => l.startsWith("/"))).toBe(true);
+});
+
+test("every debug setting can round trip through slash commands and saves", () => {
+  const { d } = deps();
+  const state = { ...GOD_DEFAULTS };
+  d.debug = { god: () => state, set: k => v => { state[k] = v; }, drunk: { units: 0 }, repairCar: () => true };
+  for (const [key, value] of Object.entries(state)) {
+    const option = key === "on" ? "enabled" : key;
+    const wanted = typeof value === "boolean" ? !value : key === "weather" ? "snow" : 2;
+    const arg = typeof wanted === "boolean" ? wanted ? "on" : "off" : wanted;
+    runCommand("/debug " + option + " " + arg, d);
+    expect(parseGod(JSON.stringify(state))[key as keyof typeof state]).toBe(wanted);
+  }
+  runCommand("/superjump off", d);
+  runCommand("/moongravity off", d);
+  expect(state.superJump || state.moonGravity).toBe(false);
+  expect(runCommand("/debug carpower Infinity", d)[0]).toMatch(/^!/);
+  expect(state.carPower).toBe(2);
+});
+
+test("earthquake commands forward fractional magnitudes and reject invalid input", () => {
+  const { d } = deps();
+  const hits: unknown[] = [];
+  d.disaster = (kind, magnitude) => { hits.push([kind, magnitude]); };
+  for (const line of ["/earthquake 7.5", "/disaster earthquake 5", "/earthquake 12", "/disaster gale 3"]) runCommand(line, d);
+  expect(hits).toEqual([["earthquake", 7.5], ["earthquake", 5]]);
 });

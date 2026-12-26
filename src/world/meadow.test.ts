@@ -50,3 +50,38 @@ test("dense ground cover grows more than standard (Video Settings: Ground cover)
   grow(meadow(dense, flat, () => false, 1.7), new THREE.Vector3(0, 8, 0));
   expect(count(dense)).toBeGreaterThan(count(standard) * 1.5);
 });
+
+test("native meadow at minimum distance uses nine reusable cells, one new cell per frame", () => {
+  const group = new THREE.Group();
+  const update = meadow(group, flat, () => false, 0.48, true);
+  const step = (eye: THREE.Vector3,on:boolean) => update(eye,on,0.5);
+  const eye = new THREE.Vector3(0, 7, 0);
+  step(eye,true);
+  expect(group.children.length).toBe(2);
+  grow(step,eye);
+  expect(group.children.length).toBe(18);
+  grow(step,eye.set(100,7,0));
+  expect(group.children.length).toBe(18);
+  expect(group.children.every(c => c.userData.still)).toBe(true);
+});
+
+test.each([true,false])("render distance changes scenery while stationary (native %s)", compact => {
+  const scene = new THREE.Scene(), eye = new THREE.Vector3(4,6,4);
+  const step = meadow(scene,flat,()=>false,0.48,compact);
+  function extent(distance:number) {
+    for(let i=0;i<90;i++) step(eye,true,distance);
+    const m=new THREE.Matrix4();
+    return Math.max(...tufts(scene).map(mesh=>{
+      mesh.getMatrixAt(0,m);
+      return Math.hypot(m.elements[12]-eye.x,m.elements[14]-eye.z);
+    }));
+  }
+  const low=extent(0.5), normal=extent(1), high=extent(1.5);
+  expect(normal).toBeGreaterThan(low);
+  expect(high).toBeGreaterThan(normal);
+  expect(high).toBeGreaterThan(32);
+  const allocated=scene.children.length;
+  expect(extent(0.5)).toBe(low);
+  expect(extent(1.5)).toBe(high);
+  expect(scene.children.length).toBe(allocated);
+});

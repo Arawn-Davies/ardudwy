@@ -30,3 +30,18 @@ test("web and native use the same pattern on each part without texturing bare sk
   dressForWeather({ ...defaults, outerwear: "Automatic" }, "rain", figure.group);
   check(figure.group, "bodyCloth", 0);
 });
+
+test("both lamp meshes modulate emitted light with one optical pattern evaluation", () => {
+  const car = buildCarMesh();
+  for (const name of ["headlamps", "taillamps"]) {
+    const mesh = car.getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+    const shader = { ...THREE.ShaderLib.standard };
+    mesh.material.onBeforeCompile(shader as never, {} as never);
+    expect(shader.fragmentShader.match(/closeDetail\(vDetailPosition/g)).toHaveLength(1);
+    expect(shader.fragmentShader).toContain("totalEmissiveRadiance = lensEmission(vDetailPosition, surfaceLight)");
+    mesh.geometry.computeBoundingBox();
+    const bounds = mesh.geometry.boundingBox!;
+    if (name === "taillamps") expect(bounds.min.z).toBeGreaterThan(0);
+    else expect(bounds.max.z).toBeLessThan(0);
+  }
+});

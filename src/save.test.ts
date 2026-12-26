@@ -119,3 +119,14 @@ test("a save read in the other region: all of you, none of where you were, and e
   expect(parseSave(JSON.stringify({ ...s, region: "atlantis", elsewhere: { atlantis: s.car, [le]: { x: "?" } } }))).toMatchObject({ cash: 9 });
   expect(parseSave(JSON.stringify({ ...s, region: "atlantis" }))!.region).toBeUndefined();
 });
+
+test("fuel survives saving and corrupt levels are bounded",()=>{
+  const s={...state,car:{x:0,z:0,heading:0,speed:0,fuel:.35},boat:{mooring:0,x:1,z:2,heading:0,fuel:5}};
+  const restored=parseSave(serialiseSave(s))!;
+  expect(restored.car?.fuel).toBe(.35);
+  expect(restored.boat?.fuel).toBe(1);
+});
+
+test("jetpack tanks survive saves even when unequipped", () => {
+  expect(parseSave(serialiseSave({...state,jetFuel:0,jetNitrous:0.2}))).toMatchObject({jetFuel:0,jetNitrous:0.2});
+});

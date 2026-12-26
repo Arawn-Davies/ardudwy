@@ -1,3 +1,4 @@
+import { powered } from "../game/fuel";
 import { waveHeight } from "../world/waterLook";
 
 /**
@@ -39,6 +40,8 @@ export const YACHT_MOTOR = 1.8;
 const REVERSE = 0.3;
 
 export type Boat = {
+  fuel?: number;
+  unlimitedFuel?: boolean;
   kind: BoatKind;
   x: number;
   z: number;
@@ -83,7 +86,8 @@ export function sailDrive(heading: number, wind: Wind): number {
  */
 export function stepBoat(b: Boat, input: { throttle: number; steer: number }, dt: number, surface: (x: number, z: number) => number | undefined, wind: Wind, t: number): "grounded" | undefined {
   const spec = BOATS[b.kind];
-  const throttle = Math.max(-1, Math.min(1, input.throttle));
+  let throttle = Math.max(-1, Math.min(1, input.throttle));
+  if (!(b.kind === "yacht" && b.sail) && !powered(b,Math.abs(throttle),dt,25)) throttle=0;
   let target: number;
   if (b.kind === "yacht" && b.sail) target = Math.max(0, throttle) * spec.top * sailDrive(b.heading, wind) * wind.strength;
   else target = (throttle >= 0 ? 1 : REVERSE) * throttle * (b.kind === "yacht" ? YACHT_MOTOR : spec.top);

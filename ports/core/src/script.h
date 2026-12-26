@@ -46,6 +46,9 @@ struct PadInput {
 
 /** The HUD: health, sanity, police, cash, what's in your hand; and the screen when you go down. */
 struct HudView {
+  float scale = 1, pitch = 0, roll = 0;
+  std::string speed, altitude, heading, climb, flightGear, flightStatus;
+  bool flightAlert = false;
   float health = 100, sanity = 100;
   int wanted = 0, maxWanted = 5;
   double cash = 0;  // pounds and pence (as an int, a £4.20 pint left £95 showing for £95.80)
@@ -62,6 +65,7 @@ struct MenuView {
   };
   bool open = false, quit = false, h1 = false, grid = false;
   int portrait = 0;
+  float portraitZoom = 0;
   std::string title, restart;
   std::vector<Item> items;
 };
@@ -89,6 +93,9 @@ struct View {
   std::string place;
   bool driving = false, flying = false;
   float mph = 0;
+  std::vector<float> treeFalls, paneHits;
+  bool headlights = false;
+  float beamYaw = 0, beamPitch = 0;
   float nitroTank = -1;  // in a vehicle, its nitrous (0 to 1; -1 on foot)
   bool nitroOn = false;  // burning it
   std::string hint, vehicle, drink;
@@ -136,7 +143,7 @@ class Script {
    * the menu up; `away`: another window's in front. */
   std::vector<float> soundFrame(float dt, bool paused, bool away);
   /** Run a console line: what it says back (lines split by '\n'). */
-  std::string command(const std::string& line);
+  std::string command(const std::string& line, bool complete = false);
   ~Script();
   Script(const Script&) = delete;
   Script& operator=(const Script&) = delete;
@@ -173,7 +180,7 @@ class Script {
   /** Going to another region (flown past this one's edge): what you carry (its "to" the region), once; else "". */
   std::string travelPending();
   /** The renderer chosen in the menu (port.ts nativeVideo): ERYRI or not, and its texture quality (1, 2 or 4). */
-  void nativeVideo(bool& eryri, int& textures);
+  void nativeVideo(bool& eryri, int& textures, float& distance);
   /** ERYRI couldn't start (`reason`): the menu's back on Classic, kept, and the player told. */
   void nativeEryriFailed(const std::string& reason);
   /** Arriving from another region: what was carried taken up, you on approach; false if it wasn't for here. */
@@ -299,6 +306,7 @@ class Script {
   /** The pause menu, with `about` on its About page. */
   void createMenu(const std::string& about, const std::string& worlds);
   /** "toggle", "back", "choose", "up", "down", "left" or "right". */
+  float turnPreview(float travel, float x, float y, float dt);
   void menuCommand(const std::string& name);
   MenuView menuView();
 
@@ -310,6 +318,7 @@ class Script {
   std::unordered_map<std::string, uint32_t> coverColours();
 
   std::function<float(float, float)> floorAt;
+  std::function<bool(float, float, bool)> wooded;
 
  private:
   struct Impl;  // the QuickJS runtime and values, kept out of this header

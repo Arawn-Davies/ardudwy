@@ -10,7 +10,7 @@ export const FATAL_LANDING = 24;
 /** The harm (0 to 100) of landing at `speed` m/s. */
 export const fallDamage = (speed: number): number => (speed <= SAFE_LANDING ? 0 : Math.min(100, ((speed - SAFE_LANDING) / (FATAL_LANDING - SAFE_LANDING)) * 100));
 /** `swimming`: out of your depth (swimFloor): no jumping, and coming down into the water doesn't hurt. */
-export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number; swimming?: boolean; parachute?: boolean };
+export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number; superJump?: boolean; moonGravity?: boolean; swimming?: boolean; parachute?: boolean };
 
 /**
  * Swimming, your feet this far under the water's surface: your head and shoulders out. (The people are life-size,
@@ -103,7 +103,7 @@ export function stepWalker(
     if (next > here + 0.02 && (ahead - here) / LOOK_AHEAD > MAX_CLIMB && !haul) {
       // too steep: stay put (a jump can still get you up a low ledge)
       if (input.jump && !input.swimming) {
-        w.vy = JUMP_SPEED;
+        w.vy = input.superJump ? 18 : JUMP_SPEED;
         w.grounded = false;
       }
       return;
@@ -114,7 +114,7 @@ export function stepWalker(
   const floor = floorAt(w.pos.x, w.pos.z);
 
   if (w.grounded && input.jump && !input.swimming) {
-    w.vy = JUMP_SPEED;
+    w.vy = input.superJump ? 18 : JUMP_SPEED;
     w.grounded = false;
   }
   if (w.grounded) {
@@ -127,7 +127,7 @@ export function stepWalker(
   }
   // Apply drag before integrating position, including on long frames.
   if (input.parachute) w.vy += (-CHUTE_FALL - w.vy) * (1 - Math.exp(-4 * dt));
-  else w.vy -= GRAVITY * dt;
+  else w.vy -= GRAVITY * (input.moonGravity ? 1 / 6 : 1) * dt;
   w.pos.y += w.vy * dt;
   if (w.pos.y <= floor) {
     w.landed = input.swimming ? 0 : -w.vy; // how hard you came down (into the water: it doesn't hurt)

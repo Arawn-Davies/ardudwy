@@ -57,6 +57,9 @@ struct Frame {
   glm::vec3 sunDir;  // towards the sun
   glm::vec3 sky;     // fog and sky colour
   float fogBeta = 0, fogHeight = 1000;  // the fog (world/fog.ts): extinction at sea level, how fast it thins with height
+  std::vector<float> treeFalls, paneHits;
+  glm::vec4 beam{0};  // centre at road level and range
+  glm::vec3 forward{0};
   float seaLevel = 0;
   float sun = 1, ambient = 0.6f, night = 0;  // from the shared sky (lightingAt)
   bool lamps = false;                        // the street lamps are on
@@ -106,7 +109,7 @@ class Renderer {
    * this brightly (0: not, and nothing else is). */
   void setFlood(float x, float z, float foot, float strength);
   /** `alpha` below 1: see-through (draw it after the solid things); `unlit`: its own colour, as a flame. */
-  void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false, int look = -1);
+  void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false, int look = -1, bool trees = false);
   /** The world's looks (their photos and details), for draws that name one; none: everything plain. */
   void setLooks(const Looks* looks);
   /** Draw with ERYRI's shaders (its scans: setLooks with ERYRI's looks) or Classic's. ERYRI's are compiled the first
@@ -121,7 +124,7 @@ class Renderer {
     int viewProj = -1, model = -1, sun = -1, sky = -1, eye = -1, fog = -1, light = -1, mat = -1;
     int surface = -1;
     int photo = -1, photoTone = -1, photoK = -1, detail = -1, detailK = -1;
-    int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1, flood = -1, lampsK = -1;
+    int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1, flood = -1, lampsK = -1, beam = -1, forward = -1, paneHits = -1, trees = -1, treeCount = -1;
     int origin = -1, skins = -1, skinMean = -1, skinDepth = -1;  // the buildings' scans (looks.h Skins)
     int packed = -1, weather = -1, cliff = -1;  // ERYRI's (-1 in Classic's)
   };
@@ -133,10 +136,12 @@ class Renderer {
   float cut_[7] = {0, 0, 1, 0, 0, 0, 0};
   int cutting_ = -1;             // what the programs have been told (0, 1; -1: not yet)
   unsigned lampMap_ = 0;         // the lamps' map (unit 11), and the lamps in it
-  std::vector<float> lamps_;
+  std::vector<float> lamps_, lampPixels_;
   float lampsK_[3] = {0, 0, 1};  // its west and north edges, 1/width
   float groundK_[4] = {0, 0, 1, 1};  // its west and north edges, 1/step, size
   const Looks* looks_ = nullptr;
+  glm::mat4 lastPlainModel_{1};
+  bool plainModelSet_ = false;
   int plainLook_ = -1;  // the look the plain program has set
   void look(const Program& p, int k);
   Program plain_, instanced_;

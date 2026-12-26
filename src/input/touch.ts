@@ -87,7 +87,7 @@ export function createTouchPad() {
   base.appendChild(knob);
   stickZone.appendChild(base);
   let stickId: number | undefined;
-  let cx = 0, cy = 0;
+  let cx = 0, cy = 0, stickZoom = 1;
   const setStick = (dx: number, dy: number) => {
     const d = Math.hypot(dx, dy);
     const k = d > R ? R / d : 1;
@@ -104,15 +104,16 @@ export function createTouchPad() {
     if (stickId !== undefined || !t) return;
     stickId = t.identifier;
     const box = stickZone.getBoundingClientRect();
+    stickZoom = box.width / stickZone.offsetWidth || 1;
     cx = t.clientX;
     cy = t.clientY;
-    base.style.left = `${cx - box.left}px`;
-    base.style.top = `${cy - box.top}px`;
+    base.style.left = `${(cx - box.left) / stickZoom}px`;
+    base.style.top = `${(cy - box.top) / stickZoom}px`;
     setStick(0, 0);
   }, { passive: false });
   stickZone.addEventListener("touchmove", (e) => {
     e.preventDefault();
-    for (const t of Array.from(e.changedTouches)) if (t.identifier === stickId) setStick(t.clientX - cx, t.clientY - cy);
+    for (const t of Array.from(e.changedTouches)) if (t.identifier === stickId) setStick((t.clientX - cx) / stickZoom, (t.clientY - cy) / stickZoom);
   }, { passive: false });
   const endStick = (e: TouchEvent) => {
     for (const t of Array.from(e.changedTouches))
@@ -155,7 +156,7 @@ export function createTouchPad() {
   const small = "width:48px;height:48px;font-size:12px;";
   button("A", B.A, `${big}right:96px;bottom:24px;`);
   button("B", B.B, `${big}right:24px;bottom:96px;`);
-  button("X", B.X, `${big}right:168px;bottom:96px;`);
+  const gearBtn = button("X", B.X, `${big}right:168px;bottom:96px;`);
   button("Y", B.Y, `${big}right:96px;bottom:168px;`);
   const fireBtn = button("Fire", B.RT, "width:74px;height:74px;right:24px;bottom:200px;background:rgba(160,30,30,.45);");
   const aimBtn = button("Aim", B.LT, `${small}right:110px;bottom:252px;`);
@@ -186,6 +187,7 @@ export function createTouchPad() {
       if (mode === shownFor) return;
       shownFor = mode;
       const [fire, aim] = mode === "drive" ? ["Gas", "Brake"] : mode === "pilot" ? ["Thr +", "Thr −"] : ["Fire", "Aim"];
+      gearBtn.textContent = mode === "pilot" ? "Gear" : "X";
       fireBtn.textContent = fire;
       aimBtn.textContent = aim;
     },

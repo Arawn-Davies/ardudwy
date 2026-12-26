@@ -98,3 +98,37 @@ export function hipsOver(p: BodyPose): number {
   }
   return low;
 }
+
+/** Knees give way, one shoulder leads the fall, then the limbs settle on impact. */
+export function collapse(from: BodyPose, seconds: number): BodyPose {
+  const ease = (t: number) => {
+    const k = min(1, max(0, t));
+    return k * k * (3 - 2 * k);
+  };
+  const lean = from[POSE.lean];
+  const angle = Math.atan2(sin(lean), cos(lean));
+  const low = Math.abs(angle) > 0.85 || from[POSE.hips] < 0.55;
+  let p: BodyPose;
+  if (low) {
+    // Finish an existing fall by the shortest rotation, even after several rolls.
+    const delta = LYING[POSE.lean] - lean;
+    const k = ease(seconds / 0.48);
+    p = between(from, LYING, k);
+    p[POSE.lean] = lean + Math.atan2(sin(delta), cos(delta)) * k;
+  } else {
+    const start = [...from];
+    start[POSE.lean] = angle;
+    p = between(start, KNEELING, ease(seconds / 0.61));
+    p[POSE.roll] += 0.19 * sin(PI * min(1, seconds / 0.82));
+    p[POSE.nod] -= 0.42 * sin(PI * min(1, seconds / 0.72));
+    p[POSE.arms[1]] *= 0.55;
+    const impact = between(p, LYING, ease((seconds - 0.46) / 0.39));
+    for (const arm of POSE.arms) {
+      const k = ease((seconds - (arm === 5 ? 0.48 : 0.56)) / 0.51);
+      for (let i = arm; i < arm + 4; i++) impact[i] = p[i] + (LYING[i] - p[i]) * k;
+    }
+    p = impact;
+  }
+  p[POSE.hips] = hipsOver(p);
+  return p;
+}

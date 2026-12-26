@@ -4,7 +4,7 @@ import { BONES, dressed } from "./body";
 /** For the tests: a dressed figure's own points as it stands now, in metres off its own origin (before it's scaled or placed). */
 export type Point = { x: number; y: number; z: number; rgb: [number, number, number]; bone: string; on: "arm" | "leg" | "trunk"; sheet: string };
 const HALVES = ["rightArm", "rightForearm", "rightThigh", "rightShin", "leftArm", "leftForearm", "leftThigh", "leftShin"];
-const boneName = (k: number) => BONES[k] ?? HALVES[k - BONES.length];
+const boneName = (k: number) => BONES[k] ?? HALVES[k - BONES.length] ?? "torso";
 
 export function bodyPoints(group: T.Object3D, sheets = ["bodySkin", "bodyCloth", "bodyWoven"]): Point[] {
   (group.userData.drape as () => void)();

@@ -276,9 +276,14 @@ const ROLLING = { throttle: -0.5, pitch: 0, roll: 0, yaw: 0 }; // (left on the g
  * it rolls on till it stops ("stopped", as good as parked) or runs into something. `into`: what it has met, if anything
  * (flight.ts meetObstacles), `wet` whether it's over water.
  */
-export function stepUnpiloted(a: Aircraft, dt: number, ground: (x: number, z: number) => number, into: () => { x: number; z: number } | undefined, wet: () => boolean): "crash" | "stopped" | undefined {
+export function stepUnpiloted(a: Aircraft, dt: number, ground: (x: number, z: number) => number, into: () => { x: number; z: number } | undefined, wet: () => boolean,
+  trees?: (from: {x:number;y:number;z:number}) => void): "crash" | "stopped" | undefined {
+  if (a.caught) return "stopped";
   const rolling = a.grounded;
+  const from = {x:a.x, y:a.y, z:a.z};
   let ev = stepAircraft(a, rolling ? ROLLING : UNPILOTED, dt, ground);
+  trees?.(from);
+  if (a.caught) return "stopped";
   ev = meetObstacles(a, ev, into(), wet());
   if (ev === "crash" || a.wrecked || (!rolling && a.grounded)) {
     a.wrecked = true;
@@ -295,6 +300,21 @@ export function stepUnpiloted(a: Aircraft, dt: number, ground: (x: number, z: nu
 export function velocityOf(a: Aircraft): { x: number; y: number; z: number } {
   const c = Math.cos(a.pitch), v = a.speed;
   return { x: -Math.sin(a.heading) * c * v, y: a.grounded ? 0 : a.climb, z: -Math.cos(a.heading) * c * v };
+}
+
+export function buildEjectionSeat() {
+  const seat = new THREE.Group();
+  const frame = new THREE.MeshStandardMaterial({ color:0x333a3d, roughness:0.52 });
+  const pad = new THREE.MeshStandardMaterial({ color:0x454a32 });
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.51,0.95,0.14),frame);
+  back.position.set(0,1.27,0.21);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.52,0.12,0.55),pad);
+  base.position.set(0,0.76,-0.02);
+  const rest = new THREE.Mesh(new THREE.BoxGeometry(0.34,0.3,0.21),pad);
+  rest.position.set(0,1.66,0.17);
+  seat.add(back,base,rest);
+  seat.visible = false;
+  return seat;
 }
 
 /** A parachute: an orange dome with a white band, and its lines down to you. */

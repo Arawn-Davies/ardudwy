@@ -41,10 +41,10 @@ const MOVED = 1e-4;
 export function buildSkirt(cut: SkirtCut) {
   const { length, top, body, thigh, loose = 0, fold = 0, pleats = 0 } = cut;
   // points round the outside of each thigh, and across between them (enough to fold sharply, pleated)
-  const ROUND = pleats > 12 ? 50 : 40, ACROSS = ROUND * 0.4, COLUMNS = 2 * (ROUND + ACROSS);
+  const ROUND = pleats > 12 ? 55 : 50, ACROSS = ROUND * 0.4, COLUMNS = 2 * (ROUND + ACROSS);
   // The levels it's shaped at (metres below the hip joints), closer together over the hips; then the hem turned under.
   const levels = [-top, -top + 0.008];
-  for (let r = -top + 0.02; r < Math.min(0.14, length - 0.03); r += 0.016) levels.push(r);
+  for (let r = -top + 0.02; r < Math.min(0.14, length - 0.03); r += 0.012) levels.push(r);
   for (let n = Math.max(1, Math.ceil((length - 0.012 - levels[levels.length - 1]) / 0.024)), from = levels[levels.length - 1], k = 1; k <= n; k++)
     levels.push(from + ((length - 0.012 - from) * k) / n);
   levels.push(length);
@@ -57,6 +57,7 @@ export function buildSkirt(cut: SkirtCut) {
       index.push(b - COLUMNS, c - COLUMNS, b, c - COLUMNS, c, b);
     }
   const geometry = new T.BufferGeometry();
+  geometry.userData.hemStart = (rows - 1) * COLUMNS;
   geometry.setAttribute("position", new T.BufferAttribute(position, 3));
   geometry.setAttribute("normal", new T.BufferAttribute(normal, 3));
   geometry.setIndex(index);
@@ -93,8 +94,9 @@ export function buildSkirt(cut: SkirtCut) {
   };
 
   /** Shape it to the pose; whether that changed anything. */
-  const drape = (left: Limb, right: Limb, torso: Limb): boolean => {
+  const drape = (left: Limb, right: Limb, torso: Limb, swing = 0): boolean => {
     const pose = [left, right, torso].flatMap((l) => [l.position.x, l.position.y, l.position.z, l.rotation.x, l.rotation.y, l.rotation.z]);
+    if (loose) pose.push(swing);
     if (last.length && pose.every((v, i) => Math.abs(v - last[i]) < MOVED)) return false;
     last.splice(0, last.length, ...pose);
     turned.makeRotationFromEuler(torso.rotation);
@@ -107,6 +109,7 @@ export function buildSkirt(cut: SkirtCut) {
       // (a leg turned away from the line between the two is cut across at a slant: deeper so)
       const td = thick / Math.max(0.4, Math.cos(((left.rotation.x - right.rotation.x) / 2) * down));
       const from = (cut.covered ?? 0) - 0.03, spread = from < length ? T.MathUtils.clamp((deep - from) / (length - from), 0, 1) : 0; // (it widens evenly, once it's clear of the hips)
+      const shift = swing * loose * 0.52 * spread**2;
       const slack = loose * spread * (0.55 + 0.45 * spread) - (hem ? 0.005 : 0) - (j === 0 ? 0.006 : 0);
       // each thigh's middle at this level; both seen square on, down the middle of the two of them
       const [a, b] = [left, right].map((leg, k) => {
@@ -140,12 +143,12 @@ export function buildSkirt(cut: SkirtCut) {
         const wide = Math.hypot(u / tw, w / td);
         v.u = u / tw / wide;
         v.w = w / td / wide;
-        let clear = slack;
+        let clear = slack + shift * v.u;
         if (pleats) clear += fold * (deep / length) * (0.5 + 0.5 * Math.cos((2 * Math.PI * pleats * i) / COLUMNS));
         if (cut.wrapped && i >= ACROSS / 2 && i < ACROSS + ROUND / 2) clear += 0.005;
         v.x = (xa + (xb - xa) * share + u) * tw + v.u * clear;
         v.z = (za + (zb - za) * share + w * (1 + round) * (w < 0 ? front / thick : 1)) * td + v.w * clear;
-        v.s = ya + (yb - ya) * share;
+        v.s = ya + (yb - ya) * share + 0.22 * Math.abs(shift) * (1 + Math.sign(shift)*v.u);
       }
       for (let i = 0; i < COLUMNS; i++) {
         const v = at[i], n = 3 * (j * COLUMNS + i);
@@ -167,7 +170,7 @@ export function buildSkirt(cut: SkirtCut) {
           p.lerpVectors(here, p, down);
           q.lerpVectors(out, q, down).normalize();
         }
-        if (r > -0.05) { pushedBy(left, -1, p); pushedBy(right, 1, p); }
+        if (r > -0.085) { pushedBy(left, -1, p); pushedBy(right, 1, p); }
         if (hem) q.negate();
         position[n] = p.x; position[n + 1] = p.y; position[n + 2] = p.z;
         normal[n] = q.x; normal[n + 1] = q.y; normal[n + 2] = q.z;

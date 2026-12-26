@@ -22,6 +22,7 @@ class MapView {
    * round or square; you (at mx, mz, facing `heading`) as an arrow wherever you are on it.
    */
   void drawRect(int width, int height, float x0, float y0, float w, float h, bool round, float cx, float cz, float range, float mx, float mz, float heading);
+  bool wooded(float x, float z, bool bare = false) const { return shapes_ && shapes_->wooded(x,z,bare); }
   bool ready() const { return texture_ != 0; }
   /** The world's size, metres (its longer side): how far the large map zooms out. 0 with no map. */
   float extent() const { return scale_ > 0 ? float(std::max(w_, h_)) / scale_ : 0; }

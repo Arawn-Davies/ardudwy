@@ -1,3 +1,4 @@
+import { debugCommand, type DebugControls } from "./debugCommand";
 import { destinations } from "../region/active";
 import { WEAPONS } from "../combat/weapons";
 import { SUBSTANCES, type SubstanceId, findSubstance, substance } from "../items/substances";
@@ -33,9 +34,11 @@ export type CommandDeps = {
   clock: { minutes: number };
   weather?: { kind: string; next: string; blend: number };
   /** Start one: false if refused (one's already on, and it said so). */
-  disaster?: (kind: DisasterKind) => boolean | void;
+  debug?: DebugControls & { drunk: { units: number }; repairCar: () => boolean | void };
+  disaster?: (kind: DisasterKind, magnitude?: number) => boolean | void;
   god: { on: () => boolean; set: (on: boolean) => void };
   /** Into the free camera. */
+  refuel?: () => string;
   fly?: () => void;
   /** Empty the console's lines. */
   clear?: () => void;
@@ -52,8 +55,25 @@ export function runCommand(line: string, d: CommandDeps): string[] {
   const n = (v: string | undefined) => (v === undefined ? NaN : Number(v));
   const keys = d.keys ?? { take: "T to choose it, G to take it", walk: "F to walk again" };
   switch (c.name) {
+    case "debug":
+    case "superjump":
+    case "moongravity":
+      return d.debug ? debugCommand(c.name === "debug" ? c.args : [c.name, ...c.args], d.debug) : ["! Debug unavailable."];
+    case "repair":
+      return !d.debug || d.debug.repairCar() === false ? ["! No car."] : ["Repaired"];
+    case "bonus":
+      d.wallet.cash += 1000;
+      return ["+£1,000"];
+    case "sober":
+      d.habit.active = [];
+      if (d.debug) d.debug.drunk.units = 0;
+      return ["Sober"];
+    case "drink":
+      if (!d.debug || c.args.length !== 1 || !a0.trim() || !(n(a0) >= 0 && n(a0) <= 30)) return ["! /drink 0-30"];
+      d.debug.drunk.units = n(a0);
+      return [a0 + " units"];
     case "help":
-      return COMMANDS.map((x) => `${x.usage.padEnd(34)} ${x.help}`);
+      return COMMANDS.map((x) => `/${x.usage.replace(" | tp ", " | /tp ").padEnd(34)} ${x.help}`);
     case "clear":
       d.clear?.();
       return [];
@@ -68,7 +88,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
         d.teleport(n(a0), n(a1));
         return [`At ${a0}, ${a1}.`];
       }
-      if (!want) return ["! tp <place> | tp <x> <z>"];
+      if (!want) return ["! /tp <place> | /tp <x> <z>"];
       const spots = d.spots();
       const hit =
         spots.find((p) => p.name.toLowerCase() === want) ??
@@ -80,9 +100,9 @@ export function runCommand(line: string, d: CommandDeps): string[] {
     }
     case "spawn":
       if (!d.spawn) return ["! Nothing to spawn here."];
-      return a0 === "car" || a0 === "plane" || a0 === "jet" || a0 === "widebody" || a0 === "fighter" || a0 === "jumpjet" || a0 === "vtol" || a0 === "bike" || a0 === "motorbike" || a0 === "jetpack" ? [d.spawn(a0)] : ["! spawn car|plane|jet|widebody|fighter|vtol|jumpjet|bike|motorbike|jetpack"];
+      return a0 === "car" || a0 === "plane" || a0 === "jet" || a0 === "widebody" || a0 === "fighter" || a0 === "jumpjet" || a0 === "vtol" || a0 === "bike" || a0 === "motorbike" || a0 === "jetpack" ? [d.spawn(a0)] : ["! /spawn car|plane|jet|widebody|fighter|vtol|jumpjet|bike|motorbike|jetpack"];
     case "give": {
-      if (!a0) return ["! give <weapon>|all|ammo|<drug> [n]|drugs"]; // (an empty name matches every weapon)
+      if (!a0) return ["! /give <weapon>|all|ammo|<drug> [n]|drugs"]; // (an empty name matches every weapon)
       // substances: give drugs (five of each), or give <substance> [how many]
       if (a0 === "drugs") {
         for (const sub of SUBSTANCES) d.habit.stash[sub.id] += 5;
@@ -109,46 +129,55 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       return [`${w.name}, in your hand.`];
     }
     case "money":
-      if (!Number.isFinite(n(a0))) return ["! money <pounds>"];
+      if (!Number.isFinite(n(a0))) return ["! /money <pounds>"];
       d.wallet.cash = Math.max(0, Math.round(n(a0) * 100) / 100);
       return [`£${d.wallet.cash.toFixed(2)} in your pocket.`];
     case "health":
-      if (!Number.isFinite(n(a0))) return ["! health <0-100>"];
+      if (!Number.isFinite(n(a0))) return ["! /health <0-100>"];
       d.combat.setHealth(n(a0));
       return [`Health ${Math.round(d.combat.view().health)}.`];
+    case "refuel": return [d.refuel?.() ?? "! No vehicle here."];
     case "heal":
       d.combat.setHealth(100);
       d.habit.sanity = 100;
       d.habit.active = [];
       return ["Right as rain."];
     case "sanity":
-      if (!Number.isFinite(n(a0))) return ["! sanity <0-100>"];
+      if (!Number.isFinite(n(a0))) return ["! /sanity <0-100>"];
       d.habit.sanity = Math.max(0, Math.min(100, n(a0)));
       return [`Sanity ${d.habit.sanity}.`];
     case "wanted":
-      if (!Number.isFinite(n(a0))) return ["! wanted <0-5>"];
+      if (!Number.isFinite(n(a0))) return ["! /wanted <0-5>"];
       d.combat.setWanted(n(a0));
       return [`Wanted level ${d.combat.view().wanted}.`];
     case "time": {
-      const m = /^(\d{1,2}):?(\d{2})?$/.exec(a0 ?? "");
-      if (!m || Number(m[1]) > 23 || Number(m[2] ?? 0) > 59) return ["! time <hh:mm>"];
+      const hours = new Map(Object.entries({ midnight: 0, dawn: 5, sunrise: 6, morning: 8, midday: 12, noon: 12,
+        afternoon: 15, evening: 18, sunset: 19, dusk: 20, night: 22 }));
+      const hour = hours.get(a0?.toLowerCase());
+      const m = /^(\d{1,2})(?::?(\d{2}))?$/.exec(hour === undefined ? a0 ?? "" : String(hour));
+      if (a1 || !m || Number(m[1]) > 23 || Number(m[2] ?? 0) > 59) return ["! /" + COMMANDS.find(c => c.name === "time")!.usage];
       d.clock.minutes = Number(m[1]) * 60 + Number(m[2] ?? 0);
       return [`It's ${clockText(d.clock.minutes)}.`];
     }
     case "weather": {
-      if (a0 !== "clear" && a0 !== "cloudy" && a0 !== "rain" && a0 !== "fog" && a0 !== "snow" && a0 !== "thunderstorm") return ["! weather clear|cloudy|rain|fog|snow|thunderstorm"];
+      if (a0 !== "clear" && a0 !== "cloudy" && a0 !== "rain" && a0 !== "fog" && a0 !== "snow" && a0 !== "thunderstorm") return ["! /weather clear|cloudy|rain|fog|snow|thunderstorm"];
       if (!d.weather) return ["! No weather here."];
       d.weather.kind = d.weather.next = a0;
       d.weather.blend = 1;
       return [`The weather: ${a0}.`];
     }
-    case "disaster":
-      if (a0 !== "surge" && a0 !== "earthquake" && a0 !== "gale") return ["! disaster surge|earthquake|gale"];
+    case "earthquake":
+    case "disaster": {
+      const [kind, magnitude, ...extra] = c.name === "earthquake" ? ["earthquake", ...c.args] : c.args;
+      if (kind !== "surge" && kind !== "earthquake" && kind !== "gale") return ["! /disaster surge|earthquake [1-10]|gale"];
+      if (extra.length || (magnitude !== undefined && (kind !== "earthquake" || !(n(magnitude) >= 1 && n(magnitude) <= 10))))
+        return ["! Only earthquakes take a magnitude (1-10)."];
       if (!d.disaster) return ["! No disasters here yet."];
-      if (d.disaster(a0) === false) return []; // (refused: it's said why)
-      return [`A ${a0 === "surge" ? "storm surge" : a0}.`];
+      if (d.disaster(kind, magnitude === undefined ? undefined : n(magnitude)) === false) return [];
+      return [kind === "earthquake" ? "Earthquake M" + (magnitude ?? 6) : kind === "surge" ? "A storm surge." : "A gale."];
+    }
     case "god":
-      if (a0 !== "on" && a0 !== "off") return [`! god on|off (it's ${d.god.on() ? "on" : "off"})`];
+      if (a0 !== "on" && a0 !== "off") return [`! /god on|off (it's ${d.god.on() ? "on" : "off"})`];
       d.god.set(a0 === "on");
       return [`God Mode ${a0}.`];
     case "fly":

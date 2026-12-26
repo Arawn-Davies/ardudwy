@@ -447,6 +447,11 @@ const RENDER: Record<SoundName, Render> = {
   },
 
   // ---- vehicles knocked about, and doors ----
+  timber: (r) => shaped(mix(0.95,
+    [thump(0.46, 143, 44, 0.024, 0.105), 1.5],
+    [burst(r, 0.095, 0.003, 250, 2350), 0.95],
+    [grains(r, samples(0.55), 32, 430, 3100, false, () => 0.15 + r() * 0.65), 0.48, 0.025],
+    [burst(r, 0.68, 0.09, 1350, 5700), 0.26, 0.12]), 0.91, 0.001, 0.15),
   crash: (r) => {
     const x = mix(1.5, [wreckage(r, 1.3, 1.6), 1], [renderSmash(r), 0.45, 0.05]);
     return shaped(x, 0.95, 0.0006, 0.2);

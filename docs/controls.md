@@ -79,7 +79,7 @@ it does; on the ground it rolls to a stop, and you can get back in. A landing fa
 
 | | Keyboard | Controller |
 |---|---|---|
-| On or off (also in God Mode, and `spawn jetpack` in the console) | B | God Mode |
+| On or off (also in God Mode, and `/spawn jetpack` in the console) | B | God Mode |
 | Rise | hold Space | hold A |
 | Move, faster with Run | W A S D | left stick |
 | Come down | let go of Space | let go of A |
@@ -113,29 +113,30 @@ Options (controller settings, sound, language and Video Settings), God Mode, Con
 between buttons, left and right change a slider or step a choice (Weather, Wanted level...), A
 presses.
 
-## The command console
+## Chat and commands
 
-`` ` `` or / opens it, and the game pauses while it's open. Enter runs a command, Up and Down go
-back through what you've typed, Tab finishes a command's name, and Esc or `` ` `` closes it.
+Press `` ` `` to chat locally or **/** to start a command. The world keeps moving while you type.
+Press Enter to submit or Esc to close. Up and Down recall lines and Tab completes command names.
 
 | Command | What it does |
 |---|---|
-| `help` | the list of commands |
-| `tp harlech` or `tp leics` | go to Harlech or Leicester on foot, opening the other map if you're in a browser |
-| `tp <place>` or `tp <x> <z>` | go to a town, village or station by name, or to world x, z |
-| `spawn car\|plane\|jet\|widebody\|fighter\|vtol\|bike\|motorbike\|jetpack` | a vehicle beside you (plane: light aircraft; jet: twin-jet; widebody: tri-jet; vtol or jumpjet: the jump jet), or the jetpack on |
-| `give <weapon>\|all\|ammo` | a weapon, every weapon, or full ammunition |
-| `give <drug> [n]`, `give drugs` | a substance (n of it, default 5; by name or street name: `give coke 3`, `give shrooms`), or five of each |
-| `money <pounds>` | set the cash in your pocket |
-| `health <0-100>` / `heal` | set your health / full health and sanity, nothing in your system |
-| `sanity <0-100>` | set your sanity |
-| `wanted <0-5>` | set the wanted level |
-| `time <hh:mm>` | set the time of day |
-| `weather clear\|cloudy\|rain\|fog` | change the weather |
-| `disaster surge\|earthquake\|gale` | start a natural disaster |
-| `god on\|off` | God Mode (its settings are in the pause menu) |
-| `fly` | the free camera |
-| `clear` | clear the console |
+| `/help` | the list of commands |
+| `/tp harlech` or `/tp leics` | go to Harlech or Leicester on foot, opening the other map if you're in a browser |
+| `/tp <place>` or `/tp <x> <z>` | go to a town, village or station by name, or to world x, z |
+| `/spawn car\|plane\|jet\|widebody\|fighter\|vtol\|bike\|motorbike\|jetpack` | a vehicle beside you (plane: light aircraft; jet: twin-jet; widebody: tri-jet; vtol or jumpjet: the jump jet), or the jetpack on |
+| `/give <weapon>\|all\|ammo` | a weapon, every weapon, or full ammunition |
+| `/give <drug> [n]`, `/give drugs` | a substance (n of it, default 5; by name or street name: `/give coke 3`, `/give shrooms`), or five of each |
+| `/refuel` | buy fuel while stopped in a motor vehicle, boat or grounded aircraft. Creative starts with Unlimited fuel enabled in God Mode. |
+| `/money <pounds>` | set the cash in your pocket |
+| `/health <0-100>` / `/heal` | set your health / full health and sanity, nothing in your system |
+| `/sanity <0-100>` | set your sanity |
+| `/wanted <0-5>` | set the wanted level |
+| `/time <hh:mm>` | use a 24-hour clock or a name such as dawn, morning, noon, afternoon, evening, dusk, night or midnight |
+| `/weather clear\|cloudy\|rain\|fog` | change the weather |
+| `/disaster surge\|earthquake\|gale` | start a natural disaster |
+| `/god on\|off` | God Mode (its settings are in the pause menu) |
+| `/fly` | the free camera |
+| `/clear` | clear the console |
 
 ## Starting somewhere else
 
@@ -182,3 +183,9 @@ The native desktop game takes the same keys and mouse as the web game, and a con
 Press **F10** to save the next rendered frame. The desktop game writes a timestamped
 PPM to its save folder. The browser downloads a PNG of the WebGL canvas, which
 excludes the HTML menus and HUD. On Macs using the top row for media keys, use Fn + F10.
+
+## Character preview
+
+Hold LT or RT to turn the preview in either direction. Press further to turn faster and release to hold the angle. Move the right stick left or right to turn the head independently, up to zoom in and down to zoom out. The Rotate row still selects preset views.
+
+[Racing wheel support plan](racing-wheel.md)

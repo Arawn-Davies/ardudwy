@@ -9,6 +9,8 @@ export type Actor = Pedestrian & {
   /** Seconds until a frightened or angry pedestrian calms down. */
   moodLeft?: number;
   police?: boolean;
+  service?: "army" | "raf";
+  post?: {x:number;z:number};
   /** Time (s) when they can next punch or shoot. */
   readyAt?: number;
 };
@@ -88,24 +90,32 @@ export function alarm(actors: Actor[], graph: WalkGraph, x: number, z: number, r
 
 /** Police officers placed on the network out of sight, 45 m to 120 m from (x, z) where possible. */
 export function spawnPolice(graph: WalkGraph, x: number, z: number, count: number, seed: number): Actor[] {
-  const options: { n: number; d: number }[] = [];
+  if (count <= 0) return [];
+  const pool: number[] = [];
+  let nearest = Infinity;
+  const distanceSq = (n: number) => (graph.x(n) - x) ** 2 + (graph.z(n) - z) ** 2;
   for (let n = 0; n < graph.count; n++) {
-    if (graph.neighbours(n).length === 0) continue;
-    options.push({ n, d: Math.hypot(graph.x(n) - x, graph.z(n) - z) });
+    const d = distanceSq(n);
+    if (d >= nearest && (d < 45 ** 2 || d > 120 ** 2)) continue;
+    if (!graph.neighbours(n).length) continue;
+    nearest = Math.min(nearest, d);
+    if (d >= 45 ** 2 && d <= 120 ** 2) pool.push(n);
   }
-  if (options.length === 0) return [];
-  let pool = options.filter((o) => o.d >= 45 && o.d <= 120);
-  // nowhere at that distance (off the paths, out in the country): the nearest paths, not the far end of the map
-  if (pool.length === 0) {
-    const nearest = Math.min(...options.map((o) => o.d));
-    pool = options.filter((o) => o.d <= nearest + 200);
+  // Off the network, collect only the nearest paths. Large regions exceed the
+  // native JS argument limit if all node distances are spread into Math.min.
+  if (!pool.length && Number.isFinite(nearest)) {
+    const limit = (Math.sqrt(nearest) + 200) ** 2;
+    for (let n = 0; n < graph.count; n++) {
+      if (distanceSq(n) <= limit && graph.neighbours(n).length) pool.push(n);
+    }
   }
+  if (!pool.length) return [];
   const out: Actor[] = [];
   let s = seed | 0;
   let r: number;
   for (let k = 0; k < count; k++) {
     [r, s] = draw(s);
-    const n = pool[Math.floor(r * pool.length)].n;
+    const n = pool[Math.floor(r * pool.length)];
     out.push({
       from: n,
       to: graph.neighbours(n)[0],
@@ -192,6 +202,11 @@ function stepPolice(
 ): void {
   const f = p.free!;
   if (player.wantedLevel === 0) {
+    if (p.post) {
+      const x = p.post.x + Math.sin(now * .28 + p.seed) * 5;
+      moveTowards(p, x, p.post.z, 1.3, .3, dt, clear);
+      return;
+    }
     // stood down: walk off
     const dx = f.x - player.x;
     const dz = f.z - player.z;
@@ -206,7 +221,7 @@ function stepPolice(
   const d = moveTowards(p, player.x, player.z, POLICE_RUN, stop, dt, clear);
   if (now < (p.readyAt ?? 0)) return;
   if (armed && sees && d <= SHOT_RANGE) {
-    p.readyAt = now + SHOT_EVERY;
+    p.readyAt = now + SHOT_EVERY * (p.service ? 0.7 : 1);
     let r: number;
     [r, p.seed] = draw(p.seed);
     const hit = r < SHOT_ACCURACY;

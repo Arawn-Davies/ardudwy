@@ -1,3 +1,4 @@
+import { powered } from "../game/fuel";
 /**
  * A small car driven over the terrain.
  *
@@ -43,11 +44,15 @@ export type Car = {
   damage: number;
   /** The hardest it hit something solid since the game last looked, m/s; the game reads it and sets it back to 0. */
   crash: number;
+  contact?: {x:number; y:number; z:number};
   /** Engine power, times stock (God mode); top speed rises with it. */
   tune?: number;
   /** A hard limit on speed (a bicycle's legs), metres a second. */
   topSpeed?: number;
   /** The nitrous tank, 0 (empty) to 1 (full; unset is full). */
+  fuel?: number;
+  pedal?: boolean;
+  unlimitedFuel?: boolean;
   nitrous?: number;
   /** Burning nitrous this step (for the flame at the exhaust and the gauge). */
   boosting?: boolean;
@@ -186,7 +191,9 @@ export function stepCar(
   const surface = surfaceAt(car.x, car.z);
   // nitrous: burnt with your foot down and Shift held (burnNitrous)
   // (not rolling backwards with your foot on the gas: that's the brake)
-  const nitro = burnNitrous(car, !!input.nitro && input.throttle > 0 && !input.handbrake && car.speed >= -STILL, dt);
+  const driving = input.throttle * car.speed >= 0 || Math.abs(car.speed) < STILL;
+  const power = powered(car, driving && !input.handbrake ? Math.abs(input.throttle) * (input.nitro ? 1.3 : 1) : 0, dt, 20);
+  const nitro = burnNitrous(car, power && !!input.nitro && input.throttle > 0 && !input.handbrake && car.speed >= -STILL, dt);
   // The tyres can push, brake or hold with no more than their grip on this slope.
   const traction = surface.grip * GRAVITY * Math.cos(car.pitch);
 
@@ -198,13 +205,13 @@ export function stepCar(
       if (car.speed < -STILL) {
         braking += BRAKE * input.throttle; // rolling backwards: W is the brake first
       } else {
-        const tune = (car.tune ?? 1) * nitro;
+        const tune = power ? (car.tune ?? 1) * nitro : 0;
         const pull = Math.min(ENGINE * tune, (POWER * tune) / Math.max(Math.abs(car.speed), 1e-6)) * enginePower(car.damage);
         drive = Math.min(pull * input.throttle, traction);
       }
     } else if (input.throttle < 0) {
       if (car.speed > STILL) braking += BRAKE * -input.throttle;
-      else if (car.speed > -((car.tune ?? 1) < 1 ? BIKE_REVERSE : MAX_REVERSE)) drive = -Math.min(REVERSE_ENGINE * Math.min(1, car.tune ?? 1) * enginePower(car.damage) * -input.throttle, traction); // a bicycle backs up at a walk
+      else if (power && car.speed > -((car.tune ?? 1) < 1 ? BIKE_REVERSE : MAX_REVERSE)) drive = -Math.min(REVERSE_ENGINE * Math.min(1, car.tune ?? 1) * enginePower(car.damage) * -input.throttle, traction); // a bicycle backs up at a walk
     }
   }
   braking = Math.min(braking, traction);

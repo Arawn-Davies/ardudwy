@@ -621,3 +621,16 @@ test("however much God Mode's vehicle power, straight up it slows, stalls and fa
   expect(go(Math.PI / 2 - 0.05, 20, 8).fell).toBeLessThan(-15);
   expect(go(0.04, 20, 8).fastest).toBeGreaterThan(150);
 });
+
+test("all wing-borne types need to unload before recovering from a deep stall", () => {
+  for (const kind of JETS) {
+    const plane = slow(kind, 0.65);
+    run(plane,idle,0.1);
+    expect(plane.stalled,kind).toBe(true);
+    plane.speed = AIRCRAFT[kind].stall * 1.6;
+    run(plane,{...idle,pitch:1},0.05);
+    expect(plane.stalled,kind).toBe(true);
+    run(plane,{...idle,pitch:-1},0.5);
+    expect(plane.stalled,kind).toBeFalsy();
+  }
+});

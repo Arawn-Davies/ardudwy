@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { BUTTONS, DEFAULT_SETTINGS, TAKE_WINDOW, buttonEdges, padX, parseSettings, readPad } from "./gamepad";
+import { BUTTONS, DEFAULT_SETTINGS, TAKE_WINDOW, buttonEdges, padX, parseSettings, readPad, uiTriggers } from "./gamepad";
 
 const pad = (axes: number[], pressed: number[] = [], values: Record<number, number> = {}) => ({
   axes,
@@ -62,4 +62,28 @@ describe("padX", () => {
     expect(padX(0, true, false)).toBe("reload");
     expect(padX(0, false, false)).toBe("none");
   });
+});
+
+it("routes pressure to the UI and waits for each trigger to release independently", () => {
+  const travel = uiTriggers();
+  const state = { throttle: 1, brake: 0.09 };
+  expect(travel(state, true, 0.05)).toBeCloseTo(0.05);
+  expect(state).toEqual({ throttle: 0, brake: 0 });
+  const held = { throttle: 1, brake: 1 };
+  expect(travel(held, false, 0.05)).toBe(0);
+  expect(held).toEqual({ throttle: 0, brake: 1 });
+  expect(travel({ throttle: 0, brake: 0.56 }, true, 0.05)).toBeCloseTo(-0.025);
+  const next = { throttle: 1, brake: 0 };
+  travel(next, false, 0.05);
+  expect(next.throttle).toBe(1);
+});
+
+it("persists HUD scale and rejects unsupported values", () => {
+  for (const hudScale of [0.5,0.75,1,1.25,1.5]) expect(parseSettings(JSON.stringify({hudScale})).hudScale).toBe(hudScale);
+  expect(parseSettings('{"hudScale":0}').hudScale).toBe(1);
+});
+
+test("older saves retain full engine and effects levels until adjusted", () => {
+  expect(parseSettings("{}")).toMatchObject({ engines: 1, effects: 1 });
+  expect(parseSettings('{"engines":0,"effects":0.35}')).toMatchObject({ engines: 0, effects: 0.35 });
 });

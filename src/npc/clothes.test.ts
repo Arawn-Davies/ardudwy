@@ -58,3 +58,13 @@ test("skin's left out where it's covered, and shows where it isn't", () => {
   expect(skin({ top: "Jumper", legs: "Jeans" }).filter((p) => p.y > 0.2 && p.y < 1.35).length).toBe(0);
   expect(skin({ sex: "Female", top: "Baby tee", legs: "Shorts" }).filter((p) => p.y > 0.2 && p.y < 0.4).length).toBeGreaterThan(300);
 });
+
+test("ribbed crop has shoulder straps and a clear neckline beneath the chain", () => {
+  const points = dress({sex:"Female",top:"Ribbed crop",topColour:"Ivory",accessory:"Chain"});
+  const cloth = points.filter(p=>p.sheet==="bodyCloth" && inColour(fabric.Ivory)(p));
+  expect(cloth.some(p=>p.y>1.42 && Math.abs(p.x)<0.064)).toBe(false);
+  for (const side of [-1,1]) expect(cloth.some(p=>p.y>1.42 && side*p.x>0.075)).toBe(true);
+  const gold = points.filter(inColour(0xe0b264)).filter(p=>p.z<0).map(p=>p.y).sort((a,b)=>a-b);
+  expect(gold.length).toBeGreaterThan(100);
+  for (let i=1;i<gold.length;i++) expect(gold[i]-gold[i-1]).toBeLessThan(0.009);
+});

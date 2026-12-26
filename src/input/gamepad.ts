@@ -18,11 +18,15 @@ export type Settings = {
   /** How loud everything is, 0 to 1; and the weather, the sea and the wildlife besides. */
   volume: number;
   ambience: number;
+  engines: number;
+  effects: number;
   /** Heard while the game's window isn't in front. */
+  hudScale: number;
+  blood: "off" | "low" | "full";
   soundAway: boolean;
 };
 
-export const DEFAULT_SETTINGS: Settings = { controller: true, sensitivity: 1, invertY: false, deadzone: 0.15, volume: 0.8, ambience: 1, soundAway: false };
+export const DEFAULT_SETTINGS: Settings = { controller: true, sensitivity: 1, invertY: false, deadzone: 0.15, volume: 0.8, ambience: 1, engines: 1, effects: 1, hudScale: 1, blood: "low", soundAway: false };
 
 /** Where the settings are kept (the browser's storage; the Switch's card). */
 export const SETTINGS_KEY = "ardudwy-settings";
@@ -38,7 +42,11 @@ export function parseSettings(text: string | null): Settings {
       invertY: typeof o.invertY === "boolean" ? o.invertY : DEFAULT_SETTINGS.invertY,
       deadzone: typeof o.deadzone === "number" && o.deadzone >= 0 && o.deadzone <= 0.5 ? o.deadzone : DEFAULT_SETTINGS.deadzone,
       volume: share(o.volume, DEFAULT_SETTINGS.volume),
+      engines: share(o.engines, DEFAULT_SETTINGS.engines),
+      effects: share(o.effects, DEFAULT_SETTINGS.effects),
       ambience: share(o.ambience, DEFAULT_SETTINGS.ambience),
+      hudScale: typeof o.hudScale === "number" && o.hudScale >= 0.5 && o.hudScale <= 1.5 ? o.hudScale : 1,
+      blood: o.blood === "off" || o.blood === "full" ? o.blood : DEFAULT_SETTINGS.blood,
       soundAway: typeof o.soundAway === "boolean" ? o.soundAway : DEFAULT_SETTINGS.soundAway,
     };
   } catch {
@@ -50,7 +58,7 @@ export function parseSettings(text: string | null): Settings {
 export const BUTTONS: Record<number, { does: string; key?: string; label: string }> = {
   0: { does: "jump / handbrake / fly up", key: "Space", label: "A" },
   1: { does: "talk / fly down", key: "KeyC", label: "B" },
-  2: { does: "take what RB chose / reload (gun in hand)", key: "KeyG", label: "X" },
+  2: { does: "landing gear / take what RB chose / reload", key: "KeyG", label: "X" },
   3: { does: "use: doors, car, dealer, train", key: "KeyE", label: "Y" },
   4: { does: "weapon wheel (hold)", key: "KeyQ", label: "LB" },
   5: { does: "choose what to take", key: "KeyT", label: "RB" },
@@ -88,6 +96,20 @@ export const KEY_ORBIT_TILT = 1.8;
 /** The right trigger fires on foot (and accelerates when driving). */
 export const FIRE = 7;
 export const BRAKE = 6;
+
+/** Consume each trigger until released so closing the map cannot fire a weapon. */
+export function uiTriggers() {
+  let rt = false, lt = false;
+  const pressure = (v: number) => Math.min(1, Math.max(0, (v - 0.12) / 0.88));
+  return (state: Pick<PadState, "throttle" | "brake">, open: boolean, dt: number) => {
+    const right = pressure(state.throttle), left = pressure(state.brake);
+    rt = (open || rt) && right > 0;
+    lt = (open || lt) && left > 0;
+    if (rt || open) state.throttle = 0;
+    if (lt || open) state.brake = 0;
+    return open ? (right - left) * Math.min(0.1, Math.max(0, dt)) : 0;
+  };
+}
 
 const dead = (v: number, dz: number) => {
   const a = Math.abs(v);

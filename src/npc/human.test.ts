@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { SEATED_DROP, buildHumanFigure, createCrowd } from "./human";
+import { SEATED_DROP, buildHumanFigure, createCrowd, pedestrianLook } from "./human";
 import { bodyPoints, most } from "./testPoints";
 import { buildWalkGraph } from "./pedestrians";
 import { dressFigures } from "./avatar";
@@ -254,4 +254,19 @@ test.each(looks)("under canopy the raised arms join the body at the shoulders (%
   }
   player.animate(0); // and down again, hanging where they did
   expect(player.group.getObjectByName("leftArm")!.parent!.position.distanceTo(hung)).toBeCloseTo(0);
+});
+
+test("nearby pedestrians use the player rig without duplicating distant instances", () => {
+  const profiles = Array.from({length:10},(_,i) => pedestrianLook(i));
+  expect(new Set(profiles.map(a => a.skin)).size).toBe(9);
+  for (const sex of ["Male","Female"]) expect(new Set(profiles.filter(a=>a.sex===sex).map(a=>a.build)).size).toBe(5);
+  const close: THREE.Group[] = [];
+  const crowd = createCrowd(2,true,o=>close.push(o));
+  const peds = [walker(0.1),walker(0.15)];
+  for (let n=0;n<2;n++) expect(crowd.update(peds,g,()=>0,0,-10,50,1/60)).toBe(2);
+  expect(close.filter(o=>o.visible)).toHaveLength(2);
+  expect(close[0].children.some(m=>m instanceof THREE.SkinnedMesh)).toBe(true);
+  expect((crowd.group.children[0] as THREE.InstancedMesh).count).toBe(0);
+  crowd.update(peds,g,()=>0,0,-40,50,1/60);
+  expect(close.some(o=>o.visible)).toBe(false);
 });

@@ -472,40 +472,17 @@ int main(int argc, char** argv) {
   }
   SDL_GL_SetSwapInterval(1);
 #ifndef __SWITCH__
-  // the command console's line, typed in a box over the game (Enter runs it, Esc puts it away); a check run
-  // can give the line instead (ARDUDWY_CONSOLE_LINE)
-  cfg.askText = [win](const std::string& header) -> std::string {
+  bool chatting = false, slashPressed = false;
+  std::string draft, unsent;
+  std::vector<std::string> history;
+  size_t historyAt = 0;
+  cfg.askText = [&](const std::string&) -> std::string {
     if (const char* given = std::getenv("ARDUDWY_CONSOLE_LINE")) return given;
-    Text text(FONT_FILE);
-    std::string line;
+    chatting = true;
+    draft = slashPressed ? "/" : "";
+    historyAt = history.size();
     SDL_StartTextInput();
-    for (bool asking = true; asking;) {
-      SDL_Event e;
-      while (SDL_PollEvent(&e)) {
-        if (e.type == SDL_QUIT) asking = false, line.clear();
-        if (e.type == SDL_TEXTINPUT && std::string(e.text.text) != "`") line += e.text.text;
-        if (e.type == SDL_KEYDOWN) {
-          if (e.key.keysym.scancode == SDL_SCANCODE_RETURN || e.key.keysym.scancode == SDL_SCANCODE_KP_ENTER) asking = false;
-          if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) asking = false, line.clear();
-          if (e.key.keysym.scancode == SDL_SCANCODE_BACKSPACE && !line.empty()) {
-            do line.pop_back();  // (a whole character: UTF-8's continuation bytes with it)
-            while (!line.empty() && (static_cast<unsigned char>(line.back()) & 0xC0) == 0x80);
-          }
-        }
-      }
-      int w = 0, h = 0;
-      SDL_GL_GetDrawableSize(win, &w, &h);
-      const float sc = h / 720.0f;
-      glViewport(0, 0, w, h);
-      text.begin(w, h);
-      text.rect(0, h - 120 * sc, float(w), 120 * sc, glm::vec3(0.05f), 0.92f);
-      text.write(header, 24 * sc, h - 80 * sc, 22 * sc, glm::vec3(0.75f));
-      text.write("> " + line + "_", 24 * sc, h - 36 * sc, 28 * sc);
-      text.end();
-      SDL_GL_SwapWindow(win);
-    }
-    SDL_StopTextInput();
-    return line;
+    return {};
   };
 #endif
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
@@ -640,6 +617,10 @@ int main(int argc, char** argv) {
       SDL_Event e;
       PadInput pressed;
       bool screenshot = false;
+#ifndef __SWITCH__
+      slashPressed = false;
+      bool typing = chatting;
+#endif
       const bool editingMap = app.searchingMap();
       while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT) running = false;
@@ -673,6 +654,40 @@ int main(int argc, char** argv) {
           if (!e.key.repeat) screenshot = true;
           continue;
         }
+#ifndef __SWITCH__
+        if (chatting) {
+          if (e.type == SDL_TEXTINPUT && draft.size() < 256) draft += e.text.text;
+          if (e.type == SDL_KEYDOWN) {
+            const auto key = e.key.keysym.scancode;
+            if (key == SDL_SCANCODE_TAB) draft = app.completeLine(draft);
+            if (key == SDL_SCANCODE_UP && historyAt > 0) {
+              if (historyAt == history.size()) unsent = draft;
+              draft = history[--historyAt];
+            }
+            if (key == SDL_SCANCODE_DOWN && historyAt < history.size()) {
+              ++historyAt;
+              draft = historyAt == history.size() ? unsent : history[historyAt];
+            }
+            if (key == SDL_SCANCODE_BACKSPACE && !draft.empty()) {
+              size_t i = draft.size()-1;
+              while (i && (static_cast<unsigned char>(draft[i]) & 0xc0) == 0x80) --i;
+              draft.resize(i);
+            }
+            const bool send = key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER;
+            if (send || key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_GRAVE) {
+              if (send && !draft.empty()) {
+                app.submitLine(draft);
+                history.push_back(draft);
+                if (history.size() > 100) history.erase(history.begin());
+              }
+              chatting = false;
+              SDL_StopTextInput();
+            }
+          }
+          continue;
+        }
+        if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.scancode == SDL_SCANCODE_SLASH) slashPressed = true;
+#endif
         if (editingMap && e.type == SDL_TEXTINPUT) pressed.searchText += e.text.text;
         if (editingMap && e.type == SDL_KEYDOWN) {
           switch (e.key.keysym.scancode) {
@@ -779,6 +794,9 @@ int main(int argc, char** argv) {
         in.rb |= p == "rb";
         in.summon |= p == "summon";
         in.fly |= p == "fly";
+#ifndef __SWITCH__
+        if (p == "key:Slash") slashPressed = true;
+#endif
         if (p.rfind("key:", 0) == 0) keyDown(in, scancodeOf(p.substr(4)));  // a key, by its code: key:KeyM
         if (p.rfind("hold:", 0) == 0) scriptedHeld.push_back(scancodeOf(p.substr(5)));  // held from then on
         if (p.rfind("up:", 0) == 0) {  // a held key let go: up:KeyW
@@ -862,6 +880,14 @@ int main(int argc, char** argv) {
         SDL_DisplayMode shown;
         if (SDL_GetCurrentDisplayMode(std::max(0, SDL_GetWindowDisplayIndex(win)), &shown) == 0 && shown.refresh_rate > 0) app.setRefresh(shown.refresh_rate);
       }
+#ifndef __SWITCH__
+      if (typing) {
+        in = PadInput{};
+        in.keyboard = true;
+        fireDown = aimDown = captureClick = false;
+      }
+      app.chatDraft = chatting ? "> " + draft + "_" : "";
+#endif
       app.frame(in, dt, w, h);
       if (screenshot) {
         const auto stamp = std::chrono::duration_cast<std::chrono::milliseconds>(

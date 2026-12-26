@@ -15,7 +15,7 @@ const label = (r: string) => r === CY ? "Cymru" : "Leicestershire";
 export function preset(mode: Mode): GodState {
   return mode === "Survival" ? { ...GOD_DEFAULTS } : {
     ...GOD_DEFAULTS, on: true, infiniteHealth: true, infiniteMoney: true, rapidFire: true,
-    infiniteAmmo: true, carPower: 6, noCarDamage: true, infiniteNitrous: true,
+    infiniteAmmo: true, carPower: 6, noCarDamage: true, infiniteNitrous: true, infiniteFuel: true,
   };
 }
 

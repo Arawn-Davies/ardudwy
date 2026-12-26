@@ -10,7 +10,7 @@ test("a line splits into a command and its arguments, case and spacing aside", (
 });
 
 test("an unknown command is reported, with a nudge to help", () => {
-  expect(parseCommand("frobnicate")).toEqual({ error: 'No such command "frobnicate". Type help for the list.' });
+  expect(parseCommand("frobnicate")).toEqual({ error: 'No such command "frobnicate". Type /help for the list.' });
 });
 
 test("every command has a usage line and a description", () => {
@@ -25,4 +25,9 @@ test("tab completes a command name from what's typed", () => {
   expect(complete("spa")).toBe("spawn ");
   expect(complete("w")).toBe("w"); // weather and wanted: not unique, left alone
   expect(complete("wea")).toBe("weather ");
+});
+
+test("tab preserves a command slash", () => {
+  expect(complete("/spa")).toBe("/spawn ");
+  expect(complete("/w")).toBe("/w");
 });

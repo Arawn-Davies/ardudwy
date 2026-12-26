@@ -10,6 +10,7 @@ export type ObstacleIndex = {
   fine: Map<number, number[][]>;
   /** Those passed over (a jump's index: the fences), the cells shared with the index of everything. */
   except?: Set<number[]>;
+  felled?: Set<number[]>;
 };
 
 /** A cell's key in the indices: a number (cheaper to hold than a string, at a county's millions of cells), good to
@@ -26,7 +27,7 @@ const FINE = 2;
 const SMALL = 1.01;
 
 export function buildObstacleIndex(footprints: number[][], size: number): ObstacleIndex {
-  const index: ObstacleIndex = { size, chunks: new Map(), fine: new Map() };
+  const index: ObstacleIndex = { size, chunks: new Map(), fine: new Map(), felled: new Set() };
   addToIndex(index, footprints);
   return index;
 }
@@ -85,7 +86,7 @@ export function eachNear(index: ObstacleIndex, x0: number, z0: number, x1: numbe
     for (let cx = Math.floor(x0 / s); cx <= Math.floor(x1 / s); cx++)
       for (let cz = Math.floor(z0 / s); cz <= Math.floor(z1 / s); cz++)
         for (const f of map.get(cellKey(cx, cz)) ?? []) {
-          if (seen.has(f) || index.except?.has(f)) continue;
+          if (seen.has(f) || index.except?.has(f) || index.felled?.has(f)) continue;
           seen.add(f);
           each(f);
         }
@@ -250,8 +251,9 @@ function overlapsAny(x: number, z: number, radius: number, index: ObstacleIndex,
  * clear of what's in its way, and judged as one move: if that still leaves it in a solid (a wall made of many
  * small blocks pushes it along their seams, not out), it slides along the wall, else stays where it was.
  */
-export function moveBody(from: { x: number; z: number } | undefined, to: { x: number; z: number }, radius: number, index: ObstacleIndex, spans: Spans, feet: number): { x: number; z: number } {
-  const blocks = inTheWay(spans, feet);
+export function moveBody(from: { x: number; z: number } | undefined, to: { x: number; z: number }, radius: number, index: ObstacleIndex, spans: Spans, feet: number, clearance = 0): { x: number; z: number } {
+  const solid = inTheWay(spans, feet);
+  const blocks = clearance > 2 ? (f: number[]) => spans.has(f) ? solid(f) : clearance < 12 && f.length === 8 && Math.abs(f[2]-f[0]-0.44) < 0.018 : solid;
   const pass = (f: number[]) => !blocks(f);
   const clear = (p: { x: number; z: number }) => !overlapsAny(p.x, p.z, radius * 0.98, index, blocks);
   const p = resolve(to.x, to.z, radius, index, pass);
@@ -287,3 +289,12 @@ function insideOrNear(f: number[], x: number, z: number, radius: number): boolea
   return inside;
 }
 
+
+/** Only the individual solid whose vertical span contains the aircraft can stop it. */
+export function airContact(p: {x:number;y:number;z:number}, index: ObstacleIndex, spans: Spans) {
+  const clear = resolve(p.x,p.z,2,index,f => {
+    const span = spans.get(f);
+    return !span || p.y >= span.top || p.y < span.bottom;
+  });
+  return Math.hypot(clear.x-p.x,clear.z-p.z) > 0.001 ? clear : undefined;
+}

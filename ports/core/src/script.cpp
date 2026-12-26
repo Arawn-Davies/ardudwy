@@ -324,7 +324,14 @@ View Script::step(const PadInput& pad, float dt) {
   JS_FreeCString(ctx, s);
   JS_FreeValue(ctx, place);
   const auto modeName = str(ctx, r, "mode");
+  v.treeFalls = typedArray<float>(ctx, r, "treeFalls");
+  v.paneHits = typedArray<float>(ctx, r, "paneHits");
   v.driving = modeName == "drive";
+  if (v.driving) {
+    v.beamYaw = float(num(ctx, r, "beamYaw"));
+    v.headlights = std::isfinite(v.beamYaw);
+    if (v.headlights) v.beamPitch = float(num(ctx, r, "beamPitch"));
+  }
   v.flying = modeName == "pilot" || modeName == "fly";
   v.mph = float(num(ctx, r, "mph"));
   {
@@ -524,7 +531,7 @@ int Script::setSectors(const std::string& json, float radius) {
   return n;
 }
 
-void Script::nativeVideo(bool& eryri, int& textures) {
+void Script::nativeVideo(bool& eryri, int& textures, float& distance) {
   JSContext* ctx = impl_->ctx;
   JSValue r = callMethod(ctx, impl_->game, "nativeVideo", 0, nullptr);
   const char* s = JS_ToCString(ctx, r);
@@ -532,6 +539,7 @@ void Script::nativeVideo(bool& eryri, int& textures) {
   JS_FreeCString(ctx, s);
   JS_FreeValue(ctx, r);
   eryri = j.is_object() && j.value("engine", std::string()) == "eryri";
+  distance = j.is_object() ? j.value("distance", 1.f) : 1.f;
   textures = j.is_object() ? j.value("textures", 1) : 1;
 }
 
@@ -706,9 +714,15 @@ void Script::createTown(const std::string& roadsJson) {
   JSContext* ctx = impl_->ctx;
   JSValue roads = JS_ParseJSON(ctx, roadsJson.c_str(), roadsJson.size(), "roads-public.json");
   check(ctx, roads, "roads-public.json");
-  JSValue args[2] = {roads, JS_NewCFunction(ctx, floorAtJs, "floorAt", 2)};
+  auto wooded = [](JSContext* c, JSValueConst, int count, JSValueConst* values) -> JSValue {
+    auto* self = static_cast<Script*>(JS_GetContextOpaque(c));
+    double x=0, z=0;
+    if (count<2 || JS_ToFloat64(c,&x,values[0]) || JS_ToFloat64(c,&z,values[1])) return JS_FALSE;
+    return JS_NewBool(c,self->wooded && self->wooded(float(x),float(z),count > 2 && JS_ToBool(c,values[2])));
+  };
+  JSValue args[3] = {roads, JS_NewCFunction(ctx, floorAtJs, "floorAt", 2), JS_NewCFunction(ctx, wooded, "wooded", 2)};
   JS_FreeValue(ctx, impl_->town);
-  impl_->town = callMethod(ctx, impl_->game, "createTown", 2, args);
+  impl_->town = callMethod(ctx, impl_->game, "createTown", 3, args);
 }
 
 std::vector<Script::Shape> Script::townShapes() {
@@ -863,9 +877,9 @@ bool Script::wantsConsole() {
   return b;
 }
 
-std::string Script::command(const std::string& line) {
+std::string Script::command(const std::string& line, bool complete) {
   JSValue args[1] = {JS_NewStringLen(impl_->ctx, line.data(), line.size())};
-  JSValue r = callMethod(impl_->ctx, impl_->game, "command", 1, args);
+  JSValue r = callMethod(impl_->ctx, impl_->game, complete ? "completeCommand" : "command", 1, args);
   const char* s = JS_ToCString(impl_->ctx, r);
   const std::string out = s ? s : "";
   JS_FreeCString(impl_->ctx, s);
@@ -917,6 +931,19 @@ HudView Script::hud() {
   JS_FreeCString(impl_->ctx, s);
   JS_FreeValue(impl_->ctx, r);
   HudView h;
+  h.scale = j.value("hudScale", 1.f);
+  if (j.contains("flight")) {
+    const auto& f = j["flight"];
+    h.pitch = f.value("pitch",0.f);
+    h.roll = f.value("roll",0.f);
+    h.speed = f.value("speed","");
+    h.altitude = f.value("altitude","");
+    h.heading = f.value("heading","");
+    h.climb = f.value("climb","");
+    h.flightGear = f.value("gear","");
+    h.flightStatus = f.value("status","");
+    h.flightAlert = f.value("alert",false);
+  }
   h.health = j.value("health", 100.0f);
   h.sanity = j.value("sanity", 100.0f);
   h.wanted = j.value("wanted", 0);
@@ -935,6 +962,16 @@ void Script::createMenu(const std::string& about, const std::string& worlds) {
   impl_->menu = callMethod(impl_->ctx, impl_->game, "createMenu", 2, args);
 }
 
+float Script::turnPreview(float travel, float x, float y, float dt) {
+  auto* ctx = impl_->ctx;
+  JSValue args[] = {JS_NewFloat64(ctx, travel), JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, y), JS_NewFloat64(ctx, dt)};
+  JSValue result = callMethod(ctx, impl_->menu, "turn", 4, args);
+  double zoom = 0;
+  JS_ToFloat64(ctx, &zoom, result);
+  JS_FreeValue(ctx, result);
+  return float(zoom);
+}
+
 void Script::menuCommand(const std::string& name) {
   JSValue args[1] = {JS_NewString(impl_->ctx, name.c_str())};
   JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->menu, "command", 1, args));
@@ -951,6 +988,7 @@ MenuView Script::menuView() {
   v.quit = j.value("quit", false);
   v.restart = j.value("restart", "");
   v.portrait = j.value("portrait", 0);
+  v.portraitZoom = j.value("zoom", 0.f);
   v.h1 = j.value("h1", false);
   v.grid = j.value("grid", false);
   v.title = j.value("title", "");

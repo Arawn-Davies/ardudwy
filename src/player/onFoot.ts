@@ -3,7 +3,10 @@
  * its speed, tumble along the ground and get up; from high up you fall, open a parachute, or fly on a jetpack. The
  * same in both games: each steps this where it used to step the walker, and poses the figure from it.
  */
-import { type BodyPose, KNEELING, LYING, POSE, STANDING, between, crouch, flail, hipsOver, hop, jetting, spread, tuck } from "./poses";
+import { burnNitrous } from "./car";
+import { fuelRules, powered } from "../game/fuel";
+import { type GodState, keepNitrous } from "../game/god";
+import { type BodyPose, KNEELING, LYING, POSE, STANDING, between, collapse, crouch, flail, hipsOver, hop, jetting, spread, tuck } from "./poses";
 import { CHUTE_FALL, HOP_CLEAR, type WalkInput, type Walker, fallDamage, stepWalker } from "./walker";
 
 /** m/s: getting out no faster than this, you just step out. */
@@ -51,18 +54,27 @@ export function createOnFoot() {
   let jumpWas = false;
   let shown = 0; // how much of the pose is this one's, not walking's
   let held: BodyPose = [...STANDING];
+  let fall: { from: BodyPose; yaw: number; elapsed: number } | undefined;
   let seconds = 0;
-  const pack = { worn: false, lit: 0 };
+  const pack = { kind: "jetpack", worn: false, lit: 0, speed: 0, grounded: true, fuel: 1, unlimitedFuel: false, nitrous: 1, boosting: false };
+  let power = 1, lift = 1, endlessBoost = false;
 
+  let ejecting = false, snagged = false, shortDrop = false;
   const reset = () => {
+    snagged = shortDrop = false;
+    ejecting = false;
     self.limp = false;
+    fall = undefined;
+    held = [...STANDING];
     vx = vz = air = clock = turned = ahead = side = bent = shown = pack.lit = 0;
     state = "feet";
     chute = "none";
     flying = thrown = false;
     finish = undefined;
   };
+  let quickRoll = false;
   const tumble = () => {
+    quickRoll = self.fastLanding && !self.limp;
     if (state !== "tumble") turned = Math.max(0, -held[POSE.lean]);
     state = "tumble";
     clock = 0;
@@ -74,7 +86,7 @@ export function createOnFoot() {
   const carry = (w: Walker, dt: number, solid: Solid, floorAt: (x: number, z: number) => number) => {
     const v = Math.hypot(vx, vz);
     if (v < 0.05) return void (vx = vz = 0);
-    const n = Math.min(12, Math.ceil((v * dt) / 0.35));
+    const n = Math.min(80, Math.ceil((v * dt) / 0.35));
     for (let k = 0; k < n; k++) {
       const x = w.pos.x + (vx * dt) / n, z = w.pos.z + (vz * dt) / n;
       const c = solid(x, z, !w.grounded && w.pos.y - floorAt(x, z) > HOP_CLEAR);
@@ -93,8 +105,17 @@ export function createOnFoot() {
 
   const self = {
     pack,
+    vehicleRules(god: GodState) {
+      fuelRules(pack, god);
+      // Match the selected travel speed while keeping altitude adjustments controllable.
+      power = god.on ? god.carPower : 1;
+      lift = Math.sqrt(power);
+      endlessBoost = god.on && god.infiniteNitrous;
+      keepNitrous(god, pack);
+    },
     /** Done for: down, and staying down. */
     limp: false,
+    fastLanding: false,
     reset,
     chute: () => chute,
     /** On the jetpack, off the ground. */
@@ -124,18 +145,36 @@ export function createOnFoot() {
       heading = Math.hypot(vx, vz) > 0.5 ? Math.atan2(-vx, -vz) : undefined;
       chute = aircraft && up > HIGH ? "packed" : "none";
     },
+    /** The seat clears the canopy before the automatic chute opens at the apex. */
+    ejecting: () => ejecting,
+    eject() {
+      pack.worn = false;
+      chute = "packed";
+      ejecting = true;
+    },
     /** The jetpack on, or off again (and you fall); whether it's on. */
     wear(): boolean {
+      pack.boosting = false;
+      if (pack.worn && flying) chute = "packed";
       flying = false;
       return (pack.worn = !pack.worn);
     },
+    snag() {
+      if (chute !== "open" || snagged) return false;
+      snagged = true;
+      vx = vz = 0;
+      return true;
+    },
     /** Cut the parachute away: you fall. */
     ditch() {
+      shortDrop = snagged;
+      snagged = false;
       chute = "none";
       air = 1;
     },
     step(w: Walker, input: OnFootInput, yaw: number, dt: number, floorAt: (x: number, z: number) => number, solid: Solid) {
       if (!(dt > 0)) return;
+      if (snagged) { w.vy = 0; return; }
       seconds += dt;
       clock += dt;
       const down = state !== "feet";
@@ -144,20 +183,30 @@ export function createOnFoot() {
       const f = down ? 0 : input.forward, r = down ? 0 : input.right;
       const high = w.pos.y - floorAt(w.pos.x, w.pos.z);
       const canFly = pack.worn && !input.indoors && !input.swimming && !down && chute !== "open";
-      if (canFly && jump) flying = true;
-      else if (!canFly) flying = false;
+      const thrust = canFly && (flying || jump);
+      const load = jump || input.run ? 1 : 0.4 + 0.3 * Math.min(1, Math.hypot(f, r));
+      const running = thrust && powered(pack, load, dt, 8);
+      if (flying && thrust && !running) chute = "packed";
+      flying = running;
+      const boost = burnNitrous(pack, flying && input.run && (jump || !!f || !!r), dt);
+      if (endlessBoost) pack.nitrous = 1;
+      const fast = boost > 1;
       const wasUp = !w.grounded;
       const lean = 1 - Math.exp(-5 * dt);
 
       if (flying) {
         // pushed the way you ask, drifting on when you let go; jump lifts, or you sink
-        const c = Math.cos(yaw), s = Math.sin(yaw), top = (input.run ? FAST : CRUISE) * Math.min(1, Math.hypot(f, r));
+        const c = Math.cos(yaw), s = Math.sin(yaw), top = (fast ? FAST : CRUISE) * power * Math.min(1, Math.hypot(f, r));
         const l = Math.hypot(f, r) || 1;
         const tx = ((-s * f + c * r) / l) * top, tz = ((-c * f - s * r) / l) * top;
-        const dx = tx - vx, dz = tz - vz, d = Math.hypot(dx, dz), a = Math.min(d, PUSH_ALONG * (input.run ? 1.5 : 1) * dt);
+        const dx = tx - vx, dz = tz - vz, d = Math.hypot(dx, dz);
+        // Bleed off excess speed promptly when releasing boost or turning down vehicle power.
+        const braking = vx * vx + vz * vz > top * top;
+        const acceleration = PUSH_ALONG * power * (fast ? 1.5 : 1);
+        const a = Math.min(d, (braking ? Math.max(acceleration, d * 4) : acceleration) * dt);
         if (d > 1e-6) (vx += (dx / d) * a), (vz += (dz / d) * a);
-        const want = jump ? RISE * (input.run ? 1.4 : 1) : -SINK;
-        w.vy += Math.max(-9 * dt, Math.min(PUSH_UP * dt, want - w.vy));
+        const want = jump ? RISE * lift * (fast ? 1.4 : 1) : -SINK;
+        w.vy += Math.max(-9 * lift * dt, Math.min(PUSH_UP * lift * dt, want - w.vy));
         pack.lit += ((jump ? 1 : 0.45 + 0.3 * Math.min(1, Math.hypot(f, r))) - pack.lit) * Math.min(1, 10 * dt);
         thrown = false;
         chute = chute === "packed" ? "packed" : "none";
@@ -165,8 +214,8 @@ export function createOnFoot() {
         w.landed = 0;
         carry(w, dt, solid, floorAt);
         const speed = Math.hypot(vx, vz);
-        ahead += ((-s * vx - c * vz) / FAST - ahead) * lean;
-        side += ((c * vx - s * vz) / FAST - side) * lean;
+        ahead += ((-s * vx - c * vz) / (FAST * power) - ahead) * lean;
+        side += ((c * vx - s * vz) / (FAST * power) - side) * lean;
         w.pos.y += w.vy * dt;
         const floor = floorAt(w.pos.x, w.pos.z);
         if (w.pos.y <= floor) {
@@ -180,7 +229,11 @@ export function createOnFoot() {
         }
       } else {
         pack.lit = Math.max(0, pack.lit - 4 * dt);
-        if (chute === "packed" && !pack.worn && wasUp && (pressed || (w.vy < -12 && high < OPEN_BY))) chute = "open";
+        if (ejecting && w.vy <= 0) {
+          ejecting = false;
+          if (chute === "packed") chute = "open";
+        }
+        if (!ejecting && chute === "packed" && (!pack.worn || (!pack.unlimitedFuel && pack.fuel <= 0)) && wasUp && (pressed || (w.vy < -12 && high < OPEN_BY))) chute = "open";
         const open = chute === "open", free = wasUp && !open && air > 1.2;
         carry(w, dt, solid, floorAt);
         stepWalker(w, { ...input, forward: f, right: r, jump: jump && !free, parachute: open, pace: (input.pace ?? 1) * (free ? 2.6 : 1) }, yaw, dt, floorAt);
@@ -203,13 +256,14 @@ export function createOnFoot() {
         if (input.swimming) vx = vz = 0;
         else if (chute === "open") (vx = vz = 0), (bent = 0.5);
         else if (state === "feet") {
-          hurtBy += fallDamage(hard) + skidDamage(v);
+          hurtBy += shortDrop && hard < 17 ? 2 : fallDamage(hard) + skidDamage(v);
           if (v > TRIP || hard > ROLL_OUT) {
             // (down hard and not going anywhere: rolled forwards out of it)
             if (v < 4) (vx = -Math.sin(yaw) * 4), (vz = -Math.cos(yaw) * 4);
             tumble();
           } else bent = Math.min(1, hard / 11);
         }
+        shortDrop = false;
         chute = "none";
         thrown = false;
       }
@@ -221,9 +275,13 @@ export function createOnFoot() {
         if (v > 1e-6) (vx -= (vx / v) * slow), (vz -= (vz / v) * slow);
         // rolling as fast as the ground goes by, until you're slow enough to end it: a quick roll up onto your feet,
         // a long one flat on your face
-        turned += Math.min(13, Math.max(7, v / ROLL_SIZE)) * dt * (finish !== undefined ? 0.8 : 1);
-        if (finish === undefined && v < 2.5) {
-          const flat = clock > 0.9 || self.limp ? Math.PI / 2 : 0;
+        // God mode rolls through the landing in 0.4 s. Pick the end early so
+        // crossing one turn just before slowing down doesn't add a second roll.
+        const fast = quickRoll && !self.limp;
+        const rate = fast ? (2 * Math.PI) / 0.4 : Math.min(13, Math.max(7, v / ROLL_SIZE)) * (finish !== undefined ? 0.8 : 1);
+        turned += rate * dt;
+        if (finish === undefined && v < (fast ? 4.5 : 2.5)) {
+          const flat = (!fast && clock > 0.9) || self.limp ? Math.PI / 2 : 0;
           finish = Math.ceil((turned - flat) / (2 * Math.PI)) * 2 * Math.PI + flat;
         }
         if (finish !== undefined && turned >= finish) {
@@ -239,11 +297,26 @@ export function createOnFoot() {
         if (clock > 1.9) state = "feet";
       }
       if (state === "feet" && w.grounded && !flying) vx = vz = 0;
+      pack.grounded = w.grounded;
+      pack.speed = Math.hypot(vx, vz, w.vy);
+      if (!flying) pack.boosting = false;
       grounded = w.grounded;
       vy = w.vy;
     },
     /** Pose the figure for it, over the walking it has just been given; true if you're off your feet. */
     pose(figure: Posable, yaw: number, dt: number): boolean {
+      if (self.limp && grounded) {
+        fall ??= { from: between(STANDING, held, shown), yaw: state === "feet" ? yaw : heading ?? yaw, elapsed: 0 };
+        figure.group.rotation.y = fall.yaw;
+        if (fall.elapsed < 1.1) {
+          fall.elapsed += dt;
+          held = collapse(fall.from, fall.elapsed);
+        }
+        shown = 1;
+        figure.body(held, 1);
+        return true;
+      }
+      fall = undefined;
       let target: BodyPose | undefined, quick = 9;
       if (state === "tumble") {
         const v = Math.hypot(vx, vz);

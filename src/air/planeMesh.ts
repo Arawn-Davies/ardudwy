@@ -1,3 +1,4 @@
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
 import { buildNitroFlames } from "../player/nitroFx";
 import { AIRCRAFT, type AircraftKind } from "./types";
@@ -23,7 +24,7 @@ export function showGear(plane: THREE.Object3D, down: boolean): void {
 /** A jump jet's nozzles turned `down` (0 aft, 1 straight down); nothing for any other aircraft. */
 export function swivelNozzles(plane: THREE.Object3D, down: number): void {
   if (!("nozzles" in plane.userData)) plane.userData.nozzles = plane.children.filter((o) => o.name === "nozzle");
-  for (const n of plane.userData.nozzles as THREE.Object3D[]) n.rotation.x = -down * Math.PI / 2;
+  for (const n of plane.userData.nozzles as THREE.Object3D[]) n.rotation.x = down * Math.PI / 2;
 }
 
 /**
@@ -238,13 +239,38 @@ function buildJetMesh(kind: "twinjet" | "trijet"): THREE.Group {
   };
   // fuselage: a tube, a rounded nose, a tapering tail cone
   const body = length * 0.78;
-  add(new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, body, 20).rotateX(Math.PI / 2), white)).position.set(0, radius * 0.3, -length * 0.04);
-  add(new THREE.Mesh(new THREE.SphereGeometry(radius, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.6, 1).rotateX(-Math.PI / 2), white)).position.set(0, radius * 0.3, -length * 0.04 - body / 2);
-  add(new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.35, radius, length * 0.2, 20).rotateX(Math.PI / 2), white)).position.set(0, radius * 0.5, -length * 0.04 + body / 2 + length * 0.1);
+  const nose = -length * 0.04 - body / 2, tail = nose + body;
+  add(new THREE.Mesh(loft([
+    [nose-1.55*radius,0.03,0.03,0.12*radius],
+    [nose-1.45*radius,0.32*radius,0.29*radius,0.11*radius],
+    [nose-1.1*radius,0.62*radius,0.55*radius,0.13*radius],
+    [nose-0.68*radius,0.83*radius,0.83*radius,0.24*radius],
+    [nose, radius,radius,0.3*radius],
+    [tail, radius,radius,0.3*radius],
+    [tail+length*0.08,radius*0.76,radius*0.79,radius*0.47],
+    [tail+length*0.15,radius*0.36,radius*0.4,radius*0.76],
+    [tail+length*0.19,radius*0.09,radius*0.1,radius*0.88],
+  ],36),white),"fuselage");
   // cheatline and cockpit windows
   add(new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.01, radius * 1.01, body * 0.98, 20, 1, true, Math.PI * 0.42, Math.PI * 0.16).rotateX(Math.PI / 2), livery)).position.set(0, radius * 0.3, -length * 0.04);
   add(new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.01, radius * 1.01, body * 0.98, 20, 1, true, Math.PI * 1.42, Math.PI * 0.16).rotateX(Math.PI / 2), livery)).position.set(0, radius * 0.3, -length * 0.04);
-  add(new THREE.Mesh(new THREE.BoxGeometry(radius * 1.2, radius * 0.35, radius * 0.6), glass)).position.set(0, radius * 0.95, -length * 0.04 - body / 2 - radius * 0.6);
+  // Wrap the windscreen around the sloping nose.
+  const panes = new THREE.BufferGeometry();
+  const screen: number[] = [], triangles: number[] = [];
+  for (let i = 0; i <= 16; i++) {
+    const u = (i-8)/8;
+    for (const y of [0.55,0.81]) {
+      const x = u * (y > 0.7 ? 0.62 : 0.81);
+      const z = -1.265 + 1.05*(y-0.55) + 0.94*u*u;
+      screen.push(x * radius, y * radius, nose + z * radius);
+    }
+    const k = 2*i;
+    if (i) triangles.push(k-2,k-1,k,k,k-1,k+1);
+  }
+  panes.setAttribute("position",new THREE.Float32BufferAttribute(screen,3));
+  panes.setIndex(triangles);
+  panes.computeVertexNormals();
+  add(new THREE.Mesh(panes,glass),"windscreen");
   // swept, tapered wings, low on the body (the tips a third of the root's chord, swept back about 30 degrees)
   const rootChord = big ? 10 : 6.5, tipChord = rootChord * 0.3;
   const half = span / 2, sweep = (half - radius) * 0.58;
@@ -253,6 +279,11 @@ function buildJetMesh(kind: "twinjet" | "trijet"): THREE.Group {
   for (const side of [-1, 1]) {
     const r0 = side * radius * 0.8, tip = side * half;
     add(new THREE.Mesh(plate([[r0, rootLE], [tip, rootLE + sweep], [tip, rootLE + sweep + tipChord], [r0, rootLE + rootChord]], 0.45, wingY), white), "wing");
+    if (!big) {
+      const winglet = plate([[0,0],[1.85,1.28],[1.85,1.83],[0,tipChord]],0.13,0);
+      winglet.rotateZ(side === 1 ? 1.28 : Math.PI-1.28);
+      add(new THREE.Mesh(winglet,livery),"winglet").position.set(tip,wingY,rootLE+sweep);
+    }
   }
   // the tailplanes, swept and tapered
   for (const side of [-1, 1]) {
@@ -260,9 +291,9 @@ function buildJetMesh(kind: "twinjet" | "trijet"): THREE.Group {
     add(new THREE.Mesh(plate([[side * radius * 0.3, t0], [side * ts, t0 + tc * 0.8], [side * ts, t0 + tc * 1.15], [side * radius * 0.3, t0 + tc]], 0.3, radius * 0.6), white), "tailplane");
   }
   const finHeight = big ? 9 : 6.5;
-  const fin = add(new THREE.Mesh(new THREE.BoxGeometry(0.5, finHeight, big ? 8 : 5.5), livery), "fin");
-  fin.position.set(0, radius * 0.6 + finHeight / 2 + (big ? 1.6 : 0), length * 0.42);
-  fin.rotation.x = 0.35; // (swept back: its top towards the tail)
+  const chord = big ? 9.4 : 6.4;
+  const fin = plate([[0,0],[finHeight,chord*0.74],[finHeight,chord*1.12],[0,chord]],0.5,0);
+  add(new THREE.Mesh(fin.rotateZ(Math.PI/2),livery),"fin").position.set(0,radius*0.85,tail-0.045*length);
   // engines under the wings, each on a pylon, and the tri-jet's third at the foot of the fin
   const pylons = new THREE.Group();
   pylons.name = "pylons";
@@ -273,6 +304,16 @@ function buildJetMesh(kind: "twinjet" | "trijet"): THREE.Group {
     // its intake's lip, dark
     const lip = new THREE.Mesh(new THREE.TorusGeometry(big ? 1.3 : 0.92, 0.12, 6, 18), glass);
     lip.position.set(0, 0, -(big ? 3 : 2));
+    const fan = big ? 1.18 : 0.79;
+    const blades = Array.from({length:20},(_,i) =>
+      new THREE.BoxGeometry(fan*0.077,fan*0.8,0.03).rotateY(0.55).translate(0,fan*0.55,0).rotateZ(i*Math.PI/10));
+    const turbine = new THREE.Mesh(mergeGeometries(blades)!,grey);
+    turbine.name = "fan";
+    turbine.position.z = lip.position.z-0.065;
+    e.add(turbine);
+    const inlet = new THREE.Mesh(new THREE.CircleGeometry(fan,32).rotateY(Math.PI),glass);
+    inlet.position.z = lip.position.z-0.014;
+    e.add(inlet);
     e.add(lip); // (its intake's lip goes with it, thrown clear in a crash)
   };
   const out = span * (big ? 0.18 : 0.17);
@@ -294,9 +335,11 @@ function buildJetMesh(kind: "twinjet" | "trijet"): THREE.Group {
   const windows = new THREE.Group();
   windows.name = "windows";
   for (const side of [-1, 1]) {
-    const w = new THREE.Mesh(new THREE.BoxGeometry(0.05, radius * 0.16, body * 0.82), glass);
-    w.position.set(side * radius * 0.94, radius * 0.3 + radius * 0.32, -length * 0.04);
-    windows.add(w);
+    const count = Math.floor(body * 0.79 / 0.78);
+    const ports = Array.from({length:count},(_,i) =>
+      new THREE.SphereGeometry(1,10,6).scale(0.055,0.205,0.145)
+        .rotateZ(side*0.32).translate(side*radius*0.953,radius*0.62,-length*0.04+(i-(count-1)/2)*0.78));
+    windows.add(new THREE.Mesh(mergeGeometries(ports)!,glass));
     for (const dz of [-body * 0.43, body * 0.4]) {
       const d = new THREE.Mesh(new THREE.BoxGeometry(0.05, radius * 0.9, 1.0), grey);
       d.position.set(side * radius * 0.97, radius * 0.3 + radius * 0.1, -length * 0.04 + dz);
@@ -362,14 +405,23 @@ function buildFastJetMesh(kind: "fighter" | "jumpjet"): THREE.Group {
     [-half + length * 0.5, r, r * 0.95, 0.1],
     [half - length * 0.12, r * 0.9, r * 0.85, 0.1],
     [half, r * 0.6, r * 0.6, 0.15],
-  ]), paint), "fuselage");
+  ],28), paint), "fuselage");
   // the canopy, a stretched bubble over the cockpit
   const canopy = add(new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10).scale(r * 0.55, r * 0.55, length * 0.11), glass), "canopy");
   canopy.position.set(0, r * 0.7, -half + length * 0.27);
+  const frame = new THREE.TorusGeometry(r*0.55,0.034,6,24);
+  add(new THREE.Mesh(frame,dark),"canopy frame").position.copy(canopy.position);
   // intakes: a pair either side of the cockpit
   for (const side of [-1, 1]) {
-    const intake = add(new THREE.Mesh(new THREE.BoxGeometry(r * 0.55, r * 0.8, length * 0.22), dark));
-    intake.position.set(side * r * 0.95, jump ? 0.15 : -0.2, -half + length * 0.45);
+    const width = jump ? 0.49 : 0.34;
+    const duct = loft([[0,width,0.48,0],[0.16,width+0.045,0.51,0],
+      [1.35,width,0.48,0.04],[length*0.24,0.1,0.18,0.08]],20);
+    const intake = add(new THREE.Mesh(duct,paint),"intake");
+    intake.position.set(side*r*0.94,jump ? 0.12 : -0.21,-length*0.16);
+    const throat = new THREE.CircleGeometry(1,20).scale(width*0.93,0.44,1).rotateY(Math.PI);
+    const mouth = add(new THREE.Mesh(throat,tyreMat),"intake throat");
+    mouth.position.copy(intake.position);
+    mouth.position.z -= 0.015;
   }
   // swept wings: the fighter's mid-body, the jump jet's high and drooping to its tips
   const rootLE = jump ? -length * 0.05 : -length * 0.08, rootChord = length * (jump ? 0.36 : 0.42), tipChord = rootChord * 0.25;
@@ -396,6 +448,11 @@ function buildFastJetMesh(kind: "fighter" | "jumpjet"): THREE.Group {
         const n = add(new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.9, 10).rotateX(Math.PI / 2), dark), "engine");
         n.position.set(side * (r + 0.25), -0.25, z);
         n.name = "nozzle";
+        const outlet = new THREE.Mesh(new THREE.CircleGeometry(0.275,18),tyreMat);
+        outlet.position.z = 0.455;
+        n.add(outlet);
+        const vanes = [-0.12,0,0.12].map(y => new THREE.BoxGeometry(0.46,0.022,0.055).translate(0,y,0.47));
+        n.add(new THREE.Mesh(mergeGeometries(vanes)!,paint));
         tails.push([side * (r + 0.25), -0.25, z + 0.5]);
       }
     }

@@ -14,7 +14,8 @@ export const HIP = 0.9;
 /** The bones, then halfway ones at the joints that bend far, each turned half as much: they keep an elbow's or a hip's thickness. */
 export const BONES = ["torso", "head", "rightArm", "rightForearm", "rightThigh", "rightShin", "rightFoot", "leftArm", "leftForearm", "leftThigh", "leftShin", "leftFoot"] as const;
 const HINGES: [number, number][] = [[0, 2], [2, 3], [0, 4], [4, 5], [0, 7], [7, 8], [0, 9], [9, 10]];
-const COUNT = BONES.length + HINGES.length;
+const CHEST = BONES.length + HINGES.length;
+const COUNT = CHEST + 1;
 export const BONE_COUNT = COUNT;
 
 export type At = { shoulder: number[]; elbow: number[]; wrist: number[]; chest: number[]; knee: number[] };
@@ -178,13 +179,28 @@ export function bodyForm(sex: Sex, build: Build): Form {
   const key = `${sex.toLowerCase()} ${build}` as keyof typeof data.shape;
   const had = forms.get(key);
   if (had) return had;
-  const { n, half, twin, fine, realFine } = mesh(), raw = bytesOf(data.shape[key]), shape = new Int16Array(raw.buffer, raw.byteOffset, raw.length / 2);
+  const { n, half, twin, fine, realFine, weights } = mesh(), raw = bytesOf(data.shape[key]), shape = new Int16Array(raw.buffer, raw.byteOffset, raw.length / 2);
   const at = { ...data.at[key], knee: [0.1, HIP / 2, 0] } as At, cage = new Float32Array(3 * n), [cx, cy] = at.chest;
   for (let i = 0; i < half; i++) {
-    const x = shape[3 * i] / 20000, y = shape[3 * i + 1] / 20000 + HIP;
-    let z = shape[3 * i + 2] / 20000;
-    // (a woman's bust, as her clothes are cut for it)
-    if (sex === "Female" && z < 0.03 && y > 1.1 && y < 1.5) z -= 0.027 * Math.exp(-(((x - cx * 0.78) / 0.074) ** 2 + ((y - cy + 0.014) / 0.072) ** 2)) * T.MathUtils.smoothstep(0.03 - z, 0, 0.06);
+    const y = shape[3 * i + 1] / 20000 + HIP;
+    let x = shape[3 * i] / 20000, z = shape[3 * i + 2] / 20000;
+    // Shape the rest mesh before subdivision so fitted clothing follows the same curves.
+    if (sex === "Female") {
+      const body = 1 - (weights[7 * i + 2] + weights[7 * i + 3]) / 255;
+      const hip = body * Math.exp(-(((y - HIP + 0.014) / 0.155) ** 2));
+      const waist = body * Math.exp(-(((y - HIP - 0.19) / 0.092) ** 2));
+      x *= 1 + 0.025 * hip - 0.045 * waist;
+      z *= 1 - 0.025 * waist;
+      // Carry the added depth into the upper thigh before tapering towards the knee.
+      const seat = body * T.MathUtils.smoothstep(y - HIP, -0.405, -0.095)
+        * (1 - T.MathUtils.smoothstep(y - HIP, -0.015, 0.215));
+      z += 0.048 * seat * T.MathUtils.smoothstep(z, -0.05, 0.048);
+      if (z < 0.03 && y > 1.04 && y < 1.55) {
+        const fullness = Math.exp(-(((x - cx * 0.8) / 0.082) ** 2 + ((y - cy + 0.014) / 0.08) ** 2));
+        z -= body * (0.044 * fullness + 0.035 * Math.exp(-(((y - cy + 0.012) / 0.099) ** 2)))
+          * T.MathUtils.smoothstep(0.03 - z, 0, 0.135);
+      }
+    }
     cage.set([x, y, z], 3 * i);
     cage.set([-x, y, z], 3 * twin[i]);
   }
@@ -239,7 +255,35 @@ export function bodyForm(sex: Sex, build: Build): Form {
     x0 = Math.min(x0, skin[3 * i]); x1 = Math.max(x1, skin[3 * i]); z0 = Math.min(z0, skin[3 * i + 2]); z1 = Math.max(z1, skin[3 * i + 2]);
   }
   at.knee = [(x0 + x1) / 2, HIP / 2, (z0 + z1) / 2];
-  const form: Form = { facing: normalsOf(cage, flat(mesh())), pit, girth, full, sex, at, cage, skin, normal: normalsOf(skin, fine), index: fine.subarray(0, realFine), whole: fine, ...s, reach };
+  const rig = { ...s, bone: s.bone.slice(), share: s.share.slice() };
+  // The shared jaw boundary must transform exactly like the rigid face.
+  // Fade the correction down the neck so the shoulders retain their pose.
+  const neck = [...new Set(rim(fine.subarray(0,realFine)))].filter(k=>skin[3*k+1]>1.45);
+  for (let i=0;i<reach.length;i++) {
+    const k=4*i;
+    if (skin[3*i+1]<1.41 || Math.abs(skin[3*i])>0.11) continue;
+    let near=0.045;
+    for (const v of neck) near=Math.min(near,Math.hypot(skin[3*i]-skin[3*v],skin[3*i+1]-skin[3*v+1],skin[3*i+2]-skin[3*v+2]));
+    if (near>=0.045) continue;
+    const blend=1-T.MathUtils.smoothstep(near,0,0.045);
+    const slot=rig.bone[k]===1 ? k : k+1;
+    if (rig.bone[slot]!==1 && near>0) continue;
+    rig.bone[slot]=1;
+    for (let b=k;b<k+4;b++) rig.share[b]*=1-blend;
+    rig.share[slot]+=blend;
+  }
+  if (sex === "Female") for (let i = 0; i < reach.length; i++) {
+    const k = i * 4;
+    if (rig.bone[k] !== 0 || rig.share[k+3] > 0) continue;
+    const region = T.MathUtils.smoothstep(-skin[3*i+2], 0.045, 0.15)
+      * (1 - T.MathUtils.smoothstep(Math.abs(skin[3*i+1] - cy), 0.025, 0.135));
+    if (!region) continue;
+    const weight = rig.share[k] * region;
+    rig.share[k] -= weight;
+    rig.bone[k+3] = CHEST;
+    rig.share[k+3] = weight;
+  }
+  const form: Form = { facing: normalsOf(cage, flat(mesh())), pit, girth, full, sex, at, cage, skin, normal: normalsOf(skin, fine), index: fine.subarray(0, realFine), whole: fine, ...rig, reach };
   forms.set(key, form);
   return form;
 }
@@ -385,6 +429,14 @@ export function cloth(form: Form, part: Part, ease: Field, loose = 0, crease?: F
   const at = smooth(p, 3, on), m = points.length, arm = new Float32Array(m), reach = new Float32Array(m), bone = new Uint8Array(4 * m), share = new Float32Array(4 * m);
   for (let i = 0; i < m; i++) {
     const k = points[i];
+    // Subdivision can pull fabric inward at tight curves. Preserve at least
+    // half its allowance on the finished surface before adding creases.
+    if (loose && fall === undefined) {
+      const a = 3*i, b = 3*k;
+      const gap = (at[a]-skin[b])*form.normal[b] + (at[a+1]-skin[b+1])*form.normal[b+1] + (at[a+2]-skin[b+2])*form.normal[b+2];
+      const floor = 0.5 * ease(skin[b], skin[b+1]-HIP, skin[b+2], form.arm[k], form.reach[k]);
+      if (floor > 0 && gap < floor) for (let j=0; j<3; j++) at[a+j] += (floor-gap)*form.normal[b+j];
+    }
     arm[i] = form.arm[k];
     reach[i] = form.reach[k];
     for (let j = 0; j < 4; j++) { bone[4 * i + j] = form.bone[4 * k + j]; share[4 * i + j] = form.share[4 * k + j]; }
@@ -609,6 +661,8 @@ export function boneMatrices(group: T.Object3D, into = new Float32Array(16 * COU
     there.copy(rest[b]).applyMatrix4(m);
     m.setPosition(here.sub(there)).toArray(into, 16 * (BONES.length + h));
   });
+  const lift = group.userData.chestLift ?? 0;
+  at[0].multiply(back.makeTranslation(0, lift, -0.15 * lift)).toArray(into, CHEST * 16);
   return into;
 }
 

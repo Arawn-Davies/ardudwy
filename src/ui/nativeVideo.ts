@@ -8,10 +8,11 @@ export type NativeVideo = {
   engine: NativeEngine;
   /** ERYRI's scans loaded at 1/textures their size: full, half or quarter (a quarter or a sixteenth the memory). */
   textures: 1 | 2 | 4;
+  distance?: number;
   target?: 0 | 30 | 60;
 };
 
-export const DEFAULT_NATIVE_VIDEO: NativeVideo = { engine: "classic", textures: 1 };
+export const DEFAULT_NATIVE_VIDEO: NativeVideo = { engine: "eryri", textures: 1 };
 export const NATIVE_VIDEO_KEY = "ardudwy-native-video";
 
 /** The settings as kept; anything not understood is the default, a field at a time. */
@@ -24,7 +25,8 @@ export function parseNativeVideo(saved: string | null): NativeVideo {
   }
   const v = o && typeof o === "object" && !Array.isArray(o) ? (o as Record<string, unknown>) : {};
   return {
-    engine: v.engine === "eryri" ? "eryri" : "classic",
+    engine: v.engine === "classic" || v.engine === "eryri" ? v.engine : DEFAULT_NATIVE_VIDEO.engine,
+    ...(typeof v.distance === "number" && Number.isFinite(v.distance) ? { distance: Math.max(0.5, Math.min(1.5, v.distance)) } : {}),
     ...(v.target === 30 || v.target === 60 ? { target: v.target } : {}),
     textures: v.textures === 2 || v.textures === 4 ? v.textures : 1,
   };

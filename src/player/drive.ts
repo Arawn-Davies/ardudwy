@@ -37,7 +37,10 @@ export function driveStep(
     const along = (-Math.sin(car.heading) * dx - Math.cos(car.heading) * dz) / d;
     if (car.speed * along < 0) {
       const into = Math.abs(car.speed * along);
-      car.crash = Math.max(car.crash, into);
+      if (into>car.crash) {
+        car.crash = into;
+        car.contact = {x:car.x-radius*dx/d, y:car.y+1, z:car.z-radius*dz/d};
+      }
       car.damage = Math.min(100, car.damage + crashDamage(into));
       car.speed *= Math.max(0, 1 - along * along);
     }
