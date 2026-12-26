@@ -254,8 +254,14 @@ export function addOptions(model: MenuModel, s: Settings, changed: () => void, r
   ui.toggle("Invert look up/down", () => s.invertY, (v) => ((s.invertY = v), changed()));
   ui.slider("Look sensitivity", 0.25, 3, 0.05, () => s.sensitivity, (v) => ((s.sensitivity = v), changed()), (v) => `${Math.round(v * 100)}%`);
   ui.slider("Stick deadzone", 0, 0.5, 0.01, () => s.deadzone, (v) => ((s.deadzone = v), changed()), (v) => `${Math.round(v * 100)}%`);
+  ui.note("Sound");
   ui.slider("Volume", 0, 1, 0.01, () => s.volume, (v) => ((s.volume = v), changed()), (v) => (v > 0 ? `${Math.round(v * 100)}%` : "off"));
+  ui.slider("Vehicle engines", 0, 1, 0.01, () => s.engines, v => ((s.engines = v), changed()), v => Math.round(v * 100) + "%");
+  ui.slider("Sound effects", 0, 1, 0.01, () => s.effects, v => ((s.effects = v), changed()), v => Math.round(v * 100) + "%");
   ui.slider("Weather and wildlife", 0, 1, 0.01, () => s.ambience, (v) => ((s.ambience = v), changed()), (v) => (v > 0 ? `${Math.round(v * 100)}%` : "off"));
   ui.toggle("Sound in the background", () => s.soundAway, (v) => ((s.soundAway = v), changed()));
+  ui.note("Display");
+  ui.cycle("Blood effects", ["off", "low", "full"] as const, v => v, () => s.blood, v => ((s.blood = v), changed()));
+  ui.slider("HUD scale", 0.5, 1.5, 0.05, () => s.hudScale, v => ((s.hudScale = v), changed()), v => Math.round(v*100)+"%");
   return options;
 }

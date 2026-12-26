@@ -16,6 +16,7 @@ export type MarkerSources = {
   coaches?: At[];
   dealers?: At[];
   police?: At[];
+  radar?: MapMarker[];
   stations?: (At & { name: string })[];
   trains?: At[];
   traffic?: At[];
@@ -28,7 +29,7 @@ export type MarkerSources = {
 
 /** The markers on the corner map and the large map, in the web game's colours and shapes. */
 export function mapMarkers(s: MarkerSources): MapMarker[] {
-  const marks: MapMarker[] = [];
+  const marks: MapMarker[] = [...(s.radar ?? [])];
   for (const pub of s.pubs ?? []) if (pub.door) marks.push({ x: pub.door[0], z: pub.door[1], colour: "#e0a020", size: 4, shape: "pint", label: pub.name });
   for (const p of s.packets ?? []) if (!p.taken) marks.push({ x: p.x, z: p.z, colour: p.colour, size: 2.5 });
   for (const p of s.weapons ?? []) if (!p.taken) marks.push({ x: p.x, z: p.z, colour: "#ff3b3b", size: 3, shape: "weapon" });

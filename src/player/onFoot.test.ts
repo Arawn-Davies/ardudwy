@@ -1,3 +1,5 @@
+import { GOD_DEFAULTS } from "../game/god";
+import { refuel } from "../game/fuel";
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { buildHumanFigure } from "../npc/human";
@@ -212,4 +214,140 @@ test("nothing jumps from one frame to the next, from the car to stood up again",
     last = p;
     was = w.pos.clone();
   }
+});
+
+test.each([30, 60, 120])("god mode finishes a landing roll in 0.4 seconds at %i fps", (fps) => {
+  const f = createOnFoot(), w = at(5.5);
+  f.fastLanding = true;
+  const step = () => f.step(w, idle, 0, 1 / fps, flat, open);
+  for (let i = 0; i < fps * 2 && !w.grounded; i++) step();
+  expect(f.busy()).toBe(true);
+  let frames = 1;
+  while (f.busy() && frames < fps) {
+    step();
+    frames++;
+  }
+  expect(frames / fps).toBeGreaterThanOrEqual(0.38);
+  expect(frames / fps).toBeLessThanOrEqual(0.44);
+  expect(f.busy()).toBe(false);
+});
+
+test("an ejection seat launches from runway height and deploys at the apex", () => {
+  const f = createOnFoot(), w = at(0);
+  f.throwOut(w,{x:0,y:3,z:0},{x:0,y:26,z:-35},true);
+  f.eject();
+  go(f,w,0.5);
+  expect(w.pos.y).toBeGreaterThan(10);
+  expect(f.chute()).toBe("packed");
+  go(f,w,2.6);
+  expect(f.chute()).toBe("open");
+});
+
+test("releasing a flying jetpack packs a chute, cutting it at height is fatal", () => {
+  const f = createOnFoot(), w = at(150);
+  f.wear();
+  go(f,w,0.1,{...idle,jump:true});
+  expect(f.flying()).toBe(true);
+  f.wear();
+  expect(f.chute()).toBe("packed");
+  go(f,w,0.1);
+  go(f,w,0.1,{...idle,jump:true});
+  expect(f.chute()).toBe("open");
+  f.ditch();
+  expect(go(f,w,12)).toBeGreaterThanOrEqual(100);
+});
+
+test("a snag holds until cut and a short drop only bruises", () => {
+  const f = createOnFoot(), w = at(80);
+  f.throwOut(w,w.pos,{x:0,y:0,z:0},true);
+  go(f,w,0.1,{...idle,jump:true});
+  w.pos.y = 6;
+  expect(f.snag()).toBe(true);
+  go(f,w,2);
+  expect(w.pos.y).toBe(6);
+  f.ditch();
+  expect(go(f,w,3)).toBe(2);
+});
+
+test("jetpack fuel, boost and vehicle power use the vehicle rules", () => {
+  const fly = (on: boolean, carPower: number, unlimited = false) => {
+    const f = createOnFoot(), w = at(0);
+    f.wear();
+    f.vehicleRules({ ...GOD_DEFAULTS, on, carPower, infiniteFuel: unlimited, infiniteNitrous: unlimited });
+    go(f, w, 2, { ...idle, forward: 1, jump: true, run: true });
+    return { f, w };
+  };
+  const normal = fly(false, 6, true);
+  expect(normal.f.pack.fuel).toBeLessThan(1);
+  expect(normal.f.pack.nitrous).toBeLessThan(1);
+  expect(normal.f.pack.boosting).toBe(true);
+  expect(refuel(normal.f.pack, { cash: 50 }, GOD_DEFAULTS)).toContain("Stop");
+  const fast = fly(true, 6, true);
+  expect(fast.w.pos.y).toBeGreaterThan(normal.w.pos.y);
+  expect(-fast.w.pos.z).toBeGreaterThan(-normal.w.pos.z);
+  expect(fast.f.pack.fuel).toBe(1);
+  expect(fast.f.pack.nitrous).toBe(1);
+});
+
+test("an empty jetpack loses thrust, offers a parachute and can refuel after landing", () => {
+  const f = createOnFoot(), w = at(0);
+  f.wear();
+  go(f,w,5,{...idle,jump:true});
+  f.pack.fuel = 0;
+  go(f,w,2,{...idle,jump:true});
+  expect(f.flying()).toBe(false);
+  expect(f.chute()).toBe("open");
+  go(f,w,35);
+  expect(w.grounded).toBe(true);
+  const wallet = {cash: 50};
+  expect(refuel(f.pack,wallet,GOD_DEFAULTS)).toContain("Refuelled");
+  expect(f.pack.fuel).toBe(1);
+  expect(wallet.cash).toBe(25);
+});
+
+test("8x jetpack reaches full cruise and boost speed and checks thin obstacles at 30 fps", () => {
+  const f = createOnFoot(), w = at(0);
+  f.wear();
+  f.vehicleRules({ ...GOD_DEFAULTS, on: true, carPower: 8, infiniteNitrous: true });
+  const fly = (run: boolean) => {
+    const input = { ...idle, forward: 1, jump: true, run };
+    go(f, w, 2, input);
+    const before = w.pos.z;
+    f.step(w, input, 0, 1 / 30, flat, open);
+    return (before - w.pos.z) * 30;
+  };
+  expect(fly(false)).toBeCloseTo(112);
+  expect(fly(true)).toBeCloseTo(256);
+  const wall = w.pos.z - 3.5;
+  f.step(w, { ...idle, forward: 1, jump: true, run: true }, 0, 1 / 30, flat,
+    (x,z) => ({ x, z: z < wall && z > wall - 0.36 ? wall : z }));
+  expect(w.pos.z).toBeGreaterThanOrEqual(wall);
+  go(f, w, 2, { ...idle, jump: true });
+  const stopped = w.pos.z;
+  go(f, w, 0.5, { ...idle, jump: true });
+  expect(w.pos.z).toBeCloseTo(stopped);
+});
+
+test.each([30, 60])("death collapses, stays prone and resets on respawn at %i fps", fps => {
+  const f = createOnFoot(), w = at(0), figure = buildHumanFigure(1, true, true);
+  const frame = (yaw: number) => {
+    f.step(w, idle, yaw, 1 / fps, flat, open);
+    figure.group.position.copy(w.pos);
+    figure.animate(0);
+    f.pose(figure, yaw, 1 / fps);
+    return parts(figure).head;
+  };
+  const upright = frame(0);
+  f.limp = true;
+  for (let i = 1; i < fps / 2; i++) frame(0);
+  const midway = frame(0);
+  for (let i = 0; i < fps; i++) frame(1);
+  const prone = frame(1);
+  expect(midway.y).toBeLessThan(upright.y - 0.25);
+  expect(midway.y).toBeGreaterThan(prone.y + 0.1);
+  expect(prone.y).toBeLessThan(0.4);
+  for (let i = 0; i < 3 * fps; i++) frame(2);
+  expect(frame(2).distanceTo(prone)).toBeLessThan(0.001);
+  f.reset();
+  expect(frame(0).y).toBeCloseTo(upright.y);
 });

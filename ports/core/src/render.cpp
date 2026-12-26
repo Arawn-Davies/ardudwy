@@ -81,6 +81,8 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 aColour;
 layout(location = 3) in float aGlow;
 #ifdef INSTANCED
+uniform vec4 uTreeFalls[32];
+uniform int uTreeCount;
 layout(location = 4) in vec4 aM0;
 layout(location = 5) in vec4 aM1;
 layout(location = 6) in vec4 aM2;
@@ -103,6 +105,18 @@ void main() {
   vLocal = aPos - uOrigin;
 #ifdef INSTANCED
   mat4 m = uModel * mat4(aM0, aM1, aM2, aM3);
+  for (int i = 0; i < uTreeCount; ++i) {
+    vec4 tree = uTreeFalls[i];
+    vec2 delta = m[3].xz + uEye.xz - tree.xy;
+    if (dot(delta,delta) > 0.0025) continue;
+    vec3 axis = vec3(cos(tree.z),0.0,-sin(tree.z));
+    float c = cos(tree.w), s = sin(tree.w);
+    for (int j = 0; j < 3; ++j) {
+      vec3 v = m[j].xyz;
+      m[j].xyz = v*c + cross(axis,v)*s + axis*dot(axis,v)*(1.0-c);
+    }
+    break;
+  }
   vDetailPosition = aPos;
   vColour = aColour * aTint;
 #else
@@ -151,6 +165,8 @@ uniform highp sampler2D uGround;
 uniform vec4 uGroundK;
 uniform highp sampler2D uLamps; // the street lamps round you (Renderer::setLamps)
 uniform vec4 uLampsK; // its west and north edges, 1/width, and whether they're on
+uniform vec4 uBeam;
+uniform vec3 uForward;
 uniform vec4 uFlood; // the castle's floodlights: the middle they stand round (x, z), the walls' foot, their strength
 uniform vec4 uCutA;  // indoors, the room the ground isn't drawn in: its middle (x, z) and its long wall's way (x, z)
 uniform vec4 uCutB;  // its half length and width, its floor, and 1 while it's cut (the ground's meshes only)
@@ -209,7 +225,7 @@ void main() {
     }
   } else if (window) {
     vec4 room = roomBehind(vLocal, normalize(vNormal), vWorld - uEye, vec4(vColour, (vGlow - 1.0) * 256.0 / 255.0));
-    base = room.rgb * 0.62;
+    base = room.rgb * 0.62 + vec3(0.68,0.79,0.85) * fracture(vWorld);
     emission = uLight.z * room.a;
     glowing *= 0.25 + 1.6 * room.rgb;
   }
@@ -221,7 +237,7 @@ void main() {
     if (uWeather == 1 || uCliff == 1) {
       float wear = sin(dot(vWorld, vec3(0.34, 0.51, 0.21)) + sin(vWorld.y * 1.9)) * cos(dot(vWorld, vec3(-0.16, 0.17, 0.43)));
       base *= 1.0 + 0.14 * wear;
-      if (uCliff == 1) base = mix(base, vec3(0.17, 0.162, 0.15), 1.0 - smoothstep(0.57, 0.86, abs(n.y) + 0.055 * wear));
+      if (uCliff == 1) base = mix(base, vec3(0.17, 0.162, 0.15), smoothstep(0.0, 1.0, 1.0 - smoothstep(0.51, 0.91, abs(n.y) + 0.055 * wear)));
     }
   } else
 #endif
@@ -232,6 +248,7 @@ void main() {
     w /= (w.x + w.y + w.z + 1e-5);
     float near = 1.0 - smoothstep(60.0, 260.0, dist);
     vec3 photo = laid(uPhotoColour, p, w, uPhoto).rgb;
+    if (uPhotoTone == 1) photo = mix(photo, texture(uPhotoColour, mat2(1.28, 1.71, -1.71, 1.28) * p.xz).rgb, 0.28 * near);
     float b = dot(photo, vec3(0.299, 0.587, 0.114));
     vec3 tone = uPhotoTone == 1 ? vec3(b * uPhotoK.w * 1.1) * grassLight(base, photo, b, vWorld.xz, uTime, n.y) : mix(photo, vec3(b), uPhotoK.y) * uPhotoK.w;
 #ifdef ERYRI
@@ -251,9 +268,10 @@ void main() {
     vec2 rockW = w.xz / max(0.00001, w.x + w.z);
     vec2 cliffSurface = vec2(1.0);
     if (uCliff == 1) {
-      rock = 1.0 - smoothstep(0.57, 0.86, abs(n0.y) + 0.055 * weathering);
+      rock = 1.0 - smoothstep(0.51, 0.91, abs(n0.y) + 0.055 * weathering);
       vec3 exposed = texture(uCliffColour, cliffP.zy).rgb * rockW.x + texture(uCliffColour, cliffP.xy).rgb * rockW.y;
       cliffSurface = texture(uCliffMask, cliffP.zy).rg * rockW.x + texture(uCliffMask, cliffP.xy).rg * rockW.y;
+      rock = smoothstep(0.0, 1.0, rock + rock * (1.0 - rock) * (0.5 - cliffSurface.r) * near * 1.5);
       exposed = mix(vec3(0.17, 0.162, 0.15), exposed * mix(0.55, 1.0, cliffSurface.r), near);
       base = mix(base, exposed, rock);
     }
@@ -339,9 +357,32 @@ void main() {
   }
   // lit windows after dark
 #ifdef INSTANCED
-  if (uSurface.z > 8.5) emission *= surfaceLight;
+  if (uSurface.z > 8.5) {
+    glowing = lensEmission(vDetailPosition, surfaceLight);
+    emission = mix(0.22, 1.0, emission);
+  }
 #endif
   lit += emission * glowing;
+  // Two dipped beams in car space. No shadow maps or additional geometry passes.
+  if (uBeam.w > 0.0) {
+    vec3 delta = vWorld - uBeam.xyz;
+    float ahead = dot(delta.xz, uForward.xz);
+    if (ahead > 1.8 && ahead < uBeam.w) {
+      float depth = ahead - 1.8;
+      float side = dot(delta.xz, vec2(-uForward.z, uForward.x));
+      float rise = delta.y - 0.69 - ahead * uForward.y;
+      float width = 0.65 + depth * 0.39;
+      float cutoff = 0.12 - depth * 0.018;
+      if (abs(side) < width + 0.68 && rise < cutoff + 0.12 && rise > -width) {
+        vec2 pair = 1.0 - smoothstep(vec2(0.0), vec2(width), abs(vec2(side) + vec2(-0.65, 0.65)));
+        float beam = (pair.x + pair.y) * (1.0 - smoothstep(cutoff - 0.18, cutoff + 0.12, rise));
+        beam *= smoothstep(-width, -0.5 * width, rise) * (1.0 - smoothstep(36.0, uBeam.w, ahead));
+        vec3 ray = vec3(depth*uForward.x, rise, depth*uForward.z);
+        float facing = max(0.0, dot(normalize(n), -normalize(ray)));
+        lit += base * vec3(1.0, 0.945, 0.835) * (beam * (0.32 + facing) * 2.8 / (1.0 + depth*depth*0.012));
+      }
+    }
+  }
   if (uLampsK.w > 0.0) {
     // by the nearest street lamp: a pool of light on the ground, and a little up the walls and whoever's in it
     vec2 lamp = texture(uLamps, (vWorld.xz - uLampsK.xy) * uLampsK.z).rg;
@@ -527,6 +568,11 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
     p.groundK = glGetUniformLocation(p.id, "uGroundK");
     p.cutA = glGetUniformLocation(p.id, "uCutA");
     p.cutB = glGetUniformLocation(p.id, "uCutB");
+    p.trees = glGetUniformLocation(p.id, "uTreeFalls[0]");
+    p.treeCount = glGetUniformLocation(p.id, "uTreeCount");
+    p.paneHits = glGetUniformLocation(p.id, "uPaneHits[0]");
+    p.beam = glGetUniformLocation(p.id, "uBeam");
+    p.forward = glGetUniformLocation(p.id, "uForward");
     p.flood = glGetUniformLocation(p.id, "uFlood");
     p.lampsK = glGetUniformLocation(p.id, "uLampsK");
     glUseProgram(p.id);
@@ -623,6 +669,7 @@ bool Renderer::useEryri(bool on, std::string& why) {
   }
   plainP_ = on ? &plainE_ : &plain_;
   instancedP_ = on ? &instancedE_ : &instanced_;
+  plainModelSet_ = false;
   plainLook_ = -2;  // (the look's set again on the next draw, in the program now drawing)
   cutting_ = -1;    // (and the room's cut told to it)
   return on;
@@ -698,6 +745,11 @@ void Renderer::use(const Program& p) {
   glUniform1f(p.time, frame_.time);
   glUniform4fv(p.groundK, 1, groundK_);
   // (indoors, what's drawn as copies is the room and who's in it: the street's lamps don't reach in)
+  if (p.trees >= 0 && !frame_.treeFalls.empty()) glUniform4fv(p.trees, GLsizei(frame_.treeFalls.size()/4), frame_.treeFalls.data());
+  if (frame_.paneHits.empty()) glUniform4f(p.paneHits, 0, 0, 0, 0);
+  else glUniform4fv(p.paneHits, GLsizei(frame_.paneHits.size()/4), frame_.paneHits.data());
+  glUniform4fv(p.beam, 1, glm::value_ptr(frame_.lamps ? frame_.beam : glm::vec4(0)));
+  glUniform3fv(p.forward, 1, glm::value_ptr(frame_.forward));
   glUniform4f(p.lampsK, lampsK_[0], lampsK_[1], lampsK_[2], frame_.lamps && lampMap_ && !(cutOn_ && &p == instancedP_) ? 1.f : 0.f);
   glActiveTexture(GL_TEXTURE11);
   glBindTexture(GL_TEXTURE_2D, lampMap_);
@@ -744,7 +796,8 @@ void Renderer::setLamps(const std::vector<float>& matrices, float x, float z) {
   constexpr int N = 512;
   constexpr float STEP = 1.75f;
   const float x0 = std::floor(x / STEP) * STEP - N / 2 * STEP, z0 = std::floor(z / STEP) * STEP - N / 2 * STEP;
-  std::vector<float> spots(size_t(N) * N * 2, 0.f);
+  auto& spots = lampPixels_;
+  spots.assign(size_t(N) * N * 2, 0.f);
   const int reach = int(std::ceil(LAMP_REACH / STEP)) + 1;
   for (size_t k = 0; k + 16 <= matrices.size(); k += 16) {
     const float lx = matrices[k + 12], foot = matrices[k + 13], lz = matrices[k + 14];
@@ -757,14 +810,17 @@ void Renderer::setLamps(const std::vector<float>& matrices, float x, float z) {
         if (near > s[0] || (s[0] <= 0 && s[1] == 0)) s[0] = std::max(near, 0.f), s[1] = foot;
       }
   }
-  if (!lampMap_) glGenTextures(1, &lampMap_);
+  const bool create = !lampMap_;
+  if (create) glGenTextures(1, &lampMap_);
   glActiveTexture(GL_TEXTURE11);
   glBindTexture(GL_TEXTURE_2D, lampMap_);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RG16F, N, N, 0, GL_RG, GL_FLOAT, spots.data());
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  if (create) {
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RG16F, N, N, 0, GL_RG, GL_FLOAT, spots.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  } else glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, N, N, GL_RG, GL_FLOAT, spots.data());
   glActiveTexture(GL_TEXTURE0);
   lampsK_[0] = x0;
   lampsK_[1] = z0;
@@ -787,6 +843,7 @@ void Renderer::begin(const Frame& f, int width, int height) {
   // HUD and post-processing use their own programs. Frame uniforms are
   // persistent per program, including across instanced and plain draws.
   bound_ = nullptr;
+  plainModelSet_ = false;
   instanceLook_ = -2;
   surface_ = glm::vec3(1, 0, 0);
   use(*instancedP_);
@@ -842,8 +899,13 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod,
     glPolygonOffset(4, 4);
   }
   if (m.twoSided) glDisable(GL_CULL_FACE);
-  const glm::mat4 rel = relative(model);
-  glUniformMatrix4fv(plainP_->model, 1, GL_FALSE, glm::value_ptr(rel));
+  // Consecutive world chunks share a transform. Their mesh origins still differ.
+  if (!plainModelSet_ || model != lastPlainModel_) {
+    const glm::mat4 rel = relative(model);
+    glUniformMatrix4fv(plainP_->model, 1, GL_FALSE, glm::value_ptr(rel));
+    lastPlainModel_ = model;
+    plainModelSet_ = true;
+  }
   glUniform3fv(plainP_->origin, 1, glm::value_ptr(m.lo));
   glBindVertexArray(m.vao);
   const bool coarse = lod > 0 && lod <= int(m.lods.size());
@@ -923,9 +985,12 @@ void Instanced::free() {
   bytes = 0;
 }
 
-void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, bool unlit, int lk) {
+void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, bool unlit, int lk, bool trees) {
   if (!m.count || alpha <= 0) return;
   bind(*instancedP_);
+  int count = 0;
+  if (trees) while (count < 32 && count*4+3 < int(frame_.treeFalls.size()) && frame_.treeFalls[count*4+3] > 0) ++count;
+  glUniform1i(instancedP_->treeCount, count);
   if (instancedP_->surface >= 0 && surface_ != m.shape.surface) {
     surface_ = m.shape.surface;
     glUniform3fv(instancedP_->surface, 1, glm::value_ptr(surface_));

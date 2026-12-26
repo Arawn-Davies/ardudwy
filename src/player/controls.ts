@@ -19,7 +19,7 @@ export type ControlState = {
   yaw: number;
   pitch: number;
   walker: { x: number; y: number; z: number };
-  car?: { x: number; z: number; heading: number; speed: number; damage?: number };
+  car?: { x: number; z: number; heading: number; speed: number; damage?: number; fuel?: number };
 };
 
 const LOOK_SENSITIVITY = MOUSE_LOOK; // radians per pixel (shared with the native desktops)
@@ -60,6 +60,7 @@ export function attachControls(
 ): {
   update(dt: number): void;
   mode(): Mode;
+  releaseKeys(): void;
   mph(): number;
   car(): Car | undefined;
   driving(): { throttle: number; handbrake: boolean };
@@ -86,7 +87,7 @@ export function attachControls(
   /** Everything needed to put you back where you were. */
   snapshot(): ControlState;
   /** Multiply walking and running speed. */
-  setPace(p: number): void;
+  setPace(p: number, superJump: boolean, moonGravity: boolean): void;
   /** The free camera's speed, times (God Mode's fly speed). */
   setFlyPace(p: number): void;
   /** Where the water is, for walking (walker.ts swimFloor): the floor you stand on (or swim at), and whether you swim. */
@@ -165,7 +166,7 @@ export function attachControls(
   const walker: Walker = { pos: new THREE.Vector3(), vy: 0, grounded: false };
   const held = new Set<string>();
   let use: () => boolean = () => false;
-  let pace = 1;
+  let pace = 1, superJump = false, moonGravity = false;
   let flyPace = 1;
   let indoors: number[] | undefined;
   let innerWalls: Wall[] | undefined;
@@ -242,7 +243,9 @@ export function attachControls(
       fresh = true;
     }
     const at = mode === "walk" ? walker.pos : camera.position;
+    const fuel = car?.fuel;
     const where = summonCar(at.x, at.z, yaw);
+    if (car && !fresh) car.fuel = fuel;
     tell(fresh ? "Out" : `Your car's ${where}.`);
   };
   let parking: (x: number, z: number, reach?: number) => { x: number; z: number; heading: number }[] = () => [];
@@ -454,6 +457,7 @@ export function attachControls(
   const driving = { throttle: 0, handbrake: false };
   return {
     mode: () => mode,
+    releaseKeys() { held.clear(); fromPad.clear(); },
     player: () => {
       if (mode === "walk") return { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z };
       if (mode === "drive" && car) return { x: car.x, y: car.y, z: car.z };
@@ -464,7 +468,9 @@ export function attachControls(
     setFlyPace: (p: number) => {
       flyPace = p;
     },
-    setPace: (p: number) => {
+    setPace: (p, boost, moon) => {
+      superJump = boost;
+      moonGravity = moon;
       pace = p;
     },
     setSwim: (fn) => {
@@ -537,7 +543,7 @@ export function attachControls(
       yaw,
       pitch,
       walker: { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z },
-      ...(car ? { car: { x: car.x, z: car.z, heading: car.heading, speed: car.speed, damage: car.damage } } : {}),
+      ...(car ? { car: { x: car.x, z: car.z, heading: car.heading, speed: car.speed, damage: car.damage, fuel: car.fuel } } : {}),
     }),
     restore: (state: ControlState) => {
       startView = false;
@@ -551,6 +557,7 @@ export function attachControls(
         placeCar(state.car.x, state.car.z, state.car.heading);
         car!.speed = state.car.speed;
         car!.damage = state.car.damage ?? 0;
+        car!.fuel = state.car.fuel;
       }
       mode = state.mode === "drive" && !car ? "walk" : state.mode;
       figure.visible = mode === "walk";
@@ -703,7 +710,7 @@ export function attachControls(
         const chute = onFoot.chute();
         onFoot.step(
           walker,
-          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, indoors: !!indoors, pace: pace * (swimNow ? SWIM_PACE : 1) },
+          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, superJump, moonGravity, indoors: !!indoors, pace: pace * (swimNow ? SWIM_PACE : 1) },
           yaw,
           dt,
           // (up on a wall: the castle's wall-walk; in the water, wading or swimming)

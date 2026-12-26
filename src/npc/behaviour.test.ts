@@ -136,3 +136,16 @@ test("a knocked-out officer gets up with a place to stand (and his steps carry o
   expect(cop.down).toBeUndefined();
   expect(cop.free).toBeDefined();
 });
+
+test("police still spawn near the closest connected paths after ejecting far offshore", () => {
+  const graph = {
+    ...g, count: 200_000, x: (n: number) => n * 10, z: () => 0,
+    neighbours: (n: number) => n === 0 ? [] : [n === 1 ? 2 : n - 1],
+  };
+  const officers = spawnPolice(graph, -1000, 0, 6, 5);
+  expect(officers).toHaveLength(6);
+  for (const officer of officers) {
+    expect(officer.from).toBeGreaterThanOrEqual(1);
+    expect(officer.from).toBeLessThanOrEqual(21);
+  }
+});

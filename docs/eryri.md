@@ -1,8 +1,7 @@
-# ERYRI: the experimental renderer
+# ERYRI renderer
 
-ERYRI is a second way of drawing the same world. Choose it in **Options → Video Settings → Rendering Engine →
-ERYRI (Experimental)**. The page saves and reloads, and the game is saved on leaving. **Classic (Default)** stays the
-default. Nothing of ERYRI's is loaded or built on Classic.
+Native builds default to ERYRI and keep any saved renderer choice. On the web, choose ERYRI in **Options → Video Settings → Rendering Engine →
+ERYRI (Experimental)**. The page saves and reloads, and the game is saved on leaving. Web builds default to **Classic**. Nothing of ERYRI's is loaded or built on Classic.
 
 The setting is saved with the other video settings (`localStorage["ardudwy-graphics"]`, `engine: "classic" | "eryri"`).
 It isn't part of a preset, as the frame rate limit isn't.

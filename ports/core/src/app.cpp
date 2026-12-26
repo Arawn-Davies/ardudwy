@@ -215,11 +215,12 @@ App::App(const AppConfig& cfg) {
   skins_ = std::make_unique<Skins>(skinsDir_, script_->text("SKIN_TABLE"), 512);
   looks_->setSkins(skins_.get());
   renderer_->setLooks(looks_.get());
-  applyVideo();  // (ERYRI, if that's what was chosen last time)
 #endif
+  applyVideo();  // Restore streaming distance before choosing the initial units.
   stage(0.89f);
   sea_.upload(seaMesh(45000, seaLevel_));
   text_ = std::make_unique<Text>(cfg.fontFile);
+  script_->wooded = [this](float x, float z, bool bare) { return map_ && map_->wooded(x,z,bare); };
   map_ = std::make_unique<MapView>(worlds_, [this](float x, float z) { return pack_->worldAt(x, z); });
 
   // what's always there (the coarse ground everywhere, the backdrop, water) and the chunks round the
@@ -238,7 +239,7 @@ App::App(const AppConfig& cfg) {
   std::vector<int> initial;
   for (size_t k = 0; k < units_.size(); k++) {
     const PackUnit& u = pack_->units()[k];
-    const bool start = byDistance(u) && std::hypot(u.x - startX, u.z - startZ) <= u.range;
+    const bool start = byDistance(u) && std::hypot(u.x - startX, u.z - startZ) <= u.range * renderDistance_;
     if (byDistance(u) && !start) continue;
     // Keep the full landscape and nearby streets. Let the nearest-first
     // worker bring in distant chunks once their fallback is on screen.
@@ -293,10 +294,15 @@ bool App::byDistance(const PackUnit& u) {
 }
 
 void App::applyVideo() {
-#ifdef ARDUDWY_LOOKS
   bool want = false;
   int textures = 1;
-  script_->nativeVideo(want, textures);
+  float distance = 1.f;
+  script_->nativeVideo(want, textures, distance);
+  if (distance != renderDistance_) {
+    renderDistance_ = distance;
+    haveCandidates_ = false;  // Rebuild the search area even when standing still.
+  }
+#ifdef ARDUDWY_LOOKS
   if (want == eryriOn_ && (!want || textures == eryriTextures_)) return;
   std::string why;
   auto classic = [&](const std::string& reason) {
@@ -540,7 +546,7 @@ void App::stream(float x, float z) {
   }
   uploadMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   if (const std::string e = pack_->error(); !e.empty()) throw std::runtime_error("world: " + e);
-  // Movement and completed uploads are the only changes to visibility.
+  // A change to render distance invalidates the candidate list above this fast path.
   // Sector work, the loader, and the view frustum still run each frame.
   if (haveCandidates_ && !uploads_ && streamedX_ == x && streamedZ_ == z && streamedLod_ == flightLod_) return;
   streamedLod_ = flightLod_;
@@ -559,7 +565,7 @@ void App::stream(float x, float z) {
     for (const Reach& r : distances_) {
       const bool held = active != activeUnits_.end() && *active == r.id;
       if (held) ++active;
-      const float dx = r.x - x, dz = r.z - z, limit = r.range + STREAM_MARGIN + 1;
+      const float dx = r.x - x, dz = r.z - z, limit = r.range * renderDistance_ + STREAM_MARGIN + 1;
       if (held || dx * dx + dz * dz <= limit * limit) candidates_.push_back(r);
     }
   }
@@ -570,10 +576,10 @@ void App::stream(float x, float z) {
     const size_t k = size_t(ki);
     Unit& u = units_[k];
     const float dx = pu.x - x, dz = pu.z - z, d2 = dx * dx + dz * dz;
-    const float release = pu.range * FREE_FACTOR + FREE_MARGIN;
+    float range = pu.range * renderDistance_;
+    const float release = range * FREE_FACTOR + FREE_MARGIN;
     // Only shorten the range of detail with a coarser terrain replacement.
     // Keep the original eviction radius to avoid churn while banking.
-    float range = pu.range;
     if (flightLod_ > 0 && units[k].kind == PackUnit::Chunk && units[k].standIn >= 0 && range > NEAR_YOU)
       range = glm::mix(range, std::max(NEAR_YOU, range * 0.62f), flightLod_);
     if (d2 <= range * range) {
@@ -649,6 +655,12 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   // Esc on a keyboard, as the web game's: back a page in the menu (+ on a controller shuts it), and puts away
   // a conversation, the bar, the garage's offer or the timetable rather than opening the menu over them
   const bool esc = std::find(pad.keysPressed.begin(), pad.keysPressed.end(), "escape") != pad.keysPressed.end();
+  // Trigger pressure drives continuous UI motion. Require release before returning to gameplay.
+  const bool uiOpen = menu_.open || bigOpen_;
+  uiRT_ = (uiOpen || uiRT_) && input.throttle > 0.12f;
+  uiLT_ = (uiOpen || uiLT_) && input.brake > 0.12f;
+  const auto pressure = [](float v) { return std::clamp((v - 0.12f) / 0.88f, 0.f, 1.f); };
+  const float travel = (pressure(pad.throttle) - pressure(pad.brake)) * std::clamp(dt, 0.f, 0.1f);
   const bool escBack = esc && menu_.open && !menu_.h1;
   const bool escDialog = esc && !menu_.open && (view_.talkPick >= 0 || !view_.panel.empty());
   // the menu with a mouse: the button under the pointer is highlighted when it moves over it, a click presses
@@ -658,6 +670,9 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     for (const auto& h : menuHits_)
       if (pad.pointerX >= h.x && pad.pointerX <= h.x + h.w && pad.pointerY >= h.y && pad.pointerY <= h.y + h.h) hit = &h;
     const float wheel = pad.menuWheel + pad.wheel;
+    if (menu_.portrait > 0)
+      menu_.portraitZoom = script_->turnPreview(travel, pad.lookX, pad.lookY, std::clamp(dt, 0.f, 0.1f));
+    else if (menuLimit_ > 0) menuScroll_ += travel * 560.f;
     const bool moved = !wheel && (pad.pointerX != pointerX_ || pad.pointerY != pointerY_);
     if (wheel && menuLimit_ > 0) menuScroll_ -= wheel * 50.f;
     else if (wheel) {
@@ -702,6 +717,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   // the large map (D-pad up, as the web pad's): the left stick moves it, the D-pad's left and right zoom,
   // A brings it back to you, X takes you to its middle, B or D-pad up closes it; the game goes on
   PadInput in = pad;
+  if (uiRT_) in.throttle = 0;
+  if (uiLT_) in.brake = 0;
   if (escDialog) {
     in.plus = false;
     in.b = true;  // (B puts each of them away)
@@ -714,12 +731,14 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       bigOpen_ = true;
       bigPanned_ = false;
       in.up = false;
+      in.throttle = in.brake = 0;
     } else if (bigOpen_) {
       if (pad.b || pad.up) bigOpen_ = false;
       const float bigMax = std::max(12000.0f, map_->extent());  // (out to the whole world, as the web map: the six counties' 100 km and more)
       if (pad.left) bigRange_ = std::min(bigMax, bigRange_ * 1.25f);
       if (pad.right) bigRange_ = std::max(200.0f, bigRange_ * 0.8f);
-      if (pad.zoom || pad.wheel) bigRange_ = std::clamp(bigRange_ * std::pow(0.8f, float(pad.zoom + pad.wheel)), 200.0f, bigMax);  // +/−, the wheel
+      const float zoom = pad.zoom + pad.wheel + travel * 8.f;
+      if (zoom) bigRange_ = std::clamp(bigRange_ * std::pow(0.8f, zoom), 200.0f, bigMax);
       if (pad.a) bigPanned_ = false;
       // the mouse: drag the map round (the ground follows the pointer)
       if (pad.drag && pad.pointerX >= 0 && dragFromX_ >= 0) {
@@ -798,8 +817,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     lightning_ = std::max(0.0f, lightning_ - dt);
     // the command console: from the menu, a line on the Switch's keyboard, run by the web game's commands
     if (script_->wantsConsole() && askText_) {
-      const std::string line = askText_("Command (help for the list)");
-      if (!line.empty()) runConsole(line);
+      const std::string line = askText_("Chat or /help for commands");
+      if (!line.empty()) submitLine(line);
     }
     if (!pendingCommands_.empty() && worldReady()) {
       for (const auto& c : pendingCommands_) runConsole(c);
@@ -895,7 +914,13 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   f.sun = sky_.sunStrength * bolt;
   f.ambient = std::min(1.0f, sky_.ambient * bolt);
   f.night = sky_.night;
+  f.treeFalls = view_.treeFalls;
+  f.paneHits = view_.paneHits;
   f.lamps = sky_.lampsOn;
+  if (f.lamps && view_.headlights) {
+    f.beam = glm::vec4(view_.x, view_.y, view_.z, 55.f);
+    f.forward = glm::vec3(-std::sin(view_.beamYaw), std::sin(view_.beamPitch), -std::cos(view_.beamYaw));
+  }
   const glm::vec3 day = glm::mix(rgb(0xa9c4dc), rgb(0x9aa3ab), std::min(1.0f, sky_.rain + sky_.fog * 1500));
   f.sky = glm::mix(day, rgb(0x0b1424), sky_.night);
   f.fogBeta = sky_.fogBeta;
@@ -929,8 +954,9 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     // A fixed, well-lit fitting room. Never move the player or stream a
     // different part of the world just to look at their clothes.
     const float aspect = float(width) / std::max(1, height);
-    const float y = menu_.portrait == 2 ? 1.65f : menu_.portrait == 3 ? 1.17f : 0.92f;
-    const float distance = menu_.portrait == 2 ? 1.05f : menu_.portrait == 3 ? 2.53f : 3.96f;
+    const float z = menu_.portraitZoom;
+    const float y = z <= 1 ? 0.92f + 0.25f*z : 1.17f + 0.48f*std::min(1.f,z-1);
+    const float distance = z <= 1 ? 3.96f - 1.43f*z : 2.53f - 1.48f*(z-1);
     f.eye = glm::vec3(0, y, -distance / std::min(1.f, aspect));
     auto lens = glm::perspective(glm::radians(30.f), aspect, 0.02f, 12.f);
     lens[2][0] = 0.46f;
@@ -973,7 +999,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
         const float d = glm::distance(eye, pm.lodCentre);
         if (d < pm.lodFrom || d >= pm.lodTo) continue;
       }
-      if (pm.near && std::hypot(pm.nearX - view_.x, pm.nearZ - view_.z) >= pm.nearRange * (1.f - 0.32f * flightLod_)) continue;
+      if (pm.near && std::hypot(pm.nearX - view_.x, pm.nearZ - view_.z) >= pm.nearRange * renderDistance_ * (1.f - 0.32f * flightLod_)) continue;
       const bool big = pm.hi.x - pm.lo.x > BIG;
       // lost in the fog (at its nearest and highest point): not drawn; so in fog whole valleys go, while the
       // hills standing out of it stay
@@ -993,8 +1019,15 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       if (dr.instanced.count) {
         // trees past 300 m (their chunk's nearest edge): the cheap shape
         const float dx = std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), dz = std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z});
-        if (dr.farInstanced.count && std::hypot(dx, dz) > 300 - 170 * flightLod_) renderer_->draw(dr.farInstanced, pm.matrix, 1, false, lookOf(pm));
-        else renderer_->draw(dr.instanced, pm.matrix, 1, false, lookOf(pm));
+        bool trees = false;
+        if (!f.treeFalls.empty() && pm.name.rfind("vegetation:trees", 0) == 0) {
+          for (size_t i = 0; i + 3 < f.treeFalls.size() && f.treeFalls[i+3] > 0; i += 4) {
+            const float x = f.treeFalls[i], z = f.treeFalls[i+1];
+            if (x >= pm.lo.x - 1 && x <= pm.hi.x + 1 && z >= pm.lo.z - 1 && z <= pm.hi.z + 1) { trees = true; break; }
+          }
+        }
+        if (dr.farInstanced.count && std::hypot(dx, dz) > (300 - 170 * flightLod_) * renderDistance_) renderer_->draw(dr.farInstanced, pm.matrix, 1, false, lookOf(pm), trees);
+        else renderer_->draw(dr.instanced, pm.matrix, 1, false, lookOf(pm), trees);
       }
       else {
         // far ground coarser, as BOTW's: the grid drawn no finer than about a 75th of how far off its
@@ -1005,7 +1038,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
           if (big || dr.mesh.gridStep >= 50) lod = 1;
           else {
             const float dx = std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), dz = std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z});
-            const float want = std::hypot(dx, dz) / (75 - 25 * flightLod_) / std::max(dr.mesh.gridStep, 0.01f);
+            const float want = std::hypot(dx, dz) / ((75 - 25 * flightLod_) * renderDistance_) / std::max(dr.mesh.gridStep, 0.01f);
             lod = std::min(int(dr.mesh.lods.size()), want >= 8 ? 3 : want >= 4 ? 2 : want >= 2 ? 1 : 0);
           }
         }
@@ -1120,10 +1153,10 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     if (crossing_.scene > 0 && travelGoing_.empty()) {
       crossing_.scene = fade_;
       driftCrossing(crossing_, 1 / 60.0f, float(width));
-      drawCrossing(*text_, crossing_, width, height);
+      drawCrossing(*text_, crossing_, width, height, uiScale_);
     }
   }
-  if (!travelGoing_.empty()) drawCrossing(*text_, crossing_, width, height);
+  if (!travelGoing_.empty()) drawCrossing(*text_, crossing_, width, height, uiScale_);
   drawPerf(width, height);
 }
 
@@ -1141,7 +1174,11 @@ void App::hud(int width, int height) {
   screenW_ = width;
   const HudView h = script_->hud();
   // the corner map, top right; under it where you are, the date, the time and the weather, as the web game's
-  const float s = height / 720.0f;
+  if (uiScale_ != h.scale) {
+    uiScale_ = h.scale;
+    revealFocus_ = true;
+  }
+  const float s = height / 720.0f * uiScale_;
   const float mapSize = 150 * s;
   drawBoards(width, height);  // (first: in the world, under the HUD, each in a draw of its own)
   if (cornerShown_) map_->draw(width, height, 8 * s, 56 * s, mapSize, view_.x, view_.z, view_.yaw);
@@ -1193,6 +1230,32 @@ void App::hud(int width, int height) {
     bx += label(money) + gap;
     text_->write(h.weapon, bx, ty, fs, glm::vec3(1));
   }
+  if (!h.speed.empty() && !bigOpen_ && !menu_.open) {
+    const float k = std::min(s,width / 342.f), x = width*0.5f, y = height-78*k;
+    text_->rect(x-165*k,y-51*k,330*k,102*k,glm::vec3(0.04f,0.07f,0.11f),0.86f);
+    const float c = std::cos(h.roll), r = std::sin(h.roll), horizon = std::clamp(h.pitch*77,-42.f,42.f);
+    auto stripe = [&](float offset, float half, float weight, glm::vec3 colour) {
+      const float cx = x + offset*r*k, cy = y + offset*c*k;
+      text_->line(cx-half*c*k,cy+half*r*k,cx+half*c*k,cy-half*r*k,weight*k,colour);
+    };
+    for (int i=-41; i<=41; i+=2) {
+      const float half = std::sqrt(float(42*42-i*i));
+      stripe(float(i),half,2.1f,i<horizon ? glm::vec3(.22f,.46f,.67f) : glm::vec3(.53f,.33f,.18f));
+    }
+    for (int i=-2; i<=2; ++i) {
+      const float offset = horizon + i*13.44f;
+      if (std::abs(offset) < 42) stripe(offset,std::min(i ? 10.f : 42.f,std::sqrt(42*42-offset*offset)),1.6f,glm::vec3(1));
+    }
+    const glm::vec3 gold(1,.83f,.3f);
+    for (int side : {-1,1}) text_->line(x+side*6*k,y,x+side*26*k,y,3*k,gold);
+    text_->rect(x-2*k,y-2*k,4*k,4*k,gold);
+    text_->write(h.speed,x-104*k,y-16*k,13*k,glm::vec3(1),.5f);
+    text_->write(h.altitude,x+104*k,y-16*k,13*k,glm::vec3(1),.5f);
+    text_->write(h.heading,x-104*k,y+6*k,13*k,glm::vec3(1),.5f);
+    text_->write(h.climb,x+104*k,y+6*k,13*k,glm::vec3(1),.5f);
+    text_->write(h.flightGear,x-104*k,y+30*k,12*k,glm::vec3(1),.5f);
+    text_->write(h.flightStatus,x+104*k,y+30*k,12*k,h.flightAlert ? glm::vec3(1,.53f,.39f) : glm::vec3(.55f,.87f,.76f),.5f);
+  }
   // aiming a rifle: the scope's dark ring closes in (row by row, outside a circle), with its cross
   if (view_.scope > 0.01f) {
     const float r0 = height * 0.32f, r1 = height * 0.48f, cx = width / 2.0f, cy = height / 2.0f;
@@ -1225,6 +1288,11 @@ void App::hud(int width, int height) {
     }
     text_->rect(cx - 60 * s, cy - 18 * s, 120 * s, 36 * s, glm::vec3(0.04f), 0.85f);
     text_->write(view_.wheelCurrent, cx, cy + 5 * s, 13 * s, glm::vec3(1), 0.5f);
+  }
+  if (!chatDraft.empty()) {
+    text_->rect(0, height - 84*s, float(width), 84*s, glm::vec3(0.05f), 0.92f);
+    text_->write("Local chat    /help for commands    Esc to close", 20*s, height - 54*s, 15*s, glm::vec3(0.75f));
+    text_->write(chatDraft, 20*s, height - 20*s, 21*s);
   }
   // the console's answer, top left under the HUD, as the web game's console lines (! in red: it went wrong)
   if (consoleFor_ > 0 && !consoleOut_.empty()) {
@@ -1319,7 +1387,7 @@ void App::hud(int width, int height) {
 void App::drawMenu(int width, int height) {
   // as the web game's menu (src/ui/menu.ts): the game darkened behind a card; a title with a red
   // rule under it; buttons in one or two columns, the highlighted one lit with a red edge; Done last
-  const float s = height / 720.0f;
+  const float s = height / 720.0f * uiScale_;
   const glm::vec3 white(0.93f, 0.95f, 0.96f), red(0.784f, 0.063f, 0.18f), muted(0.62f, 0.69f, 0.74f);
   text_->begin(width, height);
   if (!menu_.portrait) text_->rect(0, 0, float(width), float(height), glm::vec3(0.02f, 0.03f, 0.04f), 0.7f);
@@ -1466,7 +1534,8 @@ void App::drawMenu(int width, int height) {
     text_->rect(b.x, by, b.w, b.h, glm::vec3(1), it.focused ? 0.11f : 0.045f);
     if (it.focused) text_->rect(b.x, by + 8 * s, 3 * s, b.h - 16 * s, red);
     const float shift = it.focused ? 3 * s : 0;
-    text_->write(it.text, b.x + 16 * s + shift, by + b.h / 2 + 5 * s - (it.at >= 0 ? 4 * s : 0), 15 * s, white);
+    const float font = 15 * s * std::min(1.f, (b.w - 32 * s - shift) / std::max(1.f, text_->width(it.text, 15 * s)));
+    text_->write(it.text, b.x + 16 * s + shift, by + b.h / 2 + font / 3 - (it.at >= 0 ? 4 * s : 0), font, white);
     const float hitTop = std::max(top, by);
     menuHits_.push_back({b.x, hitTop, b.w, std::min(top + view, by + b.h) - hitTop, placeOf(&it), it.at >= 0, b.x + 14 * s, b.w - 28 * s});
     if (it.at >= 0) {
@@ -1539,10 +1608,24 @@ void App::drawMark(const std::string& shape, float x, float y, float r, glm::vec
 void App::drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels) {
   // the web game's markers: each a little shape in its colour, named on the large map
   // sized as the web game's (its markers are drawn in CSS pixels on a 220 px corner map): by the screen's height
-  const float s = std::max(0.5f, float(screenH_) / 720.0f) * (round ? 0.75f : 1.0f);
+  const float s = std::max(0.5f, float(screenH_) / 720.0f) * uiScale_ * (round ? 0.75f : 1.0f);
   const float scale = w / range;
   for (const auto& m : marks_) {
     const float px = x0 + w / 2 + (m.x - cx) * scale, py = y0 + h / 2 + (m.z - cz) * scale;
+    if (m.shape == "search") {
+      const float radius = m.size * scale;
+      auto inside = [&](float x, float y) {
+        return round ? std::hypot(x-x0-w/2, y-y0-h/2) <= w/2-2 :
+          x >= x0 && x <= x0+w && y >= y0 && y <= y0+h;
+      };
+      for (int i=0; i<48; ++i) {
+        const float a = i * 6.2831853f/48, b = a + 0.085f;
+        const float ax=px+radius*std::cos(a), ay=py+radius*std::sin(a);
+        const float bx=px+radius*std::cos(b), by=py+radius*std::sin(b);
+        if (inside(ax,ay) && inside(bx,by)) text_->line(ax,ay,bx,by,std::max(1.f,2*s),rgb(m.colour));
+      }
+      continue;
+    }
     if (round) {
       if (std::hypot(px - (x0 + w / 2), py - (y0 + h / 2)) > w / 2 - 2) continue;
     } else if (px < x0 || py < y0 || px > x0 + w || py > y0 + h) continue;
@@ -1586,7 +1669,7 @@ bool App::roomFor(const glm::vec4& b) {
 }
 
 void App::drawPlaceNames(float cx, float cz, float range, float x0, float y0, float w, float h) {
-  const float s = std::max(0.5f, float(screenH_) / 720.0f), scale = w / range;
+  const float s = std::max(0.5f, float(screenH_) / 720.0f) * uiScale_, scale = w / range;
   taken_.clear();
   const float ax = x0 + w / 2 + (view_.x - cx) * scale, ay = y0 + h / 2 + (view_.z - cz) * scale;
   roomFor(glm::vec4(ax - 9 * s, ay - 10 * s, ax + 9 * s, ay + 10 * s));  // (your arrow kept clear)
@@ -1645,10 +1728,10 @@ void App::driftCrossing(Script::Crossing& c, float dt, float width) {
   }
 }
 
-void App::drawCrossing(Text& text, const Script::Crossing& crossing, int width, int height) {
+void App::drawCrossing(Text& text, const Script::Crossing& crossing, int width, int height, float uiScale) {
   // as the web game's (src/ui/crossingScene.ts): the game fading to black, then dusk over the clouds, your aircraft
   // heading the way you're going, the destination named
-  const float w = float(width), h = float(height), s = std::max(1.0f, h / 720.0f);
+  const float w = float(width), h = float(height), s = std::max(1.0f, h / 720.0f) * uiScale;
   text.begin(width, height);
   text.rect(0, 0, w, h, glm::vec3(0), crossing.black);
   const float a = crossing.scene;
@@ -1696,7 +1779,7 @@ void App::drawCrossing(Text& text, const Script::Crossing& crossing, int width, 
 
 void App::drawWay(float cx, float cz, float range, float x0, float y0, float w, float h, bool round) {
   if (!way_.set) return;
-  const float s = std::max(0.5f, float(screenH_) / 720.0f) * (round ? 0.75f : 1.0f), scale = w / range;
+  const float s = std::max(0.5f, float(screenH_) / 720.0f) * uiScale_ * (round ? 0.75f : 1.0f), scale = w / range;
   const float mx = x0 + w / 2, my = y0 + h / 2, r = w / 2 - 6 * s;
   auto px = [&](float x) { return mx + (x - cx) * scale; };
   auto py = [&](float z) { return my + (z - cz) * scale; };
@@ -1723,7 +1806,7 @@ void App::drawWay(float cx, float cz, float range, float x0, float y0, float w, 
 }
 
 void App::drawRoadLabels(float cx, float cz, float range, float x0, float y0, float w, float h) {
-  const float s = std::max(0.5f, float(screenH_) / 720.0f);
+  const float s = std::max(0.5f, float(screenH_) / 720.0f) * uiScale_;
   const float nameSize = 13 * s, shieldSize = 12 * s;
   // (the shared placing works in the map's own pixels: a square `w` across, so the height's the same scale)
   const float letter = text_->width("abcdefghijklmnopqrstuvwxyz", nameSize) / 26;
@@ -1754,7 +1837,7 @@ void App::drawRoadLabels(float cx, float cz, float range, float x0, float y0, fl
 
 void App::drawMarkNames(float cx, float cz, float range, float x0, float y0, float w, float h) {
   if (range >= 6000) return;  // (zoomed right out: the symbols alone)
-  const float s = std::max(0.5f, float(screenH_) / 720.0f), scale = w / range;
+  const float s = std::max(0.5f, float(screenH_) / 720.0f) * uiScale_, scale = w / range;
   for (const auto& m : marks_) {
     if (m.label.empty() || m.size <= 0.5f) continue;
     const float px = x0 + w / 2 + (m.x - cx) * scale, py = y0 + h / 2 + (m.z - cz) * scale;
@@ -1766,7 +1849,7 @@ void App::drawMarkNames(float cx, float cz, float range, float x0, float y0, flo
 }
 
 bool App::mapSearch(const PadInput& pad, int width, int height) {
-  const float scale = height / 720.f;
+  const float scale = height / 720.f * uiScale_;
   const float x = (width - pad.pointerX) / scale, y = pad.pointerY / scale - 12;
   const bool click = pad.click && x >= 30 && x < 364 && y >= 0;
   if (pad.findPlace || (click && y < 32)) {
@@ -1839,7 +1922,7 @@ bool App::mapSearch(const PadInput& pad, int width, int height) {
 
 void App::drawBigMap(int width, int height) {
   // the large map, as the web game's: most of the screen, north up, with every marker and the places named
-  const float s = height / 720.0f, pad = 30 * s;
+  const float s = height / 720.0f * uiScale_, pad = 30 * s;
   const float x0 = pad, y0 = pad + 24 * s, w = width - 2 * pad, h = height - 2 * pad - 24 * s;
   const float cx = bigPanned_ ? bigX_ : view_.x, cz = bigPanned_ ? bigZ_ : view_.z;
   bigMapWidth_ = w;
@@ -1883,7 +1966,7 @@ void App::drawBigMap(int width, int height) {
   // (along the foot of the screen, clear of the stats box and the HUD)
   // (the keys and mouse named when they were used last, as the web game's; the controller's buttons otherwise)
   writeOutlined(keyboard_ ? "Map · drag to move · scroll to zoom · double-click to go there · right-click or E: waypoint · Space: back to you · G: go to the middle · M: close"
-                          : "Map · drag or left stick: move · wheel or D-pad left/right: zoom · Y: waypoint · A: back to you · X: go there · B: close",
+                          : "Map · drag or left stick: move · LT/RT or D-pad: zoom · Y: waypoint · A: back to you · X: go there · B: close",
                 width / 2.0f, height - 10 * s, 15 * s, glm::vec3(1), 0.5f);
   text_->end();
 }
@@ -1922,6 +2005,22 @@ void App::drawBoards(int width, int height) {
   }
 }
 
+std::string App::completeLine(const std::string& line) {
+  return !line.empty() && line.front() == '/' ? script_->command(line,true) : line;
+}
+
+void App::submitLine(const std::string& line) {
+  const auto start = line.find_first_not_of(" \t");
+  if (start == std::string::npos) return;
+  if (line[start] == '/') {
+    runConsole(line.substr(start));
+    if (line.substr(start) == "/clear") consoleOut_.clear();
+  } else {
+    consoleOut_ = "You · " + line.substr(start);
+    consoleFor_ = 6;
+  }
+}
+
 void App::runConsole(const std::string& line) {
   const std::string said = script_->command(line);
   std::printf("console: %s\n", line.c_str());
@@ -1933,7 +2032,7 @@ void App::drawPerf(int width, int height) {
   // the stats box, top left, as the web game's: frames a second, frame time, triangles and draws, and the
   // CPU time of each part of the frame (the GPU's shows in the frame time beyond them)
   if (perfText_.empty()) return;
-  const float s = height / 720.0f, fs = 11 * s, line = 15 * s;
+  const float s = height / 720.0f * uiScale_, fs = 11 * s, line = 15 * s;
   text_->begin(width, height);
   const size_t nl = perfText_.find('\n');
   const std::string a = perfText_.substr(0, nl), b = nl == std::string::npos ? "" : perfText_.substr(nl + 1);

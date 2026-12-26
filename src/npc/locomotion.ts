@@ -1,7 +1,7 @@
 import * as T from "three";
 import type { buildHumanFigure } from "./human";
 
-// Player only. Follow the displacement that survived collision resolution,
+// Follow the displacement that survived collision resolution,
 // so pushing against a wall doesn't spin the legs in place.
 export function createLocomotion(figure: ReturnType<typeof buildHumanFigure>) {
   const joint = (name: string) => figure.group.getObjectByName(name)!.parent!;
@@ -12,6 +12,9 @@ export function createLocomotion(figure: ReturnType<typeof buildHumanFigure>) {
     ankle: figure.group.getObjectByName(side+"Ankle")!, sign: i === 0 ? 1 : -1,
   }));
   const aside = new T.Vector3(), off = new T.Vector3();
+  let lastVX=0, lastVZ=0;
+  let hemSwing = 0, hemSpeed = 0;
+  let previousDrop = 0, lift = 0, velocity = 0;
   let cycle = 0, weight = 0, run = 0, forward = 1, lateral = 0;
   let facing = 0, goal = 0, seen: number | undefined; // (facing and goal: round from the view)
   return (dx: number, dz: number, dt: number, pitch: number, aiming = false, view = 0) => {
@@ -45,12 +48,39 @@ export function createLocomotion(figure: ReturnType<typeof buildHumanFigure>) {
     }
     figure.group.rotation.y = view+facing;
     figure.animate(0,pitch,aiming);
-    if (weight<0.001) return;
+
     const phase = cycle*2*Math.PI;
     const stance = 0.46-0.23*run;
     const reach = (1.65+1.72*run)*stance*0.5;
     const sway = 0.022*Math.sin(phase)*weight;
     const drop = (0.059+0.045*Math.cos(phase*2)+0.018*run)*weight;
+    // Follow vertical stride displacement with a damped spring, including the stop.
+    if (dt > 0 && dt < 0.12 && distance < 3) {
+      lift += (drop - previousDrop) * 0.28;
+      const steps = Math.ceil(dt * 120), h = dt / steps;
+      for (let i = 0; i < steps; i++) {
+        // The free edge trails the hips and settles when the player stops.
+        hemSpeed += ((-sway*26 - hemSwing)*120 - hemSpeed*12)*h;
+        hemSwing += hemSpeed*h;
+        velocity -= (lift * 520 + velocity * 23) * h;
+        lift += velocity * h;
+      }
+      lift = T.MathUtils.clamp(lift, -0.018, 0.018);
+    } else if (dt > 0) lift = velocity = hemSwing = hemSpeed = 0;
+    if (figure.group.userData.advanceHair && dt>0) {
+      const yaw=view+facing, vx=dx/dt, vz=dz/dt;
+      const ax=(lastVX-vx)/dt, az=(lastVZ-vz)/dt;
+      const side=T.MathUtils.clamp(ax*Math.cos(yaw)-az*Math.sin(yaw),-4,4);
+      const back=T.MathUtils.clamp(ax*Math.sin(yaw)+az*Math.cos(yaw),-4,4);
+      figure.group.userData.advanceHair(distance < 3 ? dt : 1,
+        sway*1.6 + side/42, weight*(0.012+0.038*run) + back/30);
+      lastVX=distance<3 ? vx : 0;
+      lastVZ=distance<3 ? vz : 0;
+    }
+    figure.group.userData.hemSwing = Math.abs(hemSwing)<0.002 ? 0 : T.MathUtils.clamp(hemSwing,-1,1);
+    previousDrop = drop;
+    figure.group.userData.chestLift = Math.abs(lift) < 0.00005 ? 0 : lift;
+    if (weight<0.001) return;
     const swing = Math.sin(Math.PI*stance-phase)*weight;
     torso.position.y -= drop;
     torso.position.x += sway;

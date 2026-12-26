@@ -37,11 +37,11 @@ const CSS = `
   background:radial-gradient(ellipse at 30% 20%, rgba(18,28,38,.55), rgba(4,6,8,.82));
   backdrop-filter:blur(10px) saturate(.8); -webkit-backdrop-filter:blur(10px) saturate(.8);
   font:500 15px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:#eef2f5; }
-.amenu .page { display:none; flex-direction:column; align-items:stretch; width:min(720px,94vw); max-height:90vh;
+.amenu .page { display:none; flex-direction:column; align-items:stretch; width:min(720px,94%); max-height:90%;
   background:rgba(14,18,22,.78); border:1px solid rgba(255,255,255,.08); border-radius:14px;
   box-shadow:0 24px 60px rgba(0,0,0,.55); padding:26px 28px 22px; box-sizing:border-box; }
 .amenu.character { background:none; backdrop-filter:none; -webkit-backdrop-filter:none; justify-content:flex-end; }
-.amenu.character .page { width:min(46vw,455px); margin-right:3vw; }
+.amenu.character .page { width:min(46%,455px); margin-right:3%; }
 .amenu.character .btn { font-size:clamp(11px,1.6vw,15px); }
 .amenu .page.on { display:flex; }
 .amenu h1 { margin:0 0 4px; font-size:30px; font-weight:800; letter-spacing:.02em; }
@@ -237,6 +237,10 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
   return {
     model,
     isOpen: model.isOpen,
+    scrollPage(travel: number) {
+      const page = root.querySelector<HTMLElement>(".scroll");
+      if (page) page.scrollTop += travel * page.clientHeight;
+    },
     open: () => model.open(),
     close: () => model.close(),
     /** Escape or B: back a page, or out of the menu from the main page. */

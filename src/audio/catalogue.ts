@@ -87,6 +87,7 @@ export const SOUNDS = {
   cash: shot(1, 0.3),
   star: shot(1, 0.35),
   wasted: shot(1, 0.6),
+  timber: shot(3, 0.86, 6, 155),
 } satisfies Record<string, Sound>;
 
 export type SoundName = keyof typeof SOUNDS;

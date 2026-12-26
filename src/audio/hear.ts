@@ -3,6 +3,7 @@
  * car, the traffic, the trains, the weather) and this makes of them what's to be heard. So neither decides anything
  * about the sound for itself.
  */
+import { engineCount } from "../air/birds";
 import type { Aircraft } from "../air/flight";
 import type { AircraftKind } from "../air/types";
 import type { Boat } from "../boats/boat";
@@ -22,6 +23,8 @@ export type HearState = {
   /** The settings, 0 to 1: everything, and the weather and wildlife besides. */
   volume: number;
   ambience: number;
+  engines?: number;
+  effects?: number;
   /** The building you're in, a pub or not. */
   indoors?: { pub?: unknown };
   grounded: boolean;
@@ -61,6 +64,7 @@ export type HearState = {
 };
 
 /** The weather, the sea and what lives about: turned down on its own. */
+const ENGINES = new Set<SoundName>(["engine-idle", "engine-mid", "engine-high", "moto", "diesel", "prop", "jet", "rotor", "ignition"]);
 const AMBIENT = new Set<SoundName>(["wind", "rain", "rain-roof", "sea", "thunder", "bird", "gull", "owl", "sheep", "babble"]);
 /** Quicker than this (m/s) you didn't go there on your feet; further than this in a step (m) you were put there. */
 const CARRIED = 90, PUT = 15, PUT_FLYING = 250;
@@ -89,7 +93,7 @@ export function createHearing(o: { max?: number; rand?: () => number } = {}) {
     }
     if (s.mode === "pilot" && s.plane) {
       const p = s.plane;
-      return { x: p.x, y: p.y, z: p.z, speed: p.speed, throttle: p.throttle, kind: p.kind === "light" ? "prop" : "jet", airborne: !p.grounded, road: true, boosting: p.boosting, damage: p.wrecked ? 100 : 0 };
+      return { x: p.x, y: p.y, z: p.z, speed: p.speed, throttle: p.throttle * (1 - (p.failed ?? 0) / engineCount(p)), kind: p.kind === "light" ? "prop" : "jet", airborne: !p.grounded, road: true, boosting: p.boosting, damage: p.wrecked || (p.failed ?? 0) >= engineCount(p) ? 100 : 0 };
     }
     if (s.mode !== "drive" || !s.car) return undefined;
     const c = s.car, kind = s.carKind && CAR_KINDS[s.carKind] ? s.carKind : "hatchback";
@@ -160,7 +164,11 @@ export function createHearing(o: { max?: number; rand?: () => number } = {}) {
         },
         dt,
       );
-      for (const v of voices) v.gain *= LOUDER * s.volume * (AMBIENT.has(TAKES[v.take].name) ? s.ambience : 1);
+      for (const v of voices) {
+        const name = TAKES[v.take].name;
+        const level = AMBIENT.has(name) ? s.ambience : ENGINES.has(name) ? s.engines ?? 1 : s.effects ?? 1;
+        v.gain *= LOUDER * s.volume * level;
+      }
       return voices.filter((v) => v.gain > 0.0012);
     },
   };

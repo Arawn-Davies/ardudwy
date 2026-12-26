@@ -7,7 +7,7 @@ import { CROSSING, FLIGHT_KEY, cloudsAt, crossingAt, flightOn } from "../region/
 
 function canvas() {
   const c = document.createElement("canvas");
-  c.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:1000;pointer-events:none";
+  c.style.cssText = "position:fixed;inset:0;width:100%;height:100%;z-index:1000;pointer-events:none";
   document.body.appendChild(c);
   return c;
 }
@@ -95,7 +95,7 @@ function drawScene(g: CanvasRenderingContext2D, w: number, h: number, t: number,
     g.fill();
   }
   // your aircraft, small, heading the way you're going, rocking gently
-  const s = Math.max(1, h / 720);
+  const s = Math.max(1, h / 720) * (Number(document.documentElement.style.getPropertyValue("--hud-scale")) || 1);
   g.save();
   g.translate(w / 2, h * 0.42 + Math.sin(t * 1.3) * 6 * s);
   g.scale(dir * s, s);

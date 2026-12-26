@@ -8,6 +8,8 @@ export type GodWeather = "any" | "clear" | "cloudy" | "rain" | "fog" | "snow" | 
 export type GodState = {
   /** The master switch: none of the rest applies while it's off. */
   on: boolean;
+  superJump: boolean;
+  moonGravity: boolean;
   /** Health never falls. */
   infiniteHealth: boolean;
   /** Sanity never falls. */
@@ -23,6 +25,7 @@ export type GodState = {
   noCarDamage: boolean;
   /** The nitrous tank never runs down, in anything you drive or fly. */
   infiniteNitrous: boolean;
+  infiniteFuel: boolean;
   /** Game time runs at this many times its usual pace; 0 stops the clock. */
   timeScale: number;
   /** Walking and running speed, times. */
@@ -39,6 +42,8 @@ export type GodState = {
 
 export const GOD_DEFAULTS: GodState = {
   on: false,
+  superJump: false,
+  moonGravity: false,
   infiniteHealth: true, // (God Mode on means nothing kills you, unless you turn this off)
   infiniteSanity: false,
   infiniteMoney: false,
@@ -47,6 +52,7 @@ export const GOD_DEFAULTS: GodState = {
   wantedLock: -1,
   noCarDamage: false,
   infiniteNitrous: false,
+  infiniteFuel: false,
   timeScale: 1,
   walkPace: 1,
   flySpeed: 1,
@@ -64,7 +70,7 @@ export const LIMITS = {
   wantedLock: [-1, 5],
 } as const;
 
-const WEATHERS: GodWeather[] = ["any", "clear", "cloudy", "rain", "fog", "snow", "thunderstorm"];
+export const WEATHERS: GodWeather[] = ["any", "clear", "cloudy", "rain", "fog", "snow", "thunderstorm"];
 
 /** Where God Mode's switches are kept. */
 export const GOD_KEY = "ardudwy-god";
@@ -85,6 +91,8 @@ export function parseGod(text: string | null): GodState {
   };
   return {
     on: flag("on"),
+    superJump: flag("superJump"),
+    moonGravity: flag("moonGravity"),
     infiniteHealth: flag("infiniteHealth"),
     infiniteSanity: flag("infiniteSanity"),
     infiniteMoney: flag("infiniteMoney"),
@@ -93,6 +101,7 @@ export function parseGod(text: string | null): GodState {
     wantedLock: Math.round(num("wantedLock")),
     noCarDamage: flag("noCarDamage"),
     infiniteNitrous: flag("infiniteNitrous"),
+    infiniteFuel: flag("infiniteFuel"),
     timeScale: num("timeScale"),
     walkPace: num("walkPace"),
     flySpeed: num("flySpeed"),

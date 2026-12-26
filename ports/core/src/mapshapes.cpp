@@ -164,7 +164,29 @@ void MapShapes::letGo(Entry& e) {
   glDeleteVertexArrays(1, &e.fills);
   glDeleteVertexArrays(1, &e.lines);
   e.vbo = e.fills = e.lines = 0;
+  std::vector<int16_t>().swap(e.woods);
+  std::vector<int16_t>().swap(e.bare);
   held_--;
+}
+
+// The same woodland triangles as the corner map. Never read a cell for wildlife.
+bool MapShapes::wooded(float x, float z, bool bare) const {
+  if (levels_.empty()) return false;
+  const Level& l = levels_.front();
+  const int cx = int(std::floor(x/l.cell)), cz = int(std::floor(z/l.cell));
+  const float u = (x/l.cell - cx - 0.5f)*16384, v = (z/l.cell - cz - 0.5f)*16384;
+  const auto [first, end] = l.cells.equal_range(key(cx,cz));
+  for (auto it=first; it!=end; ++it) {
+    const auto& pts = bare ? it->second.bare : it->second.woods;
+    for (size_t i=0; i+5<pts.size(); i+=6) {
+      const auto edge = [&](size_t a, size_t b) {
+        return (pts[b]-pts[a])*(v-pts[a+1]) - (pts[b+1]-pts[a+1])*(u-pts[a]);
+      };
+      const float a=edge(i,i+2), b=edge(i+2,i+4), c=edge(i+4,i);
+      if ((a>0 && b>0 && c>0) || (a<0 && b<0 && c<0)) return true;
+    }
+  }
+  return false;
 }
 
 void MapShapes::read(Entry& e) {
@@ -189,6 +211,15 @@ void MapShapes::read(Entry& e) {
     std::printf("map: a cell of map-shapes.bin can't be read (%d, %d)\n", e.cx, e.cz);
     std::fill(std::begin(e.fillAt), std::end(e.fillAt), 0u);
     std::fill(std::begin(e.lineAt), std::end(e.lineAt), 0u);
+  }
+  if (good) {
+    const auto* vertices = reinterpret_cast<const int16_t*>(b.data() + head);
+    // Exclude sand, water and airfield pavement from nearby grass.
+    if (e.fillAt[3] <= e.fillAt[6] && e.fillAt[6] <= e.fillAt[FILLS])
+      e.bare.assign(vertices + 2 * e.fillAt[3], vertices + 2 * e.fillAt[6]);
+    // FILLS.woods (mapVector.ts), quantised pairs of coordinates.
+    if (e.fillAt[2] <= e.fillAt[3] && e.fillAt[3] <= e.fillAt[FILLS])
+      e.woods.assign(vertices + 2 * e.fillAt[2], vertices + 2 * e.fillAt[3]);
   }
   glGenBuffers(1, &e.vbo);
   glBindBuffer(GL_ARRAY_BUFFER, e.vbo);

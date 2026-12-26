@@ -126,7 +126,7 @@ test("it faces outwards all round, and is only shaped again when the pose change
   let wrong = 0;
   for (let t = 0; t < index.count; t += 3) {
     const [i, j, k] = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
-    if (Math.max(i, j, k) >= p.count - 112) continue; // (the hem, turned under)
+    if (Math.max(i, j, k) >= g.userData.hemStart) continue; // (the hem, turned under)
     a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, j); c.fromBufferAttribute(p, k);
     m.fromBufferAttribute(n, i);
     if (b.sub(a).cross(c.sub(a)).dot(m) < 0) wrong++;
@@ -143,4 +143,20 @@ test("changing out of it takes it off", () => {
   const figure = outfit("Mini dress", "Mini skirt");
   dressFigures({ ...defaults, sex: "Female" }, figure.group);
   expect(skirtOf(figure)).toBeUndefined();
+});
+
+test("loose hems sway below a fixed waist and stop updating at rest", () => {
+  const figure = outfit("Ribbed crop", "Pleated skirt");
+  drape(figure);
+  const p = skirtOf(figure).geometry.attributes.position;
+  const rest = p.array.slice();
+  figure.group.userData.hemSwing = 0.6;
+  expect(drape(figure)).toBe(true);
+  expect(p.getX(0)).toBe(rest[0]);
+  expect(p.array.some((v,i) => Math.abs(v-rest[i]) > 0.009)).toBe(true);
+  figure.group.userData.hemSwing = 0;
+  expect(drape(figure)).toBe(true);
+  // Tinting translates the initial float32 mesh to hip height and back.
+  expect(p.array.every((v,i) => Math.abs(v-rest[i]) < 1e-6)).toBe(true);
+  expect(drape(figure)).toBe(false);
 });

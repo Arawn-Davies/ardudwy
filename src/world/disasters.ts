@@ -6,7 +6,7 @@
 
 export const DISASTER_CHANCE = 0.01;
 export type DisasterKind = "surge" | "earthquake" | "gale";
-export type Disaster = { kind: DisasterKind; start: number; length: number };
+export type Disaster = { kind: DisasterKind; start: number; length: number; magnitude?: number };
 
 const LENGTHS: Record<DisasterKind, number> = { surge: 90, earthquake: 3, gale: 120 };
 
@@ -34,7 +34,7 @@ export type DisasterNow = { floodRise: number; quake: number; lightning: boolean
  * gale brings rain and gusts that shove the car and lightning, an earthquake shakes everything, knocks the
  * car about and frays your nerves). Shared by the web game and the native ports.
  */
-export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?: () => void }) {
+export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?: (magnitude: number) => void }) {
   let disaster: Disaster | undefined;
   let hour = -1;
   /** Start one: false if one's already on (it says so). */
@@ -46,7 +46,7 @@ export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?
       return false;
     }
     disaster = { ...d, length: d.length || { surge: 90, earthquake: 3, gale: 120 }[d.kind] };
-    if (d.kind === "earthquake") o.quakeStarts?.(); // everyone runs
+    if (d.kind === "earthquake") o.quakeStarts?.(d.magnitude ?? 6); // everyone runs
     o.say(
       d.kind === "surge"
         ? "STORM SURGE: get to high ground"
@@ -98,11 +98,17 @@ export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?
         if (rand() < dt * 0.25 * I) out.lightning = true;
       }
       if (disaster?.kind === "earthquake" && I > 0) {
-        out.quake = 0.35 * I;
-        if (w.car) w.car.damage = Math.min(99, w.car.damage + dt * 4 * I);
-        w.habit.sanity = Math.max(0, w.habit.sanity - dt * 1.5 * I);
+        const shaking = I * ((disaster.magnitude ?? 6) / 6) ** 2;
+        out.quake = 0.35 * shaking;
+        if (w.car) w.car.damage = Math.min(99, w.car.damage + dt * 4 * shaking);
+        w.habit.sanity = Math.max(0, w.habit.sanity - dt * 1.5 * shaking);
       }
       return out;
     },
   };
+}
+
+/** Local gameplay impulse. Light tremors shake the camera without wrecking the street. */
+export function quakeForce(magnitude: number, distance: number) {
+  return Math.max(0, (magnitude - 3) * 4 - distance * 0.3);
 }

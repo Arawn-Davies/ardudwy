@@ -3,7 +3,7 @@ import { appearanceFrom, type Appearance } from "./npc/appearance";
 import { DEFAULT_REGION, PACKS } from "./region/active";
 import { SUBSTANCE_IDS } from "./items/substances";
 
-export type SavedCar = { x: number; z: number; heading: number; speed: number; damage?: number };
+export type SavedCar = { x: number; z: number; heading: number; speed: number; damage?: number; fuel?: number };
 
 /** What is kept between visits, in the browser's local storage: one game, whichever region you're in. */
 export type SaveState = {
@@ -36,6 +36,8 @@ export type SaveState = {
   ammo?: Record<string, { mag: number; spare: number }>;
   /** Wearing the jetpack. */
   jetpack?: boolean;
+  jetFuel?: number;
+  jetNitrous?: number;
   /** The date, as days since 1 January 1970. */
   day?: number;
   /** Game time, minutes past midnight. */
@@ -45,7 +47,7 @@ export type SaveState = {
   /** Saved while down (the Wasted screen up): you come round at a health centre, not where you fell. */
   down?: boolean;
   /** Saved in a boat: which mooring's boat (boats/moorings.json), and where it lay. */
-  boat?: { mooring: number; x: number; z: number; heading: number };
+  boat?: { mooring: number; x: number; z: number; heading: number; fuel?: number };
 };
 
 /** Where games were kept when each region had its own (localStorage, or a file natively). One of them goes on as the
@@ -72,9 +74,10 @@ const point = (v: unknown, keys: string[]) =>
   typeof v === "object" && v !== null && keys.every((k) => finite((v as Record<string, unknown>)[k]));
 
 const isRegion = (v: unknown): v is string => typeof v === "string" && Object.hasOwn(PACKS, v);
-const readCar = (c: { x: number; z: number; heading: number; speed: number; damage?: unknown }): SavedCar => ({
+const readCar = (c: { x: number; z: number; heading: number; speed: number; damage?: unknown; fuel?: unknown }): SavedCar => ({
   x: c.x, z: c.z, heading: c.heading,
   speed: Math.max(-20, Math.min(80, c.speed)), // no car goes faster
+  ...(finite(c.fuel) ? { fuel: Math.max(0,Math.min(1,c.fuel)) } : {}),
   ...(finite(c.damage) ? { damage: Math.max(0, Math.min(100, c.damage)) } : {}), // a wreck stays a wreck
 });
 
@@ -111,8 +114,8 @@ export function parseSave(text: string | null): SaveState | undefined {
   if (o.garage) s.garage = readGarage(o.garage as Garage);
   if (o.appearance) s.appearance = appearanceFrom(o.appearance);
   if (point(o.boat, ["mooring", "x", "z", "heading"])) {
-    const b = o.boat as { mooring: number; x: number; z: number; heading: number };
-    s.boat = { mooring: Math.trunc(b.mooring), x: b.x, z: b.z, heading: b.heading }; // (a damaged one: left out, the rest loads)
+    const b = o.boat as { mooring: number; x: number; z: number; heading: number; fuel?: number };
+    s.boat = { mooring: Math.trunc(b.mooring), x: b.x, z: b.z, heading: b.heading, ...(finite(b.fuel)?{fuel:Math.max(0,Math.min(1,b.fuel))}:{}) }; // (a damaged one: left out, the rest loads)
   }
   if (o.car !== undefined) s.car = readCar(o.car as SavedCar);
   if (o.ammo && typeof o.ammo === "object") {
@@ -127,6 +130,8 @@ export function parseSave(text: string | null): SaveState | undefined {
   if (finite(o.minutes)) s.minutes = ((o.minutes % 1440) + 1440) % 1440;
   if (o.weather === "clear" || o.weather === "cloudy" || o.weather === "rain" || o.weather === "fog" || o.weather === "snow" || o.weather === "thunderstorm") s.weather = o.weather;
   if (o.down === true) s.down = true;
+  if (finite(o.jetFuel)) s.jetFuel = Math.max(0, Math.min(1, o.jetFuel));
+  if (finite(o.jetNitrous)) s.jetNitrous = Math.max(0, Math.min(1, o.jetNitrous));
   if (o.jetpack === true) s.jetpack = true;
   if (finite(o.cash)) s.cash = Math.max(0, Math.round(o.cash * 100) / 100); // to the penny: drinks cost £4.20
   if (finite(o.sanity)) s.sanity = Math.min(100, Math.max(1, o.sanity));

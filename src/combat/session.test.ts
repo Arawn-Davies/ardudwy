@@ -142,6 +142,7 @@ test("each weapon has its sound: a blast is one bang, not eight; an empty gun cl
   combat.reload(71);
   expect(sounds).toEqual(["reload"]);
   // every round gone
+  combat.setInvincible(true); // Keep the shooter alive through the response while exhausting the magazine.
   combat.give("flare_gun");
   combat.equip("flare_gun");
   for (let t = 100; t < 400; t += 5) (combat.update(0.1, t), combat.attack(t));
@@ -152,4 +153,29 @@ test("a swing is heard whether or not it lands, and a blow when it does", () => 
   const { combat, sounds } = setup();
   combat.attack(10);
   expect(sounds).toEqual(["swing"]);
+});
+
+test("RAF bases have mixed patrols, reinforcements and a search radius on alert",()=>{
+  const actors:Actor[]=[];
+  const base = {x:0,z:0,kind:"aerodrome",name:"RAF Test"};
+  const me = {x:0,y:0,z:0};
+  const combat=createCombat({
+    scene:new THREE.Scene(),camera:new THREE.PerspectiveCamera(),actors,graph,
+    crowd:{capacity:14,dress(){}},groundHeight:()=>0,obstacles:()=>undefined,
+    controls:{mode:()=>"walk",player:()=>me,heading:()=>0,car:()=>undefined,respawn(){}},
+    bases:()=>[base],respawnAt:()=>({...me,name:"Town"}),message(){}
+  });
+  combat.update(.01,0);
+  expect(actors.filter(a=>a.service==="raf")).toHaveLength(2);
+  expect(actors.filter(a=>a.service==="army")).toHaveLength(2);
+  expect(combat.radar()).toHaveLength(0);
+  combat.setWanted(5);
+  combat.update(.01,1);
+  expect(actors.filter(a=>a.service==="army").length).toBeGreaterThan(2);
+  expect(combat.radar().some(m=>m.shape==="search")).toBe(true);
+  combat.setWanted(0);
+  me.x=1000;
+  combat.update(.01,2);
+  expect(actors).toHaveLength(0);
+  expect(combat.radar()).toHaveLength(0);
 });

@@ -112,12 +112,12 @@ export function gardens(parent:T.Object3D, rows:GardenRow[], ground:Ground, read
     if(!blocks.has(key)) blocks.set(key,{x,z,plots:[]});
     blocks.get(key)!.plots.push(row);
   }
-  return (x:number,z:number)=>{
-    let next:Block|undefined, nearest=270**2;
+  return (x:number,z:number,distance=1)=>{
+    let next:Block|undefined, nearest=(270*distance)**2;
     for(const block of blocks.values()) {
       const d=(block.x-x)**2+(block.z-z)**2;
       if(block.mesh) {
-        if(d>350**2) {
+        if(d>(270*distance+80)**2) {
           parent.remove(block.mesh);
           block.mesh.geometry.dispose();
           block.mesh.material.dispose();

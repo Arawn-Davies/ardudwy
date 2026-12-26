@@ -87,6 +87,7 @@ export function createWastedScreen() {
       const t = (performance.now() - started) / 1000;
       return t < SLOW + DARK ? 0.2 : 1;
     },
+    down: () => started >= 0 && !done,
     active: () => started >= 0,
   };
 }

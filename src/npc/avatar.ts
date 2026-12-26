@@ -1,4 +1,4 @@
-import { locks } from "./locks";
+import { locks, drapedHair, looseStyle, tiedStyle } from "./locks";
 import { portraitMesh } from "./portraitMesh";
 import { closeDetail } from "../render/closeDetail";
 import * as T from "three";
@@ -12,7 +12,48 @@ import { buildSkirt } from "./skirt";
 type G = T.BufferGeometry;
 type Ring = [y: number, width: number, depth: number, z?: number];
 
-function portrait(a: Appearance, cabin = false) {
+function ties(a:Appearance) {
+  if (a.hair==="Twin braids") return [-1,1].map(side=>({x:side*0.064,y:0.102,z:0.091}));
+  return [{x:0,y:a.hair==="Low ponytail"?0.073:a.hat==="None"?0.154:0.113,z:0.126}];
+}
+
+function tiedLengths(a:Appearance, cabin=false) {
+  const braided=a.hair==="Plait" || a.hair==="Twin braids", twin=a.hair==="Twin braids";
+  const parts:G[]=[];
+  for (const tie of ties(a)) {
+    const bundles=cabin ? 1 : braided ? 3 : 9;
+    for (let k=0;k<bundles;k++) {
+      const phase=2*Math.PI*k/bundles;
+      const path=Array.from({length:37},(_,i)=>{
+        const t=i/36, theta=phase+t*(braided?Math.PI*8:2.1);
+        const spread=(twin?0.011:0.019)*(1-0.54*t);
+        const arc=1-Math.exp(-6*t);
+        return new T.Vector3(
+          tie.x*(1+0.57*arc)+spread*Math.sin(theta)+0.009*Math.sin(t*7),
+          tie.y-t*(a.hair==="Low ponytail"?0.264:0.316)+(braided?0:0.019*t*Math.sin(phase)),
+          tie.z+(0.194-tie.z)*arc+spread*(braided?0.52*Math.sin(theta*2):Math.cos(theta)));
+      });
+      const steps=cabin?12:braided?54:26, sides=cabin?6:8;
+      const tube=new T.TubeGeometry(new T.CatmullRomCurve3(path),steps,
+        cabin?0.026:twin?0.013:braided?0.021:0.014,sides,false);
+      const p=tube.attributes.position;
+      for (let row=0;row<=steps;row++) {
+        const t=row/steps, centre=tube.parameters.path.getPointAt(t);
+        const taper=(1-0.45*t)*(1-T.MathUtils.smoothstep(t,0.88,1));
+        for (let col=0;col<=sides;col++) {
+          const i=row*(sides+1)+col;
+          p.setXYZ(i,centre.x+(p.getX(i)-centre.x)*taper,centre.y+(p.getY(i)-centre.y)*taper,
+            centre.z+(p.getZ(i)-centre.z)*taper);
+        }
+      }
+      tube.computeVertexNormals();
+      parts.push(tint(tube,hairDyes[a.dye],0.14));
+    }
+  }
+  return mergeGeometries(parts);
+}
+
+function portrait(a: Appearance, cabin = false, crown?: G[]) {
   const skin = tones[a.skin], dye = hairDyes[a.dye], female = a.sex === "Female";
   const jaw = (female ? 0.88 : 1) * (a.face === "Angular" ? 1.13 : a.face === "Oval" ? 0.94 : 1);
   const lip = new T.Color(skin).lerp(new T.Color(0x923e40),female?0.58:0.42).getHex();
@@ -24,6 +65,15 @@ function portrait(a: Appearance, cabin = false) {
       const y=p.getY(i);
       const taper = (1-T.MathUtils.smoothstep(y,0.042,0.112))*T.MathUtils.smoothstep(overNeck(y,p.getZ(i)),0.015,0.045);
       p.setX(i,p.getX(i)*(1+(jaw/(female?0.88:1)-1)*taper));
+      // Lift the corners with the surrounding cheek, keeping the lip seam closed.
+      const x = Math.abs(p.getX(i)), z = p.getZ(i);
+      if (z < -0.04 && y < 0.14) {
+        const corner = Math.exp(-(((x-0.022)/0.014)**2 + ((y-(female?0.064:0.057))/0.016)**2));
+        const cheek = Math.exp(-(((x-0.038)/0.021)**2 + ((y-0.092)/0.023)**2));
+        const front = T.MathUtils.smoothstep(-z,0.04,0.072);
+        p.setY(i,y+front*(0.0036*corner+0.0014*cheek));
+        p.setX(i,p.getX(i)*(1+0.042*corner*front));
+      }
       // Trim the hidden skull to fit beneath the close-cut scalp.
       if (a.hair !== "Bald" && y>0.108) {
         const back = T.MathUtils.smoothstep(p.getZ(i),-0.027,0.032);
@@ -145,8 +195,11 @@ function portrait(a: Appearance, cabin = false) {
     beard.computeVertexNormals();
     add(beard,a.beard === "Beard" ? dye : new T.Color(skin).lerp(new T.Color(dye),0.44).getHex());
   }
+  const hairStart = parts.length;
   if (a.hair !== "Bald") {
-    if (!cabin) parts.push(locks(a.hair,dye,female));
+    if (!cabin) {
+      if (!looseStyle(a.hair)) parts.push(locks(a.hair,dye,female));
+    }
     else {
       const scalp = hair();
       // Tuck the lower edge of the hair into the temples and nape.
@@ -175,14 +228,9 @@ function portrait(a: Appearance, cabin = false) {
     if (a.hair === "Fade") {
       add(oval(0,0.233,0.002,0.095,0.054,0.103,16),dye);
     }
-    if (a.hair === "Ponytail" || a.hair === "Plait") {
-      const tie = a.hat === "None" ? 0.154 : 0.113;
-      add(oval(0,tie,0.132,0.038,0.018,0.036),fabric[a.accent]);
-      for (let i=0;i<10;i++) {
-        const r = 0.034-i*0.0018;
-        const x = a.hair === "Plait" ? (i%2?1:-1)*r*0.48 : 0.012*Math.sin(i*0.5);
-        parts.push(tint(oval(x,tie-0.015-i*0.029,0.144+0.006*i,r,r*1.7,r),dye,0.25));
-      }
+    if (tiedStyle(a.hair)) {
+      for (const {x,y,z} of ties(a)) add(oval(x,y,z,x?0.026:0.037,0.014,x?0.024:0.035),fabric[a.accent]);
+      if (cabin) parts.push(tiedLengths(a,true));
     }
     if (a.hat === "None" && a.hair === "Centre part") {
       for (const side of [-1,1]) for (let i=0;i<6;i++)
@@ -212,12 +260,13 @@ function portrait(a: Appearance, cabin = false) {
       bun.computeVertexNormals();
       parts.push(tint(bun,dye,0.24));
     }
-    if (cabin && (a.hair === "Bob" || a.hair === "Long")) {
-      const h = a.hair === "Bob" ? 0.09 : 0.18;
+    if (cabin && looseStyle(a.hair)) {
+      const h = a.hair.includes("ob") ? 0.09 : 0.18;
       parts.push(tint(oval(0,0.18-h,0.076,0.113,h+0.038,0.072,14),dye,0.26));
       for (const side of [-1,1]) parts.push(tint(oval(side*0.089,0.177-h*0.8,0,0.028,h,0.077,10),dye,0.22));
     }
   }
+  if (crown) crown.push(...parts.splice(hairStart));
   if (a.hat !== "None") {
     add(loft([[0.171,0.115,0.13],[0.194,0.117,0.133],[0.266,0.101,0.108],[0.292,0.058,0.062],[0.296,0,0]],20),fabric[a.accent]);
     if (a.hat === "Beanie") add(loft([[0.166,0.114,0.132],[0.17,0.122,0.14],[0.206,0.122,0.14],[0.21,0.114,0.131]],20),fabric[a.accent]);
@@ -256,11 +305,23 @@ function weld(face: G, form: Form) {
   // how high the join is, all round it
   const middle = ring.reduce((s,k) => s+skin[3*k+2],0)/ring.length, turn = (x: number, z: number) => Math.atan2(x,z-middle);
   const round = ring.map(k => [turn(skin[3*k],skin[3*k+2]),skin[3*k+1]-NECK]).sort((a,b) => a[0]-b[0]);
+  // Pair each body vertex with a distinct face vertex. Independent
+  // nearest-neighbour lookups used to collapse adjacent edges on turns.
+  const matched = new Map<number,number>();
+  for (const k of ring) {
+    let best=Infinity, id=-1;
+    for (let i=0;i<p.count;i++) {
+      if (p.getY(i)>0.14 || matched.has(i)) continue;
+      const d=(p.getX(i)-skin[3*k])**2+(p.getY(i)+NECK-skin[3*k+1])**2+(p.getZ(i)-skin[3*k+2])**2;
+      if (d<best) { best=d; id=i; }
+    }
+    if (id>=0 && best<0.009**2) matched.set(id,k);
+  }
   const under = new Uint8Array(p.count);
   for (let i=0;i<p.count;i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    if (overNeck(y,z)>0.04) continue;
-    const on = ring.find(k => (x-skin[3*k])**2+(y+NECK-skin[3*k+1])**2+(z-skin[3*k+2])**2<0.0035**2);
+    const on = matched.get(i);
+    if (on === undefined && overNeck(y,z)>0.04) continue;
     if (on !== undefined) {
       p.setXYZ(i,skin[3*on],skin[3*on+1]-NECK,skin[3*on+2]);
       n.setXYZ(i,normal[3*on],normal[3*on+1],normal[3*on+2]);
@@ -271,7 +332,30 @@ function weld(face: G, form: Form) {
   }
   const index = face.index!.array, kept: number[] = [];
   for (let i=0;i<index.length;i+=3) if (!under[index[i]] && !under[index[i+1]] && !under[index[i+2]]) kept.push(index[i],index[i+1],index[i+2]);
-  face.setIndex(kept);
+  // Close mismatched edge subdivisions with a short inward return.
+  const extra:number[] = [], inset=new Map<number,number>();
+  const inner = (i:number) => {
+    if (!inset.has(i)) inset.set(i,p.count+inset.size);
+    return inset.get(i)!;
+  };
+  const edges=rim(Uint32Array.from(kept));
+  for (let i=0;i<edges.length;i+=2) {
+    const a=edges[i], b=edges[i+1];
+    if (overNeck(p.getY(a),p.getZ(a))>0.025 || overNeck(p.getY(b),p.getZ(b))>0.025) continue;
+    extra.push(b,a,inner(a),b,inner(a),inner(b));
+  }
+  for (const key of ["position","normal","color"]) {
+    const attr=face.getAttribute(key), array=new Float32Array(3*(p.count+inset.size));
+    array.set(attr.array);
+    inset.forEach((j,i)=>{
+      const pos=key==="position";
+      array[3*j]=attr.getX(i)*(pos?0.88:1);
+      array[3*j+1]=attr.getY(i)-(pos?0.009:0);
+      array[3*j+2]=pos?middle+(attr.getZ(i)-middle)*0.88:attr.getZ(i);
+    });
+    face.setAttribute(key,new T.BufferAttribute(array,3));
+  }
+  face.setIndex(kept.concat(extra));
 }
 const rims = new WeakMap<Form, number[]>();
 const NECK = 1.52; // (the head's joint, human.ts)
@@ -296,13 +380,16 @@ function put(group: T.Group, worn: Worn, materials: Record<keyof typeof BY_KIND,
   const bones = Array.from({length:BONE_COUNT},() => { const b = new T.Bone(); b.matrixWorldAutoUpdate = b.matrixAutoUpdate = false; return b; });
   const skeleton = new T.Skeleton(bones,bones.map(() => new T.Matrix4()));
   const joints = group.userData.joints as T.Object3D[], last = new Float32Array(joints.length*6).fill(NaN);
+  let lastLift = 0;
   const bent = { matrices: new Float32Array(16*BONE_COUNT), version: 0, pose: () => {
     let moved = false;
     joints.forEach(({position:p,rotation:q},k) => {
       const now = [p.x,p.y,p.z,q.x,q.y,q.z];
       for (let i=0;i<6;i++) if (!(Math.abs(last[6*k+i]-now[i])<1e-5)) { last[6*k+i] = now[i]; moved = true; }
     });
-    if (!moved) return;
+    const lift = group.userData.chestLift ?? 0;
+    if (!moved && lift === lastLift) return;
+    lastLift = lift;
     boneMatrices(group,bent.matrices);
     bones.forEach((b,k) => b.matrixWorld.fromArray(bent.matrices,16*k));
     bent.version++;
@@ -328,7 +415,7 @@ function put(group: T.Group, worn: Worn, materials: Record<keyof typeof BY_KIND,
     const limbs = legs.map(joint => ({ position: new T.Vector3(), rotation: joint.rotation }));
     const drape = () => {
       legs.forEach((joint,i) => limbs[i].position.subVectors(joint.position,from[i]));
-      return skirt.drape(limbs[0],limbs[1],limbs[2]);
+      return skirt.drape(limbs[0],limbs[1],limbs[2],group.userData.hemSwing);
     };
     // (its weave coloured as it hangs standing, whatever it's doing when it's put on)
     const still = { position: new T.Vector3(), rotation: new T.Euler() };
@@ -343,8 +430,12 @@ function put(group: T.Group, worn: Worn, materials: Record<keyof typeof BY_KIND,
     add(mesh);
     return drape;
   });
-  group.userData.bend = bent.pose; // (the bones alone: natively each skirt's asked for itself, port.ts)
-  group.userData.drape = () => { bent.pose(); for (const drape of hung) drape(); };
+  const pose = () => {
+    bent.pose();
+    group.userData.followHair?.(joints[0],joints[1]);
+  };
+  group.userData.bend = pose; // (the bones alone: natively each skirt's asked for itself, port.ts)
+  group.userData.drape = () => { pose(); for (const drape of hung) drape(); };
   group.userData.drape();
 }
 
@@ -358,11 +449,22 @@ export function dressForWeather(a: Appearance, weather: string, ...groups: T.Gro
   const bodyKey = [a.sex,a.build,a.skin,a.top,a.topColour,a.legs,a.legColour,a.hosiery,
     a.shoes,a.shoeColour,a.shoeTrim,a.accessory,a.accent,weatherLayer(a,weather)].join("/");
   const keepBody = groups.every(group => group.userData.bodyKey === bodyKey);
-  const headKey = [a.sex,a.skin,a.face,a.eyes,a.hair,a.dye,a.hat,a.beard,a.glasses,a.accent].join("/");
+  const headKey = [a.sex,a.build,a.skin,a.face,a.eyes,a.hair,a.dye,a.hat,a.beard,a.glasses,a.accent].join("/");
   const keepHead = groups.every(group => group.getObjectByName("head")?.userData.headKey === headKey);
   if (keepBody && keepHead) return;
   const worn = keepBody ? undefined : wear(a,weather);
-  const parts: Record<string,G> = keepHead ? {} : { head: portrait(a) };
+  const tied = tiedStyle(a.hair);
+  const lengths = !keepHead && tied ? tiedLengths(a) : !keepHead && looseStyle(a.hair)
+    ? locks(a.hair,hairDyes[a.dye],a.sex === "Female",bodyForm(a.sex,a.build),
+        a.face === "Long" ? 1.06 : a.face === "Round" ? 0.97 : 1)
+      .scale(a.face === "Round" ? 1.085 : a.face === "Long" ? 0.94 : 1,
+        a.face === "Long" ? 1.06 : a.face === "Round" ? 0.97 : 1,1)
+    : undefined;
+  const crown:G[]=[];
+  const parts: Record<string,G> = keepHead ? {} : { head: portrait(a,false,lengths ? undefined : crown) };
+  const short = crown.length ? mergeGeometries(crown).scale(
+    a.face==="Round" ? 1.085 : a.face==="Long" ? 0.94 : 1,
+    a.face==="Long" ? 1.06 : a.face==="Round" ? 0.97 : 1,1).translate(0,-0.15,0) : undefined;
   if (worn) Object.assign(parts,{ leftShoe: worn.leftShoe, rightShoe: worn.rightShoe });
   const cloth = new T.MeshStandardMaterial({vertexColors:true, roughness:0.82});
   const skin = new T.MeshStandardMaterial({vertexColors:true, roughness:0.61});
@@ -387,7 +489,48 @@ export function dressForWeather(a: Appearance, weather: string, ...groups: T.Gro
     for (const [name,g] of Object.entries(parts)) {
       const old = group.getObjectByName(name) as T.Mesh;
       const mesh = new T.Mesh(g,name === "head" ? skin : cloth);
-      if (name === "head") mesh.userData.headKey = headKey;
+      if (name === "head") {
+        mesh.userData.headKey = headKey;
+        const oldCrown=old.getObjectByName("crown") as T.Mesh | undefined;
+        if (oldCrown) oldGeometry.add(oldCrown.geometry);
+        const previous = old.getObjectByName("lengths") as T.Mesh | undefined;
+        if (previous) { oldGeometry.add(previous.geometry); (previous as T.SkinnedMesh).skeleton.dispose(); }
+        delete group.userData.followHair;
+        delete group.userData.advanceHair;
+        if (lengths) {
+          const strands = drapedHair(lengths,skin);
+          strands.name = "lengths";
+          strands.castShadow = strands.receiveShadow = true;
+          mesh.add(strands);
+          group.userData.followHair = strands.userData.follow;
+          group.userData.advanceHair = (dt:number,side:number,back:number) =>
+            strands.userData.advance(dt,side,back,group.rotation.y);
+        } else if (short) {
+          const cap=new T.Mesh(short,skin);
+          cap.name="crown";
+          cap.position.y=0.15;
+          cap.castShadow=cap.receiveShadow=true;
+          mesh.add(cap);
+          const compliance = a.hair==="Fade" || a.hair==="Crop" ? 0.002 :
+            a.hair==="Afro" || a.hair==="Curls" ? 0.024 : 0.013;
+          let prior=group.rotation.y+old.parent!.rotation.y, angle=0, velocity=0;
+          group.userData.advanceHair=(dt:number,side:number,back:number)=>{
+            const yaw=group.rotation.y+mesh.parent!.rotation.y;
+            const turn=Math.atan2(Math.sin(yaw-prior),Math.cos(yaw-prior));
+            prior=yaw;
+            if (dt>=0.12) angle=velocity=0;
+            else if (dt>0) {
+              const h=dt/Math.ceil(dt*120);
+              const target=compliance*T.MathUtils.clamp(side*12-turn/dt*0.4,-1,1);
+              for (let i=0;i<Math.ceil(dt*120);i++) {
+                velocity+=((target-angle)*430-velocity*26)*h;
+                angle+=velocity*h;
+              }
+            }
+            cap.rotation.set(-compliance*T.MathUtils.clamp(back*6,-1,1),0,angle);
+          };
+        }
+      }
       mesh.name = name;
       if (old.parent!.name.endsWith("Ankle")) mesh.position.y = -old.parent!.position.y;
       mesh.castShadow = mesh.receiveShadow = true;

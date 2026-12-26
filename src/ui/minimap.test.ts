@@ -99,3 +99,13 @@ test("the map of several regions is as fine as a canvas on a phone can be", asyn
   expect(s).toBeGreaterThan(0.026);
   expect(mapScale(extent, 1)).toBeCloseTo(Math.sqrt(BAKE_PIXELS / ((extent.x1 - extent.x0) * (extent.z1 - extent.z0))), 6);
 });
+
+test("keeps trigger zoom speed independent of frame rate", () => {
+  const zoom = (fps: number) => {
+    let r = 6000;
+    for (let i = 0; i < fps; i++) r = zoomRange(r, 8 / fps);
+    return r;
+  };
+  expect(zoom(30)).toBeCloseTo(zoom(60));
+  expect(zoomRange(zoom(60), -8)).toBeCloseTo(6000);
+});

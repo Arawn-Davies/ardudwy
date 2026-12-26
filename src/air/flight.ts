@@ -1,3 +1,4 @@
+import { powered } from "../game/fuel";
 /**
  * A light aircraft you fly: throttle, pitch, roll and a little rudder. Arcade physics, but honest enough
  * to feel like flying: it needs speed to fly, banks to turn, stalls when slow, and only a gentle,
@@ -6,6 +7,7 @@
 
 import * as THREE from "three";
 import { burnNitrous } from "../player/car";
+import { engineCount } from "./birds";
 import { AIRCRAFT, type AircraftKind } from "./types";
 
 export type Aircraft = {
@@ -28,6 +30,8 @@ export type Aircraft = {
   /** Metres a second, up positive. */
   climb: number;
   /** The nitrous tank, 0 to 1 (unset full), and whether it's burning (car.ts burnNitrous). */
+  fuel?: number;
+  unlimitedFuel?: boolean;
   nitrous?: number;
   boosting?: boolean;
   /** Indestructible (God Mode's "vehicles are indestructible"): it bumps down, stops at a wall, floats. */
@@ -57,6 +61,8 @@ export type Aircraft = {
   fall?: number;
   /** Well and truly stalled: the air's come off its wings, and isn't back till it's faster than it stalled at. */
   stalled?: boolean;
+  caught?: boolean;
+  failed?: number;
   /** Leaning into a turn on the arrow keys, or coming level out of one: quicker about it than the stick let go. */
   leaning?: boolean;
 };
@@ -154,7 +160,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 /** How far a jump jet's nozzles are turned down, 0 (aft) to 1 (straight down); 0 for any other kind. */
 export function nozzlesDown(a: Aircraft): number {
   const t = AIRCRAFT[a.kind ?? "light"];
-  if (!t.hover || (a.grounded && (a.vtol === "jet" || a.throttle < NOZZLES_DOWN))) return 0;
+  if (a.failed || !t.hover || (a.grounded && (a.vtol === "jet" || a.throttle < NOZZLES_DOWN))) return 0;
   // going over to jet mode: most of the way down at a standstill, aft by flying speed
   if (a.vtol === "jet") return a.converting ? clamp(CONVERT_DOWN * (1 - a.speed / t.liftOff), 0, 1) : 0;
   return 1;
@@ -162,18 +168,21 @@ export function nozzlesDown(a: Aircraft): number {
 
 /** Advance `dt` seconds. Returns "takeoff", "landed" or "crash" when one happens. */
 export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground: (x: number, z: number) => number): "takeoff" | "landed" | "crash" | undefined {
-  if (a.wrecked || dt <= 0) return undefined;
+  if (a.wrecked || a.caught || dt <= 0) return undefined;
   const { thrust: THRUST, drag: DRAG, rolling: ROLLING, brake: BRAKE, liftOff: LIFT_OFF, stall: STALL, rollRate: ROLL_RATE, maxRoll: MAX_ROLL, pitchRate: PITCH_RATE, maxPitch: MAX_PITCH, yawRate: YAW_RATE, gear: GEAR, arrowTurn: ARROW_TURN, arrowTilt: ARROW_TILT } =
     AIRCRAFT[a.kind ?? "light"];
   const right = input.turn ?? 0, tilt = input.pitch * PITCH_RATE + (input.tilt ?? 0) * ARROW_TILT;
-  const HOVER = (AIRCRAFT[a.kind ?? "light"].hover ?? 0) * (a.power ?? 1);
+  const remaining = 1 - (a.failed ?? 0) / engineCount(a);
+  const HOVER = remaining * (AIRCRAFT[a.kind ?? "light"].hover ?? 0) * (a.power ?? 1);
   a.throttle = clamp(a.throttle + input.throttle * (!a.grounded && nozzlesDown(a) > 0 ? HOVER_THROTTLE : THROTTLE_RATE) * dt, 0, 1);
+  const fuelled = powered(a,a.throttle || (a.grounded && input.throttle<0 && a.speed<.3 ? .2 : 0),dt,30);
+  if (!fuelled || remaining <= 0) a.throttle = 0;
   // (on the ground the arrow keys point it where you want: from a standstill too, and gently at speed)
   if (a.grounded) a.heading -= right * ARROW_STEER * clamp(Math.abs(a.speed) / 4, 0.35, 1) * Math.min(1, 15 / Math.max(1, Math.abs(a.speed))) * dt;
   // on the ground, stopped with the throttle closed, holding it back backs you up (out of a stand, or
   // round to face the runway); let go and it stops
   if (a.grounded && a.throttle === 0 && (a.speed < 0 || (a.speed < 0.3 && input.throttle < 0))) {
-    a.speed = input.throttle < 0 ? Math.max(-REVERSE, Math.min(0, a.speed) - REVERSE_ACCEL * dt) : Math.min(0, a.speed + 2 * REVERSE_ACCEL * dt);
+    a.speed = remaining > 0 && fuelled && input.throttle < 0 ? Math.max(-REVERSE, Math.min(0, a.speed) - REVERSE_ACCEL * dt) : Math.min(0, a.speed + 2 * REVERSE_ACCEL * dt);
     a.heading += (input.yaw - (Math.abs(input.roll) > HANDS_OFF ? input.roll : 0) * 0.5) * 0.5 * dt * (a.speed / 10);
     a.roll = 0;
     a.pitch = 0;
@@ -193,7 +202,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   // (God Mode's extra power makes it faster, not weightless: the steeper the climb the less of it there is, so any
   // aircraft pulled up far enough still slows, stalls and falls)
   const power = 1 + ((a.power ?? 1) - 1) * (a.grounded || (a.power ?? 1) < 1 ? 1 : a.stalled ? 0 : (1 - Math.max(0, Math.sin(a.pitch))) ** 2);
-  const thrust = a.throttle * (THRUST * power * (1 - down) + HOVER * down * Math.max(0, -Math.sin(a.pitch))) * boost;
+  const thrust = remaining * a.throttle * (THRUST * power * (1 - down) + HOVER * down * Math.max(0, -Math.sin(a.pitch))) * boost;
   // on the ground with the throttle closed, holding it back (S) is the brakes
   const braking = a.grounded && a.throttle === 0 && input.throttle < 0 ? BRAKE : 0;
   // (the gear tucked away: cleaner through the air; hovering, the air holds it back as it would a helicopter)
@@ -236,9 +245,14 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   // down, or nose high, and it holds where it is
   const q = orientation(a, Q);
   // its wings carry its weight by the square of its speed; what they don't carry falls
-  const wing = Math.min(1, (a.speed / STALL) ** 2);
-  if (down > 0 || a.speed > STALL * STALL_OUT) a.stalled = undefined;
-  else if (a.speed < STALL * STALL_DEEP) a.stalled = true;
+  // A loaded turn raises the minimum flying speed. Release back pressure and
+  // unload the wings before pulling out, even when boost has restored speed.
+  const load = Math.min(1.8, 1 / Math.max(0.5, Math.abs(Math.cos(a.roll))));
+  const minimum = STALL * Math.sqrt(load);
+  const wing = Math.min(1, (a.speed / minimum) ** 2);
+  const unloaded = a.pitch < 0.12 && Math.abs(a.roll) < 1.05 && tilt < 0.12;
+  if (down > 0 || (unloaded && a.speed > STALL * STALL_OUT)) a.stalled = undefined;
+  else if (a.speed < minimum * STALL_DEEP) a.stalled = true;
   const lift = down > 0 ? 1 : a.stalled ? wing * 0.5 : wing; // (a jump jet in the hover is on its nozzles instead)
   const stalling = lift < 1;
   // (nothing for the controls to bite on: they can't hold its nose up)

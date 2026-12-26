@@ -58,6 +58,9 @@ class App {
   /** The display's refresh rate (Hz): a frame each refresh is on time, however slow the display. */
   void setRefresh(int hz) { frameBudget_ = 1.f / float(std::clamp(hz, 30, 60)); }
   /** Whether the pause menu is up (the desktops leave the mouse free while it is). */
+  void submitLine(const std::string& line);
+  std::string completeLine(const std::string& line);
+  std::string chatDraft;
   bool menuOpen() const { return menu_.open; }
   /** The large map's up: the mouse is free on it (its pointer drags it round, its wheel zooms). */
   bool searchingMap() const { return bigOpen_ && searchActive_; }
@@ -80,7 +83,7 @@ class App {
    * keeps it up while the other region loads, and that one's App comes down out of it (AppConfig's flight). */
   const Script::Crossing& crossing() const { return crossing_; }
   static void driftCrossing(Script::Crossing& c, float dt, float width);
-  static void drawCrossing(Text& text, const Script::Crossing& crossing, int width, int height);
+  static void drawCrossing(Text& text, const Script::Crossing& crossing, int width, int height, float uiScale = 1.0f);
 
  private:
   struct Drawn {
@@ -198,6 +201,7 @@ class App {
   // In pack order. Recompute the candidate list after moving through its
   // margin. A far terrain range must not force a county-wide sort per frame.
   struct Reach { float x, z, range; int id; };
+  float renderDistance_ = 1.f;
   std::vector<Reach> distances_, candidates_;
   float candidatesX_ = 0, candidatesZ_ = 0, streamedX_ = 0, streamedZ_ = 0;
   bool haveCandidates_ = false;
@@ -219,6 +223,7 @@ class App {
   View view_;
   Sky sky_;
   MenuView menu_;
+  bool uiRT_ = false, uiLT_ = false;
   float menuScroll_ = 0;  // in 720p layout units
   float menuLimit_ = 0;   // how far the page scrolls (0: all of it shows)
   float menuClicks_ = 0;  // the wheel, short of a row, on a page that all shows
@@ -256,6 +261,7 @@ class App {
   std::string consoleOut_;  // what the last console line said back, shown a while
   float consoleFor_ = 0;
   void runConsole(const std::string& line);  // the game is saved every two seconds, as the web game's
+  float uiScale_ = 1.0f;
   int screenH_ = 720;
   // the large map (D-pad up): open, how far across, where it looks (following you until panned)
   bool bigOpen_ = false, bigPanned_ = false;

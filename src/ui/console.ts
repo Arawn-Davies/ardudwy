@@ -2,7 +2,7 @@ import { complete } from "../game/commands";
 
 /**
  * The command console: ` (or /) opens it; type a command, Enter runs it; Up and Down go back through what
- * you've typed, Tab finishes a command's name, Escape (or `) closes it. While it's open the game is paused
+ * you've typed, Tab finishes a command's name, Escape (or `) closes it. While it's open the simulation continues
  * and nothing you type reaches it.
  */
 export function createConsole(run: (line: string) => string[]) {
@@ -22,7 +22,7 @@ export function createConsole(run: (line: string) => string[]) {
   input.type = "text";
   input.spellcheck = false;
   input.autocomplete = "off";
-  input.placeholder = "type a command, or help";
+  input.placeholder = "Chat or type /help";
   input.style.cssText = "flex:1;background:transparent;border:none;outline:none;color:#fff;font:inherit;";
   row.append(prompt, input);
   root.append(log, row);
@@ -38,18 +38,18 @@ export function createConsole(run: (line: string) => string[]) {
     while (log.children.length > 200) log.firstChild?.remove();
     log.scrollTop = log.scrollHeight;
   };
-  print("Console. help for the commands; ` or Escape to close.", "#7fd4ff");
+  print("Local chat · /help for commands · Escape to close", "#7fd4ff");
 
   let open = false;
   const api = {
     isOpen: () => open,
-    open() {
+    open(prefix = "") {
       open = true;
       root.style.display = "flex";
       if (document.pointerLockElement) document.exitPointerLock();
-      input.value = "";
+      input.value = prefix;
       back = 0;
-      setTimeout(() => input.focus(), 0);
+      input.focus();
     },
     close() {
       open = false;
@@ -72,6 +72,8 @@ export function createConsole(run: (line: string) => string[]) {
       back = 0;
       if (!line) return;
       history.push(line);
+      if (history.length > 100) history.shift();
+      if (!line.startsWith("/")) return print(`You · ${line}`);
       print(`> ${line}`, "#7fd4ff");
       for (const out of run(line)) print(out, out.startsWith("!") ? "#ff8a7a" : "#d8e2ea");
     } else if (e.code === "ArrowUp" || e.code === "ArrowDown") {
@@ -80,7 +82,7 @@ export function createConsole(run: (line: string) => string[]) {
       input.value = back ? history[history.length - back] : "";
     } else if (e.code === "Tab") {
       e.preventDefault();
-      input.value = complete(input.value);
+      if (input.value.startsWith("/")) input.value = complete(input.value);
     }
   });
   // (letting go of a key isn't stopped: a key held as the console opened must still let go in the game, or

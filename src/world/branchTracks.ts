@@ -37,10 +37,11 @@ export function branchTracks(parent: T.Object3D, data: unknown, ground: (x:numbe
   const steel = new T.MeshStandardMaterial({color:0x8c8f93,side:T.DoubleSide,metalness:0.8,roughness:0.3});
   closeDetail(rock,"ballast");
   closeDetail(wood,"sleeper");
-  let prevX = Infinity, prevZ = Infinity;
-  return (x:number,z:number) => {
+  let prevX = Infinity, prevZ = Infinity, scale = 1;
+  return (x:number,z:number,distance=1) => {
+    if (distance!==scale) { scale=distance; prevX=Infinity; }
     if (!cells.size || !Number.isFinite(x+z) || Math.hypot(x-prevX,z-prevZ)<12) return;
-    for (const [key,g] of active) if (Math.hypot(g.position.x-x,g.position.z-z)>480) {
+    for (const [key,g] of active) if (Math.hypot(g.position.x-x,g.position.z-z)>350*scale+130) {
       parent.remove(g);
       active.delete(key);
       for (const m of g.children as T.Mesh[]) {
@@ -48,9 +49,10 @@ export function branchTracks(parent: T.Object3D, data: unknown, ground: (x:numbe
         else m.geometry.dispose();
       }
     }
-    let best = 350, key = "", cx = 0, cz = 0, waiting = false;
-    for (let i=Math.floor(x/size)-3;i<=Math.floor(x/size)+3;i++)
-      for (let j=Math.floor(z/size)-3;j<=Math.floor(z/size)+3;j++) {
+    const span=Math.ceil(350*scale/size);
+    let best = 350*scale, key = "", cx = 0, cz = 0, waiting = false;
+    for (let i=Math.floor(x/size)-span;i<=Math.floor(x/size)+span;i++)
+      for (let j=Math.floor(z/size)-span;j<=Math.floor(z/size)+span;j++) {
         const px=(i+0.5)*size, pz=(j+0.5)*size, d=Math.hypot(x-px,z-pz);
         const k=i+"_"+j;
         if (d>=best || !cells.has(k) || active.has(k)) continue;

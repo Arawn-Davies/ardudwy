@@ -65,7 +65,19 @@ import { resolvedLook } from "../region/look";
  * frame the part round you is copied and the markers drawn on top.
  */
 
-export type Shape = "dot" | "square" | "diamond" | "pig" | "pint" | "weapon" | "plane" | "bike" | "footprint";
+export type Shape = "search" | "dot" | "square" | "diamond" | "pig" | "pint" | "weapon" | "plane" | "bike" | "footprint";
+function searchArea(c:CanvasRenderingContext2D,x:number,y:number,r:number,colour:string) {
+  c.save();
+  c.beginPath();
+  c.arc(x,y,r,0,Math.PI*2);
+  c.fillStyle=colour+"20";
+  c.fill();
+  c.strokeStyle=colour;
+  c.lineWidth=2;
+  c.setLineDash([6,4]);
+  c.stroke();
+  c.restore();
+}
 export type MapMarker = { x: number; z: number; colour: string; size: number; shape?: Shape; label?: string };
 export type KeyEntry = { colour: string; shape: Shape; text: string } | { line: string; width: number; text: string } | { area: string; text: string };
 
@@ -193,7 +205,7 @@ export function foundRange(roads: Parameters<typeof localRoads>[0], p: { x: numb
 
 /** One step of zoom: in (dir > 0) or out (dir < 0), within the limits. */
 export function zoomRange(range: number, dir: number, max = BIG_RANGE_MAX): number {
-  return Math.min(max, Math.max(BIG_RANGE_MIN, range * (dir > 0 ? 0.8 : 1.25)));
+  return Math.min(max, Math.max(BIG_RANGE_MIN, range * 0.8 ** dir));
 }
 
 /** How far the large map zooms out: the whole world's extent (a county's, 100 km and more), or the region's own if more. */
@@ -524,7 +536,7 @@ export function createMinimap(base: {
   const bigCanvas = document.createElement("canvas");
   bigCanvas.style.cssText = "flex:none;border:2px solid rgba(255,255,255,.7);box-shadow:0 0 16px #000;pointer-events:auto;cursor:grab;";
   const keyEl = document.createElement("div");
-  keyEl.style.cssText = "background:rgba(20,24,20,.92);padding:14px 16px;border-radius:6px;width:270px;flex:none;line-height:1.5;max-height:90vh;overflow-y:auto;pointer-events:auto;";
+  keyEl.style.cssText = "background:rgba(20,24,20,.92);padding:14px 16px;border-radius:6px;width:270px;flex:none;line-height:1.5;max-height:90%;overflow-y:auto;pointer-events:auto;";
   const title = document.createElement("div");
   title.textContent = t("Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter: waypoint)");
   title.style.cssText = "font-weight:bold;margin-bottom:8px;";
@@ -577,7 +589,7 @@ export function createMinimap(base: {
   });
   window.addEventListener("mousemove", (e) => {
     if (!dragging || !big) return;
-    const perPixel = bigRange / bigCanvas.clientWidth;
+    const perPixel = bigRange / bigCanvas.getBoundingClientRect().width;
     const from = panned ?? lastCentre;
     panned = clampView({ x: from.x - (e.clientX - dragging.x) * perPixel, z: from.z - (e.clientY - dragging.y) * perPixel });
     dragging = { x: e.clientX, y: e.clientY };
@@ -636,7 +648,7 @@ export function createMinimap(base: {
     const t = e.touches[0];
     if (tapStart && t && Math.hypot(t.clientX - tapStart.x, t.clientY - tapStart.y) > 10) tapStart.moved = true;
     if (!touchAt || !t || !big) return;
-    const perPixel = bigRange / bigCanvas.clientWidth;
+    const perPixel = bigRange / bigCanvas.getBoundingClientRect().width;
     const from = panned ?? lastCentre;
     panned = clampView({ x: from.x - (t.clientX - touchAt.x) * perPixel, z: from.z - (t.clientY - touchAt.y) * perPixel });
     touchAt = { x: t.clientX, y: t.clientY };
@@ -660,7 +672,7 @@ export function createMinimap(base: {
   // find a place by name (placeSearch.ts): centre the crosshair without changing the route
   const searchBox = document.createElement("div");
   // (bottom right, clear of the hints along the top and the scale bar at the bottom left; the list opens upwards)
-  searchBox.style.cssText = "position:absolute;bottom:0;right:0;margin:10px;width:min(260px,55vw);pointer-events:auto;display:flex;flex-direction:column-reverse;";
+  searchBox.style.cssText = "position:absolute;bottom:0;right:0;margin:10px;width:min(260px,55%);pointer-events:auto;display:flex;flex-direction:column-reverse;";
   const searchInput = document.createElement("input");
   searchInput.type = "search";
   searchInput.placeholder = t("Search places and streets  ( / )");
@@ -758,6 +770,7 @@ export function createMinimap(base: {
       for (const m of markers) {
         const { px, py } = toMap(m.x, m.z, centre, RANGE, SIZE);
         if (px < -5 || py < -5 || px > SIZE + 5 || py > SIZE + 5) continue;
+        if (m.shape==="search") { searchArea(c,px,py,m.size*SIZE/RANGE,m.colour); continue; }
         drawSymbol(c, m.shape ?? "dot", m.colour, px, py, m.size);
       }
       you(c, SIZE / 2, SIZE / 2, heading, 1);
@@ -838,12 +851,13 @@ export function createMinimap(base: {
       recentre.style.display = panned ? "block" : "none";
       lastView = { x: centre.x, z: centre.z, range: bigRange };
       // the key beside it on a wide screen; on a narrow one (a phone upright) the map has the width to itself
-      const narrow = window.innerWidth < 700;
+      const zoom = Number(document.documentElement.style.getPropertyValue("--hud-scale")) || 1;
+      const narrow = window.innerWidth / zoom < 700;
       keyEl.style.display = narrow ? "none" : "";
       // on a touch screen, the key says how it's done there
       const keyTitle = t(document.body.classList.contains("touch") ? "Map key   (Map to close · drag to move · pinch to zoom · double-tap to go there)" : "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter: waypoint)");
       if (title.textContent !== keyTitle) title.textContent = keyTitle;
-      const size = Math.floor(Math.max(160, Math.min(narrow ? window.innerWidth - 32 : window.innerWidth - 340, window.innerHeight - 60, 1100)));
+      const size = Math.floor(Math.max(160, Math.min(window.innerWidth / zoom - (narrow ? 32 : 340), window.innerHeight / zoom - 60, 1100)));
       // drawn at the screen's own resolution (a phone's 3 pixels to the point: soft at 1), in points
       const dpr = Math.min(3, window.devicePixelRatio || 1);
       if (bigCanvas.width !== Math.round(size * dpr)) {
@@ -957,6 +971,7 @@ export function createMinimap(base: {
         if (far && m.size < 3.5 && m.shape !== "plane") continue;
         const { px, py } = toMap(m.x, m.z, centre, range, size);
         if (px < -10 || py < -10 || px > size + 10 || py > size + 10) continue;
+        if (m.shape==="search") { searchArea(g,px,py,m.size*size/range,m.colour); continue; }
         drawSymbol(g, m.shape ?? "dot", m.colour, px, py, m.size * k);
         const label = m.label ? t(m.label) : "";
         if (label && !far && room(px + 8 * k, py - 8 * k, px + 8 * k + g.measureText(label).width, py + 5 * k)) {

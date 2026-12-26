@@ -15,6 +15,15 @@ float stoneGrain(vec2 uv) {
   vec4 v = fract(sin(cell) * 43758.5453);
   return mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y) - 0.5;
 }
+// Linear light from a smoked tail lens or a cool white projector.
+// Keep the reflector visible between the two illuminated light guides.
+vec3 lensEmission(vec3 p, float optics) {
+  if (p.z > 0.0) {
+    float guide = smoothstep(0.32, 1.28, optics);
+    return vec3(1.0, 0.009, 0.003) * (0.038 + 1.34 * guide);
+  }
+  return vec3(1.0, 0.945, 0.835) * max(0.0, optics - 0.15) * 1.6;
+}
 float closeDetail(vec3 p, float kind) {
   if (kind > 8.5) {
     // The lamp surface curves around the nose and tail. Project the outer
@@ -26,7 +35,11 @@ float closeDetail(vec3 p, float kind) {
     float ribs = textileThread(u * 92.0);
     if (rear) {
       float band = 1.0 - smoothstep(0.022-aa, 0.022+aa, abs(abs(v)-0.062));
-      return 0.46 + 0.89 * band + 0.12 * ribs;
+      float core = 1.0 - smoothstep(0.008-aa, 0.008+aa, abs(abs(v)-0.062));
+      float facets = textileThread(u * 34.0);
+      float lens = 0.29 + 0.72 * band + 0.37 * core + 0.07 * ribs + 0.10 * facets * band;
+      // Conserve a red marker when the two bands resolve to one pixel.
+      return mix(lens, 0.77, smoothstep(0.025, 0.10, aa));
     }
     float r = length(vec2(min(abs(u-0.49), abs(u-0.669)), v));
     float projector = 1.0 - smoothstep(0.047-aa, 0.047+aa, r);
@@ -99,8 +112,14 @@ export function closeDetail(material: MeshStandardMaterial, pattern: keyof typeo
   material.onBeforeCompile = shader => {
     shader.vertexShader = "varying vec3 vDetailPosition;\n" + shader.vertexShader.replace(
       "#include <begin_vertex>", "#include <begin_vertex>\n vDetailPosition = position;");
+    const detail = `float surfaceLight = closeDetail(vDetailPosition, ${kind}.0);`;
     shader.fragmentShader = "varying vec3 vDetailPosition;\n" + CLOSE_DETAIL_GLSL + shader.fragmentShader.replace(
-      "#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb *= closeDetail(vDetailPosition, " + kind + ".0);");
+      "#include <color_fragment>", `#include <color_fragment>\n${detail}\ndiffuseColor.rgb *= surfaceLight;`);
+    if (pattern === "lens") {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <emissivemap_fragment>",
+        "#include <emissivemap_fragment>\ntotalEmissiveRadiance = lensEmission(vDetailPosition, surfaceLight);");
+    }
   };
   return material;
 }
